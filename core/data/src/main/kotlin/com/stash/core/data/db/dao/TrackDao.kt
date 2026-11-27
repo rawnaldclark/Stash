@@ -1818,6 +1818,27 @@ interface TrackDao {
     )
     fun observeTracksNeedingEmbedCount(): Flow<Int>
 
+    // ── Downloaded-art backfill (#928) ─────────────────────────────────
+
+    /**
+     * Downloaded rows that have never been given a durable cover copy:
+     * [com.stash.data.download.backfill.DownloadedArtBackfillWorker] drains
+     * them with `OFFSET` always 0 — each processed row leaves the result set
+     * via [setAlbumArtPath] (a saved path, or the `""` checked-and-none
+     * sentinel). Mirrors [getTracksNeedingEmbed]'s self-draining shape.
+     */
+    @Query(
+        """
+        SELECT * FROM tracks
+        WHERE is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND album_art_path IS NULL
+        ORDER BY id ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun getTracksNeedingDownloadedArt(limit: Int, offset: Int): List<TrackEntity>
+
     // ── Lyrics fetch (v0.9.36) ──────────────────────────────────────────
 
     /**
@@ -2791,8 +2812,12 @@ interface TrackDao {
      *
      * Empty string is the "checked and none found" sentinel — the same
      * convention `scanned_songs.album_art_path` uses — written by the
-     * downloaded-art backfill so its batch query terminates; the UI's
-     * blank-filter treats it as "no path" and keeps the URL fallback.
+     * downloaded-art backfill so its batch query terminates. It never
+     * reaches a consumer: [com.stash.core.data.mapper.TrackMapper.toDomain]
+     * neutralises it to null (exactly how `AllSongsMapping` treats the
+     * scanned convention), so every reader — library rows, Now Playing and
+     * the media session — falls back to `album_art_url` as if the column
+     * were empty.
      */
     @Query("UPDATE tracks SET album_art_path = :path WHERE id = :trackId")
     suspend fun setAlbumArtPath(trackId: Long, path: String)

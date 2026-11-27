@@ -27,7 +27,12 @@ fun LibraryTrackRow.toDomain(): Track = Track(
     soundCloudPermalink = soundCloudPermalink,
     soundCloudPreview = soundCloudPreview,
     albumArtUrl = albumArtUrl,
-    albumArtPath = albumArtPath,
+    // A blank album_art_path is the downloaded-art backfill's "checked and
+    // none found" sentinel (#928), not an address — neutralised here so no
+    // consumer ever sees it: the row falls back to album_art_url exactly as
+    // if the column were empty, matching how AllSongsMapping treats the
+    // same sentinel convention on scanned rows.
+    albumArtPath = albumArtPath?.takeIf { it.isNotBlank() },
     albumArtist = albumArtist,
     dateAdded = dateAdded.toEpochMilli(),
     lastPlayed = lastPlayed?.toEpochMilli(),
@@ -73,7 +78,12 @@ fun TrackEntity.toDomain(): Track = Track(
     soundCloudPermalink = soundCloudPermalink,
     soundCloudPreview = soundCloudPreview,
     albumArtUrl = albumArtUrl,
-    albumArtPath = albumArtPath,
+    // A blank album_art_path is the downloaded-art backfill's "checked and
+    // none found" sentinel (#928), not an address — neutralised here so no
+    // consumer ever sees it: the row falls back to album_art_url exactly as
+    // if the column were empty, matching how AllSongsMapping treats the
+    // same sentinel convention on scanned rows.
+    albumArtPath = albumArtPath?.takeIf { it.isNotBlank() },
     albumArtist = albumArtist,
     dateAdded = dateAdded.toEpochMilli(),
     lastPlayed = lastPlayed?.toEpochMilli(),

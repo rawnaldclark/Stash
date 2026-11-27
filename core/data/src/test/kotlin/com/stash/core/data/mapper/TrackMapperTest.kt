@@ -107,4 +107,28 @@ class TrackMapperTest {
         assertNull(roundTripped.isStreamableCheckedAt)
         assertEquals(false, roundTripped.isStreamable)
     }
+
+    @Test
+    fun `blank albumArtPath sentinel maps to null, real path survives`() {
+        // #928: the downloaded-art backfill stamps "" on a row it checked
+        // and found no cover for. The sentinel must never reach a consumer:
+        // toDomain neutralises it so the row falls back to album_art_url,
+        // the same way AllSongsMapping treats the scanned-songs convention.
+        val stamped = TrackEntity(
+            title = "Checked No Art", artist = "Artist",
+            albumArtPath = "", albumArtUrl = "https://example.test/cover.jpg",
+        )
+        assertNull("blank sentinel must read as no path", stamped.toDomain().albumArtPath)
+        assertEquals("URL fallback must stay intact", "https://example.test/cover.jpg", stamped.toDomain().albumArtUrl)
+
+        val covered = TrackEntity(
+            title = "Durable Cover", artist = "Artist",
+            albumArtPath = "/data/user/0/com.stash.app/files/downloaded_art/cover_abc.jpg",
+        )
+        assertEquals(
+            "a saved cover path must survive the mapping",
+            "/data/user/0/com.stash.app/files/downloaded_art/cover_abc.jpg",
+            covered.toDomain().albumArtPath,
+        )
+    }
 }

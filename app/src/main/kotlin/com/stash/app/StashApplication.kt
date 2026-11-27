@@ -27,6 +27,7 @@ import com.stash.core.media.listening.ListeningRecorder
 import com.stash.core.data.repository.MusicRepositoryImpl
 import com.stash.core.data.sync.SyncNotificationManager
 import com.stash.data.download.backfill.MetadataBackfillScheduler
+import com.stash.data.download.backfill.DownloadedArtBackfillScheduler
 import com.stash.data.download.lyrics.LyricsUpgradeTrigger
 import com.stash.data.download.ytdlp.YtDlpManager
 import com.stash.core.data.sync.workers.ArtBackfillWorker
@@ -302,6 +303,10 @@ class StashApplication : Application(), Configuration.Provider {
      */
     @Inject
     lateinit var metadataBackfillScheduler: MetadataBackfillScheduler
+
+    /** #928: one quiet sweep per version that backfills downloaded tracks' durable covers. */
+    @Inject
+    lateinit var downloadedArtBackfillScheduler: DownloadedArtBackfillScheduler
 
     /** Gate for the one-time canonical re-key after schema 55, see [maybeEnqueueCanonicalRecompute]. */
     @Inject
@@ -796,6 +801,11 @@ class StashApplication : Application(), Configuration.Provider {
         // Idempotent (re-installing the same binary does not re-enqueue).
         applicationScope.launch {
             metadataBackfillScheduler.scheduleIfNeeded()
+        }
+        // #928: one quiet sweep per version giving already-downloaded tracks
+        // the durable cover copies new downloads write as they land. Idempotent.
+        applicationScope.launch {
+            downloadedArtBackfillScheduler.scheduleIfNeeded()
         }
         // No automatic lyrics walk over the library (owner decision 2026-10-21): the word-synced
         // upgrade runs only when the user asks (Settings → Playback → Lyrics → "Re-check library",

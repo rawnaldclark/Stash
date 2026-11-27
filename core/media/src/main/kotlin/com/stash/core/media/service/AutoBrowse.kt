@@ -156,7 +156,9 @@ internal fun TrackEntity.toAutoMediaItem(
                 .setAlbumTitle(album)
                 .setArtworkUri(
                     (if (tileArt) autoTileArtUri(albumArtUrl) else albumArtUrl?.toUri())
-                        ?: albumArtPath?.toUri(),
+                        // Blank album_art_path is the downloaded-art backfill's
+                        // "" sentinel (#928), not an address.
+                        ?: albumArtPath?.takeIf { it.isNotBlank() }?.toUri(),
                 )
                 .setIsPlayable(true)
                 .setIsBrowsable(false)

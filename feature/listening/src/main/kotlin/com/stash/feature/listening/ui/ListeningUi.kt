@@ -166,7 +166,9 @@ internal fun ArtImage(
         modifier = modifier.size(size).clip(shape).background(colors.elevatedSurface),
         contentAlignment = Alignment.Center,
     ) {
-        val model = path ?: ArtUrlUpgrader.upgrade(url)
+        // A blank path is the downloaded-art backfill's "checked and none
+        // found" sentinel (#928), not an address: the URL is the art then.
+        val model = path?.takeIf { it.isNotBlank() } ?: ArtUrlUpgrader.upgrade(url)
         if (model != null) {
             AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
