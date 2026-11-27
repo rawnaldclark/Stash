@@ -41,13 +41,16 @@ import javax.inject.Singleton
  *
  * Lifecycle: the cache dir lives under `cacheDir/`, so Android may
  * evict files under storage pressure. If a cached file disappears
- * between calls we just re-download.
+ * between calls we just re-download. The durable copy every resolved
+ * cover can be given (see [persistArtFile]) lives under `filesDir/`
+ * instead, so library rows keep their art offline (#928).
  */
 @Singleton
 class AlbumArtCache @Inject constructor(
     private val fileOrganizer: FileOrganizer,
     private val httpClient: OkHttpClient,
     private val scaler: EmbedArtScaler,
+    private val coverStore: DownloadedCoverStore,
 ) {
     /**
      * The covers being fetched right now, by stored URL; each entry completes when its fetch is
@@ -84,6 +87,19 @@ class AlbumArtCache @Inject constructor(
             mine.complete(Unit)
         }
     }
+
+    /**
+     * Saves a durable copy of the cover in [art] (a [FileOrganizer.getAlbumArtDir]
+     * cache file this class resolved earlier) into [DownloadedCoverStore] and returns
+     * the absolute path to record on the row, or null when [art] is gone, empty, or
+     * the write failed. Callers treat null as "no path to record" and leave the
+     * row alone — the download itself is never blocked by this (#928).
+     */
+    fun persistArtFile(art: File): String? = coverStore.save(
+        runCatching {
+            art.takeIf { it.isFile && it.length() > 0 }?.readBytes()
+        }.getOrNull(),
+    )
 
     /** The cover at [stored] (a canonical stored URL): from the cache, else fetched into it. */
     private suspend fun cachedOrFetched(stored: String): File? {

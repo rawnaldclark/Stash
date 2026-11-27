@@ -628,6 +628,7 @@ class DownloadManager @Inject constructor(
         // took it (commitDownload deletes it then). File.delete doesn't
         // suspend, so it runs even when the coroutine is cancelled.
         var committedFile = false
+        var resolvedArt: File? = null
         val committed = try {
             // Embed clean Stash-side tags + cover art into the file before
             // commit. yt-dlp's --embed-metadata leaves YouTube-flavoured tags
@@ -636,6 +637,7 @@ class DownloadManager @Inject constructor(
             // non-fatal: the file remains playable and yt-dlp's fallback tags
             // stay in place. A cancel is not a failure: it propagates.
             val art = artDeferred.await()
+            resolvedArt = art
             runCatching { metadataEmbedder.embedMetadata(downloadedFile, effectiveTrack, art) }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
@@ -667,12 +669,34 @@ class DownloadManager @Inject constructor(
         Log.i(TAG, "Downloaded: ${effectiveTrack.artist} - ${effectiveTrack.title} → ${committed.filePath}")
         runCatching { trackDao.setMetadataEmbeddedAt(track.id, System.currentTimeMillis()) }
             .onFailure { Log.w(TAG, "setMetadataEmbeddedAt failed for ${track.id}: ${it.message}") }
+        // #928: give the cover the embed used a durable copy too (filesDir),
+        // and record it on the row. The lossless path gets the same thing from
+        // TrackFinalizer's coverPath; the yt-dlp branch bypasses that class.
+        persistCoverArtPath(
+            track.id,
+            resolvedArt?.let { art -> runCatching { albumArtCache.persistArtFile(art) }.getOrNull() },
+        )
         // v0.9.36 lyrics integration: fire the post-download lyrics fetch
         // on the same success boundary as the metadata stamp so any track
         // that survives to a stamped state also gets a lyrics-fetch attempt.
         lyricsFetchTrigger.enqueueFor(track.id)
         emitProgress(track.id, 1f, DownloadStatus.COMPLETED)
         return TrackDownloadResult.Success(committed.filePath)
+    }
+
+    /**
+     * Records [path] (a durable cover copy under `filesDir/downloaded_art/`,
+     * saved by [AlbumArtCache.persistArtFile] or surfaced by
+     * [TrackFinalizer.FinalizeResult.Success.coverPath]) on the row, so the
+     * library keeps showing art offline (#928). Non-fatal: the file is on
+     * disk and playable; only the visual falls back to the remote URL, as
+     * before this existed. Null leaves the row alone — the downloaded-art
+     * backfill fills it on a later pass.
+     */
+    private suspend fun persistCoverArtPath(trackId: Long, path: String?) {
+        if (path == null) return
+        runCatching { trackDao.setAlbumArtPath(trackId, path) }
+            .onFailure { Log.w(TAG, "setAlbumArtPath failed for $trackId: ${it.message}") }
     }
 
     /**
@@ -1066,6 +1090,9 @@ class DownloadManager @Inject constructor(
 
                 runCatching { trackDao.setMetadataEmbeddedAt(track.id, System.currentTimeMillis()) }
                     .onFailure { Log.w(TAG, "setMetadataEmbeddedAt failed for ${track.id}: ${it.message}") }
+                // #928: record the durable cover copy TrackFinalizer saved
+                // (filesDir/downloaded_art) so the row shows art offline.
+                persistCoverArtPath(track.id, finalized.coverPath)
                 // v0.9.36 lyrics integration: mirrors the yt-dlp branch in
                 // executeDownload — enqueue lyrics on the same success
                 // boundary as the metadata stamp.

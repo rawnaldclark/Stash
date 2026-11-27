@@ -233,7 +233,11 @@ class LibraryArtFiles internal constructor(
 
         /** The library's cover folders: the only places a cover is read from. */
         internal fun coverFolders(filesDir: File, cacheDir: File): List<File> = listOf(
-            // Local imports' embedded art (LocalImportCoordinator) and downloads' covers (FileOrganizer.getAlbumArtDir)
+            // Downloads' durable covers (DownloadedCoverStore, filesDir since #928;
+            // also local imports' embedded art, which save() writes there now)
+            File(filesDir, "downloaded_art"),
+            // Downloads' and local imports' cacheDir covers (FileOrganizer.getAlbumArtDir):
+            // what pre-#928 rows point at, still readable until the system evicts them
             File(cacheDir, "albumart"),
             // Scanned songs' embedded art (feature:library ScannedCoverStore.DIR_NAME)
             File(filesDir, "scanned_art"),
