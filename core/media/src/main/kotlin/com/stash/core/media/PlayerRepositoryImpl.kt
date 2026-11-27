@@ -3628,7 +3628,10 @@ class PlayerRepositoryImpl @Inject constructor(
                             .setArtist(track.artist)
                             .setAlbumTitle(track.album)
                             .setArtworkUri(
-                                (track.albumArtPath ?: track.albumArtUrl)?.let { Uri.parse(it) }
+                                // A blank album_art_path is the downloaded-art
+                                // backfill's "" sentinel (#928), not an address:
+                                // fall through to the URL, as a null would.
+                                (track.albumArtPath?.takeIf { it.isNotBlank() } ?: track.albumArtUrl)?.let { Uri.parse(it) }
                             )
                             .setExtras(Bundle().apply {
                                 putLong(EXTRA_TRACK_ID, track.id)
@@ -3711,7 +3714,10 @@ class PlayerRepositoryImpl @Inject constructor(
         val displayArtUrl = if (betterArt != null && needsUpgrade) {
             betterArt
         } else {
-            track.albumArtPath ?: currentArt
+            // Blank album_art_path is the downloaded-art backfill's ""
+            // sentinel (#928), not an address: the URL is the art then,
+            // or null if there is none.
+            track.albumArtPath?.takeIf { it.isNotBlank() } ?: currentArt
         }
 
         return StreamRoutingResult.Item(
