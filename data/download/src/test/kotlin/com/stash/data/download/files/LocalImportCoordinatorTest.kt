@@ -310,8 +310,12 @@ class LocalImportCoordinatorTest {
         every { uri.toString() } returns "content://com.android.providers.media.documents/document/audio%3A$id"
     }
 
-    private fun coordinator() =
-        LocalImportCoordinator(context, FileOrganizer(context, storagePreference, trackDao), musicRepository)
+    private fun coordinator() = LocalImportCoordinator(
+        context,
+        FileOrganizer(context, storagePreference, trackDao),
+        DownloadedCoverStore(File(tmp.root, "downloaded_art")),
+        musicRepository,
+    )
 
     private fun importOne() = runBlocking {
         val coordinator = coordinator()

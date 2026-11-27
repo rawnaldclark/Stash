@@ -127,7 +127,12 @@ class LocalImportCoordinatorExtensionTest {
     }
 
     private fun import(vararg uris: Uri): LocalImportState.Done = runBlocking {
-        val coordinator = LocalImportCoordinator(context, fileOrganizer, musicRepository)
+        val coordinator = LocalImportCoordinator(
+            context,
+            fileOrganizer,
+            DownloadedCoverStore(File(tmp.root, "downloaded_art")),
+            musicRepository,
+        )
         coordinator.start(uris.toList())
         withTimeout(10_000) {
             coordinator.state.first { it is LocalImportState.Done } as LocalImportState.Done

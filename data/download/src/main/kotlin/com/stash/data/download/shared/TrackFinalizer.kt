@@ -59,6 +59,7 @@ class TrackFinalizer @Inject constructor(
         format: AudioFormat,
         embedMetadata: Boolean = true,
     ): FinalizeResult = try {
+        var coverPath: String? = null
         if (embedMetadata) {
             val art = runCatching { albumArtCache.resolveArt(track) }
                 .onFailure { e ->
@@ -66,6 +67,18 @@ class TrackFinalizer @Inject constructor(
                     Log.w(TAG, "art resolve failed: ${e.message}")
                 }
                 .getOrNull()
+            // A durable copy of the resolved cover (filesDir, #928): the
+            // cacheDir file it came from can be evicted, and library rows
+            // read album_art_path offline. Non-fatal — null leaves the row
+            // as it was (URL art online, backfill can fill it later).
+            if (art != null) {
+                coverPath = runCatching { albumArtCache.persistArtFile(art) }
+                    .onFailure { e ->
+                        if (e is CancellationException) throw e
+                        Log.w(TAG, "art persist failed: ${e.message}")
+                    }
+                    .getOrNull()
+            }
             runCatching { metadataEmbedder.embedMetadata(sourceFile, track, art) }
                 .onFailure { e ->
                     if (e is CancellationException) throw e
@@ -84,7 +97,7 @@ class TrackFinalizer @Inject constructor(
             trackId = track.id.takeIf { it > 0 },
         )
         val meta: AudioMetadata? = audioExtractor.extract(committed.filePath)
-        FinalizeResult.Success(committed, meta)
+        FinalizeResult.Success(committed, meta, coverPath)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -96,10 +109,17 @@ class TrackFinalizer @Inject constructor(
          * File was successfully embedded, committed, and probed.
          * [meta] is null only if [AudioDurationExtractor] could not
          * open the committed file (rare; file is still on disk and playable).
+         *
+         * [coverPath] is the durable cover copy saved alongside the library
+         * (`filesDir/downloaded_art/`, #928) to record on the row with
+         * [com.stash.core.data.db.dao.TrackDao.setAlbumArtPath]; null when no
+         * art was resolved or the copy could not be written — callers leave
+         * `album_art_path` alone then.
          */
         data class Success(
             val committed: CommittedTrack,
             val meta: AudioMetadata?,
+            val coverPath: String? = null,
         ) : FinalizeResult
 
         /** A fatal step (commit) failed; the temp file has been deleted by the caller. */

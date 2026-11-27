@@ -8,6 +8,7 @@ import com.stash.data.download.files.MetadataEmbedder
 import com.stash.data.download.lossless.AudioFormat
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import kotlinx.coroutines.CancellationException
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -43,6 +44,7 @@ class TrackFinalizerTest {
         }
         var passedArt: File? = SENTINEL
         coEvery { albumArtCache.resolveArt(any()) } returns art
+        every { albumArtCache.persistArtFile(any()) } returns "/files/downloaded_art/cover_abc.jpg"
         coEvery { metadataEmbedder.embedMetadata(any(), any(), any()) } answers {
             // Capture the third arg out of band — MockK matchers on
             // nullable types are awkward; recording the call's args is
@@ -64,6 +66,9 @@ class TrackFinalizerTest {
         coVerify { metadataEmbedder.embedMetadata(any(), any(), any()) }
         assertSame(art, passedArt)
         assertTrue(result is TrackFinalizer.FinalizeResult.Success)
+        // #928: the durable copy's path rides along on the result for the
+        // caller's setAlbumArtPath write.
+        assertEquals("/files/downloaded_art/cover_abc.jpg", (result as TrackFinalizer.FinalizeResult.Success).coverPath)
         art.delete()
     }
 
@@ -90,6 +95,27 @@ class TrackFinalizerTest {
         assertTrue("embedder must be invoked even when art is null", embedderCalled)
         assertNull(passedArt)
         assertTrue(result is TrackFinalizer.FinalizeResult.Success)
+        assertNull("no art resolved → no durable copy to record", (result as TrackFinalizer.FinalizeResult.Success).coverPath)
+    }
+
+    @Test fun `a failed durable-copy write leaves coverPath null but the download succeeds`() = runTest {
+        val art = File.createTempFile("art", ".jpg").apply { writeBytes(byteArrayOf(1)) }
+        coEvery { albumArtCache.resolveArt(any()) } returns art
+        every { albumArtCache.persistArtFile(any()) } returns null
+        coEvery {
+            fileOrganizer.commitDownload(any(), any(), any(), any(), any(), any())
+        } returns FileOrganizer.CommittedTrack("/library/Drake/x.flac", 100)
+        coEvery { audioExtractor.extract(any()) } returns null
+
+        val result = subject.finalizeFile(
+            sourceFile = File.createTempFile("src", ".flac"),
+            track = stubTrack(),
+            format = AudioFormat(codec = "flac", bitrateKbps = 0),
+        )
+
+        assertTrue(result is TrackFinalizer.FinalizeResult.Success)
+        assertNull((result as TrackFinalizer.FinalizeResult.Success).coverPath)
+        art.delete()
     }
 
     @Test fun `finalizeFile propagates cancellation from commit`() = runTest {

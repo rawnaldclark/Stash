@@ -56,7 +56,9 @@ sealed interface LocalImportState {
  *      destination obeys the user's storage preference (internal vs. SAF),
  *      as a new file: it never replaces a library file or shares a path
  *      with another track.
- *   5. Persists the embedded album art (if any) into the app's cache.
+ *   5. Persists the embedded album art (if any) into the durable cover store
+ *      (`filesDir/downloaded_art/`, [DownloadedCoverStore]; #928) — `cacheDir`
+ *      copies are evictable and would blank the library offline.
  *   6. Inserts a [Track] with `source = MusicSource.LOCAL`, `isDownloaded =
  *      true`, and `spotifyUri` / `youtubeId` null.
  *
@@ -83,6 +85,7 @@ sealed interface LocalImportState {
 class LocalImportCoordinator @Inject constructor(
     @ApplicationContext private val context: Context,
     private val fileOrganizer: FileOrganizer,
+    private val downloadedCoverStore: DownloadedCoverStore,
     private val musicRepository: MusicRepository,
 ) {
     private val _state = MutableStateFlow<LocalImportState>(LocalImportState.Idle)
@@ -214,13 +217,12 @@ class LocalImportCoordinator @Inject constructor(
             asNewFile = true,
         )
 
+        // The cover lives in the durable store (filesDir), named by its
+        // content so one album's imports share one file (#928). Null on a
+        // failed write: the row goes without a local cover (the next import
+        // of the album, or the downloaded-art backfill, tries again).
         val albumArtPath = metadata.embeddedArt?.let { bytes ->
-            runCatching {
-                val artDir = fileOrganizer.getAlbumArtDir()
-                val artFile = File(artDir, "local_${UUID.randomUUID()}.jpg")
-                artFile.writeBytes(bytes)
-                artFile.absolutePath
-            }.getOrNull()
+            downloadedCoverStore.save(bytes)
         }
 
         musicRepository.insertTrack(

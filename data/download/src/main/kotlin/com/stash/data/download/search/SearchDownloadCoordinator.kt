@@ -960,6 +960,16 @@ class SearchDownloadCoordinator @Inject constructor(
             }
         }
 
+        // #928: record the durable cover copy TrackFinalizer saved
+        // (filesDir/downloaded_art) so the row shows art offline too.
+        finalized.coverPath?.let { path ->
+            runCatching { trackDao.setAlbumArtPath(trackId, path) }
+                .onFailure { e ->
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "setAlbumArtPath failed for $trackId: ${e.message}")
+                }
+        }
+
         // Trigger loudness measurement off the download thread. The
         // measurement (~25–50 s of ffmpeg ebur128) used to run synchronously
         // inside TrackFinalizer and serialised entire albums behind a
