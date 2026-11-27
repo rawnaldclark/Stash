@@ -2786,6 +2786,21 @@ interface TrackDao {
     suspend fun updateAlbumArtUrl(trackId: Long, albumArtUrl: String)
 
     /**
+     * Records the file path of a track's persistent cover copy
+     * (`filesDir/downloaded_art/`, see `DownloadedCoverStore`) so library rows
+     * keep showing art offline (#928): `album_art_url` needs the network, and
+     * the `cacheDir` copies Android may evict at any time are never read for
+     * downloaded rows. The UI renders `album_art_path ?: album_art_url`.
+     *
+     * Empty string is the "checked and none found" sentinel — the same
+     * convention `scanned_songs.album_art_path` uses — written by the
+     * downloaded-art backfill so its batch query terminates; the UI's
+     * blank-filter treats it as "no path" and keeps the URL fallback.
+     */
+    @Query("UPDATE tracks SET album_art_path = :path WHERE id = :trackId")
+    suspend fun setAlbumArtPath(trackId: Long, path: String)
+
+    /**
      * Clears the download state for a track without removing the row.
      * Used by the streaming-mode "Remove download" action: file deleted
      * from disk, flags cleared, row stays so the track is still streamable.

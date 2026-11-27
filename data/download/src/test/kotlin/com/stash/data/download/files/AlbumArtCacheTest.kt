@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class AlbumArtCacheTest {
 
     private val cacheDir = File(System.getProperty("java.io.tmpdir"), "albumart-test-${System.nanoTime()}")
+    private val persistDir = File(System.getProperty("java.io.tmpdir"), "persistart-test-${System.nanoTime()}")
     private val fileOrganizer: FileOrganizer = mockk()
     private val httpClient: OkHttpClient = mockk()
     private lateinit var subject: AlbumArtCache
@@ -53,16 +54,34 @@ class AlbumArtCacheTest {
     @Before fun setUp() {
         cacheDir.mkdirs()
         every { fileOrganizer.getAlbumArtDir() } returns cacheDir
-        subject = AlbumArtCache(fileOrganizer, httpClient, scaler)
+        subject = AlbumArtCache(fileOrganizer, httpClient, scaler, DownloadedCoverStore(persistDir))
     }
 
     @After fun tearDown() {
         cacheDir.deleteRecursively()
+        persistDir.deleteRecursively()
     }
 
     @Test fun `returns null when track has no albumArtUrl`() = runTest {
         val result = subject.resolveArt(stubTrack(albumArtUrl = null))
         assertNull(result)
+    }
+
+    @Test fun `persistArtFile copies a resolved cover into the durable store`() = runTest {
+        val body = ByteArray(512) { 0x5A }
+        stubHttp200(body)
+        val cached = subject.resolveArt(stubTrack(albumArtUrl = "https://i.scdn.co/image/abc"))!!
+        val path = subject.persistArtFile(cached)
+        assertNotNull(path)
+        assertTrue(body.contentEquals(File(path!!).readBytes()))
+        // Same bytes, same durable file: an album's songs share it.
+        assertEquals(path, subject.persistArtFile(cached))
+    }
+
+    @Test fun `persistArtFile is null for a gone or empty cache file`() {
+        assertNull(subject.persistArtFile(File(persistDir, "no-such-file.jpg")))
+        val empty = File(persistDir, "empty.jpg").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(0)) }
+        assertNull(subject.persistArtFile(empty))
     }
 
     @Test fun `fetches and caches a fresh URL`() = runTest {
