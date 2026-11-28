@@ -27,7 +27,7 @@
  * it hadn't seen yet are put back on top of them (setHostQueue). An app from before guest adds sends no `qv` and gets
  * today's behaviour, and only a host whose app says `v: 2` in its hello can let guests add.
  */
-import { cleanTrack } from "./validate.js";
+import { cleanTrack, isYouTubeId } from "./validate.js";
 
 export const MAX_MEMBERS = 10;
 /** How long a song's handshake waits for the guests' phones: a slow guest is started without, and joins late. */
@@ -143,6 +143,13 @@ export const MAX_REQUESTS = 30;
 /** Key hashes a session remembers as booted. */
 export const MAX_BOOTED = 200;
 export const capacity = (s) => (s.pub ? MAX_PUBLIC_MEMBERS : MAX_MEMBERS);
+
+/**
+ * The song on the air has a cover whenever it can: its own, else its YouTube thumbnail (what a short link's page falls
+ * back to, art.js `youtubeArt`). A host's song from a search or a radio can come with none (seen 2026-11-28: the room,
+ * and its Live now card, showed a blank square on every listener). Only the song playing: the queue stays as sent.
+ */
+const withCover = (t) => (t.art || !isYouTubeId(t.yt) ? t : { ...t, art: `https://i.ytimg.com/vi/${t.yt}/hqdefault.jpg` });
 
 const HOST_ONLY = new Set([
     "load", "play", "pause", "seek", "queue", "suggestion", "makeHost", "end", "settings",
@@ -1066,7 +1073,7 @@ const MESSAGES = {
         // The host called the playing song the last one: its end, or a skip past it, is the session's.
         if (s.pub && s.pub.lastSong === s.trackKey && s.track) return endRoom(ctx, "last_song");
         const left = msg.why === "back" ? s.track : null;
-        s.track = track.by ? track : { ...track, by: event.from };
+        s.track = withCover(track.by ? track : { ...track, by: event.from });
         s.trackKey++;
         // The last song's counts end with it; only when they last went out is kept, for the gap.
         if (s.pub?.stats) s.pub.stats = { key: s.trackKey, reacted: [], saved: [], fav: false, sentAt: s.pub.stats.sentAt, dirty: false };
