@@ -22,6 +22,11 @@ Decisions (11-28):
 | D7 | Scrobble profiles are private to the listener for now. |
 | D8 | Someone who says yes is offered to upload the listening history already on the device. |
 | D9 | What syncs once signed in: likes, playlists, listening history, followed stations, supporter status, the settings worth sharing. Never service logins. Files stay per device. |
+| D10 | An account with no sign-in and no device seen for **4 months** is deleted, with its space and its listening record. |
+| D11 | Past listening offered at sign-up is Stash's own plays only. Histories imported from other services (a Spotify export, Last.fm) are left out for now. |
+| D12 | 3 phones and 7 browsers or computers per account. |
+| D13 | The recovery code can be skipped at sign-up, with a warning. |
+| D14 | The Stash name is private, for signing in only. The display name others see stays separate. |
 
 This changes two earlier decisions: D21 of 2026-11-01 (recovery by passkey, "no password") and the link spec's goal "No
 account, no email, no password" (`2026-10-10-link-sync-handoff-design.md:13`). "No email" stands.
@@ -73,7 +78,7 @@ Someone with no account is exactly where they are today, including the QR link.
   cannot be confused with another.
 - Unique. A short reserved list (stash, admin, support, official, staff, help, moderator and the like).
 - **Used only to sign in.** It is not shown to anyone. The name people see in Community and Sessions stays the free
-  display name it is today. (Open question O5.)
+  display name it is today (D14).
 - A name cannot be changed in v1. Deleting the account frees it after 30 days.
 
 ### 4.2 Password and keys
@@ -109,7 +114,7 @@ to implement three times; revisit if accounts grow.
 ### 4.3 Recovery code
 
 - 24 characters of base32 (120 bits), made on the device, shown once at sign-up and offered as a file or a print.
-- It can be skipped, with a plain warning (O4). A signed-in device can make a new one at any time; the old one stops
+- It can be skipped, with a plain warning (D13). A signed-in device can make a new one at any time; the old one stops
   working.
 - Signing in with name + recovery code opens the space and then requires a new password.
 
@@ -160,12 +165,18 @@ The QR link stays as the quick way to add a device without typing.
 ### 4.7 Lifetime
 
 An account's space is not deleted when its last device goes idle (it would defeat signing in after losing a phone).
-Instead the **account** expires after a long time with no sign-in and no device seen: proposed 12 months (O1). The
-account page shows the date. With no email there is no way to warn anyone, so the app says it up front.
+Instead the **account** is deleted after **4 months** with no sign-in and no device seen (D10), with its space and
+its listening record. The account page shows the date. With no email there is no way to warn anyone, so the app says
+it up front, at sign-up and on the account page.
+
+What 4 months means in practice: a device that opens Stash at all keeps the account alive, so it only bites someone
+with no working device for 4 months (a lost phone and nothing else signed in). Their name and password then no longer
+open anything; the libraries still on their devices are untouched. A device unseen for 90 days is already dropped
+from a space today, so the two rules sit close together: the space outlives its last device by about a month.
 
 ### 4.8 Limits
 
-Proposed: 3 phones and 7 browsers or computers per account (O3). Raising the phone limit touches more than a number:
+3 phones and 7 browsers or computers per account (D12). Raising the phone limit touches more than a number:
 pairing roles, the mirror's "to the phone / to the web" directions and its first-merge wait table are written for one
 phone. For an account the directions go away (everything syncs both ways, every device equal), which removes most of
 that. Two phones that each sync the same service playlists need those playlists matched by the service's own id, or
@@ -288,7 +299,7 @@ skip the play mark).
 
 On yes, the device offers to send the plays it already has that are its own (not ones mirrored from another device),
 marked as past listening, with whatever each client knows (the web and desktop have no time listened for old plays).
-Histories imported from other services (a Spotify export, Last.fm) are not sent in v1 (O2).
+Histories imported from other services (a Spotify export, Last.fm) are not sent for now (D11).
 
 ### 6.7 The two APIs
 
@@ -374,12 +385,7 @@ platforms.
 
 ## 10. Open questions for the owner
 
-- **O1** An account with no sign-in and no device seen expires after 12 months?
-- **O2** Past listening: also offer histories imported from other services (a Spotify export, Last.fm)? Proposed: not
-  in v1.
-- **O3** Devices per account: 3 phones and 7 browsers or computers?
-- **O4** The recovery code can be skipped at sign-up, with a warning?
-- **O5** The Stash name is private (sign-in only) and the display name stays separate?
+None open. O1 to O5 were answered on 2026-11-28 and are D10 to D14 in section 1.
 
 ## 11. Risks
 
