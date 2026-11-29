@@ -185,6 +185,8 @@ class AccountFlowViewModel @Inject constructor(
                 sharing = s.sharing
             }
             if (start == AccountStart.PASSWORD && s is AccountState.SignedIn && s.mustSetPassword) newPasswordFor = NewPasswordFor.AFTER_CODE
+            // Signing in from the member card (added by a code, or an old key): the account's name is already known here.
+            if (start == AccountStart.SIGN_IN && s is AccountState.Member && name.isEmpty()) name = s.name
         }
     }
 
