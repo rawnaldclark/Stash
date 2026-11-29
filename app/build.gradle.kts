@@ -310,6 +310,11 @@ android {
             // libc++_shared.so are in the same directory and can be linked at runtime.
             useLegacyPackaging = true
         }
+        resources {
+            // An OSGi manifest that both Bouncy Castle (Stash accounts: Argon2id) and jspecify carry: build metadata
+            // nothing in an Android app reads.
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
     }
 }
 
