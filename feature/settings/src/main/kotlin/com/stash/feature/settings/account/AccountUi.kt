@@ -55,11 +55,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -106,6 +109,10 @@ import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.theme.StashTypography
 import com.stash.core.ui.util.ArtSizeInterceptor
 import com.stash.feature.settings.R
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /*
  * The pieces the account screens are made of (design D15, mockups `~/.stash/design/accounts-2026-11-28/`): the listener's own
@@ -260,16 +267,30 @@ private const val WALL_ROWS = 7
  * The glow behind the inner screens: the same covers out of focus at the top, faded into the ground. Each cover is decoded
  * tiny and stretched, which blurs it on every Android version; the real blur on top of that needs API 31 and is a no-op
  * below it.
+ *
+ * The fade is the glow's own alpha, not a scrim laid over the screen: the covers are drawn into one offscreen layer
+ * [GLOW_REACH] deep (or [GLOW_REACH_SHARE] of a shorter box, the recovery card) and masked by [glowMask], which reaches zero,
+ * with zero slope, at the layer's bottom. Nothing of the glow is left where the layer ends, so there is no edge to see at
+ * any screen height or with the keyboard up (a fixed-height row cut by the blur's clip, under a scrim whose stops were
+ * shares of the screen, left a straight line about 360dp down).
  */
 @Composable
 internal fun CoverGlow(covers: List<String>, modifier: Modifier = Modifier, strength: Float = 0.8f, shift: Int = 0) {
-    Box(modifier.fillMaxSize().clipToBounds().clearAndSetSemantics { }) {
+    BoxWithConstraints(modifier.fillMaxSize().clipToBounds().clearAndSetSemantics { }) {
         val context = LocalContext.current
+        val reach = minOf(GLOW_REACH, maxHeight * GLOW_REACH_SHARE)
+        val mask = remember(strength) { glowMask(strength) }
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(360.dp)
-                .alpha(strength)
+                .height(reach)
+                // One offscreen layer, so the mask below fades the blurred covers and nothing under them.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(mask, blendMode = BlendMode.DstIn)
+                }
+                // Clamped at the row's edges (the default edge treatment): the top stays full; the bottom is masked away.
                 .blur(48.dp),
         ) {
             for (i in 0 until 3) {
@@ -294,17 +315,39 @@ internal fun CoverGlow(covers: List<String>, modifier: Modifier = Modifier, stre
                 }
             }
         }
-        val g = StashBackground
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0f to g.copy(alpha = 0.10f), 0.26f to g.copy(alpha = 0.55f), 0.44f to g.copy(alpha = 0.92f), 0.56f to g, 1f to g),
-            ),
-        )
     }
 }
 
 /** A glow's covers are decoded this small: the blur throws the detail away, and a stretched 24 px cover is already soft. */
 private const val GLOW_DECODE_PX = 24
+
+/**
+ * How far down a screen's glow reaches. The mockup's glow fade (`.glow-fade`) is 45% clear at 26% of an 844px screen
+ * (~220dp) and gone by 56% (~470dp); [glowMask] over 440dp matches it on a phone and keeps that depth on a taller screen.
+ */
+private val GLOW_REACH = 440.dp
+
+/** A box shorter than a phone screen (the recovery card): the glow is gone by this share of its height, as it was before. */
+private const val GLOW_REACH_SHARE = 0.56f
+
+/** The glow's top, as the mockup has it: 90% of the covers show under its 10% veil. */
+private const val GLOW_TOP = 0.9f
+
+/**
+ * The glow's alpha from top to bottom: [strength] x [GLOW_TOP] at the top, half at the middle, falling to zero on a raised
+ * cosine, which is flat at both ends, so neither the top nor the bottom shows a seam. Nine stops are plenty for a curve this
+ * smooth under a 48dp blur.
+ */
+private fun glowMask(strength: Float): Brush {
+    val top = (strength * GLOW_TOP).coerceIn(0f, 1f)
+    val stops = Array(GLOW_MASK_STOPS) { i ->
+        val t = i / (GLOW_MASK_STOPS - 1f)
+        t to Color.Black.copy(alpha = top * (0.5f + 0.5f * cos(PI.toFloat() * t)))
+    }
+    return Brush.verticalGradient(*stops)
+}
+
+private const val GLOW_MASK_STOPS = 9
 
 /** "You": four of the listener's covers in a ring. Decoration: the name beside it says who. */
 @Composable
