@@ -799,7 +799,6 @@
     <string name="settings_web_link_rename_other_hint">Dieser Name bleibt auf diesem Handy.</string>
     <string name="settings_your_stash_title">Dein Stash</string>
     <string name="settings_your_stash_nav_subtitle">Verknüpfe den Web-Player, sieh dir deine Geräte sowie deinen Unterstützerstatus, die Cloud und die Backups an</string>
-    <string name="settings_your_stash_posture">Dein Stash besteht aus deinen Geräten. Ohne Konto, ohne E-Mail-Adresse. Alles, was dein Handy und deine Browser miteinander teilen, ist verschlüsselt, bevor es sie verlässt.</string>
     <string name="settings_your_stash_section_supporter">Unterstützer</string>
     <string name="settings_your_stash_supporter_offer_subtitle">Hast du 5 $ oder mehr auf Ko-fi gegeben? Schalte es mit deiner Ko-fi-E-Mail frei.</string>
     <string name="settings_your_stash_supporter_code_here">Dein Unterstützercode ist auf diesem Handy</string>
@@ -808,7 +807,6 @@
     <string name="settings_your_stash_section_backups">Backups</string>
     <string name="settings_your_stash_section_coming">Was kommt</string>
     <string name="settings_your_stash_coming_passkey_title">Mit einem Passkey wiederherstellen</string>
-    <string name="settings_your_stash_coming_passkey_desc">Verlierst du dein Handy, bringt ein Passkey deinen Stash zurück. Weiterhin ohne E-Mail, ohne Passwort.</string>
     <string name="settings_mirror_plays_subtitle_note">" · Wiedergaben aus dem Web erscheinen im Verlauf, nie in deinen Stash Mixes"</string>
     <string name="settings_mirror_merge_replace_with_theirs">Die Likes auf diesem Handy durch die Likes von %s ersetzen</string>
     <plurals name="settings_mirror_merge_removes_here">

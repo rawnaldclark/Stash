@@ -90,8 +90,8 @@ class AccountRepositoryTest {
     private val ok = AccountResult.Ok
     private fun failed(p: AccountProblem) = AccountResult.Failed(p)
 
-    private suspend fun aCreates(name: String = NAME, password: String = PASSWORD) {
-        assertThat(a.accounts.create(name, password)).isEqualTo(ok)
+    private suspend fun aCreates(name: String = NAME, password: String = PASSWORD, sharing: Boolean = false) {
+        assertThat(a.accounts.create(name, password, sharing)).isEqualTo(ok)
     }
 
     // ------------------------------------------------------------------------------------------------ create
@@ -115,19 +115,20 @@ class AccountRepositoryTest {
         // What the server got is a proof and sealed keys, never the password or the private key.
         val body = server.lastCreate!!
         assertThat(body.pub).isEqualTo(Base64Url.encode(key.pub))
-        assertThat(body.record).isNull()
+        // The listening choice travels with the sign-up, with the wording's version; no recovery code yet.
+        assertThat(body.record).isEqualTo(RecordChoice(false, AccountRepository.RECORD_WORDING))
+        assertThat(body.recAuth).isNull()
         assertThat(body.kdf.m to body.kdf.t).isEqualTo(65536 to 3)
         assertThat(body.toString()).doesNotContain(PASSWORD)
-        // Signed in, with the listening choice still owed; the device list shows this phone.
-        assertThat(a.state).isEqualTo(AccountState.SignedIn(NAME, null, false, a.signedIn.expiresAt, false, false, LocalAccount.SETUP_RECORD))
+        // Signed in, with the recovery code's step still owed; the device list shows this phone.
+        assertThat(a.state).isEqualTo(AccountState.SignedIn(NAME, false, false, a.signedIn.expiresAt, false, false, LocalAccount.SETUP_RECOVERY))
         assertThat(a.signedIn.expiresAt).isGreaterThan(0L)
         assertThat(a.linked().account).isEqualTo(NAME)
         assertThat(a.linked().devices.map { it.name }).containsExactly("Pixel 5")
     }
 
-    @Test fun `the listening choice and the recovery code are the sign-up's next steps`() = runTest {
+    @Test fun `the listening choice is made with the account, the recovery code is the sign-up's next step`() = runTest {
         aCreates()
-        assertThat(a.accounts.setSharing(false)).isEqualTo(ok)
         val record = server.accounts.getValue(NAME).record!!
         assertThat(record.on).isFalse()
         assertThat(record.wording).isEqualTo(AccountRepository.RECORD_WORDING)
@@ -162,26 +163,26 @@ class AccountRepositoryTest {
 
     @Test fun `a taken name - nothing is left behind on the phone`() = runTest {
         aCreates()
-        assertThat(b.accounts.create(NAME, "another long password")).isEqualTo(failed(AccountProblem.Taken))
+        assertThat(b.accounts.create(NAME, "another long password", false)).isEqualTo(failed(AccountProblem.Taken))
         assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
         assertThat(b.store.id).isNull()
         assertThat(server.spaces).hasSize(1)
         // A reserved name answers the same.
-        assertThat(b.accounts.create("admin", "another long password")).isEqualTo(failed(AccountProblem.Taken))
+        assertThat(b.accounts.create("admin", "another long password", false)).isEqualTo(failed(AccountProblem.Taken))
         // And b can go on with another name.
-        assertThat(b.accounts.create("listener_two", "another long password")).isEqualTo(ok)
+        assertThat(b.accounts.create("listener_two", "another long password", false)).isEqualTo(ok)
     }
 
     @Test fun `a name or a password the rules refuse never reaches the server`() = runTest {
         for ((name, pw) in listOf("ab" to PASSWORD, "Listener" to PASSWORD, NAME to "short", NAME to NAME, NAME to "1234567890")) {
-            assertThat(a.accounts.create(name, pw)).isEqualTo(failed(AccountProblem.NotAllowed))
+            assertThat(a.accounts.create(name, pw, true)).isEqualTo(failed(AccountProblem.NotAllowed))
         }
         assertThat(server.calls).isEmpty()
     }
 
     @Test fun `a sign-up whose answer was lost is sent again as it was, and answered as the first time`() = runTest {
         server.failAfterNext("account-create", SyncResult.Error(503, SyncErrorCode.UNAVAILABLE))
-        assertThat(a.accounts.create(NAME, PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        assertThat(a.accounts.create(NAME, PASSWORD, false)).isEqualTo(failed(AccountProblem.Offline))
         assertThat(server.accounts).containsKey(NAME) // it was made; the phone doesn't know
         assertThat(a.state).isEqualTo(AccountState.SignedOut(linked = false))
         val first = server.lastCreate
@@ -211,7 +212,7 @@ class AccountRepositoryTest {
         assertThat(a.linked().devices.map { it.name }).containsExactly("Pixel 5", "Chrome on Windows").inOrder()
         // A second account on the same space is refused before any call that could make one.
         a.keeper.forget()
-        assertThat(a.accounts.create("listener_two", PASSWORD)).isEqualTo(failed(AccountProblem.HasAccount))
+        assertThat(a.accounts.create("listener_two", PASSWORD, false)).isEqualTo(failed(AccountProblem.HasAccount))
     }
 
     // ------------------------------------------------------------------------------------------------ sign in
@@ -224,7 +225,7 @@ class AccountRepositoryTest {
         assertThat(b.store.space()!!.spaceId).isEqualTo(sp.spaceId)
         assertThat(b.store.space()!!.k).isEqualTo(sp.k)
         assertThat(server.spaces.getValue(sp.spaceId).devices.keys).containsExactly(a.me, b.me)
-        assertThat(b.state).isEqualTo(AccountState.SignedIn(NAME, null, false, b.signedIn.expiresAt, false, false, null))
+        assertThat(b.state).isEqualTo(AccountState.SignedIn(NAME, false, false, b.signedIn.expiresAt, false, false, null))
         assertThat(b.file.saved!!.keyEpoch).isEqualTo(1)
         // Each sees the other, verified from the label the other sealed itself.
         a.repo.refresh()
@@ -345,6 +346,9 @@ class AccountRepositoryTest {
         assertThat(Kind.entries.map { cfg.of(it).dir }.toSet()).containsExactly(Dir.BOTH)
         assertThat(cfg.newOnes).isTrue()
         assertThat(cfg.ids).hasSize(1)
+        // Nothing ever mirrored in this space: `since` is 0 for every kind, and this phone is who turned them on.
+        assertThat(Kind.entries.map { cfg.of(it).since }.toSet()).containsExactly(0L)
+        assertThat(Kind.entries.map { cfg.of(it).by }.toSet()).containsExactly(a.me)
 
         assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
         b.accounts.firstSync()
@@ -386,6 +390,46 @@ class AccountRepositoryTest {
         // Asked once: the next runs have nothing to ask.
         b.sync()
         assertThat(b.engine.status.value.question).isNull()
+    }
+
+    @Test fun `a phone waits for the likes of whoever turned them on, whatever kind of device that is`() = runTest {
+        a.lib.like(song("A"))
+        aCreates()
+        // The first phone's settings land, its likes and its mark don't (the run is cut short).
+        server.failPostsAfter = 0
+        a.sync()
+        server.failPostsAfter = null
+        b.lib.like(song("B"))
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        b.accounts.firstSync()
+        assertThat(b.engine.status.value.waiting).isTrue()
+        assertThat(b.engine.status.value.question).isNull()
+        assertThat(b.lib.likedTitles()).containsExactly("B")
+        // Once they are in, the second phone compares and asks.
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        b.sync()
+        assertThat(b.engine.status.value.waiting).isFalse()
+        assertThat(b.engine.status.value.question).isNotNull()
+    }
+
+    @Test fun `a playlist deleted on one phone is deleted on every device, whatever the dialog was told`() = runTest {
+        val id = a.lib.addPlaylist("Late night", listOf(song("Gooey")))
+        aCreates()
+        a.sync()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        b.accounts.firstSync()
+        assertThat(b.lib.playlists.values.map { it.name }).containsExactly("Late night")
+        a.sync()
+        a.engine.beforeDelete(id, everywhere = false)
+        a.lib.playlists.remove(id)
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        b.sync()
+        assertThat(b.lib.playlists).isEmpty()
+        // And it does not come back.
+        a.sync()
+        b.sync()
+        assertThat(a.lib.playlists).isEmpty()
+        assertThat(b.lib.playlists).isEmpty()
     }
 
     @Test fun `the same likes on both sides ask nothing`() = runTest {
@@ -603,7 +647,7 @@ class AccountRepositoryTest {
         b.accounts.refresh()
         assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
         assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Denied))
-        assertThat(b.accounts.create(NAME, PASSWORD)).isEqualTo(failed(AccountProblem.Taken))
+        assertThat(b.accounts.create(NAME, PASSWORD, false)).isEqualTo(failed(AccountProblem.Taken))
     }
 
     @Test fun `the account page's facts come from the server - the choice, the code, the expiry`() = runTest {
@@ -611,7 +655,7 @@ class AccountRepositoryTest {
         b.accounts.signIn(NAME, PASSWORD, byCode = false)
         a.accounts.setSharing(true)
         a.accounts.saveRecoveryCode(AccountCrypto.newRecoveryCode())
-        assertThat(b.signedIn.sharing).isNull()
+        assertThat(b.signedIn.sharing).isFalse()
         assertThat(b.accounts.refresh()).isEqualTo(ok)
         assertThat(b.signedIn.sharing).isTrue()
         assertThat(b.signedIn.hasRecoveryCode).isTrue()

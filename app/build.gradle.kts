@@ -233,6 +233,9 @@ android {
             buildConfigField("String", "SYNC_BASE_URL", "\"$syncReleaseBaseUrl\"")
             buildConfigField("String", "SHARE_BASE_URL", "\"\"")
             buildConfigField("Boolean", "WEB_LINK_ENABLED", "true")
+            // Stash accounts (plan 2026-11-29 A2): off in release until the owner's go. Off, no account screen can be
+            // reached and no account route is ever called.
+            buildConfigField("Boolean", "ACCOUNTS_ENABLED", "false")
             manifestPlaceholders["webLinkEnabled"] = "true"
             // ARM only in the release APK. x86/x86_64 were ~71 MB of the universal APK (each ABI
             // carries its own ffmpeg + python zips) for CPUs no phone at minSdk 26 has. This filters
@@ -259,6 +262,7 @@ android {
             buildConfigField("String", "SYNC_BASE_URL", "\"$syncDebugBaseUrl\"")
             buildConfigField("String", "SHARE_BASE_URL", "\"$shareDebugBaseUrl\"")
             buildConfigField("Boolean", "WEB_LINK_ENABLED", "true")
+            buildConfigField("Boolean", "ACCOUNTS_ENABLED", "true")
             manifestPlaceholders["webLinkEnabled"] = "true"
             applicationIdSuffix = ".debug"
             isDebuggable = true

@@ -965,13 +965,11 @@
     <string name="settings_duplicates_confirm_yes">병합 및 제거</string>
     <string name="settings_duplicates_cancel">취소</string>
     <string name="settings_duplicates_merged">병함됨.</string>
-    <string name="settings_your_stash_posture">내 Stash는 기기 자체가 계정입니다. 별도의 계정이나 이메일이 필요하지 않습니다. 휴대폰과 브라우저 간에 공유되는 모든 데이터는 기기 밖으로 전송되기 전에 암호화됩니다.</string>
     <string name="settings_your_stash_supporter_code_here">후원자 인증 코드가 이 휴대폰에 저장되어 있습니다</string>
     <string name="settings_your_stash_section_backups">백업</string>
     <string name="settings_your_stash_section_coming">새 기능</string>
     <string name="settings_your_stash_coming_passkey_title">패스키로 복원</string>
     <string name="settings_spotify_others_syncing">지금 동기화 중입니다.</string>
-    <string name="settings_your_stash_coming_passkey_desc">휴대폰을 분실하더라도 패스키를 사용하면 내 Stash를 복구할 수 있습니다. 이메일도 비밀번호도 필요하지 않습니다.</string>
     <string name="settings_your_stash_coming_backup_title">매일 밤 암호화된 백업</string>
     <string name="settings_cloud_gdrive_saving_to">이제부터 저장 및 백업은 \'%1$s\'로 이동합니다. 이미 저장된 노래는 원래 위치에 유지됩니다.</string>
     <plurals name="settings_cloud_gdrive_waiting_on">

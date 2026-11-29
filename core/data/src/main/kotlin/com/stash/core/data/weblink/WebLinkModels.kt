@@ -20,7 +20,7 @@ object WebLinkCopy {
     const val ACCOUNT_FULL = "Your Stash has all the devices it can hold. Sign one out first."
 
     /** A key change is due in an account's space and this phone doesn't hold the account's key. */
-    const val SIGN_IN_TO_SYNC = "Sign in to Your Stash on this phone to keep syncing."
+    const val SIGN_IN_TO_SYNC = "Sign in to your Stash on this phone to finish."
 
     /** "Unlink everything" on an account's space. */
     const val ACCOUNT_SPACE = "These devices belong to a Stash account. Sign out, or delete the account."

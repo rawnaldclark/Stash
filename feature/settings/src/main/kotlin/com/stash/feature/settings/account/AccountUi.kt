@@ -149,6 +149,16 @@ internal fun AccountGround(content: @Composable () -> Unit) {
     }
 }
 
+/** The same dark ground for a card inside a page (the invitation): the theme only, the system bars stay the page's. */
+@Composable
+internal fun AccountGroundInline(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalStashColors provides StashExtendedColorsDark, LocalIsDarkTheme provides true) {
+        MaterialTheme(colorScheme = StashDarkColorScheme, typography = StashTypography, shapes = StashShapes) {
+            Box(Modifier.background(StashBackground)) { content() }
+        }
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ the covers
 
 /** A cover, or a quiet gradient in the theme's own colours where the library has none to give. */

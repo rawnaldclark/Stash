@@ -233,7 +233,9 @@ class MirrorEngine internal constructor(
         mutex.withLock {
             val r = guard(null) { records.load() } ?: return@withLock
             val mid = r.map.entries.firstOrNull { it.value.localId == localId }?.key ?: return@withLock
-            val allowed = everywhere && canDeleteEverywhere(localId)
+            // An account's space (sync-v1 §11.6): "only here" has no meaning when every device adds its own playlists back
+            // to the chosen ones, so a delete the listener asked for is on every device.
+            val allowed = (everywhere || r.account) && canDeleteEverywhere(localId)
             if (allowed) {
                 // Stamped now: a delete chosen offline still beats an older edit elsewhere when it goes, and loses to a newer one.
                 val wall = clock() + ClockOffset.of(r.samples.map { ClockOffset.Sample(it.sent, it.received, it.serverTime) })
@@ -436,6 +438,7 @@ class MirrorEngine internal constructor(
             // op it sends would be skipped by every reader as from the future, while its base moves past them. Back to now.
             r.last?.let { if (it.wall > info.serverTime + Hlc.MAX_FUTURE_MS) r.last = Hlc(info.serverTime, 0, id.deviceId) }
         }
+        r.account = info.account != null
         if (info.rotationDue || info.epoch > sp.epoch) throw Settle()
         val names = store.roster().filter { it.type == TYPE_WEB }.map { it.displayName }
         _status.update { it.copy(linked = true, otherName = names.singleOrNull() ?: MirrorStatus.OTHERS) }
@@ -531,7 +534,7 @@ class MirrorEngine internal constructor(
     }
 
     /** Writes the settings with [change] (`If-Match` the slot as read; `412 changed` reads it again and makes the change on top). */
-    private suspend fun writeConfig(c: Ctx, change: MirrorChange) {
+    private suspend fun writeConfig(c: Ctx, change: MirrorChange, since: Long? = null) {
         val r = c.r
         repeat(3) { attempt ->
             val cur = c.cfg
@@ -539,7 +542,7 @@ class MirrorEngine internal constructor(
             for ((k, dir) in change.dirs) {
                 val kc = cur.of(k)
                 // Turned on: what the space held of it from before is stale (since = the log's head, which this run pulled to).
-                next = next.with(k, if (kc.dir == Dir.OFF && dir != Dir.OFF) KindConfig(dir, r.seen, c.me) else kc.copy(dir = dir))
+                next = next.with(k, if (kc.dir == Dir.OFF && dir != Dir.OFF) KindConfig(dir, since ?: r.seen, c.me) else kc.copy(dir = dir))
             }
             change.newOnes?.let { next = next.copy(newOnes = it) }
             val ids = next.ids.toMutableList()
@@ -1010,10 +1013,17 @@ class MirrorEngine internal constructor(
         // Who waits for whose `joined` mark (sync-v1 §7.4, pinned by mirror-vectors.json "wait").
         val browsers = c.roster.filterValues { it == TYPE_WEB }.keys
         val markOf = { d: String -> MirrorView.joinMark(Kind.LIKES, kc.since, d) in view.joined }
-        r.waiting = when (val w = MirrorView.likesJoinWait("phone", c.me, kc.dir, kc.by, c.me, browsers)) {
-            null -> false
-            MirrorView.ANY_BROWSER -> browsers.none(markOf)
-            else -> !markOf(w)
+        r.waiting = if (c.info.account != null) {
+            // An account's space (sync-v1 §11.6): one rule for every device. It waits for the mark of whoever turned likes
+            // on, unless that is this phone, or is unknown or no longer one of the devices.
+            val by = kc.by
+            by != null && by != c.me && c.info.devices.any { it.id == by } && !markOf(by)
+        } else {
+            when (val w = MirrorView.likesJoinWait("phone", c.me, kc.dir, kc.by, c.me, browsers)) {
+                null -> false
+                MirrorView.ANY_BROWSER -> browsers.none(markOf)
+                else -> !markOf(w)
+            }
         }
         if (r.waiting) {
             r.question = null
@@ -1087,7 +1097,10 @@ class MirrorEngine internal constructor(
         val mapped = c.r.map.values.mapTo(HashSet()) { it.localId }
         val fresh = lib.playlists().filter { it.id !in mapped && !it.ro }.map { it.id }
         if (dirs.isEmpty() && cfg.newOnes && fresh.isEmpty()) return
-        writeConfig(c, MirrorChange(dirs = dirs, add = fresh, newOnes = if (cfg.newOnes) null else true))
+        // With no settings in the space at all (nothing ever mirrored there) `since` is 0 (sync-v1 §11.6); a kind that was
+        // off gets the log position this run pulled to, as any device turning it on does.
+        val never = c.r.configServerAt == 0L
+        writeConfig(c, MirrorChange(dirs = dirs, add = fresh, newOnes = if (cfg.newOnes) null else true), since = if (never) 0L else null)
     }
 
     /** "Mirror new playlists too": playlists made here since it was turned on join the chosen ones. */

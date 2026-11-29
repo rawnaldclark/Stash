@@ -191,14 +191,15 @@ class AccountRepository internal constructor(
     // -------------------------------------------------------------------------------------------- create
 
     /**
-     * Makes the account [name] with [password]. A phone that is linked turns its space into the account's (nothing moves);
-     * one that is not makes a new space with itself in it. The listening choice and the recovery code follow as their own
-     * steps ([setSharing], [saveRecoveryCode]): the account exists from here on, so a taken name is found before either.
+     * Makes the account [name] with [password] and the listening choice [sharing] (it travels in the request, with the
+     * wording's version: an account is never made without one). A phone that is linked turns its space into the account's
+     * (nothing moves); one that is not makes a new space with itself in it. No recovery code yet: "I've saved it" on the
+     * next step registers one ([saveRecoveryCode]), "Skip anyway" none ([skipRecoveryCode]). As the web does (sync-v1 §11.5).
      */
-    suspend fun create(name: String, password: String): AccountResult = act {
+    suspend fun create(name: String, password: String, sharing: Boolean): AccountResult = act {
         if (!AccountRules.isName(name) || AccountRules.checkPassword(password, name) != null) throw Stop(AccountProblem.NotAllowed)
         val passwordHash = SyncCrypto.sha256(AccountCrypto.passwordBytes(password))
-        val again = pending?.takeIf { it.name == name && SyncCrypto.sameBytes(it.passwordHash, passwordHash) }
+        val again = pending?.takeIf { it.name == name && SyncCrypto.sameBytes(it.passwordHash, passwordHash) && it.body.record?.on == sharing }
         if (again == null) {
             pending = null
             // The slow part first, before anything is made or changed.
@@ -206,16 +207,16 @@ class AccountRepository internal constructor(
             val keys = derive(password, kdf)
             val account = AccountCrypto.newAccountKey()
             val vaultPw = AccountCrypto.sealVault(keys.wrapKey, account.pkcs8(), name, AccountCrypto.VAULT_PASSWORD)
-            repo.locked { prepareCreate(name, passwordHash, kdf, keys, account, vaultPw) }
+            repo.locked { prepareCreate(name, passwordHash, kdf, keys, account, vaultPw, RecordChoice(sharing, RECORD_WORDING)) }
         }
         repo.locked { sendCreate() }
     }
 
-    private suspend fun prepareCreate(name: String, passwordHash: ByteArray, kdf: AccountKdf, keys: PasswordKeys, account: AccountKey, vaultPw: AccountVault) {
+    private suspend fun prepareCreate(name: String, passwordHash: ByteArray, kdf: AccountKdf, keys: PasswordKeys, account: AccountKey, vaultPw: AccountVault, record: RecordChoice) {
         var id = store.identity()
         var sp = store.space()
         val common = { envelope: com.stash.core.data.weblink.SyncEnvelope, space: AccountSpace ->
-            AccountCreateBody(name, kdf, Base64Url.encode(keys.authKey), vaultPw, Base64Url.encode(account.pub), envelope = envelope, space = space)
+            AccountCreateBody(name, kdf, Base64Url.encode(keys.authKey), vaultPw, Base64Url.encode(account.pub), record = record, envelope = envelope, space = space)
         }
         if (id != null && sp != null) {
             // Linked: the space becomes the account's. Its key must be current and sealed for the devices that hold it.
@@ -262,7 +263,8 @@ class AccountRepository internal constructor(
             LocalAccount(
                 name = created.name, spaceId = created.spaceId, keyEpoch = created.keyEpoch,
                 pub = Base64Url.encode(p.account.pub), pkcs8 = Base64Url.encode(p.account.pkcs8()),
-                recovery = false, expiresAt = created.expiresAt, setup = LocalAccount.SETUP_RECORD,
+                record = p.body.record?.let { AccountRecord(it.on, created.createdAt, it.wording) },
+                recovery = false, expiresAt = created.expiresAt, setup = LocalAccount.SETUP_RECOVERY,
             ),
         )
         repo.refreshLocked()

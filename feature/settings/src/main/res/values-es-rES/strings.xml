@@ -817,7 +817,6 @@
     <string name="settings_web_link_confirm_body_before_code">"Tu equipo te pedirá que verifiques "</string>
     <string name="settings_web_link_confirm_body_after_code">. Verá lo que reproduces aquí y puedes elegir reflejar tu biblioteca con ella.</string>
     <string name="settings_web_link_action_rename">Renombrar</string>
-    <string name="settings_your_stash_posture">Tu Stash son tus dispositivos. Sin cuenta, sin correo. Lo que tu dispositivo y tus navegadores comparten entre ellos va cifrado antes de salir de ellos.</string>
     <string name="settings_your_stash_cloud_connect_title">Conectar tu almacenamiento en la nube</string>
     <string name="settings_your_stash_cloud_signed_out">Sesión cerrada en este dispositivo: vuelve a conectarte</string>
     <string name="settings_your_stash_section_backups">Copias de seguridad</string>
@@ -896,7 +895,6 @@
     </plurals>
     <string name="settings_summary_connected_count">%1$d conectadas</string>
     <string name="settings_addons_page_asked">Se pidió el {0,selectordinal,one{#.º}two{#.º}few{#.º}other{#.º}} de {1}</string>
-    <string name="settings_your_stash_coming_passkey_desc">Si pierdes el dispositivo, una clave de acceso devuelve tu Stash. Sin correo, sin contraseña.</string>
     <string name="settings_mirror_keep_likes">Conservar los Me gusta</string>
     <string name="settings_mirror_switch_off_note">Desactivar uno deja de reflejarlo y cada copia se queda donde está.</string>
     <string name="settings_addons_use_lossless">Sin pérdida</string>

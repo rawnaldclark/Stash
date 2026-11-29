@@ -64,7 +64,21 @@ import com.stash.core.data.weblink.WebLinkCopy
 import com.stash.core.data.weblink.inbox.IncomingSend
 import com.stash.core.ui.components.GlassCard
 import com.stash.core.ui.theme.StashTheme
+import com.stash.core.data.weblink.account.AccountState
 import com.stash.feature.settings.SupporterClaim
+import com.stash.feature.settings.account.AccountDevices
+import com.stash.feature.settings.account.AccountFooter
+import com.stash.feature.settings.account.AccountHeader
+import com.stash.feature.settings.account.AccountInvitation
+import com.stash.feature.settings.account.AccountListening
+import com.stash.feature.settings.account.AccountMemberCard
+import com.stash.feature.settings.account.AccountNotices
+import com.stash.feature.settings.account.AccountPageViewModel
+import com.stash.feature.settings.account.AccountSigningIn
+import com.stash.feature.settings.account.AccountStart
+import com.stash.feature.settings.account.DeleteAccountDialog
+import com.stash.feature.settings.account.confirmScreenLock
+import com.stash.feature.settings.account.problemText
 import com.stash.feature.settings.SupporterRow
 import com.stash.feature.settings.SupporterViewModel
 import com.stash.feature.settings.WebLibraryExportSheet
@@ -107,7 +121,24 @@ fun YourStashScreen(
     mirrorVm: MirrorViewModel = hiltViewModel(),
     supporterVm: SupporterViewModel = hiltViewModel(),
     sources: YourStashViewModel = hiltViewModel(),
+    /** Opens the account flow at one of [AccountStart]'s places; null while accounts are switched off (release builds). */
+    onOpenAccount: ((String) -> Unit)? = null,
+    accountVm: AccountPageViewModel = hiltViewModel(),
 ) {
+    // Stash accounts (optional; plan 2026-11-29 A2). Off: nothing below reads or shows anything of them.
+    val accountsOn = accountVm.enabled && onOpenAccount != null
+    val accountState by accountVm.state.collectAsStateWithLifecycle()
+    val accountBusy by accountVm.busy.collectAsStateWithLifecycle()
+    val accountProblem by accountVm.problem.collectAsStateWithLifecycle()
+    val accountCovers by accountVm.covers.collectAsStateWithLifecycle()
+    val signedIn = if (accountsOn) accountState as? AccountState.SignedIn else null
+    var signOutPhone by remember { mutableStateOf(false) }
+    var deleteAccount by remember { mutableStateOf(false) }
+    var newCodeAsk by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lockTitle = stringResource(R.string.account_lock_title)
+    val lockForPassword = stringResource(R.string.account_lock_subtitle_password)
+    val lockForEverywhere = stringResource(R.string.account_lock_subtitle_everywhere)
     val mirror by mirrorVm.status.collectAsStateWithLifecycle()
     val mirrorMessage by mirrorVm.message.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
@@ -134,39 +165,101 @@ fun YourStashScreen(
         viewModel.refresh()
         inboxVm.refresh()
         mirrorVm.refresh()
+        if (accountsOn) accountVm.refresh()
         onPauseOrDispose { }
     }
 
     Box(Modifier.fillMaxSize()) {
         SettingsScaffold(title = stringResource(R.string.settings_your_stash_title), onBack = onBack) {
-            PostureLine()
-            DevicesSection(
-                devices = ui.devices,
-                pairing = pairing,
-                busy = busy,
-                onPick = { picked = it },
-                onScan = viewModel::startScan,
-                pairingPanel = {
+            if (signedIn != null && onOpenAccount != null) {
+                // Signed in (mockup Account.dc.html): who, the devices, the listening switch, signing in, and the ways out.
+                val linked = ui.devices as? YourStashDevices.Linked
+                AccountHeader(signedIn.name, linked?.rows?.size ?: 1, syncing = mirror.busy, covers = accountCovers)
+                linked?.problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                AccountNotices(signedIn, likesQuestion = mirror.question != null, onOpen = onOpenAccount, onPasswordNoticeShown = accountVm::passwordNoticeShown)
+                if (pairing != PairingState.Idle) {
                     PairingPanel(pairing, onLink = viewModel::confirm, onClose = viewModel::closePairing, onScanAgain = viewModel::startScan)
-                },
-            )
-            ui.linkFeatures?.let { link ->
-                LinkFeatures(
-                    canSend = link.canSend,
-                    busy = busy,
-                    handoffOn = handoffOn,
-                    onHandoff = viewModel::setHandoffEnabled,
-                    sends = sends,
-                    onSendLibrary = exportVm::openPicker,
-                    onOpenSend = { openSend = it },
-                    mirror = { MirrorSection(mirror, mirrorVm) },
+                }
+                val rows = linked?.rows.orEmpty().map { it.device to seenText(it.seen) }
+                AccountDevices(
+                    devices = rows,
+                    busy = busy || accountBusy,
+                    onSignOut = { removing = it },
+                    onRename = { renaming = it },
+                    onAdd = viewModel::startScan,
                 )
+                AccountListening(signedIn.sharing, busy = accountBusy, onChange = accountVm::setSharing)
+                AccountSigningIn(
+                    hasRecoveryCode = signedIn.hasRecoveryCode,
+                    busy = accountBusy,
+                    // The screen lock first: this phone can set a new password without the old one (design 4.4).
+                    onChangePassword = { confirmScreenLock(context, lockTitle, lockForPassword) { onOpenAccount(AccountStart.PASSWORD) } },
+                    onRecoveryCode = { if (signedIn.hasRecoveryCode) newCodeAsk = true else onOpenAccount(AccountStart.NEW_CODE) },
+                    onEverywhere = { confirmScreenLock(context, lockTitle, lockForEverywhere) { onOpenAccount(AccountStart.EVERYWHERE) } },
+                )
+                ui.linkFeatures?.let { link ->
+                    // Everything mirrors both ways in an account: there are no directions to choose, so no Mirror section.
+                    LinkFeatures(
+                        canSend = link.canSend,
+                        busy = busy,
+                        handoffOn = handoffOn,
+                        onHandoff = viewModel::setHandoffEnabled,
+                        sends = sends,
+                        onSendLibrary = exportVm::openPicker,
+                        onOpenSend = { openSend = it },
+                        mirror = { },
+                    )
+                }
+                SupporterSection(ui.supporter, onClaim = { claimOpen = true })
+                CloudSection(ui.cloud, onOpenCloud)
+                BackupsSection(ui.backups, onBackupShortcut)
+                AccountFooter(busy = busy || accountBusy, onSignOut = { signOutPhone = true }, onDelete = { deleteAccount = true })
+            } else {
+                if (accountsOn && onOpenAccount != null) {
+                    // Signed out: the invitation, then everything the page had before under "Without an account".
+                    when (val a = accountState) {
+                        is AccountState.Member -> AccountMemberCard(a.name, accountCovers, onSignIn = { onOpenAccount(AccountStart.SIGN_IN) })
+                        is AccountState.SignedOut -> AccountInvitation(
+                            accountCovers,
+                            onCreate = { onOpenAccount(AccountStart.CREATE) },
+                            onSignIn = { onOpenAccount(AccountStart.SIGN_IN) },
+                        )
+                        else -> Unit
+                    }
+                    SettingsSectionLabel(stringResource(R.string.account_without_account))
+                }
+                PostureLine()
+                DevicesSection(
+                    devices = ui.devices,
+                    pairing = pairing,
+                    busy = busy,
+                    onPick = { picked = it },
+                    onScan = viewModel::startScan,
+                    pairingPanel = {
+                        PairingPanel(pairing, onLink = viewModel::confirm, onClose = viewModel::closePairing, onScanAgain = viewModel::startScan)
+                    },
+                )
+                ui.linkFeatures?.let { link ->
+                    LinkFeatures(
+                        canSend = link.canSend,
+                        busy = busy,
+                        handoffOn = handoffOn,
+                        onHandoff = viewModel::setHandoffEnabled,
+                        sends = sends,
+                        onSendLibrary = exportVm::openPicker,
+                        onOpenSend = { openSend = it },
+                        // In an account's space (this phone was added by a code) everything mirrors: nothing to choose.
+                        mirror = { if (!(accountsOn && accountState is AccountState.Member)) MirrorSection(mirror, mirrorVm) },
+                    )
+                }
+                SupporterSection(ui.supporter, onClaim = { claimOpen = true })
+                CloudSection(ui.cloud, onOpenCloud)
+                BackupsSection(ui.backups, onBackupShortcut)
+                // With accounts, a password and a recovery code are how Your Stash comes back: the passkey line is gone.
+                ComingSection(if (accountsOn) ui.coming - YourStashComing.PASSKEY_RECOVERY else ui.coming)
+                // An account's space is left by signing out, or deleted with the account: never unlinked from under it.
+                if (ui.linkFeatures != null && !(accountsOn && accountState is AccountState.Member)) UnlinkSection(busy, onUnlinkAll = { unlinkAll = true })
             }
-            SupporterSection(ui.supporter, onClaim = { claimOpen = true })
-            CloudSection(ui.cloud, onOpenCloud)
-            BackupsSection(ui.backups, onBackupShortcut)
-            ComingSection(ui.coming)
-            if (ui.linkFeatures != null) UnlinkSection(busy, onUnlinkAll = { unlinkAll = true })
         }
         if (scanning) {
             BackHandler(onBack = viewModel::stopScan)
@@ -203,9 +296,9 @@ fun YourStashScreen(
     }
     removing?.let { d ->
         ConfirmDialog(
-            title = stringResource(R.string.settings_web_link_remove_device_title, d.name),
-            text = stringResource(R.string.settings_web_link_remove_device_desc),
-            confirm = stringResource(R.string.settings_web_link_action_remove),
+            title = if (signedIn != null) stringResource(R.string.account_device_sign_out_title, d.name) else stringResource(R.string.settings_web_link_remove_device_title, d.name),
+            text = stringResource(if (signedIn != null) R.string.account_device_sign_out_body else R.string.settings_web_link_remove_device_desc),
+            confirm = stringResource(if (signedIn != null) R.string.account_device_sign_out else R.string.settings_web_link_action_remove),
             onConfirm = { viewModel.remove(d.id); removing = null },
             onDismiss = { removing = null },
         )
@@ -217,6 +310,38 @@ fun YourStashScreen(
             confirm = stringResource(R.string.settings_web_link_action_unlink_everything),
             onConfirm = { viewModel.unlinkEverything(); unlinkAll = false },
             onDismiss = { unlinkAll = false },
+        )
+    }
+    if (signOutPhone) {
+        ConfirmDialog(
+            title = stringResource(R.string.account_sign_out_phone_title),
+            text = stringResource(R.string.account_sign_out_phone_body),
+            confirm = stringResource(R.string.account_device_sign_out),
+            onConfirm = { accountVm.signOut(); signOutPhone = false },
+            onDismiss = { signOutPhone = false },
+        )
+    }
+    if (newCodeAsk) {
+        ConfirmDialog(
+            title = stringResource(R.string.account_new_code_confirm_title),
+            text = stringResource(R.string.account_new_code_confirm_body),
+            confirm = stringResource(R.string.account_new_code_confirm_action),
+            onConfirm = { newCodeAsk = false; onOpenAccount?.invoke(AccountStart.NEW_CODE) },
+            onDismiss = { newCodeAsk = false },
+        )
+    }
+    if (deleteAccount) {
+        // Closes itself once the account is gone (the page turns to its signed-out self).
+        if (signedIn == null) deleteAccount = false
+        DeleteAccountDialog(busy = accountBusy, onDelete = accountVm::deleteAccount, onDismiss = { deleteAccount = false })
+    }
+    accountProblem?.let { p ->
+        AlertDialog(
+            onDismissRequest = accountVm::problemShown,
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.large,
+            text = { Text(problemText(p, passwordOnly = accountVm.problemIsPassword), style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = { TextButton(onClick = accountVm::problemShown) { Text(stringResource(R.string.settings_ok)) } },
         )
     }
     mirrorMessage?.let { m ->
