@@ -10,7 +10,9 @@ routes = [
   { pattern = "sync.stashfm.app", custom_domain = true },
 ]
 
-# Secret (never in this file): PLAYER_KEY, the value the player Worker sends as X-Stash-Player-Key (README "Deploy").
+# Secrets (never in this file): PLAYER_KEY, the value the player Worker sends as X-Stash-Player-Key (README "Deploy"), and
+# ACCOUNT_SALT_KEY, a random value that only this Worker holds (README "Accounts"): it makes the salt answered for a Stash name
+# that doesn't exist, and hashes the network a wrong guess came from. Without it every account route answers 503.
 
 # One SQLite Durable Object per sync space, and one short-lived one per pairing code.
 [[durable_objects.bindings]]
@@ -27,11 +29,21 @@ class_name = "PairSlot"
 name = "QUOTAS"
 class_name = "Quota"
 
+# One object per Stash name (README "Accounts"): the account, or for 30 days the hold on a deleted name.
+[[durable_objects.bindings]]
+name = "ACCOUNTS"
+class_name = "Account"
+
 # stash-sync has never been deployed (checked 2026-10-10: `wrangler deployments list` → 10007), so v1 still lists every class.
 # After the first deploy, never edit v1: a new class needs a new tag.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SyncSpace", "PairSlot", "Quota"]
+
+# Accounts (plan 2026-11-28 A1): a new class, so a new tag. v1 is never edited.
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Account"]
 
 # Rate limits per client (spec §6.4). A ratelimits binding carries ONE fixed limit and a period of 10 or 60 s.
 # namespace_id must be unique in the account: 1001 (lossless relay), 2001–2009 (share), 2020–2021 (mailer) are taken.
@@ -56,6 +68,13 @@ simple = { limit = 10, period = 60 }
 name = "OPEN_RL"
 namespace_id = "2033"
 simple = { limit = 60, period = 60 }
+
+# Every account route and the join by ticket, per IP: asking for a name's parameters, signing in, signing up. The wider of the
+# two guessing limits (the narrower one, per name and network, lives in the account's object).
+[[ratelimits]]
+name = "ACCOUNT_RL"
+namespace_id = "2034"
+simple = { limit = 20, period = 60 }
 
 # Every space call and the browser's pairing calls, per IP (the player forwards the browser's IP).
 [[ratelimits]]
