@@ -92,7 +92,8 @@ function addFail(kept, net, now) {
 }
 
 /**
- * One try at a proof from `net`: `{ fails }` when it is right, `{ refused, fails? }` when the network must wait (nothing is
+ * One try at a proof from `net`: `{ fails? }` when it is right (the guesses to store, when this network had any counted),
+ * `{ refused, fails? }` when the network must wait (nothing is
  * compared then, so waiting can't be skipped by being right) or the proof is wrong. `stored` is the hash on record, or null
  * when there is none (no such account, or no recovery code): the same compare runs against a hash nothing matches, so a name
  * that doesn't exist costs the same and answers the same as a wrong password.
@@ -106,6 +107,7 @@ function tryProof(fails, net, given, stored, now) {
     }
     const same = sameText(given, stored ?? NO_HASH);
     if (same && stored != null) {
+        if (!f) return {};
         const { [net]: _, ...rest } = kept;
         return { fails: rest };
     }
@@ -180,7 +182,7 @@ export function loginAccount(a, fails, { net, kind, proofHash, device, ticketHas
         record: live.record,
         recovery: live.recHash !== null,
     };
-    return { status: 200, body, state, fails: t.fails };
+    return { status: 200, body, state, ...(t.fails ? { fails: t.fails } : {}) };
 }
 
 /**
@@ -256,7 +258,7 @@ export function removeAccount(a, fails, { spaceId, net, authHash }, now) {
     if (!mine(a, spaceId)) return noAccount();
     const t = tryProof(fails, net, authHash, a.authHash, now);
     if (t.refused) return { ...t.refused, ...(t.fails ? { fails: t.fails } : {}) };
-    return { status: 204, body: null, state: tombstone(a, now), fails: t.fails };
+    return { status: 204, body: null, state: tombstone(a, now), ...(t.fails ? { fails: t.fails } : {}) };
 }
 
 // ---------------------------------------------------------------- lifetime
