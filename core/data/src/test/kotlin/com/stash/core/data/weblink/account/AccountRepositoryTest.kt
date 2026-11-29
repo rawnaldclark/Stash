@@ -2,12 +2,14 @@ package com.stash.core.data.weblink.account
 
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.weblink.Base64Url
+import com.stash.core.data.weblink.DeviceAuth
 import com.stash.core.data.weblink.DeviceTrust
 import com.stash.core.data.weblink.FakeBrowser
 import com.stash.core.data.weblink.FakeSyncServer
 import com.stash.core.data.weblink.InMemoryWebLinkStore
 import com.stash.core.data.weblink.PairingSession
 import com.stash.core.data.weblink.PairingState
+import com.stash.core.data.weblink.SyncApi
 import com.stash.core.data.weblink.SyncCrypto
 import com.stash.core.data.weblink.SyncErrorCode
 import com.stash.core.data.weblink.SyncResult
@@ -757,6 +759,28 @@ class AccountRepositoryTest {
         assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
         assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Denied))
         assertThat(b.accounts.create(NAME, PASSWORD, false)).isEqualTo(failed(AccountProblem.Taken))
+    }
+
+    @Test fun `deleting the account never says unlinked from a browser, even when a sync meets the deleted space first`() = runTest {
+        a.link() // a browser in the space: an unlink would name it
+        aCreates()
+        // This phone's own sync reaches the server between the deletion and the phone's wipe, and meets `401 revoked`.
+        val racing = object : SyncApi by server {
+            override suspend fun accountDelete(auth: DeviceAuth, spaceId: String, body: AccountDeleteBody): SyncResult<Unit> =
+                server.accountDelete(auth, spaceId, body).also { a.repo.refresh() }
+        }
+        val accounts = AccountRepository(racing, a.store, a.repo, a.keeper, quick, a.engine, { a.model })
+        accounts.load()
+        assertThat(accounts.deleteAccount(PASSWORD)).isEqualTo(ok)
+        assertThat(a.repo.status.value).isEqualTo(WebLinkStatus.NotLinked)
+        assertThat(a.repo.notice.value).isNull()
+        assertThat(accounts.state.value).isEqualTo(AccountState.SignedOut(linked = false))
+
+        // The quiet ends with the deletion: a plain link that another device removes later still says so.
+        a.link("Firefox on Linux")
+        server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
+        assertThat(a.repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.unlinkedFrom("Firefox on Linux"))
     }
 
     @Test fun `the account page's facts come from the server - the choice, the code, the expiry`() = runTest {

@@ -665,9 +665,12 @@ class AccountRepository internal constructor(
         }
     }
 
-    /** Sign out of this phone: it removes itself from the account's devices. Nothing is deleted from the library. */
+    /**
+     * Sign out of this phone: it removes itself from the account's devices. Nothing is deleted from the library. The phone
+     * ends its own link here, so nothing on the way says "Unlinked from …" ([WebLinkRepository.endingOwnLink]).
+     */
     suspend fun signOut(): AccountResult = act {
-        when (val r = repo.leave()) {
+        when (val r = repo.endingOwnLink { repo.leave() }) {
             is WebLinkResult.Failed -> throw Stop(AccountProblem.Offline.takeIf { r.message == com.stash.core.data.weblink.WebLinkCopy.OFFLINE } ?: AccountProblem.Unfinished)
             else -> Unit
         }
@@ -678,18 +681,24 @@ class AccountRepository internal constructor(
     /**
      * Deletes the account: the name, the vaults and the space on the server. Needs the password (its proof stops a mistake).
      * Every device keeps its library.
+     *
+     * From the server's answer to this phone's wipe, anything else of this phone's that reaches the server (a sync, a page
+     * refresh queued on the link's lock) meets `401 revoked`: that is this deletion, so it says nothing
+     * ([WebLinkRepository.endingOwnLink]). The page says "deleted" in its own words.
      */
     suspend fun deleteAccount(password: String): AccountResult = act {
         val (a, id) = signedIn()
         val kdf = api.accountStart(a.name).orStop().kdf
         val keys = derive(password, kdf)
-        api.accountDelete(auth(id), a.spaceId, AccountDeleteBody(Base64Url.encode(keys.authKey))).orStop()
-        repo.locked {
-            store.wipe()
-            keeper.forget()
+        repo.endingOwnLink {
+            api.accountDelete(auth(id), a.spaceId, AccountDeleteBody(Base64Url.encode(keys.authKey))).orStop()
+            repo.locked {
+                store.wipe()
+                keeper.forget()
+            }
+            engine?.forget()
+            repo.refresh()
         }
-        engine?.forget()
-        repo.refresh()
     }
 
     // -------------------------------------------------------------------------------------------- plumbing

@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -354,6 +355,14 @@ fun YourStashScreen(
         // Closes itself once the account is gone (the page turns to its signed-out self).
         if (signedIn == null) deleteAccount = false
         DeleteAccountDialog(busy = accountBusy, onDelete = accountVm::deleteAccount, onDismiss = { deleteAccount = false })
+    }
+    // This phone deleted its account: said once, in the account's words, as the flow says its own confirmations.
+    val accountDeleted by accountVm.deleted.collectAsStateWithLifecycle()
+    LaunchedEffect(accountDeleted) {
+        if (accountDeleted) {
+            android.widget.Toast.makeText(context, R.string.account_deleted, android.widget.Toast.LENGTH_LONG).show()
+            accountVm.deletedShown()
+        }
     }
     accountProblem?.let { p ->
         AlertDialog(

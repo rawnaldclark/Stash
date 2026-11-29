@@ -7,6 +7,7 @@ import com.stash.core.data.weblink.store.LinkIdentity
 import com.stash.core.data.weblink.store.LinkedSpace
 import com.stash.core.data.weblink.store.RosterEntry
 import com.stash.core.data.weblink.store.WebLinkStore
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +44,27 @@ class WebLinkRepository @Inject constructor(
 
     fun noticeShown() {
         _notice.value = null
+    }
+
+    /**
+     * How many of this phone's own endings of its link are running ([endingOwnLink]). A `401 revoked` met meanwhile is that
+     * ending seen from another call (a sync that reaches the server between the account's deletion and this phone's own
+     * wipe), not another device unlinking this one: it clears the link the same way, but brings no "Unlinked from …" notice.
+     */
+    private val ownEndings = AtomicInteger(0)
+
+    /**
+     * Runs [block], which ends this phone's link itself (an account's "Sign out of this phone" or "Delete account"): any
+     * unlink seen while it runs says nothing ([unlinked]); the caller says what happened in its own words. A plain link
+     * removed by another device still says "Unlinked from …", as before.
+     */
+    suspend fun <T> endingOwnLink(block: suspend () -> T): T {
+        ownEndings.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            ownEndings.decrementAndGet()
+        }
     }
 
     /** Reads the space: device list, labels, keys after a rotation elsewhere, and the rotation a removal left due. */
@@ -406,7 +428,10 @@ class WebLinkRepository @Inject constructor(
         return WebLinkResult.Failed(WebLinkCopy.UNFINISHED)
     }
 
-    /** Deletes the local link state after a `401 revoked` (or a lost key): the library stays as it is. */
+    /**
+     * Deletes the local link state after a `401 revoked` (or a lost key): the library stays as it is. Says "Unlinked from …"
+     * once, unless this phone is ending the link itself ([endingOwnLink]).
+     */
     internal suspend fun unlinked(selfRemove: Boolean = false): WebLinkResult {
         val first = store.roster().firstOrNull { it.type == TYPE_WEB }?.displayName ?: "Stash on the web"
         if (selfRemove) {
@@ -418,7 +443,7 @@ class WebLinkRepository @Inject constructor(
         accounts.forget()
         _status.value = WebLinkStatus.NotLinked
         val notice = WebLinkCopy.unlinkedFrom(first)
-        _notice.value = notice
+        if (ownEndings.get() == 0) _notice.value = notice
         return WebLinkResult.Unlinked(notice)
     }
 

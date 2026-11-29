@@ -146,6 +146,14 @@ class AccountPageViewModel @Inject constructor(
     var problemIsPassword = false
         private set
 
+    private val _deleted = MutableStateFlow(false)
+
+    /**
+     * This phone just deleted its account: the page says so once in its own words ([deletedShown] after), never in the old
+     * link's ("Unlinked from …", which the repository keeps quiet while the phone ends its own link).
+     */
+    val deleted: StateFlow<Boolean> = _deleted.asStateFlow()
+
     init {
         if (enabled) viewModelScope.launch { accounts.load() }
     }
@@ -163,7 +171,11 @@ class AccountPageViewModel @Inject constructor(
 
     fun signOut() = act { accounts.signOut() }
 
-    fun deleteAccount(password: String) = act(password = true) { accounts.deleteAccount(password) }
+    fun deleteAccount(password: String) = act(password = true, onOk = { _deleted.value = true }) { accounts.deleteAccount(password) }
+
+    fun deletedShown() {
+        _deleted.value = false
+    }
 
     fun passwordNoticeShown() {
         viewModelScope.launch { accounts.passwordNoticeShown() }
@@ -173,15 +185,17 @@ class AccountPageViewModel @Inject constructor(
         _problem.value = null
     }
 
-    private fun act(password: Boolean = false, block: suspend () -> AccountResult) {
+    private fun act(password: Boolean = false, onOk: () -> Unit = {}, block: suspend () -> AccountResult) {
         if (_busy.value) return
         _busy.value = true
         viewModelScope.launch {
             try {
-                val r = block()
-                if (r is AccountResult.Failed) {
-                    problemIsPassword = password
-                    _problem.value = r.problem
+                when (val r = block()) {
+                    is AccountResult.Failed -> {
+                        problemIsPassword = password
+                        _problem.value = r.problem
+                    }
+                    AccountResult.Ok -> onOk()
                 }
             } finally {
                 _busy.value = false

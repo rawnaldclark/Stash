@@ -1696,6 +1696,8 @@
     <string name="account_delete_action">Delete account</string>
     <string name="account_delete_title">Delete your account?</string>
     <string name="account_delete_body">Your Stash name and the online copy of your library are deleted for good. Every device keeps its own library. Type your password to confirm.</string>
+    <!-- After this phone deletes its own account (a toast, as the flow's other confirmations are). -->
+    <string name="account_deleted">Your account is deleted. This phone keeps its library.</string>
     <string name="account_page_note">Signing out never deletes anything from this phone. An account nobody opens for 4 months is deleted.</string>
     <string name="account_password_changed_elsewhere">Password changed on another device</string>
     <string name="account_finish_setup_title">Finish setting up</string>
