@@ -434,6 +434,10 @@ new files to keep the overlap to a few lines.
 
 ## 8. Questions for the owner
 
+**Answered 2026-11-29**, each as recommended: (1) merge the stack first: done, stash-desktop main `0dbf6a4` (#19), `658bb48`
+(#20), `f7bc010` (#21), so `feat/accounts-desktop` is cut from `f7bc010` or later; (2) no Windows Hello prompt in A4; (3) smart
+playlists and followed YouTube lists stay on the computer in A4.
+
 1. **Should the open desktop stack (#19 → #20 → #21, "Bring in your music") be merged before A4 starts**, so A4 is cut from a main
    that has it? Recommendation: yes. It is what your PC app runs, and A4 builds on the same song-finding and library code it
    changes; starting first means rebasing the mirror's library code over it.
