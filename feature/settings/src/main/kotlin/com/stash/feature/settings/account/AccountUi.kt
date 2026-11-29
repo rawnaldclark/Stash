@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -717,6 +716,10 @@ internal fun LengthMeter(filled: Int, total: Int, modifier: Modifier = Modifier)
 /**
  * A choice as a picture, not a radio button: the words on the left, a fan of the listener's covers on the right.
  *
+ * The words never sit on a cover: their column ends [TILE_GAP] before the art starts to show ([tileLayout]), and the veil is
+ * solid ground under them and fades only over the art. A tile too narrow for both slides its fan right, off the tile's edge,
+ * rather than squeeze the words; words longer than the tile (a large font) make it taller rather than spill out of it.
+ *
  * @param selected true: outlined in white with a tick. false: dimmed, because the other one is chosen. null: nothing is
  *   chosen yet, so neither is marked.
  * @param hush the covers are out of focus behind a lock ("Keep it private").
@@ -740,10 +743,10 @@ internal fun ChoiceTile(
     val shape = RoundedCornerShape(if (small) 20.dp else 24.dp)
     val chosen = stringResource(R.string.account_cd_chosen)
     val notChosen = stringResource(R.string.account_cd_not_chosen)
-    Box(
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .height(if (small) 112.dp else 184.dp)
+            .heightIn(min = if (small) 112.dp else 184.dp)
             .graphicsLayer { alpha = if (selected == false) 0.62f else 1f }
             .then(if (selected == true) Modifier.border(2.dp, Color.White, RoundedCornerShape(if (small) 23.dp else 27.dp)).padding(5.dp) else Modifier.padding(5.dp))
             .clip(shape)
@@ -754,43 +757,51 @@ internal fun ChoiceTile(
                 stateDescription = if (selected == true) chosen else notChosen
             },
     ) {
+        val fanGeometry = if (small) SMALL_FAN else LARGE_FAN
+        val shown = when (fan) {
+            1 -> listOf(2)
+            2 -> listOf(0, 1)
+            else -> listOf(0, 1, 2)
+        }
+        val layout = tileLayout(maxWidth, fanGeometry, shown)
         // The covers, on the right.
-        val art = if (small) 84.dp else 128.dp
         val artShape = RoundedCornerShape(if (small) 12.dp else 14.dp)
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .width(if (small) 170.dp else 230.dp)
-                .offset(x = if (small) 14.dp else 22.dp)
-                .then(if (hush) Modifier.blur(9.dp).alpha(0.8f) else Modifier),
-        ) {
-            val tops = if (small) listOf(10.dp, 0.dp, 10.dp) else listOf(18.dp, 0.dp, 16.dp)
-            val rights = if (small) listOf(78.dp, 40.dp, 0.dp) else listOf(104.dp, 50.dp, 0.dp)
-            val turns = listOf(-11f, -2f, 9f)
-            val shown = when (fan) {
-                1 -> listOf(2)
-                2 -> listOf(0, 1)
-                else -> listOf(0, 1, 2)
-            }
-            for (i in shown) {
-                CoverTile(
-                    coverAt(covers, i + shift),
-                    i + shift,
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .offset(x = -rights[i], y = tops[i] - 8.dp)
-                        .size(art)
-                        .rotate(turns[i])
-                        .shadow(10.dp, artShape)
-                        .clip(artShape),
-                )
+        Box(Modifier.matchParentSize()) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(fanGeometry.width)
+                    .offset(x = fanGeometry.bleed + layout.slide)
+                    .then(if (hush) Modifier.blur(9.dp).alpha(0.8f) else Modifier),
+            ) {
+                for (i in shown) {
+                    CoverTile(
+                        coverAt(covers, i + shift),
+                        i + shift,
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .offset(x = -fanGeometry.rights[i], y = fanGeometry.tops[i] - 8.dp)
+                            .size(fanGeometry.art)
+                            .rotate(fanGeometry.turns[i])
+                            .shadow(10.dp, artShape)
+                            .clip(artShape),
+                    )
+                }
             }
         }
-        // The veil: solid under the words, clear over the covers.
+        // The veil: solid ground under the words and the gap after them, then a fade over the covers' left edge. A large
+        // tile's back cover lies under it, as the mockup's does; nothing of a cover shows behind a word.
+        val solidTo = ((layout.wordsEnd + TILE_GAP / 2) / maxWidth).coerceIn(0f, 1f)
+        val clearAt = ((layout.wordsEnd + TILE_GAP / 2 + fanGeometry.fade) / maxWidth).coerceIn(solidTo, 1f)
         Box(
-            Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(0f to TileGround, 0.36f to TileGround, 0.54f to TileGround.copy(alpha = 0.55f), 0.80f to Color.Transparent),
+            Modifier.matchParentSize().background(
+                Brush.horizontalGradient(
+                    0f to TileGround,
+                    solidTo to TileGround,
+                    (solidTo + (clearAt - solidTo) * 0.45f) to TileGround.copy(alpha = 0.55f),
+                    clearAt to Color.Transparent,
+                ),
             ),
         )
         if (lock != null) {
@@ -807,7 +818,10 @@ internal fun ChoiceTile(
             }
         }
         Column(
-            Modifier.align(Alignment.CenterStart).padding(start = if (small) 16.dp else 20.dp).widthIn(max = if (small) 196.dp else 172.dp),
+            Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = fanGeometry.start, top = TILE_WORDS_PAD_V, bottom = TILE_WORDS_PAD_V)
+                .width(layout.wordsWidth),
             verticalArrangement = Arrangement.spacedBy(if (small) 4.dp else 6.dp),
         ) {
             Text(
@@ -830,6 +844,64 @@ internal fun ChoiceTile(
             }
         }
     }
+}
+
+/**
+ * Where a choice tile's covers sit (mockup `.opt .art`, `.opt.s .art`): the art box's [width] and how far it [bleed]s past
+ * the tile's right edge; each cover's size ([art]), distance from the art box's right edge ([rights]), drop ([tops]) and
+ * tilt ([turns]); where the words start ([start]) and the narrowest and widest they may be; and how long the veil's fade
+ * over the art is ([fade]).
+ */
+private class FanGeometry(
+    val width: Dp,
+    val bleed: Dp,
+    val art: Dp,
+    val rights: List<Dp>,
+    val tops: List<Dp>,
+    val turns: List<Float>,
+    val start: Dp,
+    val minWords: Dp,
+    val maxWords: Dp,
+    val fade: Dp,
+    /** A large tile's back cover sits under the veil (the mockup's does), so the words may reach the cover in front of it. */
+    val backUnderVeil: Boolean,
+)
+
+private val FAN_TURNS = listOf(-11f, -2f, 9f)
+
+private val LARGE_FAN = FanGeometry(
+    width = 230.dp, bleed = 22.dp, art = 128.dp, rights = listOf(104.dp, 50.dp, 0.dp), tops = listOf(18.dp, 0.dp, 16.dp),
+    turns = FAN_TURNS, start = 20.dp, minWords = 140.dp, maxWords = 172.dp, fade = 56.dp, backUnderVeil = true,
+)
+
+private val SMALL_FAN = FanGeometry(
+    width = 170.dp, bleed = 14.dp, art = 84.dp, rights = listOf(78.dp, 40.dp, 0.dp), tops = listOf(10.dp, 0.dp, 10.dp),
+    turns = FAN_TURNS, start = 16.dp, minWords = 132.dp, maxWords = 196.dp, fade = 28.dp, backUnderVeil = false,
+)
+
+/** Clear ground between a tile's words and the first cover that shows. */
+private val TILE_GAP = 8.dp
+
+/** Above and below a tile's words, so words that outgrow the tile make it taller with room to spare. */
+private val TILE_WORDS_PAD_V = 12.dp
+
+/** How wide a tile's words are, where they end, and how far the fan slides right to make room for them (none on a phone). */
+private class TileLayout(val wordsWidth: Dp, val wordsEnd: Dp, val slide: Dp)
+
+/**
+ * Lays out a choice tile [tile] wide: the words end [TILE_GAP] before the first cover that shows (a large tile's back cover
+ * excepted: it lies under the veil). A tile so narrow that the words would fall under [FanGeometry.minWords] keeps them at
+ * that and slides the fan right instead, further off the tile's edge.
+ */
+private fun tileLayout(tile: Dp, f: FanGeometry, shown: List<Int>): TileLayout {
+    val first = if (f.backUnderVeil && shown.size > 1) shown[1] else shown.first()
+    // A tilted square's bounding box is wider than the square by art x (|sin| + cos - 1), half on each side.
+    val turn = Math.toRadians(f.turns[first].toDouble())
+    val spread = f.art * ((abs(sin(turn)) + cos(turn) - 1.0) / 2.0).toFloat()
+    val artLeft = tile + f.bleed - f.rights[first] - f.art - spread
+    val words = (artLeft - TILE_GAP - f.start).coerceIn(f.minWords, f.maxWords)
+    val wordsEnd = f.start + words
+    return TileLayout(words, wordsEnd, slide = (wordsEnd + TILE_GAP - artLeft).coerceAtLeast(0.dp))
 }
 
 // ------------------------------------------------------------------------------------------------ the recovery card
