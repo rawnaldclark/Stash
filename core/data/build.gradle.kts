@@ -7,6 +7,14 @@ plugins {
 android {
     namespace = "com.stash.core.data"
 
+    // For this module's own device tests: an OSGi manifest that both Bouncy Castle (accounts: Argon2id) and jspecify
+    // carry. The app excludes the same file.
+    packaging {
+        resources {
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
+
     // MigrationTestHelper reads schema JSONs from test assets so
     // runMigrationsAndValidate can compare the migrated DB to the target
     // schema. Without this, `helper.runMigrationsAndValidate(..., 19, ...)`
