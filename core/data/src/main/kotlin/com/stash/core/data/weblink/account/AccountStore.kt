@@ -85,7 +85,13 @@ data class LocalAccount(
  *   retry that landed again) is this key.
  */
 @Serializable
-data class PendingKey(val pub: String, val pkcs8: String, val forEpoch: Int) {
+data class PendingKey(
+    val pub: String,
+    val pkcs8: String,
+    val forEpoch: Int,
+    /** A try with this key went unanswered (it may have landed), so a later refusal does not drop it. */
+    val unanswered: Boolean = false,
+) {
     fun key(): AccountKey = AccountCrypto.accountKeyFromPkcs8(Base64Url.decode(pkcs8))
 
     /** Never the key. */

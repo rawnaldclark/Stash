@@ -640,14 +640,23 @@ class AccountRepository internal constructor(
                         repo.refreshLocked()
                         return@locked
                     }
-                    // Kept waiting: the request may have landed.
-                    is SyncResult.Unreachable -> throw Stop(AccountProblem.Offline)
+                    // Kept waiting, and marked: the request may have landed.
+                    is SyncResult.Unreachable -> {
+                        withContext(NonCancellable) { keeper.update { it.copy(pendingKey = it.pendingKey?.copy(unanswered = true)) } }
+                        throw Stop(AccountProblem.Offline)
+                    }
                     is SyncResult.Error -> {
                         if (r.code == SyncErrorCode.EPOCH && attempt == 0) continue
-                        // Refused before anything changed (the Worker checks before it writes): the waiting key goes. A server
-                        // that may have done its work (5xx), or asks for a wait (429), keeps it for the next try.
-                        if (r.status in 400..499 && r.status != 429) {
-                            withContext(NonCancellable) { keeper.update { it.copy(pendingKey = null) } }
+                        // Refused before anything changed (the Worker checks before it writes): the waiting key goes, unless an
+                        // earlier try with it went unanswered (that one may have landed, and then the account holds this key).
+                        // A wait (429) did nothing and keeps it as it is; a server that may have done its work (5xx) keeps it
+                        // and marks it.
+                        withContext(NonCancellable) {
+                            if (r.status in 400..499 && r.status != 429) {
+                                keeper.update { if (it.pendingKey?.unanswered == true) it else it.copy(pendingKey = null) }
+                            } else if (r.status >= 500) {
+                                keeper.update { it.copy(pendingKey = it.pendingKey?.copy(unanswered = true)) }
+                            }
                         }
                         throw Stop(problemOf(r))
                     }

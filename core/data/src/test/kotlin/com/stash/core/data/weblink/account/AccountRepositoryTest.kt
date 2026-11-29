@@ -799,6 +799,7 @@ class AccountRepositoryTest {
         assertThat(saved.keyEpoch).isEqualTo(1)
         assertThat(saved.pendingKey!!.pub).isEqualTo(acc.pub)
         assertThat(saved.pendingKey!!.forEpoch).isEqualTo(1)
+        assertThat(saved.pendingKey!!.unanswered).isTrue()
         assertThat(a.signedIn.everywhereUnfinished).isTrue()
 
         // The next read of the space names key epoch 2: the waiting key is this phone's now, and it rotates with it.
@@ -890,6 +891,24 @@ class AccountRepositoryTest {
         // Nothing changed on the server, and the old key still works for everything.
         assertThat(a.accounts.setPassword(THIRD_PASSWORD)).isEqualTo(ok)
         assertThat(b.accounts.signIn(NAME, THIRD_PASSWORD, byCode = false)).isEqualTo(ok)
+    }
+
+    @Test fun `a refusal after an unanswered try keeps the waiting key - the try that went unanswered may have landed`() = runTest {
+        aCreates()
+        // A 5xx: the server may have done its work. The key waits, marked.
+        server.failNext("account-reset", SyncResult.Error(503, SyncErrorCode.UNAVAILABLE))
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        val waiting = a.file.saved!!.pendingKey!!
+        assertThat(waiting.unanswered).isTrue()
+        // A refusal now does not drop it: the unanswered try may be the one the account holds.
+        server.failNext("account-reset", SyncResult.Error(400, SyncErrorCode.BAD_REQUEST))
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(failed(AccountProblem.Unfinished))
+        assertThat(a.file.saved!!.pendingKey!!.pub).isEqualTo(waiting.pub)
+        // And the next try that gets through finishes with that same key.
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(ok)
+        assertThat(server.accounts.getValue(NAME).pub).isEqualTo(waiting.pub)
+        assertThat(a.file.saved!!.pub).isEqualTo(waiting.pub)
+        assertThat(a.file.saved!!.pendingKey).isNull()
     }
 
     @Test fun `an old key with nothing waiting - this phone shows as a member with Sign in, seals nothing, and signing in takes the new key`() = runTest {
