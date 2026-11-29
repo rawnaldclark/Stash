@@ -7,6 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ACCOUNT_IDLE_DAYS, ACCOUNT_IDLE_MS, NAME_HOLD_MS, SEEN_WRITE_MS } from "../src/account.js";
+import { EXPIRY_RETRY_MS } from "../src/account-object.js";
 import { rpc } from "../src/http.js";
 import { CLOSE, LIVE } from "../src/live.js";
 import { ACCOUNT_CHECK_AFTER_MS, DEVICE_IDLE_DAYS, KEY_ENVELOPES_KEPT, RETENTION_EVERY_MS } from "../src/space.js";
@@ -337,15 +338,18 @@ test("a device seen in time keeps the account: the old alarm finds nothing to do
     assert.equal((await signIn(w, c)).res.status, 200);
 });
 
-test("an expiry whose space can't be reached changes nothing: the alarm fails whole and is run again", async () => {
+test("an expiry whose space can't be reached changes nothing: it is tried again an hour later", async () => {
     const w = world();
     const { c, spaceId } = await signUp(w);
     w.clock.t += ACCOUNT_IDLE_MS;
     const mend = cut(w.env.SPACES, "dissolve");
-    await assert.rejects(runAlarm(w.env.ACCOUNTS, c.name), /dissolve lost/);
+    const errors = await quietly(() => runAlarm(w.env.ACCOUNTS, c.name));
     mend();
+    assert.equal(errors.length, 1);
     assert.equal(stored(w, c.name).a.authHash.length, 43, "the account was not deleted ahead of its space");
     assert.ok(sqlOf(w, spaceId).tables().includes("meta"));
+    assert.equal(w.env.ACCOUNTS.ctxs.get(c.name).alarm, w.clock.t + EXPIRY_RETRY_MS, "the alarm is set again, not left to the runtime's few retries");
+    w.clock.t += EXPIRY_RETRY_MS;
     await runAlarm(w.env.ACCOUNTS, c.name);
     assert.equal(stored(w, c.name).a.heldUntil, w.clock.t + NAME_HOLD_MS);
     assert.deepEqual(sqlOf(w, spaceId).tables(), []);

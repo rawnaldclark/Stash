@@ -13,6 +13,9 @@ import {
 } from "./account.js";
 import { rpc, serveRpc } from "./http.js";
 
+/** An expiry that couldn't reach the account's space is tried again this much later. */
+export const EXPIRY_RETRY_MS = 3_600_000;
+
 /** What the Worker and a space's object may call (src/http.js rpc). */
 const METHODS = ["start", "create", "login", "claim", "release", "password", "recovery", "reset", "record", "view", "remove", "seen", "owns"];
 
@@ -108,14 +111,21 @@ export class Account {
 
     /**
      * Expiry, the end of a hold, and old guesses. An expired account's space is deleted first: if the space can't be reached
-     * this throws, the account stays whole and the runtime runs the alarm again.
+     * nothing is deleted, the account stays whole, and the alarm is set again for an hour later (by hand: the runtime's own
+     * retries of a failed alarm end after a few tries, and an account must not outlive its expiry for good).
      */
     async alarm() {
         const now = this.now();
         let a = await this.account();
         const e = expireAccount(a, now);
         if (e.expired) {
-            await rpc(this.env.SPACES.get(this.env.SPACES.idFromName(e.spaceId)), "dissolve", { name: a.name });
+            try {
+                await rpc(this.env.SPACES.get(this.env.SPACES.idFromName(e.spaceId)), "dissolve", { name: a.name });
+            } catch (err) {
+                console.error(err);
+                await this.ctx.storage.setAlarm(now + EXPIRY_RETRY_MS);
+                return;
+            }
             a = e.state;
         }
         if (holdOver(a, now)) a = null;

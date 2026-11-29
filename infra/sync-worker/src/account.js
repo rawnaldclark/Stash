@@ -78,7 +78,7 @@ export function pruneFails(fails, now) {
 
 /** One more wrong try from `net`. The fifth starts the first wait; each one after doubles it, up to an hour. */
 function addFail(kept, net, now) {
-    const n = (kept[net]?.n ?? 0) + 1;
+    const n = (Object.hasOwn(kept, net) ? kept[net].n : 0) + 1;
     const over = n - GUESSES.free;
     const until = over < 0 ? 0 : now + Math.min(GUESSES.maxWaitMs, GUESSES.waitMs * 2 ** Math.min(over, 16));
     const next = { ...kept, [net]: { n, at: now, until } };
@@ -100,7 +100,7 @@ function addFail(kept, net, now) {
  */
 function tryProof(fails, net, given, stored, now) {
     const kept = pruneFails(fails, now);
-    const f = kept[net];
+    const f = Object.hasOwn(kept, net) ? kept[net] : null;
     if (f && now < f.until) {
         const s = Math.ceil((f.until - now) / 1000);
         return { refused: { status: 429, body: { error: { code: "wait", message: "Too many tries. Wait, then try again." }, retryAfter: s }, headers: { "Retry-After": String(s) } } };
