@@ -213,10 +213,14 @@ export class Space {
         });
     }
 
-    /** Writes the account row and the account's key envelope for the current epoch. */
+    /**
+     * Writes the account row and the account's key envelope for the current epoch. `pwChangedAt` starts at 0, "not changed
+     * since sign-up": every later value comes from the account's own clock (a password change, a sign out everywhere), and a
+     * time from this object's clock would read on the devices as a change made a moment after the account's own.
+     */
     attach(name, envelope, epoch, now) {
         this.sql.exec(ACCOUNT_TABLE);
-        this.sql.exec("INSERT INTO account VALUES (1, ?, 1, ?, ?, ?)", name, now, now, now);
+        this.sql.exec("INSERT INTO account VALUES (1, ?, 1, ?, ?, 0)", name, now, now);
         this.sql.exec("INSERT OR REPLACE INTO envelopes VALUES (?, ?, ?)", ACCOUNT_KEY_ID, epoch, JSON.stringify(envelope));
     }
 

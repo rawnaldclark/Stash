@@ -124,7 +124,7 @@ test("sign-up around a new space: one device of any type, the account's envelope
         assert.deepEqual(created, { name: c.name, spaceId, keyEpoch: 1, createdAt: w.clock.t, expiresAt: w.clock.t + ACCOUNT_IDLE_MS, epoch: 1 });
         const info = await (await w.fetch(spaceCall("GET", spaceId, "", device))).json();
         assert.deepEqual(info.devices.map((d) => [d.id, d.type]), [[device.id, type]]);
-        assert.deepEqual(info.account, { name: c.name, keyEpoch: 1, pwChangedAt: w.clock.t });
+        assert.deepEqual(info.account, { name: c.name, keyEpoch: 1, pwChangedAt: 0 }, "0: not changed since sign-up");
         assert.equal(info.epoch, 1);
         const page = await (await w.fetch(asMember("GET", "/v1/account", device, spaceId))).json();
         assert.deepEqual({ ...page, devices: page.devices.map((d) => d.id) }, {

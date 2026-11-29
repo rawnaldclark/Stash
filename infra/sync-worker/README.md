@@ -175,7 +175,7 @@ New error codes: `denied` 401 · `no_account` 404 (the caller's space has none) 
 
 ### What changes in an account's space
 
-- `GET /v1/spaces/{sid}` also answers `account: { name, keyEpoch, pwChangedAt }`. A device that sees `pwChangedAt` move shows "Password changed".
+- `GET /v1/spaces/{sid}` also answers `account: { name, keyEpoch, pwChangedAt }`. A device that sees `pwChangedAt` move shows "Password changed". It is 0 until the password first changes after sign-up, and every value after that is the account's own (a password change, a sign out everywhere), so it can be compared with the `pwChangedAt` of sign-in and `GET /v1/account`.
 - `rotate` must carry the new key sealed to the account too, `envelopes.acct` (the same `stash-key` key envelope a device gets, at place `key:acct`), and `accountEpoch` = the `account.keyEpoch` it was sealed for. Without both: `409 account_envelope` `{ error, epoch, account: { keyEpoch } }`. `409 devices_changed` also carries `account`.
 - 3 phones and 7 browsers and computers; 12 live sockets.
 - It is not deleted when its last device leaves or goes idle: the listener signs in again and finds it, and the first device back rotates the key. `DELETE /v1/spaces/{sid}` answers `409 account`.

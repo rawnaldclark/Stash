@@ -103,7 +103,7 @@ const SPACE = {
     slots: { name: meta((v) => /^(config|(now|queue):[A-Za-z0-9_-]{8,64})$/.test(v)), deviceId: meta(isDeviceId), epoch: meta(isInt), serverAt: meta(isTime), body: leaf("ciphertext", json(isSealed)) },
     inbox: { sendId: meta(isDeviceId), toDevice: meta(isDeviceId), fromDevice: meta(isDeviceId), part: meta(isInt), count: meta(isInt), epoch: meta(isInt), serverAt: meta(isTime), body: leaf("ciphertext", json(isSealed)) },
     stagedBy: { id: meta((v) => v === 1), deviceId: meta(isDeviceId) },
-    account: { id: meta((v) => v === 1), name: meta(isAccountName), keyEpoch: meta(isInt), attachedAt: meta(isTime), toldAt: meta(isTime), pwChangedAt: meta(isTime) },
+    account: { id: meta((v) => v === 1), name: meta(isAccountName), keyEpoch: meta(isInt), attachedAt: meta(isTime), toldAt: meta(isTime), pwChangedAt: meta((v) => v === 0 || isTime(v)) },
 };
 
 /** Every row of every table of a space's storage, walked; returns `path: kind` for each column of each row. */
