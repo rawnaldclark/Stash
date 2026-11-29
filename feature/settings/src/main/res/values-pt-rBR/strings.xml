@@ -786,7 +786,6 @@
     <string name="settings_web_link_action_link">Vincular</string>
     <string name="settings_web_link_rename_me_hint">Seus dispositivos vinculados veem este nome.</string>
     <string name="settings_your_stash_nav_subtitle">Vincule o player da web, veja seus dispositivos, sua condição de apoiador, a nuvem e os backups</string>
-    <string name="settings_your_stash_posture">Seu Stash são seus dispositivos. Sem conta, sem e-mail. O que seu celular e seus navegadores compartilham entre si é criptografado antes de sair deles.</string>
     <string name="settings_your_stash_coming_restore_desc">Sua biblioteca, suas curtidas e seus ajustes em um novo celular. Os logins ficam para trás.</string>
     <string name="settings_your_stash_coming_note">Planejado, ainda não construído. Sem datas.</string>
     <string name="settings_supporter_offer">Tidal ilimitado para colaboradores</string>
@@ -994,7 +993,6 @@
     <string name="settings_your_stash_cloud_connect_title">Conecte seu armazenamento em nuvem</string>
     <string name="settings_your_stash_cloud_signed_out">Sessão encerrada neste celular: conecte de novo</string>
     <string name="settings_your_stash_coming_passkey_title">Recuperar com uma chave de acesso</string>
-    <string name="settings_your_stash_coming_passkey_desc">Se você perder o celular, uma chave de acesso traz seu Stash de volta. Sem e-mail, sem senha.</string>
     <string name="settings_your_stash_coming_backup_title">Backup criptografado toda noite</string>
     <string name="settings_your_stash_coming_backup_desc">Sua biblioteca e seus ajustes, salvos toda noite e criptografados primeiro no seu celular, para que só você possa lê-los.</string>
     <string name="settings_your_stash_coming_restore_title">Restaurar em um novo celular</string>

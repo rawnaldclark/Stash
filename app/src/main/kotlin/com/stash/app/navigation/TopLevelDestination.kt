@@ -71,6 +71,12 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
  * pairing link opened from outside (spec 2026-10-10 link-sync §2.2).
  */
 @Serializable data class WebLinkRoute(val link: String? = null)
+/**
+ * The Stash account flow, full screen (plan 2026-11-29 A2): [start] is one of the settings feature's `AccountStart` places
+ * (welcome, create, sign in, the steps a sign-up still owes, a new password, sign out everywhere, a new recovery code, the
+ * likes question). Only navigated to while `BuildConfig.ACCOUNTS_ENABLED` is on.
+ */
+@Serializable data class AccountRoute(val start: String = "welcome")
 // Community's routes. StashNavHost pops them while Community is off: a new one must join that check.
 /** Community's See all (spec 2026-09-26 §3); [mine] opens it on Mine (after a live_limit). */
 @Serializable data class CommunityRoute(val mine: Boolean = false)

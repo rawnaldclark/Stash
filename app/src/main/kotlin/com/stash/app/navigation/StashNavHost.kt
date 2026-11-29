@@ -563,8 +563,24 @@ private fun StashNavGraph(
                     onBack = { navController.popBackStack() },
                     onOpenCloud = { navController.openSettingsPage(SettingsAccountsRoute(cloud = true)) },
                     onBackupShortcut = { navController.openSettingsPage(SettingsLibraryStorageRoute(backup = it.name)) },
+                    // Stash accounts: only while the build flag is on (debug). Off, the page has no way into the flow.
+                    onOpenAccount = if (com.stash.app.BuildConfig.ACCOUNTS_ENABLED) {
+                        { start -> navController.navigate(AccountRoute(start)) { launchSingleTop = true } }
+                    } else {
+                        null
+                    },
                 )
             }
+        }
+        // The account flow, full screen (the scaffold hides its chrome for this route). With the flag off nothing
+        // navigates here, and the screen closes itself if something ever did.
+        composable<AccountRoute> { entry ->
+            val leave = { if (navController.currentBackStackEntry === entry) navController.popBackStack() }
+            com.stash.feature.settings.account.AccountFlowScreen(
+                onClose = { leave() },
+                // Back to Your Stash, which is right below (the flow is only ever opened from it).
+                onSeeYourStash = { leave() },
+            )
         }
         composable<SettingsAppearanceRoute> { backStackEntry ->
             val settingsEntry = remember(backStackEntry) { navController.getBackStackEntry(SettingsRoute) }

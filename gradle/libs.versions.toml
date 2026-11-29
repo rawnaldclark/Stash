@@ -35,6 +35,11 @@ androidxTestCore = "1.6.1"
 mockk = "1.13.13"
 camerax = "1.4.2"
 zxing = "3.5.3"
+# Stash accounts: Argon2id (the password proof) and P-256 point arithmetic, pure JVM (no native library to page-align).
+# 1.81 (2025-06): MIT-style Bouncy Castle Licence. Only the lightweight API is used; no provider is registered.
+bouncycastle = "1.81"
+# Stash accounts: the screen lock before a new password or "sign out everywhere" (BiometricPrompt with device credential).
+biometric = "1.1.0"
 # Your record's WebView bridge (addWebMessageListener) and asset loader. 1.17.0 (2026-08-12): minCompileSdk 33, Kotlin
 # stdlib 2.1; 1.18.0 was days old when it was picked (2026-10-26).
 webkit = "1.17.0"
@@ -48,6 +53,8 @@ camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.r
 camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
+biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 # Your record (feature:record): the bundled record in a WebView
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 # Home screen widget (app/src/main/kotlin/com/stash/app/widget)

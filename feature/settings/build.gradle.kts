@@ -50,6 +50,8 @@ dependencies {
     implementation(libs.zxing.core)
 
     implementation(libs.appcompat)
+    // Stash accounts: the phone's screen lock before a new password or "sign out everywhere".
+    implementation(libs.biometric)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1")
