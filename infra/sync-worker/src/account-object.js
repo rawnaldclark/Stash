@@ -36,74 +36,74 @@ export class Account {
     }
 
     /**
-     * Stores what a result changed (`state`, `fails`), sets the alarm for what is now stored, and answers the rest. Only the
-     * changed value is written: a wrong guess writes the guesses and nothing else, whether or not the name has an account.
+     * Runs one pure operation on what is stored, stores what it changed (`state`, `fails`), sets the alarm for what is now
+     * stored, and answers the rest. Both values are read once and only a changed one is written, the same for every name: a
+     * wrong guess reads both, writes the guesses and sets the alarm, whether or not the name has an account.
      */
-    async commit(r, cur = {}) {
+    async run(op) {
+        const a = await this.account();
+        const f = await this.fails();
+        const r = op(a, f, this.now());
         const { state, fails, ...rest } = r;
         if ("state" in r) await this.ctx.storage.put("a", state);
         if ("fails" in r) await this.ctx.storage.put("f", fails);
         if ("state" in r || "fails" in r) {
-            const next = nextAlarm("state" in r ? state : cur.a ?? (await this.account()), "fails" in r ? fails : cur.f ?? (await this.fails()), this.now());
+            const next = nextAlarm("state" in r ? state : a, "fails" in r ? fails : f, this.now());
             if (next !== null) await this.ctx.storage.setAlarm(next);
         }
         return { ...rest, body: rest.body ?? null };
     }
 
-    async start(arg) {
-        return this.commit(startAccount(await this.account(), arg));
+    start(arg) {
+        return this.run((a) => startAccount(a, arg));
     }
 
-    async create({ fields }) {
-        return this.commit(createAccount(await this.account(), fields, this.now()));
+    create({ fields }) {
+        return this.run((a, _f, now) => createAccount(a, fields, now));
     }
 
-    async login(arg) {
-        const a = await this.account();
-        const f = await this.fails();
-        return this.commit(loginAccount(a, f, arg, this.now()), { a, f });
+    login(arg) {
+        return this.run((a, f, now) => loginAccount(a, f, arg, now));
     }
 
-    async claim(arg) {
-        return this.commit(claimTicket(await this.account(), arg, this.now()));
+    claim(arg) {
+        return this.run((a, _f, now) => claimTicket(a, arg, now));
     }
 
-    async release(arg) {
-        return this.commit(releaseTicket(await this.account(), arg, this.now()));
+    release(arg) {
+        return this.run((a, _f, now) => releaseTicket(a, arg, now));
     }
 
-    async password(arg) {
-        return this.commit(changePassword(await this.account(), arg, this.now()));
+    password(arg) {
+        return this.run((a, _f, now) => changePassword(a, arg, now));
     }
 
-    async recovery(arg) {
-        return this.commit(changeRecovery(await this.account(), arg));
+    recovery(arg) {
+        return this.run((a) => changeRecovery(a, arg));
     }
 
-    async reset(arg) {
-        return this.commit(resetAccount(await this.account(), arg, this.now()));
+    reset(arg) {
+        return this.run((a, _f, now) => resetAccount(a, arg, now));
     }
 
-    async record(arg) {
-        return this.commit(setRecord(await this.account(), arg, this.now()));
+    record(arg) {
+        return this.run((a, _f, now) => setRecord(a, arg, now));
     }
 
-    async view(arg) {
-        return this.commit(viewAccount(await this.account(), arg));
+    view(arg) {
+        return this.run((a) => viewAccount(a, arg));
     }
 
-    async remove(arg) {
-        const a = await this.account();
-        const f = await this.fails();
-        return this.commit(removeAccount(a, f, arg, this.now()), { a, f });
+    remove(arg) {
+        return this.run((a, f, now) => removeAccount(a, f, arg, now));
     }
 
-    async seen(arg) {
-        return this.commit(seenAccount(await this.account(), arg, this.now()));
+    seen(arg) {
+        return this.run((a, _f, now) => seenAccount(a, arg, now));
     }
 
-    async owns(arg) {
-        return this.commit(ownsSpace(await this.account(), arg));
+    owns(arg) {
+        return this.run((a) => ownsSpace(a, arg));
     }
 
     /**
