@@ -85,6 +85,8 @@ data class MirrorStatus(
     val lastRunOk: Boolean = false,
     /** This phone's mirrored playlists that are read-only elsewhere (synced from Spotify / YouTube Music). */
     val readOnly: Set<Long> = emptySet(),
+    /** The space is a Stash account's (sync-v1 §11.6), as last read: a mirrored playlist deleted here goes on every device. */
+    val account: Boolean = false,
 ) {
     companion object {
         const val OTHERS = "your browsers"
@@ -223,6 +225,14 @@ class MirrorEngine internal constructor(
     }
 
     /**
+     * A delete (or Remove) of [localId] here goes to every device with no choice to make: the space is an account's (sync-v1
+     * §11.6, where "only here" means nothing, since every device adds its own playlists back to the chosen ones) and the
+     * delete can go everywhere ([canDeleteEverywhere]). [beforeDelete] then deletes it everywhere whatever it is told, so
+     * the dialogs say so instead of asking. False in a space with no account, and with no link: their dialogs stay as they were.
+     */
+    fun deleteGoesEverywhere(localId: Long): Boolean = _status.value.account && canDeleteEverywhere(localId)
+
+    /**
      * Before [localId] is deleted or removed here (spec §2.4; review B5, S2, S5). [everywhere]: the listener chose "Everywhere",
      * so the next run sends it as deleted on every device. Otherwise ("Only here", the default, and every delete that asks
      * nothing) it is let go: kept on the other devices, taken out of the shared choice by the next run that reaches the service
@@ -317,6 +327,7 @@ class MirrorEngine internal constructor(
                 readOnly = r?.let { rec -> rec.map.filter { (mid, _) -> rec.basePlaylists[mid]?.ro == true }.values.map { m -> m.localId }.toSet() } ?: emptySet(),
                 heldRemovals = r?.heldRemovals ?: 0,
                 syncedAt = r?.lastRunAt?.takeIf { r.lastResult == RESULT_OK } ?: it.syncedAt,
+                account = r?.account ?: false,
             )
         }
     }
@@ -439,6 +450,8 @@ class MirrorEngine internal constructor(
             r.last?.let { if (it.wall > info.serverTime + Hlc.MAX_FUTURE_MS) r.last = Hlc(info.serverTime, 0, id.deviceId) }
         }
         r.account = info.account != null
+        // Said at once: the delete dialogs read it ([deleteGoesEverywhere]), and [beforeDelete] acts on the record's copy.
+        _status.update { it.copy(account = r.account) }
         if (info.rotationDue || info.epoch > sp.epoch) throw Settle()
         val names = store.roster().filter { it.type == TYPE_WEB }.map { it.displayName }
         _status.update { it.copy(linked = true, otherName = names.singleOrNull() ?: MirrorStatus.OTHERS) }

@@ -442,6 +442,13 @@ class AccountRepositoryTest {
         b.accounts.firstSync()
         assertThat(b.lib.playlists.values.map { it.name }).containsExactly("Late night")
         a.sync()
+        // What the Library's dialogs ask before a delete or a Remove: here, nothing (it goes everywhere), as a phone that
+        // starts again reads it from what it saved, before any run.
+        assertThat(a.engine.deleteGoesEverywhere(id)).isTrue()
+        val restarted = MirrorEngine(server, a.store, a.repo, a.records, a.lib, { clock }, { "m_restarted0000000" })
+        assertThat(restarted.deleteGoesEverywhere(id)).isFalse()
+        restarted.load()
+        assertThat(restarted.deleteGoesEverywhere(id)).isTrue()
         a.engine.beforeDelete(id, everywhere = false)
         a.lib.playlists.remove(id)
         assertThat(a.sync()).isEqualTo(MirrorRun.Done)
@@ -478,12 +485,24 @@ class AccountRepositoryTest {
 
     @Test fun `a space with no account keeps its switches - nothing mirrors until someone turns it on`() = runTest {
         a.lib.like(song("A"))
-        a.lib.addPlaylist("Mine", listOf(song("Y")))
+        val mine = a.lib.addPlaylist("Mine", listOf(song("Y")))
+        assertThat(a.engine.deleteGoesEverywhere(mine)).isFalse() // no link: the dialog is as it always was
         a.link()
         assertThat(a.sync()).isEqualTo(MirrorRun.Done)
         assertThat(server.calls).doesNotContain("putConfig")
         assertThat(server.calls).doesNotContain("postLog")
         assertThat(a.engine.status.value.config?.anyOn ?: false).isFalse()
+        assertThat(a.engine.status.value.account).isFalse()
+    }
+
+    @Test fun `a plain link mirroring playlists both ways still asks Everywhere or Only here`() = runTest {
+        val mine = a.lib.addPlaylist("Mine", listOf(song("Y")))
+        a.link()
+        a.sync()
+        assertThat(a.engine.configure(com.stash.core.data.weblink.mirror.MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.BOTH), add = listOf(mine)))).isEqualTo(MirrorRun.Done)
+        a.sync()
+        assertThat(a.engine.canDeleteEverywhere(mine)).isTrue()
+        assertThat(a.engine.deleteGoesEverywhere(mine)).isFalse()
     }
 
     // ------------------------------------------------------------------------------------------------ rotations carry the account

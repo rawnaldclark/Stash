@@ -128,6 +128,12 @@ class LibraryViewModel @Inject constructor(
     /** "Everywhere" can be offered: this phone sends playlists and has joined them, or the playlist is read-only (R-S4). */
     fun canDeleteEverywhere(playlistId: Long): Boolean = mirror?.canDeleteEverywhere(playlistId) == true
 
+    /**
+     * In a Stash account's space a delete or a Remove of this playlist goes to every device, with nothing to choose (sync-v1
+     * §11.6): the dialogs say so before anything is removed. False with no account or no link: their dialogs are as before.
+     */
+    fun deleteGoesEverywhere(playlistId: Long): Boolean = mirror?.deleteGoesEverywhere(playlistId) == true
+
     /** Active follows are read-only: the long-press sheet offers Unfollow in place of edits. */
     val followedPlaylistIds: StateFlow<Set<Long>> = sharedMixRepository.observeActiveFollowedIds()
         .map { it.toSet() }
@@ -1006,7 +1012,10 @@ class LibraryViewModel @Inject constructor(
     }
 
     private suspend fun removePlaylistNow(playlist: Playlist) {
-        mirror?.beforeDelete(playlist.id, everywhere = false) // removing it here never removes it from your other devices
+        // With no account, removing it here lets it go: your other devices keep it. In a Stash account's space the mirror
+        // removes it on every device whatever it is told (sync-v1 §11.6), and the Remove dialog has said so first
+        // ([deleteGoesEverywhere]).
+        mirror?.beforeDelete(playlist.id, everywhere = false)
         musicRepository.removePlaylist(playlist)
     }
 
