@@ -20,12 +20,20 @@ const info = async (w, spaceId, device) => (await w.fetch(spaceCall("GET", space
 const sqlOf = (w, spaceId) => w.env.SPACES.ctxs.get(spaceId).sql;
 const upgrade = { headers: { Upgrade: "websocket" } };
 
-/** Makes every call of `method` to an object of `ns` fail, as when the object can't be reached; returns how to undo it. */
-function cut(ns, method) {
+/**
+ * Makes every call of `method` to an object of `ns` fail, as when the object can't be reached; returns how to undo it.
+ * `op` narrows it to one operation of a space's `call`.
+ */
+function cut(ns, method, op) {
     const real = ns.get;
     ns.get = function (id) {
         const stub = real.call(this, id);
-        return { fetch: (input, init) => (String(input instanceof Request ? input.url : input).endsWith(`/${method}`) ? Promise.reject(new Error(`${method} lost`)) : stub.fetch(input, init)) };
+        return {
+            fetch: (input, init) => {
+                const hit = String(input instanceof Request ? input.url : input).endsWith(`/${method}`) && (!op || JSON.parse(init.body).op === op);
+                return hit ? Promise.reject(new Error(`${op ?? method} lost`)) : stub.fetch(input, init);
+            },
+        };
     };
     return () => { ns.get = real; };
 }
@@ -420,6 +428,34 @@ test("the daily check: a space whose account was deleted goes; one whose account
     assert.equal(w.env.SPACES.ctxs.get(unreachable.spaceId).alarm, w.clock.t + RETENTION_EVERY_MS);
 });
 
+test("sign out everywhere that stopped after the account took its new key: no sign-in is handed the old envelopes, and asking again finishes it", async () => {
+    const w = world();
+    const { c, device: phone, spaceId } = await signUp(w);
+    const laptop = await addDevice(w, c, spaceId, { type: "desktop" });
+    const next = await credentials(c.name);
+    const body = { pub: next.pub, kdf: next.kdf, authKey: next.authKey, vaultPw: next.vaultPw, recAuth: next.recAuth, vaultRc: next.vaultRc, keep: phone.id };
+    const mend = cut(w.env.SPACES, "call", "accountReset");
+    let res;
+    await quietly(async () => { res = await w.fetch(asMember("POST", "/v1/account/reset", phone, spaceId, { body })); });
+    mend();
+    assert.equal(res.status, 503);
+    // The account has its new key; the space still holds both devices and the envelope sealed to the old one.
+    assert.equal(stored(w, c.name).a.keyEpoch, 2);
+    assert.equal((await info(w, spaceId, laptop)).devices.length, 2);
+    assert.equal(sqlOf(w, spaceId).exec("SELECT COUNT(*) AS n FROM envelopes WHERE deviceId = ?", ACCOUNT_KEY_ID).toArray()[0].n, 1);
+    const early = await signIn(w, next);
+    assert.deepEqual([early.res.status, early.body.envelope, early.body.ticket, early.body.epoch], [200, null, null, 1], "an envelope sealed to another account key is not handed out");
+    // A rotation sealed to the new account key is refused too, until the space has heard of it.
+    const rot = await w.fetch(spaceCall("POST", spaceId, "/rotate", phone, { body: rotation(2, [phone, laptop], next, { accountEpoch: 2 }) }));
+    assert.equal(await code(rot), "account_envelope");
+    // The device asks again: now the other device goes.
+    const again = await w.fetch(asMember("POST", "/v1/account/reset", phone, spaceId, { body }));
+    assert.deepEqual(await again.json(), { keyEpoch: 3, removed: 1 });
+    assert.equal((await w.fetch(spaceCall("GET", spaceId, "", laptop))).status, 401);
+    assert.equal((await w.fetch(spaceCall("POST", spaceId, "/rotate", phone, { body: rotation(2, [phone], next, { accountEpoch: 3 }) }))).status, 200);
+    assert.equal((await signIn(w, next)).body.envelope.e, 2);
+});
+
 test("only the account's own space obeys its deletion: a wrong name deletes nothing", async () => {
     const w = world();
     const a = await signUp(w);
@@ -430,6 +466,9 @@ test("only the account's own space obeys its deletion: a wrong name deletes noth
     }
     assert.equal((await info(w, a.spaceId, a.device)).account.name, a.c.name);
     assert.equal((await info(w, plain.spaceId, { ...plain.phone, type: "phone" })).devices.length, 2);
+    // Nor does a space hand its account's envelope to another name.
+    assert.deepEqual((await rpc(w.env.SPACES.get(a.spaceId), "accountKey", { name: "someone_else", keyEpoch: 1 })).body, { epoch: null, envelope: null });
+    assert.equal((await rpc(w.env.SPACES.get(a.spaceId), "accountKey", { name: a.c.name, keyEpoch: 1 })).body.envelope.e, 1);
     // A sign-in to an account whose space is gone (it can't happen by the routes) is answered with no envelope and no ticket.
     await rpc(w.env.SPACES.get(a.spaceId), "dissolve", { name: a.c.name });
     const login = await signIn(w, a.c);

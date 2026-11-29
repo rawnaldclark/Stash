@@ -141,6 +141,7 @@ test("sign-up around a new space: one device of any type, the account's envelope
     // The recovery code can be skipped.
     const bare = await signUp(w, { recovery: false });
     assert.equal((await (await w.fetch(asMember("GET", "/v1/account", bare.device, bare.spaceId))).json()).recovery, false);
+    assert.equal((await signIn(w, bare.c)).body.recovery, false, "and a sign-in says there is none");
 });
 
 test("sign-up: the caller holds the token it registers, and every field has a shape and a size", async () => {
@@ -325,6 +326,7 @@ test("the same sign-up sent again (its answer was lost) is answered as the first
 });
 
 test("sign-ups are counted per network per day, taken names too; another network has its own count", async () => {
+    assert.deepEqual(QUOTAS.account, { n: 10, ms: DAY });
     const w = world();
     const ip = "198.51.100.40";
     const { c: owner } = await signUp(w, { ip: "203.0.113.200" });
@@ -597,6 +599,7 @@ test("join by ticket: once, only for the device the sign-in named, with the toke
     await refused(await join(w, spaceId, await newDevice(), body.ticket), "another device with the ticket");
     const impostor = await makeDevice("p");
     await refused(await join(w, spaceId, { ...impostor, type: "phone", auth: `Stash-Device ${device.id}:${impostor.token}` }, body.ticket), "the right id, another token");
+    await refused(await join(w, spaceId, { ...device, auth: `Stash-Device ${impostor.id}:${device.token}` }, body.ticket), "the right token under another id");
     await refused(await join(w, spaceId, device, key32()), "the right device, a made-up ticket");
     await refused(await join(w, newSpaceId(), device, body.ticket), "a space that doesn't exist");
     const plain = await linkNew(w);
@@ -847,6 +850,18 @@ test("sign out everywhere: every other device is cut off, the account has a new 
     assert.deepEqual(await again.json(), { keyEpoch: 3, removed: 1 });
     assert.equal((await signIn(w, next, { by: "rc", ip: "198.51.100.6" })).res.status, 401);
     assert.equal((await (await w.fetch(asMember("GET", "/v1/account", laptop, spaceId))).json()).recovery, false);
+});
+
+test("sign out everywhere on the only device still makes a rotation due: the old account key could open the current one", async () => {
+    const w = world();
+    const { c, device, spaceId } = await signUp(w);
+    const next = await credentials(c.name);
+    const res = await w.fetch(asMember("POST", "/v1/account/reset", device, spaceId, { body: { pub: next.pub, kdf: next.kdf, authKey: next.authKey, vaultPw: next.vaultPw, keep: device.id } }));
+    assert.deepEqual(await res.json(), { keyEpoch: 2, removed: 0 });
+    const info = await (await w.fetch(spaceCall("GET", spaceId, "", device))).json();
+    assert.equal(info.rotationDue, true);
+    const blocked = await w.fetch(spaceCall("POST", spaceId, "/log", device, { body: { env: box(1) } }));
+    assert.equal(await code(blocked), "rotation_due");
 });
 
 test("sign out everywhere and deletion have the safety actions' own limit, per presented token", async () => {
