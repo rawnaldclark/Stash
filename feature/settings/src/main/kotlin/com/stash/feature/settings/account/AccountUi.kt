@@ -196,9 +196,12 @@ internal fun coverAt(covers: List<String>, i: Int): String? = if (covers.isEmpty
  *
  * With few covers they repeat; with none the tiles are the theme's own gradients. The drift follows the system's animation
  * scale, so "remove animations" stops it.
+ *
+ * @param fade false: the wall alone, for a caller that lays its own scrim behind its words (the invitation card, whose
+ *   words don't sit where a full screen's do).
  */
 @Composable
-internal fun CoverWall(covers: List<String>, modifier: Modifier = Modifier, low: Boolean = false, shift: Int = 0) {
+internal fun CoverWall(covers: List<String>, modifier: Modifier = Modifier, low: Boolean = false, shift: Int = 0, fade: Boolean = true) {
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds().clearAndSetSemantics { }) {
         val scale = maxWidth / 390.dp
         val wallWidth = 458.dp * scale
@@ -249,13 +252,15 @@ internal fun CoverWall(covers: List<String>, modifier: Modifier = Modifier, low:
                 }
             }
         }
-        val g = StashBackground
-        val stops = if (low) {
-            arrayOf(0f to g.copy(alpha = 0.30f), 0.14f to g.copy(alpha = 0.40f), 0.30f to g.copy(alpha = 0.92f), 0.38f to g, 1f to g)
-        } else {
-            arrayOf(0f to g.copy(alpha = 0.30f), 0.22f to g.copy(alpha = 0.05f), 0.46f to g.copy(alpha = 0.55f), 0.60f to g.copy(alpha = 0.94f), 0.68f to g, 1f to g)
+        if (fade) {
+            val g = StashBackground
+            val stops = if (low) {
+                arrayOf(0f to g.copy(alpha = 0.30f), 0.14f to g.copy(alpha = 0.40f), 0.30f to g.copy(alpha = 0.92f), 0.38f to g, 1f to g)
+            } else {
+                arrayOf(0f to g.copy(alpha = 0.30f), 0.22f to g.copy(alpha = 0.05f), 0.46f to g.copy(alpha = 0.55f), 0.60f to g.copy(alpha = 0.94f), 0.68f to g, 1f to g)
+            }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(*stops)))
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(*stops)))
     }
 }
 

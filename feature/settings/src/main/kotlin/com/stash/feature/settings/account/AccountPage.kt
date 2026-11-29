@@ -50,7 +50,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -78,6 +87,7 @@ import com.stash.core.data.weblink.account.LocalAccount
 import com.stash.core.data.weblink.mirror.MirrorEngine
 import com.stash.core.data.weblink.mirror.MirrorStatus
 import com.stash.core.ui.components.StashSwitch
+import com.stash.core.ui.theme.StashBackground
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.settings.R
 import com.stash.feature.settings.components.SettingsGroupCard
@@ -185,21 +195,36 @@ class AccountPageViewModel @Inject constructor(
 /**
  * The invitation, signed out: the listener's covers, what an account is for, the two ways in, and that it is optional.
  * Always dark, like every cover card in the app.
+ *
+ * The wall shows whole across the card's top ([INVITE_WALL_WINDOW]) and, dimmed, to the right of the headline; every word
+ * sits on the card's ground ([InvitationScrim], as the web board's card lays a left-to-right fade behind its words). The
+ * scrim is placed from the headline's measured bounds, so it follows the words at any width or font size.
  */
 @Composable
 internal fun AccountInvitation(covers: List<String>, onCreate: () -> Unit, onSignIn: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     Box(Modifier.fillMaxWidth().clip(shape).border(1.dp, StashTheme.extendedColors.glassBorderBright, shape)) {
         AccountGroundInline {
-            Box(Modifier.fillMaxWidth().height(430.dp)) {
-                CoverWall(covers, shift = 5)
+            // The card's own coordinates, kept for the headline to measure itself against (not state: read in placement only).
+            val card = remember { arrayOfNulls<LayoutCoordinates>(1) }
+            // The headline's bounds in the card; null until it is first placed.
+            var headline by remember { mutableStateOf<Rect?>(null) }
+            Box(Modifier.fillMaxWidth().onPlaced { card[0] = it }) {
+                CoverWall(covers, Modifier.matchParentSize(), shift = 5, fade = false)
+                InvitationScrim(headline, Modifier.matchParentSize())
                 Column(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp),
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp, top = INVITE_WALL_WINDOW),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
                         stringResource(R.string.account_welcome_title),
-                        modifier = Modifier.semantics { heading() },
+                        modifier = Modifier
+                            .semantics { heading() }
+                            .onPlaced { placed ->
+                                // A parent's onPlaced runs before its children's, so the card's coordinates are current.
+                                val c = card[0]
+                                if (c != null && c.isAttached && placed.isAttached) headline = c.localBoundingBoxOf(placed, clipBounds = false)
+                            },
                         color = MaterialTheme.colorScheme.onBackground,
                         style = MaterialTheme.typography.headlineMedium,
                     )
@@ -213,6 +238,73 @@ internal fun AccountInvitation(covers: List<String>, onCreate: () -> Unit, onSig
         }
     }
 }
+
+/** The clear band of wall above the invitation's headline: the covers are the first thing the card shows. */
+private val INVITE_WALL_WINDOW = 148.dp
+
+/** How far above the headline the scrim behind it fades in. */
+private val INVITE_FEATHER = 84.dp
+
+/**
+ * The invitation's scrim, in the card's ground, drawn from [headline]'s bounds:
+ * - left to right behind the headline: solid to just past its right end, gone [INVITE_SIDE_FADE] further on, so the wall
+ *   shows beside the words; its top fades in over [INVITE_FEATHER] (an offscreen layer and a DstIn mask);
+ * - bottom up, from a quarter of the way down the headline to just under it: solid from there down, so the lead, the
+ *   buttons and the note sit on plain ground whatever is on the covers behind them.
+ * Both ramps are smoothsteps (flat at each end), so neither shows where it starts or stops. Before the headline is first
+ * placed (one frame) the whole card is ground: never covers behind words without their scrim.
+ */
+@Composable
+private fun InvitationScrim(headline: Rect?, modifier: Modifier) {
+    val ground = StashBackground
+    Box(
+        modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawBehind {
+                val h = headline
+                if (h == null) {
+                    drawRect(ground)
+                    return@drawBehind
+                }
+                // Left to right behind the headline (clamped: solid left of its start, clear right of its end)...
+                drawRect(
+                    Brush.horizontalGradient(
+                        *smoothRamp(ground, from = 1f, to = 0f),
+                        startX = h.right + INVITE_SIDE_SOLID.toPx(),
+                        endX = h.right + INVITE_SIDE_SOLID.toPx() + INVITE_SIDE_FADE.toPx(),
+                    ),
+                )
+                // ...faded in from above, so its top is never a line.
+                drawRect(
+                    Brush.verticalGradient(*smoothRamp(Color.Black, from = 0f, to = 1f), startY = h.top - INVITE_FEATHER.toPx(), endY = h.top),
+                    blendMode = BlendMode.DstIn,
+                )
+                // Bottom up: everything from the headline's foot down is plain ground.
+                drawRect(
+                    Brush.verticalGradient(
+                        *smoothRamp(ground, from = 0f, to = 1f),
+                        startY = h.top + h.height * 0.25f,
+                        endY = h.bottom + 6.dp.toPx(),
+                    ),
+                )
+            },
+    )
+}
+
+/** [color] from alpha [from] to alpha [to] on a smoothstep, as gradient stops (flat at both ends: no visible start or stop). */
+private fun smoothRamp(color: Color, from: Float, to: Float): Array<Pair<Float, Color>> = Array(SMOOTH_STOPS) { i ->
+    val t = i / (SMOOTH_STOPS - 1f)
+    val s = t * t * (3f - 2f * t)
+    t to color.copy(alpha = from + (to - from) * s)
+}
+
+private const val SMOOTH_STOPS = 7
+
+/** Solid ground this far past the headline's right end, then the side fade. */
+private val INVITE_SIDE_SOLID = 16.dp
+
+/** How far the side fade runs before the wall shows through clear. */
+private val INVITE_SIDE_FADE = 120.dp
 
 /**
  * This phone is one of an account's devices without the account's key: it never signed in (added by a code), or ([oldKey])
