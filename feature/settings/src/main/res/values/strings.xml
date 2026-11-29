@@ -1574,6 +1574,7 @@
     <string name="account_name_rule">3 to 24 letters, numbers or _</string>
     <string name="account_name_taken">That name is taken. Try another.</string>
     <string name="account_name_good">Looks good</string>
+    <string name="account_name_taken_sign_in">Just made it? Sign in</string>
 
     <!-- Sign up, step 2: the password (10 characters or more) -->
     <string name="account_password_title">Make a password</string>
@@ -1661,7 +1662,7 @@
     <string name="account_new_code_title">Your new\nrecovery code</string>
     <string name="account_new_code_lead">The old code stops working. Keep this one somewhere safe.</string>
     <string name="account_everywhere_action">Sign out everywhere</string>
-    <string name="account_everywhere_no_code">Without a code</string>
+    <string name="account_new_code_everywhere_lead">Every other device is signed out, and your old recovery code no longer works. Keep this new one somewhere safe.</string>
     <string name="account_everywhere_done">Every other device is signed out.</string>
 
     <!-- Your Stash, signed in -->
@@ -1726,6 +1727,7 @@
     <string name="account_problem_half_signed_out">Your account is being signed out everywhere on another device. Try again in a minute.</string>
     <string name="account_problem_cant_open">Stash couldn\'t open your account on this phone. Nothing changed. Try again.</string>
     <string name="account_problem_update">Update Stash to sign in to this account.</string>
+    <string name="account_problem_too_slow">Opening your account took too long on this phone. Close other apps and try again.</string>
     <string name="account_problem_memory">This phone doesn\'t have enough free memory to open this account. Close other apps and try again.</string>
     <string name="account_problem_not_a_code">That\'s not a recovery code. It has 24 letters and numbers.</string>
     <string name="account_problem_has_account">This phone\'s devices already belong to a Stash account. Sign in to it.</string>

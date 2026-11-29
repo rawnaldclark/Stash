@@ -61,7 +61,7 @@ class AccountRepositoryTest {
         val records = InMemoryMirrorStore()
         private var minted = 0
         val engine = MirrorEngine(server, store, repo, records, lib, { clock }, { "m_${model.filter { it.isLetterOrDigit() }}%05d".format(++minted).padEnd(18, '0').take(18) })
-        val accounts = AccountRepository(server, store, repo, keeper, quick, engine) { model }
+        val accounts = AccountRepository(server, store, repo, keeper, quick, engine, { model })
         val session = PairingSession(server, store, repo, phoneName = { model }, now = { clock }, sleep = { clock += it })
 
         val me: String get() = store.id!!.deviceId
@@ -315,7 +315,7 @@ class AccountRepositoryTest {
 
     @Test fun `the phone that can't give Argon2id its memory says so`() = runTest {
         aCreates()
-        val starved = AccountRepository(server, b.store, b.repo, b.keeper, { _, _, _, _, _, _ -> throw OutOfMemoryError() }, null) { "Pixel 6" }
+        val starved = AccountRepository(server, b.store, b.repo, b.keeper, { _, _, _, _, _, _ -> throw OutOfMemoryError() }, null, { "Pixel 6" })
         assertThat(starved.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.NoMemory))
     }
 
@@ -556,7 +556,11 @@ class AccountRepositoryTest {
         val before = a.store.space()!!
         val code = AccountCrypto.newRecoveryCode()
 
-        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD, code)).isEqualTo(ok)
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(ok)
+        // Sent with no recovery code: the old one is gone, and none stands in for it until the listener has saved the new one.
+        assertThat(server.accounts.getValue(NAME).recHash).isNull()
+        assertThat(a.signedIn.hasRecoveryCode).isFalse()
+        assertThat(a.accounts.saveRecoveryCode(code)).isEqualTo(ok)
 
         val acc = server.accounts.getValue(NAME)
         val space = server.spaces.getValue(before.spaceId)
@@ -590,10 +594,74 @@ class AccountRepositoryTest {
         assertThat(Phone("Pixel 7").accounts.signIn(NAME, code, byCode = true)).isEqualTo(ok)
     }
 
+    @Test fun `a new password keeps the salt and never costs less than a new account's`() = runTest {
+        aCreates()
+        val acc = server.accounts.getValue(NAME)
+        acc.kdf = acc.kdf.copy(m = 32768, t = 2)
+        val salt = acc.kdf.salt
+        assertThat(a.accounts.setPassword(NEW_PASSWORD)).isEqualTo(ok)
+        assertThat(acc.kdf).isEqualTo(AccountKdf(m = 65536, t = 3, p = 1, salt = salt))
+        assertThat(b.accounts.signIn(NAME, NEW_PASSWORD, byCode = false)).isEqualTo(ok)
+        // Parameters already above the default stay where they are.
+        acc.kdf = acc.kdf.copy(m = 131072, t = 4)
+        assertThat(a.accounts.setPassword(PASSWORD)).isEqualTo(ok)
+        assertThat(acc.kdf.m to acc.kdf.t).isEqualTo(131072 to 4)
+    }
+
+    @Test fun `Argon2id has a time limit, and nothing was sent when it passes`() = runTest {
+        aCreates()
+        val stuck = AccountRepository(server, b.store, b.repo, b.keeper, { _, _, _, _, _, n -> Thread.sleep(3_000); ByteArray(n) }, null, { "Pixel 6" }, deriveLimitMs = 100)
+        server.calls.clear()
+        val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { stuck.signIn(NAME, PASSWORD, byCode = false) }
+        assertThat(r).isEqualTo(failed(AccountProblem.TooSlow))
+        assertThat(server.calls).containsExactly("account-start")
+    }
+
+    @Test fun `a sign-in is stored whole, with its space, before the old link is left`() = runTest {
+        aCreates()
+        a.accounts.saveRecoveryCode(RECOVERY)
+        val chrome = b.link()
+        val old = b.store.space()!!.spaceId
+        // Leaving the old link fails: the phone is the account's all the same, with everything a recovery sign-in owes.
+        server.failNext("remove", SyncResult.Error(503, SyncErrorCode.UNAVAILABLE))
+        assertThat(b.accounts.signIn(NAME, RECOVERY, byCode = true)).isEqualTo(ok)
+        val saved = b.file.saved!!
+        assertThat(saved.spaceId).isEqualTo(b.store.space()!!.spaceId)
+        assertThat(saved.spaceId).isEqualTo(a.store.space()!!.spaceId)
+        assertThat(saved.keyEpoch).isEqualTo(1)
+        assertThat(saved.pwSeenAt).isEqualTo(server.accounts.getValue(NAME).pwChangedAt)
+        assertThat(saved.mustSetPassword).isTrue()
+        assertThat(b.signedIn.passwordChangedElsewhere).isFalse()
+        assertThat(server.spaces.getValue(old).devices.keys).containsExactly(b.me, chrome.deviceId)
+        // The key epoch and the password's time came with the sign-in: the space wasn't asked before the record was kept.
+        val joined = server.calls.indexOf("join-ticket")
+        assertThat(server.calls.subList(joined + 1, server.calls.size).first()).isEqualTo("remove:me")
+    }
+
+    @Test fun `an older server, whose sign-in doesn't say the key epoch - the space says it`() = runTest {
+        aCreates()
+        server.loginSaysKeyEpoch = false
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(b.file.saved!!.keyEpoch).isEqualTo(1)
+        assertThat(b.file.saved!!.pwSeenAt).isEqualTo(server.accounts.getValue(NAME).pwChangedAt)
+    }
+
+    @Test fun `a sign-up abandoned after a lost answer - the name is then taken, probably by itself`() = runTest {
+        server.failAfterNext("account-create", SyncResult.Error(503, SyncErrorCode.UNAVAILABLE))
+        assertThat(a.accounts.create(NAME, PASSWORD, false)).isEqualTo(failed(AccountProblem.Offline))
+        a.accounts.forgetDraftNow() // the flow was left: the draft (proof, vault, key) is gone
+        assertThat(a.accounts.create(NAME, PASSWORD, false)).isEqualTo(failed(AccountProblem.TakenMaybeYours))
+        // Signing in finds it. (The device the lost sign-up registered stays listed until it is signed out or goes idle.)
+        assertThat(a.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(a.signedIn.name).isEqualTo(NAME)
+        // A name that was simply someone else's says only that it is taken.
+        assertThat(b.accounts.create(NAME, "another long password", false)).isEqualTo(failed(AccountProblem.Taken))
+    }
+
     @Test fun `sign out everywhere with no new code leaves the account without one`() = runTest {
         aCreates()
         a.accounts.saveRecoveryCode(AccountCrypto.newRecoveryCode())
-        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD, null)).isEqualTo(ok)
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(ok)
         assertThat(server.accounts.getValue(NAME).recHash).isNull()
         assertThat(a.signedIn.hasRecoveryCode).isFalse()
     }
@@ -676,5 +744,6 @@ class AccountRepositoryTest {
         const val NAME = "listener_one"
         const val PASSWORD = "correct horse battery staple"
         const val NEW_PASSWORD = "a longer passphrase, with a comma"
+        const val RECOVERY = "K7QF-3M2X-TZ2H-AWJD-4RNC-6VPA"
     }
 }

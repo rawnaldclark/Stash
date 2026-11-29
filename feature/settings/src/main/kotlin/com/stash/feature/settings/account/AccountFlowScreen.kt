@@ -139,14 +139,15 @@ fun AccountFlowScreen(
         // here, only out. The code step then waits on Your Stash ("Finish setting up").
         AccountScreen.CODE -> viewModel::close
         AccountScreen.SIGN_IN -> ({ viewModel.go(AccountScreen.WELCOME) })
-        AccountScreen.NEW_CODE -> if (viewModel.codeForEverywhere) ({ viewModel.go(AccountScreen.NEW_PASSWORD) }) else viewModel::close
+        AccountScreen.NEW_CODE -> if (viewModel.afterEverywhere) viewModel::leaveAfterEverywhere else viewModel::close
         // After the recovery code a new password is owed: Back leaves the flow, and Your Stash asks again.
         AccountScreen.NEW_PASSWORD -> viewModel::close
         AccountScreen.LIKES -> viewModel::close
-        AccountScreen.OPENING -> null
+        // "Opening" can always be left: the sign-in stops waiting, whatever Argon2id is doing.
+        AccountScreen.OPENING -> viewModel::cancelOpening
         AccountScreen.DONE, AccountScreen.WELCOME_BACK -> viewModel::seeYourStash
     }
-    BackHandler(enabled = true) { if (!viewModel.busy) back?.invoke() }
+    BackHandler(enabled = true) { if (!viewModel.busy || screen == AccountScreen.OPENING) back?.invoke() }
 
     AccountGround {
         AnimatedContent(
@@ -182,7 +183,7 @@ fun AccountFlowScreen(
                             viewModel, back,
                             onSignIn = { if ((state as? AccountState.SignedOut)?.linked == true) confirmLeaveLink = true else viewModel.signIn() },
                         )
-                        AccountScreen.OPENING -> Opening(covers)
+                        AccountScreen.OPENING -> Opening(covers, onCancel = viewModel::cancelOpening)
                         AccountScreen.LIKES -> LikesQuestionStep(viewModel, covers, mirror.question)
                         AccountScreen.WELCOME_BACK -> Done(
                             covers,
@@ -230,7 +231,8 @@ internal fun problemText(problem: AccountProblem, byCode: Boolean = false, passw
         pluralStringResource(R.plurals.account_problem_wait_minutes, minutes, minutes)
     }
     AccountProblem.Busy -> stringResource(R.string.account_problem_busy)
-    AccountProblem.Taken -> stringResource(R.string.account_name_taken)
+    AccountProblem.Taken, AccountProblem.TakenMaybeYours -> stringResource(R.string.account_name_taken)
+    AccountProblem.TooSlow -> stringResource(R.string.account_problem_too_slow)
     AccountProblem.Full -> stringResource(R.string.account_problem_full)
     AccountProblem.HalfSignedOut -> stringResource(R.string.account_problem_half_signed_out)
     AccountProblem.CantOpen -> stringResource(R.string.account_problem_cant_open)
@@ -323,6 +325,8 @@ private fun ColumnScope.NameStep(vm: AccountFlowViewModel, covers: List<String>,
     }
     Dock {
         WhitePill(stringResource(R.string.account_continue), onClick = { vm.go(AccountScreen.PASSWORD) }, enabled = vm.nameOk)
+        // A sign-up for this name went unanswered a moment ago: the account that took it is most likely the listener's own.
+        if (taken && vm.takenMaybeMine) QuietLink(stringResource(R.string.account_name_taken_sign_in), onClick = { vm.go(AccountScreen.SIGN_IN) })
     }
 }
 
@@ -438,10 +442,19 @@ private fun ColumnScope.CodeStep(vm: AccountFlowViewModel, covers: List<String>,
     val copied = stringResource(R.string.account_recovery_copied)
     val label = stringResource(R.string.account_recovery_code_label)
     // Step 4 has no Back arrow: the account exists now (the system's Back leaves, and the step waits on Your Stash).
-    FlowBar(if (step != null) null else back, step = step)
+    // Nor has the code after "sign out everywhere": that is done, and can't be gone back on.
+    FlowBar(if (step != null || vm.afterEverywhere) null else back, step = step)
     Middle(top = 20) {
         TitleText(stringResource(if (step != null) R.string.account_recovery_title else R.string.account_new_code_title))
-        LeadText(stringResource(if (step != null) R.string.account_recovery_lead else R.string.account_new_code_lead))
+        LeadText(
+            stringResource(
+                when {
+                    step != null -> R.string.account_recovery_lead
+                    vm.afterEverywhere -> R.string.account_new_code_everywhere_lead
+                    else -> R.string.account_new_code_lead
+                },
+            ),
+        )
         RecoveryCard(name, AccountCrypto.recoveryGroups(code), covers, Modifier.padding(top = 8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GlassChip(stringResource(R.string.account_recovery_save), Icons.Outlined.SaveAlt) { runCatching { save.launch(fileName) } }
@@ -455,22 +468,14 @@ private fun ColumnScope.CodeStep(vm: AccountFlowViewModel, covers: List<String>,
     }
     Dock {
         ProblemLine(vm)
-        if (vm.codeForEverywhere) {
-            WhitePill(stringResource(R.string.account_everywhere_action), onClick = { vm.signOutEverywhere(withCode = true) }, busy = vm.busy)
+        // The code becomes the account's only here, on "I've saved it": never before the listener has seen it.
+        WhitePill(stringResource(R.string.account_recovery_saved_action), onClick = vm::saveCode, busy = vm.busy)
+        if (step != null || vm.afterEverywhere) {
             QuietLink(
-                stringResource(if (vm.skipAsked) R.string.account_recovery_skip_anyway else R.string.account_everywhere_no_code),
-                onClick = { vm.signOutEverywhere(withCode = false) },
+                stringResource(if (vm.skipAsked) R.string.account_recovery_skip_anyway else R.string.account_recovery_skip),
+                onClick = vm::skipCode,
                 enabled = !vm.busy,
             )
-        } else {
-            WhitePill(stringResource(R.string.account_recovery_saved_action), onClick = vm::saveCode, busy = vm.busy)
-            if (step != null) {
-                QuietLink(
-                    stringResource(if (vm.skipAsked) R.string.account_recovery_skip_anyway else R.string.account_recovery_skip),
-                    onClick = vm::skipCode,
-                    enabled = !vm.busy,
-                )
-            }
         }
     }
 }
@@ -553,7 +558,7 @@ private fun ColumnScope.SignIn(vm: AccountFlowViewModel, back: (() -> Unit)?, on
 }
 
 @Composable
-private fun ColumnScope.Opening(covers: List<String>) {
+private fun ColumnScope.Opening(covers: List<String>, onCancel: () -> Unit) {
     val opening = stringResource(R.string.account_opening_title)
     Column(
         Modifier.weight(1f).fillMaxWidth().padding(horizontal = 30.dp),
@@ -570,7 +575,7 @@ private fun ColumnScope.Opening(covers: List<String>) {
         TitleText(opening, align = TextAlign.Center, small = true)
         LeadText(stringResource(R.string.account_opening_lead), align = TextAlign.Center)
     }
-    Spacer(Modifier.height(96.dp))
+    Dock { QuietLink(stringResource(R.string.settings_cancel), onClick = onCancel) }
 }
 
 /** "This phone has likes too": asked once, only when both sides hold different likes. Combine is chosen until changed. */
@@ -634,7 +639,7 @@ private fun ColumnScope.NewPassword(vm: AccountFlowViewModel, covers: List<Strin
     Dock {
         ProblemLine(vm)
         WhitePill(
-            stringResource(if (vm.newPasswordFor == NewPasswordFor.EVERYWHERE) R.string.account_continue else R.string.account_new_password_action),
+            stringResource(if (vm.newPasswordFor == NewPasswordFor.EVERYWHERE) R.string.account_everywhere_action else R.string.account_new_password_action),
             onClick = vm::setNewPassword,
             enabled = vm.passwordProblem() == null,
             busy = vm.busy,

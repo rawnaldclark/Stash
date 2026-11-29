@@ -72,6 +72,9 @@ data class AccountLogin(
     val epoch: Int? = null,
     val spaceId: String,
     val pub: String,
+    /** Which account key pair [pub] is, and when the password last changed: the device stores the account with the space in one step. */
+    val keyEpoch: Int? = null,
+    val pwChangedAt: Long? = null,
     val ticket: String? = null,
     val record: AccountRecord? = null,
     val recovery: Boolean = false,
@@ -120,7 +123,7 @@ data class AccountResetBody(
 )
 
 @Serializable
-data class AccountResetDone(val keyEpoch: Int, val removed: Int = 0)
+data class AccountResetDone(val keyEpoch: Int, val removed: Int = 0, val pwChangedAt: Long = 0)
 
 @Serializable
 data class RecordSet(val record: AccountRecord)

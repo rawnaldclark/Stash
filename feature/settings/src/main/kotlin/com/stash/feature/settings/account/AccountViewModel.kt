@@ -99,6 +99,14 @@ class AccountFlowViewModel @Inject constructor(
     var takenName by mutableStateOf<String?>(null)
         private set
 
+    /** The taken name may be an account this phone made a moment ago (its answer was lost): the name screen offers to sign in. */
+    var takenMaybeMine by mutableStateOf(false)
+        private set
+
+    /** The new recovery code is being shown after "sign out everywhere" went through (the old one no longer works). */
+    var afterEverywhere by mutableStateOf(false)
+        private set
+
     /** The listening choice: null until the listener picks one. Nothing is ever pre-selected. */
     var sharing by mutableStateOf<Boolean?>(null)
         private set
@@ -163,6 +171,7 @@ class AccountFlowViewModel @Inject constructor(
     fun typeName(text: String) {
         name = AccountRules.cleanName(text)
         problem = null
+        if (name != takenName) takenMaybeMine = false
     }
 
     fun typePassword(text: String) {
@@ -264,8 +273,10 @@ class AccountFlowViewModel @Inject constructor(
                     // The first run turns everything on for this account's space; it needn't hold the next step up.
                     viewModelScope.launch { accounts.firstSync() }
                 }
-                is AccountResult.Failed -> if (r.problem == AccountProblem.Taken) {
+                is AccountResult.Failed -> if (r.problem == AccountProblem.Taken || r.problem == AccountProblem.TakenMaybeYours) {
                     takenName = name
+                    // An earlier try for this name went unanswered: it is probably this listener's own account by now.
+                    takenMaybeMine = r.problem == AccountProblem.TakenMaybeYours
                     screen = AccountScreen.NAME
                 } else {
                     problem = r.problem
@@ -277,7 +288,11 @@ class AccountFlowViewModel @Inject constructor(
     /** "I've saved it": the code on the card becomes the account's recovery code. */
     fun saveCode() = run {
         when (val r = accounts.saveRecoveryCode(recoveryCode)) {
-            AccountResult.Ok -> if (start == AccountStart.NEW_CODE) finished = Finished.CLOSE else screen = AccountScreen.DONE
+            AccountResult.Ok -> when {
+                afterEverywhere -> finished = Finished.SIGNED_OUT_EVERYWHERE
+                start == AccountStart.NEW_CODE -> finished = Finished.CLOSE
+                else -> screen = AccountScreen.DONE
+            }
             is AccountResult.Failed -> problem = r.problem
         }
     }
@@ -290,8 +305,26 @@ class AccountFlowViewModel @Inject constructor(
         }
         run {
             accounts.skipRecoveryCode()
-            screen = AccountScreen.DONE
+            if (afterEverywhere) finished = Finished.SIGNED_OUT_EVERYWHERE else screen = AccountScreen.DONE
         }
+    }
+
+    /**
+     * Leaves "Opening your Stash": the sign-in stops waiting at once (a slow Argon2id run is left to end by itself and its
+     * answer dropped). Nothing was joined unless the join had already landed, in which case Your Stash shows it.
+     */
+    fun cancelOpening() {
+        job?.cancel()
+        job = null
+        busy = false
+        if (screen == AccountScreen.OPENING) screen = AccountScreen.SIGN_IN
+    }
+
+    override fun onCleared() {
+        // The flow is gone: what was typed and the sign-up's draft (its proof, vault and new key) go with it.
+        password = ""
+        code = ""
+        accounts.forgetDraft()
     }
 
     fun signIn() {
@@ -335,10 +368,20 @@ class AccountFlowViewModel @Inject constructor(
     fun setNewPassword() {
         if (passwordProblem() != null) return
         if (newPasswordFor == NewPasswordFor.EVERYWHERE) {
-            // The new account key needs a new recovery code too: shown next, before anything is sent.
-            recoveryCode = AccountCrypto.newRecoveryCode()
-            skipAsked = false
-            screen = AccountScreen.NEW_CODE
+            // Sent with no recovery code: the old one stops working, and a new one is shown next and registered only
+            // once the listener says it is saved.
+            run {
+                when (val r = accounts.signOutEverywhere(password)) {
+                    AccountResult.Ok -> {
+                        password = ""
+                        recoveryCode = AccountCrypto.newRecoveryCode()
+                        skipAsked = false
+                        afterEverywhere = true
+                        screen = AccountScreen.NEW_CODE
+                    }
+                    is AccountResult.Failed -> problem = r.problem
+                }
+            }
             return
         }
         run {
@@ -352,25 +395,10 @@ class AccountFlowViewModel @Inject constructor(
         }
     }
 
-    /** Sign out everywhere, with the new password and the new code on the card ([withCode]) or none. */
-    fun signOutEverywhere(withCode: Boolean) {
-        if (!withCode && !skipAsked) {
-            skipAsked = true
-            return
-        }
-        run {
-            when (val r = accounts.signOutEverywhere(password, recoveryCode.takeIf { withCode })) {
-                AccountResult.Ok -> {
-                    password = ""
-                    finished = Finished.SIGNED_OUT_EVERYWHERE
-                }
-                is AccountResult.Failed -> problem = r.problem
-            }
-        }
+    /** Leaving the new code's screen after "sign out everywhere": it is done either way, only the code is not registered. */
+    fun leaveAfterEverywhere() {
+        if (!busy) finished = Finished.SIGNED_OUT_EVERYWHERE
     }
-
-    /** True when this screen makes a new code for "sign out everywhere" (its buttons differ from a plain new code's). */
-    val codeForEverywhere: Boolean get() = start == AccountStart.EVERYWHERE
 
     companion object {
         /** The route's argument: where the flow starts ([AccountStart]). */

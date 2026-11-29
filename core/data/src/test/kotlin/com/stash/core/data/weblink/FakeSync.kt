@@ -185,6 +185,9 @@ class FakeSyncServer : SyncApi {
         return SyncResult.Ok(AccountCreated(body.name, spaceId, space.epoch, 1, now, now + IDLE_MS))
     }
 
+    /** False: the Worker before sign-ins answered `keyEpoch` and `pwChangedAt` (a device then reads them from the space). */
+    var loginSaysKeyEpoch = true
+
     /** The ticket of the last sign-in, as the device got it (tests that redeem one by hand). */
     var lastTicket: String? = null
 
@@ -208,7 +211,11 @@ class FakeSyncServer : SyncApi {
         val live = (space.log.map { it.env.e } + space.snapshot.map { it.epoch }).minOrNull()
         val older = if (envelope == null || live == null) emptyList() else (live until space.epoch).mapNotNull { space.envelopes[ACCT to it] }
         return SyncResult.Ok(
-            AccountLogin((if (byCode) a.vaultRc else a.vaultPw)!!, envelope, older, space.epoch, a.spaceId, a.pub, if (envelope != null) ticket else null, a.record, a.recHash != null),
+            AccountLogin(
+                (if (byCode) a.vaultRc else a.vaultPw)!!, envelope, older, space.epoch, a.spaceId, a.pub,
+                if (loginSaysKeyEpoch) a.keyEpoch else null, if (loginSaysKeyEpoch) a.pwChangedAt else null,
+                if (envelope != null) ticket else null, a.record, a.recHash != null,
+            ),
         )
     }
 
