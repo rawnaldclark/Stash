@@ -23,6 +23,7 @@ import com.stash.core.data.weblink.mirror.Kind
 import com.stash.core.data.weblink.mirror.MirrorEngine
 import com.stash.core.data.weblink.mirror.MirrorRun
 import com.stash.core.data.weblink.mirror.song
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +50,9 @@ class AccountRepositoryTest {
 
         /** That many more reads fail as a Keystore hiccup does ([AccountStoreUnavailable]). */
         var failLoads = 0
+
+        /** A write suspends (as a real file's does): a cancelled caller is stopped right there unless the write can't be cut. */
+        var yieldOnSave = false
         override suspend fun load(): LocalAccount? {
             if (failLoads > 0) {
                 failLoads--
@@ -56,7 +60,10 @@ class AccountRepositoryTest {
             }
             return saved
         }
-        override suspend fun save(account: LocalAccount) { saved = account }
+        override suspend fun save(account: LocalAccount) {
+            if (yieldOnSave) kotlinx.coroutines.yield()
+            saved = account
+        }
         override suspend fun clear() { saved = null }
     }
 
@@ -910,6 +917,95 @@ class AccountRepositoryTest {
         assertThat(third.passwordNoticeShown()).isEqualTo(failed(AccountProblem.Unfinished))
         assertThat(third.state.value).isInstanceOf(AccountState.SignedIn::class.java)
         assertThat(a.file.saved).isNotNull()
+    }
+
+    // ------------------------------------------------------------------------------------------------ the server said yes
+
+    @Test fun `a join whose answer was lost keeps this device, and the next try is answered member and adopted - no second device`() = runTest {
+        aCreates()
+        val spaceId = a.store.space()!!.spaceId
+        server.failAfterNext("join-ticket", SyncResult.Unreachable("lost"))
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Offline))
+        val kept = b.store.id!!.deviceId
+        assertThat(server.spaces.getValue(spaceId).devices.keys).containsExactly(a.me, kept)
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(b.me).isEqualTo(kept)
+        assertThat(server.spaces.getValue(spaceId).devices.keys).containsExactly(a.me, kept)
+        assertThat(b.store.space()!!.spaceId).isEqualTo(spaceId)
+        assertThat(b.signedIn.name).isEqualTo(NAME)
+
+        // A server error after the join (5xx) is the same: the device stays and is adopted.
+        val c = Phone("Pixel 7")
+        server.failAfterNext("join-ticket", SyncResult.Error(503, SyncErrorCode.UNAVAILABLE))
+        assertThat(c.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Offline))
+        val third = c.store.id!!.deviceId
+        assertThat(c.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(c.me).isEqualTo(third)
+        assertThat(server.spaces.getValue(spaceId).devices.keys).containsExactly(a.me, kept, third)
+    }
+
+    @Test fun `a join the server took is stored even when the caller is cancelled right then`() = runTest {
+        aCreates()
+        b.file.yieldOnSave = true
+        lateinit var job: kotlinx.coroutines.Job
+        server.afterOk = { route -> if (route == "join-ticket") job.cancel() }
+        job = launch { b.accounts.signIn(NAME, PASSWORD, byCode = false) }
+        job.join()
+        assertThat(job.isCancelled).isTrue()
+        assertThat(b.store.space()!!.spaceId).isEqualTo(a.store.space()!!.spaceId)
+        assertThat(b.file.saved!!.spaceId).isEqualTo(a.store.space()!!.spaceId)
+    }
+
+    @Test fun `a sign-up the server took is stored even when the caller is cancelled right then`() = runTest {
+        a.file.yieldOnSave = true
+        lateinit var job: kotlinx.coroutines.Job
+        server.afterOk = { route -> if (route == "account-create") job.cancel() }
+        job = launch { a.accounts.create(NAME, PASSWORD, false) }
+        job.join()
+        assertThat(job.isCancelled).isTrue()
+        assertThat(a.file.saved!!.name).isEqualTo(NAME)
+        assertThat(a.store.space()!!.spaceId).isEqualTo(server.accounts.getValue(NAME).spaceId)
+    }
+
+    @Test fun `a sign out everywhere the server took is stored even when the caller is cancelled right then`() = runTest {
+        aCreates()
+        a.file.yieldOnSave = true
+        lateinit var job: kotlinx.coroutines.Job
+        server.afterOk = { route -> if (route == "account-reset") job.cancel() }
+        job = launch { a.accounts.signOutEverywhere(NEW_PASSWORD) }
+        job.join()
+        assertThat(job.isCancelled).isTrue()
+        val saved = a.file.saved!!
+        assertThat(saved.keyEpoch).isEqualTo(2)
+        assertThat(saved.pub).isEqualTo(server.accounts.getValue(NAME).pub)
+        assertThat(saved.pendingKey).isNull()
+    }
+
+    @Test fun `no new Argon2id run starts while one left behind is still finishing`() = runTest {
+        aCreates()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val runs = java.util.concurrent.atomic.AtomicInteger()
+        val held = Argon2id { pw, salt, m, t, p, n ->
+            runs.incrementAndGet()
+            gate.await()
+            quick.hash(pw, salt, m, t, p, n)
+        }
+        val repo = AccountRepository(server, b.store, b.repo, b.keeper, held, null, { "Pixel 6" }, deriveLimitMs = 200)
+        val onDefault: suspend (suspend () -> AccountResult) -> AccountResult = { block -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { block() } }
+        assertThat(onDefault { repo.signIn(NAME, PASSWORD, byCode = false) }).isEqualTo(failed(AccountProblem.TooSlow))
+        assertThat(repo.deriveRunning).isTrue()
+        server.calls.clear()
+        assertThat(onDefault { repo.signIn(NAME, PASSWORD, byCode = false) }).isEqualTo(failed(AccountProblem.StillWorking))
+        assertThat(runs.get()).isEqualTo(1) // no second 64 MiB on top of the first
+        assertThat(server.calls).containsExactly("account-start")
+        // Once the first has ended, a new try runs.
+        gate.countDown()
+        val until = System.currentTimeMillis() + 5_000
+        while (repo.deriveRunning && System.currentTimeMillis() < until) Thread.sleep(10)
+        assertThat(repo.deriveRunning).isFalse()
+        assertThat(onDefault { repo.signIn(NAME, PASSWORD, byCode = false) }).isEqualTo(ok)
+        assertThat(runs.get()).isEqualTo(2)
     }
 
     private companion object {

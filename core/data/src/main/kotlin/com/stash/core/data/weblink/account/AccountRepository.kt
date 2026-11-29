@@ -23,6 +23,7 @@ import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -191,6 +192,15 @@ class AccountRepository internal constructor(
     private val slow = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /**
+     * The last Argon2id run. One the caller stopped waiting for (Cancel, or its time limit) can't be interrupted and keeps
+     * its 64 MiB or more until it ends: no new run starts before then ([AccountProblem.StillWorking]), so tries can't stack.
+     */
+    @Volatile private var deriving: Job? = null
+
+    /** An Argon2id run is still going (tests wait on it). */
+    internal val deriveRunning: Boolean get() = deriving?.isActive == true
+
+    /**
      * The sign-up was abandoned: its draft (the request with its proof and sealed vault, and the new account key) is
      * dropped. A sign-up for the same name that then finds it taken is told it may be its own ([AccountProblem.TakenMaybeYours]).
      */
@@ -307,16 +317,15 @@ class AccountRepository internal constructor(
     private suspend fun sendCreate() {
         val p = pending ?: throw Stop(AccountProblem.Unfinished)
         val id = store.identity() ?: throw Stop(AccountProblem.Unfinished)
+        // Set before it goes: from here the server may make the account whether or not an answer is read (a cancelled
+        // caller included), so a draft dropped later still says its name may already be taken by itself.
+        draftSent = true
         val created = when (val r = api.accountCreate(auth(id), p.body)) {
             is SyncResult.Ok -> r.value
-            is SyncResult.Unreachable -> {
-                draftSent = true
-                throw Stop(AccountProblem.Offline) // kept: the same request goes again
-            }
+            is SyncResult.Unreachable -> throw Stop(AccountProblem.Offline) // kept: the same request goes again
             is SyncResult.Error -> {
                 // A server that may not have answered its own work (5xx, 429) keeps the request for another try.
                 val keep = r.status >= 500 || r.status == 429
-                if (keep) draftSent = true
                 if (!keep) {
                     pending = null
                     draftSent = false
@@ -328,21 +337,25 @@ class AccountRepository internal constructor(
                 throw Stop(problemOf(r))
             }
         }
-        pending = null
-        draftSent = false
-        lostAnswerFor = null
-        if (p.space != null) {
-            store.saveSpace(p.space)
-            store.saveRoster(emptyList())
+        // The account exists: its space and its key are stored now, never cut short by the caller going away.
+        withContext(NonCancellable) {
+            if (p.space != null) {
+                store.saveSpace(p.space)
+                store.saveRoster(emptyList())
+            }
+            keeper.save(
+                LocalAccount(
+                    name = created.name, spaceId = created.spaceId, keyEpoch = created.keyEpoch,
+                    pub = Base64Url.encode(p.account.pub), pkcs8 = Base64Url.encode(p.account.pkcs8()),
+                    record = p.body.record?.let { AccountRecord(it.on, created.createdAt, it.wording) },
+                    recovery = false, expiresAt = created.expiresAt, setup = LocalAccount.SETUP_RECOVERY,
+                ),
+            )
+            // Only once it is stored: a draft kept until then is sent again, and answered as the first time.
+            pending = null
+            draftSent = false
+            lostAnswerFor = null
         }
-        keeper.save(
-            LocalAccount(
-                name = created.name, spaceId = created.spaceId, keyEpoch = created.keyEpoch,
-                pub = Base64Url.encode(p.account.pub), pkcs8 = Base64Url.encode(p.account.pkcs8()),
-                record = p.body.record?.let { AccountRecord(it.on, created.createdAt, it.wording) },
-                recovery = false, expiresAt = created.expiresAt, setup = LocalAccount.SETUP_RECOVERY,
-            ),
-        )
         repo.refreshLocked()
     }
 
@@ -441,6 +454,9 @@ class AccountRepository internal constructor(
         val id = before ?: store.createIdentity(deviceName())
         val old = store.space()
         val undo: suspend () -> Unit = { if (before == null && store.space() == null) store.wipe() }
+        // The join went and its answer didn't come back (offline, a 5xx): the server may have this device in the space by now.
+        // Its identity then stays, so the next try is answered `member` and adopted, instead of joining a second device.
+        var answerLost = false
         val device = NewDevice(id.deviceId, TYPE_PHONE, Base64Url.encode(id.devicePub), SyncCrypto.tokenHash(id.token))
         val which = if (byCode) AccountCrypto.VAULT_RECOVERY else AccountCrypto.VAULT_PASSWORD
         try {
@@ -480,33 +496,41 @@ class AccountRepository internal constructor(
                     pwSeenAt = login.pwChangedAt ?: 0, mustSetPassword = byCode, record = login.record, recovery = login.recovery,
                 )
                 if (old?.spaceId == login.spaceId) {
-                    // Already one of its devices (added by a code, or a sign-in whose answer was lost): it now holds the key.
-                    adopt(local, id, null)
+                    // Already one of its devices (added by a code, or an old key): it now holds the account's key. Stored
+                    // whatever the caller does meanwhile (Cancel on "Opening your Stash").
+                    withContext(NonCancellable) { adopt(local, id, null) }
                     repo.refreshLocked()
                     return
                 }
                 val ticket = login.ticket ?: throw Stop(AccountProblem.HalfSignedOut)
                 when (val r = api.joinByTicket(auth(id), login.spaceId, TicketJoinBody(ticket, labelFor(id, login.spaceId, space.epoch, space.k)))) {
                     is SyncResult.Ok -> Unit
-                    is SyncResult.Unreachable -> throw Stop(AccountProblem.Offline)
+                    is SyncResult.Unreachable -> {
+                        answerLost = true
+                        throw Stop(AccountProblem.Offline)
+                    }
                     is SyncResult.Error -> when {
+                        // A join whose answer was lost before, now tried again: the server already has this device.
                         r.code == SyncErrorCode.MEMBER -> Unit
                         // The key changed, or the ticket went stale, between the sign-in and the join: sign in once more.
                         (r.code == SyncErrorCode.EPOCH || r.code == SyncErrorCode.DENIED) && attempt == 0 -> continue
-                        else -> throw Stop(problemOf(r))
+                        else -> {
+                            if (r.status >= 500) answerLost = true
+                            throw Stop(problemOf(r))
+                        }
                     }
                 }
-                // In. The space and the account's record are stored together, before anything else: from here on this phone
-                // is the account's, whatever happens next. Only then does the plain link it was in end (best effort: an
-                // idle device is dropped there in time anyway).
-                adopt(local, id, space)
+                // In. The space and the account's record are stored together, before anything else, and never cut short by
+                // a cancellation: from here on this phone is the account's, whatever happens next. Only then does the plain
+                // link it was in end (best effort: an idle device is dropped there in time anyway).
+                withContext(NonCancellable) { adopt(local, id, space) }
                 if (old != null) api.removeDevice(auth(id), old.spaceId, "me")
                 repo.refreshLocked()
                 return
             }
             throw Stop(AccountProblem.Unfinished)
         } catch (e: Stop) {
-            undo()
+            if (!answerLost) undo()
             throw e
         }
     }
@@ -695,6 +719,8 @@ class AccountRepository internal constructor(
         } catch (e: SyncCryptoException) {
             throw Stop(AccountProblem.UpdateApp)
         }
+        // Every caller holds [mutex] (act), so the check and the start below can't interleave with another derive.
+        if (deriveRunning) throw Stop(AccountProblem.StillWorking)
         val work = slow.async {
             try {
                 Result.success(AccountCrypto.derivePassword(password, kdf, argon2))
@@ -704,6 +730,7 @@ class AccountRepository internal constructor(
                 Result.failure(Stop(AccountProblem.NoMemory))
             }
         }
+        deriving = work
         // The limit is timed in that scope too (real time, whatever clock the caller's dispatcher keeps).
         val result = slow.async { withTimeoutOrNull(deriveLimitMs) { work.await() } }.await() ?: throw Stop(AccountProblem.TooSlow)
         return result.getOrThrow()

@@ -183,6 +183,7 @@ class FakeSyncServer : SyncApi {
             pwChangedAt = now
         }
         forcedAfter["account-create"]?.removeFirstOrNull()?.let { return it }
+        afterOk("account-create")
         return SyncResult.Ok(AccountCreated(body.name, spaceId, space.epoch, 1, now, now + IDLE_MS))
     }
 
@@ -238,6 +239,7 @@ class FakeSyncServer : SyncApi {
         }
         space.devices[device.id] = Dev(device.id, device.type, device.tokenHash, device.pub, body.labelCt)
         forcedAfter["join-ticket"]?.removeFirstOrNull()?.let { return it }
+        afterOk("join-ticket")
         return SyncResult.Ok(Joined(device.id, device.type, space.epoch))
     }
 
@@ -307,6 +309,7 @@ class FakeSyncServer : SyncApi {
         space.pwChangedAt = a.pwChangedAt
         space.rotationDue = true
         forcedAfter["account-reset"]?.removeFirstOrNull()?.let { return it }
+        afterOk("account-reset")
         return SyncResult.Ok(AccountResetDone(a.keyEpoch, removed.size, a.pwChangedAt))
     }
 
@@ -379,6 +382,12 @@ class FakeSyncServer : SyncApi {
     }
 
     private val forcedAfter = HashMap<String, ArrayDeque<SyncResult<Nothing>>>()
+
+    /**
+     * Called with the route right before `account-create`, `account-reset` or `join-ticket` answers yes, its work done: a
+     * test cancels the caller there, between the server's yes and the phone's own write.
+     */
+    var afterOk: (String) -> Unit = {}
 
     private fun err(status: Int, code: String, body: JsonObject? = null) = SyncResult.Error(status, code, code, body)
 
