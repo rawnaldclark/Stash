@@ -191,6 +191,7 @@ export function loginAccount(a, fails, { net, kind, proofHash, device, ticketHas
         spaceId: live.spaceId,
         pub: live.pub,
         keyEpoch: live.keyEpoch,
+        pwChangedAt: live.pwChangedAt,
         record: live.record,
         recovery: live.recHash !== null,
     };

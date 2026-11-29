@@ -364,7 +364,7 @@ test("sign-in with the right proof: the vault, the account's envelope, where the
     const { c, device: first, spaceId } = await signUp(w);
     const { device, res, body } = await signIn(w, c);
     assert.equal(res.status, 200);
-    assert.deepEqual(Object.keys(body).sort(), ["envelope", "epoch", "older", "pub", "record", "recovery", "spaceId", "ticket", "vault"]);
+    assert.deepEqual(Object.keys(body).sort(), ["envelope", "epoch", "keyEpoch", "older", "pub", "pwChangedAt", "record", "recovery", "spaceId", "ticket", "vault"]);
     assert.deepEqual(body.older, [], "nothing is sealed under an earlier key");
     assert.deepEqual(body.vault, c.vaultPw);
     assert.equal(body.envelope.e, 1);

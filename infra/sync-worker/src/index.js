@@ -456,12 +456,12 @@ async function account(request, env, { path, method, ip, player }) {
             ticketHash: await tokenHashOf(ticket),
         });
         if (r.status !== 200) return answer(r);
-        const { vault, spaceId, pub, keyEpoch, record, recovery } = r.body;
+        const { vault, spaceId, pub, keyEpoch, pwChangedAt, record, recovery } = r.body;
         // The space key sealed to the account, from the space. None while its envelopes are sealed to another account key
         // (a "sign out everywhere" that stopped half way): then there is no ticket either, since a device that can't open
         // the space has no use for a place in it. `older`: the envelopes of earlier epochs that still seal stored data.
         const key = (await rpc(env.SPACES.get(env.SPACES.idFromName(spaceId)), "accountKey", { name, keyEpoch })).body;
-        return json({ vault, envelope: key.envelope, older: key.older, epoch: key.epoch, spaceId, pub, ticket: key.envelope ? ticket : null, record, recovery });
+        return json({ vault, envelope: key.envelope, older: key.older, epoch: key.epoch, spaceId, pub, keyEpoch, pwChangedAt, ticket: key.envelope ? ticket : null, record, recovery });
     }
 
     // ---- a device: sign-up, around a new space or the one it is in.
