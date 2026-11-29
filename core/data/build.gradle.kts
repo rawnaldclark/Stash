@@ -55,6 +55,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    // Stash accounts (weblink/account): Argon2id and the account key's public half. Lightweight API only.
+    implementation(libs.bouncycastle.bcprov)
     // ProcessLifecycleOwner: AppUpdater opens Android's install confirm only while a Stash screen is started.
     implementation(libs.lifecycle.process)
     // DocumentFile: SAF-aware deletion of tracks stored on external SD card /
