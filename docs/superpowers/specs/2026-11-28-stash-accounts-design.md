@@ -9,7 +9,7 @@ servers). File and line references are to master `71678068`, stash-player `abca3
 Brief (11-27): "enable users to create accounts entirely optionally so there's no manual syncing required. whatever
 they save to their online account is what they get when they login like spotify web/mobile/desktop."
 
-Decisions (11-28):
+Decisions (11-28; D15 on 11-29):
 
 | # | Decision |
 |---|---|
@@ -27,6 +27,7 @@ Decisions (11-28):
 | D12 | 3 phones and 7 browsers or computers per account. |
 | D13 | The recovery code can be skipped at sign-up, with a warning. |
 | D14 | The Stash name is private, for signing in only. The display name others see stays separate. |
+| D15 | The look (11-28, 11-29): the listener's own covers, borderless fields, one white button. Phone: 4 steps. Web and PC: sign-in takes the whole window (covers on the left, the steps on the right, "Not now" to go back); Your Stash is a page in Settings. The header shows the ring of covers, never the Stash name. |
 
 This changes two earlier decisions: D21 of 2026-11-01 (recovery by passkey, "no password") and the link spec's goal "No
 account, no email, no password" (`2026-10-10-link-sync-handoff-design.md:13`). "No email" stands.
