@@ -9,7 +9,7 @@ servers). File and line references are to master `71678068`, stash-player `abca3
 Brief (11-27): "enable users to create accounts entirely optionally so there's no manual syncing required. whatever
 they save to their online account is what they get when they login like spotify web/mobile/desktop."
 
-Decisions (11-28; D15 on 11-29):
+Decisions (11-28; D15 to D20 on 11-29):
 
 | # | Decision |
 |---|---|
@@ -28,6 +28,11 @@ Decisions (11-28; D15 on 11-29):
 | D13 | The recovery code can be skipped at sign-up, with a warning. |
 | D14 | The Stash name is private, for signing in only. The display name others see stays separate. |
 | D15 | The look (11-28, 11-29): the listener's own covers, borderless fields, one white button. Phone: 4 steps. Web and PC: sign-in takes the whole window (covers on the left, the steps on the right, "Not now" to go back); Your Stash is a page in Settings. The header shows the ring of covers, never the Stash name. |
+| D16 | (11-29) A signed-in browser does not add a phone by code: the phone signs in with the name and password. Maybe later (it needs the pairing to hand over the account's key). |
+| D17 | (11-29) Signing in on a phone that is linked the old way (no account) ends that link, after a confirm. |
+| D18 | (11-29) Your Stash on the web keeps "Between your devices" (handoff, remote, sends), and this browser's row in Devices has Rename. |
+| D19 | (11-29, the owner left it to Claude) No "is this name free" check while typing. Stash names are private sign-in names, and a cheap answer to "does this name exist" would let anyone list them, which helps guessing passwords; today a name is only tested by a real sign-up (10 a day per network). A taken name sends the listener back to the name step ("That name is taken. Try another."), keeping the password and the listening choice. |
+| D20 | (11-29) A device added by QR code without signing in stays a member that can't change the password or rotate until it signs in (as built; the owner did not ask for a change). |
 
 This changes two earlier decisions: D21 of 2026-11-01 (recovery by passkey, "no password") and the link spec's goal "No
 account, no email, no password" (`2026-10-10-link-sync-handoff-design.md:13`). "No email" stands.
