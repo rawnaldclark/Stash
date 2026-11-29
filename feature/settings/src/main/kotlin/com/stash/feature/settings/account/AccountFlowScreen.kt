@@ -11,10 +11,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +29,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +38,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -50,8 +57,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,8 +69,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -73,6 +94,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -266,11 +288,86 @@ internal fun problemText(problem: AccountProblem, byCode: Boolean = false, passw
 
 // ------------------------------------------------------------------------------------------------ layout
 
-/** A screen's middle: scrolls when the keyboard or a small phone leaves no room, so the dock below it never moves off screen. */
+/**
+ * A screen's middle: scrolls when the keyboard or a small phone leaves no room, so the dock below it never moves off screen.
+ * What scrolls under the bar or the dock fades out ([fadingEdges]) rather than being cut by a straight line.
+ */
 @Composable
 private fun ColumnScope.Middle(centered: Boolean = false, top: Int = 28, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    var viewport by remember { mutableIntStateOf(0) }
     Column(
-        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = top.dp),
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .onSizeChanged { viewport = it.height }
+            .fadingEdges(scroll)
+            .verticalScroll(scroll)
+            .padding(start = 24.dp, end = 24.dp, top = top.dp),
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        CompositionLocalProvider(LocalMiddleHeight provides viewport) { this@Column.content() }
+    }
+}
+
+/** The height of the [Middle] a field sits in: it shrinks as the keyboard rises, which is when [FieldGroup] acts. */
+private val LocalMiddleHeight = compositionLocalOf { 0 }
+
+/** How far a scrolling middle's content fades at an edge, and the room [FieldGroup] keeps under a hint for it. */
+private val EDGE_FADE = 24.dp
+
+/**
+ * Fades a scrolling middle's content out over [EDGE_FADE] at each edge that has more to scroll to. The fade grows over the
+ * first [EDGE_FADE] of scrolling, so a screen at rest shows everything at full strength. One offscreen layer, masked DstIn:
+ * the covers' glow behind it is never touched.
+ */
+private fun Modifier.fadingEdges(scroll: ScrollState): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val fade = EDGE_FADE.toPx()
+        val above = (scroll.value / fade).coerceIn(0f, 1f)
+        val below = ((scroll.maxValue - scroll.value) / fade).coerceIn(0f, 1f)
+        if (above > 0f) {
+            drawRect(
+                Brush.verticalGradient(0f to Color.Black.copy(alpha = 1f - above), 1f to Color.Black, startY = 0f, endY = fade),
+                size = Size(size.width, fade),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        if (below > 0f) {
+            drawRect(
+                Brush.verticalGradient(0f to Color.Black, 1f to Color.Black.copy(alpha = 1f - below), startY = size.height - fade, endY = size.height),
+                topLeft = Offset(0f, size.height - fade),
+                size = Size(size.width, fade),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
+
+/**
+ * A field and what it says under itself (its rule, "Looks good", a password's length marks), kept in view together while
+ * the field has focus. Compose keeps only the focused line in view when the keyboard comes up, which left the hint under
+ * the dock: this brings the whole group, and [EDGE_FADE] under it, into view whenever the middle's height (the keyboard, the
+ * dock) or the group's own height (a hint growing a line) changes. In order: the field, its hint, then the dock's pill.
+ */
+@Composable
+private fun FieldGroup(centered: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val requester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val middle = LocalMiddleHeight.current
+    val margin = with(LocalDensity.current) { EDGE_FADE.toPx() }
+    LaunchedEffect(focused, middle, size) {
+        if (focused && size.height > 0) requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + margin))
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(requester)
+            .onFocusChanged { focused = it.hasFocus }
+            .onSizeChanged { size = it },
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(14.dp),
         content = content,
@@ -319,29 +416,36 @@ private fun ColumnScope.Welcome(vm: AccountFlowViewModel) {
 private fun ColumnScope.NameStep(vm: AccountFlowViewModel, covers: List<String>, back: (() -> Unit)?) {
     FlowBar(back, step = 1)
     val taken = vm.takenName != null && vm.takenName == vm.name
+    // With the keyboard up the ring steps aside (it shrinks away, never cut off), so the title, the field, what it says and
+    // Continue fit above the keyboard on a phone; a smaller one scrolls, its edges faded.
+    val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Middle(centered = true, top = 18) {
-        CoverRing(covers, 112.dp, ring = 3.dp)
+        AnimatedVisibility(visible = !keyboardUp, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            CoverRing(covers, 112.dp, ring = 3.dp)
+        }
         TitleText(stringResource(R.string.account_name_title), Modifier.padding(top = 10.dp), align = TextAlign.Center)
         LeadText(stringResource(R.string.account_name_lead), align = TextAlign.Center)
-        BigField(
-            label = stringResource(R.string.account_name_label),
-            value = vm.name,
-            onValueChange = vm::typeName,
-            modifier = Modifier.padding(top = 14.dp).semantics { contentType = ContentType.NewUsername },
-            placeholder = stringResource(R.string.account_name_placeholder),
-            centered = true,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { if (vm.nameOk) vm.go(AccountScreen.PASSWORD) }),
-        )
-        // Whether a name is free is only known once the account is made (the server never says which names exist), so a
-        // well-formed name is not called "yours" as the mockup has it: "Looks good", as the web says, and a taken name is
-        // said when the server says so.
-        val shape = AccountRules.isName(vm.name)
-        FieldSay(
-            stringResource(if (taken) R.string.account_name_taken else if (shape) R.string.account_name_good else R.string.account_name_rule),
-            if (taken) SayTone.BAD else if (shape) SayTone.GOOD else SayTone.PLAIN,
-            centered = true,
-        )
+        FieldGroup(centered = true) {
+            BigField(
+                label = stringResource(R.string.account_name_label),
+                value = vm.name,
+                onValueChange = vm::typeName,
+                modifier = Modifier.padding(top = 14.dp).semantics { contentType = ContentType.NewUsername },
+                placeholder = stringResource(R.string.account_name_placeholder),
+                centered = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { if (vm.nameOk) vm.go(AccountScreen.PASSWORD) }),
+            )
+            // Whether a name is free is only known once the account is made (the server never says which names exist), so a
+            // well-formed name is not called "yours" as the mockup has it: "Looks good", as the web says, and a taken name is
+            // said when the server says so.
+            val shape = AccountRules.isName(vm.name)
+            FieldSay(
+                stringResource(if (taken) R.string.account_name_taken else if (shape) R.string.account_name_good else R.string.account_name_rule),
+                if (taken) SayTone.BAD else if (shape) SayTone.GOOD else SayTone.PLAIN,
+                centered = true,
+            )
+        }
     }
     Dock {
         WhitePill(stringResource(R.string.account_continue), onClick = { vm.go(AccountScreen.PASSWORD) }, enabled = vm.nameOk)
@@ -350,9 +454,12 @@ private fun ColumnScope.NameStep(vm: AccountFlowViewModel, covers: List<String>,
     }
 }
 
-/** A password field with its eye, its length marks and what it says: shared by step 2 and "new password". */
+/**
+ * A password field with its eye, its length marks and what it says: shared by step 2 and "new password". One [FieldGroup],
+ * so the rules stay in view above Continue while typing.
+ */
 @Composable
-private fun PasswordField(vm: AccountFlowViewModel, onDone: () -> Unit) {
+private fun PasswordField(vm: AccountFlowViewModel, onDone: () -> Unit) = FieldGroup(centered = true) {
     var peek by rememberSaveable { mutableStateOf(false) }
     val length = AccountRules.passwordLength(vm.password)
     val problem = vm.passwordProblem()
@@ -553,20 +660,22 @@ private fun ColumnScope.SignIn(vm: AccountFlowViewModel, back: (() -> Unit)?, on
                 keyboardActions = KeyboardActions(onDone = { if (vm.signInReady) onSignIn() }),
             )
         } else {
-            BigField(
-                label = stringResource(R.string.account_recovery_code_label),
-                value = vm.code,
-                onValueChange = vm::typeCode,
-                modifier = Modifier.padding(top = 14.dp),
-                placeholder = stringResource(R.string.account_sign_in_code_placeholder),
-                mono = true,
-                // Shown as typed (it is long and copied from paper), but a password field to the keyboard: no suggestions,
-                // and nothing of it learned into the keyboard's dictionary.
-                visualTransformation = VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (vm.signInReady) onSignIn() }),
-            )
-            FieldSay(stringResource(R.string.account_sign_in_code_note), SayTone.PLAIN)
+            FieldGroup(centered = false) {
+                BigField(
+                    label = stringResource(R.string.account_recovery_code_label),
+                    value = vm.code,
+                    onValueChange = vm::typeCode,
+                    modifier = Modifier.padding(top = 14.dp),
+                    placeholder = stringResource(R.string.account_sign_in_code_placeholder),
+                    mono = true,
+                    // Shown as typed (it is long and copied from paper), but a password field to the keyboard: no suggestions,
+                    // and nothing of it learned into the keyboard's dictionary.
+                    visualTransformation = VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (vm.signInReady) onSignIn() }),
+                )
+                FieldSay(stringResource(R.string.account_sign_in_code_note), SayTone.PLAIN)
+            }
         }
         QuietLink(
             stringResource(if (vm.useCode) R.string.account_sign_in_use_password else R.string.account_sign_in_use_code),
