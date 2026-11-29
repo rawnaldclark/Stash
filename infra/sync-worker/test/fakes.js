@@ -88,6 +88,7 @@ export function fakeCtx() {
             transactionSync: (fn) => sql.transactionSync(fn),
             async get(k) { return kv.has(k) ? structuredClone(kv.get(k)) : undefined; },
             async put(k, v) { kv.set(k, structuredClone(v)); },
+            async delete(k) { return kv.delete(k); },
             async deleteAll() {
                 kv.clear();
                 for (const t of sql.tables()) sql.db.exec(`DROP TABLE "${t}"`);
