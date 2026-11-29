@@ -45,8 +45,14 @@ object AccountStart {
     /** The sign-up's steps still owed on this phone (the listening choice, then the recovery code). */
     const val SETUP = "setup"
 
-    /** A new password with the phone's screen lock already passed. */
+    /**
+     * A new password, from the account page or its "Set a new password" notice. Where to start only: the screen lock's pass
+     * is never part of the route (a route is restored from saved state hours later); it is [ScreenLockPass], checked again
+     * at the action ([needsScreenLock]).
+     */
     const val PASSWORD = "password"
+
+    /** "Sign out everywhere" (or finishing one whose answer never came). The screen lock as for [PASSWORD]. */
     const val EVERYWHERE = "everywhere"
     const val NEW_CODE = "code"
     const val LIKES = "likes"
@@ -136,6 +142,22 @@ class AccountFlowViewModel @Inject constructor(
 
     var newPasswordFor by mutableStateOf(if (start == AccountStart.EVERYWHERE) NewPasswordFor.EVERYWHERE else NewPasswordFor.CHANGE)
         private set
+
+    /** This flow's action needs a fresh screen-lock pass ([needsScreenLock]): a new password from the page, sign out everywhere. */
+    private val lockGuarded: Boolean = needsScreenLock(start)
+
+    /** The prompt's words: which of the two actions it unlocks. */
+    val lockForEverywhere: Boolean = start == AccountStart.EVERYWHERE
+
+    /**
+     * The screen lock is to be asked for now: [LockAsk.ENTRY] before the screen is used (no fresh pass on arrival: a screen
+     * restored later, a notice row), [LockAsk.ACTION] when the pass went stale before the button was pressed. The screen
+     * shows the prompt and answers [lockPassed] or [lockRefused]. Null: nothing to ask.
+     */
+    var lockAsk by mutableStateOf(if (lockGuarded && !ScreenLockPass.fresh) LockAsk.ENTRY else null)
+        private set
+
+    enum class LockAsk { ENTRY, ACTION }
 
     /** The Stash name to show on the later screens (the account's, once there is one). */
     val shownName: String get() = (state.value as? AccountState.SignedIn)?.name ?: name
@@ -364,15 +386,37 @@ class AccountFlowViewModel @Inject constructor(
         if (start == AccountStart.LIKES) finished = Finished.CLOSE else screen = AccountScreen.WELCOME_BACK
     }
 
+    /** The screen lock was passed: the pass is recorded, and an action that waited for it goes on. */
+    fun lockPassed() {
+        val asked = lockAsk ?: return
+        lockAsk = null
+        ScreenLockPass.grant()
+        if (asked == LockAsk.ACTION) setNewPassword()
+    }
+
+    /** The screen lock was refused (backed out of, or it couldn't be shown): the flow closes, nothing was sent. */
+    fun lockRefused() {
+        if (lockAsk == null) return
+        lockAsk = null
+        password = ""
+        finished = Finished.CLOSE
+    }
+
     /** The "new password" screen's button. */
     fun setNewPassword() {
-        if (passwordProblem() != null) return
+        if (passwordProblem() != null || busy) return
+        // Checked here, at the action, not when the screen opened: the pass may have gone stale while the listener typed.
+        if (lockGuarded && !ScreenLockPass.fresh) {
+            lockAsk = LockAsk.ACTION
+            return
+        }
         if (newPasswordFor == NewPasswordFor.EVERYWHERE) {
             // Sent with no recovery code: the old one stops working, and a new one is shown next and registered only
             // once the listener says it is saved.
             run {
                 when (val r = accounts.signOutEverywhere(password)) {
                     AccountResult.Ok -> {
+                        if (lockGuarded) ScreenLockPass.spend()
                         password = ""
                         recoveryCode = AccountCrypto.newRecoveryCode()
                         skipAsked = false
@@ -387,6 +431,7 @@ class AccountFlowViewModel @Inject constructor(
         run {
             when (val r = accounts.setPassword(password)) {
                 AccountResult.Ok -> {
+                    if (lockGuarded) ScreenLockPass.spend()
                     password = ""
                     if (newPasswordFor == NewPasswordFor.AFTER_CODE && start != AccountStart.PASSWORD) afterSignIn() else finished = Finished.PASSWORD_CHANGED
                 }

@@ -129,6 +129,15 @@ fun AccountFlowScreen(
         }
     }
 
+    // The screen lock, when the flow's action needs a fresh pass (a new password from the page, sign out everywhere): on
+    // arrival without one, and again at the button if it went stale. Refused, or impossible to show: the flow closes.
+    val lockAsk = viewModel.lockAsk
+    val lockTitle = stringResource(R.string.account_lock_title)
+    val lockSubtitle = stringResource(if (viewModel.lockForEverywhere) R.string.account_lock_subtitle_everywhere else R.string.account_lock_subtitle_password)
+    LaunchedEffect(lockAsk) {
+        if (lockAsk != null) confirmScreenLock(context, lockTitle, lockSubtitle, onPassed = viewModel::lockPassed, onRefused = viewModel::lockRefused)
+    }
+
     val screen = viewModel.screen
     val back: (() -> Unit)? = when (screen) {
         AccountScreen.WELCOME -> viewModel::close

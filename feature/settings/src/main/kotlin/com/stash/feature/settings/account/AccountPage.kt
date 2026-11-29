@@ -1,5 +1,6 @@
 package com.stash.feature.settings.account
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.biometric.BiometricManager
@@ -86,6 +87,7 @@ import com.stash.feature.settings.components.SettingsRowPadV
 import com.stash.feature.settings.components.SettingsSectionLabel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -565,13 +567,23 @@ internal fun DeleteAccountDialog(busy: Boolean, onDelete: (String) -> Unit, onDi
 
 /**
  * Asks for the phone's screen lock (fingerprint, face, or its PIN, pattern or password) before a new password is set
- * without the old one, and before "sign out everywhere" (design §4.4). [onPassed] runs once it is passed. A phone with no
- * screen lock has nothing to ask: it goes straight on, since whoever holds it could add a lock first anyway.
+ * without the old one, and before "sign out everywhere" (design §4.4). [onPassed] runs once it is passed, [onRefused] when
+ * the listener backs out of it, it fails for good, or it can't be shown at all (no FragmentActivity to show it in: never
+ * taken as passed). A phone with no screen lock set has nothing to ask: it goes straight on, since whoever holds it could
+ * add a lock first anyway. The caller records the pass ([ScreenLockPass]); this only asks.
  */
-internal fun confirmScreenLock(context: Context, title: String, subtitle: String, onPassed: () -> Unit) {
+internal fun confirmScreenLock(context: Context, title: String, subtitle: String, onPassed: () -> Unit, onRefused: () -> Unit) {
     val activity = context.findFragmentActivity()
+    if (activity == null) {
+        onRefused()
+        return
+    }
     val allowed = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-    if (activity == null || BiometricManager.from(context).canAuthenticate(allowed) != BiometricManager.BIOMETRIC_SUCCESS) {
+    val ready = BiometricManager.from(context).canAuthenticate(allowed) == BiometricManager.BIOMETRIC_SUCCESS
+    // No PIN, pattern or password at all: nothing to ask. A lock that is set is always asked for, even when the biometric
+    // library can't tell what it can use: the prompt then fails, which is a refusal.
+    val locked = context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure ?: true
+    if (!ready && !locked) {
         onPassed()
         return
     }
@@ -580,10 +592,21 @@ internal fun confirmScreenLock(context: Context, title: String, subtitle: String
         ContextCompat.getMainExecutor(context),
         object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onPassed()
+
+            // Backed out, too many tries, no way to ask: refused. (A single wrong finger is onAuthenticationFailed: the
+            // sheet stays up for another try.)
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onRefused()
         },
     )
-    // With the device credential allowed there is no Cancel button to name: the system's own sheet has its way out.
-    prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle(title).setSubtitle(subtitle).setAllowedAuthenticators(allowed).build())
+    try {
+        // With the device credential allowed there is no Cancel button to name: the system's own sheet has its way out.
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle(title).setSubtitle(subtitle).setAllowedAuthenticators(allowed).build())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // A combination this Android version refuses, an activity going away: not passed.
+        onRefused()
+    }
 }
 
 private fun Context.findFragmentActivity(): FragmentActivity? {

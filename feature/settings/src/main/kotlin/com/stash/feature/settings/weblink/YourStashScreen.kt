@@ -78,6 +78,7 @@ import com.stash.feature.settings.account.AccountPageViewModel
 import com.stash.feature.settings.account.AccountSigningIn
 import com.stash.feature.settings.account.AccountStart
 import com.stash.feature.settings.account.DeleteAccountDialog
+import com.stash.feature.settings.account.ScreenLockPass
 import com.stash.feature.settings.account.confirmScreenLock
 import com.stash.feature.settings.account.problemText
 import com.stash.feature.settings.SupporterRow
@@ -196,10 +197,23 @@ fun YourStashScreen(
                 AccountSigningIn(
                     hasRecoveryCode = signedIn.hasRecoveryCode,
                     busy = accountBusy,
-                    // The screen lock first: this phone can set a new password without the old one (design 4.4).
-                    onChangePassword = { confirmScreenLock(context, lockTitle, lockForPassword) { onOpenAccount(AccountStart.PASSWORD) } },
+                    // The screen lock first: this phone can set a new password without the old one (design 4.4). The pass
+                    // lives in memory only, for a short while; the flow asks again at the action if it has gone stale.
+                    onChangePassword = {
+                        confirmScreenLock(
+                            context, lockTitle, lockForPassword,
+                            onPassed = { ScreenLockPass.grant(); onOpenAccount(AccountStart.PASSWORD) },
+                            onRefused = {},
+                        )
+                    },
                     onRecoveryCode = { if (signedIn.hasRecoveryCode) newCodeAsk = true else onOpenAccount(AccountStart.NEW_CODE) },
-                    onEverywhere = { confirmScreenLock(context, lockTitle, lockForEverywhere) { onOpenAccount(AccountStart.EVERYWHERE) } },
+                    onEverywhere = {
+                        confirmScreenLock(
+                            context, lockTitle, lockForEverywhere,
+                            onPassed = { ScreenLockPass.grant(); onOpenAccount(AccountStart.EVERYWHERE) },
+                            onRefused = {},
+                        )
+                    },
                 )
                 ui.linkFeatures?.let { link ->
                     // Everything mirrors both ways in an account: there are no directions to choose, so no Mirror section.
