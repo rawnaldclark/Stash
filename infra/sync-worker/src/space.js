@@ -407,7 +407,7 @@ export class Space {
         if (sealed && sealed.e === m.epoch) this.sql.exec("INSERT OR REPLACE INTO envelopes VALUES (?, ?, ?)", ACCOUNT_KEY_ID, m.epoch, JSON.stringify(sealed));
         this.sql.exec("UPDATE account SET keyEpoch = ?, pwChangedAt = ? WHERE id = 1", keyEpoch, pwChangedAt);
         this.sql.exec("UPDATE meta SET rotationDue = 1 WHERE id = 1");
-        return ok({ keyEpoch, removed: others.length });
+        return ok({ keyEpoch, pwChangedAt, removed: others.length });
     }
 
     /** The password changed: the other devices read when in the space's status. */

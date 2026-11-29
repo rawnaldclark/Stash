@@ -839,7 +839,7 @@ test("sign out everywhere: every other device is cut off, the account has a new 
     w.clock.t += 2000;
     const res = await w.fetch(asMember("POST", "/v1/account/reset", laptop, spaceId, { body }));
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { keyEpoch: 2, removed: 2 });
+    { const { pwChangedAt, ...rest } = await res.json(); assert.deepEqual(rest, { keyEpoch: 2, removed: 2 }); assert.equal(typeof pwChangedAt, "number"); }
     for (const d of [phone, browser]) {
         const cut = await w.fetch(spaceCall("GET", spaceId, "", d));
         assert.deepEqual([cut.status, await code(cut)], [401, "revoked"]);
@@ -870,7 +870,7 @@ test("sign out everywhere: every other device is cut off, the account has a new 
     // Without a new recovery code the old one is simply gone.
     const bare = await credentials(c.name, { recovery: false });
     const again = await w.fetch(asMember("POST", "/v1/account/reset", laptop, spaceId, { body: resetBody(bare, laptop.id, { epoch: 2 }) }));
-    assert.deepEqual(await again.json(), { keyEpoch: 3, removed: 2 });
+    { const { pwChangedAt, ...rest } = await again.json(); assert.deepEqual(rest, { keyEpoch: 3, removed: 2 }); assert.equal(typeof pwChangedAt, "number"); }
     assert.equal((await signIn(w, next, { by: "rc", ip: "198.51.100.6" })).res.status, 401);
     assert.equal((await (await w.fetch(asMember("GET", "/v1/account", laptop, spaceId))).json()).recovery, false);
 });
@@ -880,7 +880,7 @@ test("sign out everywhere on the only device still makes a rotation due: the old
     const { c, device, spaceId } = await signUp(w);
     const next = await credentials(c.name);
     const res = await w.fetch(asMember("POST", "/v1/account/reset", device, spaceId, { body: resetBody(next, device.id) }));
-    assert.deepEqual(await res.json(), { keyEpoch: 2, removed: 0 });
+    { const { pwChangedAt, ...rest } = await res.json(); assert.deepEqual(rest, { keyEpoch: 2, removed: 0 }); assert.equal(typeof pwChangedAt, "number"); }
     const info = await (await w.fetch(spaceCall("GET", spaceId, "", device))).json();
     assert.equal(info.rotationDue, true);
     const blocked = await w.fetch(spaceCall("POST", spaceId, "/log", device, { body: { env: box(1) } }));

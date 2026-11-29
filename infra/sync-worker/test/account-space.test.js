@@ -454,7 +454,7 @@ test("sign out everywhere that stopped after the account took its new key: no si
     assert.equal(await code(rot), "account_envelope");
     // The device asks again: now the other device goes.
     const again = await w.fetch(asMember("POST", "/v1/account/reset", phone, spaceId, { body }));
-    assert.deepEqual(await again.json(), { keyEpoch: 3, removed: 1 });
+    { const { pwChangedAt, ...rest } = await again.json(); assert.deepEqual(rest, { keyEpoch: 3, removed: 1 }); assert.equal(typeof pwChangedAt, "number"); }
     assert.equal((await w.fetch(spaceCall("GET", spaceId, "", laptop))).status, 401);
     assert.equal((await w.fetch(spaceCall("POST", spaceId, "/rotate", phone, { body: rotation(2, [phone], next, { accountEpoch: 3 }) }))).status, 200);
     assert.equal((await signIn(w, next)).body.envelope.e, 2);
