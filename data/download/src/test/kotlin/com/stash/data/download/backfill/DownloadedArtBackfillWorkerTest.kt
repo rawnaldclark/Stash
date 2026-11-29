@@ -47,7 +47,7 @@ class DownloadedArtBackfillWorkerTest {
     private val trackDao: TrackDao = mockk(relaxed = true)
     private val albumArtCache: AlbumArtCache = mockk(relaxed = true)
     private val pictureReader: EmbeddedPictureReader = mockk(relaxed = true)
-    private val coverStore = DownloadedCoverStore(File(tmp.root, "downloaded_art"))
+    private val coverStore by lazy { DownloadedCoverStore(File(tmp.root, "downloaded_art")) }
 
     private val captured = mutableListOf<Pair<Long, String>>()
 
