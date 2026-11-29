@@ -156,6 +156,8 @@ fun AccountFlowScreen(
             label = "account screen",
         ) { shown ->
             Box(Modifier.fillMaxSize()) {
+                // A recovery code, a password or a sign-in on screen: no screenshots, recordings or recent-apps thumbnail.
+                if (shown in SECRET_SCREENS) SecureWindow()
                 when (shown) {
                     AccountScreen.WELCOME -> CoverWall(covers)
                     AccountScreen.SIGN_IN -> CoverWall(covers, low = true, shift = 11)
@@ -214,6 +216,12 @@ fun AccountFlowScreen(
         )
     }
 }
+
+/**
+ * The flow's screens that show a recovery code (the sign-up's, a new one) or take a password (the sign-up's, a new one) or a
+ * sign-in: their window is kept secure ([SecureWindow]) while they are composed.
+ */
+internal val SECRET_SCREENS = setOf(AccountScreen.PASSWORD, AccountScreen.NEW_PASSWORD, AccountScreen.SIGN_IN, AccountScreen.CODE, AccountScreen.NEW_CODE)
 
 /** What an [AccountProblem] says, in the listener's language. [byCode]: a refused sign-in was with the recovery code. */
 @Composable
@@ -543,7 +551,10 @@ private fun ColumnScope.SignIn(vm: AccountFlowViewModel, back: (() -> Unit)?, on
                 modifier = Modifier.padding(top = 14.dp),
                 placeholder = stringResource(R.string.account_sign_in_code_placeholder),
                 mono = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+                // Shown as typed (it is long and copied from paper), but a password field to the keyboard: no suggestions,
+                // and nothing of it learned into the keyboard's dictionary.
+                visualTransformation = VisualTransformation.None,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (vm.signInReady) onSignIn() }),
             )
             FieldSay(stringResource(R.string.account_sign_in_code_note), SayTone.PLAIN)
