@@ -99,6 +99,15 @@ export function rotation(epoch, devices, c, { account = true, accountEpoch = 1 }
     return { epoch, envelopes, ...(account ? { accountEpoch } : {}) };
 }
 
+/**
+ * The body of "sign out everywhere" for the new credentials `next`, kept device `keep`: the new key pair, proofs and vaults,
+ * and the current space key (of `epoch`) sealed to the new account key.
+ */
+export function resetBody(next, keep, { epoch = 1 } = {}) {
+    const { pub, kdf: k, authKey, vaultPw, recAuth, vaultRc } = next;
+    return { pub, kdf: k, authKey, vaultPw, ...(recAuth ? { recAuth, vaultRc } : {}), envelope: accountEnvelope(epoch, next), keep };
+}
+
 /** The stored account (or tombstone) of `name`, and the guesses counted for it, straight from the object's storage. */
 export const stored = (w, name) => ({ a: w.env.ACCOUNTS.ctxs.get(name)?.kv.get("a") ?? null, f: w.env.ACCOUNTS.ctxs.get(name)?.kv.get("f") ?? null });
 

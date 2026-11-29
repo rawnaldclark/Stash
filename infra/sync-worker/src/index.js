@@ -166,7 +166,7 @@ async function overQuota(env, name, kind, message = "Too many new links, try aga
     return q.ok ? null : fail(429, "rate_limited", message, { "Retry-After": String(Math.max(1, q.retryAfter)) });
 }
 
-export async function handle(request, env, _ctx) {
+export async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
@@ -239,7 +239,13 @@ export async function handle(request, env, _ctx) {
     }
 
     // ------------------------------------------------------------ accounts
-    if (path === "/v1/account" || path.startsWith("/v1/account/")) return account(request, env, { path, method, ip, player });
+    if (path === "/v1/account" || path.startsWith("/v1/account/")) {
+        // Several of these routes change two objects one after the other. The work is handed to the runtime as well as
+        // awaited, so a client that hangs up in between can't leave the first change without the second.
+        const done = account(request, env, { path, method, ip, player });
+        ctx?.waitUntil?.(done.catch(() => {}));
+        return done;
+    }
 
     // ------------------------------------------------------------ spaces
     if (path === "/v1/spaces") {
@@ -369,9 +375,12 @@ const fakeSaltOf = async (key, name) => base64url((await hmacSha256(key, `stash-
 
 /**
  * The network a guess came from, as the account's object keeps it while it counts: a keyed hash of the name and the address
- * (an IPv4 address, or an IPv6 /64), so the object holds no IP address and the hash means nothing under another name.
+ * (an IPv4 address, or an IPv6 /48), so the object holds no IP address and the hash means nothing under another name.
+ * `ip` is a limitKey: an IPv6 one is its /64 (four groups). Guesses are counted by the /48 (three): one site is usually
+ * handed a /56 or a /48, and by /64 it would be thousands of networks with five tries each.
  */
-const netOf = async (key, name, ip) => base64url((await hmacSha256(key, `stash-account v1 net|${name}|${ip}`)).subarray(0, 12));
+const guessNet = (ip) => (ip.includes(":") && !ip.includes(".") ? ip.split(":").slice(0, 3).join(":") : ip);
+const netOf = async (key, name, ip) => base64url((await hmacSha256(key, `stash-account v1 net|${name}|${guessNet(ip)}`)).subarray(0, 12));
 
 /**
  * The proofs, vaults and key a sign-up or a "sign out everywhere" carries: `{ kdf, authHash, vaultPw, pub, recHash, vaultRc }`,
@@ -393,9 +402,14 @@ async function cleanSecrets(body) {
     return { kdf, authHash: await tokenHashOf(body.authKey), vaultPw, pub: body.pub, recHash, vaultRc };
 }
 
+/** The account routes anyone can reach with no member device behind them: these count against ACCOUNT_RL by network. */
+const OPEN_ACCOUNT_ROUTES = new Set(["POST /v1/account/start", "POST /v1/account/login", "POST /v1/account"]);
+
 /**
  * Every route under /v1/account. Refused before anything else: a wrong path or method, a Worker with no ACCOUNT_SALT_KEY, a
- * caller over its limits (API_RL, then ACCOUNT_RL: 20 a minute per network on every account route).
+ * caller over its limits: API_RL by network, then ACCOUNT_RL (20 a minute), by network for the routes anyone can call and by
+ * the presented token for a member's (as SAFE_RL is), so a neighbour behind the same address who uses up the network's
+ * twenty can't keep a listener from changing a password or signing out everywhere.
  */
 async function account(request, env, { path, method, ip, player }) {
     const allowed = ACCOUNT_ROUTES[path];
@@ -403,7 +417,8 @@ async function account(request, env, { path, method, ip, player }) {
     if (!allowed.includes(method)) return methodNotAllowed(allowed.join(", "));
     const saltKey = env.ACCOUNT_SALT_KEY?.trim();
     if (!saltKey || !env.ACCOUNTS) return noAccounts();
-    const over = (await limited(env.API_RL, ip)) ?? (await limited(env.ACCOUNT_RL, ip));
+    const open = OPEN_ACCOUNT_ROUTES.has(`${method} ${path}`);
+    const over = (await limited(env.API_RL, ip)) ?? (open ? await limited(env.ACCOUNT_RL, ip) : null);
     if (over) return over;
     let body = {};
     if (method !== "GET") {
@@ -442,11 +457,11 @@ async function account(request, env, { path, method, ip, player }) {
         });
         if (r.status !== 200) return answer(r);
         const { vault, spaceId, pub, keyEpoch, record, recovery } = r.body;
-        // The space key sealed to the account, from the space. None while its envelopes are sealed to an older account key
-        // (after "sign out everywhere", until the remaining device rotated): then there is no ticket either, since a device
-        // that can't open the space has no use for a place in it.
+        // The space key sealed to the account, from the space. None while its envelopes are sealed to another account key
+        // (a "sign out everywhere" that stopped half way): then there is no ticket either, since a device that can't open
+        // the space has no use for a place in it. `older`: the envelopes of earlier epochs that still seal stored data.
         const key = (await rpc(env.SPACES.get(env.SPACES.idFromName(spaceId)), "accountKey", { name, keyEpoch })).body;
-        return json({ vault, envelope: key.envelope, epoch: key.epoch, spaceId, pub, ticket: key.envelope ? ticket : null, record, recovery });
+        return json({ vault, envelope: key.envelope, older: key.older, epoch: key.epoch, spaceId, pub, ticket: key.envelope ? ticket : null, record, recovery });
     }
 
     // ---- a device: sign-up, around a new space or the one it is in.
@@ -497,6 +512,8 @@ async function account(request, env, { path, method, ip, player }) {
 
     // ---- a member device of the account's space. The space checks the device (its token, a browser only through the player,
     // the idle rule) and names its account; the name is never the caller's to give.
+    const own = await limited(env.ACCOUNT_RL, `t:${caller.tokenHash}`);
+    if (own) return own;
     const spaceId = request.headers.get(SPACE_HEADER);
     if (!isSpaceId(spaceId)) return badAccount(`Name your space in ${SPACE_HEADER}`);
     const space = env.SPACES.get(env.SPACES.idFromName(spaceId));
@@ -506,7 +523,7 @@ async function account(request, env, { path, method, ip, player }) {
         const own = safety ? await limited(env.SAFE_RL, `t:${caller.tokenHash}`) : null;
         if (own) return { response: own };
         const g = await spaceCall("accountGate");
-        return g.status === 200 ? { name: g.body.account, devices: g.body.devices } : { response: answer(g) };
+        return g.status === 200 ? { name: g.body.account, devices: g.body.devices, epoch: g.body.epoch } : { response: answer(g) };
     };
 
     if (path === "/v1/account" && method === "GET") {
@@ -516,7 +533,8 @@ async function account(request, env, { path, method, ip, player }) {
         return view.status === 200 ? json({ ...view.body, spaceId, devices: g.devices }) : answer(view);
     }
     if (path === "/v1/account" && method === "DELETE") {
-        // A member device and the password proof, both: a device left unlocked can't delete the account by itself.
+        // A member device and the password proof, both. The proof stops a mistake or a confused client; it is no wall against
+        // whoever holds an unlocked member device, which may set a new password without the old one (design §4.4).
         if (!isKey32(body.authKey)) return badAccount("Need authKey");
         const g = await gate(true);
         if (g.response) return g.response;
@@ -544,16 +562,20 @@ async function account(request, env, { path, method, ip, player }) {
         return answer(await rpc(stub(g.name), "recovery", { spaceId, recHash: await tokenHashOf(body.recAuth), vaultRc }));
     }
     if (path === "/v1/account/reset") {
-        // Sign out everywhere: the device that asks is the one that stays, since it alone holds the new account key.
+        // Sign out everywhere: the device that asks is the one that stays, since it alone holds the new account key. It sends
+        // the current space key sealed to that new key (`envelope`), so the account can be opened again at once.
         const secrets = await cleanSecrets(body);
-        if (!secrets || body.keep !== caller.deviceId) return badAccount("Need pub, kdf, authKey, vaultPw and keep (this device)");
+        const envelope = cleanBox(body.envelope, LIMITS.keyChars, { pub: true, minEpoch: 1 });
+        if (!secrets || !envelope || body.keep !== caller.deviceId) return badAccount("Need pub, kdf, authKey, vaultPw, envelope and keep (this device)");
         const g = await gate(true);
         if (g.response) return g.response;
+        // Checked before anything changes: an envelope of another epoch would open nothing.
+        if (envelope.e !== g.epoch) return answer({ status: 409, body: { error: { code: "epoch", message: "The key changed: fetch your key and try again" }, epoch: g.epoch } });
         const r = await rpc(stub(g.name), "reset", { spaceId, ...secrets });
         if (r.status !== 200) return answer(r);
         // The account has its new key; now the space drops every other device and the envelopes sealed to the old one. If this
         // call is lost the device asks again: until it lands, no sign-in is handed an envelope (the key epochs differ).
-        return answer(await spaceCall("accountReset", { keyEpoch: r.body.keyEpoch, pwChangedAt: r.body.pwChangedAt }));
+        return answer(await spaceCall("accountReset", { keyEpoch: r.body.keyEpoch, pwChangedAt: r.body.pwChangedAt, envelope }));
     }
     // PUT /v1/account/record
     const record = cleanRecordChoice(body);

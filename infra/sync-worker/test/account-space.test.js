@@ -14,7 +14,7 @@ import { ACCOUNT_CHECK_AFTER_MS, DEVICE_IDLE_DAYS, KEY_ENVELOPES_KEPT, RETENTION
 import { ACCOUNT_KEY_ID, LIMITS } from "../src/validate.js";
 import { box, keyBox, makeDevice, req, world } from "./fakes.js";
 import { joinBrowser, linkNew, newSpaceId } from "./link.js";
-import { accountEnvelope, addDevice, asMember, code, credentials, join, newDevice, rotation, runAlarm, signIn, signUp, signUpBody, spaceCall, stored } from "./account-kit.js";
+import { accountEnvelope, addDevice, asMember, code, credentials, join, newDevice, resetBody, rotation, runAlarm, signIn, signUp, signUpBody, spaceCall, stored } from "./account-kit.js";
 
 const DAY = 86_400_000;
 const info = async (w, spaceId, device) => (await w.fetch(spaceCall("GET", spaceId, "", device))).json();
@@ -437,7 +437,7 @@ test("sign out everywhere that stopped after the account took its new key: no si
     const { c, device: phone, spaceId } = await signUp(w);
     const laptop = await addDevice(w, c, spaceId, { type: "desktop" });
     const next = await credentials(c.name);
-    const body = { pub: next.pub, kdf: next.kdf, authKey: next.authKey, vaultPw: next.vaultPw, recAuth: next.recAuth, vaultRc: next.vaultRc, keep: phone.id };
+    const body = resetBody(next, phone.id);
     const mend = cut(w.env.SPACES, "call", "accountReset");
     let res;
     await quietly(async () => { res = await w.fetch(asMember("POST", "/v1/account/reset", phone, spaceId, { body })); });
@@ -471,7 +471,7 @@ test("only the account's own space obeys its deletion: a wrong name deletes noth
     assert.equal((await info(w, a.spaceId, a.device)).account.name, a.c.name);
     assert.equal((await info(w, plain.spaceId, { ...plain.phone, type: "phone" })).devices.length, 2);
     // Nor does a space hand its account's envelope to another name.
-    assert.deepEqual((await rpc(w.env.SPACES.get(a.spaceId), "accountKey", { name: "someone_else", keyEpoch: 1 })).body, { epoch: null, envelope: null });
+    assert.deepEqual((await rpc(w.env.SPACES.get(a.spaceId), "accountKey", { name: "someone_else", keyEpoch: 1 })).body, { epoch: null, envelope: null, older: [] });
     assert.equal((await rpc(w.env.SPACES.get(a.spaceId), "accountKey", { name: a.c.name, keyEpoch: 1 })).body.envelope.e, 1);
     // A sign-in to an account whose space is gone (it can't happen by the routes) is answered with no envelope and no ticket.
     await rpc(w.env.SPACES.get(a.spaceId), "dissolve", { name: a.c.name });
@@ -499,4 +499,77 @@ test("a space made before accounts existed (no account table) works as before an
     await w.fetch(req("GET", `/v1/spaces/${ghost}/ws`, upgrade));
     assert.deepEqual(sqlOf(w, ghost).tables(), []);
     await makeDevice("x");
+});
+
+// ---------------------------------------------------------------- found by review
+
+test("a join that crosses a sign out everywhere is refused: the ticket was made under the old account key", async () => {
+    const w = world();
+    const { c, device: phone, spaceId } = await signUp(w);
+    const late = await signIn(w, c); // signed in with the old password, not joined yet
+    const next = await credentials(c.name);
+    // The space asks the account to redeem the ticket; before the answer is back, the whole sign out everywhere happens.
+    const accounts = w.env.ACCOUNTS;
+    const realGet = accounts.get;
+    let crossed = false;
+    accounts.get = function (id) {
+        const stub = realGet.call(this, id);
+        return {
+            fetch: async (input, init) => {
+                const res = await stub.fetch(input, init);
+                if (String(input).endsWith("/claim") && !crossed) {
+                    crossed = true;
+                    const reset = await w.fetch(asMember("POST", "/v1/account/reset", phone, spaceId, { body: resetBody(next, phone.id) }));
+                    assert.equal(reset.status, 200);
+                }
+                return res;
+            },
+        };
+    };
+    const joined = await join(w, spaceId, late.device, late.body.ticket);
+    accounts.get = realGet;
+    assert.equal(crossed, true);
+    assert.deepEqual([joined.status, await code(joined)], [401, "denied"]);
+    assert.deepEqual((await info(w, spaceId, phone)).devices.map((d) => d.id), [phone.id], "the device that knew the old password is not in the space");
+});
+
+test("a sign-up around an existing link that is tried again starts its hour again: the daily check doesn't take the mark off under it", async () => {
+    const w = world();
+    const { phone, spaceId } = await linkNew(w);
+    const p = { ...phone, type: "phone" };
+    const c = await credentials();
+    const body = signUpBody(c, { spaceId });
+    let mend = cut(w.env.ACCOUNTS, "create");
+    await quietly(() => w.fetch(req("POST", "/v1/account", { device: phone, body })));
+    mend();
+    // Hours later the device tries again, and again only the first half lands...
+    w.clock.t += 5 * ACCOUNT_CHECK_AFTER_MS;
+    mend = cut(w.env.ACCOUNTS, "create");
+    await quietly(() => w.fetch(req("POST", "/v1/account", { device: phone, body })));
+    mend();
+    // ...and the space's alarm runs before the account is made.
+    await runAlarm(w.env.SPACES, spaceId);
+    assert.equal((await info(w, spaceId, p)).account.name, c.name, "the mark is still there");
+    assert.equal((await w.fetch(req("POST", "/v1/account", { device: phone, body }))).status, 201);
+    assert.equal((await signIn(w, c)).body.envelope.e, 1);
+});
+
+test("a sign-in is also handed the account's envelopes of older epochs that still seal stored data", async () => {
+    const w = world();
+    const { c, device, spaceId } = await signUp(w);
+    assert.equal((await w.fetch(spaceCall("POST", spaceId, "/log", device, { body: { env: box(1) } }))).status, 201);
+    // A rotation with no snapshot: the batch stays sealed under the key of epoch 1 until someone compacts.
+    const first = (await signIn(w, c)).body.envelope;
+    assert.equal((await w.fetch(spaceCall("POST", spaceId, "/rotate", device, { body: rotation(2, [device], c) }))).status, 200);
+    assert.equal((await info(w, spaceId, device)).compactDue, true);
+    // Every device is lost. The one that signs in needs the old key to read that batch and write the snapshot.
+    await w.fetch(spaceCall("DELETE", spaceId, "/devices/me", device));
+    const back = await signIn(w, c);
+    assert.deepEqual([back.body.epoch, back.body.envelope.e, back.body.older], [2, 2, [first]]);
+    assert.equal((await join(w, spaceId, back.device, back.body.ticket, { epoch: 2 })).status, 201);
+    assert.equal((await w.fetch(spaceCall("POST", spaceId, "/rotate", back.device, { body: rotation(3, [back.device], c) }))).status, 200);
+    assert.deepEqual((await signIn(w, c)).body.older.map((e) => e.e), [1, 2], "still two older keys seal data: the batch of epoch 1 was never compacted");
+    // The snapshot under the newest key replaces it: nothing older is needed any more.
+    assert.equal((await w.fetch(spaceCall("PUT", spaceId, "/snapshot/1/0/1", back.device, { body: { env: box(3) } }))).status, 200);
+    assert.deepEqual((await signIn(w, c)).body.older, []);
 });

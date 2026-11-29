@@ -33,15 +33,22 @@ export const SEEN_WRITE_MS = 3_600_000;
  * Guessing limits, per name and network: `free` wrong tries, each within `windowMs` of the one before, then a wait that
  * doubles from `waitMs` to `maxWaitMs`. A network that stays quiet for `windowMs` after its last try (or its last wait) starts
  * over. Kept per network, so a stranger guessing at a name never makes its owner wait.
+ *
+ * At most `networks` networks are counted per name at a time. While that many are (a name under attack from a thousand
+ * networks at once), every network not among them is counted together, under OTHERS: forgetting an old count to make room
+ * would hand its network five new tries, and with enough networks that is guessing without end. The price is that a sign-in
+ * from a new network can then be made to wait by the attackers' tries; devices already signed in are not touched.
  */
 export const GUESSES = {
     free: 5,
     windowMs: 15 * 60_000,
     waitMs: 60_000,
     maxWaitMs: 3_600_000,
-    /** Networks remembered per name; past this the one quiet the longest is forgotten. */
-    networks: 256,
+    /** Networks counted one by one per name; past this the rest share one count. About 75 bytes each when stored. */
+    networks: 1024,
 };
+/** The shared count of every network past GUESSES.networks. No network's own key can be this (theirs are 16 characters). */
+export const OTHERS = "*";
 
 /** What a device is told to run for a name that doesn't exist, and what a new account uses (the salt is the account's own). */
 export const KDF_DEFAULT = { alg: "argon2id", m: 65536, t: 3, p: 1 };
@@ -76,19 +83,19 @@ export function pruneFails(fails, now) {
     return kept;
 }
 
-/** One more wrong try from `net`. The fifth starts the first wait; each one after doubles it, up to an hour. */
-function addFail(kept, net, now) {
-    const n = (Object.hasOwn(kept, net) ? kept[net].n : 0) + 1;
+/** Under which key `net` is counted: its own, or OTHERS when it has none and the name already counts GUESSES.networks of them. */
+function countedAs(kept, net) {
+    if (Object.hasOwn(kept, net)) return net;
+    const own = Object.keys(kept).length - (Object.hasOwn(kept, OTHERS) ? 1 : 0);
+    return own >= GUESSES.networks ? OTHERS : net;
+}
+
+/** One more wrong try under `key`. The fifth starts the first wait; each one after doubles it, up to an hour. */
+function addFail(kept, key, now) {
+    const n = (Object.hasOwn(kept, key) ? kept[key].n : 0) + 1;
     const over = n - GUESSES.free;
     const until = over < 0 ? 0 : now + Math.min(GUESSES.maxWaitMs, GUESSES.waitMs * 2 ** Math.min(over, 16));
-    const next = { ...kept, [net]: { n, at: now, until } };
-    const nets = Object.keys(next);
-    if (nets.length > GUESSES.networks) {
-        // Never this network's own entry: a flood from many networks can't erase the count of the one being counted.
-        const oldest = nets.filter((k) => k !== net).sort((x, y) => quietSince(next[x]) - quietSince(next[y]))[0];
-        delete next[oldest];
-    }
-    return next;
+    return { ...kept, [key]: { n, at: now, until } };
 }
 
 /**
@@ -100,18 +107,20 @@ function addFail(kept, net, now) {
  */
 function tryProof(fails, net, given, stored, now) {
     const kept = pruneFails(fails, now);
-    const f = Object.hasOwn(kept, net) ? kept[net] : null;
+    const key = countedAs(kept, net);
+    const f = Object.hasOwn(kept, key) ? kept[key] : null;
     if (f && now < f.until) {
         const s = Math.ceil((f.until - now) / 1000);
         return { refused: { status: 429, body: { error: { code: "wait", message: "Too many tries. Wait, then try again." }, retryAfter: s }, headers: { "Retry-After": String(s) } } };
     }
     const same = sameText(given, stored ?? NO_HASH);
     if (same && stored != null) {
-        if (!f) return {};
-        const { [net]: _, ...rest } = kept;
+        // A right proof clears its own network's count. The shared one stays: it is not this network's to clear.
+        if (!f || key === OTHERS) return {};
+        const { [key]: _, ...rest } = kept;
         return { fails: rest };
     }
-    return { refused: denied(), fails: addFail(kept, net, now) };
+    return { refused: denied(), fails: addFail(kept, key, now) };
 }
 
 // ---------------------------------------------------------------- sign-up and sign-in
@@ -129,12 +138,15 @@ export function startAccount(a, { fakeSalt }) {
  * A new account around `spaceId`. `f`: `{ name, kdf, authHash, recHash?, vaultPw, vaultRc?, pub, record?, spaceId }`, every
  * value already checked by the Worker (src/validate.js) and every proof already hashed. A name in use, or held after a
  * deletion, is `409 taken`; `sameSpace` then tells the Worker (never the caller) that the account in the way is this space's
- * own, so it leaves the space alone. The same request again (its answer was lost) is answered as the first time.
+ * own, so it leaves the space alone. The same request again (its answer was lost) is answered as the first time. "The same"
+ * is the same sealed vault first (its nonce and ciphertext, which only the device that made the request has), and only then
+ * the proof: a member device that guesses at the password with a vault of its own learns nothing from the answer.
  */
 export function createAccount(a, f, now) {
     if (isLive(a)) {
         const sameSpace = a.spaceId === f.spaceId;
-        if (sameSpace && sameText(a.authHash, f.authHash)) return { status: 201, body: summary(a) };
+        const sameRequest = sameSpace && a.pub === f.pub && a.vaultPw.n === f.vaultPw.n && sameText(a.vaultPw.c, f.vaultPw.c) && sameText(a.authHash, f.authHash);
+        if (sameRequest) return { status: 201, body: summary(a) };
         return { ...taken(), sameSpace };
     }
     if (a && now < a.heldUntil) return { ...taken(), sameSpace: false };
@@ -196,7 +208,9 @@ export function claimTicket(a, { ticketHash, spaceId, deviceId, tokenHash }, now
         if (sameText(t.h, ticketHash)) found = t;
     }
     if (!found || found.used || now >= found.exp || found.device.id !== deviceId || !sameText(found.device.tokenHash, tokenHash)) return badTicket();
-    return { status: 200, body: { device: found.device }, state: { ...a, tickets: a.tickets.map((t) => (t === found ? { ...t, used: true } : t)) } };
+    // `keyEpoch`: the space adds the device only while it still knows the account by this key, so a join that crosses a
+    // "sign out everywhere" on its way is refused.
+    return { status: 200, body: { device: found.device, keyEpoch: a.keyEpoch }, state: { ...a, tickets: a.tickets.map((t) => (t === found ? { ...t, used: true } : t)) } };
 }
 
 /** Gives a claimed ticket back when the space couldn't add the device for a reason that can pass (it is full), within its time. */
@@ -250,7 +264,8 @@ export function viewAccount(a, { spaceId }) {
 
 /**
  * `DELETE /v1/account`: a member device of the space and the password proof, tried under the same guessing limits as a
- * sign-in. The record becomes a tombstone that holds the name for 30 days; the Worker then deletes the space. Asked again for
+ * sign-in. The proof stops a mistake, a script or a confused client. It does not stop whoever holds an unlocked member device:
+ * such a device may set a new password without the old one (design §4.4), and then holds the proof. The record becomes a tombstone that holds the name for 30 days; the Worker then deletes the space. Asked again for
  * a space whose account is already deleted, it answers 204 so the Worker can finish a deletion that stopped half way.
  */
 export function removeAccount(a, fails, { spaceId, net, authHash }, now) {
@@ -288,12 +303,14 @@ export function expireAccount(a, now) {
 export const holdOver = (a, now) => !!a && !isLive(a) && now >= a.heldUntil;
 
 /**
- * When the object must wake next: an account at its expiry, a tombstone at the end of its hold, counted guesses for a name
- * with no record once they no longer count. Null: nothing is stored that needs keeping, so everything can go.
+ * When the object must wake next: an account at its expiry, a tombstone at the end of its hold, and in every case the moment
+ * the counted guesses stop counting (the alarm then drops them: a hashed network is kept 15 minutes past its last try or wait,
+ * for a real name as for one nobody has). Null: nothing is stored that needs keeping, so everything can go.
  */
 export function nextAlarm(a, fails, now) {
-    if (isLive(a)) return a.lastSeenAt + ACCOUNT_IDLE_MS;
-    if (a && now < a.heldUntil) return a.heldUntil;
     const quiet = Object.values(pruneFails(fails, now)).map(quietSince);
-    return quiet.length ? Math.max(...quiet) + GUESSES.windowMs + 1 : null;
+    const guessesEnd = quiet.length ? Math.max(...quiet) + GUESSES.windowMs + 1 : Infinity;
+    if (isLive(a)) return Math.min(a.lastSeenAt + ACCOUNT_IDLE_MS, guessesEnd);
+    if (a && now < a.heldUntil) return Math.min(a.heldUntil, guessesEnd);
+    return guessesEnd === Infinity ? null : guessesEnd;
 }

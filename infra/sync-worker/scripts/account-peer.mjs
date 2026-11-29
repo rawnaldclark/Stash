@@ -292,7 +292,7 @@ await step("C", "signs in after the rotation: the account's envelope is the new 
     const pw = await derivePassword(password, start.body.kdf);
     const r = await signIn(name, pw.authKey, C);
     expectStatus(r, 200);
-    check(r.body.epoch === 2 && r.body.envelope.e === 2, JSON.stringify({ epoch: r.body.epoch }));
+    check(r.body.epoch === 2 && r.body.envelope.e === 2 && r.body.older.length === 0, JSON.stringify({ epoch: r.body.epoch, older: r.body.older }));
     const opened = await openSignIn(name, r.body, pw.wrapKey, "pw");
     check(equalBytes(opened.k, b.k), "not the key the devices rotated to");
 });
@@ -336,6 +336,8 @@ await step("B", "signs out everywhere: a new account key, new vaults, every othe
         body: {
             pub: account.pub, kdf, authKey: b64(pw.authKey), vaultPw: await sealVault(pw.wrapKey, account.pkcs8, name, "pw"),
             recAuth: b64(rec.recAuth), vaultRc: await sealVault(rec.recWrap, account.pkcs8, name, "rc"), keep: B.id,
+            // The current key, sealed to the new account key: the account can be opened again before B has rotated.
+            envelope: await accountEnvelope(b.spaceId, 2, b.k, [B.id], account),
         },
     });
     expectStatus(r, 200);
@@ -347,12 +349,23 @@ await step("B", "signs out everywhere: a new account key, new vaults, every othe
     b.kdf = kdf;
 });
 
-await step("C", "signs in before B rotated: no envelope and no ticket (the old ones were sealed to the old account key)", async () => {
+await step("C", "signs in before B rotated: the envelope that came with the sign-out opens with the new account key, not with the old", async () => {
     const start = await call("POST", "/v1/account/start", { body: { name } });
     check(same(start.body.kdf, b.kdf), "start does not answer the new parameters");
     const r = await signIn(name, b.pw.authKey, C);
     expectStatus(r, 200);
-    check(r.body.envelope === null && r.body.ticket === null && r.body.pub === b.account.pub, JSON.stringify({ envelope: r.body.envelope, ticket: r.body.ticket }));
+    check(r.body.pub === b.account.pub && r.body.epoch === 2 && r.body.ticket, JSON.stringify({ epoch: r.body.epoch, ticket: !!r.body.ticket }));
+    const opened = await openSignIn(name, r.body, b.pw.wrapKey, "pw");
+    check(equalBytes(opened.k, b.k), "not the space's current key");
+    let openedWithOld = true;
+    try {
+        await openKey({ spaceId: r.body.spaceId, id: "acct", privateKey: b.oldAccount.privateKey, pub: b.oldAccount.pub, env: r.body.envelope });
+    } catch {
+        openedWithOld = false;
+    }
+    check(!openedWithOld, "the old account key still opens the envelope");
+    const status = await call("GET", `/v1/spaces/${b.spaceId}`, { dev: B });
+    check(status.body.rotationDue === true && status.body.account.keyEpoch === 2, JSON.stringify(status.body.account));
 });
 
 await step("B", "rotates the key, sealing it to the new account key", async () => {

@@ -6,19 +6,19 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ACCOUNT_IDLE_MS, GUESSES, KDF_DEFAULT, NAME_HOLD_MS, TICKET_MS } from "../src/account.js";
+import { ACCOUNT_IDLE_MS, GUESSES, KDF_DEFAULT, NAME_HOLD_MS, OTHERS, TICKET_MS } from "../src/account.js";
 import { QUOTAS } from "../src/quota.js";
 import { cleanKdf, isAccountName, isSalt, KDF_BOUNDS, LIMITS, RESERVED_NAMES } from "../src/validate.js";
 import { box, makeDevice, req, world } from "./fakes.js";
 import { linkNew, newSpaceId } from "./link.js";
 import {
-    accountEnvelope, addDevice, asMember, code, credentials, freshName, join, kdf, key32, newDevice, rotation, runAlarm, signIn, signUp, signUpBody, spaceCall, stored, vault,
+    accountEnvelope, addDevice, asMember, code, credentials, freshName, join, kdf, key32, newDevice, resetBody, rotation, runAlarm, signIn, signUp, signUpBody, spaceCall, stored, vault,
 } from "./account-kit.js";
 
-const MIN = 60_000;
 const DAY = 86_400_000;
 const start = (w, name, opts = {}) => w.fetch(req("POST", "/v1/account/start", { body: { name }, ...opts }));
 const deviceOf = (d) => ({ id: d.id, type: d.type, pub: d.pub, tokenHash: d.tokenHash });
+const sqlOfSpace = (w, spaceId) => w.env.SPACES.ctxs.get(spaceId).sql;
 
 // ---------------------------------------------------------------- names
 
@@ -318,6 +318,10 @@ test("the same sign-up sent again (its answer was lost) is answered as the first
     assert.equal(other.status, 409);
     assert.equal((await w.fetch(spaceCall("GET", spaceId, "", device))).status, 200, "the space was not undone");
     assert.equal((await signIn(w, c)).res.status, 200, "and the password is the first one");
+    // Nor can the member use the retry to test a guess: with a vault of its own, even the right proof is "taken".
+    const probe = await w.fetch(req("POST", "/v1/account", { device, body: { ...body, vaultPw: vault() } }));
+    assert.deepEqual([probe.status, await code(probe)], [409, "taken"], "the right proof with another vault is answered like a wrong one");
+    assert.deepEqual([other.status, await other.json()], [probe.status, await probe.json()]);
     // Another device can't ride the retry: the space answers `exists` to anyone but its one device.
     const thief = await newDevice();
     const stolen = await w.fetch(req("POST", "/v1/account", { device: thief, body: signUpBody(c, { device: thief, spaceId }) }));
@@ -360,7 +364,8 @@ test("sign-in with the right proof: the vault, the account's envelope, where the
     const { c, device: first, spaceId } = await signUp(w);
     const { device, res, body } = await signIn(w, c);
     assert.equal(res.status, 200);
-    assert.deepEqual(Object.keys(body).sort(), ["envelope", "epoch", "pub", "record", "recovery", "spaceId", "ticket", "vault"]);
+    assert.deepEqual(Object.keys(body).sort(), ["envelope", "epoch", "older", "pub", "record", "recovery", "spaceId", "ticket", "vault"]);
+    assert.deepEqual(body.older, [], "nothing is sealed under an earlier key");
     assert.deepEqual(body.vault, c.vaultPw);
     assert.equal(body.envelope.e, 1);
     assert.ok(body.envelope.p, "a key envelope, as a device gets");
@@ -517,13 +522,14 @@ test("the count is per network: a stranger's guesses never make the owner wait, 
     const owner = await signIn(w, c, { ip: "203.0.113.50" });
     assert.equal(owner.res.status, 200, "the owner, elsewhere, signs in at once");
     assert.equal((await signIn(w, c, { ip: attacker })).res.status, 429, "which lifts nothing for the attacker");
-    // Hosts of one IPv6 /64 are one network.
-    for (let i = 0; i < GUESSES.free; i++) await signIn(w, c, { proof: key32(), ip: `2001:db8:5:6::${i + 1}` });
-    assert.equal((await signIn(w, c, { ip: "2001:db8:5:6:aaaa::1" })).res.status, 429);
-    assert.equal((await signIn(w, c, { ip: "2001:db8:5:7::1" })).res.status, 200);
+    // An IPv6 network is its /48: every /64 a site was handed counts together, or each would bring five tries of its own.
+    for (let i = 0; i < GUESSES.free; i++) await signIn(w, c, { proof: key32(), ip: `2001:db8:5:${i + 1}::1` });
+    assert.equal((await signIn(w, c, { ip: "2001:db8:5:6:aaaa::1" })).res.status, 429, "another host of one of those /64s");
+    assert.equal((await signIn(w, c, { ip: "2001:db8:5:ffff::1" })).res.status, 429, "another /64 of the same /48");
+    assert.equal((await signIn(w, c, { ip: "2001:db8:6:1::1" })).res.status, 200, "another /48");
     // The object keeps a hash of the network, never the address.
     const dump = JSON.stringify(stored(w, c.name));
-    for (const ip of [attacker, "2001:db8:5:6", "203.0.113.50"]) assert.equal(dump.includes(ip), false, ip);
+    for (const ip of [attacker, "2001:db8:5", "203.0.113.50"]) assert.equal(dump.includes(ip), false, ip);
     for (const net of Object.keys(stored(w, c.name).f)) assert.match(net, /^[A-Za-z0-9_-]{16}$/);
     // The same network means nothing under another name.
     const other = await signUp(w);
@@ -580,9 +586,19 @@ test("every account route is rate limited per network", async () => {
     const d = await newDevice();
     assert.equal((await w.fetch(req("POST", "/v1/account/login", { ip, body: { name: "abcdef", authKey: key32(), device: deviceOf(d) } }))).status, 429);
     assert.equal((await w.fetch(req("POST", `/v1/spaces/${newSpaceId()}/join`, { ip, device: d, body: { ticket: key32(), labelCt: box(1) } }))).status, 429);
-    assert.equal((await w.fetch(req("GET", "/v1/account", { ip, device: d, headers: { "X-Stash-Space": newSpaceId() } }))).status, 429);
     assert.equal((await start(w, "abcdef", { ip: "198.51.100.91" })).status, 200, "another network is not held back");
-    assert.equal(w.env.ACCOUNT_RL.counts.get(ip), 7);
+    assert.equal(w.env.ACCOUNT_RL.counts.get(ip), 6);
+    // A member's routes are counted per presented token, not per network: a neighbour behind the same address who used up
+    // the network's twenty can't keep a listener from its own account.
+    const { device, spaceId } = await signUp(w, { ip: "198.51.100.93" });
+    for (let i = 0; i < 3; i++) assert.equal((await w.fetch(asMember("GET", "/v1/account", device, spaceId, { ip }))).status, 200, "from the exhausted network");
+    const own = await w.fetch(asMember("GET", "/v1/account", device, spaceId, { ip }));
+    assert.deepEqual([own.status, await code(own)], [429, "rate_limited"], "its own twenty are its own");
+    assert.equal(w.env.ACCOUNT_RL.counts.get(`t:${device.tokenHash}`), 4);
+    assert.equal(w.env.ACCOUNT_RL.counts.get(ip), 6, "and cost the network nothing");
+    // A token nobody holds fills a bucket nobody uses, and is then refused by the space.
+    const forged = await w.fetch(req("GET", "/v1/account", { ip, device: d, headers: { "X-Stash-Space": spaceId } }));
+    assert.equal(forged.status, 401);
     // Through the player the network is the browser's, as the player forwards it.
     assert.equal((await start(w, "abcdef", { player: true, headers: { "X-Stash-Client-IP": "198.51.100.92" } })).status, 200);
     assert.equal(w.env.ACCOUNT_RL.counts.get("198.51.100.92"), 1);
@@ -802,18 +818,22 @@ test("a member route believes the space, never the caller: no token, a stranger,
 
 // ---------------------------------------------------------------- sign out everywhere
 
-test("sign out everywhere: every other device is cut off, the account has a new key, and no sign-in gets an envelope until the key is rotated", async () => {
+test("sign out everywhere: every other device is cut off, the account has a new key and new vaults, and a rotation is due", async () => {
     const w = world();
     const { c, device: phone, spaceId } = await signUp(w);
     const laptop = await addDevice(w, c, spaceId, { type: "desktop" });
     const browser = await addDevice(w, c, spaceId, { type: "web" });
     const pending = await signIn(w, c);
     const next = await credentials(c.name);
-    const body = { pub: next.pub, kdf: next.kdf, authKey: next.authKey, vaultPw: next.vaultPw, recAuth: next.recAuth, vaultRc: next.vaultRc, keep: laptop.id };
+    const body = resetBody(next, laptop.id);
 
     const notMe = await w.fetch(asMember("POST", "/v1/account/reset", phone, spaceId, { body }));
     assert.deepEqual([notMe.status, await code(notMe)], [400, "bad_request"], "the device that asks is the one that stays");
     assert.equal((await w.fetch(asMember("POST", "/v1/account/reset", laptop, spaceId, { body: { ...body, pub: undefined } }))).status, 400);
+    assert.equal((await w.fetch(asMember("POST", "/v1/account/reset", laptop, spaceId, { body: { ...body, envelope: undefined } }))).status, 400, "the current key sealed to the new account key comes with it");
+    const stale = await w.fetch(asMember("POST", "/v1/account/reset", laptop, spaceId, { body: resetBody(next, laptop.id, { epoch: 2 }) }));
+    assert.deepEqual([stale.status, await stale.json()], [409, { error: { code: "epoch", message: "The key changed: fetch your key and try again" }, epoch: 1 }]);
+    assert.equal(stored(w, c.name).a.keyEpoch, 1, "an envelope of another epoch is refused before anything changes");
     assert.equal((await w.fetch(spaceCall("GET", spaceId, "", phone))).status, 200, "nothing happened yet");
 
     w.clock.t += 2000;
@@ -831,23 +851,26 @@ test("sign out everywhere: every other device is cut off, the account has a new 
 
     assert.equal((await signIn(w, c)).res.status, 401, "the old password");
     assert.equal((await signIn(w, c, { by: "rc", ip: "198.51.100.5" })).res.status, 401, "the old recovery code");
+    // The envelopes sealed to the old account key are gone; the one that came with the reset is what a sign-in gets, so the
+    // account can be opened at once (and is not lost with the laptop, should it die before it rotated).
+    assert.deepEqual(sqlOfSpace(w, spaceId).exec("SELECT epoch, ct FROM envelopes WHERE deviceId = 'acct'").toArray(), [{ epoch: 1, ct: JSON.stringify(body.envelope) }]);
     const early = await signIn(w, next);
     assert.equal(early.res.status, 200);
-    assert.deepEqual([early.body.vault, early.body.pub], [next.vaultPw, next.pub]);
-    assert.deepEqual([early.body.envelope, early.body.ticket], [null, null], "the envelopes sealed to the old key are gone, and there is no ticket without one");
+    assert.deepEqual([early.body.vault, early.body.pub, early.body.envelope, early.body.epoch], [next.vaultPw, next.pub, body.envelope, 1]);
+    assert.equal((await join(w, spaceId, early.device, early.body.ticket)).status, 201);
 
-    // The remaining device rotates, sealing to the new account key (which it says: accountEpoch 2).
-    const old = await w.fetch(spaceCall("POST", spaceId, "/rotate", laptop, { body: rotation(2, [laptop], next, { accountEpoch: 1 }) }));
+    // The key is still due a change, sealed to the new account key (which the rotator says: accountEpoch 2).
+    const old = await w.fetch(spaceCall("POST", spaceId, "/rotate", laptop, { body: rotation(2, [laptop, early.device], next, { accountEpoch: 1 }) }));
     assert.deepEqual([old.status, (await old.json()).account], [409, { keyEpoch: 2 }]);
-    assert.equal((await w.fetch(spaceCall("POST", spaceId, "/rotate", laptop, { body: rotation(2, [laptop], next, { accountEpoch: 2 }) }))).status, 200);
+    assert.equal((await w.fetch(spaceCall("POST", spaceId, "/rotate", laptop, { body: rotation(2, [laptop, early.device], next, { accountEpoch: 2 }) }))).status, 200);
     const back = await signIn(w, next);
     assert.deepEqual([back.body.epoch, back.body.envelope.e], [2, 2]);
     assert.equal((await join(w, spaceId, back.device, back.body.ticket, { epoch: 2 })).status, 201);
 
     // Without a new recovery code the old one is simply gone.
     const bare = await credentials(c.name, { recovery: false });
-    const again = await w.fetch(asMember("POST", "/v1/account/reset", laptop, spaceId, { body: { pub: bare.pub, kdf: bare.kdf, authKey: bare.authKey, vaultPw: bare.vaultPw, keep: laptop.id } }));
-    assert.deepEqual(await again.json(), { keyEpoch: 3, removed: 1 });
+    const again = await w.fetch(asMember("POST", "/v1/account/reset", laptop, spaceId, { body: resetBody(bare, laptop.id, { epoch: 2 }) }));
+    assert.deepEqual(await again.json(), { keyEpoch: 3, removed: 2 });
     assert.equal((await signIn(w, next, { by: "rc", ip: "198.51.100.6" })).res.status, 401);
     assert.equal((await (await w.fetch(asMember("GET", "/v1/account", laptop, spaceId))).json()).recovery, false);
 });
@@ -856,7 +879,7 @@ test("sign out everywhere on the only device still makes a rotation due: the old
     const w = world();
     const { c, device, spaceId } = await signUp(w);
     const next = await credentials(c.name);
-    const res = await w.fetch(asMember("POST", "/v1/account/reset", device, spaceId, { body: { pub: next.pub, kdf: next.kdf, authKey: next.authKey, vaultPw: next.vaultPw, keep: device.id } }));
+    const res = await w.fetch(asMember("POST", "/v1/account/reset", device, spaceId, { body: resetBody(next, device.id) }));
     assert.deepEqual(await res.json(), { keyEpoch: 2, removed: 0 });
     const info = await (await w.fetch(spaceCall("GET", spaceId, "", device))).json();
     assert.equal(info.rotationDue, true);
@@ -868,7 +891,7 @@ test("sign out everywhere and deletion have the safety actions' own limit, per p
     const w = world({ limits: { safe: 1 } });
     const { c, device, spaceId } = await signUp(w);
     const next = await credentials(c.name);
-    const body = { pub: next.pub, kdf: next.kdf, authKey: next.authKey, vaultPw: next.vaultPw, keep: device.id };
+    const body = resetBody(next, device.id);
     assert.equal((await w.fetch(asMember("POST", "/v1/account/reset", device, spaceId, { body }))).status, 200);
     const over = await w.fetch(asMember("POST", "/v1/account/reset", device, spaceId, { body }));
     assert.deepEqual([over.status, await code(over)], [429, "rate_limited"]);
@@ -967,4 +990,57 @@ test("a deletion that stopped half way is finished by asking again, and only by 
     const again = await w.fetch(asMember("DELETE", "/v1/account", device, spaceId, { body: { authKey: c.authKey } }));
     assert.equal(again.status, 204);
     assert.deepEqual(w.env.SPACES.ctxs.get(spaceId).sql.tables(), []);
+});
+
+// ---------------------------------------------------------------- more networks than are counted one by one
+
+test("a name under attack from more networks than are counted one by one: the rest share one count, and no old count is forgotten", async () => {
+    const cap = GUESSES.networks;
+    assert.equal(cap, 1024);
+    GUESSES.networks = 3;
+    try {
+        const w = world();
+        const { c } = await signUp(w);
+        const ip = (i) => `198.51.100.${i}`;
+        // Three networks use four of their five tries each: the name now counts three networks.
+        for (let i = 1; i <= 3; i++) for (let k = 0; k < GUESSES.free - 1; k++) assert.equal((await signIn(w, c, { proof: key32(), ip: ip(i) })).res.status, 401);
+        // Every further network is counted together: five wrong tries between them, then they all wait.
+        for (let i = 10; i < 12; i++) assert.equal((await signIn(w, c, { proof: key32(), ip: ip(i) })).res.status, 401, `network ${i}`);
+        // A right sign-in from one of "the rest" is let in, and leaves their shared count as it is: it is not its to clear.
+        assert.equal((await signIn(w, c, { ip: ip(20) })).res.status, 200);
+        assert.equal(stored(w, c.name).f[OTHERS].n, 2);
+        for (let i = 12; i < 10 + GUESSES.free; i++) assert.equal((await signIn(w, c, { proof: key32(), ip: ip(i) })).res.status, 401, `network ${i}`);
+        const f = stored(w, c.name).f;
+        assert.deepEqual(Object.keys(f).filter((k) => k !== OTHERS).length, 3);
+        assert.equal(f[OTHERS].n, GUESSES.free);
+        const fresh = await signIn(w, c, { proof: key32(), ip: ip(50) });
+        assert.deepEqual([fresh.res.status, fresh.body.error.code], [429, "wait"], "a network never seen before waits with the rest");
+        assert.equal((await signIn(w, c, { ip: ip(51) })).res.status, 429, "also with the right password: this is the price, a delay for new networks while the attack lasts");
+        // The first three kept their counts: one more wrong try each and they wait too. Nothing was forgotten to make room.
+        assert.equal((await signIn(w, c, { proof: key32(), ip: ip(1) })).res.status, 401);
+        assert.equal((await signIn(w, c, { proof: key32(), ip: ip(1) })).res.status, 429);
+        // A network with its own count is not held by the shared one: the right password works from it.
+        assert.equal((await signIn(w, c, { ip: ip(2) })).res.status, 200);
+        assert.equal(OTHERS in stored(w, c.name).f, true, "and its success doesn't clear the count of the others");
+        // Once the attack is quiet for 15 minutes everything is forgotten.
+        w.clock.t += GUESSES.maxWaitMs + GUESSES.windowMs + 1;
+        assert.equal((await signIn(w, c, { ip: ip(60) })).res.status, 200);
+    } finally {
+        GUESSES.networks = cap;
+    }
+});
+
+test("counted guesses on a real account are dropped 15 minutes after they stop counting, by the alarm", async () => {
+    const w = world();
+    const t0 = w.clock.t;
+    const { c } = await signUp(w);
+    const ctx = w.env.ACCOUNTS.ctxs.get(c.name);
+    await signIn(w, c, { proof: key32() });
+    assert.equal(Object.keys(stored(w, c.name).f).length, 1);
+    assert.equal(ctx.alarm, t0 + GUESSES.windowMs + 1, "the alarm comes for the guesses first");
+    w.clock.t = ctx.alarm;
+    await runAlarm(w.env.ACCOUNTS, c.name);
+    assert.deepEqual(stored(w, c.name).f, {}, "no hashed network is kept longer than that");
+    assert.equal(ctx.alarm, t0 + ACCOUNT_IDLE_MS, "and then waits for the account's expiry again");
+    assert.equal((await signIn(w, c)).res.status, 200);
 });

@@ -85,7 +85,7 @@ const WRITES = new Set(["label", "removeDevice", "deleteSpace", "rotate", "logAp
  * They have their own per-device rate limit at the Worker (SAFE_RL). For an account's space that includes "sign out
  * everywhere" (`accountReset`) and the membership check every account route starts with (`accountGate`).
  */
-const EXEMPT = new Set(["get", "key", "removeDevice", "deleteSpace", "rotate", "accountGate", "accountReset"]);
+const EXEMPT = new Set(["get", "key", "removeDevice", "deleteSpace", "rotate", "accountGate", "accountReset", "accountNote"]);
 /**
  * Writes sealed under the current key: refused with `409 rotation_due` while a removal waits for its rotation (sync-v1 §3.5).
  * Attaching an account seals the current key to it, so it waits too.
@@ -249,9 +249,9 @@ export class Space {
                 case "removeDevice": return this.removeDeviceOp(m, me, params.target, now);
                 // An account's space is deleted with its account (`DELETE /v1/account`, which also wants the password proof).
                 case "deleteSpace": return this.acct() ? err(409, "account", "This link belongs to an account: delete the account instead") : { status: 204, body: null, deleteSpace: true };
-                case "accountGate": return this.accountGate(me);
+                case "accountGate": return this.accountGate(m, me);
                 case "accountAttach": return this.accountAttach(m, body, now);
-                case "accountReset": return this.accountReset(me, params);
+                case "accountReset": return this.accountReset(m, me, params);
                 case "accountNote": return this.accountNote(params);
                 case "key": return this.key(m, me, params.epoch);
                 case "rotate": return this.rotate(m, me, body, now);
@@ -358,12 +358,12 @@ export class Space {
     // ---------------------------------------------------------------- the account (the Worker's steps of an account route)
 
     /** Every account route by a member starts here: the caller was admitted like any member call, and the space names its account. */
-    accountGate(me) {
+    accountGate(m, me) {
         const a = this.acct();
         if (!a) return err(404, "no_account", "This link has no account");
         const devices = this.rows("SELECT id, type, pub, labelCt, addedAt, lastSeenAt FROM devices ORDER BY addedAt, id")
             .map((d) => ({ id: d.id, type: d.type, pub: d.pub, labelCt: parse(d.labelCt), addedAt: d.addedAt, lastSeenAt: d.lastSeenAt }));
-        return ok({ account: a.name, keyEpoch: a.keyEpoch, me: { id: me.id, type: me.type }, devices });
+        return ok({ account: a.name, keyEpoch: a.keyEpoch, epoch: m.epoch, me: { id: me.id, type: me.type }, devices });
     }
 
     /**
@@ -376,7 +376,12 @@ export class Space {
         const envelope = cleanBox(body?.envelope, LIMITS.keyChars, { pub: true, minEpoch: 1 });
         if (!isAccountName(name) || !envelope) return bad("Need the name and the account's key envelope");
         const a = this.acct();
-        if (a) return a.name === name ? ok({ spaceId: m.spaceId, epoch: m.epoch }) : err(409, "has_account", "This link already belongs to an account");
+        if (a && a.name !== name) return err(409, "has_account", "This link already belongs to an account");
+        if (a) {
+            // The same sign-up again. Its hour starts over: the daily check must not take the mark off while this one runs.
+            this.sql.exec("UPDATE account SET attachedAt = ? WHERE id = 1", now);
+            return ok({ spaceId: m.spaceId, epoch: m.epoch });
+        }
         if (envelope.e !== m.epoch) return epochErr();
         this.attach(name, envelope, m.epoch, now);
         return ok({ spaceId: m.spaceId, epoch: m.epoch });
@@ -386,13 +391,20 @@ export class Space {
      * "Sign out everywhere", the space's half, after the account took its new key (`params.keyEpoch`, from the account's own
      * answer, never from the caller): every device but the caller goes, and so does every envelope sealed to the old account
      * key. A rotation is due even when no device was removed: whoever held the old account key could open the current one.
+     *
+     * `params.envelope` is the current key sealed to the new account key (the Worker checked its shape, and its epoch against
+     * the one it read a moment ago). It is kept when it is still the current epoch's, so a sign-in can open the space at once
+     * and the account is not lost with the one remaining device should that device die before it rotated. The removed devices
+     * know that key too, but they have no token left to read anything with, and the first rotation replaces it.
      */
-    accountReset(me, { keyEpoch, pwChangedAt }) {
+    accountReset(m, me, { keyEpoch, pwChangedAt, envelope }) {
         const a = this.acct();
         if (!a) return err(404, "no_account", "This link has no account");
         const others = this.rows("SELECT id FROM devices WHERE id <> ?", me.id);
         for (const d of others) this.removeDevice(d.id);
         this.sql.exec("DELETE FROM envelopes WHERE deviceId = ?", ACCOUNT_KEY_ID);
+        const sealed = cleanBox(envelope, LIMITS.keyChars, { pub: true, minEpoch: 1 });
+        if (sealed && sealed.e === m.epoch) this.sql.exec("INSERT OR REPLACE INTO envelopes VALUES (?, ?, ?)", ACCOUNT_KEY_ID, m.epoch, JSON.stringify(sealed));
         this.sql.exec("UPDATE account SET keyEpoch = ?, pwChangedAt = ? WHERE id = 1", keyEpoch, pwChangedAt);
         this.sql.exec("UPDATE meta SET rotationDue = 1 WHERE id = 1");
         return ok({ keyEpoch, removed: others.length });
@@ -408,15 +420,22 @@ export class Space {
     /**
      * What a sign-in hands a new device (the Worker asks after the account accepted the proof): the current epoch and the
      * account's key envelope for it. No envelope when the space isn't this account's, or its envelopes are sealed to another
-     * account key than `keyEpoch` (after "sign out everywhere", until the remaining device has rotated).
+     * account key than `keyEpoch` (a "sign out everywhere" that stopped half way).
+     *
+     * `older`: the account's envelopes of earlier epochs that still seal stored data (a log or a snapshot waiting to be
+     * compacted under the new key). Without them a device that signs in after every other device was lost could neither read
+     * that data nor write the snapshot that replaces it, and the space would stay closed to new batches for good.
      */
     accountKey({ name, keyEpoch }) {
         return this.tx(() => {
             const m = this.meta();
             const a = m && this.acct();
-            if (!a || a.name !== name) return ok({ epoch: null, envelope: null });
-            const row = a.keyEpoch === keyEpoch ? this.one("SELECT ct FROM envelopes WHERE deviceId = ? AND epoch = ?", ACCOUNT_KEY_ID, m.epoch) : null;
-            return ok({ epoch: m.epoch, envelope: row ? parse(row.ct) : null });
+            if (!a || a.name !== name) return ok({ epoch: null, envelope: null, older: [] });
+            if (a.keyEpoch !== keyEpoch) return ok({ epoch: m.epoch, envelope: null, older: [] });
+            const row = this.one("SELECT ct FROM envelopes WHERE deviceId = ? AND epoch = ?", ACCOUNT_KEY_ID, m.epoch);
+            const live = this.one("SELECT MIN(e) AS e FROM (SELECT MIN(epoch) AS e FROM log UNION ALL SELECT MIN(epoch) FROM snapshot WHERE staged = 0)").e;
+            const older = !row || live === null ? [] : this.rows("SELECT ct FROM envelopes WHERE deviceId = ? AND epoch >= ? AND epoch < ? ORDER BY epoch", ACCOUNT_KEY_ID, live, m.epoch).map((r) => parse(r.ct));
+            return ok({ epoch: m.epoch, envelope: row ? parse(row.ct) : null, older });
         });
     }
 
@@ -447,7 +466,9 @@ export class Space {
         const add = r.body.device;
         const done = this.tx(() => {
             const m = this.meta();
-            if (!m || this.acct()?.name !== where.name) return refused();
+            const a = m && this.acct();
+            // Also when "sign out everywhere" came between the ticket and this moment: the account has another key now.
+            if (!a || a.name !== where.name || a.keyEpoch !== r.body.keyEpoch) return refused();
             // A browser joins through the player, as it makes every later call.
             if (add.type === "web" && !player) return { ...err(403, "forbidden", "Only through Stash on the web"), release: true };
             if (this.one("SELECT id FROM devices WHERE id = ?", add.id)) return err(409, "member", "That device is already linked");
