@@ -1,0 +1,598 @@
+package com.stash.core.data.weblink.account
+
+import android.os.Build
+import android.util.Log
+import com.stash.core.data.weblink.Base64Url
+import com.stash.core.data.weblink.DeviceAuth
+import com.stash.core.data.weblink.SyncApi
+import com.stash.core.data.weblink.SyncCrypto
+import com.stash.core.data.weblink.SyncCryptoException
+import com.stash.core.data.weblink.SyncErrorCode
+import com.stash.core.data.weblink.SyncKeys
+import com.stash.core.data.weblink.SyncResult
+import com.stash.core.data.weblink.WebLinkIds
+import com.stash.core.data.weblink.WebLinkRepository
+import com.stash.core.data.weblink.WebLinkResult
+import com.stash.core.data.weblink.WebLinkStatus
+import com.stash.core.data.weblink.mirror.MirrorEngine
+import com.stash.core.data.weblink.store.LinkIdentity
+import com.stash.core.data.weblink.store.LinkedSpace
+import com.stash.core.data.weblink.store.WebLinkStore
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** What Your Stash shows of the account. */
+sealed interface AccountState {
+    /** Not read yet. */
+    data object Loading : AccountState
+
+    /** No account on this phone. [linked]: it is linked to a browser or computer the old way. */
+    data class SignedOut(val linked: Boolean) : AccountState
+
+    /**
+     * This phone is in the space of the account [name] but never signed in to it (it was added by scanning a code), so it
+     * doesn't hold the account's key: it syncs, but can't change the password or finish a key change. Signing in fixes it.
+     */
+    data class Member(val name: String) : AccountState
+
+    data class SignedIn(
+        val name: String,
+        /** The listening choice; null: not made yet (a sign-up that stopped before it). */
+        val sharing: Boolean?,
+        val hasRecoveryCode: Boolean,
+        /** When the account would be deleted if nobody opened it (server time, ms); 0: not known yet. */
+        val expiresAt: Long,
+        /** Signed in with the recovery code: a new password comes first. */
+        val mustSetPassword: Boolean,
+        /** Another device changed the password: say so once. */
+        val passwordChangedElsewhere: Boolean,
+        /** The sign-up step still owed here ([LocalAccount.SETUP_RECORD], [LocalAccount.SETUP_RECOVERY]), or null. */
+        val setup: String?,
+    ) : AccountState
+}
+
+/** Why an account action stopped. The screen puts each into words (`strings.xml`). */
+sealed interface AccountProblem {
+    /** The sync service wasn't reached. */
+    data object Offline : AccountProblem
+
+    /** A wrong name or password: one answer for both, as the server gives. */
+    data object Denied : AccountProblem
+
+    /** Too many wrong tries: wait [seconds]. */
+    data class Wait(val seconds: Long) : AccountProblem
+
+    /** Too many requests of another kind: slow down. */
+    data object Busy : AccountProblem
+
+    /** The name is in use, held or reserved. */
+    data object Taken : AccountProblem
+
+    /** The account already has 3 phones. */
+    data object Full : AccountProblem
+
+    /** A "sign out everywhere" is under way on another device: try again shortly. */
+    data object HalfSignedOut : AccountProblem
+
+    /** What the server handed over doesn't open or doesn't verify: nothing was joined. */
+    data object CantOpen : AccountProblem
+
+    /** The account asks for something this build doesn't know (other parameters, a newer format). */
+    data object UpdateApp : AccountProblem
+
+    /** The phone couldn't give Argon2id the memory the account's parameters ask for. */
+    data object NoMemory : AccountProblem
+
+    /** What was typed is not a recovery code. */
+    data object NotACode : AccountProblem
+
+    /** Not a name or a password the rules allow (the screen checks first, so this is a bug or a race). */
+    data object NotAllowed : AccountProblem
+
+    /** This phone's link already belongs to an account. */
+    data object HasAccount : AccountProblem
+
+    /** This phone is not signed in (any more). */
+    data object NotSignedIn : AccountProblem
+
+    /** Anything else: it didn't finish. */
+    data object Unfinished : AccountProblem
+}
+
+sealed interface AccountResult {
+    data object Ok : AccountResult
+    data class Failed(val problem: AccountProblem) : AccountResult
+}
+
+/**
+ * Stash accounts on the phone (design 2026-11-28 §4; MP3APK `infra/sync-worker/README.md` "Accounts"; the working reference
+ * is that Worker's `scripts/account-peer.mjs`): creating an account around a new space or the phone's linked one, signing in
+ * with the password or the recovery code, joining with the ticket, a new password, a new recovery code, the listening
+ * choice, sign out everywhere, sign out of this phone, delete. The crypto is [AccountCrypto]; the link underneath (keys,
+ * roster, rotation) stays [WebLinkRepository]'s, which this drives; mirroring stays [MirrorEngine]'s.
+ *
+ * Every action ends in an [AccountResult], never an exception. One action at a time (a [Mutex]); the slow step, Argon2id,
+ * runs on `Dispatchers.Default`.
+ */
+@Singleton
+class AccountRepository internal constructor(
+    private val api: SyncApi,
+    private val store: WebLinkStore,
+    private val repo: WebLinkRepository,
+    private val keeper: AccountKeeper,
+    private val argon2: Argon2id,
+    private val engine: MirrorEngine?,
+    private val deviceName: () -> String,
+) {
+    @Inject constructor(api: SyncApi, store: WebLinkStore, repo: WebLinkRepository, keeper: AccountKeeper, argon2: Argon2id, engine: MirrorEngine) :
+        this(api, store, repo, keeper, argon2, engine, { Build.MODEL ?: "Phone" })
+
+    private val mutex = Mutex()
+    private val _state = MutableStateFlow<AccountState>(AccountState.Loading)
+    val state: StateFlow<AccountState> = _state.asStateFlow()
+
+    private class Stop(val problem: AccountProblem) : Exception()
+
+    /** A sign-up whose answer never arrived: sent again as it was, so the server answers as the first time. */
+    private class Pending(val name: String, val passwordHash: ByteArray, val body: AccountCreateBody, val account: AccountKey, val space: LinkedSpace?, val madeIdentity: Boolean)
+
+    private var pending: Pending? = null
+
+    // -------------------------------------------------------------------------------------------- reading
+
+    /** Reads the stored state (no network). */
+    suspend fun load() {
+        try {
+            publish()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "account state unreadable: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** Reads the space and, signed in, the account: the choice, the recovery code's state, the expiry, a changed password. */
+    suspend fun refresh(): AccountResult = act {
+        repo.refresh()
+        val a = keeper.current()
+        val id = store.identity()
+        if (a != null && id != null) {
+            when (val r = api.account(auth(id), a.spaceId)) {
+                is SyncResult.Ok -> {
+                    val info = r.value
+                    keeper.update { it.copy(record = info.record, recovery = info.recovery, expiresAt = info.expiresAt) }
+                    keeper.spaceSeen(a.spaceId, SpaceAccount(info.name, info.keyEpoch, info.pwChangedAt))
+                }
+                is SyncResult.Error -> when {
+                    r.revoked -> repo.refresh()
+                    // The space has no account any more (a sign-up that never finished on the server): a plain link again.
+                    r.code == SyncErrorCode.NO_ACCOUNT -> keeper.forget()
+                    else -> throw Stop(problemOf(r))
+                }
+                is SyncResult.Unreachable -> throw Stop(AccountProblem.Offline)
+            }
+        }
+    }
+
+    /** "Password changed on another device" was shown. */
+    suspend fun passwordNoticeShown() {
+        keeper.update { it.copy(passwordChangedElsewhere = false) }
+        load()
+    }
+
+    // -------------------------------------------------------------------------------------------- create
+
+    /**
+     * Makes the account [name] with [password]. A phone that is linked turns its space into the account's (nothing moves);
+     * one that is not makes a new space with itself in it. The listening choice and the recovery code follow as their own
+     * steps ([setSharing], [saveRecoveryCode]): the account exists from here on, so a taken name is found before either.
+     */
+    suspend fun create(name: String, password: String): AccountResult = act {
+        if (!AccountRules.isName(name) || AccountRules.checkPassword(password, name) != null) throw Stop(AccountProblem.NotAllowed)
+        val passwordHash = SyncCrypto.sha256(AccountCrypto.passwordBytes(password))
+        val again = pending?.takeIf { it.name == name && SyncCrypto.sameBytes(it.passwordHash, passwordHash) }
+        if (again == null) {
+            pending = null
+            // The slow part first, before anything is made or changed.
+            val kdf = AccountCrypto.newKdf()
+            val keys = derive(password, kdf)
+            val account = AccountCrypto.newAccountKey()
+            val vaultPw = AccountCrypto.sealVault(keys.wrapKey, account.pkcs8(), name, AccountCrypto.VAULT_PASSWORD)
+            repo.locked { prepareCreate(name, passwordHash, kdf, keys, account, vaultPw) }
+        }
+        repo.locked { sendCreate() }
+    }
+
+    private suspend fun prepareCreate(name: String, passwordHash: ByteArray, kdf: AccountKdf, keys: PasswordKeys, account: AccountKey, vaultPw: AccountVault) {
+        var id = store.identity()
+        var sp = store.space()
+        val common = { envelope: com.stash.core.data.weblink.SyncEnvelope, space: AccountSpace ->
+            AccountCreateBody(name, kdf, Base64Url.encode(keys.authKey), vaultPw, Base64Url.encode(account.pub), envelope = envelope, space = space)
+        }
+        if (id != null && sp != null) {
+            // Linked: the space becomes the account's. Its key must be current and sealed for the devices that hold it.
+            if (repo.refreshLocked() !is WebLinkResult.Ok) throw Stop(AccountProblem.Offline)
+            val linked = repo.status.value as? WebLinkStatus.Linked ?: throw Stop(AccountProblem.Unfinished)
+            if (linked.account != null) throw Stop(AccountProblem.HasAccount)
+            sp = store.space() ?: throw Stop(AccountProblem.Unfinished)
+            val envelope = AccountCrypto.sealSpaceKey(sp.k, sp.spaceId, sp.epoch, linked.devices.map { it.id }, account)
+            pending = Pending(name, passwordHash, common(envelope, AccountSpace(id = sp.spaceId)), account, null, madeIdentity = false)
+            return
+        }
+        val made = id == null
+        if (id == null) id = store.createIdentity(deviceName())
+        val spaceId = WebLinkIds.newSpaceId()
+        val k = SyncCrypto.randomBytes(SyncCrypto.KEY_BYTES)
+        val device = NewDevice(id.deviceId, TYPE_PHONE, Base64Url.encode(id.devicePub), SyncCrypto.tokenHash(id.token), labelFor(id, spaceId, 1, k))
+        val envelope = AccountCrypto.sealSpaceKey(k, spaceId, 1, listOf(id.deviceId), account)
+        pending = Pending(name, passwordHash, common(envelope, AccountSpace(create = NewSpace(spaceId, device))), account, LinkedSpace(spaceId, 1, k), made)
+    }
+
+    private suspend fun sendCreate() {
+        val p = pending ?: throw Stop(AccountProblem.Unfinished)
+        val id = store.identity() ?: throw Stop(AccountProblem.Unfinished)
+        val created = when (val r = api.accountCreate(auth(id), p.body)) {
+            is SyncResult.Ok -> r.value
+            is SyncResult.Unreachable -> throw Stop(AccountProblem.Offline) // kept: the same request goes again
+            is SyncResult.Error -> {
+                // A server that may not have answered its own work (5xx, 429) keeps the request for another try.
+                val keep = r.status >= 500 || r.status == 429
+                if (!keep) {
+                    pending = null
+                    // An identity made only for this sign-up, with no space to show for it, goes again.
+                    if (p.madeIdentity && store.space() == null) store.wipe()
+                }
+                throw Stop(problemOf(r))
+            }
+        }
+        pending = null
+        if (p.space != null) {
+            store.saveSpace(p.space)
+            store.saveRoster(emptyList())
+        }
+        keeper.save(
+            LocalAccount(
+                name = created.name, spaceId = created.spaceId, keyEpoch = created.keyEpoch,
+                pub = Base64Url.encode(p.account.pub), pkcs8 = Base64Url.encode(p.account.pkcs8()),
+                recovery = false, expiresAt = created.expiresAt, setup = LocalAccount.SETUP_RECORD,
+            ),
+        )
+        repo.refreshLocked()
+    }
+
+    /** The listening choice (design §6.2). Stored with the account and nothing more: the service that acts on it is phase A3. */
+    suspend fun setSharing(on: Boolean): AccountResult = act {
+        val (a, id) = signedIn()
+        val r = api.accountRecord(auth(id), a.spaceId, RecordChoice(on, RECORD_WORDING)).orStop()
+        keeper.update { it.copy(record = r.record, setup = if (it.setup == LocalAccount.SETUP_RECORD) LocalAccount.SETUP_RECOVERY else it.setup) }
+    }
+
+    /**
+     * Makes [code] ([AccountCrypto.newRecoveryCode], shown to the listener by the caller) the account's recovery code. The
+     * old one stops working. Derived with the account's salt as the server holds it now, never a remembered one: a stale
+     * salt would quietly make a code that opens nothing.
+     */
+    suspend fun saveRecoveryCode(code: String): AccountResult = act {
+        val (a, id) = signedIn()
+        val salt = api.accountStart(a.name).orStop().kdf.salt
+        val rec = try {
+            AccountCrypto.deriveRecovery(code, salt)
+        } catch (e: SyncCryptoException) {
+            throw Stop(AccountProblem.NotACode)
+        }
+        val vault = AccountCrypto.sealVault(rec.recWrap, a.key().pkcs8(), a.name, AccountCrypto.VAULT_RECOVERY)
+        api.accountRecovery(auth(id), a.spaceId, AccountRecoveryBody(Base64Url.encode(rec.recAuth), vault)).orStop()
+        keeper.update { it.copy(recovery = true, setup = if (it.setup == LocalAccount.SETUP_RECOVERY) null else it.setup) }
+    }
+
+    /** "Skip anyway": the sign-up ends with no recovery code. */
+    suspend fun skipRecoveryCode() {
+        keeper.update { if (it.setup == LocalAccount.SETUP_RECOVERY) it.copy(setup = null) else it }
+        load()
+    }
+
+    // -------------------------------------------------------------------------------------------- sign in
+
+    /**
+     * Signs in to [name] with the password, or ([byCode]) the recovery code, which then requires a new password
+     * ([AccountState.SignedIn.mustSetPassword]). The phone opens the vault, then the account's key envelope (checking its
+     * proof), joins with the ticket writing its own label, and leaves a plain link it was in before. Nothing changes on this
+     * phone until the join is in. The first merge is the mirror's next run ([firstSync]).
+     */
+    suspend fun signIn(name: String, secret: String, byCode: Boolean): AccountResult = act {
+        if (!AccountRules.isName(name)) throw Stop(AccountProblem.Denied)
+        val kdf = api.accountStart(name).orStop().kdf
+        val proof: ByteArray
+        val wrap: ByteArray
+        if (byCode) {
+            val rec = try {
+                AccountCrypto.deriveRecovery(secret, kdf.salt)
+            } catch (e: SyncCryptoException) {
+                throw Stop(AccountProblem.NotACode)
+            }
+            proof = rec.recAuth
+            wrap = rec.recWrap
+        } else {
+            val keys = derive(secret, kdf)
+            proof = keys.authKey
+            wrap = keys.wrapKey
+        }
+        repo.locked { joinAccount(name, proof, wrap, byCode) }
+    }
+
+    private suspend fun joinAccount(name: String, proof: ByteArray, wrap: ByteArray, byCode: Boolean) {
+        val before = store.identity()
+        val id = before ?: store.createIdentity(deviceName())
+        val old = store.space()
+        val undo: suspend () -> Unit = { if (before == null && store.space() == null) store.wipe() }
+        val device = NewDevice(id.deviceId, TYPE_PHONE, Base64Url.encode(id.devicePub), SyncCrypto.tokenHash(id.token))
+        val which = if (byCode) AccountCrypto.VAULT_RECOVERY else AccountCrypto.VAULT_PASSWORD
+        try {
+            for (attempt in 0..1) {
+                val body = AccountLoginBody(name, if (byCode) null else Base64Url.encode(proof), if (byCode) Base64Url.encode(proof) else null, device)
+                val login = api.accountLogin(body).orStop()
+                // The vault, then the envelope: everything the server handed over is checked with keys it never had.
+                val account: AccountKey
+                val space: LinkedSpace
+                try {
+                    account = AccountCrypto.accountKeyFromPkcs8(AccountCrypto.openVault(wrap, login.vault, name, which))
+                    if (Base64Url.encode(account.pub) != login.pub) throw Stop(AccountProblem.CantOpen)
+                    val env = login.envelope ?: throw Stop(AccountProblem.HalfSignedOut)
+                    val opened = AccountCrypto.openSpaceKey(env, login.spaceId, account)
+                    if (opened.epoch != login.epoch) throw Stop(AccountProblem.CantOpen)
+                    // Keys of earlier epochs that still seal stored data: kept, so this phone can read and compact it.
+                    val earlier = login.older.mapNotNull { e ->
+                        try {
+                            AccountCrypto.openSpaceKey(e, login.spaceId, account).takeIf { it.epoch < opened.epoch }
+                        } catch (x: SyncCryptoException) {
+                            null
+                        }
+                    }.sortedByDescending { it.epoch }
+                    val prev = earlier.firstOrNull()
+                    space = LinkedSpace(
+                        login.spaceId, opened.epoch, opened.k, prev?.epoch ?: 0, prev?.k,
+                        earlier.drop(1).take(LinkedSpace.KEPT_EPOCHS - 1).associate { it.epoch to it.k },
+                    )
+                } catch (e: SyncCryptoException) {
+                    Log.w(TAG, "sign-in refused here: ${e.message}")
+                    throw Stop(AccountProblem.CantOpen)
+                }
+                val local = LocalAccount(
+                    name = name, spaceId = login.spaceId, keyEpoch = 0, pub = Base64Url.encode(account.pub), pkcs8 = Base64Url.encode(account.pkcs8()),
+                    mustSetPassword = byCode, record = login.record, recovery = login.recovery,
+                )
+                if (old?.spaceId == login.spaceId) {
+                    // Already one of its devices (added by a code, or a sign-in whose answer was lost): it now holds the key.
+                    adopt(local, id, null)
+                    return
+                }
+                val ticket = login.ticket ?: throw Stop(AccountProblem.HalfSignedOut)
+                when (val r = api.joinByTicket(auth(id), login.spaceId, TicketJoinBody(ticket, labelFor(id, login.spaceId, space.epoch, space.k)))) {
+                    is SyncResult.Ok -> Unit
+                    is SyncResult.Unreachable -> throw Stop(AccountProblem.Offline)
+                    is SyncResult.Error -> when {
+                        r.code == SyncErrorCode.MEMBER -> Unit
+                        // The key changed, or the ticket went stale, between the sign-in and the join: sign in once more.
+                        (r.code == SyncErrorCode.EPOCH || r.code == SyncErrorCode.DENIED) && attempt == 0 -> continue
+                        else -> throw Stop(problemOf(r))
+                    }
+                }
+                // In. The plain link this phone was in ends (best effort: an idle device is dropped there in time anyway).
+                if (old != null) api.removeDevice(auth(id), old.spaceId, "me")
+                adopt(local, id, space)
+                return
+            }
+            throw Stop(AccountProblem.Unfinished)
+        } catch (e: Stop) {
+            undo()
+            throw e
+        }
+    }
+
+    /** Saves what a sign-in gave: the space (when it is a new one for this phone) and the account's key, then reads the space. */
+    private suspend fun adopt(local: LocalAccount, id: LinkIdentity, space: LinkedSpace?) {
+        if (space != null) {
+            store.saveSpace(space)
+            store.saveRoster(emptyList())
+        }
+        // The key epoch is the space's to say (a sign-in's answer doesn't carry it): read it before anything is kept.
+        val info = api.space(auth(id), local.spaceId).orStop()
+        val named = info.account ?: throw Stop(AccountProblem.CantOpen)
+        keeper.save(local.copy(keyEpoch = named.keyEpoch, pwSeenAt = named.pwChangedAt))
+        repo.refreshLocked()
+    }
+
+    /** The first merge after a sign-in or a sign-up: one mirror run now (likes may leave a question in its status). */
+    suspend fun firstSync() {
+        try {
+            engine?.sync()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "first sync failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    // -------------------------------------------------------------------------------------------- password, sign out, delete
+
+    /**
+     * A new password, without the old one: this phone holds the account's key, so it seals a new password vault (design
+     * §4.4; the screen asks for the screen lock first). The account's salt and parameters stay as the server has them: the
+     * recovery code is derived with that salt.
+     */
+    suspend fun setPassword(password: String): AccountResult = act {
+        val (a, id) = signedIn()
+        if (AccountRules.checkPassword(password, a.name) != null) throw Stop(AccountProblem.NotAllowed)
+        val kdf = api.accountStart(a.name).orStop().kdf
+        val keys = derive(password, kdf)
+        val vault = AccountCrypto.sealVault(keys.wrapKey, a.key().pkcs8(), a.name, AccountCrypto.VAULT_PASSWORD)
+        val r = api.accountPassword(auth(id), a.spaceId, AccountPasswordBody(kdf, Base64Url.encode(keys.authKey), vault)).orStop()
+        keeper.update { it.copy(pwSeenAt = r.pwChangedAt, mustSetPassword = false, passwordChangedElsewhere = false) }
+    }
+
+    /**
+     * Sign out everywhere (design §4.5): a new account key pair, a new password and salt, both vaults re-made, every other
+     * device removed, then the space key rotated. Also the answer to "someone knows my password". [recoveryCode]: the new
+     * code the listener was shown, or null for none (the old one stops working either way: its vault held the old key).
+     */
+    suspend fun signOutEverywhere(password: String, recoveryCode: String?): AccountResult = act {
+        val (a, id) = signedIn()
+        if (AccountRules.checkPassword(password, a.name) != null) throw Stop(AccountProblem.NotAllowed)
+        val kdf = AccountCrypto.newKdf()
+        val keys = derive(password, kdf)
+        val next = AccountCrypto.newAccountKey()
+        val pkcs8 = next.pkcs8()
+        val vaultPw = AccountCrypto.sealVault(keys.wrapKey, pkcs8, a.name, AccountCrypto.VAULT_PASSWORD)
+        val rec = recoveryCode?.let {
+            try {
+                AccountCrypto.deriveRecovery(it, kdf.salt)
+            } catch (e: SyncCryptoException) {
+                throw Stop(AccountProblem.NotACode)
+            }
+        }
+        val vaultRc = rec?.let { AccountCrypto.sealVault(it.recWrap, pkcs8, a.name, AccountCrypto.VAULT_RECOVERY) }
+        repo.locked {
+            for (attempt in 0..1) {
+                // The current key, sealed to the new account key: a sign-in can open the space before this phone has rotated.
+                if (repo.refreshLocked() is WebLinkResult.Unlinked) throw Stop(AccountProblem.NotSignedIn)
+                val sp = store.space() ?: throw Stop(AccountProblem.NotSignedIn)
+                val envelope = AccountCrypto.sealSpaceKey(sp.k, sp.spaceId, sp.epoch, listOf(id.deviceId), next)
+                val body = AccountResetBody(
+                    Base64Url.encode(next.pub), kdf, Base64Url.encode(keys.authKey), vaultPw,
+                    rec?.let { Base64Url.encode(it.recAuth) }, vaultRc, envelope, keep = id.deviceId,
+                )
+                when (val r = api.accountReset(auth(id), sp.spaceId, body)) {
+                    is SyncResult.Ok -> {
+                        keeper.save(
+                            a.copy(
+                                keyEpoch = r.value.keyEpoch, pub = Base64Url.encode(next.pub), pkcs8 = Base64Url.encode(pkcs8),
+                                recovery = rec != null, pwSeenAt = 0, passwordChangedElsewhere = false, mustSetPassword = false,
+                            ),
+                        )
+                        store.saveRoster(emptyList())
+                        // The removal left a rotation due: this phone rotates now, sealing to the new account key.
+                        repo.refreshLocked()
+                        return@locked
+                    }
+                    is SyncResult.Unreachable -> throw Stop(AccountProblem.Offline)
+                    is SyncResult.Error -> if (r.code != SyncErrorCode.EPOCH || attempt == 1) throw Stop(problemOf(r))
+                }
+            }
+        }
+    }
+
+    /** Sign out of this phone: it removes itself from the account's devices. Nothing is deleted from the library. */
+    suspend fun signOut(): AccountResult = act {
+        when (val r = repo.leave()) {
+            is WebLinkResult.Failed -> throw Stop(AccountProblem.Offline.takeIf { r.message == com.stash.core.data.weblink.WebLinkCopy.OFFLINE } ?: AccountProblem.Unfinished)
+            else -> Unit
+        }
+        keeper.forget()
+        engine?.forget()
+    }
+
+    /**
+     * Deletes the account: the name, the vaults and the space on the server. Needs the password (its proof stops a mistake).
+     * Every device keeps its library.
+     */
+    suspend fun deleteAccount(password: String): AccountResult = act {
+        val (a, id) = signedIn()
+        val kdf = api.accountStart(a.name).orStop().kdf
+        val keys = derive(password, kdf)
+        api.accountDelete(auth(id), a.spaceId, AccountDeleteBody(Base64Url.encode(keys.authKey))).orStop()
+        store.wipe()
+        keeper.forget()
+        engine?.forget()
+        repo.refresh()
+    }
+
+    // -------------------------------------------------------------------------------------------- plumbing
+
+    private suspend fun act(block: suspend () -> Unit): AccountResult = mutex.withLock {
+        try {
+            block()
+            AccountResult.Ok
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Stop) {
+            AccountResult.Failed(e.problem)
+        } catch (e: Exception) {
+            // A Keystore hiccup, a provider error: the account stays as it is.
+            Log.w(TAG, "account action failed: ${e.javaClass.simpleName}")
+            AccountResult.Failed(AccountProblem.Unfinished)
+        } finally {
+            load()
+        }
+    }
+
+    private suspend fun signedIn(): Pair<LocalAccount, LinkIdentity> {
+        val a = keeper.current() ?: throw Stop(AccountProblem.NotSignedIn)
+        val id = store.identity() ?: throw Stop(AccountProblem.NotSignedIn)
+        return a to id
+    }
+
+    /** Argon2id, off the caller's thread. Parameters outside the server's limits are refused before any memory is asked for. */
+    private suspend fun derive(password: String, kdf: AccountKdf): PasswordKeys = withContext(Dispatchers.Default) {
+        try {
+            AccountCrypto.derivePassword(password, kdf, argon2)
+        } catch (e: SyncCryptoException) {
+            throw Stop(AccountProblem.UpdateApp)
+        } catch (e: OutOfMemoryError) {
+            throw Stop(AccountProblem.NoMemory)
+        }
+    }
+
+    private fun labelFor(id: LinkIdentity, spaceId: String, epoch: Int, k: ByteArray) = SyncCrypto.seal(
+        SyncCrypto.dataKey(k, spaceId), spaceId, epoch, SyncCrypto.Place.label(id.deviceId),
+        SyncKeys.labelJson(SyncKeys.Label(id.name, TYPE_PHONE, id.deviceId, id.devicePub)),
+    )
+
+    private fun <T> SyncResult<T>.orStop(): T = when (this) {
+        is SyncResult.Ok -> value
+        is SyncResult.Error -> throw Stop(problemOf(this))
+        is SyncResult.Unreachable -> throw Stop(AccountProblem.Offline)
+    }
+
+    private fun problemOf(e: SyncResult.Error): AccountProblem = when {
+        e.code == SyncErrorCode.WAIT -> AccountProblem.Wait(e.waitSeconds ?: 60)
+        e.status == 429 -> AccountProblem.Busy
+        e.code == SyncErrorCode.DENIED -> AccountProblem.Denied
+        e.code == SyncErrorCode.TAKEN -> AccountProblem.Taken
+        e.code == SyncErrorCode.FULL -> AccountProblem.Full
+        e.code == SyncErrorCode.HAS_ACCOUNT -> AccountProblem.HasAccount
+        e.revoked || e.code == SyncErrorCode.NO_ACCOUNT -> AccountProblem.NotSignedIn
+        e.status >= 500 -> AccountProblem.Offline
+        else -> AccountProblem.Unfinished.also { Log.w(TAG, "account call refused: ${e.status} ${e.code}") }
+    }
+
+    private suspend fun publish() {
+        val a = keeper.current()
+        val member = keeper.memberOf.value
+        _state.value = when {
+            a != null -> AccountState.SignedIn(a.name, a.record?.on, a.recovery, a.expiresAt, a.mustSetPassword, a.passwordChangedElsewhere, a.setup)
+            member != null && store.space() != null -> AccountState.Member(member)
+            else -> AccountState.SignedOut(linked = store.space() != null)
+        }
+    }
+
+    companion object {
+        private const val TAG = "StashAccount"
+        private const val TYPE_PHONE = "phone"
+
+        /**
+         * Which wording of the listening choice the listener saw (design §6.2: stored with the answer). Change it whenever
+         * the two tiles' words change (`account_share_*`, `account_private_*` in the settings strings).
+         */
+        const val RECORD_WORDING = "2026-11-29"
+
+        private fun auth(id: LinkIdentity) = DeviceAuth(id.deviceId, id.token)
+    }
+}

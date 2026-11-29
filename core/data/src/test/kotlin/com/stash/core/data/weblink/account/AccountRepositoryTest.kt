@@ -1,0 +1,636 @@
+package com.stash.core.data.weblink.account
+
+import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.weblink.Base64Url
+import com.stash.core.data.weblink.DeviceTrust
+import com.stash.core.data.weblink.FakeBrowser
+import com.stash.core.data.weblink.FakeSyncServer
+import com.stash.core.data.weblink.InMemoryWebLinkStore
+import com.stash.core.data.weblink.PairingSession
+import com.stash.core.data.weblink.PairingState
+import com.stash.core.data.weblink.SyncCrypto
+import com.stash.core.data.weblink.SyncErrorCode
+import com.stash.core.data.weblink.SyncResult
+import com.stash.core.data.weblink.WebLinkCopy
+import com.stash.core.data.weblink.WebLinkRepository
+import com.stash.core.data.weblink.WebLinkResult
+import com.stash.core.data.weblink.WebLinkStatus
+import com.stash.core.data.weblink.mirror.Dir
+import com.stash.core.data.weblink.mirror.FakeMirrorLibrary
+import com.stash.core.data.weblink.mirror.FirstMergeChoice
+import com.stash.core.data.weblink.mirror.InMemoryMirrorStore
+import com.stash.core.data.weblink.mirror.Kind
+import com.stash.core.data.weblink.mirror.MirrorEngine
+import com.stash.core.data.weblink.mirror.MirrorRun
+import com.stash.core.data.weblink.mirror.song
+import kotlinx.coroutines.test.runTest
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Stash accounts on the phone against [FakeSyncServer] (which keeps the Worker's account rules): several phones, each with
+ * only what a real one holds, sharing one server. Create (a new space, or the linked one), sign in with the password and
+ * with the recovery code, the join, the first merge, a new password, a new recovery code, sign out everywhere, sign out of
+ * this phone, delete, and the account's key in every rotation.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [33])
+class AccountRepositoryTest {
+    private val server = FakeSyncServer()
+    private var clock = 3_000_000L
+
+    /** Argon2id's stand-in: quick, and still another answer for another password, salt or parameter. The real one is [AccountCryptoTest]'s. */
+    private val quick = Argon2id { pw, salt, m, t, p, n -> SyncCrypto.sha256(pw + salt + "$m|$t|$p".toByteArray()).copyOf(n) }
+
+    private class MemoryAccountStore : AccountStore {
+        var saved: LocalAccount? = null
+        override suspend fun load() = saved
+        override suspend fun save(account: LocalAccount) { saved = account }
+        override suspend fun clear() { saved = null }
+    }
+
+    /** One phone: its own link state, account state, library and mirror; the server is shared. */
+    private inner class Phone(val model: String) {
+        val store = InMemoryWebLinkStore()
+        val file = MemoryAccountStore()
+        val keeper = AccountKeeper(file, store)
+        val repo = WebLinkRepository(server, store, keeper)
+        val lib = FakeMirrorLibrary()
+        val records = InMemoryMirrorStore()
+        private var minted = 0
+        val engine = MirrorEngine(server, store, repo, records, lib, { clock }, { "m_${model.filter { it.isLetterOrDigit() }}%05d".format(++minted).padEnd(18, '0').take(18) })
+        val accounts = AccountRepository(server, store, repo, keeper, quick, engine) { model }
+        val session = PairingSession(server, store, repo, phoneName = { model }, now = { clock }, sleep = { clock += it })
+
+        val me: String get() = store.id!!.deviceId
+        val state get() = accounts.state.value
+        val signedIn get() = state as AccountState.SignedIn
+        fun linked() = repo.status.value as WebLinkStatus.Linked
+        suspend fun sync(): MirrorRun = engine.sync().also { clock += 1_000 }
+
+        suspend fun link(name: String = "Chrome on Windows"): FakeBrowser {
+            val b = FakeBrowser(server, name = name)
+            val link = b.openCode()
+            server.onAnswered = { slot ->
+                b.readAnswer(slot)
+                b.reply()
+            }
+            session.open(link)
+            assertThat(session.confirm()).isEqualTo(PairingState.Linked(name, b.deviceId))
+            repo.refresh()
+            return b
+        }
+    }
+
+    private val a = Phone("Pixel 5")
+    private val b = Phone("Pixel 6")
+
+    private val ok = AccountResult.Ok
+    private fun failed(p: AccountProblem) = AccountResult.Failed(p)
+
+    private suspend fun aCreates(name: String = NAME, password: String = PASSWORD) {
+        assertThat(a.accounts.create(name, password)).isEqualTo(ok)
+    }
+
+    // ------------------------------------------------------------------------------------------------ create
+
+    @Test fun `a phone alone makes an account - a new space with itself in it, the key sealed to the account`() = runTest {
+        a.accounts.load()
+        assertThat(a.state).isEqualTo(AccountState.SignedOut(linked = false))
+        aCreates()
+
+        val sp = a.store.space()!!
+        val space = server.spaces.getValue(sp.spaceId)
+        assertThat(space.account).isEqualTo(NAME)
+        assertThat(space.devices.keys).containsExactly(a.me)
+        assertThat(space.devices.getValue(a.me).type).isEqualTo("phone")
+        assertThat(sp.epoch).isEqualTo(1)
+        // The account's envelope opens with the account's key to this phone's space key, and its proof verifies.
+        val key = a.file.saved!!.key()
+        val opened = AccountCrypto.openSpaceKey(space.envelopes.getValue(FakeSyncServer.ACCT to 1), sp.spaceId, key)
+        assertThat(opened.k).isEqualTo(sp.k)
+        assertThat(opened.members).containsExactly(a.me)
+        // What the server got is a proof and sealed keys, never the password or the private key.
+        val body = server.lastCreate!!
+        assertThat(body.pub).isEqualTo(Base64Url.encode(key.pub))
+        assertThat(body.record).isNull()
+        assertThat(body.kdf.m to body.kdf.t).isEqualTo(65536 to 3)
+        assertThat(body.toString()).doesNotContain(PASSWORD)
+        // Signed in, with the listening choice still owed; the device list shows this phone.
+        assertThat(a.state).isEqualTo(AccountState.SignedIn(NAME, null, false, a.signedIn.expiresAt, false, false, LocalAccount.SETUP_RECORD))
+        assertThat(a.signedIn.expiresAt).isGreaterThan(0L)
+        assertThat(a.linked().account).isEqualTo(NAME)
+        assertThat(a.linked().devices.map { it.name }).containsExactly("Pixel 5")
+    }
+
+    @Test fun `the listening choice and the recovery code are the sign-up's next steps`() = runTest {
+        aCreates()
+        assertThat(a.accounts.setSharing(false)).isEqualTo(ok)
+        val record = server.accounts.getValue(NAME).record!!
+        assertThat(record.on).isFalse()
+        assertThat(record.wording).isEqualTo(AccountRepository.RECORD_WORDING)
+        assertThat(a.signedIn.sharing).isFalse()
+        assertThat(a.signedIn.setup).isEqualTo(LocalAccount.SETUP_RECOVERY)
+
+        val code = AccountCrypto.newRecoveryCode()
+        assertThat(a.accounts.saveRecoveryCode(code)).isEqualTo(ok)
+        assertThat(a.signedIn.hasRecoveryCode).isTrue()
+        assertThat(a.signedIn.setup).isNull()
+        // The recovery vault opens with the code and the account's salt, to the same key.
+        val acc = server.accounts.getValue(NAME)
+        val rec = AccountCrypto.deriveRecovery(AccountCrypto.recoveryText(code).lowercase(), acc.kdf.salt)
+        assertThat(AccountCrypto.proofHash(rec.recAuth)).isEqualTo(acc.recHash)
+        val pkcs8 = AccountCrypto.openVault(rec.recWrap, acc.vaultRc!!, NAME, AccountCrypto.VAULT_RECOVERY)
+        assertThat(Base64Url.encode(AccountCrypto.accountKeyFromPkcs8(pkcs8).pub)).isEqualTo(acc.pub)
+
+        // The switch on the account page is the same call.
+        assertThat(a.accounts.setSharing(true)).isEqualTo(ok)
+        assertThat(a.signedIn.sharing).isTrue()
+        assertThat(a.signedIn.setup).isNull()
+    }
+
+    @Test fun `skipping the recovery code ends the sign-up with none`() = runTest {
+        aCreates()
+        a.accounts.setSharing(true)
+        a.accounts.skipRecoveryCode()
+        assertThat(a.signedIn.setup).isNull()
+        assertThat(a.signedIn.hasRecoveryCode).isFalse()
+        assertThat(server.accounts.getValue(NAME).recHash).isNull()
+    }
+
+    @Test fun `a taken name - nothing is left behind on the phone`() = runTest {
+        aCreates()
+        assertThat(b.accounts.create(NAME, "another long password")).isEqualTo(failed(AccountProblem.Taken))
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.store.id).isNull()
+        assertThat(server.spaces).hasSize(1)
+        // A reserved name answers the same.
+        assertThat(b.accounts.create("admin", "another long password")).isEqualTo(failed(AccountProblem.Taken))
+        // And b can go on with another name.
+        assertThat(b.accounts.create("listener_two", "another long password")).isEqualTo(ok)
+    }
+
+    @Test fun `a name or a password the rules refuse never reaches the server`() = runTest {
+        for ((name, pw) in listOf("ab" to PASSWORD, "Listener" to PASSWORD, NAME to "short", NAME to NAME, NAME to "1234567890")) {
+            assertThat(a.accounts.create(name, pw)).isEqualTo(failed(AccountProblem.NotAllowed))
+        }
+        assertThat(server.calls).isEmpty()
+    }
+
+    @Test fun `a sign-up whose answer was lost is sent again as it was, and answered as the first time`() = runTest {
+        server.failAfterNext("account-create", SyncResult.Error(503, SyncErrorCode.UNAVAILABLE))
+        assertThat(a.accounts.create(NAME, PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        assertThat(server.accounts).containsKey(NAME) // it was made; the phone doesn't know
+        assertThat(a.state).isEqualTo(AccountState.SignedOut(linked = false))
+        val first = server.lastCreate
+        aCreates()
+        assertThat(server.lastCreate).isEqualTo(first)
+        assertThat(server.spaces).hasSize(1)
+        assertThat(a.signedIn.name).isEqualTo(NAME)
+        assertThat(a.store.space()!!.spaceId).isEqualTo(server.accounts.getValue(NAME).spaceId)
+    }
+
+    @Test fun `a linked phone turns its space into the account's - nothing moves, the browser stays`() = runTest {
+        val chrome = a.link()
+        val before = a.store.space()!!
+        aCreates()
+        val after = a.store.space()!!
+        assertThat(after.spaceId).isEqualTo(before.spaceId)
+        assertThat(after.epoch).isEqualTo(before.epoch)
+        assertThat(server.spaces).hasSize(1)
+        val space = server.spaces.getValue(before.spaceId)
+        assertThat(space.account).isEqualTo(NAME)
+        assertThat(space.devices.keys).containsExactly(a.me, chrome.deviceId)
+        assertThat(server.lastCreate!!.space.id).isEqualTo(before.spaceId)
+        assertThat(server.lastCreate!!.space.create).isNull()
+        // The account's envelope names both devices that hold the key.
+        val opened = AccountCrypto.openSpaceKey(space.envelopes.getValue(FakeSyncServer.ACCT to after.epoch), after.spaceId, a.file.saved!!.key())
+        assertThat(opened.members).containsExactly(a.me, chrome.deviceId)
+        assertThat(a.linked().devices.map { it.name }).containsExactly("Pixel 5", "Chrome on Windows").inOrder()
+        // A second account on the same space is refused before any call that could make one.
+        a.keeper.forget()
+        assertThat(a.accounts.create("listener_two", PASSWORD)).isEqualTo(failed(AccountProblem.HasAccount))
+    }
+
+    // ------------------------------------------------------------------------------------------------ sign in
+
+    @Test fun `another phone signs in with the name and the password - it joins with its ticket and its own label`() = runTest {
+        aCreates()
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+
+        val sp = a.store.space()!!
+        assertThat(b.store.space()!!.spaceId).isEqualTo(sp.spaceId)
+        assertThat(b.store.space()!!.k).isEqualTo(sp.k)
+        assertThat(server.spaces.getValue(sp.spaceId).devices.keys).containsExactly(a.me, b.me)
+        assertThat(b.state).isEqualTo(AccountState.SignedIn(NAME, null, false, b.signedIn.expiresAt, false, false, null))
+        assertThat(b.file.saved!!.keyEpoch).isEqualTo(1)
+        // Each sees the other, verified from the label the other sealed itself.
+        a.repo.refresh()
+        assertThat(a.linked().devices.map { it.name to it.trust }).containsExactly("Pixel 5" to DeviceTrust.VERIFIED, "Pixel 6" to DeviceTrust.VERIFIED)
+        assertThat(b.linked().devices.map { it.name }).containsExactly("Pixel 6", "Pixel 5")
+        // The ticket worked once.
+        val again = server.joinByTicket(com.stash.core.data.weblink.DeviceAuth(b.me, b.store.id!!.token), sp.spaceId, TicketJoinBody(server.lastTicket!!, server.spaces.getValue(sp.spaceId).devices.getValue(b.me).labelCt!!))
+        assertThat((again as SyncResult.Error).code).isEqualTo(SyncErrorCode.DENIED)
+    }
+
+    @Test fun `a wrong password and a name nobody has are refused alike, and five wrong tries mean a wait`() = runTest {
+        aCreates()
+        assertThat(b.accounts.signIn(NAME, "not the password!", byCode = false)).isEqualTo(failed(AccountProblem.Denied))
+        assertThat(b.accounts.signIn("nobody_here", PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Denied))
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.store.id).isNull() // the identity made for the try is gone
+        repeat(4) { b.accounts.signIn(NAME, "not the password!", byCode = false) }
+        // Being right doesn't skip the wait.
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Wait(60)))
+        assertThat(server.spaces.getValue(a.store.space()!!.spaceId).devices.keys).containsExactly(a.me)
+    }
+
+    @Test fun `signing in with the recovery code requires a new password, and the old one stops working`() = runTest {
+        aCreates()
+        val code = AccountCrypto.newRecoveryCode()
+        a.accounts.saveRecoveryCode(code)
+        assertThat(b.accounts.signIn(NAME, "not-a-code", byCode = true)).isEqualTo(failed(AccountProblem.NotACode))
+        assertThat(b.accounts.signIn(NAME, AccountCrypto.recoveryText(AccountCrypto.newRecoveryCode()), byCode = true)).isEqualTo(failed(AccountProblem.Denied))
+        // As its owner wrote it down: lower case, with dashes.
+        assertThat(b.accounts.signIn(NAME, AccountCrypto.recoveryText(code).lowercase(), byCode = true)).isEqualTo(ok)
+        assertThat(b.signedIn.mustSetPassword).isTrue()
+        assertThat(b.signedIn.hasRecoveryCode).isTrue()
+
+        val saltBefore = server.accounts.getValue(NAME).kdf.salt
+        assertThat(b.accounts.setPassword(NEW_PASSWORD)).isEqualTo(ok)
+        assertThat(b.signedIn.mustSetPassword).isFalse()
+        assertThat(b.signedIn.passwordChangedElsewhere).isFalse()
+        // The salt stays (the recovery code is derived with it), so the code still opens the account.
+        assertThat(server.accounts.getValue(NAME).kdf.salt).isEqualTo(saltBefore)
+        val c = Phone("Pixel 7")
+        assertThat(c.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Denied))
+        assertThat(c.accounts.signIn(NAME, NEW_PASSWORD, byCode = false)).isEqualTo(ok)
+        // The code still works after the password changed (a third phone makes room first: three is the limit).
+        assertThat(c.accounts.signOut()).isEqualTo(ok)
+        assertThat(Phone("Pixel 8").accounts.signIn(NAME, code, byCode = true)).isEqualTo(ok)
+        // The phone that didn't change it is told once.
+        assertThat(a.signedIn.passwordChangedElsewhere).isFalse()
+        a.accounts.refresh()
+        assertThat(a.signedIn.passwordChangedElsewhere).isTrue()
+        a.accounts.passwordNoticeShown()
+        a.accounts.refresh()
+        assertThat(a.signedIn.passwordChangedElsewhere).isFalse()
+    }
+
+    @Test fun `a full account says so and gives the ticket back`() = runTest {
+        aCreates()
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(Phone("Pixel 7").accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        val fourth = Phone("Pixel 8")
+        assertThat(fourth.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Full))
+        assertThat(fourth.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(fourth.store.id).isNull()
+    }
+
+    @Test fun `a phone linked the old way leaves that link when it signs in, once it is in`() = runTest {
+        aCreates()
+        val chrome = b.link()
+        val old = b.store.space()!!.spaceId
+        // A failed sign-in changes nothing.
+        assertThat(b.accounts.signIn(NAME, "not the password!", byCode = false)).isEqualTo(failed(AccountProblem.Denied))
+        assertThat(b.store.space()!!.spaceId).isEqualTo(old)
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = true))
+
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(b.store.space()!!.spaceId).isEqualTo(a.store.space()!!.spaceId)
+        assertThat(server.spaces.getValue(old).devices.keys).containsExactly(chrome.deviceId)
+        assertThat(server.spaces.getValue(old).rotationDue).isTrue()
+        assertThat(b.linked().devices.map { it.name }).containsExactly("Pixel 6", "Pixel 5")
+    }
+
+    @Test fun `parameters outside the server's limits are refused - update Stash`() = runTest {
+        aCreates()
+        server.accounts.getValue(NAME).kdf = server.accounts.getValue(NAME).kdf.copy(m = 4 * 1024 * 1024)
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.UpdateApp))
+        assertThat(server.calls).doesNotContain("account-login")
+    }
+
+    @Test fun `the phone that can't give Argon2id its memory says so`() = runTest {
+        aCreates()
+        val starved = AccountRepository(server, b.store, b.repo, b.keeper, { _, _, _, _, _, _ -> throw OutOfMemoryError() }, null) { "Pixel 6" }
+        assertThat(starved.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.NoMemory))
+    }
+
+    @Test fun `a server that hands over another key than the vault's is refused, and nothing is joined`() = runTest {
+        aCreates()
+        server.accounts.getValue(NAME).pub = Base64Url.encode(AccountCrypto.newAccountKey().pub)
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.CantOpen))
+        // An envelope sealed by someone who knows only the account's public key (the server) has no valid proof.
+        server.accounts.getValue(NAME).pub = a.file.saved!!.pub
+        val sp = a.store.space()!!
+        val space = server.spaces.getValue(sp.spaceId)
+        val impostor = AccountCrypto.newAccountKey()
+        space.envelopes[FakeSyncServer.ACCT to 1] = AccountCrypto.sealSpaceKey(SyncCrypto.randomBytes(32), sp.spaceId, 1, listOf(a.me), impostor)
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.CantOpen))
+        assertThat(space.devices.keys).containsExactly(a.me)
+        assertThat(b.store.id).isNull()
+    }
+
+    // ------------------------------------------------------------------------------------------------ the first merge and mirroring
+
+    @Test fun `everything mirrors by default - a like and a playlist made on one phone show on the other, no switch touched`() = runTest {
+        a.lib.like(song("Teardrop"))
+        a.lib.addPlaylist("Late night", listOf(song("Gooey"), song("Angel")))
+        aCreates()
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        // The account's space has every kind on, both ways, and the playlist chosen, without anyone choosing.
+        val cfg = a.engine.status.value.config!!
+        assertThat(Kind.entries.map { cfg.of(it).dir }.toSet()).containsExactly(Dir.BOTH)
+        assertThat(cfg.newOnes).isTrue()
+        assertThat(cfg.ids).hasSize(1)
+
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        b.accounts.firstSync()
+        // Nothing on this phone to compare with: the account's likes and playlists arrive without a question.
+        assertThat(b.engine.status.value.question).isNull()
+        assertThat(b.lib.likedTitles()).containsExactly("Teardrop")
+        assertThat(b.lib.playlists.values.map { it.name to it.items.map { s -> s.title } }).containsExactly("Late night" to listOf("Gooey", "Angel"))
+
+        // And on from there, both ways.
+        b.lib.like(song("Unfinished Sympathy"))
+        b.lib.addPlaylist("Morning", listOf(song("Roads")))
+        assertThat(b.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(a.lib.likedTitles()).containsExactly("Teardrop", "Unfinished Sympathy")
+        assertThat(a.lib.playlists.values.map { it.name }).containsExactly("Late night", "Morning")
+        a.lib.unlike(song("Teardrop"))
+        a.sync()
+        b.sync()
+        assertThat(b.lib.likedTitles()).containsExactly("Unfinished Sympathy")
+    }
+
+    @Test fun `likes on both sides that differ ask once, Combine keeps every like`() = runTest {
+        a.lib.like(song("A"))
+        a.lib.like(song("B"))
+        aCreates()
+        a.sync()
+        b.lib.like(song("B"))
+        b.lib.like(song("C"))
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        b.accounts.firstSync()
+        val q = b.engine.status.value.question!!
+        assertThat(listOf(q.here, q.there, q.both, q.combined)).containsExactly(2, 2, 1, 3).inOrder()
+        assertThat(q.oneWay).isFalse()
+        assertThat(b.lib.likedTitles()).containsExactly("B", "C") // nothing changes before the answer
+        assertThat(b.engine.answer(FirstMergeChoice.COMBINE, q)).isEqualTo(MirrorRun.Done)
+        assertThat(b.lib.likedTitles()).containsExactly("A", "B", "C")
+        a.sync()
+        assertThat(a.lib.likedTitles()).containsExactly("A", "B", "C")
+        // Asked once: the next runs have nothing to ask.
+        b.sync()
+        assertThat(b.engine.status.value.question).isNull()
+    }
+
+    @Test fun `the same likes on both sides ask nothing`() = runTest {
+        a.lib.like(song("A"))
+        aCreates()
+        a.sync()
+        b.lib.like(song("A"))
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        b.accounts.firstSync()
+        assertThat(b.engine.status.value.question).isNull()
+        assertThat(b.lib.likedTitles()).containsExactly("A")
+    }
+
+    @Test fun `a playlist that comes from a service stays out until it can be matched by the service's id`() = runTest {
+        a.lib.addPlaylist("Discover Weekly", listOf(song("X")), ro = true)
+        a.lib.addPlaylist("Mine", listOf(song("Y")))
+        aCreates()
+        a.sync()
+        assertThat(a.engine.status.value.config!!.ids).hasSize(1)
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        b.accounts.firstSync()
+        assertThat(b.lib.playlists.values.map { it.name }).containsExactly("Mine")
+    }
+
+    @Test fun `a space with no account keeps its switches - nothing mirrors until someone turns it on`() = runTest {
+        a.lib.like(song("A"))
+        a.lib.addPlaylist("Mine", listOf(song("Y")))
+        a.link()
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(server.calls).doesNotContain("putConfig")
+        assertThat(server.calls).doesNotContain("postLog")
+        assertThat(a.engine.status.value.config?.anyOn ?: false).isFalse()
+    }
+
+    // ------------------------------------------------------------------------------------------------ rotations carry the account
+
+    @Test fun `a rotation in an account's space seals the key to the account too, and a later sign-in opens it`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        val before = a.store.space()!!
+        assertThat(a.repo.remove(b.me)).isEqualTo(WebLinkResult.Ok)
+
+        val after = a.store.space()!!
+        assertThat(after.epoch).isEqualTo(2)
+        val rotate = server.lastRotate!!
+        assertThat(rotate.accountEpoch).isEqualTo(1)
+        assertThat(rotate.envelopes.keys).containsExactly(a.me, FakeSyncServer.ACCT)
+        val opened = AccountCrypto.openSpaceKey(rotate.envelopes.getValue(FakeSyncServer.ACCT), before.spaceId, a.file.saved!!.key())
+        assertThat(opened.k).isEqualTo(after.k)
+        assertThat(opened.epoch).isEqualTo(2)
+        // The removed phone is signed out here; a new sign-in gets the new key.
+        b.accounts.refresh()
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.file.saved).isNull()
+        val c = Phone("Pixel 7")
+        assertThat(c.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(c.store.space()!!.k).isEqualTo(after.k)
+        assertThat(c.store.space()!!.epoch).isEqualTo(2)
+    }
+
+    @Test fun `a plain link's rotation is what it was - no account envelope, no account epoch`() = runTest {
+        a.link("Chrome on Windows")
+        val firefox = a.link("Firefox on Mac")
+        assertThat(a.repo.remove(firefox.deviceId)).isEqualTo(WebLinkResult.Ok)
+        assertThat(server.lastRotate!!.accountEpoch).isNull()
+        assertThat(server.lastRotate!!.envelopes.keys).doesNotContain(FakeSyncServer.ACCT)
+        assertThat(com.stash.core.data.weblink.SyncJson.encodeToString(com.stash.core.data.weblink.RotateBody.serializer(), server.lastRotate!!)).doesNotContain("accountEpoch")
+    }
+
+    @Test fun `a phone that can't seal to the account must not rotate`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        // This phone is in the account's space without the account's key (as one added by a code is).
+        b.keeper.forget()
+        b.accounts.load()
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = true))
+        b.repo.refresh()
+        b.accounts.load()
+        assertThat(b.state).isEqualTo(AccountState.Member(NAME))
+        val result = b.repo.remove(a.me)
+        assertThat(result).isEqualTo(WebLinkResult.Failed(WebLinkCopy.SIGN_IN_TO_SYNC))
+        val space = server.spaces.getValue(b.store.space()!!.spaceId)
+        assertThat(server.calls).doesNotContain("rotate")
+        assertThat(space.epoch).isEqualTo(1)
+        assertThat(space.rotationDue).isTrue()
+        // Signing in gives it the key (it is already one of the devices): now it can, and does.
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(b.signedIn.name).isEqualTo(NAME)
+        assertThat(space.rotationDue).isFalse()
+        assertThat(space.epoch).isEqualTo(2)
+        assertThat(server.lastRotate!!.envelopes.keys).containsExactly(b.me, FakeSyncServer.ACCT)
+    }
+
+    @Test fun `unlink everything is refused on an account's space`() = runTest {
+        aCreates()
+        assertThat(a.repo.unlinkEverything()).isEqualTo(WebLinkResult.Failed(WebLinkCopy.ACCOUNT_SPACE))
+        assertThat(a.signedIn.name).isEqualTo(NAME)
+        assertThat(server.spaces).hasSize(1)
+    }
+
+    // ------------------------------------------------------------------------------------------------ password, sign out, delete
+
+    @Test fun `a new password without the old one - the old proof stops, the same key opens the new vault`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        assertThat(a.accounts.setPassword("short")).isEqualTo(failed(AccountProblem.NotAllowed))
+        assertThat(a.accounts.setPassword(NEW_PASSWORD)).isEqualTo(ok)
+        assertThat(a.signedIn.passwordChangedElsewhere).isFalse() // it changed it itself
+        val c = Phone("Pixel 7")
+        assertThat(c.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Denied))
+        assertThat(c.accounts.signIn(NAME, NEW_PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(c.file.saved!!.pub).isEqualTo(a.file.saved!!.pub)
+        // The other phone stays signed in, and is told.
+        b.accounts.refresh()
+        assertThat(b.signedIn.passwordChangedElsewhere).isTrue()
+        assertThat(b.linked().devices).hasSize(3)
+    }
+
+    @Test fun `sign out everywhere - a new account key, every other device out, the key rotated to the new account key`() = runTest {
+        aCreates()
+        a.accounts.saveRecoveryCode(AccountCrypto.newRecoveryCode())
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        val oldKey = a.file.saved!!.key()
+        val before = a.store.space()!!
+        val code = AccountCrypto.newRecoveryCode()
+
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD, code)).isEqualTo(ok)
+
+        val acc = server.accounts.getValue(NAME)
+        val space = server.spaces.getValue(before.spaceId)
+        assertThat(acc.keyEpoch).isEqualTo(2)
+        assertThat(a.file.saved!!.keyEpoch).isEqualTo(2)
+        assertThat(a.file.saved!!.pub).isEqualTo(acc.pub)
+        assertThat(acc.pub).isNotEqualTo(Base64Url.encode(oldKey.pub))
+        assertThat(space.devices.keys).containsExactly(a.me)
+        // This phone rotated at once, sealing to the new account key and saying so.
+        assertThat(space.rotationDue).isFalse()
+        assertThat(space.epoch).isEqualTo(before.epoch + 1)
+        assertThat(server.lastRotate!!.accountEpoch).isEqualTo(2)
+        val env = space.envelopes.getValue(FakeSyncServer.ACCT to space.epoch)
+        assertThat(AccountCrypto.openSpaceKey(env, before.spaceId, a.file.saved!!.key()).k).isEqualTo(a.store.space()!!.k)
+        assertThat(runCatching { AccountCrypto.openSpaceKey(env, before.spaceId, oldKey) }.isFailure).isTrue()
+        // No envelope sealed to the old account key is left: the one of the epoch before came with the sign-out, sealed to the new key.
+        for ((at, sealed) in space.envelopes.filterKeys { it.first == FakeSyncServer.ACCT }) {
+            assertThat(runCatching { AccountCrypto.openSpaceKey(sealed, before.spaceId, oldKey) }.isFailure).isTrue()
+            assertThat(AccountCrypto.openSpaceKey(sealed, before.spaceId, a.file.saved!!.key()).epoch).isEqualTo(at.second)
+        }
+        assertThat(a.signedIn.hasRecoveryCode).isTrue()
+        assertThat(a.signedIn.passwordChangedElsewhere).isFalse()
+        assertThat(a.linked().devices.map { it.name }).containsExactly("Pixel 5")
+
+        // The other phone is out; the old password opens nothing; the new one and the new code do.
+        b.accounts.refresh()
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Denied))
+        assertThat(b.accounts.signIn(NAME, NEW_PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(b.store.space()!!.k).isEqualTo(a.store.space()!!.k)
+        assertThat(Phone("Pixel 7").accounts.signIn(NAME, code, byCode = true)).isEqualTo(ok)
+    }
+
+    @Test fun `sign out everywhere with no new code leaves the account without one`() = runTest {
+        aCreates()
+        a.accounts.saveRecoveryCode(AccountCrypto.newRecoveryCode())
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD, null)).isEqualTo(ok)
+        assertThat(server.accounts.getValue(NAME).recHash).isNull()
+        assertThat(a.signedIn.hasRecoveryCode).isFalse()
+    }
+
+    @Test fun `sign out of this phone - it leaves the account's devices, the account and the other phone stay`() = runTest {
+        a.lib.like(song("A"))
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        val spaceId = a.store.space()!!.spaceId
+        assertThat(b.accounts.signOut()).isEqualTo(ok)
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.store.id).isNull()
+        assertThat(b.file.saved).isNull()
+        assertThat(server.spaces.getValue(spaceId).devices.keys).containsExactly(a.me)
+        // The phone that stays rotates, with the account's envelope.
+        assertThat(a.repo.refresh()).isEqualTo(WebLinkResult.Ok)
+        assertThat(server.spaces.getValue(spaceId).epoch).isEqualTo(2)
+        assertThat(a.lib.likedTitles()).containsExactly("A")
+        // The last phone out leaves the account, and its space, in place: signing in again finds it.
+        assertThat(a.accounts.signOut()).isEqualTo(ok)
+        assertThat(server.spaces).containsKey(spaceId)
+        assertThat(server.spaces.getValue(spaceId).devices).isEmpty()
+        assertThat(a.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(a.store.space()!!.spaceId).isEqualTo(spaceId)
+        // The first device back rotates the key (the removal left it due).
+        assertThat(server.spaces.getValue(spaceId).rotationDue).isFalse()
+        assertThat(server.spaces.getValue(spaceId).epoch).isEqualTo(3)
+    }
+
+    @Test fun `signing out offline does nothing, so the phone never stays listed without knowing`() = runTest {
+        aCreates()
+        server.failNext("remove", SyncResult.Error(503, SyncErrorCode.UNAVAILABLE))
+        assertThat(a.accounts.signOut()).isInstanceOf(AccountResult.Failed::class.java)
+        assertThat(a.signedIn.name).isEqualTo(NAME)
+    }
+
+    @Test fun `delete account needs the password - then the name is held and every phone is signed out`() = runTest {
+        a.lib.like(song("A"))
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        assertThat(a.accounts.deleteAccount("not the password!")).isEqualTo(failed(AccountProblem.Denied))
+        assertThat(server.accounts).containsKey(NAME)
+        assertThat(a.signedIn.name).isEqualTo(NAME)
+
+        assertThat(a.accounts.deleteAccount(PASSWORD)).isEqualTo(ok)
+        assertThat(server.accounts).isEmpty()
+        assertThat(server.spaces).isEmpty()
+        assertThat(a.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(a.repo.status.value).isEqualTo(WebLinkStatus.NotLinked)
+        assertThat(a.lib.likedTitles()).containsExactly("A") // the library stays
+        b.accounts.refresh()
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(failed(AccountProblem.Denied))
+        assertThat(b.accounts.create(NAME, PASSWORD)).isEqualTo(failed(AccountProblem.Taken))
+    }
+
+    @Test fun `the account page's facts come from the server - the choice, the code, the expiry`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        a.accounts.setSharing(true)
+        a.accounts.saveRecoveryCode(AccountCrypto.newRecoveryCode())
+        assertThat(b.signedIn.sharing).isNull()
+        assertThat(b.accounts.refresh()).isEqualTo(ok)
+        assertThat(b.signedIn.sharing).isTrue()
+        assertThat(b.signedIn.hasRecoveryCode).isTrue()
+        assertThat(b.signedIn.expiresAt).isGreaterThan(0L)
+        server.failNext("account", SyncResult.Error(503, SyncErrorCode.UNAVAILABLE))
+        assertThat(b.accounts.refresh()).isEqualTo(failed(AccountProblem.Offline))
+        assertThat(b.signedIn.sharing).isTrue() // what it knew stays
+    }
+
+    @Test fun `the stored account never prints its key`() {
+        val key = AccountCrypto.newAccountKey()
+        val local = LocalAccount("listener_one", "s_AAECAwQFBgcICQoLDA0ODw", 1, Base64Url.encode(key.pub), Base64Url.encode(key.pkcs8()))
+        assertThat(local.toString()).doesNotContain(local.pkcs8)
+        assertThat(local.toString()).doesNotContain("listener_one")
+    }
+
+    private companion object {
+        const val NAME = "listener_one"
+        const val PASSWORD = "correct horse battery staple"
+        const val NEW_PASSWORD = "a longer passphrase, with a comma"
+    }
+}

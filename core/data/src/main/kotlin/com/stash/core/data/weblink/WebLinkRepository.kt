@@ -1,6 +1,8 @@
 package com.stash.core.data.weblink
 
 import android.util.Log
+import com.stash.core.data.weblink.account.AccountCrypto
+import com.stash.core.data.weblink.account.AccountKeys
 import com.stash.core.data.weblink.store.LinkIdentity
 import com.stash.core.data.weblink.store.LinkedSpace
 import com.stash.core.data.weblink.store.RosterEntry
@@ -25,7 +27,12 @@ import kotlinx.serialization.json.put
 class WebLinkRepository @Inject constructor(
     private val api: SyncApi,
     private val store: WebLinkStore,
+    /** The account's key and state, when the space is an account's ([AccountKeys.None] behaves as before accounts). */
+    private val accounts: AccountKeys,
 ) {
+    /** The plain link, with no accounts: every test written before them. */
+    constructor(api: SyncApi, store: WebLinkStore) : this(api, store, AccountKeys.None)
+
     private val lock = Mutex()
     private val _status = MutableStateFlow<WebLinkStatus>(WebLinkStatus.Loading)
     val status: StateFlow<WebLinkStatus> = _status.asStateFlow()
@@ -133,8 +140,32 @@ class WebLinkRepository @Inject constructor(
             is SyncResult.Unreachable -> return@withLock WebLinkResult.Failed(WebLinkCopy.OFFLINE)
         }
         store.wipe()
+        accounts.forget()
         _status.value = WebLinkStatus.NotLinked
         WebLinkResult.Ok
+    }
+
+    /**
+     * This phone leaves its space (an account's "Sign out of this phone"): it removes itself on the server, which leaves a
+     * rotation due for the devices that stay, then forgets the link here. The library is never touched. Offline it does
+     * nothing: a phone that only forgot locally would stay listed, and able to read, until it went idle.
+     */
+    suspend fun leave(): WebLinkResult = guarded {
+        lock.withLock {
+            val id = store.identity()
+            val sp = store.space()
+            if (id != null && sp != null) {
+                when (val r = api.removeDevice(auth(id), sp.spaceId, "me")) {
+                    is SyncResult.Ok -> Unit
+                    is SyncResult.Error -> if (!r.revoked && r.code != SyncErrorCode.NOT_FOUND) return@withLock WebLinkResult.Failed(r.userMessage())
+                    is SyncResult.Unreachable -> return@withLock WebLinkResult.Failed(WebLinkCopy.OFFLINE)
+                }
+            }
+            store.wipe()
+            accounts.forget()
+            _status.value = WebLinkStatus.NotLinked
+            WebLinkResult.Ok
+        }
     }
 
     // -------------------------------------------------------------------------------------------- shared with pairing
@@ -153,6 +184,7 @@ class WebLinkRepository @Inject constructor(
                 val token = if (sp != null) store.deviceToken() else null
                 if (token != null && sp != null) api.removeDevice(DeviceAuth(token.first, token.second), sp.spaceId, "me")
                 store.wipe()
+                accounts.forget()
             }
             _status.value = WebLinkStatus.NotLinked
             return WebLinkResult.Ok
@@ -164,6 +196,8 @@ class WebLinkRepository @Inject constructor(
                 is SyncResult.Error -> return if (r.revoked) unlinked() else problem(r.userMessage())
                 is SyncResult.Unreachable -> return problem(WebLinkCopy.OFFLINE)
             }
+            // An account's space says so: the account's state follows (who it is, a password changed elsewhere).
+            accounts.spaceSeen(sp.spaceId, info.account)
             val current = when (val c = catchUp(id, info.epoch)) {
                 is CatchUp.Done -> c.space
                 is CatchUp.Lost -> return c.result
@@ -304,14 +338,28 @@ class WebLinkRepository @Inject constructor(
                 }
                 return@repeat // re-read the space without them
             }
+            // An account's space: the new key must also be sealed to the account, to the key the space names. A phone that
+            // doesn't hold that key (it joined by a code and never signed in, or missed a "sign out everywhere") must not
+            // rotate: a rotation the account can't open would lock every later sign-in out. It waits for a device that can.
+            val account = info.account
+            val accountKey = if (account != null) {
+                accounts.keyFor(sp.spaceId, account.keyEpoch) ?: return WebLinkResult.Failed(WebLinkCopy.SIGN_IN_TO_SYNC)
+            } else {
+                null
+            }
             val byId = roster.associateBy { it.deviceId }
             val members = devices.map { it.id }.sorted()
             val next = sp.epoch + 1
             val newK = SyncCrypto.randomBytes(SyncCrypto.KEY_BYTES)
             val newData = SyncCrypto.dataKey(newK, sp.spaceId)
-            val envelopes = members.associateWith { m ->
+            val deviceEnvelopes = members.associateWith { m ->
                 val pub = if (m == id.deviceId) id.devicePub else byId.getValue(m).pub
                 SyncKeys.sealKeyFor(newK, sp.spaceId, next, m, pub, members, sp.k)
+            }
+            val envelopes = if (accountKey != null) {
+                deviceEnvelopes + (AccountCrypto.ACCOUNT_ID to AccountCrypto.sealSpaceKey(newK, sp.spaceId, next, members, accountKey))
+            } else {
+                deviceEnvelopes
             }
             val labels = members.associateWith { m ->
                 val label = if (m == id.deviceId) {
@@ -339,7 +387,7 @@ class WebLinkRepository @Inject constructor(
                 is SyncResult.Error -> return if (r.revoked) unlinked() else WebLinkResult.Failed(r.userMessage())
                 is SyncResult.Unreachable -> return WebLinkResult.Failed(WebLinkCopy.OFFLINE)
             }
-            when (val r = api.rotate(auth(id), sp.spaceId, RotateBody(next, envelopes, labels, config))) {
+            when (val r = api.rotate(auth(id), sp.spaceId, RotateBody(next, envelopes, labels, config, accountEpoch = account?.keyEpoch))) {
                 is SyncResult.Ok -> {
                     store.saveSpace(sp.advanced(newK, next))
                     Log.i(TAG, "rotated to epoch $next for ${members.size} devices")
@@ -348,7 +396,8 @@ class WebLinkRepository @Inject constructor(
                 is SyncResult.Error -> when {
                     r.revoked -> return unlinked()
                     // The device set changed, or another device rotated first: read the space again and go on from there.
-                    r.code == SyncErrorCode.DEVICES_CHANGED || r.code == SyncErrorCode.EPOCH -> Unit
+                    // (or the account took a new key meanwhile: the next read says which, and whether this phone holds it)
+                    r.code == SyncErrorCode.DEVICES_CHANGED || r.code == SyncErrorCode.EPOCH || r.code == SyncErrorCode.ACCOUNT_ENVELOPE -> Unit
                     else -> return WebLinkResult.Failed(r.userMessage())
                 }
                 is SyncResult.Unreachable -> return WebLinkResult.Failed(WebLinkCopy.OFFLINE)
@@ -366,6 +415,7 @@ class WebLinkRepository @Inject constructor(
             if (id != null && sp != null) api.removeDevice(auth(id), sp.spaceId, "me") // best effort: free the slot
         }
         store.wipe()
+        accounts.forget()
         _status.value = WebLinkStatus.NotLinked
         val notice = WebLinkCopy.unlinkedFrom(first)
         _notice.value = notice
@@ -394,7 +444,7 @@ class WebLinkRepository @Inject constructor(
 
     private fun publish(devices: List<LinkedDevice>, info: SpaceInfo, problem: String?) {
         // This phone first, then the others in the order they joined (the server's order).
-        _status.value = WebLinkStatus.Linked(devices.sortedByDescending { it.isMe }, info.epoch, info.serverTime, problem)
+        _status.value = WebLinkStatus.Linked(devices.sortedByDescending { it.isMe }, info.epoch, info.serverTime, problem, info.account?.name)
     }
 
     internal companion object {

@@ -463,6 +463,7 @@ class MirrorEngine internal constructor(
         pull(c)
         records.save(r)
         if (op != null) op(c)
+        if (c.info.account != null) accountDefaults(c)
         join(c)
         mirrorNewOnes(c)
         records.save(r)
@@ -1070,6 +1071,23 @@ class MirrorEngine internal constructor(
         val since = c.cfg.of(k).since
         c.r.joined = c.r.joined + (k to since)
         c.r.marks = c.r.marks.filter { it.kind != k } + PendingMark(k, since)
+    }
+
+    /**
+     * An account's space (design 2026-11-28 §3, §5.2): everything mirrors, both ways, with nothing to choose. Whatever the
+     * shared settings say, a device makes them say so: every kind `both`, "new playlists too" on, and every playlist made in
+     * Stash on this phone among the chosen ones. Written as the ordinary shared settings, so the first merge is today's
+     * (the device that turns a kind on joins at once; the next one compares, and asks about likes only when both sides
+     * differ). Playlists that come from a service stay out until they are matched by the service's own id (phase A5): two
+     * phones syncing one Spotify account would otherwise double them. A space with no account never comes here.
+     */
+    private suspend fun accountDefaults(c: Ctx) {
+        val cfg = c.cfg
+        val dirs = Kind.entries.filter { cfg.of(it).dir != Dir.BOTH }.associateWith { Dir.BOTH }
+        val mapped = c.r.map.values.mapTo(HashSet()) { it.localId }
+        val fresh = lib.playlists().filter { it.id !in mapped && !it.ro }.map { it.id }
+        if (dirs.isEmpty() && cfg.newOnes && fresh.isEmpty()) return
+        writeConfig(c, MirrorChange(dirs = dirs, add = fresh, newOnes = if (cfg.newOnes) null else true))
     }
 
     /** "Mirror new playlists too": playlists made here since it was turned on join the chosen ones. */
