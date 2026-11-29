@@ -46,7 +46,16 @@ class AccountRepositoryTest {
 
     private class MemoryAccountStore : AccountStore {
         var saved: LocalAccount? = null
-        override suspend fun load() = saved
+
+        /** That many more reads fail as a Keystore hiccup does ([AccountStoreUnavailable]). */
+        var failLoads = 0
+        override suspend fun load(): LocalAccount? {
+            if (failLoads > 0) {
+                failLoads--
+                throw AccountStoreUnavailable(java.security.KeyStoreException("busy"))
+            }
+            return saved
+        }
         override suspend fun save(account: LocalAccount) { saved = account }
         override suspend fun clear() { saved = null }
     }
@@ -68,6 +77,12 @@ class AccountRepositoryTest {
         val state get() = accounts.state.value
         val signedIn get() = state as AccountState.SignedIn
         fun linked() = repo.status.value as WebLinkStatus.Linked
+
+        /** The app started again: the same files, nothing held in memory. */
+        fun restarted(): AccountRepository {
+            val k = AccountKeeper(file, store)
+            return AccountRepository(server, store, WebLinkRepository(server, store, k), k, quick, null, { model })
+        }
         suspend fun sync(): MirrorRun = engine.sync().also { clock += 1_000 }
 
         suspend fun link(name: String = "Chrome on Windows"): FakeBrowser {
@@ -735,15 +750,173 @@ class AccountRepositoryTest {
 
     @Test fun `the stored account never prints its key`() {
         val key = AccountCrypto.newAccountKey()
-        val local = LocalAccount("listener_one", "s_AAECAwQFBgcICQoLDA0ODw", 1, Base64Url.encode(key.pub), Base64Url.encode(key.pkcs8()))
+        val next = AccountCrypto.newAccountKey()
+        val pending = PendingKey(Base64Url.encode(next.pub), Base64Url.encode(next.pkcs8()), 1)
+        val local = LocalAccount("listener_one", "s_AAECAwQFBgcICQoLDA0ODw", 1, Base64Url.encode(key.pub), Base64Url.encode(key.pkcs8()), pendingKey = pending)
         assertThat(local.toString()).doesNotContain(local.pkcs8)
+        assertThat(local.toString()).doesNotContain(pending.pkcs8)
         assertThat(local.toString()).doesNotContain("listener_one")
+        assertThat(pending.toString()).doesNotContain(pending.pkcs8)
+    }
+
+    // ------------------------------------------------------------------------------------------------ lost answers and old keys
+
+    @Test fun `sign out everywhere whose answer was lost - the new key waits in the sealed record, and the space's next epoch makes it this phone's`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        server.failAfterNext("account-reset", SyncResult.Unreachable("lost"))
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        // The server took it; the phone never heard. The key it sent was stored before it went.
+        val acc = server.accounts.getValue(NAME)
+        assertThat(acc.keyEpoch).isEqualTo(2)
+        val saved = a.file.saved!!
+        assertThat(saved.keyEpoch).isEqualTo(1)
+        assertThat(saved.pendingKey!!.pub).isEqualTo(acc.pub)
+        assertThat(saved.pendingKey!!.forEpoch).isEqualTo(1)
+        assertThat(a.signedIn.everywhereUnfinished).isTrue()
+
+        // The next read of the space names key epoch 2: the waiting key is this phone's now, and it rotates with it.
+        assertThat(a.repo.refresh()).isEqualTo(WebLinkResult.Ok)
+        val now = a.file.saved!!
+        assertThat(now.keyEpoch).isEqualTo(2)
+        assertThat(now.pub).isEqualTo(acc.pub)
+        assertThat(now.pendingKey).isNull()
+        assertThat(now.recovery).isFalse()
+        assertThat(server.lastRotate!!.accountEpoch).isEqualTo(2)
+        val space = server.spaces.getValue(a.store.space()!!.spaceId)
+        assertThat(AccountCrypto.openSpaceKey(space.envelopes.getValue(FakeSyncServer.ACCT to space.epoch), space.id, now.key()).k).isEqualTo(a.store.space()!!.k)
+        a.accounts.load()
+        assertThat(a.signedIn.everywhereUnfinished).isFalse()
+        // And the account opens with the new password, to that same key.
+        val c = Phone("Pixel 7")
+        assertThat(c.accounts.signIn(NAME, NEW_PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(c.file.saved!!.pub).isEqualTo(now.pub)
+    }
+
+    @Test fun `after a lost sign-out answer, a new password and a new code seal the new key - never the old one`() = runTest {
+        aCreates()
+        server.failAfterNext("account-reset", SyncResult.Unreachable("lost"))
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        val newPub = server.accounts.getValue(NAME).pub
+        // Before anything is sealed, the space is read: the waiting key is taken up, so it is the one sealed.
+        assertThat(a.accounts.setPassword(THIRD_PASSWORD)).isEqualTo(ok)
+        assertThat(a.file.saved!!.pub).isEqualTo(newPub)
+        assertThat(a.accounts.saveRecoveryCode(RECOVERY)).isEqualTo(ok)
+        val c = Phone("Pixel 7")
+        assertThat(c.accounts.signIn(NAME, THIRD_PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(c.file.saved!!.pub).isEqualTo(newPub)
+        assertThat(c.accounts.signOut()).isEqualTo(ok)
+        assertThat(Phone("Pixel 8").accounts.signIn(NAME, RECOVERY, byCode = true)).isEqualTo(ok)
+    }
+
+    @Test fun `a second try after a lost answer sends the key that waits, never a second new one`() = runTest {
+        aCreates()
+        server.failAfterNext("account-reset", SyncResult.Unreachable("lost"))
+        a.accounts.signOutEverywhere(NEW_PASSWORD)
+        val first = a.file.saved!!.pendingKey!!.pub
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(ok)
+        assertThat(server.lastReset!!.pub).isEqualTo(first)
+        assertThat(server.accounts.getValue(NAME).pub).isEqualTo(first)
+        assertThat(a.file.saved!!.pub).isEqualTo(first)
+        assertThat(a.file.saved!!.keyEpoch).isEqualTo(server.accounts.getValue(NAME).keyEpoch)
+        assertThat(a.file.saved!!.pendingKey).isNull()
+        assertThat(Phone("Pixel 7").accounts.signIn(NAME, NEW_PASSWORD, byCode = false)).isEqualTo(ok)
+    }
+
+    @Test fun `half a sign-out (the account has the new key, the space not yet) - no device seals a key into a vault until it is finished`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        // The Worker fails after the account took the key (5xx): the phone keeps the key waiting.
+        server.failNext("account-reset", SyncResult.Error(503, SyncErrorCode.UNAVAILABLE))
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        val waiting = a.file.saved!!.pendingKey!!
+        server.resetAccountHalfOnly(NAME, pub = waiting.pub)
+        val vault = server.accounts.getValue(NAME).vaultPw
+        a.repo.refresh()
+        assertThat(a.file.saved!!.pendingKey).isEqualTo(waiting) // the space still names epoch 1: it keeps waiting
+        // The phone that sent it is told to finish; the other phone is told it is under way. Nothing is sealed.
+        assertThat(a.accounts.setPassword(THIRD_PASSWORD)).isEqualTo(failed(AccountProblem.EverywhereUnfinished))
+        assertThat(b.accounts.setPassword(THIRD_PASSWORD)).isEqualTo(failed(AccountProblem.HalfSignedOut))
+        assertThat(b.accounts.saveRecoveryCode(RECOVERY)).isEqualTo(failed(AccountProblem.HalfSignedOut))
+        assertThat(server.accounts.getValue(NAME).vaultPw).isEqualTo(vault)
+        assertThat(server.calls).doesNotContain("account-password")
+        assertThat(server.calls).doesNotContain("account-recovery")
+        // Run again, it finishes with the same key.
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(ok)
+        assertThat(server.accounts.getValue(NAME).pub).isEqualTo(waiting.pub)
+        assertThat(a.file.saved!!.pub).isEqualTo(waiting.pub)
+        assertThat(server.spaces.getValue(a.store.space()!!.spaceId).devices.keys).containsExactly(a.me)
+        assertThat(Phone("Pixel 7").accounts.signIn(NAME, NEW_PASSWORD, byCode = false)).isEqualTo(ok)
+    }
+
+    @Test fun `a definite refusal drops the waiting key, a busy server keeps it`() = runTest {
+        aCreates()
+        server.failNext("account-reset", SyncResult.Error(429, SyncErrorCode.WAIT, body = kotlinx.serialization.json.buildJsonObject { put("retryAfter", kotlinx.serialization.json.JsonPrimitive(30)) }))
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(failed(AccountProblem.Wait(30)))
+        val waiting = a.file.saved!!.pendingKey
+        assertThat(waiting).isNotNull()
+        server.failNext("account-reset", SyncResult.Error(400, SyncErrorCode.BAD_REQUEST))
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(failed(AccountProblem.Unfinished))
+        assertThat(server.lastReset!!.pub).isEqualTo(waiting!!.pub) // the second try sent the same key
+        assertThat(a.file.saved!!.pendingKey).isNull()
+        assertThat(a.signedIn.everywhereUnfinished).isFalse()
+        assertThat(a.file.saved!!.keyEpoch).isEqualTo(1)
+        // Nothing changed on the server, and the old key still works for everything.
+        assertThat(a.accounts.setPassword(THIRD_PASSWORD)).isEqualTo(ok)
+        assertThat(b.accounts.signIn(NAME, THIRD_PASSWORD, byCode = false)).isEqualTo(ok)
+    }
+
+    @Test fun `an old key with nothing waiting - this phone shows as a member with Sign in, seals nothing, and signing in takes the new key`() = runTest {
+        aCreates()
+        server.failAfterNext("account-reset", SyncResult.Unreachable("lost"))
+        a.accounts.signOutEverywhere(NEW_PASSWORD)
+        // As a build from before the waiting key would have it: the key sent is nowhere on this phone.
+        a.keeper.update { it.copy(pendingKey = null) }
+        val vault = server.accounts.getValue(NAME).vaultPw
+        assertThat(a.repo.refresh()).isEqualTo(WebLinkResult.Failed(WebLinkCopy.SIGN_IN_TO_SYNC))
+        assertThat(a.file.saved!!.stale).isTrue()
+        assertThat(server.calls).doesNotContain("rotate")
+        a.accounts.load()
+        assertThat(a.state).isEqualTo(AccountState.Member(NAME, oldKey = true))
+        assertThat(a.accounts.setPassword(THIRD_PASSWORD)).isEqualTo(failed(AccountProblem.OldKey))
+        assertThat(a.accounts.saveRecoveryCode(RECOVERY)).isEqualTo(failed(AccountProblem.OldKey))
+        assertThat(a.accounts.signOutEverywhere(THIRD_PASSWORD)).isEqualTo(failed(AccountProblem.OldKey))
+        assertThat(server.accounts.getValue(NAME).vaultPw).isEqualTo(vault)
+        // Signing in on it (it is one of the devices already) takes the account's key, and then it rotates.
+        assertThat(a.accounts.signIn(NAME, NEW_PASSWORD, byCode = false)).isEqualTo(ok)
+        val now = a.file.saved!!
+        assertThat(now.stale).isFalse()
+        assertThat(now.keyEpoch).isEqualTo(2)
+        assertThat(now.pub).isEqualTo(server.accounts.getValue(NAME).pub)
+        assertThat(a.signedIn.name).isEqualTo(NAME)
+        assertThat(server.lastRotate!!.accountEpoch).isEqualTo(2)
+        assertThat(server.spaces.getValue(now.spaceId).rotationDue).isFalse()
+    }
+
+    @Test fun `an account file that can't be read just now is not signed out, and is read again next time`() = runTest {
+        aCreates()
+        a.file.failLoads = 1
+        val again = a.restarted()
+        again.load()
+        assertThat(again.state.value).isEqualTo(AccountState.Unreadable)
+        again.load()
+        assertThat(again.state.value).isInstanceOf(AccountState.SignedIn::class.java)
+        // A link refresh doesn't fail over it either (the account's part is looked at on the next read).
+        a.file.failLoads = 1
+        assertThat(WebLinkRepository(server, a.store, AccountKeeper(a.file, a.store)).refresh()).isEqualTo(WebLinkResult.Ok)
+        // An action on it says it didn't finish (never a crash), and the next read finds the account.
+        a.file.failLoads = 1
+        val third = a.restarted()
+        assertThat(third.passwordNoticeShown()).isEqualTo(failed(AccountProblem.Unfinished))
+        assertThat(third.state.value).isInstanceOf(AccountState.SignedIn::class.java)
+        assertThat(a.file.saved).isNotNull()
     }
 
     private companion object {
         const val NAME = "listener_one"
         const val PASSWORD = "correct horse battery staple"
         const val NEW_PASSWORD = "a longer passphrase, with a comma"
+        const val THIRD_PASSWORD = "yet another sentence to remember"
         const val RECOVERY = "K7QF-3M2X-TZ2H-AWJD-4RNC-6VPA"
     }
 }

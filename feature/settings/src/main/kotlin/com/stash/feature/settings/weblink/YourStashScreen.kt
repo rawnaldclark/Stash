@@ -72,6 +72,7 @@ import com.stash.feature.settings.account.AccountHeader
 import com.stash.feature.settings.account.AccountInvitation
 import com.stash.feature.settings.account.AccountListening
 import com.stash.feature.settings.account.AccountMemberCard
+import com.stash.feature.settings.account.AccountUnreadableCard
 import com.stash.feature.settings.account.AccountNotices
 import com.stash.feature.settings.account.AccountPageViewModel
 import com.stash.feature.settings.account.AccountSigningIn
@@ -132,6 +133,9 @@ fun YourStashScreen(
     val accountProblem by accountVm.problem.collectAsStateWithLifecycle()
     val accountCovers by accountVm.covers.collectAsStateWithLifecycle()
     val signedIn = if (accountsOn) accountState as? AccountState.SignedIn else null
+    // In an account's space without being signed in here (added by a code, an old key), or its account can't be read just
+    // now: the plain link's own choices (Mirror's directions, Unlink everything) don't apply.
+    val heldByAccount = accountsOn && (accountState is AccountState.Member || accountState is AccountState.Unreadable)
     var signOutPhone by remember { mutableStateOf(false) }
     var deleteAccount by remember { mutableStateOf(false) }
     var newCodeAsk by remember { mutableStateOf(false) }
@@ -218,15 +222,17 @@ fun YourStashScreen(
                 if (accountsOn && onOpenAccount != null) {
                     // Signed out: the invitation, then everything the page had before under "Without an account".
                     when (val a = accountState) {
-                        is AccountState.Member -> AccountMemberCard(a.name, accountCovers, onSignIn = { onOpenAccount(AccountStart.SIGN_IN) })
+                        is AccountState.Member -> AccountMemberCard(a.name, a.oldKey, accountCovers, onSignIn = { onOpenAccount(AccountStart.SIGN_IN) })
                         is AccountState.SignedOut -> AccountInvitation(
                             accountCovers,
                             onCreate = { onOpenAccount(AccountStart.CREATE) },
                             onSignIn = { onOpenAccount(AccountStart.SIGN_IN) },
                         )
+                        AccountState.Unreadable -> AccountUnreadableCard(busy = accountBusy, onRetry = accountVm::refresh)
                         else -> Unit
                     }
-                    SettingsSectionLabel(stringResource(R.string.account_without_account))
+                    // Unreadable is not "without an account": the phone may well be signed in.
+                    if (accountState !is AccountState.Unreadable) SettingsSectionLabel(stringResource(R.string.account_without_account))
                 }
                 PostureLine()
                 DevicesSection(
@@ -249,7 +255,7 @@ fun YourStashScreen(
                         onSendLibrary = exportVm::openPicker,
                         onOpenSend = { openSend = it },
                         // In an account's space (this phone was added by a code) everything mirrors: nothing to choose.
-                        mirror = { if (!(accountsOn && accountState is AccountState.Member)) MirrorSection(mirror, mirrorVm) },
+                        mirror = { if (!heldByAccount) MirrorSection(mirror, mirrorVm) },
                     )
                 }
                 SupporterSection(ui.supporter, onClaim = { claimOpen = true })
@@ -258,7 +264,7 @@ fun YourStashScreen(
                 // With accounts, a password and a recovery code are how Your Stash comes back: the passkey line is gone.
                 ComingSection(if (accountsOn) ui.coming - YourStashComing.PASSKEY_RECOVERY else ui.coming)
                 // An account's space is left by signing out, or deleted with the account: never unlinked from under it.
-                if (ui.linkFeatures != null && !(accountsOn && accountState is AccountState.Member)) UnlinkSection(busy, onUnlinkAll = { unlinkAll = true })
+                if (ui.linkFeatures != null && !heldByAccount) UnlinkSection(busy, onUnlinkAll = { unlinkAll = true })
             }
         }
         if (scanning) {

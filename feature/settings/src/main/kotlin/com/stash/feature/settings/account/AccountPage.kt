@@ -212,9 +212,12 @@ internal fun AccountInvitation(covers: List<String>, onCreate: () -> Unit, onSig
     }
 }
 
-/** This phone is one of an account's devices but never signed in to it: say so, and offer to. */
+/**
+ * This phone is one of an account's devices without the account's key: it never signed in (added by a code), or ([oldKey])
+ * its key is from before a "sign out everywhere". Say so, and offer to sign in, which takes the account's current key.
+ */
 @Composable
-internal fun AccountMemberCard(name: String, covers: List<String>, onSignIn: () -> Unit) {
+internal fun AccountMemberCard(name: String, oldKey: Boolean, covers: List<String>, onSignIn: () -> Unit) {
     SettingsGroupCard(
         rows = listOf {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -222,8 +225,29 @@ internal fun AccountMemberCard(name: String, covers: List<String>, onSignIn: () 
                     CoverRing(covers, 56.dp, ringColor = MaterialTheme.colorScheme.onSurface)
                     Text(stringResource(R.string.account_member_title, name), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
-                Text(stringResource(R.string.account_member_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(if (oldKey) R.string.account_member_old_key_body else R.string.account_member_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 PageButton(stringResource(R.string.account_sign_in_action), onClick = onSignIn)
+            }
+        },
+    )
+}
+
+/**
+ * The account's file can't be read just now (a passing Keystore error): neither the invitation nor the account, only that,
+ * and a way to read it again. Nothing on the page acts on the account meanwhile.
+ */
+@Composable
+internal fun AccountUnreadableCard(busy: Boolean, onRetry: () -> Unit) {
+    SettingsGroupCard(
+        rows = listOf {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.account_unreadable_title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.account_unreadable_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PageButton(stringResource(R.string.account_try_again), onClick = onRetry, enabled = !busy)
             }
         },
     )
@@ -269,6 +293,17 @@ internal fun AccountNotices(
     onPasswordNoticeShown: () -> Unit,
 ) {
     val rows = mutableListOf<@Composable () -> Unit>()
+    if (state.everywhereUnfinished) {
+        // Its answer never came: running it again sends the same new key (the flow asks for the screen lock first).
+        rows += {
+            SettingsNavRow(
+                title = stringResource(R.string.account_everywhere_unfinished_title),
+                subtitle = stringResource(R.string.account_everywhere_unfinished_subtitle),
+                leadingIcon = Icons.AutoMirrored.Outlined.Logout,
+                onClick = { onOpen(AccountStart.EVERYWHERE) },
+            )
+        }
+    }
     if (state.mustSetPassword) {
         rows += {
             SettingsNavRow(

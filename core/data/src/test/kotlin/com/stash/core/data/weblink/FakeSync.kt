@@ -1,6 +1,7 @@
 package com.stash.core.data.weblink
 
 import com.stash.core.data.weblink.account.AccountCreateBody
+import com.stash.core.data.weblink.account.AccountCrypto
 import com.stash.core.data.weblink.account.AccountCreated
 import com.stash.core.data.weblink.account.AccountDeleteBody
 import com.stash.core.data.weblink.account.AccountInfo
@@ -236,6 +237,7 @@ class FakeSyncServer : SyncApi {
             return it
         }
         space.devices[device.id] = Dev(device.id, device.type, device.tokenHash, device.pub, body.labelCt)
+        forcedAfter["join-ticket"]?.removeFirstOrNull()?.let { return it }
         return SyncResult.Ok(Joined(device.id, device.type, space.epoch))
     }
 
@@ -278,8 +280,12 @@ class FakeSyncServer : SyncApi {
         return SyncResult.Ok(Unit)
     }
 
+    /** The last "sign out everywhere" sent, answered or not. */
+    var lastReset: AccountResetBody? = null
+
     override suspend fun accountReset(auth: DeviceAuth, spaceId: String, body: AccountResetBody): SyncResult<AccountResetDone> {
         calls += "account-reset"
+        lastReset = body
         forced("account-reset")?.let { return it }
         val (space, me, a) = accountOf(auth, spaceId) ?: return noAccount(auth, spaceId)
         if (body.keep != me.id) return err(400, SyncErrorCode.BAD_REQUEST)
@@ -300,7 +306,21 @@ class FakeSyncServer : SyncApi {
         space.accountKeyEpoch = a.keyEpoch
         space.pwChangedAt = a.pwChangedAt
         space.rotationDue = true
-        return SyncResult.Ok(AccountResetDone(a.keyEpoch, removed.size))
+        forcedAfter["account-reset"]?.removeFirstOrNull()?.let { return it }
+        return SyncResult.Ok(AccountResetDone(a.keyEpoch, removed.size, a.pwChangedAt))
+    }
+
+    /**
+     * "Sign out everywhere" whose account half landed and whose space half didn't (the Worker's second call failed): the
+     * account has the new key pair and epoch, the space still names the old one and keeps every device.
+     */
+    fun resetAccountHalfOnly(name: String, pub: String = Base64Url.encode(AccountCrypto.newAccountKey().pub)) {
+        val a = accounts.getValue(name)
+        a.pub = pub
+        a.keyEpoch++
+        a.recHash = null
+        a.vaultRc = null
+        a.tickets.clear()
     }
 
     override suspend fun accountRecord(auth: DeviceAuth, spaceId: String, body: RecordChoice): SyncResult<RecordSet> {
@@ -350,12 +370,15 @@ class FakeSyncServer : SyncApi {
 
     private fun forced(route: String): SyncResult.Error? = forced[route]?.removeFirstOrNull()
 
-    /** The next call to [route] does its work, then answers [error] (the Worker failed after committing). */
-    fun failAfterNext(route: String, error: SyncResult.Error) {
-        forcedAfter.getOrPut(route) { ArrayDeque() }.addLast(error)
+    /**
+     * The next call to [route] does its work, then answers [result]: an error (the Worker failed after committing) or
+     * [SyncResult.Unreachable] (the answer was lost on the way back). Routes: `account-create`, `account-reset`, `join-ticket`.
+     */
+    fun failAfterNext(route: String, result: SyncResult<Nothing>) {
+        forcedAfter.getOrPut(route) { ArrayDeque() }.addLast(result)
     }
 
-    private val forcedAfter = HashMap<String, ArrayDeque<SyncResult.Error>>()
+    private val forcedAfter = HashMap<String, ArrayDeque<SyncResult<Nothing>>>()
 
     private fun err(status: Int, code: String, body: JsonObject? = null) = SyncResult.Error(status, code, code, body)
 

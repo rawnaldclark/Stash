@@ -8,6 +8,9 @@ import com.stash.core.data.weblink.Base64Url
 import com.stash.core.data.weblink.store.WebLinkStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.security.GeneralSecurityException
+import java.security.KeyStoreException
+import java.security.UnrecoverableKeyException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
@@ -32,6 +35,11 @@ import kotlinx.serialization.json.Json
  * @property passwordChangedElsewhere another device changed the password since: shown once, then cleared.
  * @property mustSetPassword signed in with the recovery code: a new password comes before anything else.
  * @property setup a sign-up's steps still owed on this phone: [SETUP_RECORD], then [SETUP_RECOVERY]; null when done.
+ * @property pendingKey a "sign out everywhere" was sent and its answer never read: the new key pair it carries. From the
+ *   moment the request leaves, the server may hold that key and nothing else would, so it is kept here first and becomes
+ *   [pub] / [pkcs8] when the answer comes or the space names a later [keyEpoch] ([AccountKeeper.spaceSeen]).
+ * @property stale the space names another account key than [keyEpoch] and no [pendingKey] explains it: this phone's key is
+ *   old. It still syncs, but must not seal anything to the account (a rotation, a vault); signing in again gives it the new key.
  */
 @Serializable
 data class LocalAccount(
@@ -47,11 +55,22 @@ data class LocalAccount(
     val recovery: Boolean = false,
     val expiresAt: Long = 0,
     val setup: String? = null,
+    val pendingKey: PendingKey? = null,
+    val stale: Boolean = false,
 ) {
     fun key(): AccountKey = AccountCrypto.accountKeyFromPkcs8(Base64Url.decode(pkcs8))
 
+    /**
+     * This record once the server holds [pub] / [pkcs8] as key pair [keyEpoch]: a "sign out everywhere" went through. It
+     * was sent with no recovery code, it set the password (at [pwChangedAt]) from this phone, and every other device is out.
+     */
+    fun withNewKey(pub: String, pkcs8: String, keyEpoch: Int, pwChangedAt: Long): LocalAccount = copy(
+        keyEpoch = keyEpoch, pub = pub, pkcs8 = pkcs8, pendingKey = null, stale = false,
+        recovery = false, pwSeenAt = pwChangedAt, passwordChangedElsewhere = false, mustSetPassword = false,
+    )
+
     /** Never the key: a record that ends up in a log line by accident says only whose it is. */
-    override fun toString(): String = "LocalAccount(keyEpoch=$keyEpoch)"
+    override fun toString(): String = "LocalAccount(keyEpoch=$keyEpoch, pending=${pendingKey != null}, stale=$stale)"
 
     companion object {
         const val SETUP_RECORD = "record"
@@ -59,8 +78,30 @@ data class LocalAccount(
     }
 }
 
+/**
+ * The key pair a "sign out everywhere" carries, kept while its answer is outstanding ([LocalAccount.pendingKey]).
+ *
+ * @property forEpoch the account key epoch this phone held when it sent it: the server's next one (or a later one, after a
+ *   retry that landed again) is this key.
+ */
+@Serializable
+data class PendingKey(val pub: String, val pkcs8: String, val forEpoch: Int) {
+    fun key(): AccountKey = AccountCrypto.accountKeyFromPkcs8(Base64Url.decode(pkcs8))
+
+    /** Never the key. */
+    override fun toString(): String = "PendingKey(forEpoch=$forEpoch)"
+}
+
+/**
+ * The account's sealed file couldn't be read just now (a Keystore or provider error, an I/O error), as opposed to a seal that
+ * no longer opens. The phone is then neither signed in nor out: callers keep what they had and read again next time, as the
+ * link's own store does ([com.stash.core.data.weblink.store.LinkStoreUnavailable]).
+ */
+class AccountStoreUnavailable(cause: Throwable) : Exception("account state unreadable: ${cause.javaClass.simpleName}", cause)
+
 /** Where [LocalAccount] is kept. Tests use an in-memory one. */
 interface AccountStore {
+    /** Null when there is none, or its seal no longer opens. Throws [AccountStoreUnavailable] on a passing failure. */
     suspend fun load(): LocalAccount?
     suspend fun save(account: LocalAccount)
     suspend fun clear()
@@ -83,16 +124,39 @@ class FileAccountStore @Inject constructor(
     override suspend fun load(): LocalAccount? = withContext(Dispatchers.IO) {
         lock.withLock {
             if (!file.baseFile.exists()) return@withLock null
+            val text = open(file)?.decodeToString() ?: return@withLock null
             try {
-                json.decodeFromString(LocalAccount.serializer(), tink.decrypt(file.readFully()).decodeToString())
+                json.decodeFromString(LocalAccount.serializer(), text)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                // A seal that no longer opens (a restored or transferred phone) or a damaged file: signed out here.
-                Log.w(TAG, "account state unreadable (${e.javaClass.simpleName})")
+            } catch (e: IllegalArgumentException) {
+                // It opened, so the seal is fine, and what is inside isn't an account record: damaged for good, signed out here.
+                // (kotlinx.serialization's SerializationException is an IllegalArgumentException.)
+                Log.w(TAG, "account state damaged (${e.javaClass.simpleName})")
                 null
             }
         }
+    }
+
+    /**
+     * The file's bytes, unsealed. Null: the seal no longer opens (a restored or transferred phone, a keyset Tink had to start
+     * again), which is final. Throws [AccountStoreUnavailable] when the Keystore or the disk fails for the moment: the same
+     * line the link's store draws (`AndroidWebLinkStore.readKey`).
+     */
+    private fun open(file: AtomicFile): ByteArray? = try {
+        tink.decrypt(file.readFully())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: UnrecoverableKeyException) {
+        Log.w(TAG, "account key gone (${e.javaClass.simpleName})")
+        null
+    } catch (e: GeneralSecurityException) {
+        if (e is KeyStoreException) throw AccountStoreUnavailable(e)
+        Log.w(TAG, "sealed account state no longer opens (${e.javaClass.simpleName})")
+        null
+    } catch (e: Exception) {
+        Log.w(TAG, "account state unreadable for now (${e.javaClass.simpleName})")
+        throw AccountStoreUnavailable(e)
     }
 
     override suspend fun save(account: LocalAccount): Unit = withContext(Dispatchers.IO) {
@@ -164,11 +228,15 @@ class AccountKeeper @Inject constructor(
     /** The Stash name of the account whose space this phone is in, signed in here or not (a phone added by a code). */
     val memberOf: StateFlow<String?> = _memberOf.asStateFlow()
 
-    /** The stored account, or null when there is none or the phone is no longer in its space (then it is cleared). */
+    /**
+     * The stored account, or null when there is none or the phone is no longer in its space (then it is cleared). Throws
+     * [AccountStoreUnavailable] when the file can't be read just now; nothing is cached then, so the next call reads again.
+     */
     suspend fun current(): LocalAccount? = lock.withLock { currentLocked() }
 
     private suspend fun currentLocked(): LocalAccount? {
         if (!loaded) {
+            // A passing failure throws before `loaded` is set: "unreadable" is never remembered as "no account".
             cached = files.load()
             loaded = true
         }
@@ -212,25 +280,42 @@ class AccountKeeper @Inject constructor(
 
     override suspend fun keyFor(spaceId: String, keyEpoch: Int): AccountKey? {
         val a = current() ?: return null
-        if (a.spaceId != spaceId || a.keyEpoch != keyEpoch) return null
+        // An old key ([LocalAccount.stale]) never seals: a rotation the account can't open would lock every sign-in out.
+        if (a.spaceId != spaceId || a.stale || a.keyEpoch != keyEpoch) return null
         return try {
             a.key()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }
     }
 
+    /**
+     * The space said which account key it names ([SpaceAccount.keyEpoch]) and when the password last changed. Only the
+     * space's word moves the key: it changes only with "sign out everywhere", whose space half removes every device but the
+     * one that asked. So a later epoch seen by a phone still in the space is this phone's own reset, and its [LocalAccount.pendingKey]
+     * is the key; with none waiting, this phone's key is old ([LocalAccount.stale]). A file that can't be read just now is
+     * left for the next read (the link's refresh doesn't fail over it).
+     */
     override suspend fun spaceSeen(spaceId: String, account: SpaceAccount?) {
         _memberOf.value = account?.name
         if (account == null) return
-        update { a ->
-            when {
-                a.spaceId != spaceId -> a
-                a.pwSeenAt == 0L -> a.copy(pwSeenAt = account.pwChangedAt)
-                account.pwChangedAt > a.pwSeenAt -> a.copy(pwSeenAt = account.pwChangedAt, passwordChangedElsewhere = true)
-                else -> a
-            }
+        try {
+            update { a -> if (a.spaceId != spaceId) a else seen(a, account) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AccountStoreUnavailable) {
+            Log.w(TAG, "account state unreadable: the space's account is looked at next time")
         }
+    }
+
+    /**
+     * The account's own word on when the password last changed (`GET /v1/account`): only the notice. Its key epoch is not
+     * the space's, and is never taken as it (the account's moves first, a "sign out everywhere" then reaches the space).
+     */
+    suspend fun passwordSeen(spaceId: String, pwChangedAt: Long) {
+        update { a -> if (a.spaceId != spaceId) a else noticed(a, pwChangedAt) }
     }
 
     override suspend fun forget(): Unit = lock.withLock {
@@ -239,5 +324,28 @@ class AccountKeeper @Inject constructor(
         loaded = true
         _local.value = null
         _memberOf.value = null
+    }
+
+    internal companion object {
+        private const val TAG = "AccountKeeper"
+
+        /** [a] after its space said [account]: the key first (taken up, or found old), then the password's notice. */
+        fun seen(a: LocalAccount, account: SpaceAccount): LocalAccount {
+            val waiting = a.pendingKey
+            return when {
+                account.keyEpoch == a.keyEpoch -> noticed(a, account.pwChangedAt)
+                // This phone's own "sign out everywhere", whose answer it never read: the key it kept is the account's now.
+                waiting != null && account.keyEpoch > waiting.forEpoch ->
+                    a.withNewKey(waiting.pub, waiting.pkcs8, account.keyEpoch, account.pwChangedAt)
+                else -> noticed(a.copy(stale = true), account.pwChangedAt)
+            }
+        }
+
+        /** "Password changed on another device", once, for a time later than this phone last saw (0: taken without one). */
+        fun noticed(a: LocalAccount, pwChangedAt: Long): LocalAccount = when {
+            a.pwSeenAt == 0L -> a.copy(pwSeenAt = pwChangedAt)
+            pwChangedAt > a.pwSeenAt -> a.copy(pwSeenAt = pwChangedAt, passwordChangedElsewhere = true)
+            else -> a
+        }
     }
 }

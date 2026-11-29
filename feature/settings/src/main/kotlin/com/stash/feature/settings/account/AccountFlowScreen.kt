@@ -241,6 +241,9 @@ internal fun problemText(problem: AccountProblem, byCode: Boolean = false, passw
     AccountProblem.NotACode -> stringResource(R.string.account_problem_not_a_code)
     AccountProblem.HasAccount -> stringResource(R.string.account_problem_has_account)
     AccountProblem.NotSignedIn -> stringResource(R.string.account_problem_not_signed_in)
+    AccountProblem.OldKey -> stringResource(R.string.account_problem_old_key)
+    AccountProblem.EverywhereUnfinished -> stringResource(R.string.account_problem_everywhere_unfinished)
+    AccountProblem.StillWorking -> stringResource(R.string.account_problem_still_working)
     AccountProblem.NotAllowed, AccountProblem.Unfinished -> stringResource(R.string.account_problem_unfinished)
 }
 

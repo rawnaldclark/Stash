@@ -1708,6 +1708,15 @@
     <!-- This phone is one of an account's devices (added by a code) but never signed in. %1$s is the Stash name -->
     <string name="account_member_title">This phone is in %1$s\'s Stash</string>
     <string name="account_member_body">It syncs, but it hasn\'t signed in. Sign in here to change the password, or to keep syncing after a device is removed.</string>
+    <!-- The same card when this phone's key for the account is from before a "sign out everywhere" (an answer it never got) -->
+    <string name="account_member_old_key_body">Its key is from before you signed out everywhere. Sign in here to keep syncing and to change the password.</string>
+    <!-- The account's sealed file couldn't be read just now (a passing phone error): neither signed in nor out -->
+    <string name="account_unreadable_title">Can\'t read your account on this phone right now</string>
+    <string name="account_unreadable_body">Nothing is lost. Try again in a moment.</string>
+    <string name="account_try_again">Try again</string>
+    <!-- A notice row: this phone sent "sign out everywhere" and never got the answer; tapping it runs it again -->
+    <string name="account_everywhere_unfinished_title">Sign out everywhere didn\'t finish</string>
+    <string name="account_everywhere_unfinished_subtitle">Run it again to finish</string>
     <string name="account_without_account">Without an account</string>
     <string name="account_lock_title">Confirm it\'s you</string>
     <string name="account_lock_subtitle_password">Unlock to set a new password</string>
@@ -1733,4 +1742,7 @@
     <string name="account_problem_has_account">This phone\'s devices already belong to a Stash account. Sign in to it.</string>
     <string name="account_problem_not_signed_in">This phone isn\'t signed in any more.</string>
     <string name="account_problem_unfinished">That didn\'t finish. Try again.</string>
+    <string name="account_problem_old_key">This phone has the key from before you signed out everywhere. Sign in on it again first.</string>
+    <string name="account_problem_everywhere_unfinished">Sign out everywhere hasn\'t finished. Run it again from this phone first.</string>
+    <string name="account_problem_still_working">Still finishing the last try. Wait a moment, then try again.</string>
 </resources>
