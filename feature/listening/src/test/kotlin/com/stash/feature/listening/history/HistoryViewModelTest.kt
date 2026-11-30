@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.listening.ListeningHistoryPreference
 import com.stash.core.data.listening.ListeningHistoryRepository
+import com.stash.core.data.weblink.store.RosterEntry
+import com.stash.core.data.weblink.store.WebLinkStore
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.model.PlaybackSource
@@ -57,6 +59,56 @@ class HistoryViewModelTest {
             mockk(relaxed = true) { every { getUserCreatedPlaylists() } returns flowOf(emptyList()) },
             connectivity, { ZoneOffset.UTC },
         )
+    }
+
+    // ── Other devices' names ─────────────────────────────────────────
+
+    @Test fun `a listen's device is named from this phone's device list, and follows it`() = runTest {
+        val version = MutableStateFlow(0L)
+        var roster = listOf(
+            RosterEntry("d_studio000000000", "web", "Stash on Windows", ByteArray(32), nickname = "Studio Laptop"),
+            RosterEntry("d_chrome000000000", "web", "Chrome on Windows", ByteArray(32)),
+        )
+        val store = mockk<WebLinkStore> {
+            every { rosterVersion } returns version
+            coEvery { roster() } answers { roster }
+        }
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val vm = HistoryViewModel(
+            SavedStateHandle(), FakeHistory().repository(), preference, player,
+            mockk(relaxed = true) { every { getUserCreatedPlaylists() } returns flowOf(emptyList()) },
+            connectivity, { ZoneOffset.UTC }, linkStore = store,
+        )
+        val seen = mutableListOf<Map<String, String>>()
+        val watching = launch { vm.deviceNames.collect { seen += it } }
+        advanceUntilIdle()
+        assertThat(vm.deviceNames.value).containsExactly("d_studio000000000", "Studio Laptop", "d_chrome000000000", "Chrome on Windows")
+
+        // The phone is unlinked: no names left (the screen says "Another device").
+        roster = emptyList()
+        version.value = 1
+        advanceUntilIdle()
+        assertThat(vm.deviceNames.value).isEmpty()
+        watching.cancel()
+    }
+
+    @Test fun `a device list that can't be read names no device, and History still opens`() = runTest {
+        val store = mockk<WebLinkStore> {
+            every { rosterVersion } returns MutableStateFlow(0L)
+            coEvery { roster() } throws IllegalStateException("keystore busy")
+        }
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val fake = FakeHistory().apply { fill(days = 2, perDay = 3) }
+        val vm = HistoryViewModel(
+            SavedStateHandle(), fake.repository(), preference, player,
+            mockk(relaxed = true) { every { getUserCreatedPlaylists() } returns flowOf(emptyList()) },
+            connectivity, { ZoneOffset.UTC }, linkStore = store,
+        )
+        val watching = launch { vm.deviceNames.collect { } }
+        advanceUntilIdle()
+        assertThat(vm.deviceNames.value).isEmpty()
+        assertThat(vm.state.value.days).isNotEmpty()
+        watching.cancel()
     }
 
     // ── Paging ───────────────────────────────────────────────────────

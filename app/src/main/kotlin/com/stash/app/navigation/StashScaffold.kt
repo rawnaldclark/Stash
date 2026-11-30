@@ -117,7 +117,8 @@ fun StashScaffold(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     // The Recap story and Your record are full screen: no mini player, no tab bar, drawn under the status bar.
-    val immersive = navBackStackEntry?.destination?.let { it.hasRoute<RecapRoute>() || it.hasRoute<YourRecordRoute>() } == true
+    // So is the account flow (sign up, sign in): the listener's covers, edge to edge.
+    val immersive = navBackStackEntry?.destination?.let { it.hasRoute<RecapRoute>() || it.hasRoute<YourRecordRoute>() || it.hasRoute<AccountRoute>() } == true
     // The artist page draws its header photo under the status bar; it keeps the bottom chrome.
     val bleedTop = immersive || navBackStackEntry?.destination?.hasRoute<SearchArtistRoute>() == true
     // "Playing on Chrome" (link-sync spec §6.7, the phone as a remote for a linked browser) shows on Home and Library.
@@ -267,6 +268,12 @@ fun StashScaffold(
                 } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_LISTEN_PREFIX)) {
                     val code = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_LISTEN_PREFIX)
                     navController.navigate(ListenJoinRoute(code))
+                } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_STATION_PREFIX)) {
+                    // A station's link: its page, which says so itself when Sessions isn't available.
+                    val id = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_STATION_PREFIX)
+                    // In place of a station page already open: launchSingleTop would keep that page's own station
+                    // (its ViewModel read the id when it was made), and Tune in there would join the wrong one.
+                    navController.navigate(StationRoute(id)) { popUpTo<StationRoute> { inclusive = true } }
                 } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_MUSIC_LINK_PREFIX)) {
                     navController.navigate(LinkImportRoute(pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_MUSIC_LINK_PREFIX)))
                 } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_ADDON_LINK_PREFIX)) {
@@ -350,6 +357,13 @@ fun StashScaffold(
     ) {
     // "Save to Google Drive" in every song, album and playlist menu while Drive is connected.
     CloudSaveHost {
+    // Sessions: one Go live for the Sessions screen, Your station and Now Playing, with its first-time sheet over
+    // them all. On the air, the player opens on the session.
+    com.stash.feature.nowplaying.session.GoLiveHost(onOpened = { playerSheet.expand() }) {
+    // The sheet after leaving a session, and the room's lines, once for the app.
+    com.stash.feature.nowplaying.session.SessionLeaveHost()
+    // The recap of a session that ended around this phone.
+    com.stash.feature.nowplaying.session.SessionRecapHost()
     CompositionLocalProvider(
         LocalChromeHazeState provides hazeState,
         LocalPlayerSheet provides playerSheet,
@@ -583,6 +597,7 @@ fun StashScaffold(
     }
     }
     }
+    } // GoLiveHost
     }
     }
     }

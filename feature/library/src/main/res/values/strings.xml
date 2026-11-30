@@ -15,4 +15,9 @@
     <string name="playlist_file_cant_open">Couldn’t open this file.</string>
     <!-- The button under a link's or a file's error: load it again. -->
     <string name="link_import_retry">Retry</string>
+
+    <!-- Delete a playlist, signed in to a Stash account: a delete there is on every device (nothing to choose). Under the dialog's text. -->
+    <string name="library_playlist_deleted_on_all_devices">It\'s deleted on all your devices.</string>
+    <!-- Remove a playlist from the library, signed in to a Stash account: it goes on every device too. Under the dialog's text. -->
+    <string name="library_playlist_removed_on_all_devices">It\'s removed on all your devices.</string>
 </resources>

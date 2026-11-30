@@ -14,7 +14,7 @@
  *   browser it names, or comes back as `{ t: "error", code: "offline" }` when it has no socket. Nothing is stored. Members hear
  *   `peer` on/off as devices come and go, so a browser speaks only while a phone listens.
  * - **Limits.** Frames over 32 KiB close the socket (1009); more than 10 a second close it (1008); at most 10 open sockets per
- *   space (one per device, the rest saying hello): a new socket on a full space takes the place of the oldest one still saying
+ *   space, 12 for an account's (one per device, the rest saying hello): a new socket on a full space takes the place of the oldest one still saying
  *   hello, so sockets that never authenticate can't lock the members out. `ping` is answered by the runtime (`pong`) without
  *   waking the object; a bound socket with neither a frame nor a ping for 90 s is closed by the next sweep (on any upgrade, and
  *   from a frame at most every 10 s).
@@ -25,11 +25,13 @@
  * space and a clock, and how to make a socket pair and the 101 answer, so `node --test` drives it with fakes.
  */
 import { tokenHashOf } from "./http.js";
-import { cleanEnv, isDeviceId, LIMITS } from "./validate.js";
+import { cleanEnv, isDeviceId, isPlayerType, LIMITS } from "./validate.js";
 
 export const LIVE = {
     /** One socket per device (1 phone + 4 browsers), and as many again still saying hello. */
     maxSockets: 10,
+    /** An account's space (3 phones + 7 browsers and computers): one socket per device, and two still saying hello. */
+    accountSockets: 12,
     /** A socket that hasn't said hello this long is closed. */
     helloMs: 10_000,
     /** A bound socket with no frame and no ping for this long is closed (clients ping every 30 s). */
@@ -105,7 +107,7 @@ export class Live {
         const ghost = !this.space.meta();
         this.sweep();
         const open = this.open();
-        if (open.length >= LIVE.maxSockets) {
+        if (open.length >= (!ghost && this.space.hasAccount() ? LIVE.accountSockets : LIVE.maxSockets)) {
             // Full: the oldest socket still saying hello makes room. Only members' sockets filling it means a 409.
             const waiting = open.filter((ws) => !ws.deserializeAttachment()?.device);
             if (!waiting.length) return new Response(null, { status: 409 });
@@ -148,8 +150,9 @@ export class Live {
         const msg = parseFrame(data);
         if (!msg) return;
         if (t - a.at >= LIVE.touchMs) ws.serializeAttachment({ ...a, at: t });
-        // Direction: a browser says what it plays, a phone sends commands. Anything else is a newer client's frame: ignored.
-        if (msg.t === "state") return a.type === "web" ? this.relay(ws, a, msg, null) : refuse(ws);
+        // Direction: a browser or a desktop says what it plays, a phone sends commands. Anything else is a newer client's frame:
+        // ignored.
+        if (msg.t === "state") return isPlayerType(a.type) ? this.relay(ws, a, msg, null) : refuse(ws);
         if (msg.t === "cmd") return a.type === "phone" ? this.relay(ws, a, msg, msg.to) : refuse(ws);
     }
 
@@ -210,7 +213,7 @@ export class Live {
         }
         const target = others.find((o) => o.a.device === to);
         if (!target) return put(ws, JSON.stringify({ t: "error", code: "offline", to }));
-        if (target.a.type !== "web") return refuse(ws);
+        if (!isPlayerType(target.a.type)) return refuse(ws);
         put(target.ws, JSON.stringify({ t: "cmd", from: a.device, env }));
     }
 

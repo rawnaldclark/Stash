@@ -148,10 +148,12 @@
                 <data android:scheme="https" android:host="stashfm.app" android:path="/t" />
                 <data android:scheme="https" android:host="stashfm.app" android:pathPrefix="/t/" />
                 <data android:scheme="https" android:host="stashfm.app" android:pathPrefix="/l/" />
+                <data android:scheme="https" android:host="stashfm.app" android:pathPrefix="/s/" />
                 <data android:scheme="https" android:host="stash-share.rawnaldclark.workers.dev" android:pathPrefix="/m/" />
                 <data android:scheme="https" android:host="stash-share.rawnaldclark.workers.dev" android:path="/t" />
                 <data android:scheme="https" android:host="stash-share.rawnaldclark.workers.dev" android:pathPrefix="/t/" />
                 <data android:scheme="https" android:host="stash-share.rawnaldclark.workers.dev" android:pathPrefix="/l/" />
+                <data android:scheme="https" android:host="stash-share.rawnaldclark.workers.dev" android:pathPrefix="/s/" />
             </intent-filter>
             <!-- Static app shortcuts (e.g. "Resume playback"). Must live on
                  the launcher activity. -->
@@ -194,6 +196,10 @@
         <!-- The download notifications' Pause and Resume (only the app's own PendingIntents reach it). -->
         <receiver
             android:name="com.stash.core.data.sync.DownloadControlReceiver"
+            android:exported="false" />
+        <!-- The auto-live notification's End session (only the app's own PendingIntent reaches it). -->
+        <receiver
+            android:name="com.stash.core.media.listen.AutoLiveEndReceiver"
             android:exported="false" />
         <receiver
             android:name="com.stash.core.data.sync.BootReceiver"

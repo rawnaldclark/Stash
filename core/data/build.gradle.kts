@@ -7,6 +7,14 @@ plugins {
 android {
     namespace = "com.stash.core.data"
 
+    // For this module's own device tests: an OSGi manifest that both Bouncy Castle (accounts: Argon2id) and jspecify
+    // carry. The app excludes the same file.
+    packaging {
+        resources {
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
+
     // MigrationTestHelper reads schema JSONs from test assets so
     // runMigrationsAndValidate can compare the migrated DB to the target
     // schema. Without this, `helper.runMigrationsAndValidate(..., 19, ...)`
@@ -55,6 +63,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    // Stash accounts (weblink/account): Argon2id and the account key's public half. Lightweight API only.
+    implementation(libs.bouncycastle.bcprov)
     // ProcessLifecycleOwner: AppUpdater opens Android's install confirm only while a Stash screen is started.
     implementation(libs.lifecycle.process)
     // DocumentFile: SAF-aware deletion of tracks stored on external SD card /

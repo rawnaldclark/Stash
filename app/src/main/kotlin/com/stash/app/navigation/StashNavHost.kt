@@ -97,7 +97,10 @@ fun StashNavHost(
     val top by navController.currentBackStackEntryAsState()
     LaunchedEffect(communityOn, top) {
         if (communityOn == false) {
-            while (navController.currentDestination?.let { it.hasRoute<CommunityRoute>() || it.hasRoute<CommunityPostRoute>() } == true &&
+            while (navController.currentDestination?.let {
+                    it.hasRoute<CommunityRoute>() || it.hasRoute<CommunityPostRoute>() || it.hasRoute<SessionsRoute>() ||
+                        it.hasRoute<YourStationRoute>() || it.hasRoute<StationRoute>()
+                } == true &&
                 navController.popBackStack()) Unit
         }
     }
@@ -138,6 +141,8 @@ private fun StashNavGraph(
     startDestination: Any,
 ) {
     val playerSheet = LocalPlayerSheet.current
+    // Sessions: the app's one Go live (GoLiveHost, in the scaffold).
+    val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -211,6 +216,10 @@ private fun StashNavGraph(
                         onOpenPost = { id -> navController.navigate(CommunityPostRoute(id)) },
                         onSeeAll = { navController.navigate(CommunityRoute()) },
                         onPost = posting.pick,
+                        // Sessions: a Live now card is the join, and the player opens on the room.
+                        onOpenPlayer = { playerSheet?.expand() },
+                        onOpenSessions = { navController.navigate(SessionsRoute) { launchSingleTop = true } },
+                        onOpenStation = { id -> navController.navigate(StationRoute(id)) },
                     )
                 },
                 yourListeningSection = {
@@ -554,8 +563,24 @@ private fun StashNavGraph(
                     onBack = { navController.popBackStack() },
                     onOpenCloud = { navController.openSettingsPage(SettingsAccountsRoute(cloud = true)) },
                     onBackupShortcut = { navController.openSettingsPage(SettingsLibraryStorageRoute(backup = it.name)) },
+                    // Stash accounts: only while the build flag is on (debug). Off, the page has no way into the flow.
+                    onOpenAccount = if (com.stash.app.BuildConfig.ACCOUNTS_ENABLED) {
+                        { start -> navController.navigate(AccountRoute(start)) { launchSingleTop = true } }
+                    } else {
+                        null
+                    },
                 )
             }
+        }
+        // The account flow, full screen (the scaffold hides its chrome for this route). With the flag off nothing
+        // navigates here, and the screen closes itself if something ever did.
+        composable<AccountRoute> { entry ->
+            val leave = { if (navController.currentBackStackEntry === entry) navController.popBackStack() }
+            com.stash.feature.settings.account.AccountFlowScreen(
+                onClose = { leave() },
+                // Back to Your Stash, which is right below (the flow is only ever opened from it).
+                onSeeYourStash = { leave() },
+            )
         }
         composable<SettingsAppearanceRoute> { backStackEntry ->
             val settingsEntry = remember(backStackEntry) { navController.getBackStackEntry(SettingsRoute) }
@@ -682,6 +707,34 @@ private fun StashNavGraph(
                 onBack = { navController.popBackStack() },
                 onOpenPost = { id -> navController.navigate(CommunityPostRoute(id)) },
                 onPost = posting.pick,
+            )
+        }
+
+        composable<SessionsRoute> {
+            com.stash.feature.community.sessions.SessionsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenPlayer = { playerSheet?.expand() },
+                onGoLive = { goLive?.begin?.invoke() },
+                onYourStation = { navController.navigate(YourStationRoute) { launchSingleTop = true } },
+                // The scaffold's recap sheet shows it: both read the one recorder.
+                onOpenRecap = hiltViewModel<com.stash.feature.nowplaying.session.SessionRecapViewModel>()::show,
+                onOpenStation = { id -> navController.navigate(StationRoute(id)) { launchSingleTop = true } },
+            )
+        }
+
+        composable<StationRoute> {
+            com.stash.feature.community.sessions.StationScreen(
+                onBack = { navController.popBackStack() },
+                onOpenPlayer = { playerSheet?.expand() },
+                onYourStation = { navController.navigate(YourStationRoute) { launchSingleTop = true } },
+            )
+        }
+
+        composable<YourStationRoute> {
+            com.stash.feature.community.sessions.YourStationScreen(
+                onBack = { navController.popBackStack() },
+                onGoLive = { goLive?.begin?.invoke() },
+                onOpenPlayer = { playerSheet?.expand() },
             )
         }
 

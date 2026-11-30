@@ -91,6 +91,7 @@ class StashPlaybackService : MediaLibraryService() {
     @Inject lateinit var hiResOutputController: com.stash.core.media.output.HiResOutputController
     @Inject lateinit var tuningController: com.stash.core.media.tuning.TuningController
     @Inject lateinit var trackDao: TrackDao
+    @Inject lateinit var songTunings: com.stash.core.data.audio.SongTunings
     @Inject lateinit var streamingPreference: com.stash.core.data.prefs.StreamingPreference
     @Inject lateinit var connectivity: com.stash.core.media.streaming.ConnectivityMonitor
 
@@ -175,6 +176,10 @@ class StashPlaybackService : MediaLibraryService() {
     @Inject lateinit var autoplayRadioPreference: com.stash.core.data.prefs.AutoplayRadioPreference
     @Inject lateinit var sharePreference: com.stash.core.data.share.SharePreference
     @Inject lateinit var playbackStateStore: com.stash.core.media.PlaybackStateStore
+    // Sessions (a station's public room): the Community key in each hello, a station's newer room, the listening time.
+    @Inject lateinit var communityKeyStore: com.stash.core.data.community.CommunityKeyStore
+    @Inject lateinit var stationsRepository: com.stash.core.data.community.StationsRepository
+    @Inject lateinit var stationHeard: com.stash.core.data.community.StationHeard
 
     /** Google Cast (spec 2026-10-06). */
     @Inject lateinit var castDevices: com.stash.core.media.cast.CastDevices
@@ -401,6 +406,20 @@ class StashPlaybackService : MediaLibraryService() {
          */
         internal const val IDLE_STOP_TIMEOUT_MS = 5 * 60_000L
 
+        /** The session of the computer this phone is the remote for (beside the phone's own). */
+        private const val COMPUTER_SESSION_ID = "stash-computer"
+
+        /** The media keys that go to the computer this phone is the remote for. */
+        internal fun computerButton(keyCode: Int): Boolean = keyCode in setOf(
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY,
+            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE,
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            android.view.KeyEvent.KEYCODE_HEADSETHOOK,
+            android.view.KeyEvent.KEYCODE_MEDIA_STOP,
+            android.view.KeyEvent.KEYCODE_MEDIA_NEXT,
+            android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+        )
+
         /**
          * Idle stop while casting. Stopping the service ends the cast session
          * (the speaker drops back to its idle screen and has to be picked
@@ -500,6 +519,18 @@ class StashPlaybackService : MediaLibraryService() {
     private var castWakeLock: android.os.PowerManager.WakeLock? = null
     private var castWifiLock: android.net.wifi.WifiManager.WifiLock? = null
     private val isCasting: Boolean get() = castPlayer?.isAttached == true
+
+    /**
+     * This phone as the remote for Stash on a computer: while one is attached, a session of its own ([computerSession], with
+     * [com.stash.core.media.computer.ComputerSessionPlayer]) puts what the computer plays in the notification, the lock screen,
+     * headphone buttons and the volume keys, in the phone's notification's place. The phone's session is left as it is: the
+     * app's player follows that one and must keep seeing the phone's own player.
+     */
+    @Inject lateinit var computerRemote: com.stash.core.media.computer.ComputerRemote
+    private var computerSession: MediaSession? = null
+    private var computerPlayer: com.stash.core.media.computer.ComputerSessionPlayer? = null
+    /** The attached computer's name while its session shows ("On Stash on DESKTOP" in the notification). */
+    @Volatile private var computerName: String? = null
 
     /** What the cast wrapper plays through: a Chromecast, or a linked browser (Remote v2). Null while it plays here. */
     private enum class CastKind { SPEAKER, BROWSER }
@@ -704,6 +735,8 @@ class StashPlaybackService : MediaLibraryService() {
                 // "On Chrome on Windows · <artist>" while a browser plays the queue (Remote v2 §6), as Listen Together's line.
                 val browser = browserOutputs.session.value?.takeIf { onBrowser }
                     ?.let { getString(R.string.cast_on_browser_line, it.name) }
+                    // The same line while the notification shows a computer this phone is the remote for.
+                    ?: computerName?.let { getString(R.string.cast_on_browser_line, it) }
                 if (!listenTogetherController.active.value && browser == null) return base
                 val together = if (listenTogetherController.active.value) togetherLine(listenTogetherController.state.value) else null
                 return listOfNotNull(together, browser, base).joinToString(" · ")
@@ -992,6 +1025,13 @@ class StashPlaybackService : MediaLibraryService() {
         // placeholder notification's channel/build pattern below.
         serviceScope.launch { observeSleepTimerState() }
 
+        // The computer this phone is the remote for, in the notification (logged at the wiring site).
+        android.util.Log.i("StashPlayback", "computer remote: following")
+        serviceScope.launch {
+            kotlinx.coroutines.flow.combine(computerRemote.attached, computerRemote.view) { live, view -> live to view }
+                .collect { (live, view) -> showComputer(live, view) }
+        }
+
         // Listen Together (spec 2026-09-24 §5). Logged at the wiring site: green unit tests say nothing about this line.
         // serviceScope is Dispatchers.Main.immediate, so the session (and enterSession/exitSession/configure) runs on main.
         listenTogetherSession = com.stash.core.media.listen.ListenTogetherSession(
@@ -1010,13 +1050,18 @@ class StashPlaybackService : MediaLibraryService() {
             displayName = { sharePreference.displayName() },
             clock = { android.os.SystemClock.elapsedRealtime() },
             guestsAddPreference = { sharePreference.guestsAddNow() },
+            autoAcceptPreference = { sharePreference.autoAcceptNow() },
+            communityKey = { communityKeyStore.key() },
+            stationRoom = { stationId -> stationsRepository.liveRoom(stationId) },
+            stationListened = { stationId, ms -> stationHeard.listened(stationId, ms) },
         ).also { it.start() }
         listenTogetherController.serviceAttached = true
-        android.util.Log.i("StashPlayback", "listen-together engine attached")
-        // The layout only differs by role, so rebuild it on a role change, not on every member or reaction update.
+        android.util.Log.i("StashPlayback", "listen-together engine attached (with Sessions: key, station room, listening time)")
+        // The layout only differs by role (and a session's host ends rather than leaves), so rebuild it on a change of
+        // those, not on every member or reaction update.
         serviceScope.launch {
             listenTogetherController.state
-                .map { (it as? com.stash.core.media.listen.ListenTogetherState.InRoom)?.isHost }
+                .map { (it as? com.stash.core.media.listen.ListenTogetherState.InRoom)?.let { r -> r.isHost to (r.session != null) } }
                 .distinctUntilChanged()
                 .collect { updateCustomLayout() }
         }
@@ -1254,6 +1299,51 @@ class StashPlaybackService : MediaLibraryService() {
         triggerNotificationUpdate()
         // Last: what waits for the phone to hold the queue again (the queue's "Play on this phone") may go on at once.
         browserOutputs.noteServed(false)
+    }
+
+    /**
+     * The attached computer ([live], shown as [view]) in the notification: its session opens while one is attached and this
+     * phone neither casts nor is in Listen Together (those own the notification), and closes when it goes.
+     */
+    @OptIn(UnstableApi::class)
+    private fun showComputer(live: com.stash.core.data.weblink.remote.ComputerLive?, view: com.stash.core.model.PlayerState?) {
+        val wanted = live != null && view != null && !destroying && !isCasting && !listenTogetherController.active.value
+        if (!wanted) {
+            closeComputerSession()
+            return
+        }
+        computerName = live!!.name
+        val player = computerPlayer ?: com.stash.core.media.computer.ComputerSessionPlayer(computerRemote).also { computerPlayer = it }
+        player.show(view, live.state.volume)
+        if (computerSession != null) return
+        val builder = MediaSession.Builder(this, player).setId(COMPUTER_SESSION_ID)
+        openPlayerIntent(this)?.let { openPlayer ->
+            builder.setSessionActivity(
+                android.app.PendingIntent.getActivity(
+                    this, 0, openPlayer,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+        }
+        val session = builder.build()
+        computerSession = session
+        addSession(session)
+        android.util.Log.i("StashPlayback", "computer remote: in the notification")
+        triggerNotificationUpdate()
+    }
+
+    /** The computer's session goes; the phone's notification is back (if it has one). Idempotent. */
+    @OptIn(UnstableApi::class)
+    private fun closeComputerSession() {
+        val session = computerSession ?: return
+        computerSession = null
+        computerName = null
+        removeSession(session)
+        session.release()
+        computerPlayer?.release()
+        computerPlayer = null
+        android.util.Log.i("StashPlayback", "computer remote: out of the notification")
+        if (!destroying) triggerNotificationUpdate()
     }
 
     /** What the speaker loads for [item]: a LAN URL from [castServer], plus the metadata it shows. */
@@ -1586,12 +1676,16 @@ class StashPlaybackService : MediaLibraryService() {
         // depth, rate). Per player: the crossfade spare reports its next song
         // early, and only becomes "the source" once its output is audible.
         val session = renderersFactory.outputSession
+        renderersFactory.onSongReading = { reading -> onSongReading(session, reading) }
         // Each player normalizes its OWN song: the crossfade spare primes the
         // next song (a transition on the spare), so it fades in at that song's
         // level while the master keeps the outgoing song's.
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateSessionLoudness(session, mediaItem)
+                renderersFactory.songMonitor?.restart()
+                followSessionTuning(session, mediaItem)
+                renderersFactory.tuningMonitor?.restart()
             }
         })
         player.addAnalyticsListener(object : AnalyticsListener {
@@ -1831,6 +1925,8 @@ class StashPlaybackService : MediaLibraryService() {
     private fun performIdleStop() {
         // A paused listener, or a host in a long pause, must not drop out of the session (spec §5).
         if (listenTogetherController.active.value) return
+        // The remote for a computer: its notification stays while the computer is there (gone after a minute unheard).
+        if (computerSession != null) return
         val master = activePlayer
         if (master != null && !isPlayerIdle(master.playWhenReady, master.playbackState)) {
             // Belt and braces: the ticker's view lagged reality somehow.
@@ -2021,6 +2117,95 @@ class StashPlaybackService : MediaLibraryService() {
         }
     }
 
+    /** Each player's watch on its current song's tuning (see [followSessionTuning]). Main thread only. */
+    private val tuningWatches = HashMap<com.stash.core.media.output.OutputSession, kotlinx.coroutines.Job>()
+
+    /** One play of a song on one player, for true tuning. Its fields are the main thread's. */
+    private class TuningPlay(val trackId: Long?) {
+        val live = com.stash.core.media.tuning.LiveTuning()
+
+        /** The song had no stored reading when it started: it is measured as it plays. */
+        var measuredLive = false
+
+        /** This play kept its own reading on the song: the row coming back isn't news. */
+        var storedOwn = false
+        var first = true
+    }
+
+    private val tuningPlays = java.util.concurrent.ConcurrentHashMap<com.stash.core.media.output.OutputSession, TuningPlay>()
+
+    /**
+     * Keeps [session]'s tuning offset at its current song's stored reading. A song with none starts as a
+     * standard recording (0) and is measured as it plays ([onSongReading]). The row is followed, so a whole-file
+     * reading that lands while the song plays (the background pass, or "Measure again") takes over at once.
+     */
+    private fun followSessionTuning(
+        session: com.stash.core.media.output.OutputSession,
+        mediaItem: MediaItem?,
+    ) {
+        tuningWatches.remove(session)?.cancel()
+        session.tuningCents = 0f
+        session.tuningLive = false
+        if (mediaItem == null) {
+            tuningPlays.remove(session)
+            return
+        }
+        val trackId = mediaItem.mediaId.toLongOrNull()
+        val play = TuningPlay(trackId)
+        tuningPlays[session] = play
+        if (trackId == null) {
+            // Not a library song: nothing stored to read, nowhere to keep a reading. Measured for this play.
+            play.measuredLive = true
+            session.tuningLive = true
+            return
+        }
+        tuningWatches[session] = serviceScope.launch {
+            songTunings.observe(trackId).collect { tuning ->
+                val notMeasured = tuning is com.stash.core.model.tuning.SongTuning.NotMeasured
+                if (play.first) {
+                    play.first = false
+                    if (notMeasured) {
+                        play.measuredLive = true
+                        session.tuningLive = true
+                    } else {
+                        session.tuningCents = tuning.appliedCents
+                    }
+                } else if (!notMeasured && !(play.measuredLive && play.storedOwn)) {
+                    // A whole-file reading arrived: it is better than what the first seconds said.
+                    play.measuredLive = false
+                    session.tuningLive = false
+                    session.tuningCents = tuning.appliedCents
+                }
+            }
+        }
+    }
+
+    /**
+     * A reading of [session]'s song so far, measured as it plays (a background thread calls this).
+     * [com.stash.core.media.tuning.LiveTuning] decides whether to shift by it and whether to keep it. A song with
+     * a file on this phone isn't kept from here: the background pass measures all of it.
+     */
+    private fun onSongReading(
+        session: com.stash.core.media.output.OutputSession,
+        reading: com.stash.core.media.tuning.TuningMonitor.Reading,
+    ) {
+        val play = tuningPlays[session] ?: return
+        serviceScope.launch {
+            if (tuningPlays[session] !== play || !play.measuredLive) return@launch
+            val decision = play.live.on(reading)
+            decision.applyCents?.let {
+                session.tuningCents = it
+                android.util.Log.i("TuningMonitor", "song reads %+.2f c of 440 after %.0f s as it plays: shifting by that".format(java.util.Locale.US, it, reading.seconds))
+            }
+            val store = decision.store ?: return@launch
+            val trackId = play.trackId ?: return@launch
+            val row = trackDao.getById(trackId) ?: return@launch
+            if (row.filePath?.let { java.io.File(it).exists() } == true) return@launch
+            play.storedOwn = true
+            trackDao.updateTuning(trackId, store.cents, store.confidence, System.currentTimeMillis())
+        }
+    }
+
     private var lastTrackId: Long? = null
     private var lastIsLiked: Boolean = false
     @Volatile private var sleepTimerActive: Boolean = false
@@ -2103,7 +2288,8 @@ class StashPlaybackService : MediaLibraryService() {
                 buttons.add(buildLeaveSessionButton())
             together is com.stash.core.media.listen.ListenTogetherState.InRoom -> {
                 if (likeable) buttons.add(buildLikeButton(isLiked))
-                buttons.add(buildLeaveSessionButton())
+                // A station's session is never handed on: its host's Leave ends it, so the button says so.
+                buttons.add(buildLeaveSessionButton(ends = together.session != null))
             }
             else -> {
                 if (likeable) buttons.add(buildLikeButton(isLiked))
@@ -2115,8 +2301,8 @@ class StashPlaybackService : MediaLibraryService() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun buildLeaveSessionButton(): CommandButton = CommandButton.Builder()
-        .setDisplayName("Leave session")
+    private fun buildLeaveSessionButton(ends: Boolean = false): CommandButton = CommandButton.Builder()
+        .setDisplayName(if (ends) "End session" else "Leave session")
         .setIconResId(R.drawable.ic_listen_leave)
         .setSessionCommand(SessionCommand(COMMAND_LEAVE_SESSION, android.os.Bundle.EMPTY))
         .build()
@@ -2207,6 +2393,9 @@ class StashPlaybackService : MediaLibraryService() {
      */
     @OptIn(UnstableApi::class)
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        // While the computer's session shows, it has the notification: the phone's (paused) one would only fight it for the slot.
+        val computer = computerSession
+        if (computer != null && session !== computer) return
         val inSession = ::listenTogetherController.isInitialized && listenTogetherController.active.value
         super.onUpdateNotification(session, startInForegroundRequired || inSession || isCasting)
     }
@@ -2264,6 +2453,7 @@ class StashPlaybackService : MediaLibraryService() {
         }
         castServer?.stop()
         releaseCastLocks()
+        closeComputerSession()
         serviceScope.cancel()
         // Release the session before the players; the engine owns BOTH players.
         mediaSession?.release()
@@ -2467,6 +2657,36 @@ class StashPlaybackService : MediaLibraryService() {
     // ---- MediaLibrarySession.Callback ----
 
     private inner class StashSessionCallback : MediaLibrarySession.Callback {
+
+        /**
+         * A headphone or Bluetooth button while the notification shows a computer this phone is the remote for: Android hands it
+         * to the phone's own session (the one that last played sound), but the listener means the music they hear, so it goes to
+         * the computer. Everything else is Media3's.
+         */
+        @OptIn(UnstableApi::class)
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            intent: Intent,
+        ): Boolean {
+            val player = computerPlayer?.takeIf { computerSession != null }
+                ?: return super.onMediaButtonEvent(session, controllerInfo, intent)
+            val event = androidx.core.content.IntentCompat.getParcelableExtra(
+                intent, Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java,
+            ) ?: return super.onMediaButtonEvent(session, controllerInfo, intent)
+            val handled = computerButton(event.keyCode)
+            if (!handled) return super.onMediaButtonEvent(session, controllerInfo, intent)
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                when (event.keyCode) {
+                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> player.play()
+                    android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_STOP -> player.pause()
+                    android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> player.seekToNext()
+                    android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> player.seekToPrevious()
+                    else -> if (player.playWhenReady) player.pause() else player.play() // play/pause, the headset's one button
+                }
+            }
+            return true
+        }
 
         @OptIn(UnstableApi::class)
         private suspend fun resolveMediaItem(item: MediaItem, controller: MediaSession.ControllerInfo): MediaItem {
