@@ -339,6 +339,109 @@ class WebLinkRepositoryTest {
         assertThat(store.identity()!!.name).isEqualTo("Studio")
     }
 
+    /** Chrome rotated the space to epoch 2 (every label sealed again under its key) while this phone held epoch 1: its key. */
+    private suspend fun rotatedElsewhere(chrome: FakeBrowser, ownLabelEpoch: Int = 2): ByteArray {
+        val sp = store.space()!!
+        val me = store.identity()!!
+        val space = server.spaces.getValue(sp.spaceId)
+        val k2 = SyncCrypto.randomBytes(32)
+        space.envelopes[me.deviceId to 2] = SyncKeys.sealKeyFor(k2, sp.spaceId, 2, me.deviceId, me.devicePub, space.devices.keys.sorted(), sp.k)
+        space.epoch = 2
+        space.devices.values.forEach { d ->
+            val mine = d.id == me.deviceId
+            val label = if (mine) SyncKeys.Label(me.name, "phone", d.id, me.devicePub) else chrome.label()
+            val (k, e) = if (mine && ownLabelEpoch == 1) sp.k to 1 else k2 to 2
+            d.labelCt = SyncCrypto.seal(SyncCrypto.dataKey(k, sp.spaceId), sp.spaceId, e, SyncCrypto.Place.label(d.id), SyncKeys.labelJson(label))
+        }
+        return k2
+    }
+
+    @Test fun `I1 - a rename after a rotation this phone hadn't read is written only under the new key`() = runTest {
+        val chrome = link("Chrome on Windows")
+        server.labelAnyEpoch = true // the Worker as deployed before it checked
+        val k2 = rotatedElsewhere(chrome)
+        val me = store.identity()!!
+        val space = server.spaces.getValue(store.space()!!.spaceId)
+        val written = mutableListOf<Int>()
+        server.afterLabel = { written += it.e }
+
+        assertThat(repo.rename(me.deviceId, "Studio")).isEqualTo(WebLinkResult.Ok)
+        // Caught up first: the good label the rotation sealed is never replaced by one of the old key, even for a moment.
+        assertThat(written).containsExactly(2)
+        val env = space.devices.getValue(me.deviceId).labelCt!!
+        val label = SyncKeys.readLabel(SyncCrypto.open(SyncCrypto.dataKey(k2, space.id), space.id, SyncCrypto.Place.label(me.deviceId), env), me.deviceId)
+        assertThat(label.name).isEqualTo("Studio")
+    }
+
+    @Test fun `I1 - this phone's own label left under an older key is sealed again at the next read of the list`() = runTest {
+        val chrome = link("Chrome on Windows")
+        // Rotated elsewhere, and this phone's label is listed under the key before it (a rename of a build without the check).
+        val k2 = rotatedElsewhere(chrome, ownLabelEpoch = 1)
+        val me = store.identity()!!
+        val space = server.spaces.getValue(store.space()!!.spaceId)
+
+        assertThat(repo.refresh()).isEqualTo(WebLinkResult.Ok)
+        // Else the next rotation by another device would remove this phone (only a label of the current key counts).
+        val env = space.devices.getValue(me.deviceId).labelCt!!
+        assertThat(env.e).isEqualTo(2)
+        val label = SyncKeys.readLabel(SyncCrypto.open(SyncCrypto.dataKey(k2, space.id), space.id, SyncCrypto.Place.label(me.deviceId), env), me.deviceId)
+        assertThat(label.name).isEqualTo("Pixel 5")
+        // Under the current key already: nothing more is written.
+        val puts = server.calls.count { it == "label-put" }
+        assertThat(repo.refresh()).isEqualTo(WebLinkResult.Ok)
+        assertThat(server.calls.count { it == "label-put" }).isEqualTo(puts)
+    }
+
+    // -- A device removed here (review M2) and an id that is no device's (review M7) --------------------------------------------
+
+    @Test fun `M2 - a service that keeps listing a removed browser never gets the new key sealed to it`() = runTest {
+        link("Chrome on Windows")
+        val firefox = link("Firefox on Mac")
+        val sid = store.space()!!.spaceId
+        val space = server.spaces.getValue(sid)
+        var lying = true
+        // It answers the removal, and goes on listing Firefox with its label of the current key (which still opens).
+        val liar = object : SyncApi by server {
+            override suspend fun removeDevice(auth: DeviceAuth, spaceId: String, deviceId: String): SyncResult<Unit> {
+                if (!lying || deviceId != firefox.deviceId) return server.removeDevice(auth, spaceId, deviceId)
+                server.calls += "remove:$deviceId"
+                space.rotationDue = true
+                return SyncResult.Ok(Unit)
+            }
+        }
+        val phone = WebLinkRepository(liar, store)
+
+        assertThat(phone.remove(firefox.deviceId)).isNotEqualTo(WebLinkResult.Ok)
+        assertThat(server.lastRotate).isNull()
+        assertThat(space.envelopes.keys).doesNotContain(firefox.deviceId to 2)
+        assertThat(space.epoch).isEqualTo(1)
+        assertThat(server.calls.count { it == "remove:${firefox.deviceId}" }).isGreaterThan(1) // removed again before a rotation
+
+        // Once the service lets it go, the rotation lands without it, and the mark goes with the old key.
+        lying = false
+        space.devices.remove(firefox.deviceId)
+        assertThat(phone.refresh()).isEqualTo(WebLinkResult.Ok)
+        assertThat(space.epoch).isEqualTo(2)
+        assertThat(server.lastRotate!!.envelopes.keys).doesNotContain(firefox.deviceId)
+        assertThat(store.notes()?.removedAt(2).orEmpty()).isEmpty()
+    }
+
+    @Test fun `M7 - an id the service lists that is no device id goes into no path, and Remove takes only a device id`() = runTest {
+        link("Chrome on Windows")
+        val space = server.spaces.getValue(store.space()!!.spaceId)
+        space.devices["../../account"] = FakeSyncServer.Dev("../../account", "web", "x", "y", null)
+        space.rotationDue = true
+
+        assertThat(repo.refresh()).isNotEqualTo(WebLinkResult.Ok)
+        assertThat(server.calls.filter { it.startsWith("remove:") }).isEmpty()
+        assertThat(server.calls).doesNotContain("rotate")
+        assertThat(space.epoch).isEqualTo(1)
+
+        assertThat(repo.remove("me")).isNotEqualTo(WebLinkResult.Ok)
+        assertThat(repo.remove("../../account")).isNotEqualTo(WebLinkResult.Ok)
+        assertThat(server.calls.filter { it.startsWith("remove:") }).isEmpty()
+    }
+
     @Test fun `unlink everything deletes the space and the local state`() = runTest {
         link("Chrome on Windows")
         val sp = store.space()!!

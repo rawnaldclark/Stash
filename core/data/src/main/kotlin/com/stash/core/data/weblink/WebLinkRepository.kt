@@ -3,7 +3,9 @@ package com.stash.core.data.weblink
 import android.util.Log
 import com.stash.core.data.weblink.account.AccountCrypto
 import com.stash.core.data.weblink.account.AccountKeys
+import com.stash.core.data.weblink.account.OwnEnding
 import com.stash.core.data.weblink.store.LinkIdentity
+import com.stash.core.data.weblink.store.LinkNotes
 import com.stash.core.data.weblink.store.LinkedSpace
 import com.stash.core.data.weblink.store.RosterEntry
 import com.stash.core.data.weblink.store.WebLinkStore
@@ -94,10 +96,12 @@ class WebLinkRepository @Inject constructor(
      * Renames a device. This phone: its label is re-sealed and written (`PUT …/devices/me/label`), so every device sees the new
      * name. Another device: a nickname kept on this phone, since only a device can rewrite its own label.
      *
-     * The service takes a label of any epoch, so one sealed under a key that a rotation elsewhere has just replaced (this phone
-     * hadn't caught up, or the rotation landed between the read and the write) would stay of the old epoch, which no device
-     * trusts ([openLabel]); and a rotation that read the old label carries the old name forward. So the space is read again
-     * after the write: when its key moved past the one the label was sealed under, the label is sealed again (review C9b).
+     * A label sealed under a key a rotation elsewhere has just replaced is of the old epoch, which no device trusts ([openLabel]):
+     * the next rotation by another device would remove this phone. The service took a label of any epoch until it checked
+     * (`409 epoch`, sync-v1 §3.6), so such a write could replace the good label that rotation sealed. So the space is read and
+     * this phone catches up (or rotates, if one is due) before it seals (review I1). A rotation can still land between that
+     * read and the write, and one that read the label before the write carries the old name forward: so the space is read
+     * again after the write, and when its key moved past the one the label was sealed under, it is sealed again (review C9b).
      */
     suspend fun rename(deviceId: String, name: String): WebLinkResult = guarded { renameLocked(deviceId, name) }
 
@@ -108,11 +112,11 @@ class WebLinkRepository @Inject constructor(
             store.saveRoster(store.roster().map { if (it.deviceId == deviceId) it.copy(nickname = clean) else it })
             return@withLock refreshLocked()
         }
+        // Caught up first: what is written is under the key the space is on (or nothing, when the link ended or can't settle).
+        refreshLocked().let { if (it !is WebLinkResult.Ok) return@withLock it }
         repeat(MAX_ROTATE_TRIES) {
             val sp = store.space() ?: return@withLock notLinked()
-            val label = SyncKeys.Label(clean, TYPE_PHONE, id.deviceId, id.devicePub)
-            val env = SyncCrypto.seal(SyncCrypto.dataKey(sp.k, sp.spaceId), sp.spaceId, sp.epoch, SyncCrypto.Place.label(id.deviceId), SyncKeys.labelJson(label))
-            when (val r = api.putMyLabel(auth(id), sp.spaceId, env)) {
+            when (val r = api.putMyLabel(auth(id), sp.spaceId, ownLabel(id, sp, clean))) {
                 is SyncResult.Ok -> {
                     store.setName(clean)
                     val res = refreshLocked()
@@ -135,13 +139,19 @@ class WebLinkRepository @Inject constructor(
     /**
      * Removes a device: cut off at once on the server, then this phone rotates the key so the removed device can't read
      * what comes next (spec §2.6, §5.2). Removing this phone itself is [unlinkEverything]'s job, not this.
+     *
+     * Only another device's id goes into the request's path: never this phone's, `me` (the service's word for the caller) nor
+     * anything that would make another path (review M7). The device is marked removed here before the request goes
+     * ([LinkNotes.removed], review M2): until the key moves on its label is still of the current epoch and would verify, so a
+     * service that went on listing it would be sealed the next key. A refusal keeps the mark (it never takes one back).
      */
     suspend fun remove(deviceId: String): WebLinkResult = guarded { removeLocked(deviceId) }
 
     private suspend fun removeLocked(deviceId: String): WebLinkResult = lock.withLock {
         val id = store.identity() ?: return@withLock notLinked()
         val sp = store.space() ?: return@withLock notLinked()
-        if (deviceId == id.deviceId) return@withLock WebLinkResult.Failed(WebLinkCopy.UNFINISHED)
+        if (deviceId == id.deviceId || !WebLinkIds.isDeviceId(deviceId)) return@withLock WebLinkResult.Failed(WebLinkCopy.UNFINISHED)
+        markRemoved(sp, deviceId)
         when (val r = api.removeDevice(auth(id), sp.spaceId, deviceId)) {
             is SyncResult.Ok -> Unit
             is SyncResult.Error -> when {
@@ -191,7 +201,7 @@ class WebLinkRepository @Inject constructor(
                 // sign-out, said as such (review C5). A definite refusal changed nothing: the mark goes back to what it was. An
                 // answer that may hide a landed request (none, or a 5xx) keeps it; a later read as a member clears it.
                 val before = accounts.ending()
-                accounts.markEnding(com.stash.core.data.weblink.account.OwnEnding.SIGN_OUT)
+                accounts.markEnding(OwnEnding.SIGN_OUT)
                 when (val r = api.removeDevice(auth(id), sp.spaceId, "me")) {
                     is SyncResult.Ok -> Unit
                     is SyncResult.Error -> if (!r.revoked && r.code != SyncErrorCode.NOT_FOUND) {
@@ -229,6 +239,32 @@ class WebLinkRepository @Inject constructor(
         }
     }
 
+    /** Marks [deviceId] removed here under [sp]'s key, kept before its removal's request goes (review M2). */
+    private suspend fun markRemoved(sp: LinkedSpace, deviceId: String) {
+        val notes = store.notes() ?: LinkNotes(sp.spaceId)
+        val marked = notes.removedAt(sp.epoch)
+        if (deviceId !in marked) store.saveNotes(notes.copy(removed = marked + deviceId, removedEpoch = sp.epoch))
+    }
+
+    /** The devices removed here while the key is [sp]'s: never sealed to, whatever the service lists (review M2). */
+    private suspend fun removedHere(sp: LinkedSpace): Set<String> = store.notes()?.removedAt(sp.epoch).orEmpty()
+
+    /**
+     * The key moved on to [epoch]: the devices removed here under an older one are no member's any more (their labels are of an
+     * older epoch, which never counts), so their marks go. They count for nothing already ([LinkNotes.removedAt]): a failure
+     * here only leaves the file as it was.
+     */
+    private suspend fun forgetRemoved(epoch: Int) {
+        try {
+            val notes = store.notes() ?: return
+            if (notes.removed.isNotEmpty() && notes.removedEpoch < epoch) store.saveNotes(notes.copy(removed = emptySet(), removedEpoch = 0))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "old removal marks kept for now: ${e.javaClass.simpleName}")
+        }
+    }
+
     // -------------------------------------------------------------------------------------------- shared with pairing
 
     /** Runs [block] under this repository's lock (pairing's final step: join or create, then save). */
@@ -263,8 +299,11 @@ class WebLinkRepository @Inject constructor(
                 is CatchUp.Done -> c.space
                 is CatchUp.Lost -> return c.result
             }
-            val (devices, roster) = verify(id, current, info, store.roster().associateBy { it.deviceId })
+            val (devices, roster) = verify(id, current, info, store.roster().associateBy { it.deviceId }, removedHere(current))
             store.saveRoster(roster)
+            // This phone's own label listed under an older key (a rename by a build before the service checked): sealed again,
+            // else the next rotation by another device would remove this phone (review I1). A rotation due seals it anyway.
+            if (!info.rotationDue && current.epoch == info.epoch) resealOwnLabel(id, current, info)?.let { return it }
             if (info.rotationDue && !rotated) {
                 rotated = true
                 when (val r = rotateLocked(id)) {
@@ -277,6 +316,26 @@ class WebLinkRepository @Inject constructor(
             }
             publish(devices, info, null)
             return WebLinkResult.Ok
+        }
+    }
+
+    /** This phone's label named [name], sealed under the key of [sp]'s epoch. */
+    private fun ownLabel(id: LinkIdentity, sp: LinkedSpace, name: String): SyncEnvelope = SyncCrypto.seal(
+        SyncCrypto.dataKey(sp.k, sp.spaceId), sp.spaceId, sp.epoch, SyncCrypto.Place.label(id.deviceId),
+        SyncKeys.labelJson(SyncKeys.Label(name, TYPE_PHONE, id.deviceId, id.devicePub)),
+    )
+
+    /**
+     * Seals this phone's own label again under [sp]'s key when [info] lists it under another epoch (or with none): only a label
+     * of the current key counts (sync-v1 §3.6), so another device's next rotation would remove this phone. A repair: a failure
+     * other than `revoked` is left for the next read. Null to go on, or the result when the link ended.
+     */
+    private suspend fun resealOwnLabel(id: LinkIdentity, sp: LinkedSpace, info: SpaceInfo): WebLinkResult? {
+        val mine = info.devices.firstOrNull { it.id == id.deviceId } ?: return null
+        if (mine.labelCt?.e == sp.epoch) return null
+        return when (val r = api.putMyLabel(auth(id), sp.spaceId, ownLabel(id, sp, id.name))) {
+            is SyncResult.Error -> if (r.revoked) unlinked() else null
+            else -> null
         }
     }
 
@@ -308,6 +367,7 @@ class WebLinkRepository @Inject constructor(
             }
             sp = sp.advanced(opened.k, opened.epoch)
             store.saveSpace(sp)
+            forgetRemoved(sp.epoch)
         }
         return CatchUp.Done(sp)
     }
@@ -321,13 +381,15 @@ class WebLinkRepository @Inject constructor(
      * Opens every member's label (under the current key only: [openLabel]), checks it names that device, and pins its key
      * (sync-v1 §3.6). Returns the list to show and the roster to keep: verified members with their pinned keys; a member
      * whose label carries another key keeps its old pin (and shows "Key changed"); one whose label isn't of the current
-     * epoch keeps its old pin and name, unverified, so the next rotation removes it first.
+     * epoch keeps its old pin and name, unverified, so the next rotation removes it first. One [removed] here under the
+     * current key is never verified nor pinned again, whatever its label (review M2).
      */
     internal fun verify(
         id: LinkIdentity,
         sp: LinkedSpace,
         info: SpaceInfo,
         pinned: Map<String, RosterEntry>,
+        removed: Set<String> = emptySet(),
     ): Pair<List<LinkedDevice>, List<RosterEntry>> {
         val devices = mutableListOf<LinkedDevice>()
         val roster = mutableListOf<RosterEntry>()
@@ -337,7 +399,7 @@ class WebLinkRepository @Inject constructor(
                 continue
             }
             val known = pinned[d.id]
-            val label = openLabel(sp, d)
+            val label = if (d.id in removed) null else openLabel(sp, d)
             val trust = when {
                 label == null -> DeviceTrust.NOT_VERIFIED
                 known != null && !SyncCrypto.sameBytes(known.pub, label.pub) -> DeviceTrust.KEY_CHANGED
@@ -376,10 +438,12 @@ class WebLinkRepository @Inject constructor(
     }
 
     /**
-     * Rotates the key (spec §5.2, sync-v1 §3.5): first removes every member it can't seal to (no label it opened, or a
-     * changed key), then seals a fresh K for the next epoch to each remaining member's pinned key, proven under the current
-     * K, re-seals their labels and the mirror config under it, and posts it all in one call. A changed device set is
-     * re-read and retried; another device rotating first is caught up with.
+     * Rotates the key (spec §5.2, sync-v1 §3.5): first removes every member it can't seal to (no label it opened, a changed
+     * key, or one removed here under the current key: [LinkNotes.removed]), then seals a fresh K for the next epoch to each
+     * remaining member's pinned key, proven under the current K, re-seals their labels and the mirror config under it, and
+     * posts it all in one call. A changed device set is re-read and retried; another device rotating first is caught up with.
+     * A listed id that is no device id stops it before any request names one (review M7): only a broken or hostile service
+     * lists one, it must go into no path, and a rotation must name every listed device.
      */
     internal suspend fun rotateLocked(id: LinkIdentity): WebLinkResult {
         repeat(MAX_ROTATE_TRIES) {
@@ -389,12 +453,14 @@ class WebLinkRepository @Inject constructor(
                 is SyncResult.Error -> return if (r.revoked) unlinked() else WebLinkResult.Failed(r.userMessage())
                 is SyncResult.Unreachable -> return WebLinkResult.Failed(WebLinkCopy.OFFLINE)
             }
+            if (info.devices.any { !WebLinkIds.isDeviceId(it.id) }) return WebLinkResult.Failed(WebLinkCopy.SOMETHING_WRONG)
             val sp = when (val c = catchUp(id, info.epoch)) {
                 is CatchUp.Done -> c.space
                 is CatchUp.Lost -> return c.result
             }
             if (!info.rotationDue) return WebLinkResult.Ok // someone else rotated meanwhile
-            val (devices, roster) = verify(id, sp, info, store.roster().associateBy { it.deviceId })
+            // Removed here and still listed: its label is still of the current epoch, so it would verify. Removed again first.
+            val (devices, roster) = verify(id, sp, info, store.roster().associateBy { it.deviceId }, removedHere(sp))
             store.saveRoster(roster)
             val unsealable = devices.filter { !it.isMe && it.trust != DeviceTrust.VERIFIED }
             if (unsealable.isNotEmpty()) {
@@ -459,6 +525,7 @@ class WebLinkRepository @Inject constructor(
             when (val r = api.rotate(auth(id), sp.spaceId, RotateBody(next, envelopes, labels, config, accountEpoch = account?.keyEpoch))) {
                 is SyncResult.Ok -> {
                     store.saveSpace(sp.advanced(newK, next))
+                    forgetRemoved(next)
                     Log.i(TAG, "rotated to epoch $next for ${members.size} devices")
                     return WebLinkResult.Ok
                 }
@@ -509,8 +576,8 @@ class WebLinkRepository @Inject constructor(
         accounts.forget()
         _status.value = WebLinkStatus.NotLinked
         val notice = when (own) {
-            com.stash.core.data.weblink.account.OwnEnding.SIGN_OUT -> WebLinkCopy.SIGNED_OUT_HERE
-            com.stash.core.data.weblink.account.OwnEnding.DELETE -> WebLinkCopy.ACCOUNT_DELETED
+            OwnEnding.SIGN_OUT -> WebLinkCopy.SIGNED_OUT_HERE
+            OwnEnding.DELETE -> WebLinkCopy.ACCOUNT_DELETED
             null -> if (inAccount) WebLinkCopy.SIGNED_OUT_ELSEWHERE else WebLinkCopy.unlinkedFrom(first)
         }
         if (ownEndings.get() == 0) _notice.value = notice

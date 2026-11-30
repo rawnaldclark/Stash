@@ -512,6 +512,9 @@ class FakeSyncServer : SyncApi {
      */
     var labelAnyEpoch = false
 
+    /** Called with each label the service took (`PUT …/devices/me/label`), in order. */
+    var afterLabel: (SyncEnvelope) -> Unit = {}
+
     override suspend fun putMyLabel(auth: DeviceAuth, spaceId: String, labelCt: SyncEnvelope): SyncResult<Unit> {
         calls += "label-put"
         forced("label-put")?.let { return it }
@@ -519,6 +522,7 @@ class FakeSyncServer : SyncApi {
         if (space.rotationDue) return err(409, SyncErrorCode.ROTATION_DUE)
         if (!labelAnyEpoch && labelCt.e != space.epoch) return err(409, SyncErrorCode.EPOCH, buildJsonObject { put("epoch", space.epoch) })
         me.labelCt = labelCt
+        afterLabel(labelCt)
         return SyncResult.Ok(Unit)
     }
 
@@ -858,7 +862,7 @@ class InMemoryWebLinkStore : WebLinkStore {
     override suspend fun createIdentity(name: String): LinkIdentity {
         val pair = SyncCrypto.newKeyPair()
         return LinkIdentity(WebLinkIds.newDeviceId(), SyncCrypto.randomBytes(32), SyncCrypto.rawPublicKey(pair.public as ECPublicKey), pair.private, name)
-            .also { id = it; sp = null; rosterList = emptyList(); rosterVersion.value++ }
+            .also { id = it; sp = null; rosterList = emptyList(); notesKept = null; rosterVersion.value++ }
     }
 
     override suspend fun setName(name: String) {
@@ -887,6 +891,19 @@ class InMemoryWebLinkStore : WebLinkStore {
         id = null
         sp = null
         rosterList = emptyList()
+        notesKept = null
         rosterVersion.value++
+    }
+
+    /** What [saveNotes] kept, as the real store's file holds it (only for the space it names). */
+    var notesKept: com.stash.core.data.weblink.store.LinkNotes? = null
+
+    override suspend fun notes(): com.stash.core.data.weblink.store.LinkNotes? {
+        val s = space() ?: return null
+        return notesKept?.takeIf { it.spaceId == s.spaceId } ?: com.stash.core.data.weblink.store.LinkNotes(s.spaceId)
+    }
+
+    override suspend fun saveNotes(notes: com.stash.core.data.weblink.store.LinkNotes) {
+        if (sp?.spaceId == notes.spaceId) notesKept = notes
     }
 }

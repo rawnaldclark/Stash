@@ -16,6 +16,9 @@ object WebLinkCopy {
     const val UPDATE_APP = "Update Stash to keep syncing."
     const val STORE_BUSY = "Can't read this phone's link right now. Try again in a moment."
 
+    /** The service listed a device id of no device's form (review M7): nothing is sent; the web's and the computer's words. */
+    const val SOMETHING_WRONG = "Something went wrong. Try again."
+
     /** An account's space is full (3 phones, 7 browsers and computers). */
     const val ACCOUNT_FULL = "Your Stash has all the devices it can hold. Sign one out first."
 

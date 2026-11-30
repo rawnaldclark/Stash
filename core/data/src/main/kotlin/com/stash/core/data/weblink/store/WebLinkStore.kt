@@ -108,6 +108,25 @@ class LinkedSpace(
     }
 }
 
+/**
+ * What this phone notes beside its link that is no secret and no key: kept on disk with the link, gone with it ([WebLinkStore.wipe],
+ * [WebLinkStore.createIdentity]), and only ever for [spaceId] (notes of another space count as none).
+ *
+ * @property removed devices this phone removed while the key was of [removedEpoch] (review M2). Marked before the removal's
+ *   request goes: until the key moves on, their labels are still of the current epoch and would verify, so a service that
+ *   went on listing one would have the new key sealed to it. A rotation never seals to one ([removedAt]) and removes it again
+ *   first; once the key moves past [removedEpoch] their labels are of an older epoch, which never counts (sync-v1 §3.6).
+ */
+@kotlinx.serialization.Serializable
+data class LinkNotes(
+    val spaceId: String,
+    val removed: Set<String> = emptySet(),
+    val removedEpoch: Int = 0,
+) {
+    /** The devices removed here while the key is the one of [epoch]: none once the key moved on. */
+    fun removedAt(epoch: Int): Set<String> = if (removedEpoch == epoch) removed else emptySet()
+}
+
 /** One verified member (sync-v1 §3.6): id, type, the name in its label, its pinned key, and this phone's nickname for it. */
 data class RosterEntry(
     val deviceId: String,
@@ -154,4 +173,13 @@ interface WebLinkStore {
 
     /** Unlinked: forgets the space, the roster, the identity and the device key. The library is never touched. */
     suspend fun wipe()
+
+    /**
+     * The [LinkNotes] of the space this phone is in: empty ones when none were written for it, null when it is in no space.
+     * Throws [LinkStoreUnavailable] when they can't be read just now.
+     */
+    suspend fun notes(): LinkNotes? = space()?.let { LinkNotes(it.spaceId) }
+
+    /** Writes [notes] (only for the space this phone is in; others are dropped). Throws when they can't be kept. */
+    suspend fun saveNotes(notes: LinkNotes) = Unit
 }
