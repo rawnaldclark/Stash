@@ -88,11 +88,8 @@ fun SettingsLosslessSourcesScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // Their own Tidal login: unlimited, so the supporter unlock stops applying.
-                val tidalLogin: TidalLoginViewModel = hiltViewModel()
-                val tidalLoggedIn by tidalLogin.loggedIn.collectAsStateWithLifecycle()
-                if (!tidalLoggedIn) SupporterSection()
-                TidalAccountSection(tidalLogin)
+                // Unlimited for Ko-fi supporters: the claim, or the relay's "supporter" status.
+                SupporterSection()
 
                 // Direct Qobuz — the listener's own account, signed
                 // locally against www.qobuz.com. The warning shows when no
@@ -205,7 +202,7 @@ fun SettingsLosslessSourcesScreen(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Button(
-                                    onClick = { viewModel.onConnectQobuzToken(qobuzToken) },
+                                    onClick = { viewModel.onConnectQobuzToken(qobuzToken) { qobuzToken = "" } },
                                     enabled = !qobuzConnecting && qobuzToken.isNotBlank(),
                                 ) {
                                     Text(stringResource(R.string.settings_connect))
