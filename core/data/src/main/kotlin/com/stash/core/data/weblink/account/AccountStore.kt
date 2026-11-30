@@ -220,6 +220,9 @@ interface AccountKeys {
     /** This phone's own ending whose answer it never got ([markEnding]), or null. */
     suspend fun ending(): OwnEnding? = null
 
+    /** This phone is in an account's space: signed in here, or added to it by a code (as the space last said). */
+    suspend fun inAccount(): Boolean = false
+
     /** No accounts: what a build with the flag off, and every test of the plain link, uses. */
     object None : AccountKeys {
         override suspend fun keyFor(spaceId: String, keyEpoch: Int): AccountKey? = null
@@ -326,6 +329,8 @@ class AccountKeeper @Inject constructor(
     }
 
     override suspend fun ending(): OwnEnding? = current()?.ending
+
+    override suspend fun inAccount(): Boolean = _memberOf.value != null || current() != null
 
     override suspend fun spaceSeen(spaceId: String, account: SpaceAccount?) {
         _memberOf.value = account?.name

@@ -35,6 +35,14 @@ object WebLinkCopy {
 
     /** This phone's own "Delete account", finished after its answer was lost: the words the page says for it ("account_deleted"). */
     const val ACCOUNT_DELETED = "Your account is deleted. This phone keeps its library."
+
+    /**
+     * This phone was in an account's space and another device ended its link there ("Sign out everywhere", "Delete account",
+     * or signing this phone out): the web's and the desktop's words ("You were signed out of your Stash on this browser." /
+     * "… on this computer.", and the desktop's "Your library is still here. Sign in again to sync it."), never "Unlinked
+     * from" a device that did nothing.
+     */
+    const val SIGNED_OUT_ELSEWHERE = "You were signed out of your Stash on this phone. Your library is still here. Sign in again to sync it."
 }
 
 /** How far this phone trusts a member's key (sync-v1 §3.6). */

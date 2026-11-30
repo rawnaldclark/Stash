@@ -38,7 +38,10 @@ class WebLinkRepository @Inject constructor(
     private val _status = MutableStateFlow<WebLinkStatus>(WebLinkStatus.Loading)
     val status: StateFlow<WebLinkStatus> = _status.asStateFlow()
 
-    /** A one-time notice ("Unlinked from Chrome on Windows.") for the screen to show once; null when shown. */
+    /**
+     * A one-time notice for the screen to show once ("Unlinked from Chrome on Windows.", or in an account's space "You were
+     * signed out of your Stash on this phone. …"); null when shown.
+     */
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice.asStateFlow()
 
@@ -473,18 +476,29 @@ class WebLinkRepository @Inject constructor(
     }
 
     /**
-     * Deletes the local link state after a `401 revoked` (or a lost key): the library stays as it is. Says "Unlinked from …"
-     * once, unless this phone is ending the link itself ([endingOwnLink]).
+     * Deletes the local link state after a `401 revoked` (or a lost key): the library stays as it is. Says once what happened,
+     * unless this phone is ending the link itself right now ([endingOwnLink]): its own ending whose answer was lost in its
+     * own words ([WebLinkCopy.SIGNED_OUT_HERE], [WebLinkCopy.ACCOUNT_DELETED]); in an account's space, that it was signed
+     * out ([WebLinkCopy.SIGNED_OUT_ELSEWHERE]); a plain link, "Unlinked from …" as before.
      */
     internal suspend fun unlinked(selfRemove: Boolean = false): WebLinkResult {
         val first = store.roster().firstOrNull { it.type == TYPE_WEB }?.displayName ?: "Stash on the web"
-        // Asked before the account's state goes with the link: this phone's own ending whose answer was lost (review C5).
+        // Asked before the account's state goes with the link: this phone's own ending whose answer was lost (review C5), and
+        // whether the link was an account's (then another device's sign-out or deletion ended it: never "Unlinked from" a
+        // device that did nothing).
         val own = try {
             accounts.ending()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             null
+        }
+        val inAccount = try {
+            accounts.inAccount()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
         }
         if (selfRemove) {
             val id = store.identity()
@@ -497,7 +511,7 @@ class WebLinkRepository @Inject constructor(
         val notice = when (own) {
             com.stash.core.data.weblink.account.OwnEnding.SIGN_OUT -> WebLinkCopy.SIGNED_OUT_HERE
             com.stash.core.data.weblink.account.OwnEnding.DELETE -> WebLinkCopy.ACCOUNT_DELETED
-            null -> WebLinkCopy.unlinkedFrom(first)
+            null -> if (inAccount) WebLinkCopy.SIGNED_OUT_ELSEWHERE else WebLinkCopy.unlinkedFrom(first)
         }
         if (ownEndings.get() == 0) _notice.value = notice
         return WebLinkResult.Unlinked(notice)

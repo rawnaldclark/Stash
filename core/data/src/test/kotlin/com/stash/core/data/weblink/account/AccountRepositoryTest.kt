@@ -899,8 +899,31 @@ class AccountRepositoryTest {
         // Later another device signs this phone out.
         server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
         assertThat(repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
-        assertThat(repo.notice.value).isNotEqualTo(WebLinkCopy.SIGNED_OUT_HERE)
-        assertThat(repo.notice.value).isNotNull()
+        assertThat(repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
+    }
+
+    // -- The account ended on another device: said as what happened, naming no device that did nothing ----------------------
+
+    @Test fun `signed out everywhere on another device - this phone says it was signed out of its Stash`() = runTest {
+        a.link() // a browser in the space: the old notice named it
+        aCreates()
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(ok)
+
+        b.accounts.refresh()
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
+    }
+
+    @Test fun `the account deleted on another device - this phone says it was signed out of its Stash`() = runTest {
+        a.link()
+        aCreates()
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(a.accounts.deleteAccount(PASSWORD)).isEqualTo(ok)
+
+        b.accounts.refresh()
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
     }
 
     @Test fun `C5 - a wrong password leaves no mark of a deletion`() = runTest {
