@@ -23,7 +23,9 @@ import com.stash.core.data.weblink.mirror.FirstMergeChoice
 import com.stash.core.data.weblink.mirror.InMemoryMirrorStore
 import com.stash.core.data.weblink.mirror.Kind
 import com.stash.core.data.weblink.mirror.MirrorEngine
+import com.stash.core.data.weblink.mirror.MirrorOp
 import com.stash.core.data.weblink.mirror.MirrorRun
+import com.stash.core.data.weblink.mirror.MirrorWire
 import com.stash.core.data.weblink.mirror.song
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -93,6 +95,15 @@ class AccountRepositoryTest {
             return AccountRepository(server, store, WebLinkRepository(server, store, k), k, quick, null, { model })
         }
         suspend fun sync(): MirrorRun = engine.sync().also { clock += 1_000 }
+
+        /** The ops this phone wrote that are still in the log (after the last snapshot), opened with its keys. */
+        suspend fun sentOps(): List<MirrorOp> {
+            val sp = store.space()!!
+            return server.spaces.getValue(sp.spaceId).log.filter { it.device == me }.flatMap {
+                val k = SyncCrypto.dataKey(sp.keyFor(it.env.e)!!, sp.spaceId)
+                MirrorWire.readOps(SyncCrypto.open(k, sp.spaceId, SyncCrypto.Place.LOG, it.env)).ops
+            }
+        }
 
         suspend fun link(name: String = "Chrome on Windows"): FakeBrowser {
             val b = FakeBrowser(server, name = name)
@@ -461,6 +472,50 @@ class AccountRepositoryTest {
         b.sync()
         assertThat(a.lib.playlists).isEmpty()
         assertThat(b.lib.playlists).isEmpty()
+    }
+
+    private fun FakeMirrorLibrary.shown() = playlists.values.map { it.name to it.items.map { s -> s.title } }
+
+    @Test fun `signing out of this phone and back in keeps one copy of each playlist, and sends nothing for it (same songs = one)`() = runTest {
+        a.lib.addPlaylist("Late night", listOf(song("Gooey"), song("Angel"), song("Roads")))
+        aCreates()
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        val ids = a.engine.status.value.config!!.ids
+        assertThat(a.accounts.signOut()).isEqualTo(ok)
+        // Signed out, the mirror forgot which playlist here is the account's; meanwhile a song went here and the order changed.
+        a.lib.playlists.values.single().items = listOf(song("Roads"), song("Gooey"))
+        assertThat(a.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        // Every song here is one of the account's: it is the account's playlist again, with its songs in its order, under its id.
+        assertThat(a.lib.shown()).containsExactly("Late night" to listOf("Gooey", "Angel", "Roads"))
+        assertThat(a.engine.status.value.config!!.ids).isEqualTo(ids)
+        assertThat(a.engine.status.value.mirrored.keys).containsExactly(ids.single())
+        assertThat(a.sentOps().filterIsInstance<MirrorOp.Pl>()).isEmpty()
+        // Nor on the next run: its base is the account's version.
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(a.sentOps().filterIsInstance<MirrorOp.Pl>()).isEmpty()
+        // Another phone signing in finds one "Late night".
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        b.accounts.firstSync()
+        assertThat(b.lib.shown()).containsExactly("Late night" to listOf("Gooey", "Angel", "Roads"))
+    }
+
+    @Test fun `a phone signing in that holds the account's playlist keeps one, a song more keeps two (same songs = one)`() = runTest {
+        a.lib.addPlaylist("Late night", listOf(song("Gooey"), song("Angel")))
+        a.lib.addPlaylist("Morning", listOf(song("Roads")))
+        aCreates()
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        // The other phone held both before it signed in: "Late night" in another order, "Morning" with a song more.
+        b.lib.addPlaylist("Late night", listOf(song("Angel"), song("Gooey")))
+        b.lib.addPlaylist("Morning", listOf(song("Roads"), song("Sun")))
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        b.accounts.firstSync()
+        assertThat(b.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(b.lib.shown()).containsExactly("Late night" to listOf("Gooey", "Angel"), "Morning" to listOf("Roads", "Sun"), "Morning" to listOf("Roads"))
+        // Only the playlist that differs went out.
+        assertThat(b.sentOps().filterIsInstance<MirrorOp.Pl>().map { it.name to it.items?.map { s -> s.title } }).containsExactly("Morning" to listOf("Roads", "Sun"))
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(a.lib.shown()).containsExactly("Late night" to listOf("Gooey", "Angel"), "Morning" to listOf("Roads"), "Morning" to listOf("Roads", "Sun"))
     }
 
     @Test fun `the same likes on both sides ask nothing`() = runTest {

@@ -559,10 +559,20 @@ class MirrorEngine internal constructor(
             }
             change.newOnes?.let { next = next.copy(newOnes = it) }
             val ids = next.ids.toMutableList()
+            // "Same songs = one" (sync-v1 §7.4): a playlist the space already holds song for song becomes that one, before any id
+            // is minted for it; made so only once the settings are in. Only where this phone takes the space's playlists in.
+            val adopt = ArrayList<Adoption>()
             if (change.add.isNotEmpty()) {
                 val local = lib.playlists().associateBy { it.id }
+                if (next.playlists.dir.phoneApplies) {
+                    val mapped = r.map.values.mapTo(HashSet()) { it.localId }
+                    val adding = change.add.mapNotNull { local[it] }.filter { it.id !in mapped && !it.ro }
+                    val view = MirrorView.sinceFilter(r.view, next)
+                    adopt += adoption(c, adding, next.ids.mapNotNull { id -> view.playlists[id]?.let { vp -> id to BasePl(vp.name, vp.items, vp.follow, vp.ro, vp.at, vp.hash) } })
+                }
                 for (pid in change.add) {
                     val p = local[pid] ?: continue
+                    if (adopt.any { it.localId == pid }) continue
                     val mid = r.map.entries.firstOrNull { it.value.localId == pid }?.key ?: mintId()
                     if (mid !in ids) ids += mid
                     r.map = r.map + (mid to MappedPl(pid, FollowRec.of(p.follow)))
@@ -587,6 +597,7 @@ class MirrorEngine internal constructor(
                     if (next.newOnes && !cur.newOnes) r.newOnesFrom = clock()
                     r.configJson = MirrorWire.configJson(next)
                     c.cfg = next
+                    for (a in adopt) adoptOne(c, a)
                     return
                 }
                 is SyncResult.Error -> {
@@ -704,10 +715,9 @@ class MirrorEngine internal constructor(
             lib.addPlays(st.plays.filter { it.device != c.me && it.playedAt >= r.clearMark }.map { PlayRec(it.s, it.playedAt, it.device) })
         }
         if (joinedNow(c, Kind.PLAYLISTS) && st.uptoSeq > cfg.playlists.since && cfg.playlists.dir.phoneApplies) {
-            for (p in st.playlists) {
-                if (p.id !in cfg.ids || p.ro) continue
-                applyPl(c, MirrorOp.Pl(p.id, p.at, p.hash, p.name, p.items, p.follow, p.ro), p.hash)
-            }
+            val arriving = st.playlists.filter { it.id in cfg.ids && !it.ro }.map { p -> Arrival(MirrorOp.Pl(p.id, p.at, p.hash, p.name, p.items, p.follow, p.ro), p.hash) }
+            val adopted = adoptArriving(c, arriving)
+            for (a in arriving) if (a !in adopted) applyPl(c, a.op, a.hash)
         }
         r.seen = st.uptoSeq
         r.snapUpto = st.uptoSeq
@@ -756,10 +766,10 @@ class MirrorEngine internal constructor(
             flush()
         }
         if (cfg.playlists.dir != Dir.OFF && joinedNow(c, Kind.PLAYLISTS) && cfg.playlists.dir.phoneApplies) {
-            for (o in ops) {
-                if (o !is MirrorOp.Pl || o.id !in cfg.ids) continue
-                applyPl(c, o, MirrorView.hashOf(o))
-            }
+            val arriving = ops.filterIsInstance<MirrorOp.Pl>().filter { it.id in cfg.ids }.map { Arrival(it, MirrorView.hashOf(it)) }
+            // "Same songs = one" first; the version a playlist here became is not applied again (later ones of its id are).
+            val adopted = adoptArriving(c, arriving)
+            for (a in arriving) if (a !in adopted) applyPl(c, a.op, a.hash)
         }
     }
 
@@ -944,6 +954,73 @@ class MirrorEngine internal constructor(
         }
     }
 
+    /** A playlist here that becomes one of the space's ([adoption]): its library id, the mirror id, and that version. */
+    private class Adoption(val localId: Long, val mid: String, val v: BasePl)
+
+    /** A chosen playlist's version arriving here (joined, pulled, or read from a snapshot), with its hash. */
+    private class Arrival(val op: MirrorOp.Pl, val hash: String)
+
+    /**
+     * "Same songs = one" (sync-v1 §7.4): which of [here] (this phone's playlists with no mirror id, in the library's order) become
+     * one of the space's chosen playlists [there] (in `playlists.ids` order), by [FirstMerge.adopt]. Offered are only versions
+     * this phone never agreed on: none of its playlists maps to it, no base, no delete of its own waiting, not let go (so a
+     * playlist it held and lost is never filled again from a copy here). Only a playlist with the name and follow of an offered
+     * one is read whole (the rule needs its songs; the others can't match).
+     */
+    private suspend fun adoption(c: Ctx, here: List<LocalPlaylist>, there: List<Pair<String, BasePl>>): List<Adoption> {
+        val r = c.r
+        val offered = there.filter { (id, v) -> v.items != null && !v.ro && id !in r.map && id !in r.basePlaylists && id !in r.everywhere && id !in r.letGo }
+        if (here.isEmpty() || offered.isEmpty()) return emptyList()
+        val wanted = offered.mapTo(HashSet()) { (_, v) -> SongKey.fold(v.name) to v.follow?.id }
+        val mapped = r.map.values.mapTo(HashSet()) { it.localId }
+        val cands = here.filter { it.id !in mapped && !it.ro && (SongKey.fold(it.name) to it.follow?.id) in wanted }
+            .mapNotNull { p -> lib.playlist(p.id)?.let { p.id to it } }
+        val to = FirstMerge.adopt(
+            cands.map { (_, v) -> FirstMerge.AdoptHere(v.name, v.items, v.follow?.id, ro = v.ro) },
+            offered.map { (id, v) -> FirstMerge.AdoptThere(id, v.name, v.items, v.follow?.id) },
+        )
+        return to.mapIndexedNotNull { i, mid -> mid?.let { m -> Adoption(cands[i].first, m, offered.first { it.first == m }.second) } }
+    }
+
+    /**
+     * Playlist [Adoption.localId] becomes the space's playlist [Adoption.mid] at version [Adoption.v]: the space's name and songs
+     * (in its order) written here first, and only then the mapping, the songs it can't hold (ghosts) and that version as the
+     * base. So the next diff finds it equal to its base and sends nothing; a base moved while the old songs were still here
+     * would read the space's extra songs as removed here.
+     */
+    private suspend fun adoptOne(c: Ctx, a: Adoption) {
+        val r = c.r
+        val items = a.v.items ?: return
+        val put = lib.putPlaylist(a.localId, a.mid, a.v.name, items)
+        r.map = r.map + (a.mid to MappedPl(put.id, a.v.follow))
+        r.ghosts = ghostsOf(items, put.held, lib.playlist(put.id)?.items.orEmpty()).let { g ->
+            if (g.isEmpty()) r.ghosts - a.mid else r.ghosts + (a.mid to g)
+        }
+        moveBase(r, a.mid, a.v)
+    }
+
+    /**
+     * "Same songs = one" as the space's playlists arrive: each arriving one (the first version of its id) is offered, in
+     * `playlists.ids` order, to this phone's playlists with no mirror id. The arrivals a playlist here became: that version is
+     * here with it as the base, so it is not applied again.
+     */
+    private suspend fun adoptArriving(c: Ctx, arriving: List<Arrival>): Set<Arrival> {
+        if (arriving.isEmpty() || !c.cfg.playlists.dir.phoneApplies) return emptySet()
+        val first = LinkedHashMap<String, Arrival>()
+        for (a in arriving) first.putIfAbsent(a.op.id, a)
+        val there = c.cfg.ids.mapNotNull { id ->
+            first[id]?.let { a -> id to BasePl(a.op.name, a.op.items, FollowRec.of(a.op.follow), a.op.ro, a.op.at, a.hash) }
+        }
+        // Most runs only bring edits of playlists mapped here already: then the library isn't read at all.
+        if (there.none { (id, _) -> id !in c.r.map && id !in c.r.basePlaylists }) return emptySet()
+        val done = HashSet<Arrival>()
+        for (a in adoption(c, lib.playlists(), there)) {
+            adoptOne(c, a)
+            done += first.getValue(a.mid)
+        }
+        return done
+    }
+
     /**
      * [mid]'s base becomes [next]; the one it replaces joins the last [PAST_BASES] kept, which a concurrent op can name as its
      * `parent`. Without them, this phone's own pushed edit was the base when the other side's concurrent edit arrived, and
@@ -1000,15 +1077,19 @@ class MirrorEngine internal constructor(
                     // Joined again (turned off and on): the old base describes another time, so it goes (sync-v1 §7.4).
                     r.basePlaylists = emptyMap()
                     r.pastPlaylists = emptyMap()
+                    val arriving = ArrayList<Arrival>()
                     for ((id, vp) in view.playlists) {
                         if (id !in cfg.ids || id in r.letGo) continue
                         val op = MirrorOp.Pl(id, vp.at, vp.hash, vp.name, vp.items, vp.follow?.follow(), vp.ro)
                         if (kc.dir.phoneApplies && !vp.ro) {
-                            applyPl(c, op, vp.hash)
+                            arriving += Arrival(op, vp.hash)
                         } else if (r.basePlaylists[id] == null) {
                             r.basePlaylists = r.basePlaylists + (id to BasePl(vp.name, vp.items, vp.follow, vp.ro, vp.at, vp.hash))
                         }
                     }
+                    // "Same songs = one" first: a playlist here that one of these holds song for song becomes it, not a second copy.
+                    val adopted = adoptArriving(c, arriving)
+                    for (a in arriving) if (a !in adopted) applyPl(c, a.op, a.hash)
                     joinedKind(c, k)
                 }
             }

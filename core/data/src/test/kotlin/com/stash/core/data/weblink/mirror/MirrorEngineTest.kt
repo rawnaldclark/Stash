@@ -831,6 +831,50 @@ class MirrorEngineTest {
         assertThat(lib.playlists.getValue(synced).items.map { it.title }).containsExactly("S1")
     }
 
+    @Test fun `same songs are one - a phone that forgot which playlist is which joins again with no second copy, and sends nothing`() = runTest {
+        link()
+        val p = lib.addPlaylist("Run", listOf(song("R1"), song("R2"), song("R3")))
+        engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.BOTH), add = listOf(p)))
+        run()
+        val mid = web.config()!!.ids.single()
+        val sent = web.ops(me).filterIsInstance<MirrorOp.Pl>().size
+        // The mirror's state goes (as at a sign-out); meanwhile the playlist here lost a song and its order changed.
+        engine.forget()
+        lib.playlists.getValue(p).items = listOf(song("R3"), song("R1"))
+        // The first try fails while it writes the space's songs here: no mapping and no base yet, so nothing can be read as
+        // removed here and sent.
+        lib.failPut = true
+        assertThat(run()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(lib.playlists.getValue(p).items.map { it.title }).containsExactly("R3", "R1").inOrder()
+        assertThat(records.record?.map.orEmpty()).isEmpty()
+        assertThat(records.record?.basePlaylists.orEmpty()).isEmpty()
+        lib.failPut = false
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        // One "Run": the space's, its songs in its order, under its id.
+        assertThat(lib.playlists.values.map { it.name to it.items.map { s -> s.title } }).containsExactly("Run" to listOf("R1", "R2", "R3"))
+        assertThat(engine.status.value.mirrored).containsExactly(mid, p)
+        assertThat(web.config()!!.ids).containsExactly(mid)
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>()).hasSize(sent)
+    }
+
+    @Test fun `same songs are one - a playlist the web adds that this phone holds song for song becomes the one here`() = runTest {
+        link()
+        web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00001"))
+        val since = web.head
+        web.post(MirrorOp.Pl("m_WebPlaylist00001", web.at(), null, "Gym", listOf(song("G1"))), MirrorOp.Joined(Kind.PLAYLISTS, since))
+        run()
+        // Made here and not mirrored ("new playlists too" is off); the web then adds a playlist of that name holding its songs.
+        val mine = lib.addPlaylist("Gym", listOf(song("G2")))
+        web.configure(ids = listOf("m_WebPlaylist00001", "m_WebPlaylist00002"))
+        web.post(MirrorOp.Pl("m_WebPlaylist00002", web.at(), null, "Gym", listOf(song("G2"), song("G3"))))
+        run()
+        assertThat(lib.playlists).hasSize(2)
+        assertThat(lib.playlists.getValue(mine).items.map { it.title }).containsExactly("G2", "G3").inOrder()
+        assertThat(engine.status.value.mirrored["m_WebPlaylist00002"]).isEqualTo(mine)
+        assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>()).isEmpty()
+    }
+
     @Test fun `playlists turned off and on again start from a fresh base`() = runTest {
         link()
         val p = lib.addPlaylist("Run", listOf(song("R1")))
