@@ -82,6 +82,17 @@ class WebLinkRepositoryTest {
         assertThat(legacy.previousKeys()).isSameInstanceAs(k1)
     }
 
+    @Test fun `I2 - nine key changes with no snapshot between keep every older key`() = runTest {
+        link("Chrome on Windows")
+        val k1 = store.space()!!.k
+        repeat(9) { n -> assertThat(repo.remove(link("Firefox $n").deviceId)).isEqualTo(WebLinkResult.Ok) }
+        val sp = store.space()!!
+        assertThat(sp.epoch).isEqualTo(10)
+        // The log may still hold entries under the first key: no key goes before a snapshot under a newer one lands.
+        assertThat(sp.keyFor(1)?.let(Base64Url::encode)).isEqualTo(Base64Url.encode(k1))
+        assertThat((1 until sp.epoch).map { sp.keyFor(it) }).doesNotContain(null)
+    }
+
     @Test fun `a rotation re-seals the mirror config under the new key`() = runTest {
         link("Chrome on Windows")
         val gone = link("Firefox on Mac")

@@ -81,8 +81,13 @@ class LinkedSpace(
     }
 
     companion object {
-        /** How many previous keys are kept: a device further behind walks the key envelopes from its own key anyway. */
-        const val KEPT_EPOCHS = 8
+        /**
+         * How many previous keys are kept: the server keeps key envelopes for the last 32 epochs (sync-v1 §3.5), and the web and
+         * the computer keep as many. Only a snapshot that landed under a newer key drops older ones ([droppedBefore]); a walk
+         * across key changes ([advanced]) or this phone's own rotation drops nothing short of this bound, else two key changes
+         * before anyone compacted would leave log entries no key here opens (review I2).
+         */
+        const val KEPT_EPOCHS = 32
 
         private const val KEY_BYTES = 32
 
