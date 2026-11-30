@@ -303,6 +303,31 @@ class WebLinkRepositoryTest {
         assertThat(server.spaces.getValue(sp.spaceId).devices.getValue(me.deviceId).labelCt!!.e).isEqualTo(2)
     }
 
+    @Test fun `C9b - a rename sealed under a key a rotation just replaced is sealed again under the new one`() = runTest {
+        val chrome = link("Chrome on Windows")
+        server.labelAnyEpoch = true // as the deployed Worker
+        val sp = store.space()!!
+        val me = store.identity()!!
+        val space = server.spaces.getValue(sp.spaceId)
+        // Chrome rotates to epoch 2, sealing every label again; this phone hasn't read the space since (it holds epoch 1).
+        val k2 = SyncCrypto.randomBytes(32)
+        space.envelopes[me.deviceId to 2] = SyncKeys.sealKeyFor(k2, sp.spaceId, 2, me.deviceId, me.devicePub, space.devices.keys.sorted(), sp.k)
+        space.epoch = 2
+        space.devices.values.forEach { d ->
+            val label = if (d.id == me.deviceId) SyncKeys.Label("Pixel 5", "phone", d.id, me.devicePub) else chrome.label()
+            d.labelCt = SyncCrypto.seal(SyncCrypto.dataKey(k2, sp.spaceId), sp.spaceId, 2, SyncCrypto.Place.label(d.id), SyncKeys.labelJson(label))
+        }
+
+        // The phone renames itself under the key it holds (epoch 1), and the service takes it.
+        assertThat(repo.rename(me.deviceId, "Studio")).isEqualTo(WebLinkResult.Ok)
+        // Its label ends under the space's key now, with the new name: every device trusts it.
+        val env = space.devices.getValue(me.deviceId).labelCt!!
+        assertThat(env.e).isEqualTo(2)
+        val label = SyncKeys.readLabel(SyncCrypto.open(SyncCrypto.dataKey(k2, sp.spaceId), sp.spaceId, SyncCrypto.Place.label(me.deviceId), env), me.deviceId)
+        assertThat(label.name).isEqualTo("Studio")
+        assertThat(store.identity()!!.name).isEqualTo("Studio")
+    }
+
     @Test fun `unlink everything deletes the space and the local state`() = runTest {
         link("Chrome on Windows")
         val sp = store.space()!!

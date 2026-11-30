@@ -90,6 +90,11 @@ class WebLinkRepository @Inject constructor(
     /**
      * Renames a device. This phone: its label is re-sealed and written (`PUT …/devices/me/label`), so every device sees the new
      * name. Another device: a nickname kept on this phone, since only a device can rewrite its own label.
+     *
+     * The service takes a label of any epoch, so one sealed under a key that a rotation elsewhere has just replaced (this phone
+     * hadn't caught up, or the rotation landed between the read and the write) would stay of the old epoch, which no device
+     * trusts ([openLabel]); and a rotation that read the old label carries the old name forward. So the space is read again
+     * after the write: when its key moved past the one the label was sealed under, the label is sealed again (review C9b).
      */
     suspend fun rename(deviceId: String, name: String): WebLinkResult = guarded { renameLocked(deviceId, name) }
 
@@ -100,14 +105,16 @@ class WebLinkRepository @Inject constructor(
             store.saveRoster(store.roster().map { if (it.deviceId == deviceId) it.copy(nickname = clean) else it })
             return@withLock refreshLocked()
         }
-        repeat(3) {
+        repeat(MAX_ROTATE_TRIES) {
             val sp = store.space() ?: return@withLock notLinked()
             val label = SyncKeys.Label(clean, TYPE_PHONE, id.deviceId, id.devicePub)
             val env = SyncCrypto.seal(SyncCrypto.dataKey(sp.k, sp.spaceId), sp.spaceId, sp.epoch, SyncCrypto.Place.label(id.deviceId), SyncKeys.labelJson(label))
             when (val r = api.putMyLabel(auth(id), sp.spaceId, env)) {
                 is SyncResult.Ok -> {
                     store.setName(clean)
-                    return@withLock refreshLocked()
+                    val res = refreshLocked()
+                    // Caught up past the key the label was sealed under: sealed again under the new one.
+                    if (res !is WebLinkResult.Ok || (store.space()?.epoch ?: sp.epoch) <= sp.epoch) return@withLock res
                 }
                 is SyncResult.Error -> {
                     if (r.revoked) return@withLock unlinked()

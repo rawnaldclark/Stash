@@ -506,12 +506,18 @@ class FakeSyncServer : SyncApi {
         )
     }
 
+    /**
+     * As the deployed Worker (`space.js` `setLabel`): `PUT …/devices/me/label` takes a label of any epoch. By default this
+     * fake answers one of another epoch `409 epoch`.
+     */
+    var labelAnyEpoch = false
+
     override suspend fun putMyLabel(auth: DeviceAuth, spaceId: String, labelCt: SyncEnvelope): SyncResult<Unit> {
         calls += "label-put"
         forced("label-put")?.let { return it }
         val (space, me) = member(auth, spaceId) ?: return err(401, SyncErrorCode.REVOKED)
         if (space.rotationDue) return err(409, SyncErrorCode.ROTATION_DUE)
-        if (labelCt.e != space.epoch) return err(409, SyncErrorCode.EPOCH, buildJsonObject { put("epoch", space.epoch) })
+        if (!labelAnyEpoch && labelCt.e != space.epoch) return err(409, SyncErrorCode.EPOCH, buildJsonObject { put("epoch", space.epoch) })
         me.labelCt = labelCt
         return SyncResult.Ok(Unit)
     }
