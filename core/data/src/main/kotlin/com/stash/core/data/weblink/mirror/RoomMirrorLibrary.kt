@@ -232,6 +232,10 @@ class RoomMirrorLibrary internal constructor(
                 ids.forEachIndexed { i, t -> playlists.insertCrossRef(PlaylistTrackCrossRef(playlistId = id, trackId = t, position = i, addedAt = now, locallyAdded = true)) }
                 playlists.updateTrackCount(id, ids.size)
             }
+            // The order written is the merged one, this phone's own Edit order already in it ([playlist] reads that order).
+            // The listener's order left on top would show the order from before the merge, and the next run would send it back.
+            val order = database.playlistOrderDao()
+            if (order.memberIdsInOrder(id) != ids) order.reset(id)
             PutPlaylist(id, held)
         }
     }

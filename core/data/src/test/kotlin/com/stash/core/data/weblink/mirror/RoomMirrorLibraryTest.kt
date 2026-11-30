@@ -349,6 +349,55 @@ class RoomMirrorLibraryTest {
         assertThat(db.trackDao().getById(1)).isNotNull() // the songs stay
     }
 
+    // -- Edit order (three-way proof, 2026-11-30: a move on the phone never reached the computer or the web) -------------------
+
+    /** A playlist the mirror wrote, songs "1", "2", "3" in that order. */
+    private suspend fun mirrored(mid: String = "m_OOOOOOOOOOOOOOOO"): Long {
+        for (t in listOf("1", "2", "3")) track(t)
+        return lib.putPlaylist(null, mid, "Road trip", listOf(song("1"), song("2"), song("3"))).id
+    }
+
+    @Test fun `a move in Edit order is the order the mirror reads, the order the screen shows`() = runTest {
+        val id = mirrored()
+        // "3" dragged to the top (above "1"), as the screen's drop calls it.
+        assertThat(db.playlistOrderDao().move(id, idOf("3"), beforeTrackId = idOf("1"), afterTrackId = null)).isTrue()
+
+        assertThat(db.playlistOrderDao().memberIdsInOrder(id)).containsExactly(idOf("3"), idOf("1"), idOf("2")).inOrder()
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("3", "1", "2").inOrder()
+    }
+
+    @Test fun `a move in Edit order moves the mirror's playlist digest, and the order tables are watched`() = runTest {
+        val id = mirrored()
+        val before = db.mirrorDao().playlistsDigest(listOf(id))
+        db.playlistOrderDao().move(id, idOf("3"), beforeTrackId = idOf("1"), afterTrackId = null)
+        val seeded = db.mirrorDao().playlistsDigest(listOf(id))
+        assertThat(seeded).isNotEqualTo(before)
+        // A second move on an order already its own: only a rank changes.
+        db.playlistOrderDao().move(id, idOf("1"), beforeTrackId = null, afterTrackId = idOf("2"))
+        assertThat(db.mirrorDao().playlistsDigest(listOf(id))).isNotEqualTo(seeded)
+        assertThat(MirrorTriggers.TABLES.toList()).containsAtLeast("playlist_order", "playlist_order_entries")
+        // Every watched name is a table of this database (Room refuses an observer naming one that isn't).
+        val observer = object : androidx.room.InvalidationTracker.Observer(MirrorTriggers.TABLES) {
+            override fun onInvalidated(tables: Set<String>) = Unit
+        }
+        db.invalidationTracker.addObserver(observer)
+        db.invalidationTracker.removeObserver(observer)
+    }
+
+    @Test fun `a merged order written over a listener's own order is the order shown, and read back`() = runTest {
+        val id = mirrored()
+        db.playlistOrderDao().move(id, idOf("3"), beforeTrackId = idOf("1"), afterTrackId = null) // shown: 3 1 2
+        // The engine's merge (this phone's move and another device's) wrote 2 3 1; the positions held 1 2 3 before.
+        lib.putPlaylist(id, "m_OOOOOOOOOOOOOOOO", "Road trip", listOf(song("2"), song("3"), song("1")))
+
+        assertThat(db.playlistOrderDao().memberIdsInOrder(id)).containsExactly(idOf("2"), idOf("3"), idOf("1")).inOrder()
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("2", "3", "1").inOrder()
+        // The same merged order as the positions already hold, under a listener's order that differs: the shown one goes too.
+        db.playlistOrderDao().move(id, idOf("1"), beforeTrackId = idOf("2"), afterTrackId = null) // shown: 1 2 3
+        lib.putPlaylist(id, "m_OOOOOOOOOOOOOOOO", "Road trip", listOf(song("2"), song("3"), song("1")))
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("2", "3", "1").inOrder()
+    }
+
     @Test fun `a Spotify-synced playlist is read-only for the mirror`() = runTest {
         val sp = db.playlistDao().insert(PlaylistEntity(name = "Discover Weekly", source = MusicSource.SPOTIFY, sourceId = "37i9dQZEVXcJ", type = PlaylistType.CUSTOM, syncEnabled = true))
         val mine = db.playlistDao().insert(PlaylistEntity(name = "Mine", source = MusicSource.BOTH, sourceId = "custom_1", type = PlaylistType.CUSTOM, syncEnabled = true))
