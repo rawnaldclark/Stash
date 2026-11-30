@@ -36,8 +36,18 @@ object WebLinkCopy {
      */
     const val SIGNED_OUT_HERE = "Signed out of this phone. Your library is still here."
 
-    /** This phone's own "Delete account", finished after its answer was lost: the words the page says for it ("account_deleted"). */
+    /**
+     * This phone's own "Delete account", whose answer was lost, once an account route confirmed the account is gone (`GET
+     * /account` answered `no_account`, sync-v1 §11.5): the words the page says for it ("account_deleted").
+     */
     const val ACCOUNT_DELETED = "Your account is deleted. This phone keeps its library."
+
+    /**
+     * This phone asked to delete its account, heard no answer, and its link ended before an account route could say whether the
+     * deletion landed (`401 revoked` answers alike for a space that went with its account and a phone another device signed
+     * out): only what is sure is said (review M3; the web's and the desktop's words, "… of this browser." / "… of this computer.").
+     */
+    const val DELETE_UNSURE = "Signed out of this phone. Your Stash may have been deleted."
 
     /**
      * This phone was in an account's space and another device ended its link there ("Sign out everywhere", "Delete account",

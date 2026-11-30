@@ -375,7 +375,10 @@ class MirrorEngine internal constructor(
                 val c = context() ?: return notLinked()
                 lastRecord = c.r
                 once(c, op)
-                return finish(c.r, MirrorRun.Done)
+                return finish(c.r, MirrorRun.Done).also {
+                    // This phone's own sign-out or deletion whose answer was lost: looked at again under the link's lock (M3).
+                    guard(Unit) { repo.settleOwnEnding() }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Settle) {

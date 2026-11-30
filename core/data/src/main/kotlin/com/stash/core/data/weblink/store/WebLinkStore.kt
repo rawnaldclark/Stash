@@ -116,12 +116,16 @@ class LinkedSpace(
  *   request goes: until the key moves on, their labels are still of the current epoch and would verify, so a service that
  *   went on listing one would have the new key sealed to it. A rotation never seals to one ([removedAt]) and removes it again
  *   first; once the key moves past [removedEpoch] their labels are of an older epoch, which never counts (sync-v1 §3.6).
+ * @property account the Stash name of the account whose space this is, as the space last said (null: a plain link), signed
+ *   in here or not (a phone added by a code). Kept on disk so a link that ends in a fresh process (a background run) is
+ *   still said as a sign-out from that Stash, never "Unlinked from" a browser that did nothing (review M4).
  */
 @kotlinx.serialization.Serializable
 data class LinkNotes(
     val spaceId: String,
     val removed: Set<String> = emptySet(),
     val removedEpoch: Int = 0,
+    val account: String? = null,
 ) {
     /** The devices removed here while the key is the one of [epoch]: none once the key moved on. */
     fun removedAt(epoch: Int): Set<String> = if (removedEpoch == epoch) removed else emptySet()

@@ -295,6 +295,8 @@ class WebLinkRepository @Inject constructor(
             }
             // An account's space says so: the account's state follows (who it is, a password changed elsewhere).
             accounts.spaceSeen(sp.spaceId, info.account)
+            // This phone's own deletion of the account whose answer was lost: an account route says whether it landed (review M3).
+            if (ownEnding() == OwnEnding.DELETE) confirmDelete(id, sp.spaceId)?.let { return it }
             val current = when (val c = catchUp(id, info.epoch)) {
                 is CatchUp.Done -> c.space
                 is CatchUp.Lost -> return c.result
@@ -544,22 +546,18 @@ class WebLinkRepository @Inject constructor(
 
     /**
      * Deletes the local link state after a `401 revoked` (or a lost key): the library stays as it is. Says once what happened,
-     * unless this phone is ending the link itself right now ([endingOwnLink]): its own ending whose answer was lost in its
-     * own words ([WebLinkCopy.SIGNED_OUT_HERE], [WebLinkCopy.ACCOUNT_DELETED]); in an account's space, that it was signed
-     * out ([WebLinkCopy.SIGNED_OUT_ELSEWHERE]); a plain link, "Unlinked from …" as before.
+     * unless this phone is ending the link itself right now ([endingOwnLink]): its own sign-out whose answer was lost in its
+     * own words ([WebLinkCopy.SIGNED_OUT_HERE]); its own deletion of the account whose answer was lost, only what is sure
+     * ([WebLinkCopy.DELETE_UNSURE]: `401 revoked` answers alike for a space that went with its account and a phone another
+     * device signed out; only an account route says it was deleted, [confirmDelete]); in an account's space, that it was
+     * signed out ([WebLinkCopy.SIGNED_OUT_ELSEWHERE]); a plain link, "Unlinked from …" as before.
      */
     internal suspend fun unlinked(selfRemove: Boolean = false): WebLinkResult {
         val first = store.roster().firstOrNull { it.type == TYPE_WEB }?.displayName ?: "Stash on the web"
         // Asked before the account's state goes with the link: this phone's own ending whose answer was lost (review C5), and
         // whether the link was an account's (then another device's sign-out or deletion ended it: never "Unlinked from" a
         // device that did nothing).
-        val own = try {
-            accounts.ending()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
+        val own = ownEnding()
         val inAccount = try {
             accounts.inAccount()
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -577,11 +575,63 @@ class WebLinkRepository @Inject constructor(
         _status.value = WebLinkStatus.NotLinked
         val notice = when (own) {
             OwnEnding.SIGN_OUT -> WebLinkCopy.SIGNED_OUT_HERE
-            OwnEnding.DELETE -> WebLinkCopy.ACCOUNT_DELETED
+            OwnEnding.DELETE -> WebLinkCopy.DELETE_UNSURE
             null -> if (inAccount) WebLinkCopy.SIGNED_OUT_ELSEWHERE else WebLinkCopy.unlinkedFrom(first)
         }
         if (ownEndings.get() == 0) _notice.value = notice
         return WebLinkResult.Unlinked(notice)
+    }
+
+    /** This phone's own ending whose answer was lost ([AccountKeys.ending]), or null; an unreadable account file reads as none. */
+    private suspend fun ownEnding(): OwnEnding? = try {
+        accounts.ending()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * This phone asked to delete its account and heard no answer: the account route (`GET /account`) says whether it landed
+     * (sync-v1 §11.5, review M3). A read of the space as a member doesn't: the service deletes the account first and the space
+     * second, so one that stopped half way leaves the space answering as before. The account is there: it never landed, and
+     * the mark goes. Gone (`no_account`): it landed, at least half way ([accountDeleted]). The link ended: said hedged
+     * ([unlinked]). No answer: the mark stays for the next read. Under the lock, after a read of the space. Null to go on.
+     */
+    private suspend fun confirmDelete(id: LinkIdentity, spaceId: String): WebLinkResult? = when (val r = api.account(auth(id), spaceId)) {
+        is SyncResult.Ok -> {
+            accounts.markEnding(null)
+            null
+        }
+        is SyncResult.Error -> when {
+            r.code == SyncErrorCode.NO_ACCOUNT -> accountDeleted(id, spaceId)
+            r.revoked -> unlinked()
+            else -> null
+        }
+        is SyncResult.Unreachable -> null
+    }
+
+    /**
+     * An account route said the account this phone asked to delete is gone: the deletion landed (perhaps half way, the space
+     * left behind). This phone leaves the space, as the deletion would have taken it, forgets the link here and says the
+     * account is deleted. The library stays. Under the lock.
+     */
+    private suspend fun accountDeleted(id: LinkIdentity, spaceId: String): WebLinkResult {
+        api.removeDevice(auth(id), spaceId, "me") // best effort: the space goes with its account in any case
+        store.wipe()
+        accounts.forget()
+        _status.value = WebLinkStatus.NotLinked
+        if (ownEndings.get() == 0) _notice.value = WebLinkCopy.ACCOUNT_DELETED
+        return WebLinkResult.Unlinked(WebLinkCopy.ACCOUNT_DELETED)
+    }
+
+    /**
+     * After a mirror run, as the web and the computer do (review M3, M5): this phone's own sign-out or deletion whose answer was
+     * lost is looked at again with a read of the space under the lock (the run's own read holds no lock, so it can't tell a
+     * request that never landed from one still on its way). Nothing when there is none.
+     */
+    suspend fun settleOwnEnding() {
+        if (ownEnding() != null) refresh()
     }
 
     private fun notLinked(): WebLinkResult {

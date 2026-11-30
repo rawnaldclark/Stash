@@ -872,22 +872,111 @@ class AccountRepositoryTest {
         assertThat(a.store.space()).isNull()
     }
 
-    @Test fun `C5 - a deletion whose answer was lost is said as such when the link ends`() = runTest {
+    /** [a]'s account repository over [api], with [a]'s own link, files and mirror. */
+    private suspend fun aAccountsOver(api: SyncApi) = AccountRepository(api, a.store, a.repo, a.keeper, quick, a.engine, { a.model }).also { it.load() }
+
+    /** A Delete whose answer was lost: what the server did is [landed] (the whole deletion, or nothing at all). */
+    private fun deleteAnswerLost(landed: Boolean) = object : SyncApi by server {
+        override suspend fun accountDelete(auth: DeviceAuth, spaceId: String, body: AccountDeleteBody): SyncResult<Unit> {
+            if (landed) server.accountDelete(auth, spaceId, body)
+            return SyncResult.Unreachable("answer lost")
+        }
+    }
+
+    /** The Worker deletes the account, then the space: a 5xx between the two leaves the space answering as a member. */
+    private val deleteStopsHalfWay = object : SyncApi by server {
+        override suspend fun accountDelete(auth: DeviceAuth, spaceId: String, body: AccountDeleteBody): SyncResult<Unit> {
+            val name = server.spaces.getValue(spaceId).account!!
+            server.accounts.remove(name)
+            return SyncResult.Error(503, SyncErrorCode.UNAVAILABLE)
+        }
+    }
+
+    @Test fun `M3 - a deletion whose answer was lost and whose space is gone says only what is sure`() = runTest {
         a.link()
         aCreates()
-        val lost = object : SyncApi by server {
-            override suspend fun accountDelete(auth: DeviceAuth, spaceId: String, body: AccountDeleteBody): SyncResult<Unit> {
-                server.accountDelete(auth, spaceId, body)
-                return SyncResult.Unreachable("answer lost")
-            }
-        }
-        val accounts = AccountRepository(lost, a.store, a.repo, a.keeper, quick, a.engine, { a.model })
-        accounts.load()
+        val accounts = aAccountsOver(deleteAnswerLost(landed = true))
         assertThat(accounts.deleteAccount(PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
         assertThat(server.accounts).isEmpty()
 
+        // `401 revoked` is the same for a space that went with its account and a phone another device signed out.
         assertThat(a.repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.DELETE_UNSURE)
+    }
+
+    @Test fun `M3 - a deletion that never landed, then a sign-out by another device, is never said as done`() = runTest {
+        a.link()
+        aCreates()
+        val accounts = aAccountsOver(deleteAnswerLost(landed = false))
+        assertThat(accounts.deleteAccount(PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        assertThat(server.accounts).containsKey(NAME)
+
+        // Another device signs this phone out before it read the space again.
+        server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
+        assertThat(a.repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.DELETE_UNSURE)
+    }
+
+    @Test fun `M3 - a deletion an account route showed never landed leaves no mark - a later sign-out is another device's`() = runTest {
+        a.link()
+        aCreates()
+        val accounts = aAccountsOver(deleteAnswerLost(landed = false))
+        assertThat(accounts.deleteAccount(PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        assertThat(a.repo.refresh()).isEqualTo(WebLinkResult.Ok) // the space, then GET /account: the account is there
+        assertThat(a.file.saved!!.ending).isNull()
+
+        server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
+        assertThat(a.repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
+    }
+
+    @Test fun `M3 - a deletion that stopped half way is confirmed by the next mirror run - this phone leaves and says so`() = runTest {
+        a.link()
+        aCreates()
+        a.sync()
+        val sid = a.store.space()!!.spaceId
+        val me = a.me
+        val accounts = aAccountsOver(deleteStopsHalfWay)
+        assertThat(accounts.deleteAccount(PASSWORD)).isNotEqualTo(ok)
+        assertThat(server.accounts).isEmpty()
+        assertThat(server.spaces).containsKey(sid) // the space still answers this phone as a member
+
+        a.sync()
+        assertThat(a.store.space()).isNull()
+        assertThat(server.spaces.getValue(sid).devices).doesNotContainKey(me)
         assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.ACCOUNT_DELETED)
+        accounts.load()
+        assertThat(accounts.state.value).isEqualTo(AccountState.SignedOut(linked = false))
+    }
+
+    @Test fun `M3 - Delete again after one that stopped half way finishes it`() = runTest {
+        a.link()
+        aCreates()
+        val sid = a.store.space()!!.spaceId
+        val me = a.me
+        assertThat(aAccountsOver(deleteStopsHalfWay).deleteAccount(PASSWORD)).isNotEqualTo(ok)
+
+        // The account is gone, the space answers 404 no_account: the deletion is done, and this phone leaves the space.
+        assertThat(a.accounts.deleteAccount(PASSWORD)).isEqualTo(ok)
+        assertThat(a.store.space()).isNull()
+        assertThat(server.spaces.getValue(sid).devices).doesNotContainKey(me)
+        assertThat(a.state).isEqualTo(AccountState.SignedOut(linked = false))
+    }
+
+    @Test fun `M4 - a phone in an account's space by a code says it was signed out, even when the app started again`() = runTest {
+        a.link()
+        // Another device made the space an account's; this phone was never signed in (it is in by the code).
+        val sid = a.store.space()!!.spaceId
+        server.spaces.getValue(sid).account = "someone_else"
+        assertThat(a.repo.refresh()).isEqualTo(WebLinkResult.Ok)
+        assertThat(a.file.saved).isNull()
+
+        // A fresh process (a background run): nothing held in memory.
+        val keeper = AccountKeeper(a.file, a.store)
+        val repo = WebLinkRepository(server, a.store, keeper)
+        server.spaces.getValue(sid).devices.remove(a.me)
+        assertThat(repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
     }
 
     @Test fun `C5 - a sign-out that never landed leaves no mark, and a later removal is not said as this phone's own`() = runTest {

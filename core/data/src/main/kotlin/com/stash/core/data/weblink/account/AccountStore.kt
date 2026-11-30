@@ -42,7 +42,9 @@ import kotlinx.serialization.json.Json
  *   old. It still syncs, but must not seal anything to the account (a rotation, a vault); signing in again gives it the new key.
  * @property ending this phone asked to end its own link ([OwnEnding]: its sign-out, or the account's deletion) and heard no
  *   answer: if the link ends before one comes, that ending is this phone's own, said as such, never as another device's
- *   (review C5). Gone with the link, or once a read of the space shows this phone still in it (the request never landed).
+ *   (review C5). Gone with the link. A sign-out's goes once a read of the space shows this phone still in it (the request
+ *   never landed); a deletion's only once an account route answers (review M3): the account there, it never landed; gone
+ *   (`no_account`), it did, and the link ends as that deletion. A link that ends before either says only what is sure.
  */
 @Serializable
 data class LocalAccount(
@@ -265,6 +267,8 @@ class AccountKeeper @Inject constructor(
             // A passing failure throws before `loaded` is set: "unreadable" is never remembered as "no account".
             cached = files.load()
             loaded = true
+            // A fresh process: the space's account as kept with the link, until a read of the space says (review M4).
+            if (_memberOf.value == null) _memberOf.value = notedAccount()
         }
         val a = cached
         if (a != null) {
@@ -330,15 +334,43 @@ class AccountKeeper @Inject constructor(
 
     override suspend fun ending(): OwnEnding? = current()?.ending
 
-    override suspend fun inAccount(): Boolean = _memberOf.value != null || current() != null
+    /**
+     * In memory ([memberOf]), else as kept with the link on disk ([LinkNotes.account]: a fresh process, such as a background
+     * run, has read no space yet), else signed in here (review M4).
+     */
+    override suspend fun inAccount(): Boolean = _memberOf.value != null || notedAccount() != null || current() != null
+
+    /** The space's account name kept with the link, or null (none, or not readable just now). */
+    private suspend fun notedAccount(): String? = try {
+        link.notes()?.account
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Keeps [name] as the account of space [spaceId] with the link on disk, when it changed. A failure is tried at the next read. */
+    private suspend fun noteAccount(spaceId: String, name: String?) {
+        try {
+            val notes = link.notes()?.takeIf { it.spaceId == spaceId } ?: return
+            if (notes.account != name) link.saveNotes(notes.copy(account = name))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "the space's account is noted next time (${e.javaClass.simpleName})")
+        }
+    }
 
     override suspend fun spaceSeen(spaceId: String, account: SpaceAccount?) {
         _memberOf.value = account?.name
+        noteAccount(spaceId, account?.name)
         if (account == null) return
         try {
-            // Read as a member, under the link's lock (after any request of this phone's own that is marked): an ending of
-            // its own still waiting for its answer never landed (review C5).
-            update { a -> if (a.spaceId != spaceId) a else seen(a, account).copy(ending = null) }
+            // Read as a member, under the link's lock (after any request of this phone's own that is marked): a sign-out of its
+            // own still waiting for its answer never landed (review C5). A deletion's mark stays: the service deletes the
+            // account before the space, so one that stopped half way leaves the space answering as a member. Only an account
+            // route can say (WebLinkRepository.confirmDelete, review M3).
+            update { a -> if (a.spaceId != spaceId) a else seen(a, account).let { if (it.ending == OwnEnding.SIGN_OUT) it.copy(ending = null) else it } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: AccountStoreUnavailable) {

@@ -691,8 +691,9 @@ class AccountRepository internal constructor(
      * ([WebLinkRepository.endingOwnLink]). The page says "deleted" in its own words.
      *
      * The request goes under the link's lock, marked first ([AccountKeeper.markEnding]): if its answer is lost and the link
-     * ends later, that is this deletion, said as such, never as another device's doing (review C5); and only a read of the
-     * space made after it can show it never landed. A definite refusal (a wrong password) puts the mark back as it was.
+     * ends later, that is this phone's own ending, never another device's doing (review C5); said as this deletion only once
+     * an account route confirms it ([WebLinkRepository.settleOwnEnding], review M3). A definite refusal (a wrong password)
+     * puts the mark back as it was. `no_account`: an earlier try stopped half way, and this one finishes it.
      */
     suspend fun deleteAccount(password: String): AccountResult = act {
         val (a, id) = signedIn()
@@ -704,7 +705,11 @@ class AccountRepository internal constructor(
                 keeper.markEnding(OwnEnding.DELETE)
                 when (val r = api.accountDelete(auth(id), a.spaceId, AccountDeleteBody(Base64Url.encode(keys.authKey)))) {
                     is SyncResult.Ok -> Unit
-                    is SyncResult.Error -> {
+                    // No account behind the space any more: an earlier try stopped half way (the account went, the space
+                    // stayed). The deletion is done; this phone leaves the space, as the deletion would have taken it (review M3).
+                    is SyncResult.Error -> if (r.code == SyncErrorCode.NO_ACCOUNT) {
+                        api.removeDevice(auth(id), a.spaceId, "me")
+                    } else {
                         if (r.status in 400..499) withContext(NonCancellable) { keeper.markEnding(before) }
                         throw Stop(problemOf(r))
                     }
