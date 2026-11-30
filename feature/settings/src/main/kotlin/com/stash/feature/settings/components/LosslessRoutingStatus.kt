@@ -1,5 +1,6 @@
 package com.stash.feature.settings.components
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +26,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stash.data.download.lossless.ProbeState
 import com.stash.data.download.lossless.RoutingRow
 import com.stash.data.download.lossless.RoutingState
 import com.stash.feature.settings.R
@@ -53,11 +56,17 @@ import com.stash.feature.settings.R
  * Honesty caveat: rows describe CONFIGURATION, not liveness. There is still no
  * health telemetry — that arrives with the relay's `/v1/status` in Plan B — and a
  * connected account inside its dead-cooldown must not flicker to "offline", so a
- * row never claims a path is reachable, only that it is set up.
+ * row never claims a path is reachable, only that it is set up. The one exception is
+ * the on-demand snapshot: [probe] holds the last "Check again" result per row id, and
+ * the dot and pill follow it once one exists. A row that is not set up is never probed
+ * and keeps its configuration text.
  */
 @Composable
 internal fun LosslessRoutingStatus(
     rows: List<RoutingRow>,
+    probe: Map<String, ProbeState>,
+    checking: Boolean,
+    onCheck: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (rows.isEmpty()) return // pre-first-emission; the header alone would read as "no sources"
@@ -78,6 +87,7 @@ internal fun LosslessRoutingStatus(
                 host = row.label,
                 configured = row.state != RoutingState.NOT_CONFIGURED,
                 statusLabel = row.detail,
+                probe = probe[row.id],
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -88,20 +98,49 @@ internal fun LosslessRoutingStatus(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        TextButton(onClick = onCheck, enabled = !checking) {
+            Text(
+                stringResource(
+                    if (checking) R.string.settings_sources_checking else R.string.settings_sources_check_again,
+                ),
+            )
+        }
     }
+}
+
+@StringRes
+private fun ProbeState.labelRes(): Int = when (this) {
+    ProbeState.Ready -> R.string.source_state_ready
+    ProbeState.NotAnswering -> R.string.source_state_not_answering
+    ProbeState.Checking -> R.string.settings_sources_checking
+    ProbeState.Paused -> R.string.source_state_paused
+    ProbeState.LimitReached -> R.string.source_state_limit_reached
+    ProbeState.Off -> R.string.source_state_off
 }
 
 /**
  * Single row inside [LosslessRoutingStatus]: indent arrow, host name,
- * status dot + label.
+ * status dot + label. [probe] null = no check has run: the dot and label show configuration.
  */
 @Composable
 private fun RoutingRowLine(
     host: String,
     configured: Boolean,
     statusLabel: String,
+    probe: ProbeState?,
 ) {
     val mono = FontFamily.Monospace
+    val scheme = MaterialTheme.colorScheme
+
+    val dotColor = when (probe) {
+        ProbeState.Ready -> scheme.primary
+        ProbeState.NotAnswering -> scheme.error
+        ProbeState.Checking, ProbeState.Paused, ProbeState.LimitReached -> scheme.tertiary
+        ProbeState.Off -> Color.Transparent
+        null -> if (configured) scheme.primary else Color.Transparent
+    }
+    val hollow = dotColor == Color.Transparent
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -111,37 +150,33 @@ private fun RoutingRowLine(
         Text(
             text = "↳",
             fontFamily = mono,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(end = 6.dp),
         )
         Text(
             text = host,
             fontFamily = mono,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = scheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        // Status dot — filled-primary when configured, outlined-muted when not.
         Box(
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(
-                    if (configured) MaterialTheme.colorScheme.primary
-                    else Color.Transparent,
-                )
+                .background(dotColor)
                 .border(
-                    width = if (configured) 0.dp else 1.dp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    width = if (hollow) 1.dp else 0.dp,
+                    color = scheme.onSurfaceVariant,
                     shape = CircleShape,
                 ),
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = statusLabel,
+            text = probe?.let { stringResource(it.labelRes()) } ?: statusLabel,
             fontFamily = mono,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (probe == ProbeState.NotAnswering) scheme.error else scheme.onSurfaceVariant,
         )
     }
 }

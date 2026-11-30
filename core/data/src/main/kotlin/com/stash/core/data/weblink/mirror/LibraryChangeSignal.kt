@@ -114,7 +114,8 @@ class MirrorTriggers internal constructor(
         private const val TAG = "WebLinkMirror"
         const val DEBOUNCE_MS = 5_000L
         const val FOREGROUND_GAP_MS = 60_000L
-        val TABLES = arrayOf("tracks", "playlists", "playlist_tracks", "listening_events")
+        /** What the mirrored kinds are read from: `playlist_order_entries` is a playlist's order after Edit order. */
+        val TABLES = arrayOf("tracks", "playlists", "playlist_tracks", "playlist_order", "playlist_order_entries", "listening_events")
 
         /** A digest is `<likes and playlists>#<plays>`: a change after this is plays only. */
         const val PLAYS_SEP = '#'

@@ -1,5 +1,21 @@
 package com.stash.core.data.weblink
 
+import com.stash.core.data.weblink.account.AccountCreateBody
+import com.stash.core.data.weblink.account.AccountCreated
+import com.stash.core.data.weblink.account.AccountDeleteBody
+import com.stash.core.data.weblink.account.AccountInfo
+import com.stash.core.data.weblink.account.AccountLogin
+import com.stash.core.data.weblink.account.AccountLoginBody
+import com.stash.core.data.weblink.account.AccountNameBody
+import com.stash.core.data.weblink.account.AccountPasswordBody
+import com.stash.core.data.weblink.account.AccountRecoveryBody
+import com.stash.core.data.weblink.account.AccountResetBody
+import com.stash.core.data.weblink.account.AccountResetDone
+import com.stash.core.data.weblink.account.AccountStart
+import com.stash.core.data.weblink.account.PasswordChanged
+import com.stash.core.data.weblink.account.RecordChoice
+import com.stash.core.data.weblink.account.RecordSet
+import com.stash.core.data.weblink.account.TicketJoinBody
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -127,10 +143,45 @@ class SyncApiClient @Inject constructor(okHttpClient: OkHttpClient, private val 
     override suspend fun deleteInbox(auth: DeviceAuth, spaceId: String, sendId: String) =
         unit("DELETE", "/v1/spaces/$spaceId/inbox/$sendId", auth)
 
+    // -------------------------------------------------------------------------------------------- accounts
+
+    private fun inSpace(spaceId: String) = mapOf(SPACE_HEADER to spaceId)
+    private fun <T> json(serializer: KSerializer<T>, value: T) = SyncJson.encodeToString(serializer, value)
+
+    override suspend fun accountStart(name: String) =
+        call("POST", "/v1/account/start", AccountStart.serializer(), body = json(AccountNameBody.serializer(), AccountNameBody(name))).notNull()
+
+    override suspend fun accountCreate(auth: DeviceAuth, body: AccountCreateBody) =
+        call("POST", "/v1/account", AccountCreated.serializer(), auth, json(AccountCreateBody.serializer(), body)).notNull()
+
+    override suspend fun accountLogin(body: AccountLoginBody) =
+        call("POST", "/v1/account/login", AccountLogin.serializer(), body = json(AccountLoginBody.serializer(), body)).notNull()
+
+    override suspend fun joinByTicket(auth: DeviceAuth, spaceId: String, body: TicketJoinBody) =
+        call("POST", "/v1/spaces/$spaceId/join", Joined.serializer(), auth, json(TicketJoinBody.serializer(), body)).notNull()
+
+    override suspend fun account(auth: DeviceAuth, spaceId: String) =
+        call("GET", "/v1/account", AccountInfo.serializer(), auth, extra = inSpace(spaceId)).notNull()
+
+    override suspend fun accountPassword(auth: DeviceAuth, spaceId: String, body: AccountPasswordBody) =
+        call("PUT", "/v1/account/password", PasswordChanged.serializer(), auth, json(AccountPasswordBody.serializer(), body), extra = inSpace(spaceId)).notNull()
+
+    override suspend fun accountRecovery(auth: DeviceAuth, spaceId: String, body: AccountRecoveryBody) =
+        unit("PUT", "/v1/account/recovery", auth, json(AccountRecoveryBody.serializer(), body), inSpace(spaceId))
+
+    override suspend fun accountReset(auth: DeviceAuth, spaceId: String, body: AccountResetBody) =
+        call("POST", "/v1/account/reset", AccountResetDone.serializer(), auth, json(AccountResetBody.serializer(), body), extra = inSpace(spaceId)).notNull()
+
+    override suspend fun accountRecord(auth: DeviceAuth, spaceId: String, body: RecordChoice) =
+        call("PUT", "/v1/account/record", RecordSet.serializer(), auth, json(RecordChoice.serializer(), body), extra = inSpace(spaceId)).notNull()
+
+    override suspend fun accountDelete(auth: DeviceAuth, spaceId: String, body: AccountDeleteBody) =
+        unit("DELETE", "/v1/account", auth, json(AccountDeleteBody.serializer(), body), inSpace(spaceId))
+
     // -------------------------------------------------------------------------------------------- plumbing
 
-    private suspend fun unit(method: String, path: String, auth: DeviceAuth? = null, body: String? = null): SyncResult<Unit> =
-        when (val r = exchange(method, path, auth, body)) {
+    private suspend fun unit(method: String, path: String, auth: DeviceAuth? = null, body: String? = null, extra: Map<String, String> = emptyMap()): SyncResult<Unit> =
+        when (val r = exchange(method, path, auth, body, extra)) {
             is Raw.Answer -> if (r.code in 200..299) SyncResult.Ok(Unit) else readError(r.code, r.body, r.retryAfter)
             is Raw.Failed -> SyncResult.Unreachable(r.cause)
         }
@@ -183,6 +234,9 @@ class SyncApiClient @Inject constructor(okHttpClient: OkHttpClient, private val 
     private companion object {
         /** The Worker holds a long-poll up to 25 s; leave room for the network on top. */
         const val LONG_POLL_READ_S = 40L
+
+        /** In which header a member names its space on an account route (the path has no id to carry it). */
+        const val SPACE_HEADER = "X-Stash-Space"
         val JSON = "application/json".toMediaType()
         val EMPTY: RequestBody = ByteArray(0).toRequestBody(null)
     }

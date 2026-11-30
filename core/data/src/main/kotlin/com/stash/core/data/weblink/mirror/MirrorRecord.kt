@@ -192,6 +192,11 @@ data class MirrorRecord(
     val spaceId: String,
     var seen: Long = 0,
     var snapUpto: Long = 0,
+    /**
+     * The epoch whose key sealed the last snapshot this phone read or wrote (0: none yet): everything still to be read is
+     * sealed under that key or a newer one, so the link drops older keys ([com.stash.core.data.weblink.WebLinkRepository.dropKeysBefore]).
+     */
+    var snapEpoch: Int = 0,
     var logBytes: Long = 0,
     var view: SpaceView = SpaceView(),
     var configJson: String? = null,
@@ -210,6 +215,8 @@ data class MirrorRecord(
     var answer: LikesAnswer? = null,
     var marks: List<PendingMark> = emptyList(),
     var waiting: Boolean = false,
+    /** The space is an account's (sync-v1 §11.6), as last read: a playlist deleted here is then deleted on every device. */
+    var account: Boolean = false,
     var newOnesFrom: Long? = null,
     /** Mirror id → this phone's playlist. */
     var map: Map<String, MappedPl> = emptyMap(),
@@ -233,6 +240,13 @@ data class MirrorRecord(
     var everywhere: Map<String, Hlc> = emptyMap(),
     /** Mirror ids let go here ("Only here", or deleted without a choice) that the shared settings still list: written by the next run (S2). */
     var letGo: Set<String> = emptySet(),
+    /**
+     * Mirror id → this phone's playlist, for a playlist deleted everywhere by another device whose copy here isn't gone yet:
+     * saved, with the mapping gone, before the copy is deleted, and dropped once it is (review I1, sync-v1 §7.3). A run that
+     * stopped between the two deletes it at its start; meanwhile the copy is no playlist of this phone's own (account
+     * defaults, new playlists, "same songs = one"), else it would go to every device again as a new playlist.
+     */
+    var deleting: Map<String, Long> = emptyMap(),
     /** Unlikes held back because one run would remove too many (N7); the listener sends or keeps them. */
     var heldRemovals: Int = 0,
     var allowRemovals: Boolean = false,

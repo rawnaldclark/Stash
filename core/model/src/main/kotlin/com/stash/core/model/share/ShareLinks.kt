@@ -13,17 +13,30 @@ object ShareConfig {
     const val LEGACY_BASE_URL = "https://stash-share.rawnaldclark.workers.dev"
 
     /**
-     * Where share API calls go, in order. The old host is tried only when a request never reached stashfm.app (no
-     * DNS answer, refused, TLS failed): DNS filters often block newly registered domains for weeks. Links are still
-     * built on [BASE_URL], whichever host answered.
+     * The live Worker's hosts, in order. The old host is tried only when a request never reached stashfm.app (no DNS
+     * answer, refused, TLS failed): DNS filters often block newly registered domains for weeks. Links are still built
+     * on [BASE_URL], whichever host answered.
      */
-    val API_BASE_URLS: List<String> = listOf(BASE_URL, LEGACY_BASE_URL)
+    val PRODUCTION_BASE_URLS: List<String> = listOf(BASE_URL, LEGACY_BASE_URL)
+
+    /**
+     * Debug builds only: a share Worker on the developer's PC (`share.baseUrl` in local.properties, such as
+     * `http://127.0.0.1:8811` over `adb reverse`), for phone tests of what the live Worker has switched off. Set by
+     * StashApplication before anything reads [API_BASE_URLS]; never set in a release build.
+     */
+    @Volatile var apiOverride: String? = null
+
+    /**
+     * Where share API calls go, in order: [PRODUCTION_BASE_URLS], or only [apiOverride] when it's set. Each API
+     * client copies this once, when it's made.
+     */
+    val API_BASE_URLS: List<String> get() = apiOverride?.let(::listOf) ?: PRODUCTION_BASE_URLS
 
     /**
      * Hosts whose links open in Stash: stashfm.app, and the workers.dev host older links use. Keep in sync with the
-     * App Links filter in app/src/main/AndroidManifest.xml.
+     * App Links filter in app/src/main/AndroidManifest.xml. Links always come from these, whatever [apiOverride] says.
      */
-    val HOSTS: Set<String> = API_BASE_URLS.mapTo(LinkedHashSet()) { it.removePrefix("https://") }
+    val HOSTS: Set<String> = PRODUCTION_BASE_URLS.mapTo(LinkedHashSet()) { it.removePrefix("https://") }
 
     /**
      * Album-art CDNs a shared mix's or song's covers may point at. Anything else could log recipients' IPs.
@@ -56,6 +69,9 @@ object ShareLinks {
 
         /** A Listen Together invite, `https://…/l/{code}` (spec 2026-09-24 §5). */
         data class Room(val code: String) : Parsed
+
+        /** A station's link, `https://…/s/{id}` (Sessions): its page in the app. Station ids keep their case. */
+        data class Station(val id: String) : Parsed
     }
 
     private val ID = Regex("^[A-Za-z0-9]{8}$")
@@ -69,6 +85,9 @@ object ShareLinks {
     fun mixUrl(shareId: String): String = "${ShareConfig.BASE_URL}/m/$shareId"
 
     fun roomUrl(code: String): String = "${ShareConfig.BASE_URL}/l/$code"
+
+    /** A station's link (Sessions): its page, where Open in Stash tunes in while it's live. */
+    fun stationUrl(stationId: String): String = "${ShareConfig.BASE_URL}/s/$stationId"
 
     /**
      * How long Share → "Stash link" waits for `POST /v1/tracks` before it shares the long link instead.
@@ -104,6 +123,8 @@ object ShareLinks {
             scheme == "https" && host in ShareConfig.HOSTS -> when {
                 path.startsWith("/m/") -> path.removePrefix("/m/").takeIf { ID.matches(it) }?.let { Parsed.Mix(it) }
                 path.startsWith("/l/") -> path.removePrefix("/l/").uppercase().takeIf { ROOM_CODE.matches(it) }?.let { Parsed.Room(it) }
+                // Case kept: unlike room codes, station ids are case-sensitive.
+                path.startsWith("/s/") -> path.removePrefix("/s/").takeIf { ID.matches(it) }?.let { Parsed.Station(it) }
                 path.startsWith("/t/") -> path.removePrefix("/t/").takeIf { ID.matches(it) }?.let { Parsed.TrackRef(it) }
                 path == "/t" -> trackFrom(q["t"], q["a"], q["al"], q["d"], q["isrc"], q["sp"], q["yt"])
                 else -> null

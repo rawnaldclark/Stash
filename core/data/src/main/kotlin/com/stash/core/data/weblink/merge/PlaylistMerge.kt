@@ -204,6 +204,38 @@ object FirstMerge {
         return Counts(a.size, b.size, both, a.size + b.size - both, a.size - both, b.size - both)
     }
 
+    /** One of this device's playlists, for [adopt]. [mirrorId]: it mirrors already (no candidate); [ro]: read-only. */
+    data class AdoptHere(val name: String, val items: List<SongIdentity>, val follow: String?, val mirrorId: String? = null, val ro: Boolean = false)
+
+    /** One of the space's (the account's) chosen playlists as this device's view holds it; `items = null`: deleted. */
+    data class AdoptThere(val id: String, val name: String, val items: List<SongIdentity>?, val follow: String?, val ro: Boolean = false)
+
+    /**
+     * "Same songs = one" (sync-v1 §7.4, the web's `adoptPlaylists`): at a first merge, which of this device's playlists *become*
+     * one of the space's instead of staying a second playlist beside it. Per playlist [here] (in the order given), the mirror id
+     * it becomes, or null (both stay).
+     *
+     * - Candidates here: no mirror id, not read-only. [there] (in `playlists.ids` order): live, not read-only, and not some
+     *   playlist's here mirror id already.
+     * - A match: the same folded name, the same follow (both none, or the same mix id), and every song here paired with a
+     *   distinct song there by [matchOccurrences] (the first-merge counts' pairing): a sub-multiset, in any order. An empty
+     *   playlist matches.
+     * - First fit wins: each playlist here in turn takes the first match there that no earlier one took.
+     */
+    fun adopt(here: List<AdoptHere>, there: List<AdoptThere>): List<String?> {
+        val mapped = here.mapNotNullTo(HashSet()) { it.mirrorId }
+        val taken = HashSet<String>()
+        return here.map { l ->
+            if (l.mirrorId != null || l.ro) return@map null
+            val name = SongKey.fold(l.name)
+            there.firstOrNull { t ->
+                val items = t.items
+                items != null && !t.ro && t.id !in mapped && t.id !in taken && SongKey.fold(t.name) == name && t.follow == l.follow &&
+                    l.items.size <= items.size && matchOccurrences(items, l.items).none { it < 0 }
+            }?.id?.also { taken += it }
+        }
+    }
+
     const val MAX_PLAYLIST_NAME = 100
 
     /** The first [n] UTF-16 units of [s], one fewer when the cut would split a surrogate pair. */

@@ -39,7 +39,6 @@ import com.stash.core.model.share.ShareLinks
 import com.stash.core.model.share.SharedTrack
 import com.stash.core.media.listen.ListenTogetherController
 import com.stash.core.media.listen.ListenTogetherState
-import com.stash.core.ui.components.ListenTogetherRole
 import com.stash.core.ui.components.LocalCreateTrackLink
 import com.stash.core.ui.components.LocalListenTogetherRole
 import com.stash.core.ui.theme.LocalUiScaleMax
@@ -73,6 +72,9 @@ class MainActivity : AppCompatActivity() {
 
         /** [pendingDeepLink] prefix for a Listen Together invite; the room code follows. */
         const val DEEP_LINK_LISTEN_PREFIX = "listen:"
+
+        /** A station's link (Sessions, `…/s/{id}`): opens the station's page. */
+        const val DEEP_LINK_STATION_PREFIX = "station:"
 
         /** [pendingDeepLink] prefix for a Link Stash on the web pairing link (`https://stashfm.app/link#1.…`); the link follows. */
         const val DEEP_LINK_WEB_LINK_PREFIX = "weblink:"
@@ -268,13 +270,7 @@ class MainActivity : AppCompatActivity() {
 
             val together by listenTogether.state.collectAsState()
             val room = together as? ListenTogetherState.InRoom
-            // A guest adds straight to the room's queue when the host lets them; otherwise Play next suggests.
-            val role = when {
-                room == null -> ListenTogetherRole.NONE
-                room.isHost -> ListenTogetherRole.HOST
-                room.guestsAdd -> ListenTogetherRole.GUEST
-                else -> ListenTogetherRole.LISTENER
-            }
+            val role = listenTogetherRole(room)
             val hostName = room?.let { r -> r.members.firstOrNull { it.id == r.hostId }?.name ?: r.hostId?.let { r.names[it] } }
             // Session notices ("Suggested to the host", …) toast on whichever screen is showing.
             val lifecycleOwner = LocalLifecycleOwner.current
@@ -415,6 +411,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 is ShareLinks.Parsed.Room -> {
                     pendingDeepLink.value = DEEP_LINK_LISTEN_PREFIX + parsed.code
+                    true
+                }
+                is ShareLinks.Parsed.Station -> {
+                    pendingDeepLink.value = DEEP_LINK_STATION_PREFIX + parsed.id
                     true
                 }
                 null -> false

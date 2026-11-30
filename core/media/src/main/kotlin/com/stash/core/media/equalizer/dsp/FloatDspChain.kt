@@ -47,6 +47,9 @@ fun dspActivation(eq: EqState, loudness: LoudnessState, tuning: Boolean = false)
     tuning = tuning,
 )
 
+/** How fast a song's tuning correction is eased in when it changes mid-stream: half a semitone in under a second. */
+private const val GLIDE_CENTS_PER_SECOND = 60f
+
 /**
  * Stash's equalizer, bass boost, loudness normalization and limiter as one
  * float chain, run by the output stage on interleaved float PCM in place.
@@ -83,12 +86,26 @@ class FloatDspChain(
     private val tuningHz: () -> Float = { TuningMath.STANDARD_HZ },
     /** Builds the pitch stage for a stream; [PitchStageFactory.NONE] where there is no engine. */
     private val pitchStages: PitchStageFactory = PitchStageFactory.NONE,
+    /**
+     * How far this stream's song sits from the 440 grid, in cents (its own tuning, as measured); 0 for a
+     * standard recording or one with no reading. The stage shifts by the reference over the song's tuning.
+     */
+    private val songCents: () -> Float = { 0f },
+    /** Hears what the pitch stage puts out, to check where it landed; null where nothing listens. */
+    private val monitor: com.stash.core.media.tuning.TuningMonitor? = null,
+    /**
+     * Hears the song itself, before the pitch stage, while [measureSong] says it has no reading yet: a song played
+     * for the first time is measured as it plays.
+     */
+    private val songMonitor: com.stash.core.media.tuning.TuningMonitor? = null,
+    private val measureSong: () -> Boolean = { false },
 ) {
     private var sampleRate = 0
     private var channels = 0
 
     private var tuner: PitchStage? = null
     private var tunerHz = TuningMath.STANDARD_HZ
+    private var tunerCents = 0f
 
     /** The engine couldn't be built for this stream: Tuning stays out of it. */
     private var tunerMissing = false
@@ -189,7 +206,9 @@ class FloatDspChain(
         tuner = stage
         stage.reset()
         tunerHz = TuningMath.sanitize(tuningHz())
-        stage.setFactor(TuningMath.factor(tunerHz))
+        tunerCents = songCents()
+        stage.setFactor(TuningMath.factor(tunerHz, tunerCents))
+        monitor?.restart()
         tuningEngaged = true
     }
 
@@ -215,12 +234,28 @@ class FloatDspChain(
         val stage = tuner
         if (tuningEngaged && stage != null) {
             // 440 while still engaged (Tuning was just switched off): factor 1 until the rebuild.
+            if (songMonitor != null && measureSong()) songMonitor.offer(samples, frames, channels, sampleRate)
+            // A new reference moves the factor at once. A new offset for the song (the next song at a gapless
+            // seam, or its reading arriving while it plays) is eased in, so a correction mid-song isn't a jump.
             val hz = TuningMath.sanitize(tuningHz())
+            val wanted = songCents()
+            var moved = false
             if (hz != tunerHz) {
-                stage.setFactor(TuningMath.factor(hz))
                 tunerHz = hz
+                tunerCents = wanted
+                moved = true
+            } else if (wanted != tunerCents) {
+                val step = GLIDE_CENTS_PER_SECOND * frames / sampleRate
+                val gap = wanted - tunerCents
+                tunerCents = if (kotlin.math.abs(gap) <= step) wanted else tunerCents + kotlin.math.sign(gap) * step
+                moved = true
+            }
+            if (moved) {
+                stage.setFactor(TuningMath.factor(tunerHz, tunerCents))
+                monitor?.restart() // what was heard was at the old factor
             }
             stage.process(samples, frames)
+            monitor?.offer(samples, frames, channels, sampleRate)
         }
 
         preamp.setTarget(preampTarget(eq))
