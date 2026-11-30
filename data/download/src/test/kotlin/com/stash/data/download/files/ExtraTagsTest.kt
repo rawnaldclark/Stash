@@ -4,6 +4,9 @@ import com.google.common.truth.Truth.assertThat
 import com.stash.core.common.AppVersionProvider
 import com.stash.core.model.Track
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -16,11 +19,12 @@ class ExtraTagsTest {
     private lateinit var server: MockWebServer
     private lateinit var catalogue: CatalogueTags
     private var now = 0L
+    private var switchOn = true
 
     @Before
     fun setUp() {
         server = MockWebServer().also { it.start() }
-        catalogue = CatalogueTags(OkHttpClient()).apply {
+        catalogue = CatalogueTags(OkHttpClient()) { switchOn }.apply {
             baseUrl = server.url("/").toString()
             paceMs = 0
             clock = { now }
@@ -156,5 +160,71 @@ class ExtraTagsTest {
         server.enqueue(MockResponse().setBody("""{"results":[]}"""))
         assertThat(catalogue.lookUp(track())).isNull()
         assertThat(server.requestCount).isEqualTo(asked + 1)
+    }
+
+    private val oneHit = """{"results":[{"kind":"song","trackName":"Nude","artistName":"Radiohead","collectionName":"In Rainbows","releaseDate":"2007-10-10T07:00:00Z","trackNumber":3,"discNumber":1,"primaryGenreName":"Alternative","trackTimeMillis":255400}]}"""
+
+    @Test
+    fun `with the switch off nothing is sent to the catalogue`() = runBlocking {
+        switchOn = false
+        server.enqueue(MockResponse().setBody(oneHit))
+
+        assertThat(catalogue.lookUp(track())).isNull()
+        assertThat(catalogue.lookUpPatiently(track())).isNull()
+        assertThat(server.requestCount).isEqualTo(0)
+
+        switchOn = true
+        assertThat(catalogue.lookUp(track())?.album).isEqualTo("In Rainbows")
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `a download never waits for a deep queue, it is tagged without the lookup`() = runBlocking {
+        catalogue.paceMs = 3_200
+        server.enqueue(MockResponse().setBody(oneHit))
+        // The first song takes the free slot at once.
+        assertThat(catalogue.lookUp(track())?.album).isEqualTo("In Rainbows")
+
+        // The next slot is 3.2 s away, past the second a download may wait: no lookup, no request, no wait.
+        val started = System.nanoTime()
+        assertThat(catalogue.lookUp(track(title = "Reckoner"))).isNull()
+        assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(500)
+        assertThat(server.requestCount).isEqualTo(1)
+
+        // A skipped song booked nothing: once the pace has passed, the next one is asked.
+        now += 3_200
+        server.enqueue(MockResponse().setBody(oneHit))
+        assertThat(catalogue.lookUp(track())?.album).isEqualTo("In Rainbows")
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a patient lookup waits its turn behind the pace`() = runBlocking {
+        catalogue.paceMs = 300
+        server.enqueue(MockResponse().setBody(oneHit))
+        server.enqueue(MockResponse().setBody(oneHit))
+        assertThat(catalogue.lookUp(track())?.album).isEqualTo("In Rainbows")
+
+        // 300 ms is within a download's second too, but the clock is frozen, so the wait is the whole 300 ms.
+        val started = System.nanoTime()
+        assertThat(catalogue.lookUpPatiently(track())?.album).isEqualTo("In Rainbows")
+        assertThat((System.nanoTime() - started) / 1_000_000).isAtLeast(250)
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test
+    fun `a lookup that waited through a refusal does not send its request`() = runBlocking {
+        catalogue.paceMs = 800
+        catalogue.coolOffMs = 120_000
+        server.enqueue(MockResponse().setResponseCode(429).setHeadersDelay(200, java.util.concurrent.TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setBody(oneHit))
+        // Booked together: the first goes at once, the second waits 800 ms for its slot.
+        val first = async(Dispatchers.IO) { catalogue.lookUp(track()) }
+        delay(50)
+        val second = async(Dispatchers.IO) { catalogue.lookUp(track()) }
+        // The first is refused while the second waits; the second finds the catalogue resting when it wakes.
+        assertThat(first.await()).isNull()
+        assertThat(second.await()).isNull()
+        assertThat(server.requestCount).isEqualTo(1)
     }
 }

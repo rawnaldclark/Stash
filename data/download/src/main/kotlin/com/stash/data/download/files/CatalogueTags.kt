@@ -2,6 +2,7 @@ package com.stash.data.download.files
 
 import android.os.SystemClock
 import android.util.Log
+import com.stash.core.data.prefs.CatalogueTagsPreference
 import com.stash.core.model.Track
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -10,10 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -26,14 +24,27 @@ import okhttp3.Request
  * and disc number and genre in one request.
  *
  * It is asked once per file being tagged, with the track's first artist
- * and title, and only when the file lacks something it could add. The
- * API allows about twenty requests a minute, so requests are spaced out
- * ([paceMs]); a file whose turn would come too late ([maxWaitMs]) is
- * tagged without, as is every file for a while after the catalogue
- * turns a request away. Tagging never fails because of it.
+ * and title, and only when the file lacks something it could add, and
+ * only while the user's switch is on ([CatalogueTagsPreference]): with it
+ * off, nothing is sent.
+ *
+ * The API allows about twenty requests a minute, so requests are spaced
+ * [paceMs] apart. A download never waits for its turn: [lookUp] books the
+ * next free slot at once and, when that slot is more than [downloadWaitMs]
+ * away (the queue is deep, as in a bulk sync), the file is tagged without
+ * the lookup and the download goes on. [lookUpPatiently], for the
+ * background re-tag that has no one waiting, waits up to [patientWaitMs].
+ * Every file is also tagged without for a while after the catalogue turns
+ * a request away. Tagging never fails because of it.
  */
 @Singleton
-class CatalogueTags @Inject constructor(sharedClient: OkHttpClient) : ExtraTagSource {
+class CatalogueTags internal constructor(
+    sharedClient: OkHttpClient,
+    private val enabled: suspend () -> Boolean,
+) : ExtraTagSource {
+    @Inject constructor(sharedClient: OkHttpClient, preference: CatalogueTagsPreference) :
+        this(sharedClient, { preference.current() })
+
     private val httpClient = sharedClient.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
@@ -43,32 +54,47 @@ class CatalogueTags @Inject constructor(sharedClient: OkHttpClient) : ExtraTagSo
     /** Test seams. */
     internal var baseUrl = "https://itunes.apple.com"
     internal var paceMs = 3_200L
-    internal var maxWaitMs = 20_000L
+    internal var downloadWaitMs = 1_000L
+    internal var patientWaitMs = 30_000L
     internal var coolOffMs = 120_000L
     internal var clock: () -> Long = { SystemClock.elapsedRealtime() }
 
-    private val turn = Mutex()
+    private val slots = Any()
     private var nextAt = 0L
     @Volatile private var quietUntil = 0L
 
-    override suspend fun lookUp(track: Track): ExtraTags? {
+    override suspend fun lookUp(track: Track): ExtraTags? = lookUp(track, downloadWaitMs)
+
+    override suspend fun lookUpPatiently(track: Track): ExtraTags? = lookUp(track, patientWaitMs)
+
+    private suspend fun lookUp(track: Track, maxWaitMs: Long): ExtraTags? {
         val query = CatalogueMatch.query(track)
-        if (query.isBlank() || clock() < quietUntil) return null
+        if (query.isBlank()) return null
         return try {
-            withTimeoutOrNull(maxWaitMs) {
-                turn.withLock {
-                    val wait = nextAt - clock()
-                    if (wait > 0) delay(wait)
-                    nextAt = clock() + paceMs
-                    CatalogueMatch.pick(track, search(query))
-                }
-            }
+            if (!enabled() || clock() < quietUntil) return null
+            val wait = bookSlot(maxWaitMs) ?: return null
+            if (wait > 0) delay(wait)
+            // The catalogue may have turned a request away, or the switch been turned off, while this one waited.
+            if (clock() < quietUntil || !enabled()) return null
+            CatalogueMatch.pick(track, search(query))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "catalogue lookup failed: ${e.message}")
             null
         }
+    }
+
+    /**
+     * Books the next free slot and returns how long to wait for it, or null (and books nothing)
+     * when it is more than [maxWaitMs] away. Never suspends, so a deep queue costs a caller nothing.
+     */
+    private fun bookSlot(maxWaitMs: Long): Long? = synchronized(slots) {
+        val now = clock()
+        val start = maxOf(now, nextAt)
+        if (start - now > maxWaitMs) return@synchronized null
+        nextAt = start + paceMs
+        start - now
     }
 
     private suspend fun search(query: String): List<CatalogueHit> = withContext(Dispatchers.IO) {

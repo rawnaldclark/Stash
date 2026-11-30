@@ -51,33 +51,43 @@ class MetadataEmbedder @Inject constructor(
     /** Test seam: how long one ffmpeg tag pass may run before it is killed. */
     internal var ffmpegTimeoutSec: Long = FFMPEG_TIMEOUT_SEC
 
+    /**
+     * @param patient true for a background re-tag nobody waits on ([MetadataBackfillWorker]): the
+     *   catalogue lookup may wait for its turn. A download in flight leaves it false and never
+     *   waits more than about a second for the catalogue.
+     */
     suspend fun embedMetadata(
         audioFile: File,
         track: Track,
         albumArtFile: File? = null,
+        patient: Boolean = false,
     ): File = withContext(Dispatchers.IO) {
         val outputFile = File(
             audioFile.parent,
             "${audioFile.nameWithoutExtension}_tagged.${audioFile.extension}",
         )
         var backupFile: File? = null
+        var opusPictureMetadataFile: File? = null
 
-        // Issue #118: realistic album art (300–500KB JPEG → 400–700KB base64)
-        // can push a single argv entry near or past Linux's MAX_ARG_STRLEN
-        // (~128KB on most kernels), and when ffmpeg's exec() truncates that
-        // entry the whole metadata pass silently fails — title/artist all
-        // come back null. For Opus/Ogg we route the picture block through
-        // a sidecar ffmetadata file whenever the base64 would be large, so
-        // argv stays small regardless of cover size.
-        val opusPictureMetadataFile = prepareOpusPictureMetadataFile(audioFile, outputFile, albumArtFile)
-
-        val args = buildFfmpegArgs(
-            audioFile, outputFile, track, albumArtFile, appVersion,
-            opusPictureMetadataFile = opusPictureMetadataFile,
-            extraTags = extraTagsFor(audioFile, track),
-        )
+        // The catalogue lookup is the one place before ffmpeg where a cancel can land (it suspends),
+        // so it runs before anything is written to disk: a cancelled download leaves no sidecar.
+        val extra = extraTagsFor(audioFile, track, patient)
 
         try {
+            // Issue #118: realistic album art (300–500KB JPEG → 400–700KB base64)
+            // can push a single argv entry near or past Linux's MAX_ARG_STRLEN
+            // (~128KB on most kernels), and when ffmpeg's exec() truncates that
+            // entry the whole metadata pass silently fails — title/artist all
+            // come back null. For Opus/Ogg we route the picture block through
+            // a sidecar ffmetadata file whenever the base64 would be large, so
+            // argv stays small regardless of cover size.
+            opusPictureMetadataFile = prepareOpusPictureMetadataFile(audioFile, outputFile, albumArtFile)
+
+            val args = buildFfmpegArgs(
+                audioFile, outputFile, track, albumArtFile, appVersion,
+                opusPictureMetadataFile = opusPictureMetadataFile,
+                extraTags = extra,
+            )
             val ffmpegPath = resolveFfmpegBinary()
                 ?: throw IOException("ffmpeg binary not found")
             val pb = ProcessBuilder(listOf(ffmpegPath.absolutePath) + args)
@@ -215,12 +225,13 @@ class MetadataEmbedder @Inject constructor(
      * tags its own files) is not looked up at all. No answer, or any
      * failure, is `null`: the file is tagged with what Stash knows.
      */
-    private suspend fun extraTagsFor(audioFile: File, track: Track): ExtraTags? {
+    private suspend fun extraTagsFor(audioFile: File, track: Track, patient: Boolean): ExtraTags? {
         if (extraTags === ExtraTagSource.None) return null
         return try {
             val existing = readExisting(audioFile)
             if (existing.isComplete(track)) return null
-            extraTags.lookUp(track)?.onlyBlanks(existing, track)?.takeUnless { it.isEmpty }
+            val found = if (patient) extraTags.lookUpPatiently(track) else extraTags.lookUp(track)
+            found?.onlyBlanks(existing, track)?.takeUnless { it.isEmpty }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

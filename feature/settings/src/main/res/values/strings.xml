@@ -512,6 +512,8 @@
     <string name="settings_connecting">Connecting…</string>
     <string name="settings_connect">Connect</string>
     <string name="settings_auto_flac_upgrade_title">Upgrade to FLAC after sync</string>
+    <string name="settings_catalogue_tags_title">Fill in missing tags from Apple\'s music catalogue</string>
+    <string name="settings_catalogue_tags_subtitle">Adds a song\'s album, year, track number and genre when its file lacks them. The song\'s artist and title are sent to Apple\'s public search.</string>
     <string name="settings_auto_flac_upgrade_subtitle">Finds lossless versions of older downloads</string>
     <string name="settings_tidal_aac_fallback_title">Tidal AAC when no FLAC</string>
     <string name="settings_tidal_aac_fallback_subtitle">Tidal\'s 320 kbps AAC when there\'s no FLAC</string>

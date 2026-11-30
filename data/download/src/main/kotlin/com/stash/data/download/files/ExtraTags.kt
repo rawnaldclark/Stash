@@ -56,7 +56,11 @@ data class ExistingTags(
 
 /** Where [ExtraTags] come from. Never throws: no answer is `null`. */
 interface ExtraTagSource {
+    /** For a download in flight: never waits long for a turn, and answers `null` when the queue is deep. */
     suspend fun lookUp(track: Track): ExtraTags?
+
+    /** For a background re-tag with no one waiting: may wait its turn. */
+    suspend fun lookUpPatiently(track: Track): ExtraTags? = lookUp(track)
 
     /** No catalogue: files are tagged with what Stash knows. */
     object None : ExtraTagSource {
