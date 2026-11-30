@@ -1,6 +1,7 @@
 package com.stash.feature.settings.addons
 
 import androidx.compose.material3.MaterialTheme
+import com.stash.data.download.lossless.tidal.CheckFailure
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -194,6 +195,73 @@ class AddonScreensTest {
     private fun act(title: String, label: String) {
         val action = rule.onNodeWithText(title).fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == label }
         rule.runOnUiThread { action.action() }
+    }
+
+    // ------------------------------------------------------------------------------------------ Stash's Tidal's quick check
+
+    private var checks = 0
+
+    private fun showCheck(check: TidalCheck?) = rule.setContent {
+        MaterialTheme {
+            AddonsContent(
+                state = state(),
+                highlightedEntry = null,
+                onBack = {},
+                onOpen = {},
+                onAddFromLink = {},
+                onDropped = { _, _ -> },
+                onNudged = { _, _ -> },
+                onSwitched = { _, _ -> },
+                onRemove = {},
+                tidalCheck = check,
+                onTidalCheck = { checks++ },
+            )
+        }
+    }
+
+    @Test fun `a failing check page is told by its status`() {
+        assertThat(isErrorStatus(503)).isTrue()
+        assertThat(isErrorStatus(404)).isTrue()
+        assertThat(isErrorStatus(400)).isTrue()
+        assertThat(isErrorStatus(200)).isFalse()
+        assertThat(isErrorStatus(302)).isFalse()
+        assertThat(isErrorStatus(null)).isFalse()
+    }
+
+    @Test fun `each reason the check can fail has its own words`() {
+        val words = CheckFailure.entries.map { it.messageRes() }
+        assertThat(words.toSet()).hasSize(CheckFailure.entries.size)
+    }
+
+    @Test fun `no check to pass, no card`() {
+        showCheck(null)
+        rule.onAllNodesWithText("One quick check").assertCountEquals0()
+    }
+
+    @Test fun `the quick check's card says what it is, and Check opens it`() {
+        showCheck(TidalCheck.Idle)
+        rule.onNodeWithText("One quick check").assertExists()
+        rule.onNodeWithText("Stash's Tidal will soon need each phone to pass a quick check. Do it now so Tidal keeps working. It takes a few seconds and is only asked once.").assertExists()
+        rule.onNodeWithTag("tidal_check").assertIsEnabled().performClick()
+        assertThat(checks).isEqualTo(1)
+    }
+
+    @Test fun `while the check is handed in, Check waits - a failure says why`() {
+        var check by mutableStateOf<TidalCheck>(TidalCheck.Sending)
+        rule.setContent {
+            MaterialTheme {
+                AddonsContent(
+                    state = state(), highlightedEntry = null, onBack = {}, onOpen = {}, onAddFromLink = {},
+                    onDropped = { _, _ -> }, onNudged = { _, _ -> }, onSwitched = { _, _ -> }, onRemove = {},
+                    tidalCheck = check, onTidalCheck = { checks++ },
+                )
+            }
+        }
+        rule.onNodeWithText("Checking…").assertExists()
+        rule.onNodeWithTag("tidal_check").assertIsNotEnabled()
+        check = TidalCheck.Failed(CheckFailure.TOO_MANY_TODAY)
+        rule.onNodeWithText("Too many phones were added from this network today. Try again tomorrow.").assertExists()
+        rule.onNodeWithTag("tidal_check").assertIsEnabled()
     }
 
     @Test fun `a long address on the list is never cut - its line wraps`() {
