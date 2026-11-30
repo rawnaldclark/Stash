@@ -398,6 +398,31 @@ class RoomMirrorLibraryTest {
         assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("2", "3", "1").inOrder()
     }
 
+    // -- A sign-out and back in (three-way proof, 2026-11-30: a copy with one song more was overwritten by the account's) -------
+
+    @Test fun `while signed in, a playlist the mirror made is found again by its mirror id (a lost mapping makes no second copy)`() = runTest {
+        for (t in listOf("1", "2")) track(t)
+        val first = lib.putPlaylist(null, "m_VVVVVVVVVVVVVVVV", "Evening", listOf(song("1"), song("2"))).id
+        assertThat(lib.putPlaylist(null, "m_VVVVVVVVVVVVVVVV", "Evening", listOf(song("2"))).id).isEqualTo(first)
+    }
+
+    @Test fun `after a sign-out a mirrored copy is this phone's own - the account's version arriving again goes beside it`() = runTest {
+        for (t in listOf("1", "2", "3")) track(t)
+        val mine = lib.putPlaylist(null, "m_VVVVVVVVVVVVVVVV", "Evening", listOf(song("1"), song("2"))).id
+        lib.forget() // signed out: the mapping goes with the mirror's state
+        // Edited while signed out: one song more, so the first merge keeps it as a playlist of its own (a new mirror id).
+        db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(mine, idOf("3"), 2))
+
+        // Signed in again: the account's Evening arrives, mapped to no playlist here.
+        val theirs = lib.putPlaylist(null, "m_VVVVVVVVVVVVVVVV", "Evening", listOf(song("1"), song("2"))).id
+
+        assertThat(theirs).isNotEqualTo(mine)
+        assertThat(lib.playlist(mine)!!.items.map { it.title }).containsExactly("1", "2", "3").inOrder()
+        assertThat(lib.playlist(theirs)!!.items.map { it.title }).containsExactly("1", "2").inOrder()
+        assertThat(db.playlistDao().getById(mine)!!.sourceId).startsWith("custom_")
+        assertThat(db.playlistDao().getById(mine)!!.sourceId).doesNotContain("sync")
+    }
+
     @Test fun `a Spotify-synced playlist is read-only for the mirror`() = runTest {
         val sp = db.playlistDao().insert(PlaylistEntity(name = "Discover Weekly", source = MusicSource.SPOTIFY, sourceId = "37i9dQZEVXcJ", type = PlaylistType.CUSTOM, syncEnabled = true))
         val mine = db.playlistDao().insert(PlaylistEntity(name = "Mine", source = MusicSource.BOTH, sourceId = "custom_1", type = PlaylistType.CUSTOM, syncEnabled = true))

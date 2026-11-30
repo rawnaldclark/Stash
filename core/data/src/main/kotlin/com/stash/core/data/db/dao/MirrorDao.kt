@@ -176,6 +176,19 @@ interface MirrorDao {
     @Query("DELETE FROM playlist_tracks WHERE playlist_id = :playlistId")
     suspend fun clearPlaylist(playlistId: Long)
 
+    /**
+     * Unlinked or signed out ([com.stash.core.data.weblink.mirror.RoomMirrorLibrary.forget]): every playlist the mirror made
+     * (`custom_sync_<mirror id>`) becomes this phone's own, keyed `custom_<random>` like a playlist made here. A key left behind
+     * let the next sign-in's arrival of that mirror id take the row over after the first merge had kept it as a playlist of its
+     * own (A4 three-way proof: two mirror ids on one row, the phone's extra song overwritten everywhere). Source ids are unique:
+     * 16 random bytes make each key new.
+     */
+    @Query(
+        "UPDATE playlists SET source_id = 'custom_' || lower(hex(randomblob(16))) " +
+            "WHERE substr(source_id, 1, 12) = 'custom_sync_'",
+    )
+    suspend fun releaseMirrored(): Int
+
     // ------------------------------------------------------------------------------------- the change signal's cheap digests
 
     /** Likes: how many and the newest like time (a like or an unlike moves one of them). */

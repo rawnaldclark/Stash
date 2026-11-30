@@ -101,7 +101,13 @@ class RoomMirrorLibrary internal constructor(
 
     private fun wire(row: MirrorDao.MirrorSong): WireSong? = aliasOf(row.id, row.title, row.artist, row.isrc) ?: songOf(row)
 
-    override suspend fun forget() = io { aliases.clear() }
+    override suspend fun forget() = io {
+        aliases.clear()
+        // The playlists the mirror made stay, as this phone's own: none keeps the key an arrival would find it by
+        // ([putPlaylist]), so a sign-in's first merge decides about each (same songs = one, else two), as for any device.
+        dao.releaseMirrored()
+        Unit
+    }
 
     override suspend fun likes(): List<LikedSong<WireSong>> = io {
         val seen = HashSet<Long>()
