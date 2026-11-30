@@ -55,6 +55,12 @@ class AndroidWebLinkStore @Inject constructor(
      * transfer with the rest of the link's state (`res/xml/data_extraction_rules.xml`).
      */
     private val notesFile = AtomicFile(File(context.noBackupFilesDir, NOTES_FILE))
+
+    /**
+     * The phone's name as it last was in its label ([rememberedName]): plain text beside the notes in `no_backup/`, never
+     * deleted with the link (a sign-out, a "sign out everywhere", a deletion), so a later join keeps the name it was given.
+     */
+    private val nameFile = AtomicFile(File(context.noBackupFilesDir, NAME_FILE))
     private val _rosterVersion = MutableStateFlow(0L)
 
     override val rosterVersion: StateFlow<Long> = _rosterVersion.asStateFlow()
@@ -110,8 +116,43 @@ class AndroidWebLinkStore @Inject constructor(
     }
 
     override suspend fun setName(name: String): Unit = lock.withLock {
-        dao.space()?.let { dao.putSpace(it.copy(deviceName = name)) }
-        Unit
+        val row = dao.space() ?: return@withLock
+        dao.putSpace(row.copy(deviceName = name))
+        rememberName(name)
+    }
+
+    override suspend fun rememberedName(): String? = lock.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                nameFile.readFully().decodeToString().takeIf { it.isNotBlank() }
+            } catch (e: FileNotFoundException) {
+                null
+            } catch (e: java.io.IOException) {
+                Log.w(TAG, "the phone's remembered name is unreadable for now (${e.javaClass.simpleName})")
+                null
+            }
+        }
+    }
+
+    /**
+     * Keeps [name] as the phone's name apart from the link ([rememberedName]). Best effort: the link's own state never waits
+     * on it, and a write that fails leaves the name remembered before (at worst a later join is named as the phone was then).
+     * The caller holds [lock].
+     */
+    private suspend fun rememberName(name: String) = withContext(Dispatchers.IO) {
+        try {
+            nameFile.baseFile.parentFile?.mkdirs()
+            val out = nameFile.startWrite()
+            try {
+                out.write(name.encodeToByteArray())
+                nameFile.finishWrite(out)
+            } catch (e: java.io.IOException) {
+                nameFile.failWrite(out)
+                throw e
+            }
+        } catch (e: java.io.IOException) {
+            Log.w(TAG, "couldn't remember the phone's name (${e.javaClass.simpleName})")
+        }
     }
 
     override suspend fun space(): LinkedSpace? = lock.withLock {
@@ -146,6 +187,8 @@ class AndroidWebLinkStore @Inject constructor(
     }
 
     override suspend fun wipe(): Unit = lock.withLock {
+        // The phone's name outlives the link (a rename made by a build from before it was remembered apart is taken up here).
+        dao.space()?.deviceName?.takeIf { it.isNotBlank() }?.let { rememberName(it) }
         dao.wipe()
         deleteNotes()
         _rosterVersion.update { it + 1 }
@@ -231,6 +274,7 @@ class AndroidWebLinkStore @Inject constructor(
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "stash_sync_device_key"
         const val NOTES_FILE = "stash_link_notes.json"
+        const val NAME_FILE = "stash_device_name.txt"
         val notesJson = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     }
 }

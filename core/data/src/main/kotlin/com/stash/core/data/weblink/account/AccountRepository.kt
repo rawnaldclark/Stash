@@ -18,6 +18,7 @@ import com.stash.core.data.weblink.mirror.MirrorEngine
 import com.stash.core.data.weblink.store.LinkIdentity
 import com.stash.core.data.weblink.store.LinkedSpace
 import com.stash.core.data.weblink.store.WebLinkStore
+import com.stash.core.data.weblink.store.nameForNewIdentity
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
@@ -167,6 +168,7 @@ class AccountRepository internal constructor(
     private val keeper: AccountKeeper,
     private val argon2: Argon2id,
     private val engine: MirrorEngine?,
+    /** The phone's model: the name a new identity takes when the phone never had one ([nameForNewIdentity]). */
     private val deviceName: () -> String,
     /** How long one Argon2id run may take before the action gives up ([AccountProblem.TooSlow]). */
     private val deriveLimitMs: Long = DERIVE_LIMIT_MS,
@@ -306,7 +308,7 @@ class AccountRepository internal constructor(
             return
         }
         val made = id == null
-        if (id == null) id = store.createIdentity(deviceName())
+        if (id == null) id = store.createIdentity(store.nameForNewIdentity(deviceName()))
         val spaceId = WebLinkIds.newSpaceId()
         val k = SyncCrypto.randomBytes(SyncCrypto.KEY_BYTES)
         val device = NewDevice(id.deviceId, TYPE_PHONE, Base64Url.encode(id.devicePub), SyncCrypto.tokenHash(id.token), labelFor(id, spaceId, 1, k))
@@ -451,7 +453,7 @@ class AccountRepository internal constructor(
 
     private suspend fun joinAccount(name: String, proof: ByteArray, wrap: ByteArray, byCode: Boolean) {
         val before = store.identity()
-        val id = before ?: store.createIdentity(deviceName())
+        val id = before ?: store.createIdentity(store.nameForNewIdentity(deviceName()))
         val old = store.space()
         val undo: suspend () -> Unit = { if (before == null && store.space() == null) store.wipe() }
         // The join went and its answer didn't come back (offline, a 5xx): the server may have this device in the space by now.

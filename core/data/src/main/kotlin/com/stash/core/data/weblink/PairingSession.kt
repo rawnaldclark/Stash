@@ -9,6 +9,7 @@ import com.stash.core.data.weblink.store.LinkIdentity
 import com.stash.core.data.weblink.store.LinkedSpace
 import com.stash.core.data.weblink.store.RosterEntry
 import com.stash.core.data.weblink.store.WebLinkStore
+import com.stash.core.data.weblink.store.nameForNewIdentity
 import java.security.KeyPair
 import java.security.interfaces.ECPublicKey
 import kotlinx.coroutines.CancellationException
@@ -70,7 +71,7 @@ class PairingSession(
     private val api: SyncApi,
     private val store: WebLinkStore,
     private val repo: WebLinkRepository,
-    /** This phone's name for its label, the first time it links ("Pixel 6", `Build.MODEL`). */
+    /** This phone's model ("Pixel 6", `Build.MODEL`): its label's name the first time it links, unless it was renamed before ([nameForNewIdentity]). */
     private val phoneName: () -> String,
     private val now: () -> Long = System::currentTimeMillis,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
@@ -175,7 +176,7 @@ class PairingSession(
         // identity is made, so createIdentity never writes over a live link.
         val id = store.identity() ?: run {
             repo.refresh()
-            store.createIdentity(WebLinkRepository.cleanName(phoneName()) ?: "Phone")
+            store.createIdentity(store.nameForNewIdentity(phoneName()))
         }
         val linked = store.space()
         val grant = linked?.let { SyncKeys.SpaceGrant(it.spaceId, it.k, it.epoch) }

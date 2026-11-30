@@ -878,8 +878,15 @@ class InMemoryWebLinkStore : WebLinkStore {
     }
 
     override suspend fun setName(name: String) {
-        id = id?.let { LinkIdentity(it.deviceId, it.token, it.devicePub, it.devicePriv, name) }
+        val now = id ?: return
+        id = LinkIdentity(now.deviceId, now.token, now.devicePub, now.devicePriv, name)
+        remembered = name
     }
+
+    /** The phone's name kept apart from the link, as the real store's file keeps it: [wipe] leaves it (and takes up the last one). */
+    var remembered: String? = null
+
+    override suspend fun rememberedName(): String? = remembered
 
     override suspend fun space(): LinkedSpace? {
         if (failReads) throw com.stash.core.data.weblink.store.LinkStoreUnavailable(java.security.KeyStoreException("busy"))
@@ -899,6 +906,7 @@ class InMemoryWebLinkStore : WebLinkStore {
 
     override suspend fun wipe() {
         wiped++
+        id?.let { remembered = it.name }
         keyGone = false
         id = null
         sp = null
