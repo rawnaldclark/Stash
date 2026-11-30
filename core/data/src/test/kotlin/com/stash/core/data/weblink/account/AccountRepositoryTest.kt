@@ -27,8 +27,14 @@ import com.stash.core.data.weblink.mirror.MirrorOp
 import com.stash.core.data.weblink.mirror.MirrorRun
 import com.stash.core.data.weblink.mirror.MirrorWire
 import com.stash.core.data.weblink.mirror.song
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -900,6 +906,39 @@ class AccountRepositoryTest {
         server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
         assertThat(repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
         assertThat(repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
+    }
+
+    // -- Your Stash after "Sign out of this phone" ---------------------------------------------------------------------------
+
+    @Test fun `signing out of this phone shows signed out at once, while a mirror run still holds the mirror`() = runTest {
+        a.link()
+        aCreates()
+        // A mirror run (Your Stash starts one each time it opens) waits on the network, holding the mirror.
+        val entered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : SyncApi by server {
+            override suspend fun space(auth: DeviceAuth, spaceId: String): SyncResult<com.stash.core.data.weblink.SpaceInfo> {
+                entered.complete(Unit)
+                gate.await()
+                return server.space(auth, spaceId)
+            }
+        }
+        val engine = MirrorEngine(slow, a.store, a.repo, a.records, a.lib, { clock }, { "m_slowrun000000000" })
+        val accounts = AccountRepository(server, a.store, a.repo, a.keeper, quick, engine, { a.model })
+        accounts.load()
+        assertThat(accounts.state.value).isInstanceOf(AccountState.SignedIn::class.java)
+        val run = launch { engine.sync() }
+        withContext(Dispatchers.Default) { withTimeout(5_000) { entered.await() } }
+
+        val out = launch { accounts.signOut() }
+        // The page shows the signed-out layout as soon as this phone is out, not once the run lets go of the mirror.
+        val shown = withContext(Dispatchers.Default) { withTimeoutOrNull(5_000) { accounts.state.first { it is AccountState.SignedOut } } }
+        gate.complete(Unit)
+        out.join()
+        run.join()
+        assertThat(shown).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(accounts.state.value).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(engine.status.value.linked).isFalse()
     }
 
     // -- The account ended on another device: said as what happened, naming no device that did nothing ----------------------

@@ -668,6 +668,9 @@ class AccountRepository internal constructor(
     /**
      * Sign out of this phone: it removes itself from the account's devices. Nothing is deleted from the library. The phone
      * ends its own link here, so nothing on the way says "Unlinked from …" ([WebLinkRepository.endingOwnLink]).
+     *
+     * The page shows "signed out" as soon as the phone is out ([load]): clearing the mirror's record waits for a mirror run
+     * in progress (Your Stash starts one each time it opens), and until then the page showed the signed-in layout.
      */
     suspend fun signOut(): AccountResult = act {
         when (val r = repo.endingOwnLink { repo.leave() }) {
@@ -675,6 +678,7 @@ class AccountRepository internal constructor(
             else -> Unit
         }
         // (leave() already forgot the account with the link, under the link's lock.)
+        load()
         engine?.forget()
     }
 
@@ -709,6 +713,7 @@ class AccountRepository internal constructor(
                 store.wipe()
                 keeper.forget()
             }
+            load() // the page shows it at once, not after a mirror run in progress lets go of the mirror (as in [signOut])
             engine?.forget()
             repo.refresh()
         }
