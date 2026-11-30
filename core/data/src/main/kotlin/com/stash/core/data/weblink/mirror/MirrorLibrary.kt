@@ -33,6 +33,8 @@ data class LikeWrite(val liked: List<Pair<WireSong, Long>> = emptyList(), val un
  *   the space (sync-v1 §7.4): it stays its own (review M4).
  * @property overCap some held rows are songs past [MirrorWire.MAX_PL_ITEMS]: a song an insert pushes past it would read as
  *   removed, so such a playlist is not sent while it is that long.
+ * @property order every row's id, carried or held, in the order the screen shows them: what [MirrorLibrary.putPlaylist] is
+ *   told was read, so a move made after the read is never reset (review M-g).
  */
 data class LocalVersion(
     val name: String,
@@ -41,6 +43,7 @@ data class LocalVersion(
     val ro: Boolean,
     val held: Int = 0,
     val overCap: Boolean = false,
+    val order: List<Long> = emptyList(),
 )
 
 /**
@@ -96,9 +99,10 @@ interface MirrorLibrary {
      * Writes a mirrored playlist: replaces [localId]'s name and the songs the mirror carries, or makes it (CUSTOM,
      * `custom_sync_<mirrorId>`) when [localId] is null or gone. The rows the mirror doesn't carry ([LocalVersion.held]) stay,
      * each right after the song it followed. Says which of [items] it holds (a song with no row here, or a repeat the
-     * library keeps once, isn't). Throws, writing nothing, when the songs couldn't be matched at all.
+     * library keeps once, isn't). Throws, writing nothing, when the songs couldn't be matched at all. [shown]: the rows as the
+     * run read them ([LocalVersion.order]); when the playlist changed here since, the listener's own order is kept (review M-g).
      */
-    suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>): PutPlaylist
+    suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>, shown: List<Long>? = null): PutPlaylist
 
     suspend fun deletePlaylist(localId: Long)
 

@@ -398,6 +398,22 @@ class RoomMirrorLibraryTest {
         assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("2", "3", "1").inOrder()
     }
 
+    @Test fun `M-g - a move in Edit order made while a run merged stays, and is the order read next`() = runTest {
+        val id = mirrored()
+        val read = lib.playlist(id)!! // what the run read: 1 2 3
+        // Meanwhile the listener drags 3 to the top.
+        db.playlistOrderDao().move(id, idOf("3"), beforeTrackId = idOf("1"), afterTrackId = null)
+        // The run writes its merge of what it read (another device renamed it only).
+        lib.putPlaylist(id, "m_OOOOOOOOOOOOOOOO", "Road trip!", listOf(song("1"), song("2"), song("3")), shown = read.order)
+
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("3", "1", "2").inOrder()
+        assertThat(db.playlistDao().getById(id)!!.name).isEqualTo("Road trip!")
+        // Nothing moved since the read: the merged order is the one shown, as before.
+        val again = lib.playlist(id)!!
+        lib.putPlaylist(id, "m_OOOOOOOOOOOOOOOO", "Road trip!", listOf(song("2"), song("3"), song("1")), shown = again.order)
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("2", "3", "1").inOrder()
+    }
+
     // -- Rows the mirror doesn't carry (review M4: another device's edit took them out of the playlist here) --------------------
 
     /** A playlist the mirror made (as mirror id [mid]), holding [rows] (track ids) in that order. */

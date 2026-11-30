@@ -1005,6 +1005,54 @@ class MirrorEngineTest {
         assertThat(sent().last().items!!.map { it.title }).containsExactly("B0", "B1", "B2").inOrder()
     }
 
+    @Test fun `M-b - a read-only playlist longer than the mirror carries goes again each time it changes`() = runTest {
+        link()
+        val p = lib.addPlaylist("Discover Weekly", listOf(song("D1"), song("D2")), ro = true)
+        lib.playlists.getValue(p).apply { held = 3; overCap = true }
+        engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.BOTH), add = listOf(p)))
+        fun sent() = web.ops(me).filterIsInstance<MirrorOp.Pl>()
+        assertThat(sent()).hasSize(1)
+        // Only this phone writes it (the service's list): no other device's edit can lose a song to the cap.
+        lib.playlists.getValue(p).items = listOf(song("D3"), song("D1"))
+        run()
+        assertThat(sent()).hasSize(2)
+        assertThat(sent().last().items!!.map { it.title }).containsExactly("D3", "D1").inOrder()
+    }
+
+    @Test fun `M-c - songs this phone can't hold that would push its version past the cap - nothing goes while it is that long`() = runTest {
+        link()
+        val capped = MirrorEngine(server, store, repo, records, lib, { clock }, { "m_Phone%011d".format(++minted) }, partBytes, plCap = 3)
+        web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00001"))
+        val since = web.head
+        lib.unholdable += "W2"
+        web.post(MirrorOp.Pl("m_WebPlaylist00001", web.at(), null, "Gym", listOf(song("W1"), song("W2"), song("W3"))), MirrorOp.Joined(Kind.PLAYLISTS, since))
+        assertThat(capped.sync()).isEqualTo(MirrorRun.Done)
+        val gym = lib.playlists.entries.single { it.value.name == "Gym" }.key
+        assertThat(lib.playlists.getValue(gym).items.map { it.title }).containsExactly("W1", "W3").inOrder()
+
+        // A song added here: with W2 carried in its place the version is four songs, past the cap. Readers would skip it.
+        lib.playlists.getValue(gym).items = listOf(song("W1"), song("W3"), song("P1"))
+        clock += 1_000
+        assertThat(capped.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>()).isEmpty()
+    }
+
+    @Test fun `M-g - a version from elsewhere is written with the order the run read, so a move made meanwhile is never reset`() = runTest {
+        link()
+        web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00001"))
+        val since = web.head
+        web.post(MirrorOp.Pl("m_WebPlaylist00001", web.at(), null, "Gym", listOf(song("G1"), song("G2"))), MirrorOp.Joined(Kind.PLAYLISTS, since))
+        run()
+        val gym = lib.playlists.entries.single { it.value.name == "Gym" }.key
+        // Moved here in Edit order; the web renames it meanwhile.
+        lib.playlists.getValue(gym).items = listOf(song("G2"), song("G1"))
+        val h = SyncHashes.playlistHash("Gym", listOf(song("G1"), song("G2")), null)
+        web.post(MirrorOp.Pl("m_WebPlaylist00001", web.at(), h, "Gym days", listOf(song("G1"), song("G2"))))
+        run()
+        assertThat(lib.playlists.getValue(gym).name).isEqualTo("Gym days")
+        assertThat(lib.putShown.last()).isEqualTo(listOf(lib.rowId("G2"), lib.rowId("G1")))
+    }
+
     @Test fun `playlists turned off and on again start from a fresh base`() = runTest {
         link()
         val p = lib.addPlaylist("Run", listOf(song("R1")))

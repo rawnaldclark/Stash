@@ -216,7 +216,7 @@ class RoomMirrorLibrary internal constructor(
         val rows = rowsOf(localId)
         LocalVersion(
             nameOf(p.name), rows.rows.mapNotNull { it.second }, follow, isSynced(p),
-            held = rows.rows.count { it.second == null }, overCap = rows.overCap,
+            held = rows.rows.count { it.second == null }, overCap = rows.overCap, order = rows.rows.map { it.first },
         )
     }
 
@@ -241,7 +241,7 @@ class RoomMirrorLibrary internal constructor(
         return Rows(rows, overCap)
     }
 
-    override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>): PutPlaylist = io {
+    override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>, shown: List<Long>?): PutPlaylist = io {
         val playlists = database.playlistDao()
         // Throws (MirrorMatchException) when a batch couldn't be matched: nothing is written then (review B2).
         val rows = matcher.matchAll(items, mirror = true, identities = identities)
@@ -265,6 +265,9 @@ class RoomMirrorLibrary internal constructor(
             // The rows the mirror doesn't carry stay where they were (review M4): a file with no tags is never another
             // device's to remove, and neither is a song past the cap the version couldn't name.
             val now = if (existing != null) rowsOf(id).rows.map { (t, s) -> t to (s != null) } else emptyList()
+            // Changed here since the run read it ([shown]: a move in Edit order, say): the listener's order stays, and the next
+            // run reads it and sends it. Reset over it, the move would be lost for good (review M-g).
+            val changedSinceRead = shown != null && existing != null && now.map { it.first } != shown
             val tracks = keepHeld(ids, now)
             if (playlists.getOrderedTrackIdsForPlaylist(id) != tracks) {
                 dao.clearPlaylist(id)
@@ -275,7 +278,7 @@ class RoomMirrorLibrary internal constructor(
             // The order written is the merged one, this phone's own Edit order already in it ([playlist] reads that order).
             // The listener's order left on top would show the order from before the merge, and the next run would send it back.
             val order = database.playlistOrderDao()
-            if (order.memberIdsInOrder(id) != tracks) order.reset(id)
+            if (!changedSinceRead && order.memberIdsInOrder(id) != tracks) order.reset(id)
             PutPlaylist(id, held)
         }
     }

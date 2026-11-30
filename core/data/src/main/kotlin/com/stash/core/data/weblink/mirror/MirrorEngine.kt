@@ -139,6 +139,11 @@ class MirrorEngine internal constructor(
      * smaller part and a fraction of the songs, rather than the 20,000 it takes to fill a real one.
      */
     private val partBytes: Int = SyncCrypto.PART_BYTES,
+    /**
+     * How many songs of a playlist the mirror carries: [MirrorWire.MAX_PL_ITEMS] in the app. A test seam, as
+     * [RoomMirrorLibrary]'s `cap`: a test of a version past it needs a few songs, not 10,000.
+     */
+    private val plCap: Int = MirrorWire.MAX_PL_ITEMS,
 ) {
     @Inject constructor(api: SyncApi, store: WebLinkStore, repo: WebLinkRepository, records: MirrorStore, lib: MirrorLibrary) :
         this(api, store, repo, records, lib, System::currentTimeMillis, ::mintMirrorId)
@@ -919,7 +924,12 @@ class MirrorEngine internal constructor(
     /** This phone's version of mirrored playlist [mid], or null when it has none. */
     private suspend fun localVersion(c: Ctx, mid: String): PlVersion<WireSong>? {
         val m = c.r.map[mid] ?: return null
-        val v = lib.playlist(m.localId) ?: return null
+        return localVersionOf(c, mid, lib.playlist(m.localId) ?: return null)
+    }
+
+    /** [v] (mirrored playlist [mid] as read here) as this phone's version of it. */
+    private fun localVersionOf(c: Ctx, mid: String, v: LocalVersion): PlVersion<WireSong> {
+        val m = c.r.map.getValue(mid)
         val base = c.r.basePlaylists[mid]?.version()
         val pv = PlVersion(v.name, withGhosts(c.r.ghosts[mid], v.items), Hlc(0, 0, c.me), v.follow ?: m.follow?.follow(), v.ro)
         val at = if (base != null && PlaylistMerge.sameVersion(pv, base)) base.at else PlaylistMerge.localVersionAt(base?.at, null, c.r.last, wall(c), c.me)
@@ -970,7 +980,9 @@ class MirrorEngine internal constructor(
             if (op.at <= chosen) return
             r.everywhere = r.everywhere - op.id
         }
-        val local = localVersion(c, op.id)
+        // Read once: the version merged and the order it was read in, so a move made here meanwhile is never reset (M-g).
+        val read = r.map[op.id]?.let { lib.playlist(it.localId) }
+        val local = read?.let { localVersionOf(c, op.id, it) }
         val localHash = local?.let { SyncHashes.playlistHash(it.name, it.items, it.follow) }
         val baseRec = r.basePlaylists[op.id]
         val base = baseRec?.version()
@@ -995,7 +1007,7 @@ class MirrorEngine internal constructor(
                 }
                 r.ghosts = r.ghosts - op.id
             } else {
-                val put = lib.putPlaylist(mapped?.localId, op.id, v.name, v.items)
+                val put = lib.putPlaylist(mapped?.localId, op.id, v.name, v.items, shown = read?.order)
                 r.map = r.map + (op.id to MappedPl(put.id, FollowRec.of(v.follow)))
                 r.ghosts = ghostsOf(v.items, put.held, lib.playlist(put.id)?.items.orEmpty()).let { g ->
                     if (g.isEmpty()) r.ghosts - op.id else r.ghosts + (op.id to g)
@@ -1327,12 +1339,16 @@ class MirrorEngine internal constructor(
                     continue
                 }
                 if (!cfg.playlists.dir.phoneSends && !v.ro) continue // only the read-only ones go phone → web whatever the direction
-                // Longer than the mirror carries, once sent: a song an insert pushes past the cap would go out as removed. Not
-                // sent while it is that long; other devices' edits still come in. One never sent goes once, its first
-                // 10,000 (review M4).
-                if (v.overCap && base?.items != null) continue
                 val follow = v.follow ?: m.follow?.follow()
-                val items = withGhosts(r.ghosts[mid], v.items)
+                val carried = withGhosts(r.ghosts[mid], v.items)
+                // Longer than the mirror carries, once sent: a song an insert pushes past the cap would go out as removed. Not
+                // sent while it is that long; other devices' edits still come in. Rows here past the cap count, and so do the
+                // songs this phone can't hold that it carries in their places (review M-c): readers skip a version over the
+                // cap, so one sent would never arrive while the base moved on. One never sent goes once, its first [plCap]
+                // (review M4). A read-only one is this phone's alone to write (the service's list): no other device's edit can
+                // lose a song to the cap, so it goes each time it changes, its first [plCap] (review M-b).
+                if ((v.overCap || carried.size > plCap) && !v.ro && base?.items != null) continue
+                val items = if (carried.size > plCap) carried.take(plCap) else carried
                 val pv = PlVersion(v.name, items, at, follow, v.ro)
                 if (base != null && base.items != null && PlaylistMerge.sameVersion(pv, base.version()) && base.ro == v.ro) continue
                 ops += MirrorOp.Pl(mid, at, base?.hash, v.name, items, follow, v.ro)

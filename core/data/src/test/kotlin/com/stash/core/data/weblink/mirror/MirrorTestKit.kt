@@ -47,6 +47,9 @@ class FakeMirrorLibrary : MirrorLibrary {
     private val ids = LinkedHashMap<String, Long>()
     private fun idOf(title: String) = ids.getOrPut(title) { 1_000L + ids.size }
 
+    /** The row id this library holds [title] as. */
+    fun rowId(title: String) = idOf(title)
+
     /** Titles of the plays the engine marked live (a browser's, read from the log). */
     val livePlays = mutableListOf<String>()
 
@@ -125,13 +128,18 @@ class FakeMirrorLibrary : MirrorLibrary {
 
     override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size) }
 
-    override suspend fun playlist(localId: Long) = playlists[localId]?.let { LocalVersion(it.name, it.items, it.follow, it.ro, it.held, it.overCap) }
+    override suspend fun playlist(localId: Long) =
+        playlists[localId]?.let { LocalVersion(it.name, it.items, it.follow, it.ro, it.held, it.overCap, order = it.items.map { s -> idOf(s.title) }) }
+
+    /** The order each putPlaylist was told the run had read (null: none read), in order. */
+    val putShown = mutableListOf<List<Long>?>()
 
     /** The next putPlaylist throws, as a matcher batch that failed (nothing written). */
     var failPut = false
 
-    override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>): PutPlaylist {
+    override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>, shown: List<Long>?): PutPlaylist {
         if (failPut) throw com.stash.core.data.weblink.handoff.MirrorMatchException(IllegalStateException("db"))
+        putShown += shown
         // A song this library can't hold, and a repeat (one row per song, as the real library keeps it), aren't held.
         val seen = HashSet<String>()
         val held = items.map { it.title !in unholdable && seen.add(it.title) }
