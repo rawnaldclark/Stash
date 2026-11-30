@@ -8,6 +8,11 @@
     logins all the same: a new phone adds them again (add-ons phase 4 §2.10).
     What Stash keeps about add-ons goes with them: the manifests it kept (addon_manifests) name add-ons whose entries do
     not come along and would never be cleaned up, and the signed list (addon_index) is fetched again on the new phone.
+    Every other sign-in goes too, as in the app's own settings backup (DatabaseBackupManager.NEVER_BACKED_UP): the Qobuz
+    login (qbdlx_creds), the Spotify, YouTube, SoundCloud and Discord sign-ins (auth_tokens), the Last.fm session
+    (lastfm_session) and the ListenBrainz token (listenbrainz). A new phone signs in again.
+    And the three that were already left out of the app's own backup but not of this one: the Community key
+    (community_preference), the Ko-fi supporter token (supporter) and the download queue's Pause (download_queue_state).
 -->
 <data-extraction-rules>
     <cloud-backup>
@@ -26,6 +31,13 @@
         <exclude domain="file" path="datastore/user_addons.preferences_pb" />
         <exclude domain="file" path="datastore/addon_manifests.preferences_pb" />
         <exclude domain="file" path="datastore/addon_index.preferences_pb" />
+        <exclude domain="file" path="datastore/qbdlx_creds.preferences_pb" />
+        <exclude domain="file" path="datastore/auth_tokens.preferences_pb" />
+        <exclude domain="file" path="datastore/lastfm_session.preferences_pb" />
+        <exclude domain="file" path="datastore/listenbrainz.preferences_pb" />
+        <exclude domain="file" path="datastore/community_preference.preferences_pb" />
+        <exclude domain="file" path="datastore/supporter.preferences_pb" />
+        <exclude domain="file" path="datastore/download_queue_state.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="database" path="stash_sync.db" />
@@ -43,5 +55,12 @@
         <exclude domain="file" path="datastore/user_addons.preferences_pb" />
         <exclude domain="file" path="datastore/addon_manifests.preferences_pb" />
         <exclude domain="file" path="datastore/addon_index.preferences_pb" />
+        <exclude domain="file" path="datastore/qbdlx_creds.preferences_pb" />
+        <exclude domain="file" path="datastore/auth_tokens.preferences_pb" />
+        <exclude domain="file" path="datastore/lastfm_session.preferences_pb" />
+        <exclude domain="file" path="datastore/listenbrainz.preferences_pb" />
+        <exclude domain="file" path="datastore/community_preference.preferences_pb" />
+        <exclude domain="file" path="datastore/supporter.preferences_pb" />
+        <exclude domain="file" path="datastore/download_queue_state.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>
