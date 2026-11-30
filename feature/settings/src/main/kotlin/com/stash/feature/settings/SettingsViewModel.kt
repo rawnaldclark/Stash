@@ -46,18 +46,19 @@ import com.stash.data.download.files.ReorganizeLibraryState
 import com.stash.data.download.lossless.LosslessAvailability
 import com.stash.data.download.lossless.LosslessQualityTier
 import com.stash.data.download.lossless.LosslessSourcePreferences
+import com.stash.data.download.lossless.ProbeState
 import com.stash.data.download.lossless.RoutingRow
+import com.stash.data.download.lossless.RoutingState
+import com.stash.data.download.lossless.SourceProbe
 import com.stash.data.download.lossless.qbdlx.QbdlxCredentialStore
 import com.stash.data.download.lossless.qbdlx.QobuzAccountConnector
 import com.stash.data.download.lossless.qbdlx.QobuzLoginResult
-import com.stash.data.download.lossless.ProbeState
-import com.stash.data.download.lossless.SourceProbe
-import kotlinx.coroutines.flow.drop
 import com.stash.data.download.prefs.StreamingQualityPreferences
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.QualityTier
 import com.stash.core.model.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -66,6 +67,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -2068,16 +2071,31 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** Settings › Lossless sources › Check again. */
+    /**
+     * Settings › Lossless sources › Check again. Waits for the real routing rows (the list is empty
+     * until its first emission), probes only the rows that are set up, and drops the answer if the
+     * rows changed while it ran: it would describe a list that is gone.
+     */
     fun onCheckSources() {
         if (_probing.value) return
+        _probing.value = true
         viewModelScope.launch {
-            _probing.value = true
-            val rows = losslessRouting.value
-            _probe.value = rows.associate { it.id to ProbeState.Checking }
-            _probe.value = runCatching { sourceProbe.probeAll(rows) }
-                .getOrDefault(rows.associate { it.id to ProbeState.NotAnswering })
-            _probing.value = false
+            try {
+                val rows = losslessRouting.first { it.isNotEmpty() }
+                _probe.value = rows.filter { it.state != RoutingState.NOT_CONFIGURED }
+                    .associate { it.id to ProbeState.Checking }
+                val result = try {
+                    sourceProbe.probeAll(rows)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    rows.filter { it.state != RoutingState.NOT_CONFIGURED }
+                        .associate { it.id to ProbeState.NotAnswering }
+                }
+                _probe.value = if (losslessRouting.value == rows) result else emptyMap()
+            } finally {
+                _probing.value = false
+            }
         }
     }
 

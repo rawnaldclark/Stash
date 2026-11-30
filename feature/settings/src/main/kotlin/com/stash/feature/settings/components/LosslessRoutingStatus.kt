@@ -1,7 +1,5 @@
 package com.stash.feature.settings.components
 
-import android.text.format.DateFormat
-import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +30,6 @@ import com.stash.data.download.lossless.ProbeState
 import com.stash.data.download.lossless.RoutingRow
 import com.stash.data.download.lossless.RoutingState
 import com.stash.feature.settings.R
-import java.util.Date
 
 /**
  * ROUTING status block for the lossless source chain.
@@ -42,17 +38,28 @@ import java.util.Date
  * [com.stash.data.download.lossless.LosslessAvailability] from the same predicates
  * the source and downloads read, so this block cannot claim a path the resolver
  * does not have. They come in the order a song asks them, which is what the `↳`
- * rows say; never sort them here. No hardcoded rows here, ever.
+ * rows say; never sort them here. It used to hardcode a single "Qobuz — active"
+ * row, which was only ever true while a token pool shipped.
  *
- * Name what the user recognises, not our plumbing. When a source is retired, its
- * row goes — do not leave it greyed out as decoration.
- *
- * The rows describe CONFIGURATION, not liveness: a connected account inside its
- * dead-cooldown must not flicker to "offline". Liveness is an on-demand snapshot
- * layered on top: [probe] holds the last "Check again" result per row id, and the
- * dot and pill follow it once one exists. Before a check, rows read as they always did.
+ * Two rules this block has to follow, both learned the hard way:
+ *  - **Say what is true right now.** It previously advertised a second source that
+ *    "fills in when a track isn't on Qobuz", and that line stayed on screen long
+ *    after the source was gone. A panel that explains where the user's audio comes
+ *    from is worse than useless when it is wrong. Hence: no hardcoded rows here, ever.
+ *  - **Name what the user recognises, not our plumbing.** "Qobuz" is a service they
+ *    can look up; a proxy hostname means nothing to them and exposes our supply
+ *    chain. When a source is retired, its row goes — do not leave it greyed out as
+ *    decoration.
  *
  * Visual: mono caps header, indented `↳` rows, small status dots.
+ *
+ * Honesty caveat: rows describe CONFIGURATION, not liveness. There is still no
+ * health telemetry — that arrives with the relay's `/v1/status` in Plan B — and a
+ * connected account inside its dead-cooldown must not flicker to "offline", so a
+ * row never claims a path is reachable, only that it is set up. The one exception is
+ * the on-demand snapshot: [probe] holds the last "Check again" result per row id, and
+ * the dot and pill follow it once one exists. A row that is not set up is never probed
+ * and keeps its configuration text.
  */
 @Composable
 internal fun LosslessRoutingStatus(
@@ -107,7 +114,7 @@ private fun ProbeState.labelRes(): Int = when (this) {
     ProbeState.NotAnswering -> R.string.source_state_not_answering
     ProbeState.Checking -> R.string.settings_sources_checking
     ProbeState.Paused -> R.string.source_state_paused
-    is ProbeState.LimitReached -> R.string.source_state_limit_reached
+    ProbeState.LimitReached -> R.string.source_state_limit_reached
     ProbeState.Off -> R.string.source_state_off
 }
 
@@ -124,26 +131,15 @@ private fun RoutingRowLine(
 ) {
     val mono = FontFamily.Monospace
     val scheme = MaterialTheme.colorScheme
-    val context = LocalContext.current
 
     val dotColor = when (probe) {
         ProbeState.Ready -> scheme.primary
         ProbeState.NotAnswering -> scheme.error
-        ProbeState.Checking, ProbeState.Paused, is ProbeState.LimitReached -> scheme.tertiary
+        ProbeState.Checking, ProbeState.Paused, ProbeState.LimitReached -> scheme.tertiary
         ProbeState.Off -> Color.Transparent
         null -> if (configured) scheme.primary else Color.Transparent
     }
     val hollow = dotColor == Color.Transparent
-
-    // "Resets at 6:00 PM", or "Resets tomorrow at 10:00 AM" when the reset lands on the next local day.
-    val resets = (probe as? ProbeState.LimitReached)?.let {
-        val time = DateFormat.getTimeFormat(context).format(Date(it.resetsAtMs))
-        stringResource(
-            if (DateUtils.isToday(it.resetsAtMs)) R.string.source_limit_resets_today
-            else R.string.source_limit_resets_tomorrow,
-            time,
-        )
-    }
 
     Row(
         modifier = Modifier
@@ -157,22 +153,13 @@ private fun RoutingRowLine(
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(end = 6.dp),
         )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = host,
-                fontFamily = mono,
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurface,
-            )
-            resets?.let {
-                Text(
-                    text = it,
-                    fontFamily = mono,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-        }
+        Text(
+            text = host,
+            fontFamily = mono,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
         Box(
             modifier = Modifier
                 .size(8.dp)
