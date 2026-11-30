@@ -313,7 +313,7 @@ fun HomeScreen(
                 // One ink (owner, 2026-10-11): white on dark / aubergine on light, and while a song
                 // plays the contrast-checked tint of its mood colour, crossfading over 800 ms. Read
                 // at draw time, so the crossfade redraws the wordmark without recomposing the feed.
-                val wordmark = painterResource(id = R.drawable.wordmark_stash)
+                val wordmark = painterResource(id = com.stash.core.ui.R.drawable.wordmark_stash)
                 val chrome = LocalAlbumChrome.current
                 val wordmarkDesc = stringResource(R.string.home_cd_wordmark)
                 Spacer(

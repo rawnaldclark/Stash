@@ -16,6 +16,15 @@ object WebLinkCopy {
     const val UPDATE_APP = "Update Stash to keep syncing."
     const val STORE_BUSY = "Can't read this phone's link right now. Try again in a moment."
 
+    /** An account's space is full (3 phones, 7 browsers and computers). */
+    const val ACCOUNT_FULL = "Your Stash has all the devices it can hold. Sign one out first."
+
+    /** A key change is due in an account's space and this phone doesn't hold the account's key. */
+    const val SIGN_IN_TO_SYNC = "Sign in to your Stash on this phone to finish."
+
+    /** "Unlink everything" on an account's space. */
+    const val ACCOUNT_SPACE = "These devices belong to a Stash account. Sign out, or delete the account."
+
     fun unlinkedFrom(name: String) = "Unlinked from $name."
 }
 
@@ -56,6 +65,8 @@ sealed interface WebLinkStatus {
         val serverTime: Long,
         /** Set when the last refresh failed; the list is the last one read. */
         val problem: String? = null,
+        /** The Stash name of the account this space belongs to; null for a plain link. */
+        val account: String? = null,
     ) : WebLinkStatus {
         val browsers: List<LinkedDevice> get() = devices.filter { !it.isMe }
     }
@@ -76,7 +87,8 @@ internal fun SyncResult.Error.userMessage(): String = when {
     status == 429 -> WebLinkCopy.SLOW_DOWN
     code == SyncErrorCode.EXPIRED -> WebLinkCopy.EXPIRED
     code == SyncErrorCode.USED -> WebLinkCopy.USED
-    code == SyncErrorCode.FULL -> WebLinkCopy.FULL
+    code == SyncErrorCode.FULL -> if (message.contains("account")) WebLinkCopy.ACCOUNT_FULL else WebLinkCopy.FULL
+    code == SyncErrorCode.ACCOUNT -> WebLinkCopy.ACCOUNT_SPACE
     status >= 500 -> WebLinkCopy.OFFLINE
     else -> WebLinkCopy.UNFINISHED
 }

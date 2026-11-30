@@ -348,7 +348,6 @@
     <string name="settings_your_stash_cloud_connect_title">连接你的云存储</string>
     <string name="settings_your_stash_cloud_signed_out">在这台设备上已退出登录：请重新连接</string>
     <string name="settings_your_stash_section_backups">备份</string>
-    <string name="settings_your_stash_coming_passkey_desc">手机丢了，通行密钥能把“你的 Stash”带回来。依旧无需邮箱，无需密码。</string>
     <string name="settings_your_stash_coming_backup_title">每晚加密备份</string>
     <plurals name="settings_mirror_playlists_chosen">
         <item quantity="other">" · 已选 %d 个"</item>
@@ -980,7 +979,6 @@
     <string name="settings_web_link_rename_other_hint">这个名字只保存在这台手机上。</string>
     <string name="settings_your_stash_title">你的 Stash</string>
     <string name="settings_your_stash_nav_subtitle">链接网页播放器、查看你的设备、支持者状态、云端和备份</string>
-    <string name="settings_your_stash_posture">你的 Stash 就是你的设备。无需账号，无需邮箱。你的手机和浏览器之间共享的内容在离开设备之前就已加密。</string>
     <string name="settings_your_stash_section_devices">设备</string>
     <string name="settings_your_stash_no_browser_yet">还没有链接浏览器</string>
     <string name="settings_your_stash_section_supporter">支持者</string>

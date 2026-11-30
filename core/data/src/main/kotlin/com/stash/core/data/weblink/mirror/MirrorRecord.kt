@@ -210,6 +210,8 @@ data class MirrorRecord(
     var answer: LikesAnswer? = null,
     var marks: List<PendingMark> = emptyList(),
     var waiting: Boolean = false,
+    /** The space is an account's (sync-v1 §11.6), as last read: a playlist deleted here is then deleted on every device. */
+    var account: Boolean = false,
     var newOnesFrom: Long? = null,
     /** Mirror id → this phone's playlist. */
     var map: Map<String, MappedPl> = emptyMap(),

@@ -17,5 +17,5 @@ import javax.inject.Singleton
 object WebLinkConfigModule {
     @Provides
     @Singleton
-    fun provideWebLinkConfig(): WebLinkConfig = WebLinkConfig(BuildConfig.SYNC_BASE_URL, BuildConfig.WEB_LINK_ENABLED)
+    fun provideWebLinkConfig(): WebLinkConfig = WebLinkConfig(BuildConfig.SYNC_BASE_URL, BuildConfig.WEB_LINK_ENABLED, accounts = BuildConfig.WEB_LINK_ENABLED && BuildConfig.ACCOUNTS_ENABLED)
 }

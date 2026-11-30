@@ -1,10 +1,10 @@
 # stash-sync
 
-Links Stash for Android with Stash on the web: QR pairing, the mirror log and snapshot, the handoff slots (`now`, `queue`), the shared mirror config and one-off sends. Spec: `docs/superpowers/specs/2026-10-10-link-sync-handoff-design.md` (§5 crypto and pairing, §6 this Worker). Everything a device stores here is end-to-end encrypted; the Worker sees sizes, times and random device ids, and keeps no IP addresses.
+Links Stash for Android with Stash on the web: QR pairing, the mirror log and snapshot, the handoff slots (`now`, `queue`), the shared mirror config and one-off sends. Spec: `docs/superpowers/specs/2026-10-10-link-sync-handoff-design.md` (§5 crypto and pairing, §6 this Worker). Everything a device stores here is end-to-end encrypted; the Worker sees sizes, times and random device ids, and keeps no IP addresses. For a listener who makes an optional Stash account it also holds a name, two hashes and sealed keys, none of which opens anything ("Accounts", below).
 
 - Host: `https://sync.stashfm.app` only (custom domain on the stashfm.app zone, main account; `workers_dev = false`).
 - Callers: the phone directly; the browser **only** through the player Worker (`play.stashfm.app/api/sync/*`, `player/worker/sync.ts`), which adds `X-Stash-Player-Key` (secret `PLAYER_KEY`), `X-Stash-Client-IP` and `X-Stash-Session` (a hash of the signed-in session). Routes marked *player* refuse anything else, so a pairing code can only be opened from a signed-in player session.
-- Durable Objects (SQLite, migration `v1`): `SyncSpace` (`idFromName(spaceId)`, binding `SPACES`), `PairSlot` (`idFromName(pairId)`, binding `PAIRS`) and `Quota` (`idFromName("s:" + session hash)` or `"ip:" + address`, binding `QUOTAS`: what a ratelimits binding can't count). They are thin shells: the logic is pure, in `src/space.js`, `src/pair.js` and `src/quota.js`, with an injectable clock. Token hashes are compared with `crypto.subtle.timingSafeEqual`; pair ids are 16 bytes from `crypto.getRandomValues` (the Worker mints no other ids). The Worker calls them through their `fetch` handler (`rpc()` in `src/http.js`), not native RPC, so the classes stay plain and `node --test` can load them.
+- Durable Objects (SQLite, migration `v1`): `SyncSpace` (`idFromName(spaceId)`, binding `SPACES`), `PairSlot` (`idFromName(pairId)`, binding `PAIRS`) and `Quota` (`idFromName("s:" + session hash)` or `"ip:" + address`, binding `QUOTAS`: what a ratelimits binding can't count). They are thin shells: the logic is pure, in `src/space.js`, `src/pair.js` and `src/quota.js`, with an injectable clock. Token hashes are compared with `crypto.subtle.timingSafeEqual`; pair ids are 16 bytes from `crypto.getRandomValues` (the Worker mints no other ids). The Worker calls them through their `fetch` handler (`rpc()` in `src/http.js`), not native RPC, so the classes stay plain and `node --test` can load them. Optional accounts add `Account` (`idFromName(Stash name)`, binding `ACCOUNTS`, migration `v2`; logic in `src/account.js`): see "Accounts" below.
 - Every answer is `Cache-Control: no-store`, JSON, with `X-Stash-Server-Time` (ms). Every id is in the path; a request with a query string is refused (the zone's cache ignores query strings). No Cache API anywhere.
 - Errors: `{ "error": { "code", "message" } }`. Codes: `bad_request` 400 · `unauthorized` 401 (no or malformed device header) · `revoked` 401 (not in this space, whether or not the space exists: delete local sync state) · `forbidden` 403 (also a browser's token without the player) · `not_found` 404 · `no_key` 404 · `expired` 410 · `used` / `pending` / `exists` / `member` / `full` / `epoch` / `no_reply` / `devices_changed` / `rotation_due` / `compact` / `stale` / `snapshot` / `inbox_full` 409 · `changed` 412 · `too_large` / `space_full` 413 · `rate_limited` / `daily_limit` 429 (with `Retry-After`) · `unavailable` 503.
 
@@ -88,7 +88,7 @@ reconnect with a backoff after a drop, never after `4401`, `4403` or `4409`.
 
 | Limit | Value |
 |---|---|
-| Devices per space | 1 phone + 4 browsers and computers (type `web` or `desktop`) |
+| Devices per space | 1 phone + 4 browsers and computers (type `web` or `desktop`); an account's space: 3 phones + 7 ("Accounts") |
 | Request body | 1 MiB (read as a stream and cut off at the cap) |
 | `now` envelope · config · label · pairing message · key envelope | 16 KiB · 64 KiB · 1 KiB · 4 KiB · 1 KiB of ciphertext |
 | Snapshot / one send | 16 parts × 1 MiB |
@@ -116,14 +116,114 @@ While `rotationDue` is set (a device was removed), writes sealed under the curre
 
 Rotation (§5.2): the `now`/`queue` slots and sends go at once (key envelopes of earlier epochs stay until fetched, as above); the config must come re-encrypted in the same call. The log and snapshot under the old key are replaced by a snapshot under the new key: inline in `rotate` when it fits in one request, otherwise the space is `compactDue` and refuses new batches (`409 compact`) until any device uploads a whole-log snapshot under the new key in parts, which deletes the old-key data. Meanwhile remaining devices still hold the old key; a removed one has no token. A space nobody opens again is deleted after 90 days.
 
+## Accounts (plan 2026-11-28 A1)
+
+An account is optional: a Stash name and a password that let any device find and open the listener's space, so signing in on a new device brings the library with it. A space with no account behaves exactly as described above, and nothing new is sent or stored for it. Design: `docs/superpowers/specs/2026-11-28-stash-accounts-design.md` (§4, §5.4, §8); build plan: `docs/superpowers/plans/2026-11-28-accounts-a1-server.md`. This phase is the server only: no app or player calls these routes yet, and nothing here is deployed.
+
+**What the server holds for an account: a name, two hashes, sealed keys and ciphertext.** It never receives the password, the keys a device derives from it, the recovery code or the account's private key, and what it does hold opens nothing by itself.
+
+| Stored (`Account`, one Durable Object per name) | What it is |
+|---|---|
+| `name` | the Stash name, `^[a-z0-9_]{3,24}$`, lower-cased by the client. Used only to sign in |
+| `kdf` | `{ alg: "argon2id", m, t, p, salt }`: the Argon2id parameters and the 16-byte salt the device derives with. Public by nature: `start` answers them |
+| `authHash`, `recHash` | base64url(SHA-256(…)) of the password proof and of the recovery proof (`recHash` is null when the recovery code was skipped). Compared in constant time, like a device's token hash |
+| `vaultPw`, `vaultRc` | `{ n, c }`: the account's private key sealed on the device with AES-256-GCM, once under a key from the password and once under a key from the recovery code. Ciphertext to the server |
+| `pub` | the account's P-256 public key (65 bytes, base64url) |
+| `keyEpoch` | which account key pair is current: 1, +1 at each "sign out everywhere" |
+| `spaceId` | the space this account opens |
+| `record`, `listenerId` | the listening choice `{ on, at, wording }` (or null) and a null `listenerId`: stored and returned for phase A3, which acts on them |
+| `createdAt`, `lastSeenAt`, `pwChangedAt` | times |
+| `tickets` | sign-ins waiting to join, at most 8: the SHA-256 of each ticket, the device it is for (`id`, `type`, `pub`, `tokenHash`), when it ends |
+| `f` (beside the account) | wrong guesses still counted: per network `{ n, at, until }`, the network kept as a keyed hash of the name and the address (an IPv4 address or an IPv6 /48), never the address. Dropped 15 minutes after the network's last try or wait |
+
+The space of an account stores what any space stores (all ciphertext, see above), plus one row naming its account and, among its key envelopes, the space key sealed to the account's public key at each of the newest 32 epochs (`acct`). `test/account-store.test.js` walks every stored field of an account and every column of its space and fails on any that is not listed as a hash, a public key, ciphertext or metadata.
+
+What that means if this storage were ever stolen: the thief holds no password and no key, but can guess passwords offline against `authHash`, each guess costing one Argon2id run with the account's parameters (64 MiB by default). A long password is the defence; the vault and the space stay closed without it.
+
+### What a device derives (the Worker stores and compares; it runs none of this)
+
+```
+root     = Argon2id(password, salt (16 bytes), m = 65536 KiB, t = 3, p = 1, 32 bytes)
+authKey  = HKDF-SHA256(root, salt = "", info = "stash-account v1 auth", 32)      sent at sign-in; the server keeps SHA-256(authKey)
+wrapKey  = HKDF-SHA256(root, salt = "", info = "stash-account v1 wrap", 32)      never leaves the device
+recRoot  = the recovery code's 15 bytes (24 base32 characters)
+recAuth  = HKDF-SHA256(recRoot, salt = the account's salt, info = "stash-account v1 recovery auth", 32)
+recWrap  = HKDF-SHA256(recRoot, salt = the account's salt, info = "stash-account v1 recovery wrap", 32)
+vault    = { n, c }: AES-256-GCM(wrapKey | recWrap, the private key's PKCS#8, AAD = "stash-account/1|<name>|vault|pw" or "…|vault|rc")
+```
+
+Vectors for all of it: `test/fixtures/account-vectors.json`, made by `node scripts/account-peer.mjs --vectors` and derived again with other code by `test/account-vectors.test.js` (which also checks Argon2id against RFC 9106). The server accepts `m` from 32 MiB to 256 MiB, `t` 2 to 10, `p` 1 to 4, a salt of exactly 16 bytes, vaults up to 1 KiB, and bodies up to 16 KiB.
+
+### Routes
+
+*anyone* = no credentials. *a device* = `Authorization: Stash-Device <id>:<token>`. *member* = a device of the account's space, which names that space in the header `X-Stash-Space: <spaceId>`; the space checks the device exactly like any member call (its token in constant time, a browser only through the player, the 90-day idle rule) and says which account it belongs to. A name or a space id in a body is never believed. A device of type `web` reaches every route only through the player (`403 forbidden` otherwise).
+
+| Method and path | Who | Body → answer |
+|---|---|---|
+| `POST /v1/account/start` | anyone | `{ name }` → `{ kdf }`. A name with no account (never taken, deleted, reserved) gets the default parameters and a salt that is the first 16 bytes of `HMAC-SHA256(ACCOUNT_SALT_KEY, "stash-account v1 salt\|" + name)`: the same shape, the same every time it is asked. Nothing is stored |
+| `POST /v1/account` | a device | `{ name, kdf, authKey, vaultPw, pub, recAuth?, vaultRc?, record: { on, wording } \| null, envelope, space }` → 201 `{ name, spaceId, epoch, keyEpoch: 1, createdAt, expiresAt }`. `space` is `{ create: { id, device: { id, type, pub, tokenHash, labelCt } } }` (a new space with this one device, of any type; `id` is `s_` + 16 bytes minted by the device, the label and `envelope` are of epoch 1, and the caller's token must be the one whose hash it registers) or `{ id }` (the caller is a member of that space, which becomes the account's: nothing moves; `409 has_account` when it already has one, `409 rotation_due` / `409 epoch` as for any write sealed under the current key). `envelope`: the space key sealed to `pub` as a key envelope of the current epoch. `409 taken` for a name in use, held or reserved; whatever was made or marked for it is undone. The same request again is answered as the first time. 10 a day per network, taken names included |
+| `POST /v1/account/login` | anyone | `{ name, authKey \| recAuth, device: { id, type, pub, tokenHash } }` → `{ vault, envelope, older, epoch, spaceId, pub, keyEpoch, pwChangedAt, ticket, record, recovery }`: the vault that proof opens, which account key pair `pub` is and when the password last changed (so the device can store the account with the space in one step), the account's key envelope for the current epoch, its envelopes of earlier epochs that still seal stored data (`older`, usually empty: a log or snapshot waiting to be compacted under the new key), and a ticket (32 random bytes, single use, 5 minutes, for that device). **It adds no device.** `envelope` and `ticket` are null only while a "sign out everywhere" has reached the account and not yet the space. A wrong proof, a name with no account and a recovery proof for an account with no code all answer `401 denied` after the same hashing, one constant-time compare and the same writes |
+| `POST /v1/spaces/{sid}/join` | the ticket's device | `{ ticket, labelCt }` + the device's `Authorization` → 201 `{ device, type, epoch }`. Adds the device named at sign-in, with the token hashed then; `labelCt` is its label under the current data key. `401 denied` for anything else (a used or expired ticket, another device or token, a space with no account, no such space); `409 full` (the ticket is given back), `409 member`, `409 epoch` with the current `epoch` (sign in again) |
+| `GET /v1/account` | member | `{ name, createdAt, expiresAt, record, recovery, keyEpoch, pwChangedAt, spaceId, devices }` |
+| `PUT /v1/account/password` | member | `{ kdf, authKey, vaultPw }` → `{ pwChangedAt }`. The old proof stops working, and sign-ins waiting to join are dropped. While a recovery code exists `kdf.salt` must stay the account's (`409 salt`): the recovery proof is derived with it |
+| `PUT /v1/account/recovery` | member | `{ recAuth, vaultRc }` → 204. The old code stops working |
+| `POST /v1/account/reset` | member | sign out everywhere: `{ pub, kdf, authKey, vaultPw, recAuth?, vaultRc?, envelope, keep }` → `{ keyEpoch, pwChangedAt, removed }`. `keep` must be the caller. `envelope`: the current space key sealed to the new `pub`, a key envelope of the current epoch (`409 epoch` with the current `epoch` otherwise, before anything changes). Every other device is removed, every envelope sealed to the old account key is dropped and `envelope` takes their place, `rotationDue` is set. A sign-in can open the space at once, so the account is not lost with the one remaining device. Without `recAuth` the account has no recovery code afterwards |
+| `PUT /v1/account/record` | member | `{ on, wording }` → `{ record: { on, at, wording } }` |
+| `DELETE /v1/account` | member, with the password proof | `{ authKey }` → 204. The account and its space are deleted; the name is held for 30 days. A wrong proof is a counted guess. The proof stops a mistake or a confused client; it is no wall against whoever holds an unlocked member device, which may set a new password without the old one (design §4.4) and then holds the proof |
+
+New error codes: `denied` 401 · `no_account` 404 (the caller's space has none) · `taken` / `has_account` / `account` (unlink everything on an account's space) / `account_envelope` / `salt` 409 · `wait` 429 (with `Retry-After` and `retryAfter` seconds in the body).
+
+### What changes in an account's space
+
+- `GET /v1/spaces/{sid}` also answers `account: { name, keyEpoch, pwChangedAt }`. A device that sees `pwChangedAt` move shows "Password changed". It is 0 until the password first changes after sign-up, and every value after that is the account's own (a password change, a sign out everywhere), so it can be compared with the `pwChangedAt` of sign-in and `GET /v1/account`.
+- `rotate` must carry the new key sealed to the account too, `envelopes.acct` (the same `stash-key` key envelope a device gets, at place `key:acct`), and `accountEpoch` = the `account.keyEpoch` it was sealed for. Without both: `409 account_envelope` `{ error, epoch, account: { keyEpoch } }`. `409 devices_changed` also carries `account`.
+- 3 phones and 7 browsers and computers; 12 live sockets.
+- It is not deleted when its last device leaves or goes idle: the listener signs in again and finds it, and the first device back rotates the key. `DELETE /v1/spaces/{sid}` answers `409 account`.
+- It tells its account that a device was seen (any admitted call or a live hello), at most hourly.
+- Once a day (with its retention alarm, an hour or more after the account was attached) it asks its account whether it still exists: a space whose account was deleted is deleted; a space no account names (a sign-up that stopped half way) loses the mark and goes on as a plain link, or is deleted when it has no device.
+
+### Limits
+
+| Limit | Value |
+|---|---|
+| Guesses per name and network | 5 wrong tries, each within 15 minutes of the one before, then a wait that doubles from 1 minute to 1 hour: `429 wait`. Nothing is compared while a network waits, so being right doesn't skip it. Counted per network (an IPv4 address or an IPv6 /48, as a keyed hash), so guessing at a name doesn't make its owner wait. Counted the same for a name with no account, and dropped 15 minutes after the last try or wait. `DELETE /v1/account` counts too. At most 1,024 networks are counted one by one per name; while that many are, every other network shares one count (forgetting an old count to make room would hand its network five new tries), so during an attack from over a thousand networks a sign-in from a new network can be made to wait. Devices already signed in are not affected |
+| `ACCOUNT_RL` (2034) | 20/min, on top of `API_RL`: per network for `start`, `login`, sign-up and the join; per presented token for a member's routes (as `SAFE_RL`), so a neighbour behind the same address can't use up a listener's own account calls |
+| `Quota` kind `account` | 10 sign-ups a day per IPv4 address or IPv6 /64, whether or not the name was free |
+| `SAFE_RL` (2031) | also "sign out everywhere" and deleting the account |
+| Tickets | 5 minutes, single use, one per device, 8 per account |
+| Lifetime | an account with no sign-in and no device seen for 122 days (`ACCOUNT_IDLE_DAYS`) is deleted with its space by its alarm; `lastSeenAt` is written at most hourly. A deleted or expired account's name is held for 30 days (`NAME_HOLD_DAYS`) |
+
+### The secret
+
+`ACCOUNT_SALT_KEY`: one random value that only this Worker holds (the player doesn't need it). It makes the salt answered for names that don't exist and hashes the networks of wrong guesses. Without it every account route answers `503 unavailable`. Changing it later changes the salt answered for every name that has no account, which would tell an observer who asked before and after which names are real: set it once.
+
+### Notes against the plan
+
+- `POST /v1/account` also takes `envelope` (the account's first key envelope: without it no sign-in could open the space until the first rotation), and `space.create` also takes `id` (the device seals with the space id before the server hears of it, as in pairing).
+- Member routes name the space in `X-Stash-Space`: the plan's paths carry no id, and the space is what checks the device.
+- `rotate` takes `accountEpoch`: the server can't see what an envelope is sealed to, so the rotator says which account key it used.
+- The account row of a space is its own table (`account`), not a column of `meta`, so spaces made before accounts need no migration.
+- A password change keeps the salt while a recovery code exists, and `reset.keep` must be the caller (it alone holds the new account key).
+- Tickets, `pwChangedAt` and the hashed networks of wrong guesses are stored besides the plan's fields; wrong guesses are kept beside the account, not in it, so a wrong guess writes the same thing for a name with or without an account.
+- Expiry holds the name for 30 days too, like a deletion.
+- `POST /v1/account/reset` also takes `envelope` (the current key sealed to the new account key): without it the account could not be opened between the sign-out and the next rotation, and never again if the remaining device were lost first.
+- `login` also answers `older`: a device that signs in after every other device was lost needs the earlier keys to read, and compact, what a rotation left under them.
+- Guesses are counted per IPv6 /48 (not /64), and past 1,024 networks per name the rest share one count: both keep "five tries per network" from meaning unlimited tries for whoever has many networks. The second can delay a sign-in from a new network during a very large attack, which the plan's "never locks it for every network" does not quite allow: the owner's call.
+- `ACCOUNT_RL` counts a member's routes per presented token instead of per network.
+- A join is refused when a "sign out everywhere" came between the ticket and the join (the ticket carries the account's key epoch).
+
 ## Tests and local runs
 
 ```bash
 cd infra/sync-worker
 npm test                                     # node --test: pure logic on node:sqlite, the Durable Objects, the HTTP edge
-npx wrangler dev --port 8795 --var PLAYER_KEY:dev-key
+npx wrangler dev --port 8795 --var PLAYER_KEY:dev-key --var ACCOUNT_SALT_KEY:dev-salt-key
 PLAYER_KEY=dev-key node scripts/smoke.mjs    # links a fake phone and browser, uses every kind of route, unlinks
+PLAYER_KEY=dev-key node scripts/account-peer.mjs http://127.0.0.1:8795   # accounts end to end with the real crypto: PASS or FAIL per step
+node scripts/account-peer.mjs --vectors      # rewrites test/fixtures/account-vectors.json (it should not change)
 ```
+
+`scripts/account-peer.mjs` needs Node 24.7 or later (it uses Node's own Argon2id) and no install. It plays three devices: a phone that creates the account and writes a mirror batch, a browser that signs in with only the name and the password, opens the vault and the account's envelope, joins and decrypts that batch, and a computer that signs in after each change (a rotation, a new password by recovery code, sign out everywhere). The browser's calls carry the player's two headers, as the player's Worker adds them. Leave a minute between runs (`ACCOUNT_RL`).
 
 ## Deploy (owner)
 
@@ -154,6 +254,20 @@ Order: this Worker first (the player's service binding needs it), then its secre
    - `curl -si -X POST https://sync.stashfm.app/v1/pair -H 'content-type: application/json' -d '{}'` → 403 (no player key).
    - `$env:PLAYER_KEY = (Get-Content -Raw $HOME\.stash\secrets\stash-sync-player-key.txt).Trim(); node scripts/smoke.mjs https://sync.stashfm.app` → "all checks passed" (it deletes the space it made).
    - `curl -s https://<player>/api/sync/pair` without a session → 401/302 from the player's gate.
+
+### Accounts (not deployed yet: only on the owner's go)
+
+The next deploy after accounts merge applies migration `v2` (`new_sqlite_classes = ["Account"]`; `v1` is untouched) and creates the `ACCOUNT_RL` binding. Existing spaces need nothing: each gets its empty `account` table the first time it is asked. Until the secret below is set, every account route answers 503 and everything else works as before.
+
+The secret is one random value, made once and never printed. It goes on this Worker only:
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+[Convert]::ToBase64String($b) | Set-Content -NoNewline $HOME\.stash\secrets\stash-sync-account-salt-key.txt
+(Get-Content -Raw $HOME\.stash\secrets\stash-sync-account-salt-key.txt).Trim() | npx wrangler secret put ACCOUNT_SALT_KEY
+```
+
+Keep the file: the value must stay the same for as long as accounts exist ("The secret", above). Check: `curl -s -X POST https://sync.stashfm.app/v1/account/start -H 'content-type: application/json' -d '{"name":"nobody_here"}'` → `{ "kdf": { "alg": "argon2id", "m": 65536, "t": 3, "p": 1, "salt": … } }`, the same salt each time. The player's allow-list (`player/worker/sync.ts`) does not forward the account routes or `X-Stash-Space` yet: that is phase A2.
 
 ## Notes against the spec (2026-10-10, updated after review)
 
