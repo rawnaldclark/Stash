@@ -62,10 +62,33 @@ interface ExtraTagSource {
     /** For a background re-tag with no one waiting: may wait its turn. */
     suspend fun lookUpPatiently(track: Track): ExtraTags? = lookUp(track)
 
+    /**
+     * [lookUp] or [lookUpPatiently], telling a song the catalogue had nothing for apart from one it
+     * was too busy to ask about ([CatalogueAnswer.Busy]), which is owed a lookup later.
+     */
+    suspend fun ask(track: Track, patient: Boolean): CatalogueAnswer {
+        val found = if (patient) lookUpPatiently(track) else lookUp(track)
+        return if (found == null) CatalogueAnswer.NoMatch else CatalogueAnswer.Found(found)
+    }
+
     /** No catalogue: files are tagged with what Stash knows. */
     object None : ExtraTagSource {
         override suspend fun lookUp(track: Track): ExtraTags? = null
     }
+}
+
+/** What asking the catalogue came to. */
+sealed interface CatalogueAnswer {
+    data class Found(val tags: ExtraTags) : CatalogueAnswer
+
+    /** Asked, or not worth asking (switch off, no query), and nothing came of it: no later try. */
+    data object NoMatch : CatalogueAnswer
+
+    /**
+     * Not asked because the queue for the catalogue's turn was deep (a bulk sync) or it was resting after
+     * turning a request away: the song is owed a lookup for when things are quiet.
+     */
+    data object Busy : CatalogueAnswer
 }
 
 /** One recording in a catalogue's answer to a search. */

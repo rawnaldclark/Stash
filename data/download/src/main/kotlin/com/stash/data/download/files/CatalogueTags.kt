@@ -63,25 +63,28 @@ class CatalogueTags internal constructor(
     private var nextAt = 0L
     @Volatile private var quietUntil = 0L
 
-    override suspend fun lookUp(track: Track): ExtraTags? = lookUp(track, downloadWaitMs)
+    override suspend fun lookUp(track: Track): ExtraTags? = (ask(track, patient = false) as? CatalogueAnswer.Found)?.tags
 
-    override suspend fun lookUpPatiently(track: Track): ExtraTags? = lookUp(track, patientWaitMs)
+    override suspend fun lookUpPatiently(track: Track): ExtraTags? = (ask(track, patient = true) as? CatalogueAnswer.Found)?.tags
 
-    private suspend fun lookUp(track: Track, maxWaitMs: Long): ExtraTags? {
+    override suspend fun ask(track: Track, patient: Boolean): CatalogueAnswer {
         val query = CatalogueMatch.query(track)
-        if (query.isBlank()) return null
+        if (query.isBlank()) return CatalogueAnswer.NoMatch
+        val maxWaitMs = if (patient) patientWaitMs else downloadWaitMs
         return try {
-            if (!enabled() || clock() < quietUntil) return null
-            val wait = bookSlot(maxWaitMs) ?: return null
+            if (!enabled()) return CatalogueAnswer.NoMatch
+            if (clock() < quietUntil) return CatalogueAnswer.Busy
+            val wait = bookSlot(maxWaitMs) ?: return CatalogueAnswer.Busy
             if (wait > 0) delay(wait)
             // The catalogue may have turned a request away, or the switch been turned off, while this one waited.
-            if (clock() < quietUntil || !enabled()) return null
-            CatalogueMatch.pick(track, search(query))
+            if (!enabled()) return CatalogueAnswer.NoMatch
+            if (clock() < quietUntil) return CatalogueAnswer.Busy
+            CatalogueMatch.pick(track, search(query))?.let { CatalogueAnswer.Found(it) } ?: CatalogueAnswer.NoMatch
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "catalogue lookup failed: ${e.message}")
-            null
+            CatalogueAnswer.NoMatch
         }
     }
 

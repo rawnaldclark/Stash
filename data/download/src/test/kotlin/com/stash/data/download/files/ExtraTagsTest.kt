@@ -227,4 +227,27 @@ class ExtraTagsTest {
         assertThat(second.await()).isNull()
         assertThat(server.requestCount).isEqualTo(1)
     }
+
+    @Test
+    fun `a song skipped for a deep queue or a rest is Busy, one with nothing is not`() = runBlocking {
+        catalogue.paceMs = 3_200
+        server.enqueue(MockResponse().setBody(oneHit))
+        assertThat(catalogue.ask(track(), patient = false)).isInstanceOf(CatalogueAnswer.Found::class.java)
+
+        // The next slot is past a download's second: Busy, so it is owed a lookup. A patient ask is not Busy.
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.Busy)
+
+        // Resting after a refusal is Busy too.
+        now += 3_200
+        server.enqueue(MockResponse().setResponseCode(429))
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.NoMatch)
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.Busy)
+
+        // Switch off, or nothing to ask with, is nothing owed.
+        now += 130_000
+        switchOn = false
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.NoMatch)
+        switchOn = true
+        assertThat(catalogue.ask(track(title = "", artist = ""), patient = false)).isEqualTo(CatalogueAnswer.NoMatch)
+    }
 }

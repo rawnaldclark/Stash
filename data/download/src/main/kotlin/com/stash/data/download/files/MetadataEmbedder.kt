@@ -5,6 +5,7 @@ import android.util.Base64
 import android.util.Log
 import com.stash.core.common.AppVersionProvider
 import com.stash.core.model.Track
+import com.stash.data.download.backfill.TagLookupPass
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -15,6 +16,15 @@ import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * What a tag pass came to.
+ *
+ * @property file the tagged file (the same path it was given).
+ * @property lookupBusy the catalogue was too busy to ask about this song (a deep queue, or resting after a
+ *   refusal), so its album, year, track number and genre may still be missing and are owed a later lookup.
+ */
+class EmbedReport(val file: File, val lookupBusy: Boolean)
 
 /**
  * Embeds metadata (TITLE, ARTIST, ALBUMARTIST, ALBUM, ISRC, ENCODER)
@@ -40,7 +50,12 @@ class MetadataEmbedder @Inject constructor(
     @ApplicationContext private val context: Context,
     private val appVersion: AppVersionProvider,
     private val extraTags: ExtraTagSource = ExtraTagSource.None,
+    /** Songs saved without their catalogue lookup because it was busy, for [TagLookupPass] to fill in later. */
+    private val owed: OwedTagLookups? = null,
 ) {
+    /** Test seam: asks for the later pass to run (WorkManager). */
+    internal var scheduleOwedPass: () -> Unit = { TagLookupPass.schedule(context) }
+
     /** Test seam: what a file's own tags already say (see [extraTagsFor]). */
     internal var readExisting: (File) -> ExistingTags = ::readExistingTags
 
@@ -61,7 +76,15 @@ class MetadataEmbedder @Inject constructor(
         track: Track,
         albumArtFile: File? = null,
         patient: Boolean = false,
-    ): File = withContext(Dispatchers.IO) {
+    ): File = embedMetadataReporting(audioFile, track, albumArtFile, patient).file
+
+    /** [embedMetadata], and whether the catalogue was too busy to be asked (see [EmbedReport.lookupBusy]). */
+    suspend fun embedMetadataReporting(
+        audioFile: File,
+        track: Track,
+        albumArtFile: File? = null,
+        patient: Boolean = false,
+    ): EmbedReport = withContext(Dispatchers.IO) {
         val outputFile = File(
             audioFile.parent,
             "${audioFile.nameWithoutExtension}_tagged.${audioFile.extension}",
@@ -71,7 +94,21 @@ class MetadataEmbedder @Inject constructor(
 
         // The catalogue lookup is the one place before ffmpeg where a cancel can land (it suspends),
         // so it runs before anything is written to disk: a cancelled download leaves no sidecar.
-        val extra = extraTagsFor(audioFile, track, patient)
+        val asked = extraTagsFor(audioFile, track, patient)
+        val extra = asked.tags
+
+        // The catalogue was too busy to ask about this song: it is owed a lookup, for when downloads are quiet.
+        // Recorded before anything is written (and so before a failure or cancel can skip it): the pass drops a
+        // song that never reached the library.
+        // Only a download in flight leaves a debt (the pass itself is patient), and only a song with a row.
+        if (asked.busy && !patient && track.id > 0 && owed != null) {
+            runCatching { owed.add(track.id) }
+                .onSuccess { runCatching { scheduleOwedPass() } }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    Log.w(TAG, "owed lookup not recorded for ${track.id}: ${it.message}")
+                }
+        }
 
         try {
             // Issue #118: realistic album art (300–500KB JPEG → 400–700KB base64)
@@ -179,7 +216,7 @@ class MetadataEmbedder @Inject constructor(
             opusPictureMetadataFile?.delete()
         }
 
-        audioFile
+        EmbedReport(audioFile, asked.busy)
     }
 
     /**
@@ -225,20 +262,26 @@ class MetadataEmbedder @Inject constructor(
      * tags its own files) is not looked up at all. No answer, or any
      * failure, is `null`: the file is tagged with what Stash knows.
      */
-    private suspend fun extraTagsFor(audioFile: File, track: Track, patient: Boolean): ExtraTags? {
-        if (extraTags === ExtraTagSource.None) return null
+    private suspend fun extraTagsFor(audioFile: File, track: Track, patient: Boolean): Asked {
+        if (extraTags === ExtraTagSource.None) return Asked(null, false)
         return try {
             val existing = readExisting(audioFile)
-            if (existing.isComplete(track)) return null
-            val found = if (patient) extraTags.lookUpPatiently(track) else extraTags.lookUp(track)
-            found?.onlyBlanks(existing, track)?.takeUnless { it.isEmpty }
+            if (existing.isComplete(track)) return Asked(null, false)
+            when (val answer = extraTags.ask(track, patient)) {
+                is CatalogueAnswer.Found -> Asked(answer.tags.onlyBlanks(existing, track).takeUnless { it.isEmpty }, false)
+                CatalogueAnswer.NoMatch -> Asked(null, false)
+                CatalogueAnswer.Busy -> Asked(null, true)
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "extra tags skipped for ${audioFile.name}: ${e.message}")
-            null
+            Asked(null, false)
         }
     }
+
+    /** What [extraTagsFor] came to: the tags to write, and whether the catalogue was too busy to ask. */
+    private class Asked(val tags: ExtraTags?, val busy: Boolean)
 
     private fun readExistingTags(file: File): ExistingTags {
         val retriever = android.media.MediaMetadataRetriever()

@@ -313,6 +313,10 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var metadataBackfillScheduler: MetadataBackfillScheduler
 
+    /** Songs saved without their catalogue lookup in a busy sync: the pass for them is queued at start when any are left. */
+    @Inject
+    lateinit var owedTagLookups: com.stash.data.download.files.OwedTagLookups
+
     /** Gate for the one-time canonical re-key after schema 55, see [maybeEnqueueCanonicalRecompute]. */
     @Inject
     lateinit var canonicalRecomputeState: com.stash.core.data.library.CanonicalRecomputeState
@@ -808,6 +812,15 @@ class StashApplication : Application(), Configuration.Provider {
         // Idempotent (re-installing the same binary does not re-enqueue).
         applicationScope.launch {
             metadataBackfillScheduler.scheduleIfNeeded()
+        }
+        applicationScope.launch {
+            try {
+                com.stash.data.download.backfill.TagLookupPass.scheduleIfOwed(applicationContext, owedTagLookups)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("StashStartup", "tag lookup pass not queued", e)
+            }
         }
         // No automatic lyrics walk over the library (owner decision 2026-10-21): the word-synced
         // upgrade runs only when the user asks (Settings → Playback → Lyrics → "Re-check library",
