@@ -56,7 +56,17 @@ class FakeMirrorLibrary : MirrorLibrary {
 
     override suspend fun likes() = liked.toList()
 
+    /** That many more like writes throw before writing anything, as a library write that failed (a full disk, a lock). */
+    var failLikes = 0
+
+    /** That many more drops of other devices' plays ([dropOthersBefore]) throw before dropping anything. */
+    var failDrops = 0
+
     override suspend fun setLikes(on: List<WireSong>, off: List<WireSong>, at: Long): LikeWrite {
+        if (failLikes > 0) {
+            failLikes--
+            throw IllegalStateException("like write failed")
+        }
         val idx = SongIndex.of(liked.map { it.s to true })
         val newLikes = mutableListOf<Pair<WireSong, Long>>()
         for (s in on) if (!idx.has(s) && s.title !in unholdable) {
@@ -90,6 +100,10 @@ class FakeMirrorLibrary : MirrorLibrary {
     }
 
     override suspend fun dropOthersBefore(before: Long) {
+        if (failDrops > 0) {
+            failDrops--
+            throw IllegalStateException("drop failed")
+        }
         plays.removeAll { it.origin != null && it.playedAt < before }
     }
 

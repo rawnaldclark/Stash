@@ -188,6 +188,65 @@ class MirrorEngineTest {
         assertThat(likeOps(me).last().let { it.s.title to it.on }).isEqualTo("B" to false)
     }
 
+    // -- A run that stops (review M1): the library is written before the base moves, and the next run starts from the last save
+
+    @Test fun `M1 - a like that couldn't be written here comes in on the next run and is never sent back as an unlike`() = runTest {
+        link()
+        likesMirroring()
+        web.post(MirrorOp.Like(song("D"), true, web.at()))
+        lib.failLikes = 1 // the library refuses the like once (a full disk, a lock)
+        assertThat(run()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(lib.likedTitles()).doesNotContain("D")
+
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(lib.likedTitles()).contains("D")
+        assertThat(likeOps(me).filter { !it.on }.map { it.s.title }).doesNotContain("D")
+    }
+
+    @Test fun `M1 - a clear of other devices' plays that couldn't be done here is done on the next run`() = runTest {
+        link()
+        lib.plays += PlayRec(song("Mine"), 1_000)
+        lib.plays += PlayRec(song("Other old"), 1_500, "d_other0000000000")
+        web.configure(plays = Dir.BOTH)
+        val since = web.head
+        web.post(MirrorOp.ClearPlays(2_000, web.at(), all = true), MirrorOp.Joined(Kind.PLAYS, since))
+        lib.failDrops = 1
+        assertThat(run()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(lib.plays.map { it.s.title }).contains("Other old")
+
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(lib.plays.map { it.s.title }).contains("Mine")
+        assertThat(lib.plays.map { it.s.title }).doesNotContain("Other old")
+    }
+
+    @Test fun `M1 - the listener's answer outlives a run that stops after it`() = runTest {
+        link()
+        browserTurnsLikesOn()
+        run()
+        lib.failLikes = 1 // Combine's own like write fails: the run stops after the answer was given
+        assertThat(engine.answer(FirstMergeChoice.COMBINE)).isInstanceOf(MirrorRun.Retry::class.java)
+
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(engine.status.value.question).isNull() // never asked again
+        assertThat(lib.likedTitles()).containsExactly("A", "B", "C")
+    }
+
+    @Test fun `M1 - a playlist chosen in a run that stops later is still mirrored by the next one`() = runTest {
+        link()
+        web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00007"))
+        val since = web.head
+        web.post(MirrorOp.Pl("m_WebPlaylist00007", web.at(), null, "Web mix", listOf(song("W1"))), MirrorOp.Joined(Kind.PLAYLISTS, since))
+        val p = lib.addPlaylist("Mine", listOf(song("M1")))
+        lib.failPut = true // the settings go in with "Mine" chosen; then writing the web's playlist here fails
+        assertThat(engine.configure(MirrorChange(add = listOf(p)))).isInstanceOf(MirrorRun.Retry::class.java)
+        lib.failPut = false
+
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        val mid = web.config()!!.ids.single { it != "m_WebPlaylist00007" }
+        assertThat(engine.status.value.mirrored[mid]).isEqualTo(p)
+        assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>().map { it.id to it.name }).contains(mid to "Mine")
+    }
+
     @Test fun `a like the phone can't hold isn't sent back as an unlike`() = runTest {
         link()
         lib.unholdable += "Ghost"

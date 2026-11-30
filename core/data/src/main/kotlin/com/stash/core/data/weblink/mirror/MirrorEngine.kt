@@ -414,17 +414,34 @@ class MirrorEngine internal constructor(
         return MirrorRun.NotLinked
     }
 
-    /** Notes how the run ended (diagnostics) and saves what it got to. */
+    /**
+     * Notes how the run ended (diagnostics). A run that did everything saves what it got to. A run that stopped keeps the
+     * record its last save point wrote, adding only when and how it ended: what it changed since may not be in the library
+     * (a write that failed), and a base that says a change was applied when it wasn't sends the opposite to every device
+     * (review M1). Reading the log again from that save point applies nothing twice.
+     */
     private suspend fun finish(r: MirrorRecord?, result: MirrorRun): MirrorRun {
         if (r != null) {
-            r.lastRunAt = clock()
-            r.lastResult = when (result) {
+            val at = clock()
+            val how = when (result) {
                 MirrorRun.Done -> RESULT_OK
                 is MirrorRun.Retry -> "retry"
                 is MirrorRun.Failed -> "failed"
                 MirrorRun.NotLinked -> "unlinked"
             }
-            guard(Unit) { records.save(r) }
+            if (result == MirrorRun.Done) {
+                r.lastRunAt = at
+                r.lastResult = how
+                guard(Unit) { records.save(r) }
+            } else {
+                guard(Unit) {
+                    records.load()?.takeIf { it.spaceId == r.spaceId }?.let { kept ->
+                        kept.lastRunAt = at
+                        kept.lastResult = how
+                        records.save(kept)
+                    }
+                }
+            }
         }
         return result
     }
@@ -478,7 +495,11 @@ class MirrorEngine internal constructor(
         c.pendingLikes = pendingLikes(c)
         pull(c)
         records.save(r)
-        if (op != null) op(c)
+        if (op != null) {
+            op(c)
+            // The listener's answer (or choice) is kept even if the run stops later: a stopped run keeps only its last save.
+            records.save(r)
+        }
         if (c.info.account != null) accountDefaults(c)
         join(c)
         mirrorNewOnes(c)
@@ -597,6 +618,9 @@ class MirrorEngine internal constructor(
                     if (next.newOnes && !cur.newOnes) r.newOnesFrom = clock()
                     r.configJson = MirrorWire.configJson(next)
                     c.cfg = next
+                    // The settings are in: the mirror ids they name here are kept before the library work that follows (a
+                    // run that stops keeps only its last save point, and the settings would name ids nothing here maps).
+                    records.save(r)
                     for (a in adopt) adoptOne(c, a)
                     return
                 }
@@ -707,10 +731,11 @@ class MirrorEngine internal constructor(
         if (joinedNow(c, Kind.PLAYS) && cfg.plays.dir.phoneApplies && st.uptoSeq > cfg.plays.since) {
             if (st.playsClearedBefore > r.clearMark) {
                 // A clear for every device this phone didn't see happen: plays from other devices before it go; its own stay.
+                // Every other device's, also one the snapshot no longer lists because all its plays were cleared (sync-v1 §7.2).
+                // The library first, then the marks that say it happened (review M1).
+                lib.dropOthersBefore(st.playsClearedBefore)
                 r.clearMark = st.playsClearedBefore
                 r.basePlays = r.basePlays.copy(clearedBefore = maxOf(r.basePlays.clearedBefore, st.playsClearedBefore))
-                // Every other device's, also one the snapshot no longer lists because all its plays were cleared (sync-v1 §7.2).
-                lib.dropOthersBefore(st.playsClearedBefore)
             }
             lib.addPlays(st.plays.filter { it.device != c.me && it.playedAt >= r.clearMark }.map { PlayRec(it.s, it.playedAt, it.device) })
         }
@@ -795,10 +820,12 @@ class MirrorEngine internal constructor(
             }
             if (c.pendingLikes?.has(op.s) != true) touched[i] = op.s
         }
-        c.r.baseLikes = recs
         val on = touched.filterKeys { recs[it].on }.values.toList()
         val off = touched.filterKeys { !recs[it].on }.values.toList()
+        // The library first: the base says these are applied only once they are. A base moved before a write that failed
+        // reads, on the next run, as this phone having undone them, and sends the opposite to every device (review M1).
         val wrote = if (on.isNotEmpty() || off.isNotEmpty()) lib.setLikes(on, off, wall(c)) else LikeWrite()
+        c.r.baseLikes = recs
         if (live) noteLive(c, ops, wrote, touched.entries.associate { (i, s) -> s to recs[i].at })
         settleUnheld(c, on)
     }
@@ -997,6 +1024,9 @@ class MirrorEngine internal constructor(
             if (g.isEmpty()) r.ghosts - a.mid else r.ghosts + (a.mid to g)
         }
         moveBase(r, a.mid, a.v)
+        // Kept at once: a run that stops later keeps only its last save point, and a playlist chosen here would then
+        // map to nothing (review M1). Everything before this point is in the library already.
+        records.save(r)
     }
 
     /**
@@ -1060,9 +1090,9 @@ class MirrorEngine internal constructor(
                     if (kc.dir.phoneApplies) {
                         if (view.clearedBefore > r.clearMark) {
                             // Older plays from other devices don't come in, and the ones already here go; this phone's own stay
-                            // (sync-v1 §7.2, final check F-N1).
-                            r.clearMark = view.clearedBefore
+                            // (sync-v1 §7.2, final check F-N1). The library first, then the mark (review M1).
                             lib.dropOthersBefore(view.clearedBefore)
+                            r.clearMark = view.clearedBefore
                         }
                         lib.addPlays(view.plays.filter { it.device != c.me && it.playedAt >= r.clearMark }.map { PlayRec(it.s, it.playedAt, it.device) })
                     }
