@@ -4072,6 +4072,10 @@ class PlayerRepositoryImpl @Inject constructor(
             // carries the title, a googlevideo one the user's IP.
             val failingId = current?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L)?.takeIf { it != 0L }
             fun note(branch: String) = diagnosticsLog.recordError(failingId, error, branch, streamOrigin, scheme)
+            // Whether the listener wanted sound when it failed (an error leaves playWhenReady as it was). Every recovery
+            // below keeps it: a song that fails while paused (a paused stream dropping on an offline phone) is tried again
+            // or skipped by the same rules, but never starts playing by itself.
+            val resume = controller?.playWhenReady == true
             if (listenTogetherOwnsQueue) {
                 note("LISTEN_TOGETHER (left to the session)")
                 return // the session reports "unavailable" and stays silent (spec §6)
@@ -4085,7 +4089,7 @@ class PlayerRepositoryImpl @Inject constructor(
                 note("REMOTE → $verdict")
                 Log.w(TAG, "onPlayerError: '$failingTitle' failed on the browser — verdict=$verdict")
                 when (val v = verdict) {
-                    StreamErrorCascadeGuard.Verdict.RetrySameItem, StreamErrorCascadeGuard.Verdict.Recover -> controller?.recoverOrStop()
+                    StreamErrorCascadeGuard.Verdict.RetrySameItem, StreamErrorCascadeGuard.Verdict.Recover -> controller?.recoverOrStop(resume)
                     is StreamErrorCascadeGuard.Verdict.Halt -> {
                         controller?.pause()
                         _streamingHaltedEvents.tryEmit(StreamingHaltedEvent(failingTitle = failingTitle, consecutiveErrorCount = v.consecutiveErrors))
@@ -4152,7 +4156,7 @@ class PlayerRepositoryImpl @Inject constructor(
                     )
                     if (controller == null) return
                     if (current == null) {
-                        controller.recoverOrStop()
+                        controller.recoverOrStop(resume)
                         return
                     }
                     val failedIndex = controller.currentMediaItemIndex
@@ -4163,6 +4167,7 @@ class PlayerRepositoryImpl @Inject constructor(
                             controller = controller,
                             failedItem = current,
                             failedIndex = failedIndex,
+                            resume = resume,
                         )
                         if (!recovered) {
                             val activeId = controller.currentMediaItem?.mediaMetadata?.extras
@@ -4178,7 +4183,7 @@ class PlayerRepositoryImpl @Inject constructor(
                                     controller.pause()
                                     _userMessages.tryEmit("None of the songs in this queue can play right now.")
                                 } else {
-                                    controller.recoverOrStop()
+                                    controller.recoverOrStop(resume)
                                 }
                             }
                         }
@@ -4236,9 +4241,9 @@ class PlayerRepositoryImpl @Inject constructor(
                                 ?.getLong(EXTRA_TRACK_ID, 0L)
                                 ?.takeIf { it != 0L }
                                 ?.let { streamUrlCache.invalidate(it) }
-                            controller?.retryCurrentItem()
+                            controller?.retryCurrentItem(resume)
                         }
-                        StreamErrorCascadeGuard.Verdict.Recover -> controller?.recoverOrStop()
+                        StreamErrorCascadeGuard.Verdict.Recover -> controller?.recoverOrStop(resume)
                         is StreamErrorCascadeGuard.Verdict.Halt -> {
                             controller?.pause()
                             _streamingHaltedEvents.tryEmit(
@@ -4290,6 +4295,8 @@ class PlayerRepositoryImpl @Inject constructor(
         controller: MediaController,
         failedItem: MediaItem,
         failedIndex: Int,
+        /** It was playing when it failed: the stream plays on. False (paused): it is only made ready, and stays paused. */
+        resume: Boolean = true,
     ): Boolean {
         // An All Songs file that fails is skipped like any other unplayable item; it is never
         // retried as a stream, which would play whatever an online search guessed it to be.
@@ -4354,16 +4361,20 @@ class PlayerRepositoryImpl @Inject constructor(
         ).build()
         replaceMediaItemKeepingShuffle(controller, failedIndex, replacement)
         controller.prepare()
-        controller.play()
+        if (resume) controller.play()
         return true
     }
 
-    private fun MediaController.recoverOrStop() {
+    /**
+     * Skips a failed song: the next one is prepared, and plays only when the failed one was playing ([resume]). A song that
+     * failed while paused leaves the next one ready and paused: an error never starts playback by itself.
+     */
+    private fun MediaController.recoverOrStop(resume: Boolean) {
         if (listenTogetherOwnsQueue) return
         if (hasNextMediaItem()) {
             seekToNextMediaItem()
             prepare()
-            play()
+            if (resume) play()
         } else {
             // End of queue — let the player stop cleanly rather than
             // looping on the same broken item.
@@ -4381,15 +4392,18 @@ class PlayerRepositoryImpl @Inject constructor(
      *
      * Position is read BEFORE prepare because an error can reset currentPosition
      * to 0 on some devices; coerced to a valid range so a bogus value can't throw.
+     *
+     * It plays only when it was playing when it failed ([resume]); a paused song is
+     * made ready again and stays paused.
      */
-    private fun MediaController.retryCurrentItem() {
+    private fun MediaController.retryCurrentItem(resume: Boolean) {
         val resumeAt = currentPosition.coerceAtLeast(0L)
         val index = currentMediaItemIndex
         if (index in 0 until mediaItemCount) {
             seekTo(index, resumeAt)
         }
         prepare()
-        play()
+        if (resume) play()
     }
 
     /**
