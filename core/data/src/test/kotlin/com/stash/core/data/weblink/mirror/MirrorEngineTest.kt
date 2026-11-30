@@ -1019,6 +1019,27 @@ class MirrorEngineTest {
         assertThat(chrome.deviceId).isEqualTo(web.id)
     }
 
+    @Test fun `C1 - the key before a rotation goes once a snapshot under the new key landed, never before`() = runTest {
+        link()
+        likesMirroring()
+        val space = server.spaces.getValue(web.spaceId)
+        space.devices["d_gone00000000000"] = FakeSyncServer.Dev("d_gone00000000000", "web", "x", "y", null)
+        repo.remove("d_gone00000000000")
+        assertThat(store.space()!!.epoch).isEqualTo(2)
+        assertThat(store.space()!!.keyFor(1)).isNotNull() // the log under it is still to be read and compacted
+        // The snapshot under the new key can't land: the key stays.
+        server.failNext("putSnapshot", SyncResult.Error(503, SyncErrorCode.UNAVAILABLE))
+        assertThat(run()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(store.space()!!.keyFor(1)).isNotNull()
+
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(space.compactDue).isFalse()
+        assertThat(store.space()!!.keyFor(1)).isNull()
+        assertThat(store.space()!!.keyFor(2)).isNotNull()
+        web.catchUp()
+        assertThat(web.snapshot()!!.likes.filter { it.on }.map { it.s.title }).containsAtLeast("A", "B", "C")
+    }
+
     @Test fun `two key changes before a run - the browser's batches under the first key are still read, and the log compacts`() = runTest {
         link()
         likesMirroring()

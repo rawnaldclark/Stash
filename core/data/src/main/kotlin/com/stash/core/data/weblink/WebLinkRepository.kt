@@ -190,6 +190,27 @@ class WebLinkRepository @Inject constructor(
         }
     }
 
+    /**
+     * The mirror read (or wrote) the space's snapshot sealed under the key of [epoch]: the log before it is gone from the
+     * service, and everything after it is sealed under that key or a newer one (sync-v1 §3.5: the previous key is kept
+     * "until a snapshot under the new key lands"), so the keys of older epochs go; never the current one. Labels never needed
+     * them ([openLabel]). Only for the space [spaceId], if this phone is still in it. Under the link's lock, so it never
+     * writes over a key a rotation or a catch-up just saved.
+     */
+    suspend fun dropKeysBefore(spaceId: String, epoch: Int) {
+        try {
+            lock.withLock {
+                val sp = store.space()?.takeIf { it.spaceId == spaceId } ?: return@withLock
+                val next = sp.droppedBefore(epoch)
+                if (next.earlierKeys != sp.earlierKeys) store.saveSpace(next)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "old keys kept for now: ${e.javaClass.simpleName}") // the next run tries again
+        }
+    }
+
     // -------------------------------------------------------------------------------------------- shared with pairing
 
     /** Runs [block] under this repository's lock (pairing's final step: join or create, then save). */
@@ -279,9 +300,10 @@ class WebLinkRepository @Inject constructor(
     }
 
     /**
-     * Opens every member's label (under the data key of its own epoch), checks it names that device, and pins its key
+     * Opens every member's label (under the current key only: [openLabel]), checks it names that device, and pins its key
      * (sync-v1 §3.6). Returns the list to show and the roster to keep: verified members with their pinned keys; a member
-     * whose label carries another key keeps its old pin (and shows "Key changed").
+     * whose label carries another key keeps its old pin (and shows "Key changed"); one whose label isn't of the current
+     * epoch keeps its old pin and name, unverified, so the next rotation removes it first.
      */
     internal fun verify(
         id: LinkIdentity,
@@ -317,8 +339,15 @@ class WebLinkRepository @Inject constructor(
         return devices to roster
     }
 
+    /**
+     * A listed device's label, opened under the current key, or null. Only a label sealed under the current key counts (review
+     * C1): every rotation seals each member's label again under the new key, and a join or a rename seals it under the key of
+     * the moment, so a member's label is always of the current epoch. One of an older epoch is no member's: a device removed
+     * at that rotation still holds that key and could seal it (and the server could list it again). It is never pinned nor
+     * sealed to: the next rotation removes its device first.
+     */
     private fun openLabel(sp: LinkedSpace, d: SpaceDevice): SyncKeys.Label? {
-        val env = d.labelCt ?: return null
+        val env = d.labelCt?.takeIf { it.e == sp.epoch } ?: return null
         val k = sp.keyFor(env.e) ?: return null
         return try {
             val label = SyncKeys.readLabel(SyncCrypto.open(SyncCrypto.dataKey(k, sp.spaceId), sp.spaceId, SyncCrypto.Place.label(d.id), env), d.id)

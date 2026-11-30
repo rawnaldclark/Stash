@@ -429,19 +429,21 @@ class MirrorEngine internal constructor(
                 is MirrorRun.Failed -> "failed"
                 MirrorRun.NotLinked -> "unlinked"
             }
-            if (result == MirrorRun.Done) {
+            val saved = if (result == MirrorRun.Done) {
                 r.lastRunAt = at
                 r.lastResult = how
-                guard(Unit) { records.save(r) }
+                guard(null) { records.save(r); r }
             } else {
-                guard(Unit) {
-                    records.load()?.takeIf { it.spaceId == r.spaceId }?.let { kept ->
+                guard(null) {
+                    records.load()?.takeIf { it.spaceId == r.spaceId }?.also { kept ->
                         kept.lastRunAt = at
                         kept.lastResult = how
                         records.save(kept)
                     }
                 }
             }
+            // A snapshot read or written under a newer key (and saved): the older keys have nothing left to open (review C1).
+            saved?.takeIf { it.snapEpoch > 0 }?.let { repo.dropKeysBefore(it.spaceId, it.snapEpoch) }
         }
         return result
     }
@@ -746,6 +748,7 @@ class MirrorEngine internal constructor(
         }
         r.seen = st.uptoSeq
         r.snapUpto = st.uptoSeq
+        r.snapEpoch = maxOf(r.snapEpoch, meta.epoch)
         r.logBytes = 0
         r.gaps = r.gaps.filter { it > st.uptoSeq }
     }
@@ -1438,6 +1441,7 @@ class MirrorEngine internal constructor(
             }
             if (stale) continue
             r.snapUpto = uptoSeq
+            r.snapEpoch = maxOf(r.snapEpoch, c.sp.epoch)
             r.logBytes = 0
             c.info = c.info.copy(compactDue = false, snapshot = SnapshotMeta(uptoSeq, envs.size, c.sp.epoch))
             Log.i(TAG, "compacted the log up to $uptoSeq in ${envs.size} part(s)")

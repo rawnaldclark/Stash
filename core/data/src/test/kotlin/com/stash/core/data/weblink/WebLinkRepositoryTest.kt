@@ -166,6 +166,55 @@ class WebLinkRepositoryTest {
         assertThat(server.lastRotate!!.envelopes.keys).containsExactly(store.identity()!!.deviceId)
     }
 
+    @Test fun `C1 - a label sealed under an older key is never trusted, and its device gets no new key`() = runTest {
+        link("Chrome on Windows")
+        val firefox = link("Firefox on Mac")
+        val sp = store.space()!!
+        val space = server.spaces.getValue(sp.spaceId)
+        val gone = space.devices.getValue(firefox.deviceId) // its label, sealed under the key of epoch 1
+        assertThat(repo.remove(firefox.deviceId)).isEqualTo(WebLinkResult.Ok)
+        assertThat(space.epoch).isEqualTo(2)
+        assertThat(store.space()!!.keyFor(1)).isNotNull() // the phone still holds the key before the rotation
+
+        // The server lists the removed browser again, with its old label (it still holds the key of epoch 1).
+        space.devices[firefox.deviceId] = gone
+        assertThat(gone.labelCt!!.e).isEqualTo(1)
+        repo.refresh()
+        assertThat(linked().devices.first { it.id == firefox.deviceId }.trust).isEqualTo(DeviceTrust.NOT_VERIFIED)
+        assertThat(store.roster().map { it.deviceId }).doesNotContain(firefox.deviceId)
+
+        // The next rotation removes it first, and seals it no key.
+        space.rotationDue = true
+        repo.refresh()
+        assertThat(space.epoch).isEqualTo(3)
+        assertThat(server.lastRotate!!.envelopes.keys).doesNotContain(firefox.deviceId)
+        assertThat(space.envelopes.keys).doesNotContain(firefox.deviceId to 3)
+        assertThat(space.devices.keys).doesNotContain(firefox.deviceId)
+    }
+
+    @Test fun `C1 - a pinned member whose label is of an older epoch keeps its name, unverified`() = runTest {
+        val chrome = link("Chrome on Windows")
+        repo.refresh()
+        val sp = store.space()!!
+        val space = server.spaces.getValue(sp.spaceId)
+        // Chrome renamed itself under the key of epoch 1 after another device rotated to epoch 2 (the phone caught up).
+        val k2 = SyncCrypto.randomBytes(32)
+        val me = store.identity()!!
+        space.envelopes[me.deviceId to 2] = SyncKeys.sealKeyFor(k2, sp.spaceId, 2, me.deviceId, me.devicePub, space.devices.keys.sorted(), sp.k)
+        space.epoch = 2
+        space.devices.getValue(me.deviceId).labelCt = SyncCrypto.seal(
+            SyncCrypto.dataKey(k2, sp.spaceId), sp.spaceId, 2, SyncCrypto.Place.label(me.deviceId), SyncKeys.labelJson(SyncKeys.Label("Pixel 5", "phone", me.deviceId, me.devicePub)),
+        )
+        space.devices.getValue(chrome.deviceId).labelCt = SyncCrypto.seal(
+            SyncCrypto.dataKey(sp.k, sp.spaceId), sp.spaceId, 1, SyncCrypto.Place.label(chrome.deviceId), SyncKeys.labelJson(SyncKeys.Label("Work PC", "web", chrome.deviceId, chrome.pub)),
+        )
+        assertThat(repo.refresh()).isEqualTo(WebLinkResult.Ok)
+        val shown = linked().devices.first { it.id == chrome.deviceId }
+        assertThat(shown.trust).isEqualTo(DeviceTrust.NOT_VERIFIED)
+        assertThat(shown.name).isEqualTo("Chrome on Windows") // the pinned name, never the old-key label's
+        assertThat(store.roster().first { it.deviceId == chrome.deviceId }.pub).isEqualTo(chrome.pub)
+    }
+
     @Test fun `someone else's rotation is caught up with one proven envelope at a time`() = runTest {
         val chrome = link("Chrome on Windows")
         val sp = store.space()!!

@@ -192,6 +192,11 @@ data class MirrorRecord(
     val spaceId: String,
     var seen: Long = 0,
     var snapUpto: Long = 0,
+    /**
+     * The epoch whose key sealed the last snapshot this phone read or wrote (0: none yet): everything still to be read is
+     * sealed under that key or a newer one, so the link drops older keys ([com.stash.core.data.weblink.WebLinkRepository.dropKeysBefore]).
+     */
+    var snapEpoch: Int = 0,
     var logBytes: Long = 0,
     var view: SpaceView = SpaceView(),
     var configJson: String? = null,

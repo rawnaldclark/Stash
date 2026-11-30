@@ -50,6 +50,24 @@ class LinkedSpace(
     }
 
     /**
+     * The keys of epochs before [e] go, never the current one's (sync-v1 §3.5: a device keeps the previous epoch's key "until a
+     * snapshot under the new key lands"). The caller knows nothing left to read is sealed under them.
+     */
+    fun droppedBefore(e: Int): LinkedSpace {
+        val floor = minOf(e, epoch)
+        val keepPrev = prevK != null && prevEpoch > 0 && prevEpoch >= floor
+        return LinkedSpace(
+            spaceId, epoch, k,
+            prevEpoch = if (keepPrev) prevEpoch else 0,
+            prevK = if (keepPrev) prevK else null,
+            older = older.filterKeys { it >= floor },
+        )
+    }
+
+    /** How many keys of earlier epochs this phone holds besides the current one. */
+    val earlierKeys: Int get() = (if (prevK != null && prevEpoch > 0) 1 else 0) + older.size
+
+    /**
      * [prevK] and [older] as one blob, for a store that seals the previous key in one column: [prevK] alone while there are no
      * older ones (the format before them, so a store written then reads back the same), else [prevK] followed by a 4-byte
      * big-endian epoch and the key for each older one.
