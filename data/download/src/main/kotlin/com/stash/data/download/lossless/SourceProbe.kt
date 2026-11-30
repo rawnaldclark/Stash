@@ -1,9 +1,9 @@
 package com.stash.data.download.lossless
 
-import com.stash.core.addons.AddonHold
 import com.stash.core.addons.InTreeAddonRegistry
+import com.stash.data.download.lossless.addon.AddonOverview
 import com.stash.data.download.lossless.quota.LosslessQuota
-import com.stash.data.download.lossless.relay.RelaySigner
+import com.stash.data.download.lossless.quota.LosslessQuotaRefresher
 import com.stash.data.download.lossless.tidal.TidalClient
 import com.stash.data.download.lossless.tidal.TidalWires
 import java.util.concurrent.TimeUnit
@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -24,6 +25,17 @@ import okhttp3.Request
  * On-demand check of each ROUTING row (Settings › Lossless sources › Check again).
  * Rows themselves still describe configuration only; this is a snapshot layered on top.
  *
+ * What each row's check proves:
+ *  - **Your Qobuz account:** a login is stored, and it is not in its 60-second cooldown after a
+ *    401 ("Paused"). No network call: a probe must never spend the user's account.
+ *  - **Stash's Tidal:** the signed allowance read ([LosslessQuotaRefresher.refreshNow]). It proves
+ *    the host, the key and the signature, spends nothing, and keeps "Limit reached" current.
+ *  - **The user's own Tidal server:** a strict check, 2xx only. Its answers never touch Stash's
+ *    allowance, so the allowance never applies to it.
+ *  - **An add-on:** the status Settings › Add-ons shows ([AddonOverview]), so the two screens agree.
+ *
+ * Rows that are not set up are not probed: the caller keeps their configuration text.
+ *
  * Never log a base URL, a token, or an exception message: an own server's base can carry its token.
  */
 @Singleton
@@ -31,9 +43,10 @@ class SourceProbe @Inject constructor(
     private val availability: LosslessAvailability,
     private val wires: TidalWires,
     private val tidalClient: TidalClient,
-    private val signer: RelaySigner,
+    private val allowanceRead: LosslessQuotaRefresher,
     private val quota: LosslessQuota,
-    private val addons: InTreeAddonRegistry,
+    private val registry: InTreeAddonRegistry,
+    private val overview: AddonOverview,
     sharedClient: OkHttpClient,
 ) {
     private val http = sharedClient.newBuilder()
@@ -41,73 +54,69 @@ class SourceProbe @Inject constructor(
         .followRedirects(false)
         .build()
 
+    /** The verdict per probed row id. Rows that are not set up are left out. */
     suspend fun probeAll(rows: List<RoutingRow>): Map<String, ProbeState> = coroutineScope {
-        // One manifest pass up front: covers the add-on rows and the first-party Tidal add-on.
-        runCatching { addons.refresh(force = true) }
-        rows.map { row ->
+        val toProbe = rows.filter { it.state != RoutingState.NOT_CONFIGURED }
+        if (toProbe.isEmpty()) return@coroutineScope emptyMap()
+        // One manifest pass up front, for the add-on rows. Not forced, as Settings › Add-ons does
+        // when it opens: a forced pass re-reads every manifest and restarts the retries of add-ons
+        // that are not answering.
+        try {
+            registry.refresh(force = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The per-row verdicts below still say what is true; the manifests just stay as they were.
+        }
+        toProbe.map { row ->
             async {
-                row.id to (runCatching { withTimeoutOrNull(6_000) { probe(row) } }
-                    .getOrNull() ?: ProbeState.NotAnswering)
+                val state = try {
+                    withTimeoutOrNull(ROW_TIMEOUT_MS) { probe(row) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                row.id to (state ?: ProbeState.NotAnswering)
             }
         }.awaitAll().toMap()
     }
 
-    private suspend fun probe(row: RoutingRow): ProbeState {
-        if (row.state == RoutingState.NOT_CONFIGURED) return ProbeState.Off
-        return when {
-            // Credential check, not a ping: signed in and not in its dead-cooldown.
-            row.id == PlayOrder.QOBUZ ->
-                if (availability.ownAccountLiveNow()) ProbeState.Ready else ProbeState.NotAnswering
-            row.id == PlayOrder.TIDAL -> tidal()
-            else -> addon(row.id)
-        }
+    private suspend fun probe(row: RoutingRow): ProbeState = when (row.id) {
+        // Credential check, not a ping. A connected row whose login is not live is inside its
+        // cooldown after one 401: it comes back by itself, so it is paused, not broken.
+        PlayOrder.QOBUZ ->
+            if (availability.ownAccountLiveNow()) ProbeState.Ready else ProbeState.Paused
+        PlayOrder.TIDAL -> tidal()
+        else -> addon(row.id)
     }
 
     private suspend fun tidal(): ProbeState {
         if (wires.switchedOff()) return ProbeState.Off
         val route = wires.routeIfOn() ?: return ProbeState.Off
-        // Same rule as TidalClient.lookup: the daily allowance is Stash's, never the user's own server's.
-        val stashServed = !(route is TidalWires.Route.Relay && route.relay.userOwned)
-        val reached = when (route) {
-            is TidalWires.Route.Addon ->
-                reach(route.addon.base, route.addon.token, strict = false, ownerRelay = false)
-            is TidalWires.Route.Relay ->
-                reach(
-                    route.relay.base, route.relay.token,
-                    strict = route.relay.userOwned,
-                    ownerRelay = !route.relay.userOwned,
-                )
+        // The user's own server: strict, and outside Stash's daily allowance (as TidalClient.lookup has it).
+        if (route is TidalWires.Route.Relay && route.relay.userOwned) {
+            return reachStrict(route.relay.base, route.relay.token)
         }
-        if (reached != ProbeState.Ready) return reached // a down host matters more than a spent day
+        // Stash's Tidal: the signed allowance read. False = no answer that proves the host, key and signature.
+        if (!allowanceRead.refreshNow()) return ProbeState.NotAnswering
         quota.awaitLoaded()
         return when {
-            stashServed && quota.isSpent() -> ProbeState.LimitReached(quota.resetsAtMs())
+            quota.isSpent() -> ProbeState.LimitReached
             tidalClient.isBusy() -> ProbeState.Paused
             else -> ProbeState.Ready
         }
     }
 
-    private suspend fun reach(
-        base: String,
-        token: String?,
-        strict: Boolean,
-        ownerRelay: Boolean,
-    ): ProbeState = withContext(Dispatchers.IO) {
+    /** Ready only on a 2xx. No redirect is followed, and a 3xx, 4xx or 5xx does not prove the server works. */
+    private suspend fun reachStrict(base: String, token: String?): ProbeState = withContext(Dispatchers.IO) {
         val url = base.toHttpUrlOrNull() ?: return@withContext ProbeState.NotAnswering
         val req = Request.Builder().url(url).get()
-            .apply {
-                if (token != null) header("X-Access-Token", token)
-                if (ownerRelay) signer.appBuild(this)
-            }
+            .apply { if (token != null) header("X-Access-Token", token) }
             .build()
         try {
             http.newCall(req).execute().use { r ->
-                when {
-                    r.code == RelaySigner.APP_TOO_OLD -> ProbeState.NotAnswering
-                    strict && (r.code == 401 || r.code == 403) -> ProbeState.NotAnswering
-                    r.code < 500 -> ProbeState.Ready
-                    else -> ProbeState.NotAnswering
-                }
+                if (r.isSuccessful) ProbeState.Ready else ProbeState.NotAnswering
             }
         } catch (e: CancellationException) {
             throw e
@@ -116,15 +125,29 @@ class SourceProbe @Inject constructor(
         }
     }
 
-    /** Reads the registry's verdict from the pass [probeAll] just ran. */
-    private fun addon(key: String): ProbeState {
-        val id = PlayOrder.addonIdOf(key) ?: return ProbeState.NotAnswering
-        val entry = addons.entries.value.firstOrNull { it.manifest?.manifest?.id == id }
-            ?: return ProbeState.NotAnswering
-        return when (entry.hold) {
-            null -> ProbeState.Ready
-            AddonHold.OFF -> ProbeState.Off
-            else -> ProbeState.NotAnswering
+    /** The add-on row's status as Settings › Add-ons shows it, read from the same [AddonOverview]. */
+    private suspend fun addon(key: String): ProbeState {
+        val row = overview.state.first { it.loaded }.row(key) ?: return ProbeState.NotAnswering
+        return when (row.status) {
+            AddonOverview.Status.WORKING ->
+                if (overview.paused(row)) ProbeState.Paused else ProbeState.Ready
+            AddonOverview.Status.OFF -> ProbeState.Off
+            // Set aside for a wrong file: it is tried again by itself.
+            AddonOverview.Status.SENT_WRONG_FILE -> ProbeState.Paused
+            // A 401 (needs a new link), not read, or held for what its manifest now says.
+            AddonOverview.Status.NEEDS_NEW_LINK,
+            AddonOverview.Status.NOT_REACHABLE,
+            AddonOverview.Status.TURNED_OFF_BY_STASH,
+            AddonOverview.Status.WANTS_MORE,
+            AddonOverview.Status.NEEDS_NEWER_STASH,
+            AddonOverview.Status.CHANGED,
+            AddonOverview.Status.REPLACED,
+            AddonOverview.Status.ONLY_BITCHORD -> ProbeState.NotAnswering
         }
+    }
+
+    private companion object {
+        /** One row's whole check; the allowance read is the slowest. */
+        const val ROW_TIMEOUT_MS = 6_000L
     }
 }
