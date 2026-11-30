@@ -500,6 +500,7 @@ class MirrorEngine internal constructor(
 
     private suspend fun onceInner(c: Ctx, op: (suspend (Ctx) -> Unit)?) {
         val r = c.r
+        finishDeletes(c)
         readConfig(c)
         settleLetGo(c)
         c.pendingLikes = pendingLikes(c)
@@ -530,6 +531,30 @@ class MirrorEngine internal constructor(
         }
         Log.i(TAG, "run: seen ${r.seen}, ${r.view.likes.size} likes, ${r.view.plays.size} plays, ${r.view.playlists.size} playlists in the space")
     }
+
+    /**
+     * The copies of playlists deleted everywhere by another device that a run before couldn't delete here ([MirrorRecord.deleting]):
+     * deleted now, before anything reads the library's playlists. One that still can't go stays marked (never this phone's own
+     * meanwhile) for the next run.
+     */
+    private suspend fun finishDeletes(c: Ctx) {
+        val r = c.r
+        if (r.deleting.isEmpty()) return
+        for ((mid, localId) in r.deleting) {
+            try {
+                lib.deletePlaylist(localId)
+                r.deleting = r.deleting - mid
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "a playlist deleted elsewhere is still here: ${e.javaClass.simpleName}")
+            }
+        }
+        records.save(r)
+    }
+
+    /** This phone's playlists that are no playlist of its own to add: mirrored ones, and copies of deleted ones not gone yet. */
+    private fun notOwn(r: MirrorRecord): Set<Long> = r.map.values.mapTo(HashSet()) { it.localId } + r.deleting.values
 
     /** Server-corrected time (the HLC's wall clock, sync-v1 §4). */
     private fun wall(c: Ctx): Long = clock() + ClockOffset.of(c.r.samples.map { ClockOffset.Sample(it.sent, it.received, it.serverTime) })
@@ -596,14 +621,14 @@ class MirrorEngine internal constructor(
             if (change.add.isNotEmpty()) {
                 val local = lib.playlists().associateBy { it.id }
                 if (next.playlists.dir.phoneApplies) {
-                    val mapped = r.map.values.mapTo(HashSet()) { it.localId }
+                    val mapped = notOwn(r)
                     val adding = change.add.mapNotNull { local[it] }.filter { it.id !in mapped && !it.ro }
                     val view = MirrorView.sinceFilter(r.view, next)
                     adopt += adoption(c, adding, next.ids.mapNotNull { id -> view.playlists[id]?.let { vp -> id to BasePl(vp.name, vp.items, vp.follow, vp.ro, vp.at, vp.hash) } })
                 }
                 for (pid in change.add) {
                     val p = local[pid] ?: continue
-                    if (adopt.any { it.localId == pid }) continue
+                    if (adopt.any { it.localId == pid } || pid in r.deleting.values) continue
                     val mid = r.map.entries.firstOrNull { it.value.localId == pid }?.key ?: mintId()
                     if (mid !in ids) ids += mid
                     r.map = r.map + (mid to MappedPl(pid, FollowRec.of(p.follow)))
@@ -1000,14 +1025,21 @@ class MirrorEngine internal constructor(
             if (v?.items == null) {
                 if (mapped != null) {
                     // Unmapped and saved before the library forgets it, so a crash between the two can't read as "gone here".
+                    // Until the copy is gone it stays recognisable as this mirror id ([MirrorRecord.deleting]): a run that stops
+                    // between the two deletes it at its start, never taking it for a playlist of this phone's own (review I1).
                     r.map = r.map - op.id
                     r.ghosts = r.ghosts - op.id
+                    r.deleting = r.deleting + (op.id to mapped.localId)
                     records.save(r)
                     lib.deletePlaylist(mapped.localId)
+                    r.deleting = r.deleting - op.id
                 }
                 r.ghosts = r.ghosts - op.id
             } else {
-                val put = lib.putPlaylist(mapped?.localId, op.id, v.name, v.items, shown = read?.order)
+                // Wanted again (an edit elsewhere newer than the delete): a copy not deleted yet is the one written.
+                val leftover = r.deleting[op.id]
+                r.deleting = r.deleting - op.id
+                val put = lib.putPlaylist(mapped?.localId ?: leftover, op.id, v.name, v.items, shown = read?.order)
                 r.map = r.map + (op.id to MappedPl(put.id, FollowRec.of(v.follow)))
                 r.ghosts = ghostsOf(v.items, put.held, lib.playlist(put.id)?.items.orEmpty()).let { g ->
                     if (g.isEmpty()) r.ghosts - op.id else r.ghosts + (op.id to g)
@@ -1042,7 +1074,7 @@ class MirrorEngine internal constructor(
         val offered = there.filter { (id, v) -> v.items != null && !v.ro && id !in r.map && id !in r.basePlaylists && id !in r.everywhere && id !in r.letGo }
         if (here.isEmpty() || offered.isEmpty()) return emptyList()
         val wanted = offered.mapTo(HashSet()) { (_, v) -> SongKey.fold(v.name) to v.follow?.id }
-        val mapped = r.map.values.mapTo(HashSet()) { it.localId }
+        val mapped = notOwn(r)
         // One holding songs the mirror doesn't carry (a file with no tags, songs past the cap) is never the same songs: the
         // rule would compare only the carried ones, and the space's version would leave the rest behind (review M4).
         val cands = here.filter { it.id !in mapped && !it.ro && (SongKey.fold(it.name) to it.follow?.id) in wanted }
@@ -1263,7 +1295,7 @@ class MirrorEngine internal constructor(
     private suspend fun accountDefaults(c: Ctx) {
         val cfg = c.cfg
         val dirs = Kind.entries.filter { cfg.of(it).dir != Dir.BOTH }.associateWith { Dir.BOTH }
-        val mapped = c.r.map.values.mapTo(HashSet()) { it.localId }
+        val mapped = notOwn(c.r)
         val fresh = lib.playlists().filter { it.id !in mapped && !it.ro }.map { it.id }
         if (dirs.isEmpty() && cfg.newOnes && fresh.isEmpty()) return
         // With no settings in the space at all (nothing ever mirrored there) `since` is 0 (sync-v1 §11.6); a kind that was
@@ -1278,7 +1310,7 @@ class MirrorEngine internal constructor(
         if (!cfg.newOnes || !cfg.playlists.dir.phoneSends || !joinedNow(c, Kind.PLAYLISTS)) return
         val from = c.r.newOnesFrom ?: clock()
         c.r.newOnesFrom = from
-        val mapped = c.r.map.values.mapTo(HashSet()) { it.localId }
+        val mapped = notOwn(c.r)
         val fresh = lib.playlists().filter { it.id !in mapped && !it.ro && it.createdAt >= from }
         if (fresh.isNotEmpty()) writeConfig(c, MirrorChange(add = fresh.map { it.id }))
     }

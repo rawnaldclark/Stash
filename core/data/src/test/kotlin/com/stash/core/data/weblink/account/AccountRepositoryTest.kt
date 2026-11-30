@@ -480,6 +480,30 @@ class AccountRepositoryTest {
         assertThat(b.lib.playlists).isEmpty()
     }
 
+    @Test fun `I1 - a delete from another device the library here couldn't finish is finished by the next run, never sent back as new`() = runTest {
+        val id = a.lib.addPlaylist("Late night", listOf(song("Gooey")))
+        aCreates()
+        a.sync()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        b.accounts.firstSync()
+        assertThat(b.lib.playlists.values.map { it.name }).containsExactly("Late night")
+        a.sync()
+        a.engine.beforeDelete(id, everywhere = true)
+        a.lib.playlists.remove(id)
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+
+        // On b the copy can't go this time (a full disk): the run stops between "no longer held" and the copy going.
+        b.lib.failDeletes = 1
+        assertThat(b.sync()).isNotEqualTo(MirrorRun.Done)
+        assertThat(b.lib.playlists).hasSize(1)
+        // The next run deletes it, and sends nothing for it: no new playlist from the copy that was left.
+        assertThat(b.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(b.lib.playlists).isEmpty()
+        assertThat(b.sentOps().filterIsInstance<MirrorOp.Pl>().filter { it.items != null && it.name == "Late night" }).isEmpty()
+        a.sync()
+        assertThat(a.lib.playlists).isEmpty()
+    }
+
     private fun FakeMirrorLibrary.shown() = playlists.values.map { it.name to it.items.map { s -> s.title } }
 
     @Test fun `signing out of this phone and back in keeps one copy of each playlist, and sends nothing for it (same songs = one)`() = runTest {

@@ -134,6 +134,9 @@ class FakeMirrorLibrary : MirrorLibrary {
     /** The order each putPlaylist was told the run had read (null: none read), in order. */
     val putShown = mutableListOf<List<Long>?>()
 
+    /** That many more deletes throw before deleting anything, as a library write that failed (a full disk). */
+    var failDeletes = 0
+
     /** The next putPlaylist throws, as a matcher batch that failed (nothing written). */
     var failPut = false
 
@@ -154,6 +157,10 @@ class FakeMirrorLibrary : MirrorLibrary {
     }
 
     override suspend fun deletePlaylist(localId: Long) {
+        if (failDeletes > 0) {
+            failDeletes--
+            throw IllegalStateException("delete failed")
+        }
         playlists.remove(localId)
     }
 }

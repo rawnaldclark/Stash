@@ -240,6 +240,13 @@ data class MirrorRecord(
     var everywhere: Map<String, Hlc> = emptyMap(),
     /** Mirror ids let go here ("Only here", or deleted without a choice) that the shared settings still list: written by the next run (S2). */
     var letGo: Set<String> = emptySet(),
+    /**
+     * Mirror id → this phone's playlist, for a playlist deleted everywhere by another device whose copy here isn't gone yet:
+     * saved, with the mapping gone, before the copy is deleted, and dropped once it is (review I1, sync-v1 §7.3). A run that
+     * stopped between the two deletes it at its start; meanwhile the copy is no playlist of this phone's own (account
+     * defaults, new playlists, "same songs = one"), else it would go to every device again as a new playlist.
+     */
+    var deleting: Map<String, Long> = emptyMap(),
     /** Unlikes held back because one run would remove too many (N7); the listener sends or keeps them. */
     var heldRemovals: Int = 0,
     var allowRemovals: Boolean = false,
