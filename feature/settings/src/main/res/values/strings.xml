@@ -1434,7 +1434,15 @@
     <string name="settings_addons_other_section">Other add-ons</string>
     <!-- Stash's Tidal's quick check (a Cloudflare Turnstile page), offered when the phone couldn't vouch for itself. -->
     <string name="settings_addons_tidal_check_title">One quick check</string>
-    <string name="settings_addons_tidal_check_body">Before this phone can play from Stash\'s Tidal, it needs to pass a quick check. It takes a few seconds and is only asked once.</string>
+    <string name="settings_addons_tidal_check_body">Stash\'s Tidal will soon need each phone to pass a quick check. Do it now so Tidal keeps working. It takes a few seconds and is only asked once.</string>
+    <string name="settings_addons_tidal_check_failed_not_available">Stash\'s Tidal isn\'t available right now.</string>
+    <string name="settings_addons_tidal_check_failed_unreadable">Stash\'s servers gave an answer Stash can\'t read.</string>
+    <string name="settings_addons_tidal_check_failed_refused">The check didn\'t go through. Try again.</string>
+    <string name="settings_addons_tidal_check_failed_too_many">Too many phones were added from this network today. Try again tomorrow.</string>
+    <string name="settings_addons_tidal_check_failed_busy">Stash\'s Tidal is busy. Try again in a minute.</string>
+    <string name="settings_addons_tidal_check_failed_cant_add">Stash\'s Tidal can\'t add phones right now. Try again later.</string>
+    <string name="settings_addons_tidal_check_failed_unreachable">Stash\'s servers couldn\'t be reached. Try again.</string>
+    <string name="settings_addons_tidal_check_failed_generic">Something went wrong. Try again.</string>
     <string name="settings_addons_tidal_check_action">Check</string>
     <string name="settings_addons_tidal_check_sending">Checking…</string>
     <string name="settings_addons_tidal_check_screen_title">Quick check</string>

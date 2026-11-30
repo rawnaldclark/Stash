@@ -5,10 +5,12 @@ import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.stash.data.download.lossless.tidal.CheckFailure
 import com.stash.data.download.lossless.tidal.TidalInstallPass
 import com.stash.feature.settings.R
 import com.stash.feature.settings.components.SettingsGroupCard
@@ -62,7 +65,7 @@ internal fun TidalCheckCard(check: TidalCheck, onCheck: () -> Unit) {
                     )
                     if (check is TidalCheck.Failed) {
                         Text(
-                            text = check.message,
+                            text = stringResource(check.reason.messageRes()),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(top = 8.dp),
@@ -82,6 +85,19 @@ internal fun TidalCheckCard(check: TidalCheck, onCheck: () -> Unit) {
             },
         ),
     )
+}
+
+/** The words for why the check gave no pass. */
+@StringRes
+internal fun CheckFailure.messageRes(): Int = when (this) {
+    CheckFailure.NOT_AVAILABLE -> R.string.settings_addons_tidal_check_failed_not_available
+    CheckFailure.UNREADABLE -> R.string.settings_addons_tidal_check_failed_unreadable
+    CheckFailure.DIDNT_GO_THROUGH -> R.string.settings_addons_tidal_check_failed_refused
+    CheckFailure.TOO_MANY_TODAY -> R.string.settings_addons_tidal_check_failed_too_many
+    CheckFailure.BUSY -> R.string.settings_addons_tidal_check_failed_busy
+    CheckFailure.CANT_ADD -> R.string.settings_addons_tidal_check_failed_cant_add
+    CheckFailure.UNREACHABLE -> R.string.settings_addons_tidal_check_failed_unreachable
+    CheckFailure.SOMETHING_WENT_WRONG -> R.string.settings_addons_tidal_check_failed_generic
 }
 
 /**
@@ -182,6 +198,11 @@ internal fun TidalCheckScreen(
                             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                                 if (request?.isForMainFrame == true) failed = true
                             }
+
+                            /** The page itself answering with an error (a 503 with Turnstile off) is as dead as one that never loaded. */
+                            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
+                                if (request?.isForMainFrame == true && isErrorStatus(errorResponse?.statusCode)) failed = true
+                            }
                         }
                         loadUrl(page)
                     }.also { webView = it }
@@ -191,3 +212,6 @@ internal fun TidalCheckScreen(
         }
     }
 }
+
+/** Whether [status], a main-frame answer, means the check page isn't there: any 4xx or 5xx. */
+internal fun isErrorStatus(status: Int?): Boolean = status != null && status >= 400

@@ -70,6 +70,9 @@ class TidalInstallPassTest {
 
     private fun challengeAnswer() = json(200, """{"challenge":"$challenge","expiresAt":1}""")
     private fun passAnswer(p: String = pass) = json(200, """{"pass":"$p","install":"abc"}""")
+    /** The check page itself, up: `GET /register` answers 200. */
+    private fun page200() = MockResponse().setResponseCode(200).setBody("<html>check</html>")
+
     private fun refusal(reason: String) = json(403, """{"error":{"code":"proof_refused","message":"no","reason":"$reason"}}""")
 
     private suspend fun until(what: () -> Boolean) = withTimeout(3_000) { while (!what()) delay(10) }
@@ -135,18 +138,58 @@ class TidalInstallPassTest {
     @Test fun `a phone that can't attest is offered the check`() = runBlocking {
         chain = null
         server.enqueue(challengeAnswer())
+        server.enqueue(page200())
         val p = pass()
         p.ensure()
         assertEquals("$origin/register", p.checkPage.value)
-        assertEquals(1, server.requestCount)
+        // The challenge, then the check page asked for (GET), and nothing more.
+        assertEquals(2, server.requestCount)
+        server.takeRequest()
+        val asked = server.takeRequest()
+        assertEquals("GET", asked.method)
+        assertEquals("/register", asked.path)
         // While the check waits, attestation is not tried again.
         p.ensure()
-        assertEquals(1, server.requestCount)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun `no card while the check page is down - 503 with Turnstile off, or 404 - asked again after the retry wait`() = runBlocking {
+        for (down in listOf(503, 404)) {
+            val before = server.requestCount
+            chain = null
+            server.enqueue(challengeAnswer())
+            server.enqueue(MockResponse().setResponseCode(down))
+            val p = pass()
+            p.ensure()
+            assertNull("no card for a $down", p.checkPage.value)
+            assertNull(p.held.value)
+            assertEquals(before + 2, server.requestCount)
+            // Not asked again at once: the access token goes on being used.
+            p.ensure()
+            assertEquals(before + 2, server.requestCount)
+            // After the retry wait the page is asked again, and when it is up the card shows.
+            now += TidalInstallPass.RETRY_MS + 1
+            server.enqueue(challengeAnswer())
+            server.enqueue(page200())
+            p.ensure()
+            assertEquals("$origin/register", p.checkPage.value)
+            assertEquals(before + 4, server.requestCount)
+        }
+    }
+
+    @Test fun `no card when the check page can't be reached`() = runBlocking {
+        chain = null
+        server.enqueue(challengeAnswer())
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START))
+        val p = pass()
+        p.ensure()
+        assertNull(p.checkPage.value)
     }
 
     @Test fun `refused attestation offers the check`() = runBlocking {
         server.enqueue(challengeAnswer())
         server.enqueue(refusal("attest_signer"))
+        server.enqueue(page200())
         val p = pass()
         p.ensure()
         assertEquals("$origin/register", p.checkPage.value)
@@ -232,15 +275,19 @@ class TidalInstallPassTest {
     @Test fun `the check's failures say why`() = runBlocking {
         chain = null
         server.enqueue(challengeAnswer())
+        server.enqueue(page200())
         val p = pass()
         p.ensure()
         server.enqueue(json(429, "{}", retryAfter = 100))
-        val busy = p.registerWithTurnstile("T") as CheckOutcome.Failed
-        assertTrue(busy.message, busy.message.startsWith("Too many phones"))
+        assertEquals(CheckOutcome.Failed(CheckFailure.TOO_MANY_TODAY), p.registerWithTurnstile("T"))
         server.enqueue(refusal("turnstile"))
-        assertTrue((p.registerWithTurnstile("T") as CheckOutcome.Failed).message.contains("didn't go through"))
+        assertEquals(CheckOutcome.Failed(CheckFailure.DIDNT_GO_THROUGH), p.registerWithTurnstile("T"))
         server.enqueue(json(503, "{}"))
-        assertTrue((p.registerWithTurnstile("T") as CheckOutcome.Failed).message.contains("can't add phones"))
+        assertEquals(CheckOutcome.Failed(CheckFailure.CANT_ADD), p.registerWithTurnstile("T"))
+        server.enqueue(json(503, "{}", retryAfter = 30))
+        assertEquals(CheckOutcome.Failed(CheckFailure.BUSY), p.registerWithTurnstile("T"))
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertEquals(CheckOutcome.Failed(CheckFailure.UNREACHABLE), p.registerWithTurnstile("T"))
         assertNull(p.held.value)
         assertEquals("$origin/register", p.checkPage.value)
     }
@@ -270,11 +317,13 @@ class TidalInstallPassTest {
         p.refused("$origin/v1/$pass/")
         until { p.held.value?.pass == "bmV3.cGFzcw" }
         now += 60_000
+        server.enqueue(page200())
         p.refused("$origin/v1/bmV3.cGFzcw/")
         until { p.checkPage.value != null }
         assertNull(p.held.value)
         assertNull(store.values.value[stringPreferencesKey("pass")])
-        assertEquals(4, server.requestCount)
+        // Two passes (a challenge and a registration each), then the check page asked for.
+        assertEquals(5, server.requestCount)
     }
 
     @Test fun `a refusal of the access token is not the pass's`() = runBlocking {

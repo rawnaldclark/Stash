@@ -7,6 +7,7 @@ import com.stash.addons.contract.Quota
 import com.stash.core.addons.Trust
 import com.stash.data.download.lossless.addon.AddonLinks
 import com.stash.data.download.lossless.addon.AddonOverview
+import com.stash.data.download.lossless.tidal.CheckFailure
 import com.stash.data.download.lossless.tidal.CheckOutcome
 import com.stash.data.download.lossless.tidal.OwnTidalServer
 import com.stash.data.download.lossless.tidal.TidalInstallPass
@@ -63,13 +64,13 @@ class AddonsViewModel @Inject constructor(
             _tidalCheck.value = try {
                 when (val outcome = pass.registerWithTurnstile(token)) {
                     CheckOutcome.Passed -> TidalCheck.Idle
-                    is CheckOutcome.Failed -> TidalCheck.Failed(outcome.message)
+                    is CheckOutcome.Failed -> TidalCheck.Failed(outcome.reason)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "check not handed in: ${e.javaClass.simpleName}")
-                TidalCheck.Failed("Something went wrong. Try again.")
+                TidalCheck.Failed(CheckFailure.SOMETHING_WENT_WRONG)
             }
         }
     }
@@ -134,8 +135,8 @@ sealed interface TidalCheck {
     /** The solved check is being handed in. */
     data object Sending : TidalCheck
 
-    /** It didn't go through: [message] says why, in the user's words. */
-    data class Failed(val message: String) : TidalCheck
+    /** It didn't go through: [reason] is why (the card words it in the user's language). */
+    data class Failed(val reason: CheckFailure) : TidalCheck
 }
 
 /**

@@ -62,7 +62,36 @@ fun interface InstallAttestation {
 /** What the Turnstile check came to, for the check's screen. */
 sealed interface CheckOutcome {
     data object Passed : CheckOutcome
-    data class Failed(val message: String) : CheckOutcome
+
+    /** The check didn't give a pass; the screen words [reason] in the user's language. */
+    data class Failed(val reason: CheckFailure) : CheckOutcome
+}
+
+/** Why the quick check gave no pass; each has its own words in Settings (strings.xml), so none is hard-coded English. */
+enum class CheckFailure {
+    /** There is no check to answer: no first-party Tidal add-on right now. */
+    NOT_AVAILABLE,
+
+    /** The add-on's answer wasn't a pass Stash can read. */
+    UNREADABLE,
+
+    /** The add-on turned the solved check down. */
+    DIDNT_GO_THROUGH,
+
+    /** Too many phones were added from this network today. */
+    TOO_MANY_TODAY,
+
+    /** The add-on is busy. */
+    BUSY,
+
+    /** The add-on can't add phones right now. */
+    CANT_ADD,
+
+    /** The add-on couldn't be reached. */
+    UNREACHABLE,
+
+    /** Something broke on this phone before the check could be handed in. */
+    SOMETHING_WENT_WRONG,
 }
 
 private val Context.tidalPassDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -84,8 +113,8 @@ private val Context.tidalPassDataStore: DataStore<Preferences> by preferencesDat
  * on a locked phone. Tried after each applied config while there is no pass.
  *
  * **When that is refused** (an unlocked phone, a debug build, a phone without the hardware): [checkPage] names the
- * add-on's Turnstile page, Settings › Add-ons offers "One quick check", and its screen hands the solved token to
- * [registerWithTurnstile].
+ * add-on's Turnstile page, once `GET` on it answers 200 (with Turnstile off it answers 503, and no card is shown);
+ * Settings › Add-ons then offers "One quick check", and its screen hands the solved token to [registerWithTurnstile].
  *
  * **Until the add-on offers its check** (its `/register` answers 404 or 503), nothing changes: the access token, as
  * before. A pass the add-on refuses (a 401 on the v1 wire, [refused]) is let go and attestation runs again; refused
@@ -219,7 +248,7 @@ class TidalInstallPass internal constructor(
             null
         }
         if (chain.isNullOrEmpty()) {
-            _checkPage.value = page
+            offerCheck(page)
             return
         }
         val body = buildJsonObject {
@@ -236,8 +265,8 @@ class TidalInstallPass internal constructor(
             is Answer.Refused -> if (r.reason in CHALLENGE_REASONS) {
                 backoff(MIN_BACKOFF_MS)
             } else {
-                Log.i(TAG, "attestation refused: ${r.reason ?: "no reason"}; the check is offered")
-                _checkPage.value = page
+                Log.i(TAG, "attestation refused: ${r.reason ?: "no reason"}")
+                offerCheck(page)
             }
             Answer.Off -> Unit
             is Answer.Busy -> backoff(r.retryAfterMs ?: RETRY_MS)
@@ -245,11 +274,45 @@ class TidalInstallPass internal constructor(
         }
     }
 
+    /**
+     * Offers the quick check, but only when the add-on's page is up: `GET [page]` answers 200, as the PC's
+     * `check_offered` does. With Turnstile off the add-on answers 503 (or 404 before it has the check), and the
+     * card would open a dead page; the access token is used as before, and the add-on is asked again after
+     * [RETRY_MS]. An add-on that can't be reached is asked again then too.
+     */
+    private suspend fun offerCheck(page: String) {
+        when (checkPageUp(page)) {
+            true -> _checkPage.value = page
+            false -> {
+                _checkPage.value = null
+                backoff(RETRY_MS)
+            }
+            null -> backoff(RETRY_MS)
+        }
+    }
+
+    /** True: [page] answers 200. False: 404 or 503, the add-on gives no check (yet). Null: it can't be asked, or answered otherwise. */
+    private suspend fun checkPageUp(page: String): Boolean? = withContext(Dispatchers.IO) {
+        val target = page.toHttpUrlOrNull() ?: return@withContext null
+        val request = Request.Builder().url(target).header("User-Agent", userAgent).get().build()
+        try {
+            TidalDebugSettings.clientFor(http, target).newCall(request).execute().use { r ->
+                when (r.code) {
+                    200 -> true
+                    404, 503 -> false
+                    else -> null
+                }
+            }
+        } catch (e: IOException) {
+            null
+        }
+    }
+
     /** The solved Turnstile check's [token], from the check page's hand-back ([turnstileToken]): the pass, or words. */
     suspend fun registerWithTurnstile(token: String): CheckOutcome {
         loaded.await()
         return lock.withLock {
-            val page = _checkPage.value ?: target()?.let(::pageOf) ?: return@withLock CheckOutcome.Failed(NOT_AT_HAND)
+            val page = _checkPage.value ?: target()?.let(::pageOf) ?: return@withLock CheckOutcome.Failed(CheckFailure.NOT_AVAILABLE)
             val body = buildJsonObject {
                 put("app", "android")
                 putJsonObject("proof") {
@@ -261,13 +324,11 @@ class TidalInstallPass internal constructor(
                 is Answer.Ok -> passOf(r.body)?.let {
                     keep(HeldPass(page.removeSuffix(REGISTER_PATH), it))
                     CheckOutcome.Passed
-                } ?: CheckOutcome.Failed(UNREADABLE)
-                is Answer.Refused -> CheckOutcome.Failed("The check didn't go through. Try again.")
-                is Answer.Busy -> CheckOutcome.Failed(
-                    if (r.tooMany) "Too many phones were added from this network today. Try again tomorrow." else "Stash's Tidal is busy. Try again in a minute.",
-                )
-                Answer.Off -> CheckOutcome.Failed("Stash's Tidal can't add phones right now. Try again later.")
-                Answer.Failed -> CheckOutcome.Failed("Stash's servers couldn't be reached. Try again.")
+                } ?: CheckOutcome.Failed(CheckFailure.UNREADABLE)
+                is Answer.Refused -> CheckOutcome.Failed(CheckFailure.DIDNT_GO_THROUGH)
+                is Answer.Busy -> CheckOutcome.Failed(if (r.tooMany) CheckFailure.TOO_MANY_TODAY else CheckFailure.BUSY)
+                Answer.Off -> CheckOutcome.Failed(CheckFailure.CANT_ADD)
+                Answer.Failed -> CheckOutcome.Failed(CheckFailure.UNREACHABLE)
             }
         }
     }
@@ -294,7 +355,7 @@ class TidalInstallPass internal constructor(
             guarded {
                 lock.withLock {
                     if (_held.value == held) keep(null)
-                    if (again) _checkPage.value = pageOf(held.origin)
+                    if (again) offerCheck(pageOf(held.origin))
                 }
                 ensure()
             }
@@ -383,8 +444,6 @@ class TidalInstallPass internal constructor(
         private const val REGISTER_PATH = "/register"
         private const val HAND_BACK_PATH = "/register/done"
         private const val TURNSTILE_FRAGMENT = "turnstile="
-        private const val NOT_AT_HAND = "Stash's Tidal isn't available right now."
-        private const val UNREADABLE = "Stash's servers gave an answer Stash can't read."
 
         /** After a failed or busy registration, the next try waits at least this long (an applied config does not hurry it). */
         const val RETRY_MS = 30 * 60_000L
