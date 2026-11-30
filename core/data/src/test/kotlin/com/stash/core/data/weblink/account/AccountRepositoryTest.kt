@@ -819,14 +819,16 @@ class AccountRepositoryTest {
     @Test fun `deleting the account never says unlinked from a browser, even when a sync meets the deleted space first`() = runTest {
         a.link() // a browser in the space: an unlink would name it
         aCreates()
-        // This phone's own sync reaches the server between the deletion and the phone's wipe, and meets `401 revoked`.
+        // This phone's own sync reaches the link right after the deletion: it waits for the link's lock, which the deletion
+        // holds through its wipe, and finds nothing left to unlink.
         val racing = object : SyncApi by server {
             override suspend fun accountDelete(auth: DeviceAuth, spaceId: String, body: AccountDeleteBody): SyncResult<Unit> =
-                server.accountDelete(auth, spaceId, body).also { a.repo.refresh() }
+                server.accountDelete(auth, spaceId, body).also { this@runTest.launch { a.repo.refresh() } }
         }
         val accounts = AccountRepository(racing, a.store, a.repo, a.keeper, quick, a.engine, { a.model })
         accounts.load()
         assertThat(accounts.deleteAccount(PASSWORD)).isEqualTo(ok)
+        testScheduler.advanceUntilIdle()
         assertThat(a.repo.status.value).isEqualTo(WebLinkStatus.NotLinked)
         assertThat(a.repo.notice.value).isNull()
         assertThat(accounts.state.value).isEqualTo(AccountState.SignedOut(linked = false))
@@ -836,6 +838,75 @@ class AccountRepositoryTest {
         server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
         assertThat(a.repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
         assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.unlinkedFrom("Firefox on Linux"))
+    }
+
+    // -- This phone's own ending whose answer was lost (review C5): said as its own, never as another device's -----------------
+
+    /** [a]'s link and account over [api] (the same files and library): a phone whose requests meet that network. */
+    private fun aOver(api: SyncApi): Pair<WebLinkRepository, AccountRepository> {
+        val repo = WebLinkRepository(api, a.store, a.keeper)
+        return repo to AccountRepository(api, a.store, repo, a.keeper, quick, null, { a.model })
+    }
+
+    @Test fun `C5 - a sign-out whose answer was lost is said as this phone's own when the link ends`() = runTest {
+        a.link() // a browser in the space: an unlink would name it
+        aCreates()
+        val (repo, accounts) = aOver(object : SyncApi by server {
+            override suspend fun removeDevice(auth: DeviceAuth, spaceId: String, deviceId: String): SyncResult<Unit> {
+                server.removeDevice(auth, spaceId, deviceId) // it lands...
+                return SyncResult.Unreachable("answer lost") // ...and the answer never comes back
+            }
+        })
+        accounts.load()
+        assertThat(accounts.signOut()).isEqualTo(failed(AccountProblem.Offline))
+
+        // The next read of the space finds this phone out: that is its own sign-out.
+        assertThat(repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_HERE)
+        assertThat(a.store.space()).isNull()
+    }
+
+    @Test fun `C5 - a deletion whose answer was lost is said as such when the link ends`() = runTest {
+        a.link()
+        aCreates()
+        val lost = object : SyncApi by server {
+            override suspend fun accountDelete(auth: DeviceAuth, spaceId: String, body: AccountDeleteBody): SyncResult<Unit> {
+                server.accountDelete(auth, spaceId, body)
+                return SyncResult.Unreachable("answer lost")
+            }
+        }
+        val accounts = AccountRepository(lost, a.store, a.repo, a.keeper, quick, a.engine, { a.model })
+        accounts.load()
+        assertThat(accounts.deleteAccount(PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        assertThat(server.accounts).isEmpty()
+
+        assertThat(a.repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.ACCOUNT_DELETED)
+    }
+
+    @Test fun `C5 - a sign-out that never landed leaves no mark, and a later removal is not said as this phone's own`() = runTest {
+        a.link()
+        aCreates()
+        val (repo, accounts) = aOver(object : SyncApi by server {
+            override suspend fun removeDevice(auth: DeviceAuth, spaceId: String, deviceId: String): SyncResult<Unit> =
+                SyncResult.Unreachable("offline") // never reached the server
+        })
+        accounts.load()
+        assertThat(accounts.signOut()).isEqualTo(failed(AccountProblem.Offline))
+        // A read of the space as its member: the sign-out never landed.
+        assertThat(repo.refresh()).isEqualTo(WebLinkResult.Ok)
+
+        // Later another device signs this phone out.
+        server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
+        assertThat(repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(repo.notice.value).isNotEqualTo(WebLinkCopy.SIGNED_OUT_HERE)
+        assertThat(repo.notice.value).isNotNull()
+    }
+
+    @Test fun `C5 - a wrong password leaves no mark of a deletion`() = runTest {
+        aCreates()
+        assertThat(a.accounts.deleteAccount("not the password!")).isEqualTo(failed(AccountProblem.Denied))
+        assertThat(a.file.saved!!.ending).isNull()
     }
 
     @Test fun `the account page's facts come from the server - the choice, the code, the expiry`() = runTest {

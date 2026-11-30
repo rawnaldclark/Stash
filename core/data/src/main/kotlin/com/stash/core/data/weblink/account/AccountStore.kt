@@ -40,6 +40,9 @@ import kotlinx.serialization.json.Json
  *   [pub] / [pkcs8] when the answer comes or the space names a later [keyEpoch] ([AccountKeeper.spaceSeen]).
  * @property stale the space names another account key than [keyEpoch] and no [pendingKey] explains it: this phone's key is
  *   old. It still syncs, but must not seal anything to the account (a rotation, a vault); signing in again gives it the new key.
+ * @property ending this phone asked to end its own link ([OwnEnding]: its sign-out, or the account's deletion) and heard no
+ *   answer: if the link ends before one comes, that ending is this phone's own, said as such, never as another device's
+ *   (review C5). Gone with the link, or once a read of the space shows this phone still in it (the request never landed).
  */
 @Serializable
 data class LocalAccount(
@@ -57,6 +60,7 @@ data class LocalAccount(
     val setup: String? = null,
     val pendingKey: PendingKey? = null,
     val stale: Boolean = false,
+    val ending: OwnEnding? = null,
 ) {
     fun key(): AccountKey = AccountCrypto.accountKeyFromPkcs8(Base64Url.decode(pkcs8))
 
@@ -77,6 +81,10 @@ data class LocalAccount(
         const val SETUP_RECOVERY = "recovery"
     }
 }
+
+/** This phone ending its own link: "Sign out of this phone", or "Delete account". */
+@Serializable
+enum class OwnEnding { SIGN_OUT, DELETE }
 
 /**
  * The key pair a "sign out everywhere" carries, kept while its answer is outstanding ([LocalAccount.pendingKey]).
@@ -203,6 +211,15 @@ interface AccountKeys {
     /** This phone left its space, or was removed from it: the account's state goes with the link's. */
     suspend fun forget()
 
+    /**
+     * This phone is about to end its own link ([ending]), or heard its request refused and nothing ended (null: back to
+     * none). The caller holds the link's lock through the request it marks. Nothing without an account.
+     */
+    suspend fun markEnding(ending: OwnEnding?) {}
+
+    /** This phone's own ending whose answer it never got ([markEnding]), or null. */
+    suspend fun ending(): OwnEnding? = null
+
     /** No accounts: what a build with the flag off, and every test of the plain link, uses. */
     object None : AccountKeys {
         override suspend fun keyFor(spaceId: String, keyEpoch: Int): AccountKey? = null
@@ -304,11 +321,19 @@ class AccountKeeper @Inject constructor(
      * is the key; with none waiting, this phone's key is old ([LocalAccount.stale]). A file that can't be read just now is
      * left for the next read (the link's refresh doesn't fail over it).
      */
+    override suspend fun markEnding(ending: OwnEnding?) {
+        update { it.copy(ending = ending) }
+    }
+
+    override suspend fun ending(): OwnEnding? = current()?.ending
+
     override suspend fun spaceSeen(spaceId: String, account: SpaceAccount?) {
         _memberOf.value = account?.name
         if (account == null) return
         try {
-            update { a -> if (a.spaceId != spaceId) a else seen(a, account) }
+            // Read as a member, under the link's lock (after any request of this phone's own that is marked): an ending of
+            // its own still waiting for its answer never landed (review C5).
+            update { a -> if (a.spaceId != spaceId) a else seen(a, account).copy(ending = null) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: AccountStoreUnavailable) {

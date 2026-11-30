@@ -184,9 +184,17 @@ class WebLinkRepository @Inject constructor(
             val id = store.identity()
             val sp = store.space()
             if (id != null && sp != null) {
+                // Marked before it goes, in this step of the lock: if its answer is lost and the link ends later, that is this
+                // sign-out, said as such (review C5). A definite refusal changed nothing: the mark goes back to what it was. An
+                // answer that may hide a landed request (none, or a 5xx) keeps it; a later read as a member clears it.
+                val before = accounts.ending()
+                accounts.markEnding(com.stash.core.data.weblink.account.OwnEnding.SIGN_OUT)
                 when (val r = api.removeDevice(auth(id), sp.spaceId, "me")) {
                     is SyncResult.Ok -> Unit
-                    is SyncResult.Error -> if (!r.revoked && r.code != SyncErrorCode.NOT_FOUND) return@withLock WebLinkResult.Failed(r.userMessage())
+                    is SyncResult.Error -> if (!r.revoked && r.code != SyncErrorCode.NOT_FOUND) {
+                        if (r.status in 400..499) accounts.markEnding(before)
+                        return@withLock WebLinkResult.Failed(r.userMessage())
+                    }
                     is SyncResult.Unreachable -> return@withLock WebLinkResult.Failed(WebLinkCopy.OFFLINE)
                 }
             }
@@ -470,6 +478,14 @@ class WebLinkRepository @Inject constructor(
      */
     internal suspend fun unlinked(selfRemove: Boolean = false): WebLinkResult {
         val first = store.roster().firstOrNull { it.type == TYPE_WEB }?.displayName ?: "Stash on the web"
+        // Asked before the account's state goes with the link: this phone's own ending whose answer was lost (review C5).
+        val own = try {
+            accounts.ending()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
         if (selfRemove) {
             val id = store.identity()
             val sp = store.space()
@@ -478,7 +494,11 @@ class WebLinkRepository @Inject constructor(
         store.wipe()
         accounts.forget()
         _status.value = WebLinkStatus.NotLinked
-        val notice = WebLinkCopy.unlinkedFrom(first)
+        val notice = when (own) {
+            com.stash.core.data.weblink.account.OwnEnding.SIGN_OUT -> WebLinkCopy.SIGNED_OUT_HERE
+            com.stash.core.data.weblink.account.OwnEnding.DELETE -> WebLinkCopy.ACCOUNT_DELETED
+            null -> WebLinkCopy.unlinkedFrom(first)
+        }
         if (ownEndings.get() == 0) _notice.value = notice
         return WebLinkResult.Unlinked(notice)
     }

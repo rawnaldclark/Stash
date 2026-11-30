@@ -685,14 +685,27 @@ class AccountRepository internal constructor(
      * From the server's answer to this phone's wipe, anything else of this phone's that reaches the server (a sync, a page
      * refresh queued on the link's lock) meets `401 revoked`: that is this deletion, so it says nothing
      * ([WebLinkRepository.endingOwnLink]). The page says "deleted" in its own words.
+     *
+     * The request goes under the link's lock, marked first ([AccountKeeper.markEnding]): if its answer is lost and the link
+     * ends later, that is this deletion, said as such, never as another device's doing (review C5); and only a read of the
+     * space made after it can show it never landed. A definite refusal (a wrong password) puts the mark back as it was.
      */
     suspend fun deleteAccount(password: String): AccountResult = act {
         val (a, id) = signedIn()
         val kdf = api.accountStart(a.name).orStop().kdf
         val keys = derive(password, kdf)
         repo.endingOwnLink {
-            api.accountDelete(auth(id), a.spaceId, AccountDeleteBody(Base64Url.encode(keys.authKey))).orStop()
             repo.locked {
+                val before = keeper.ending()
+                keeper.markEnding(OwnEnding.DELETE)
+                when (val r = api.accountDelete(auth(id), a.spaceId, AccountDeleteBody(Base64Url.encode(keys.authKey)))) {
+                    is SyncResult.Ok -> Unit
+                    is SyncResult.Error -> {
+                        if (r.status in 400..499) withContext(NonCancellable) { keeper.markEnding(before) }
+                        throw Stop(problemOf(r))
+                    }
+                    is SyncResult.Unreachable -> throw Stop(AccountProblem.Offline)
+                }
                 store.wipe()
                 keeper.forget()
             }

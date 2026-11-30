@@ -26,6 +26,15 @@ object WebLinkCopy {
     const val ACCOUNT_SPACE = "These devices belong to a Stash account. Sign out, or delete the account."
 
     fun unlinkedFrom(name: String) = "Unlinked from $name."
+
+    /**
+     * This phone's own "Sign out of this phone", finished after its answer was lost: said once when the link ends (review
+     * C5), in the words the web and the desktop use for their own ("Signed out of this browser. Your library is still here.").
+     */
+    const val SIGNED_OUT_HERE = "Signed out of this phone. Your library is still here."
+
+    /** This phone's own "Delete account", finished after its answer was lost: the words the page says for it ("account_deleted"). */
+    const val ACCOUNT_DELETED = "Your account is deleted. This phone keeps its library."
 }
 
 /** How far this phone trusts a member's key (sync-v1 §3.6). */
