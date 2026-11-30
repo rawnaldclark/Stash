@@ -10,6 +10,7 @@ import { base64url, tokenHashOf } from "../src/http.js";
 import { SyncSpace } from "../src/sync-space.js";
 import { PairSlot } from "../src/pair-slot.js";
 import { Quota } from "../src/quota.js";
+import { Account } from "../src/account-object.js";
 import worker from "../src/index.js";
 
 export function sqlStorage() {
@@ -88,6 +89,7 @@ export function fakeCtx() {
             transactionSync: (fn) => sql.transactionSync(fn),
             async get(k) { return kv.has(k) ? structuredClone(kv.get(k)) : undefined; },
             async put(k, v) { kv.set(k, structuredClone(v)); },
+            async delete(k) { return kv.delete(k); },
             async deleteAll() {
                 kv.clear();
                 for (const t of sql.tables()) sql.db.exec(`DROP TABLE "${t}"`);
@@ -133,6 +135,8 @@ export function limiter(limit) {
 }
 
 export const PLAYER_KEY = "player-key-for-tests-0123456789";
+/** A dummy for the tests: the real ACCOUNT_SALT_KEY is a secret only the deployed Worker holds. */
+export const ACCOUNT_SALT_KEY = "account-salt-key-for-tests-only";
 
 /** A whole Worker: both namespaces on one clock, pairing long-polls that wait for `timers.fire()` or a change. */
 export function world({ t = 1_760_000_000_000, limits = {} } = {}) {
@@ -144,7 +148,9 @@ export function world({ t = 1_760_000_000_000, limits = {} } = {}) {
         timers.push(timer);
         signal.addEventListener("abort", () => { timers.splice(timers.indexOf(timer), 1); resolve(); }, { once: true });
     });
-    const env = { PLAYER_KEY };
+    const env = { PLAYER_KEY, ACCOUNT_SALT_KEY };
+    env.ACCOUNTS = namespace((ctx) => new Account(ctx, env, { now }));
+    env.ACCOUNT_RL = limiter(limits.account ?? 100_000);
     env.PAIRS = namespace((ctx) => new PairSlot(ctx, env, { now, sleep }));
     // A live socket's upgrade answers `{ status: 101, webSocket: { server } }`: the test drives the object's side.
     const pair = () => {

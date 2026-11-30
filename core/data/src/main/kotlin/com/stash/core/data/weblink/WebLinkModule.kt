@@ -25,12 +25,21 @@ abstract class WebLinkModule {
 
     @Binds abstract fun bindWebLinkStore(impl: AndroidWebLinkStore): WebLinkStore
 
+    // Stash accounts: the sealed local record, what the link's code needs of it, and Argon2id behind its interface.
+    @Binds abstract fun bindAccountStore(impl: com.stash.core.data.weblink.account.FileAccountStore): com.stash.core.data.weblink.account.AccountStore
+
+    @Binds abstract fun bindAccountKeys(impl: com.stash.core.data.weblink.account.AccountKeeper): com.stash.core.data.weblink.account.AccountKeys
+
+    @Binds abstract fun bindArgon2id(impl: com.stash.core.data.weblink.account.BouncyCastleArgon2id): com.stash.core.data.weblink.account.Argon2id
+
     @Binds abstract fun bindHandoffChannel(impl: HandoffSync): HandoffChannel
 
     @Binds abstract fun bindLiveConnector(impl: com.stash.core.data.weblink.remote.OkHttpLiveConnector): com.stash.core.data.weblink.remote.LiveConnector
 
     /** Remote v2: a browser plays this phone's queue through the remote's socket. */
     @Binds abstract fun bindBrowserLink(impl: com.stash.core.data.weblink.remote.WebRemote): com.stash.core.data.weblink.remote.BrowserLink
+
+    @Binds abstract fun bindComputerLink(impl: com.stash.core.data.weblink.remote.WebRemote): com.stash.core.data.weblink.remote.ComputerLink
 
     @Binds abstract fun bindMirrorStore(impl: com.stash.core.data.weblink.mirror.FileMirrorStore): com.stash.core.data.weblink.mirror.MirrorStore
 

@@ -44,6 +44,11 @@ class RoomMirrorLibrary internal constructor(
     private val liked: StashLikedPlaylistRepository,
     private val aliases: AliasStore,
     private val onward: PhoneOnward = PhoneOnward.None,
+    /**
+     * How many songs of a playlist the mirror carries: [MirrorWire.MAX_PL_ITEMS] in the app. A test seam, as the engine's
+     * part size is: a playlist past the cap needs 10,000 rows otherwise.
+     */
+    private val cap: Int = MirrorWire.MAX_PL_ITEMS,
     private val now: () -> Long = System::currentTimeMillis,
 ) : MirrorLibrary {
     @Inject constructor(
@@ -101,7 +106,13 @@ class RoomMirrorLibrary internal constructor(
 
     private fun wire(row: MirrorDao.MirrorSong): WireSong? = aliasOf(row.id, row.title, row.artist, row.isrc) ?: songOf(row)
 
-    override suspend fun forget() = io { aliases.clear() }
+    override suspend fun forget() = io {
+        aliases.clear()
+        // The playlists the mirror made stay, as this phone's own: none keeps the key an arrival would find it by
+        // ([putPlaylist]), so a sign-in's first merge decides about each (same songs = one, else two), as for any device.
+        dao.releaseMirrored()
+        Unit
+    }
 
     override suspend fun likes(): List<LikedSong<WireSong>> = io {
         val seen = HashSet<Long>()
@@ -202,10 +213,35 @@ class RoomMirrorLibrary internal constructor(
     override suspend fun playlist(localId: Long): LocalVersion? = io {
         val p = database.playlistDao().getById(localId)?.takeIf { it.isActive } ?: return@io null
         val follow = database.webLibraryExportDao().followedMixes().firstOrNull { it.playlistId == localId }?.let { Follow(it.shareId, it.version) }
-        LocalVersion(nameOf(p.name), dao.playlistItems(localId, MirrorWire.MAX_PL_ITEMS).mapNotNull { wire(it.song) }, follow, isSynced(p))
+        val rows = rowsOf(localId)
+        LocalVersion(
+            nameOf(p.name), rows.rows.mapNotNull { it.second }, follow, isSynced(p),
+            held = rows.rows.count { it.second == null }, overCap = rows.overCap, order = rows.rows.map { it.first },
+        )
     }
 
-    override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>): PutPlaylist = io {
+    /**
+     * A playlist's rows in the order the screen shows them: each row's track id and the song as the mirror carries it, null
+     * for a row it doesn't (a song it can't describe, and every one past the first [cap] it can). [overCap]: a song it could
+     * describe is past that cap.
+     */
+    private class Rows(val rows: List<Pair<Long, WireSong?>>, val overCap: Boolean)
+
+    private suspend fun rowsOf(playlistId: Long): Rows {
+        var carried = 0
+        var overCap = false
+        val rows = dao.playlistItems(playlistId, Int.MAX_VALUE).map { r ->
+            val s = wire(r.song)
+            r.song.id to when {
+                s == null -> null
+                carried < cap -> s.also { carried++ }
+                else -> null.also { overCap = true }
+            }
+        }
+        return Rows(rows, overCap)
+    }
+
+    override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>, shown: List<Long>?): PutPlaylist = io {
         val playlists = database.playlistDao()
         // Throws (MirrorMatchException) when a batch couldn't be matched: nothing is written then (review B2).
         val rows = matcher.matchAll(items, mirror = true, identities = identities)
@@ -226,12 +262,23 @@ class RoomMirrorLibrary internal constructor(
                 if (!existing.isActive) playlists.setActiveById(id, true)
                 if (existing.name != name) playlists.updateName(id, name)
             }
-            if (playlists.getOrderedTrackIdsForPlaylist(id) != ids) {
+            // The rows the mirror doesn't carry stay where they were (review M4): a file with no tags is never another
+            // device's to remove, and neither is a song past the cap the version couldn't name.
+            val now = if (existing != null) rowsOf(id).rows.map { (t, s) -> t to (s != null) } else emptyList()
+            // Changed here since the run read it ([shown]: a move in Edit order, say): the listener's order stays, and the next
+            // run reads it and sends it. Reset over it, the move would be lost for good (review M-g).
+            val changedSinceRead = shown != null && existing != null && now.map { it.first } != shown
+            val tracks = keepHeld(ids, now)
+            if (playlists.getOrderedTrackIdsForPlaylist(id) != tracks) {
                 dao.clearPlaylist(id)
-                val now = Instant.now()
-                ids.forEachIndexed { i, t -> playlists.insertCrossRef(PlaylistTrackCrossRef(playlistId = id, trackId = t, position = i, addedAt = now, locallyAdded = true)) }
-                playlists.updateTrackCount(id, ids.size)
+                val added = Instant.now()
+                tracks.forEachIndexed { i, t -> playlists.insertCrossRef(PlaylistTrackCrossRef(playlistId = id, trackId = t, position = i, addedAt = added, locallyAdded = true)) }
+                playlists.updateTrackCount(id, tracks.size)
             }
+            // The order written is the merged one, this phone's own Edit order already in it ([playlist] reads that order).
+            // The listener's order left on top would show the order from before the merge, and the next run would send it back.
+            val order = database.playlistOrderDao()
+            if (!changedSinceRead && order.memberIdsInOrder(id) != tracks) order.reset(id)
             PutPlaylist(id, held)
         }
     }
@@ -262,6 +309,35 @@ class RoomMirrorLibrary internal constructor(
                 !p.sourceId.startsWith("custom_") && !p.sourceId.startsWith("share:")
 
         fun nameOf(name: String) = name.trim().ifEmpty { "Playlist" }.let { com.stash.core.data.weblink.merge.FirstMerge.cutUnits(it, MirrorWire.NAME_MAX) }
+
+        /**
+         * The rows a version from elsewhere names ([tracks]: this library's rows, in its order) with the rows here the mirror
+         * doesn't carry kept ([rows]: the playlist now, in the order shown, each row and whether the mirror carries it). Each
+         * kept row goes right after the row it followed when that row is still in, else after the nearest one before it that
+         * is, else first. A row the version names itself goes where the version puts it. No row twice (one per song here).
+         */
+        internal fun keepHeld(tracks: List<Long>, rows: List<Pair<Long, Boolean>>): List<Long> {
+            if (rows.all { it.second }) return tracks
+            val firstAt = HashMap<Long, Int>()
+            tracks.forEachIndexed { i, t -> firstAt.putIfAbsent(t, i) }
+            // after[0]: first; after[i + 1]: right after tracks[i].
+            val after = List(tracks.size + 1) { ArrayList<Long>() }
+            var slot = 0
+            for ((t, carried) in rows) {
+                val at = firstAt[t]
+                when {
+                    at != null -> slot = at + 1
+                    !carried -> after[slot] += t
+                }
+            }
+            val out = ArrayList<Long>(tracks.size + rows.size)
+            out += after[0]
+            tracks.forEachIndexed { i, t ->
+                out += t
+                out += after[i + 1]
+            }
+            return out
+        }
 
         /**
          * A library row as a wire song, by the one rule the handoff and a browser playing this phone's queue use too

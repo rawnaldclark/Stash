@@ -4484,6 +4484,644 @@
 				"expect": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (web)",
 				"note": "the cut would split the emoji's surrogate pair: it takes one unit less"
 			}
+		],
+		"adopt": [
+			{
+				"name": "the same songs in the same order: one",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights"
+						]
+					}
+				],
+				"expect": [
+					"m_A"
+				]
+			},
+			{
+				"name": "fewer songs, in another order: one (it becomes the account's, in the account's order)",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"nights",
+							"ivy"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"solo",
+							"nights"
+						]
+					}
+				],
+				"expect": [
+					"m_A"
+				]
+			},
+			{
+				"name": "a song the account's lacks: both stay",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"halo"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights",
+							"solo"
+						]
+					}
+				],
+				"expect": [
+					null
+				]
+			},
+			{
+				"name": "a song twice here, once there: both stay",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"ivy"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights"
+						]
+					}
+				],
+				"expect": [
+					null
+				]
+			},
+			{
+				"name": "a song twice here and twice there: one",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"ivy"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights",
+							"ivy"
+						]
+					}
+				],
+				"expect": [
+					"m_A"
+				]
+			},
+			{
+				"name": "an empty playlist: one",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": []
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"expect": [
+					"m_A"
+				]
+			},
+			{
+				"name": "more songs here than there: both stay",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights",
+							"solo"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights"
+						]
+					}
+				],
+				"expect": [
+					null
+				]
+			},
+			{
+				"name": "another name: both stay",
+				"local": [
+					{
+						"name": "Gym",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"expect": [
+					null
+				]
+			},
+			{
+				"name": "names that fold alike (case, spaces, punctuation, accents): one",
+				"local": [
+					{
+						"name": "late  NIGHT!",
+						"items": [
+							"ivy"
+						]
+					},
+					{
+						"name": "Cafe",
+						"items": [
+							"nights"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					},
+					{
+						"id": "m_B",
+						"name": "Café",
+						"items": [
+							"nights"
+						]
+					}
+				],
+				"expect": [
+					"m_A",
+					"m_B"
+				]
+			},
+			{
+				"name": "a renamed copy is another name: both stay",
+				"local": [
+					{
+						"name": "Late Night (web)",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"expect": [
+					null
+				]
+			},
+			{
+				"name": "a followed mix here, none there: both stay",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						],
+						"follow": {
+							"id": "mix_1",
+							"version": 1
+						}
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"expect": [
+					null
+				]
+			},
+			{
+				"name": "none here, a followed mix there: both stay",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						],
+						"follow": {
+							"id": "mix_1",
+							"version": 1
+						}
+					}
+				],
+				"expect": [
+					null
+				]
+			},
+			{
+				"name": "two different mixes: both stay",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						],
+						"follow": {
+							"id": "mix_1",
+							"version": 1
+						}
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						],
+						"follow": {
+							"id": "mix_2",
+							"version": 1
+						}
+					}
+				],
+				"expect": [
+					null
+				]
+			},
+			{
+				"name": "the same mix at another version: one (the follow is the mix, not its version)",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						],
+						"follow": {
+							"id": "mix_1",
+							"version": 2
+						}
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights"
+						],
+						"follow": {
+							"id": "mix_1",
+							"version": 3
+						}
+					}
+				],
+				"expect": [
+					"m_A"
+				]
+			},
+			{
+				"name": "two of the account's with that name: the first in playlists.ids order that fits",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					},
+					{
+						"name": "Late Night",
+						"items": [
+							"solo"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights"
+						]
+					},
+					{
+						"id": "m_B",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"solo"
+						]
+					}
+				],
+				"expect": [
+					"m_A",
+					"m_B"
+				]
+			},
+			{
+				"name": "two of this device's for one of the account's: only the first",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					},
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights"
+						]
+					}
+				],
+				"expect": [
+					"m_A",
+					null
+				]
+			},
+			{
+				"name": "first fit, not best fit: an earlier playlist takes the first that fits it even when a later one fits nothing else",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					},
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights"
+						]
+					},
+					{
+						"id": "m_B",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"solo"
+						]
+					}
+				],
+				"expect": [
+					"m_A",
+					null
+				]
+			},
+			{
+				"name": "deleted and read-only playlists there are skipped",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_D",
+						"name": "Late Night",
+						"items": null
+					},
+					{
+						"id": "m_R",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						],
+						"ro": true
+					},
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"expect": [
+					"m_A"
+				]
+			},
+			{
+				"name": "a read-only playlist here is never a candidate",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						],
+						"ro": true
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"expect": [
+					null
+				]
+			},
+			{
+				"name": "a playlist mirrored already is no candidate, and the one it mirrors is taken",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						],
+						"mirrorId": "m_A"
+					},
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					},
+					{
+						"id": "m_B",
+						"name": "Late Night",
+						"items": [
+							"ivy",
+							"nights"
+						]
+					}
+				],
+				"expect": [
+					null,
+					"m_B"
+				]
+			},
+			{
+				"name": "songs pair as the first-merge counts pair them: an ISRC and the same words without one are one song, two ISRCs two",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"pinkW"
+						]
+					},
+					{
+						"name": "Pink",
+						"items": [
+							"pinkB"
+						]
+					}
+				],
+				"account": [
+					{
+						"id": "m_A",
+						"name": "Late Night",
+						"items": [
+							"pink"
+						]
+					},
+					{
+						"id": "m_B",
+						"name": "Pink",
+						"items": [
+							"pink"
+						]
+					}
+				],
+				"expect": [
+					"m_A",
+					null
+				]
+			},
+			{
+				"name": "nothing there: both stay",
+				"local": [
+					{
+						"name": "Late Night",
+						"items": [
+							"ivy"
+						]
+					}
+				],
+				"account": [],
+				"expect": [
+					null
+				]
+			}
 		]
 	}
 }

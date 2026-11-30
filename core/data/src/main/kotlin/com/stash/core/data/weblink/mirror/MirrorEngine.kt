@@ -85,6 +85,8 @@ data class MirrorStatus(
     val lastRunOk: Boolean = false,
     /** This phone's mirrored playlists that are read-only elsewhere (synced from Spotify / YouTube Music). */
     val readOnly: Set<Long> = emptySet(),
+    /** The space is a Stash account's (sync-v1 §11.6), as last read: a mirrored playlist deleted here goes on every device. */
+    val account: Boolean = false,
 ) {
     companion object {
         const val OTHERS = "your browsers"
@@ -137,6 +139,11 @@ class MirrorEngine internal constructor(
      * smaller part and a fraction of the songs, rather than the 20,000 it takes to fill a real one.
      */
     private val partBytes: Int = SyncCrypto.PART_BYTES,
+    /**
+     * How many songs of a playlist the mirror carries: [MirrorWire.MAX_PL_ITEMS] in the app. A test seam, as
+     * [RoomMirrorLibrary]'s `cap`: a test of a version past it needs a few songs, not 10,000.
+     */
+    private val plCap: Int = MirrorWire.MAX_PL_ITEMS,
 ) {
     @Inject constructor(api: SyncApi, store: WebLinkStore, repo: WebLinkRepository, records: MirrorStore, lib: MirrorLibrary) :
         this(api, store, repo, records, lib, System::currentTimeMillis, ::mintMirrorId)
@@ -223,6 +230,14 @@ class MirrorEngine internal constructor(
     }
 
     /**
+     * A delete (or Remove) of [localId] here goes to every device with no choice to make: the space is an account's (sync-v1
+     * §11.6, where "only here" means nothing, since every device adds its own playlists back to the chosen ones) and the
+     * delete can go everywhere ([canDeleteEverywhere]). [beforeDelete] then deletes it everywhere whatever it is told, so
+     * the dialogs say so instead of asking. False in a space with no account, and with no link: their dialogs stay as they were.
+     */
+    fun deleteGoesEverywhere(localId: Long): Boolean = _status.value.account && canDeleteEverywhere(localId)
+
+    /**
      * Before [localId] is deleted or removed here (spec §2.4; review B5, S2, S5). [everywhere]: the listener chose "Everywhere",
      * so the next run sends it as deleted on every device. Otherwise ("Only here", the default, and every delete that asks
      * nothing) it is let go: kept on the other devices, taken out of the shared choice by the next run that reaches the service
@@ -233,7 +248,9 @@ class MirrorEngine internal constructor(
         mutex.withLock {
             val r = guard(null) { records.load() } ?: return@withLock
             val mid = r.map.entries.firstOrNull { it.value.localId == localId }?.key ?: return@withLock
-            val allowed = everywhere && canDeleteEverywhere(localId)
+            // An account's space (sync-v1 §11.6): "only here" has no meaning when every device adds its own playlists back
+            // to the chosen ones, so a delete the listener asked for is on every device.
+            val allowed = (everywhere || r.account) && canDeleteEverywhere(localId)
             if (allowed) {
                 // Stamped now: a delete chosen offline still beats an older edit elsewhere when it goes, and loses to a newer one.
                 val wall = clock() + ClockOffset.of(r.samples.map { ClockOffset.Sample(it.sent, it.received, it.serverTime) })
@@ -315,6 +332,7 @@ class MirrorEngine internal constructor(
                 readOnly = r?.let { rec -> rec.map.filter { (mid, _) -> rec.basePlaylists[mid]?.ro == true }.values.map { m -> m.localId }.toSet() } ?: emptySet(),
                 heldRemovals = r?.heldRemovals ?: 0,
                 syncedAt = r?.lastRunAt?.takeIf { r.lastResult == RESULT_OK } ?: it.syncedAt,
+                account = r?.account ?: false,
             )
         }
     }
@@ -362,7 +380,10 @@ class MirrorEngine internal constructor(
                 val c = context() ?: return notLinked()
                 lastRecord = c.r
                 once(c, op)
-                return finish(c.r, MirrorRun.Done)
+                return finish(c.r, MirrorRun.Done).also {
+                    // This phone's own sign-out or deletion whose answer was lost: looked at again under the link's lock (M3).
+                    guard(Unit) { repo.settleOwnEnding() }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Settle) {
@@ -401,17 +422,36 @@ class MirrorEngine internal constructor(
         return MirrorRun.NotLinked
     }
 
-    /** Notes how the run ended (diagnostics) and saves what it got to. */
+    /**
+     * Notes how the run ended (diagnostics). A run that did everything saves what it got to. A run that stopped keeps the
+     * record its last save point wrote, adding only when and how it ended: what it changed since may not be in the library
+     * (a write that failed), and a base that says a change was applied when it wasn't sends the opposite to every device
+     * (review M1). Reading the log again from that save point applies nothing twice.
+     */
     private suspend fun finish(r: MirrorRecord?, result: MirrorRun): MirrorRun {
         if (r != null) {
-            r.lastRunAt = clock()
-            r.lastResult = when (result) {
+            val at = clock()
+            val how = when (result) {
                 MirrorRun.Done -> RESULT_OK
                 is MirrorRun.Retry -> "retry"
                 is MirrorRun.Failed -> "failed"
                 MirrorRun.NotLinked -> "unlinked"
             }
-            guard(Unit) { records.save(r) }
+            val saved = if (result == MirrorRun.Done) {
+                r.lastRunAt = at
+                r.lastResult = how
+                guard(null) { records.save(r); r }
+            } else {
+                guard(null) {
+                    records.load()?.takeIf { it.spaceId == r.spaceId }?.also { kept ->
+                        kept.lastRunAt = at
+                        kept.lastResult = how
+                        records.save(kept)
+                    }
+                }
+            }
+            // A snapshot read or written under a newer key (and saved): the older keys have nothing left to open (review C1).
+            saved?.takeIf { it.snapEpoch > 0 }?.let { repo.dropKeysBefore(it.spaceId, it.snapEpoch) }
         }
         return result
     }
@@ -436,6 +476,9 @@ class MirrorEngine internal constructor(
             // op it sends would be skipped by every reader as from the future, while its base moves past them. Back to now.
             r.last?.let { if (it.wall > info.serverTime + Hlc.MAX_FUTURE_MS) r.last = Hlc(info.serverTime, 0, id.deviceId) }
         }
+        r.account = info.account != null
+        // Said at once: the delete dialogs read it ([deleteGoesEverywhere]), and [beforeDelete] acts on the record's copy.
+        _status.update { it.copy(account = r.account) }
         if (info.rotationDue || info.epoch > sp.epoch) throw Settle()
         val names = store.roster().filter { it.type == TYPE_WEB }.map { it.displayName }
         _status.update { it.copy(linked = true, otherName = names.singleOrNull() ?: MirrorStatus.OTHERS) }
@@ -457,12 +500,18 @@ class MirrorEngine internal constructor(
 
     private suspend fun onceInner(c: Ctx, op: (suspend (Ctx) -> Unit)?) {
         val r = c.r
+        finishDeletes(c)
         readConfig(c)
         settleLetGo(c)
         c.pendingLikes = pendingLikes(c)
         pull(c)
         records.save(r)
-        if (op != null) op(c)
+        if (op != null) {
+            op(c)
+            // The listener's answer (or choice) is kept even if the run stops later: a stopped run keeps only its last save.
+            records.save(r)
+        }
+        if (c.info.account != null) accountDefaults(c)
         join(c)
         mirrorNewOnes(c)
         records.save(r)
@@ -482,6 +531,30 @@ class MirrorEngine internal constructor(
         }
         Log.i(TAG, "run: seen ${r.seen}, ${r.view.likes.size} likes, ${r.view.plays.size} plays, ${r.view.playlists.size} playlists in the space")
     }
+
+    /**
+     * The copies of playlists deleted everywhere by another device that a run before couldn't delete here ([MirrorRecord.deleting]):
+     * deleted now, before anything reads the library's playlists. One that still can't go stays marked (never this phone's own
+     * meanwhile) for the next run.
+     */
+    private suspend fun finishDeletes(c: Ctx) {
+        val r = c.r
+        if (r.deleting.isEmpty()) return
+        for ((mid, localId) in r.deleting) {
+            try {
+                lib.deletePlaylist(localId)
+                r.deleting = r.deleting - mid
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "a playlist deleted elsewhere is still here: ${e.javaClass.simpleName}")
+            }
+        }
+        records.save(r)
+    }
+
+    /** This phone's playlists that are no playlist of its own to add: mirrored ones, and copies of deleted ones not gone yet. */
+    private fun notOwn(r: MirrorRecord): Set<Long> = r.map.values.mapTo(HashSet()) { it.localId } + r.deleting.values
 
     /** Server-corrected time (the HLC's wall clock, sync-v1 §4). */
     private fun wall(c: Ctx): Long = clock() + ClockOffset.of(c.r.samples.map { ClockOffset.Sample(it.sent, it.received, it.serverTime) })
@@ -530,7 +603,7 @@ class MirrorEngine internal constructor(
     }
 
     /** Writes the settings with [change] (`If-Match` the slot as read; `412 changed` reads it again and makes the change on top). */
-    private suspend fun writeConfig(c: Ctx, change: MirrorChange) {
+    private suspend fun writeConfig(c: Ctx, change: MirrorChange, since: Long? = null) {
         val r = c.r
         repeat(3) { attempt ->
             val cur = c.cfg
@@ -538,14 +611,24 @@ class MirrorEngine internal constructor(
             for ((k, dir) in change.dirs) {
                 val kc = cur.of(k)
                 // Turned on: what the space held of it from before is stale (since = the log's head, which this run pulled to).
-                next = next.with(k, if (kc.dir == Dir.OFF && dir != Dir.OFF) KindConfig(dir, r.seen, c.me) else kc.copy(dir = dir))
+                next = next.with(k, if (kc.dir == Dir.OFF && dir != Dir.OFF) KindConfig(dir, since ?: r.seen, c.me) else kc.copy(dir = dir))
             }
             change.newOnes?.let { next = next.copy(newOnes = it) }
             val ids = next.ids.toMutableList()
+            // "Same songs = one" (sync-v1 §7.4): a playlist the space already holds song for song becomes that one, before any id
+            // is minted for it; made so only once the settings are in. Only where this phone takes the space's playlists in.
+            val adopt = ArrayList<Adoption>()
             if (change.add.isNotEmpty()) {
                 val local = lib.playlists().associateBy { it.id }
+                if (next.playlists.dir.phoneApplies) {
+                    val mapped = notOwn(r)
+                    val adding = change.add.mapNotNull { local[it] }.filter { it.id !in mapped && !it.ro }
+                    val view = MirrorView.sinceFilter(r.view, next)
+                    adopt += adoption(c, adding, next.ids.mapNotNull { id -> view.playlists[id]?.let { vp -> id to BasePl(vp.name, vp.items, vp.follow, vp.ro, vp.at, vp.hash) } })
+                }
                 for (pid in change.add) {
                     val p = local[pid] ?: continue
+                    if (adopt.any { it.localId == pid } || pid in r.deleting.values) continue
                     val mid = r.map.entries.firstOrNull { it.value.localId == pid }?.key ?: mintId()
                     if (mid !in ids) ids += mid
                     r.map = r.map + (mid to MappedPl(pid, FollowRec.of(p.follow)))
@@ -570,6 +653,10 @@ class MirrorEngine internal constructor(
                     if (next.newOnes && !cur.newOnes) r.newOnesFrom = clock()
                     r.configJson = MirrorWire.configJson(next)
                     c.cfg = next
+                    // The settings are in: the mirror ids they name here are kept before the library work that follows (a
+                    // run that stops keeps only its last save point, and the settings would name ids nothing here maps).
+                    records.save(r)
+                    for (a in adopt) adoptOne(c, a)
                     return
                 }
                 is SyncResult.Error -> {
@@ -592,25 +679,50 @@ class MirrorEngine internal constructor(
         return SongIndex.of(diff.map { it.s to true })
     }
 
+    /**
+     * Reads what the others wrote (the snapshot when this phone is behind it, then the log, page by page) and applies it.
+     *
+     * Saved after the snapshot and after each page applied whole, and when an entry stops its page before anything of it is
+     * applied (a key to settle, a newer format), with what the page applied before it (review M-a, sync-v1 §5.4 "Saving a run").
+     * A later page that fails must not make the next run read again what this one applied: read again over an edit made here
+     * in between, an unlike would take away the like the listener gave the song again (and a browser's live op would go on to
+     * the services a second time). Never ahead of the library: every library write of what was applied is in by then. Per
+     * page, not per entry: the record is one gzip file of the whole view.
+     */
     private suspend fun pull(c: Ctx) {
         val r = c.r
         val snap = c.info.snapshot?.takeIf { it.parts > 0 }
         // A snapshot now covers what this phone couldn't read, written by a device that could: the view starts from it again.
         val closes = snap != null && r.gaps.isNotEmpty() && r.gaps.max() <= snap.uptoSeq && c.sp.keyFor(snap.epoch) != null
-        if (snap != null && (r.seen < snap.uptoSeq || closes)) readSnapshot(c, snap)
+        if (snap != null && (r.seen < snap.uptoSeq || closes)) {
+            readSnapshot(c, snap)
+            records.save(r)
+        }
         for (page in 0 until 1_000) {
             val res = api.logAfter(c.auth, c.sp.spaceId, r.seen)
             if (res is SyncResult.Error && res.code == SyncErrorCode.SNAPSHOT) {
                 c.info = api.space(c.auth, c.sp.spaceId).get()
                 val again = c.info.snapshot?.takeIf { it.parts > 0 } ?: throw ApiError(res)
                 readSnapshot(c, again)
+                records.save(r)
                 continue
             }
             val pageBody = res.get()
-            for (e in pageBody.entries) {
-                if (e.seq <= r.seen) continue
-                applyEntry(c, e)
+            val from = r.seen
+            try {
+                for (e in pageBody.entries) {
+                    if (e.seq <= r.seen) continue
+                    applyEntry(c, e)
+                }
+            } catch (x: Settle) {
+                // Stopped before anything of that entry was applied ([keyOrSettle] is its first step): the ones before it are.
+                if (r.seen > from) records.save(r)
+                throw x
+            } catch (x: MirrorWireException) {
+                if (x.newer && r.seen > from) records.save(r)
+                throw x
             }
+            if (r.seen > from) records.save(r)
             if (!pageBody.more || pageBody.entries.isEmpty()) break
         }
     }
@@ -679,21 +791,22 @@ class MirrorEngine internal constructor(
         if (joinedNow(c, Kind.PLAYS) && cfg.plays.dir.phoneApplies && st.uptoSeq > cfg.plays.since) {
             if (st.playsClearedBefore > r.clearMark) {
                 // A clear for every device this phone didn't see happen: plays from other devices before it go; its own stay.
+                // Every other device's, also one the snapshot no longer lists because all its plays were cleared (sync-v1 §7.2).
+                // The library first, then the marks that say it happened (review M1).
+                lib.dropOthersBefore(st.playsClearedBefore)
                 r.clearMark = st.playsClearedBefore
                 r.basePlays = r.basePlays.copy(clearedBefore = maxOf(r.basePlays.clearedBefore, st.playsClearedBefore))
-                // Every other device's, also one the snapshot no longer lists because all its plays were cleared (sync-v1 §7.2).
-                lib.dropOthersBefore(st.playsClearedBefore)
             }
             lib.addPlays(st.plays.filter { it.device != c.me && it.playedAt >= r.clearMark }.map { PlayRec(it.s, it.playedAt, it.device) })
         }
         if (joinedNow(c, Kind.PLAYLISTS) && st.uptoSeq > cfg.playlists.since && cfg.playlists.dir.phoneApplies) {
-            for (p in st.playlists) {
-                if (p.id !in cfg.ids || p.ro) continue
-                applyPl(c, MirrorOp.Pl(p.id, p.at, p.hash, p.name, p.items, p.follow, p.ro), p.hash)
-            }
+            val arriving = st.playlists.filter { it.id in cfg.ids && !it.ro }.map { p -> Arrival(MirrorOp.Pl(p.id, p.at, p.hash, p.name, p.items, p.follow, p.ro), p.hash) }
+            val adopted = adoptArriving(c, arriving)
+            for (a in arriving) if (a !in adopted) applyPl(c, a.op, a.hash)
         }
         r.seen = st.uptoSeq
         r.snapUpto = st.uptoSeq
+        r.snapEpoch = maxOf(r.snapEpoch, meta.epoch)
         r.logBytes = 0
         r.gaps = r.gaps.filter { it > st.uptoSeq }
     }
@@ -739,10 +852,10 @@ class MirrorEngine internal constructor(
             flush()
         }
         if (cfg.playlists.dir != Dir.OFF && joinedNow(c, Kind.PLAYLISTS) && cfg.playlists.dir.phoneApplies) {
-            for (o in ops) {
-                if (o !is MirrorOp.Pl || o.id !in cfg.ids) continue
-                applyPl(c, o, MirrorView.hashOf(o))
-            }
+            val arriving = ops.filterIsInstance<MirrorOp.Pl>().filter { it.id in cfg.ids }.map { Arrival(it, MirrorView.hashOf(it)) }
+            // "Same songs = one" first; the version a playlist here became is not applied again (later ones of its id are).
+            val adopted = adoptArriving(c, arriving)
+            for (a in arriving) if (a !in adopted) applyPl(c, a.op, a.hash)
         }
     }
 
@@ -768,10 +881,12 @@ class MirrorEngine internal constructor(
             }
             if (c.pendingLikes?.has(op.s) != true) touched[i] = op.s
         }
-        c.r.baseLikes = recs
         val on = touched.filterKeys { recs[it].on }.values.toList()
         val off = touched.filterKeys { !recs[it].on }.values.toList()
+        // The library first: the base says these are applied only once they are. A base moved before a write that failed
+        // reads, on the next run, as this phone having undone them, and sends the opposite to every device (review M1).
         val wrote = if (on.isNotEmpty() || off.isNotEmpty()) lib.setLikes(on, off, wall(c)) else LikeWrite()
+        c.r.baseLikes = recs
         if (live) noteLive(c, ops, wrote, touched.entries.associate { (i, s) -> s to recs[i].at })
         settleUnheld(c, on)
     }
@@ -834,7 +949,12 @@ class MirrorEngine internal constructor(
     /** This phone's version of mirrored playlist [mid], or null when it has none. */
     private suspend fun localVersion(c: Ctx, mid: String): PlVersion<WireSong>? {
         val m = c.r.map[mid] ?: return null
-        val v = lib.playlist(m.localId) ?: return null
+        return localVersionOf(c, mid, lib.playlist(m.localId) ?: return null)
+    }
+
+    /** [v] (mirrored playlist [mid] as read here) as this phone's version of it. */
+    private fun localVersionOf(c: Ctx, mid: String, v: LocalVersion): PlVersion<WireSong> {
+        val m = c.r.map.getValue(mid)
         val base = c.r.basePlaylists[mid]?.version()
         val pv = PlVersion(v.name, withGhosts(c.r.ghosts[mid], v.items), Hlc(0, 0, c.me), v.follow ?: m.follow?.follow(), v.ro)
         val at = if (base != null && PlaylistMerge.sameVersion(pv, base)) base.at else PlaylistMerge.localVersionAt(base?.at, null, c.r.last, wall(c), c.me)
@@ -885,7 +1005,9 @@ class MirrorEngine internal constructor(
             if (op.at <= chosen) return
             r.everywhere = r.everywhere - op.id
         }
-        val local = localVersion(c, op.id)
+        // Read once: the version merged and the order it was read in, so a move made here meanwhile is never reset (M-g).
+        val read = r.map[op.id]?.let { lib.playlist(it.localId) }
+        val local = read?.let { localVersionOf(c, op.id, it) }
         val localHash = local?.let { SyncHashes.playlistHash(it.name, it.items, it.follow) }
         val baseRec = r.basePlaylists[op.id]
         val base = baseRec?.version()
@@ -903,14 +1025,21 @@ class MirrorEngine internal constructor(
             if (v?.items == null) {
                 if (mapped != null) {
                     // Unmapped and saved before the library forgets it, so a crash between the two can't read as "gone here".
+                    // Until the copy is gone it stays recognisable as this mirror id ([MirrorRecord.deleting]): a run that stops
+                    // between the two deletes it at its start, never taking it for a playlist of this phone's own (review I1).
                     r.map = r.map - op.id
                     r.ghosts = r.ghosts - op.id
+                    r.deleting = r.deleting + (op.id to mapped.localId)
                     records.save(r)
                     lib.deletePlaylist(mapped.localId)
+                    r.deleting = r.deleting - op.id
                 }
                 r.ghosts = r.ghosts - op.id
             } else {
-                val put = lib.putPlaylist(mapped?.localId, op.id, v.name, v.items)
+                // Wanted again (an edit elsewhere newer than the delete): a copy not deleted yet is the one written.
+                val leftover = r.deleting[op.id]
+                r.deleting = r.deleting - op.id
+                val put = lib.putPlaylist(mapped?.localId ?: leftover, op.id, v.name, v.items, shown = read?.order)
                 r.map = r.map + (op.id to MappedPl(put.id, FollowRec.of(v.follow)))
                 r.ghosts = ghostsOf(v.items, put.held, lib.playlist(put.id)?.items.orEmpty()).let { g ->
                     if (g.isEmpty()) r.ghosts - op.id else r.ghosts + (op.id to g)
@@ -925,6 +1054,78 @@ class MirrorEngine internal constructor(
         } else {
             moveBase(r, op.id, BasePl(nb.name, nb.items, FollowRec.of(nb.follow), nb.ro, nb.at, hash))
         }
+    }
+
+    /** A playlist here that becomes one of the space's ([adoption]): its library id, the mirror id, and that version. */
+    private class Adoption(val localId: Long, val mid: String, val v: BasePl)
+
+    /** A chosen playlist's version arriving here (joined, pulled, or read from a snapshot), with its hash. */
+    private class Arrival(val op: MirrorOp.Pl, val hash: String)
+
+    /**
+     * "Same songs = one" (sync-v1 §7.4): which of [here] (this phone's playlists with no mirror id, in the library's order) become
+     * one of the space's chosen playlists [there] (in `playlists.ids` order), by [FirstMerge.adopt]. Offered are only versions
+     * this phone never agreed on: none of its playlists maps to it, no base, no delete of its own waiting, not let go (so a
+     * playlist it held and lost is never filled again from a copy here). Only a playlist with the name and follow of an offered
+     * one is read whole (the rule needs its songs; the others can't match).
+     */
+    private suspend fun adoption(c: Ctx, here: List<LocalPlaylist>, there: List<Pair<String, BasePl>>): List<Adoption> {
+        val r = c.r
+        val offered = there.filter { (id, v) -> v.items != null && !v.ro && id !in r.map && id !in r.basePlaylists && id !in r.everywhere && id !in r.letGo }
+        if (here.isEmpty() || offered.isEmpty()) return emptyList()
+        val wanted = offered.mapTo(HashSet()) { (_, v) -> SongKey.fold(v.name) to v.follow?.id }
+        val mapped = notOwn(r)
+        // One holding songs the mirror doesn't carry (a file with no tags, songs past the cap) is never the same songs: the
+        // rule would compare only the carried ones, and the space's version would leave the rest behind (review M4).
+        val cands = here.filter { it.id !in mapped && !it.ro && (SongKey.fold(it.name) to it.follow?.id) in wanted }
+            .mapNotNull { p -> lib.playlist(p.id)?.takeIf { it.held == 0 }?.let { p.id to it } }
+        val to = FirstMerge.adopt(
+            cands.map { (_, v) -> FirstMerge.AdoptHere(v.name, v.items, v.follow?.id, ro = v.ro) },
+            offered.map { (id, v) -> FirstMerge.AdoptThere(id, v.name, v.items, v.follow?.id) },
+        )
+        return to.mapIndexedNotNull { i, mid -> mid?.let { m -> Adoption(cands[i].first, m, offered.first { it.first == m }.second) } }
+    }
+
+    /**
+     * Playlist [Adoption.localId] becomes the space's playlist [Adoption.mid] at version [Adoption.v]: the space's name and songs
+     * (in its order) written here first, and only then the mapping, the songs it can't hold (ghosts) and that version as the
+     * base. So the next diff finds it equal to its base and sends nothing; a base moved while the old songs were still here
+     * would read the space's extra songs as removed here.
+     */
+    private suspend fun adoptOne(c: Ctx, a: Adoption) {
+        val r = c.r
+        val items = a.v.items ?: return
+        val put = lib.putPlaylist(a.localId, a.mid, a.v.name, items)
+        r.map = r.map + (a.mid to MappedPl(put.id, a.v.follow))
+        r.ghosts = ghostsOf(items, put.held, lib.playlist(put.id)?.items.orEmpty()).let { g ->
+            if (g.isEmpty()) r.ghosts - a.mid else r.ghosts + (a.mid to g)
+        }
+        moveBase(r, a.mid, a.v)
+        // Kept at once: a run that stops later keeps only its last save point, and a playlist chosen here would then
+        // map to nothing (review M1). Everything before this point is in the library already.
+        records.save(r)
+    }
+
+    /**
+     * "Same songs = one" as the space's playlists arrive: each arriving one (the first version of its id) is offered, in
+     * `playlists.ids` order, to this phone's playlists with no mirror id. The arrivals a playlist here became: that version is
+     * here with it as the base, so it is not applied again.
+     */
+    private suspend fun adoptArriving(c: Ctx, arriving: List<Arrival>): Set<Arrival> {
+        if (arriving.isEmpty() || !c.cfg.playlists.dir.phoneApplies) return emptySet()
+        val first = LinkedHashMap<String, Arrival>()
+        for (a in arriving) first.putIfAbsent(a.op.id, a)
+        val there = c.cfg.ids.mapNotNull { id ->
+            first[id]?.let { a -> id to BasePl(a.op.name, a.op.items, FollowRec.of(a.op.follow), a.op.ro, a.op.at, a.hash) }
+        }
+        // Most runs only bring edits of playlists mapped here already: then the library isn't read at all.
+        if (there.none { (id, _) -> id !in c.r.map && id !in c.r.basePlaylists }) return emptySet()
+        val done = HashSet<Arrival>()
+        for (a in adoption(c, lib.playlists(), there)) {
+            adoptOne(c, a)
+            done += first.getValue(a.mid)
+        }
+        return done
     }
 
     /**
@@ -966,9 +1167,9 @@ class MirrorEngine internal constructor(
                     if (kc.dir.phoneApplies) {
                         if (view.clearedBefore > r.clearMark) {
                             // Older plays from other devices don't come in, and the ones already here go; this phone's own stay
-                            // (sync-v1 §7.2, final check F-N1).
-                            r.clearMark = view.clearedBefore
+                            // (sync-v1 §7.2, final check F-N1). The library first, then the mark (review M1).
                             lib.dropOthersBefore(view.clearedBefore)
+                            r.clearMark = view.clearedBefore
                         }
                         lib.addPlays(view.plays.filter { it.device != c.me && it.playedAt >= r.clearMark }.map { PlayRec(it.s, it.playedAt, it.device) })
                     }
@@ -983,15 +1184,19 @@ class MirrorEngine internal constructor(
                     // Joined again (turned off and on): the old base describes another time, so it goes (sync-v1 §7.4).
                     r.basePlaylists = emptyMap()
                     r.pastPlaylists = emptyMap()
+                    val arriving = ArrayList<Arrival>()
                     for ((id, vp) in view.playlists) {
                         if (id !in cfg.ids || id in r.letGo) continue
                         val op = MirrorOp.Pl(id, vp.at, vp.hash, vp.name, vp.items, vp.follow?.follow(), vp.ro)
                         if (kc.dir.phoneApplies && !vp.ro) {
-                            applyPl(c, op, vp.hash)
+                            arriving += Arrival(op, vp.hash)
                         } else if (r.basePlaylists[id] == null) {
                             r.basePlaylists = r.basePlaylists + (id to BasePl(vp.name, vp.items, vp.follow, vp.ro, vp.at, vp.hash))
                         }
                     }
+                    // "Same songs = one" first: a playlist here that one of these holds song for song becomes it, not a second copy.
+                    val adopted = adoptArriving(c, arriving)
+                    for (a in arriving) if (a !in adopted) applyPl(c, a.op, a.hash)
                     joinedKind(c, k)
                 }
             }
@@ -1009,10 +1214,17 @@ class MirrorEngine internal constructor(
         // Who waits for whose `joined` mark (sync-v1 §7.4, pinned by mirror-vectors.json "wait").
         val browsers = c.roster.filterValues { it == TYPE_WEB }.keys
         val markOf = { d: String -> MirrorView.joinMark(Kind.LIKES, kc.since, d) in view.joined }
-        r.waiting = when (val w = MirrorView.likesJoinWait("phone", c.me, kc.dir, kc.by, c.me, browsers)) {
-            null -> false
-            MirrorView.ANY_BROWSER -> browsers.none(markOf)
-            else -> !markOf(w)
+        r.waiting = if (c.info.account != null) {
+            // An account's space (sync-v1 §11.6): one rule for every device. It waits for the mark of whoever turned likes
+            // on, unless that is this phone, or is unknown or no longer one of the devices.
+            val by = kc.by
+            by != null && by != c.me && c.info.devices.any { it.id == by } && !markOf(by)
+        } else {
+            when (val w = MirrorView.likesJoinWait("phone", c.me, kc.dir, kc.by, c.me, browsers)) {
+                null -> false
+                MirrorView.ANY_BROWSER -> browsers.none(markOf)
+                else -> !markOf(w)
+            }
         }
         if (r.waiting) {
             r.question = null
@@ -1026,8 +1238,10 @@ class MirrorEngine internal constructor(
         val reasked = r.answer != null && answer == null && r.answer!!.since == kc.since
         if (r.answer != null && answer == null) r.answer = null
         val choice = when {
-            there.isEmpty() || (n.onlyA == 0 && n.onlyB == 0) -> FirstMergeChoice.COMBINE
-            here.isEmpty() -> FirstMergeChoice.THEIRS
+            // Not asked (sync-v1 §7.4) when nothing is there, or nothing here is missing there (the same songs on both sides,
+            // or none here): Combine then only adds the space's extras here, where "Use theirs" would end too, and nothing of
+            // this phone's is left out. "0 of yours aren't in it yet" is no question.
+            there.isEmpty() || n.onlyA == 0 -> FirstMergeChoice.COMBINE
             answer != null -> answer.choice
             else -> null
         }
@@ -1072,13 +1286,33 @@ class MirrorEngine internal constructor(
         c.r.marks = c.r.marks.filter { it.kind != k } + PendingMark(k, since)
     }
 
+    /**
+     * An account's space (design 2026-11-28 §3, §5.2): everything mirrors, both ways, with nothing to choose. Whatever the
+     * shared settings say, a device makes them say so: every kind `both`, "new playlists too" on, and every playlist made in
+     * Stash on this phone among the chosen ones. Written as the ordinary shared settings, so the first merge is today's
+     * (the device that turns a kind on joins at once; the next one compares, and asks about likes only when both sides
+     * differ). Playlists that come from a service stay out until they are matched by the service's own id (phase A5): two
+     * phones syncing one Spotify account would otherwise double them. A space with no account never comes here.
+     */
+    private suspend fun accountDefaults(c: Ctx) {
+        val cfg = c.cfg
+        val dirs = Kind.entries.filter { cfg.of(it).dir != Dir.BOTH }.associateWith { Dir.BOTH }
+        val mapped = notOwn(c.r)
+        val fresh = lib.playlists().filter { it.id !in mapped && !it.ro }.map { it.id }
+        if (dirs.isEmpty() && cfg.newOnes && fresh.isEmpty()) return
+        // With no settings in the space at all (nothing ever mirrored there) `since` is 0 (sync-v1 §11.6); a kind that was
+        // off gets the log position this run pulled to, as any device turning it on does.
+        val never = c.r.configServerAt == 0L
+        writeConfig(c, MirrorChange(dirs = dirs, add = fresh, newOnes = if (cfg.newOnes) null else true), since = if (never) 0L else null)
+    }
+
     /** "Mirror new playlists too": playlists made here since it was turned on join the chosen ones. */
     private suspend fun mirrorNewOnes(c: Ctx) {
         val cfg = c.cfg
         if (!cfg.newOnes || !cfg.playlists.dir.phoneSends || !joinedNow(c, Kind.PLAYLISTS)) return
         val from = c.r.newOnesFrom ?: clock()
         c.r.newOnesFrom = from
-        val mapped = c.r.map.values.mapTo(HashSet()) { it.localId }
+        val mapped = notOwn(c.r)
         val fresh = lib.playlists().filter { it.id !in mapped && !it.ro && it.createdAt >= from }
         if (fresh.isNotEmpty()) writeConfig(c, MirrorChange(add = fresh.map { it.id }))
     }
@@ -1140,7 +1374,15 @@ class MirrorEngine internal constructor(
                 }
                 if (!cfg.playlists.dir.phoneSends && !v.ro) continue // only the read-only ones go phone → web whatever the direction
                 val follow = v.follow ?: m.follow?.follow()
-                val items = withGhosts(r.ghosts[mid], v.items)
+                val carried = withGhosts(r.ghosts[mid], v.items)
+                // Longer than the mirror carries, once sent: a song an insert pushes past the cap would go out as removed. Not
+                // sent while it is that long; other devices' edits still come in. Rows here past the cap count, and so do the
+                // songs this phone can't hold that it carries in their places (review M-c): readers skip a version over the
+                // cap, so one sent would never arrive while the base moved on. One never sent goes once, its first [plCap]
+                // (review M4). A read-only one is this phone's alone to write (the service's list): no other device's edit can
+                // lose a song to the cap, so it goes each time it changes, its first [plCap] (review M-b).
+                if ((v.overCap || carried.size > plCap) && !v.ro && base?.items != null) continue
+                val items = if (carried.size > plCap) carried.take(plCap) else carried
                 val pv = PlVersion(v.name, items, at, follow, v.ro)
                 if (base != null && base.items != null && PlaylistMerge.sameVersion(pv, base.version()) && base.ro == v.ro) continue
                 ops += MirrorOp.Pl(mid, at, base?.hash, v.name, items, follow, v.ro)
@@ -1263,9 +1505,10 @@ class MirrorEngine internal constructor(
                 throw ApiError(SyncResult.Error(413, SyncErrorCode.SPACE_FULL))
             }
             var stale = false
+            var landed = false
             for ((p, env) in envs.withIndex()) {
                 when (val res = api.putSnapshot(c.auth, c.sp.spaceId, uptoSeq, p, envs.size, env)) {
-                    is SyncResult.Ok -> Unit
+                    is SyncResult.Ok -> landed = res.value.complete
                     is SyncResult.Error -> if (res.code == SyncErrorCode.STALE && i == 0) {
                         stale = true
                         break
@@ -1276,7 +1519,12 @@ class MirrorEngine internal constructor(
                 }
             }
             if (stale) continue
+            // The last part answered `complete: false`: another device took the staging over (or a key change cleared it), so
+            // this snapshot replaced nothing. Nothing moves and no key goes for it (review M1, sync-v1 §3.5): a later run
+            // uploads again. (Asked for the whole log, the batch then meets `409 compact` again and the run stops there.)
+            if (!landed) return
             r.snapUpto = uptoSeq
+            r.snapEpoch = maxOf(r.snapEpoch, c.sp.epoch)
             r.logBytes = 0
             c.info = c.info.copy(compactDue = false, snapshot = SnapshotMeta(uptoSeq, envs.size, c.sp.epoch))
             Log.i(TAG, "compacted the log up to $uptoSeq in ${envs.size} part(s)")
