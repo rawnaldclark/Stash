@@ -64,6 +64,14 @@ private const val COMMUNITY_KEY_FILE = "community_preference.preferences_pb"
  * with their links and tokens (sealed with this phone's Keystore, so useless elsewhere anyway, and
  * a login all the same), `addon_manifests`, the registry's kept manifests, and `addon_index`, the
  * official list's cache (phase 4 §1). A new phone adds its add-ons again, as with any sign-in.
+ *
+ * And every other file that holds a sign-in: `qbdlx_creds` (the Qobuz token, its app secret and
+ * the account's email, which sat in a backup in plain text), `auth_tokens` (the Spotify,
+ * YouTube, SoundCloud and Discord sign-ins, sealed with this phone's Keystore), `lastfm_session`
+ * (the Last.fm session key), `listenbrainz` (the ListenBrainz user token) and `tidal_install_pass` (this
+ * install's own pass for Stash's Tidal add-on, which counts the pass per install: a copy on another phone would
+ * be one pass in two places). Each is signed in or registered again on the new phone. Anything new that holds a login belongs here AND in
+ * `app/src/main/res/xml/data_extraction_rules.xml`, which a test keeps in step.
  */
 private val NEVER_BACKED_UP = listOf(
     COMMUNITY_KEY_FILE,
@@ -72,7 +80,15 @@ private val NEVER_BACKED_UP = listOf(
     "user_addons.preferences_pb",
     "addon_manifests.preferences_pb",
     "addon_index.preferences_pb",
+    "qbdlx_creds.preferences_pb",
+    "auth_tokens.preferences_pb",
+    "lastfm_session.preferences_pb",
+    "listenbrainz.preferences_pb",
+    "tidal_install_pass.preferences_pb",
 )
+
+/** The same list, for the test that keeps `data_extraction_rules.xml` in step with it. */
+internal val NEVER_BACKED_UP_FILES: List<String> get() = NEVER_BACKED_UP
 
 private fun neverBackedUp(fileName: String): Boolean = NEVER_BACKED_UP.any { fileName.startsWith(it) }
 

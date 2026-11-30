@@ -352,6 +352,77 @@ class DatabaseBackupExportScopeTest {
         }
     }
 
+    private val loginStores = listOf("qbdlx_creds", "auth_tokens", "lastfm_session", "listenbrainz", "tidal_install_pass")
+
+    @Test fun `a settings backup never carries a login file, the Qobuz one included`() = runTest {
+        val files = loginStores.flatMap { n -> context.preferencesDataStoreFile(n).let { listOf(it, File(it.path + ".tmp")) } }
+        val theme = context.preferencesDataStoreFile("theme_preferences")
+        theme.parentFile?.mkdirs()
+        for (f in files + theme) f.writeText("secret-" + f.name)
+        try {
+            for (scope in listOf(BackupExportScope.SETTINGS_ONLY, BackupExportScope.EVERYTHING)) {
+                manager.exportDatabase(Uri.fromFile(out), scope).getOrThrow()
+                ZipFile(out).use { zip ->
+                    val inZip = zip.entries().toList().map { it.name }
+                    assertTrue("other settings still ride along", "datastore/theme_preferences.preferences_pb" in inZip)
+                    for (f in files) assertTrue("${f.name} must not ($scope)", "datastore/${f.name}" !in inZip)
+                }
+            }
+        } finally {
+            for (f in files + theme) f.delete()
+        }
+    }
+
+    @Test fun `a settings restore never writes a login file, even from a crafted archive`() = runTest {
+        val zipFile = File(context.cacheDir, "logins-${System.nanoTime()}.zip")
+        ZipOutputStream(FileOutputStream(zipFile)).use { zip ->
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write("""{"dbSchemaVersion":1,"exportTimestamp":1,"scope":"SETTINGS_ONLY"}""".toByteArray())
+            zip.closeEntry()
+            // One harmless setting, so the archive has settings to restore at all.
+            zip.putNextEntry(ZipEntry("datastore/theme_preferences.preferences_pb"))
+            zip.write("theme".toByteArray())
+            zip.closeEntry()
+            for (n in loginStores) {
+                zip.putNextEntry(ZipEntry("datastore/$n.preferences_pb"))
+                zip.write("planted-$n".toByteArray())
+                zip.closeEntry()
+            }
+        }
+        val live = loginStores.map { context.preferencesDataStoreFile(it) }
+        val theme = context.preferencesDataStoreFile("theme_preferences")
+        live.first().parentFile?.mkdirs()
+        theme.delete()
+        // One phone already signed in (its file must survive untouched), the rest never were.
+        live.first().writeText("mine")
+        live.drop(1).forEach { it.delete() }
+        try {
+            val result = manager.importDatabase(Uri.fromFile(zipFile), BackupImportScope.SETTINGS_REPLACE)
+            assertTrue("restore failed: ${result.exceptionOrNull()}", result.isSuccess)
+            assertEquals("the phone's own login is kept", "mine", live.first().readText())
+            for (f in live.drop(1)) assertFalse("${f.name} must not be written", f.exists())
+            assertEquals("the other settings are restored", "theme", theme.readText())
+        } finally {
+            theme.delete()
+            live.forEach { it.delete() }
+            zipFile.delete()
+        }
+    }
+
+    @Test fun `Android's own backup and device transfer leave out the same files`() {
+        // core/data's tests run with the module as the working directory.
+        val xml = File("../../app/src/main/res/xml/data_extraction_rules.xml").readText()
+        val sections = listOf("cloud-backup", "device-transfer").associateWith { tag ->
+            xml.substringAfter("<$tag>").substringBefore("</$tag>")
+        }
+        for ((tag, body) in sections) {
+            for (name in NEVER_BACKED_UP_FILES) {
+                val file = if (name.endsWith(".preferences_pb")) name else "$name.preferences_pb"
+                assertTrue("$tag must exclude datastore/$file", body.contains("path=\"datastore/$file\""))
+            }
+        }
+    }
+
     @Test fun `settings leave out the add-ons' own files`() = runTest {
         val names = listOf("user_addons", "addon_manifests", "addon_index")
         val files = names.flatMap { n -> context.preferencesDataStoreFile(n).let { listOf(it, File(it.path + ".tmp")) } }
