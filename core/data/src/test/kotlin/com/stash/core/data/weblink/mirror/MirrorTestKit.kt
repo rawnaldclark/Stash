@@ -17,7 +17,19 @@ fun song(title: String, artist: String = "Artist", isrc: String? = null) = WireS
 
 /** The phone's library in memory, with the same rules as [RoomMirrorLibrary] (only a Stash like can be cleared). */
 class FakeMirrorLibrary : MirrorLibrary {
-    class Pl(var name: String, var items: List<WireSong>, val ro: Boolean = false, val follow: Follow? = null, val createdAt: Long = 0)
+    /**
+     * [held]: rows here the mirror doesn't carry (a file with no tags, songs past the cap), kept apart from [items] as the
+     * real library reads them; [overCap]: some of them are past the cap.
+     */
+    class Pl(
+        var name: String,
+        var items: List<WireSong>,
+        val ro: Boolean = false,
+        val follow: Follow? = null,
+        val createdAt: Long = 0,
+        var held: Int = 0,
+        var overCap: Boolean = false,
+    )
 
     /** Liked songs, newest first; [LikedSong.external]: only through Spotify / YouTube Music. */
     val liked = mutableListOf<LikedSong<WireSong>>()
@@ -113,7 +125,7 @@ class FakeMirrorLibrary : MirrorLibrary {
 
     override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size) }
 
-    override suspend fun playlist(localId: Long) = playlists[localId]?.let { LocalVersion(it.name, it.items, it.follow, it.ro) }
+    override suspend fun playlist(localId: Long) = playlists[localId]?.let { LocalVersion(it.name, it.items, it.follow, it.ro, it.held, it.overCap) }
 
     /** The next putPlaylist throws, as a matcher batch that failed (nothing written). */
     var failPut = false

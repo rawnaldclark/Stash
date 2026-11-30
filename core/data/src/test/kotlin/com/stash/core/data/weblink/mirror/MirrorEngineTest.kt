@@ -934,6 +934,42 @@ class MirrorEngineTest {
         assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>()).isEmpty()
     }
 
+    @Test fun `M4 - a playlist holding a song the mirror doesn't carry is never the same songs as one in the space`() = runTest {
+        link()
+        web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00001"))
+        val since = web.head
+        web.post(MirrorOp.Pl("m_WebPlaylist00001", web.at(), null, "Gym", listOf(song("G1"))), MirrorOp.Joined(Kind.PLAYLISTS, since))
+        run()
+        // Made here and not mirrored, holding the web's next playlist's songs and a file with no tags besides.
+        val mine = lib.addPlaylist("Gym", listOf(song("G2")))
+        lib.playlists.getValue(mine).held = 1
+        web.configure(ids = listOf("m_WebPlaylist00001", "m_WebPlaylist00002"))
+        web.post(MirrorOp.Pl("m_WebPlaylist00002", web.at(), null, "Gym", listOf(song("G2"))))
+        run()
+        // It stays its own: the web's comes in beside it.
+        assertThat(engine.status.value.mirrored["m_WebPlaylist00002"]).isNotEqualTo(mine)
+        assertThat(lib.playlists).hasSize(3)
+        assertThat(lib.playlists.getValue(mine).let { it.items.map { s -> s.title } to it.held }).isEqualTo(listOf("G2") to 1)
+    }
+
+    @Test fun `M4 - a mirrored playlist longer than the mirror carries goes once, then not while it is that long`() = runTest {
+        link()
+        val p = lib.addPlaylist("Big", listOf(song("B1"), song("B2")))
+        lib.playlists.getValue(p).apply { held = 3; overCap = true }
+        engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.BOTH), add = listOf(p)))
+        run()
+        fun sent() = web.ops(me).filterIsInstance<MirrorOp.Pl>()
+        assertThat(sent().map { it.name }).containsExactly("Big") // its first songs, once
+        // An insert at the top pushes a song past the cap here: never sent as removed.
+        lib.playlists.getValue(p).items = listOf(song("B0"), song("B1"))
+        run()
+        assertThat(sent()).hasSize(1)
+        // Back under the cap: it goes again, whole.
+        lib.playlists.getValue(p).apply { held = 0; overCap = false; items = listOf(song("B0"), song("B1"), song("B2")) }
+        run()
+        assertThat(sent().last().items!!.map { it.title }).containsExactly("B0", "B1", "B2").inOrder()
+    }
+
     @Test fun `playlists turned off and on again start from a fresh base`() = runTest {
         link()
         val p = lib.addPlaylist("Run", listOf(song("R1")))

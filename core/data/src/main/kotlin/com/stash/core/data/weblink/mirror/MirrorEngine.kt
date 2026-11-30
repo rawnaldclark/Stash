@@ -1000,8 +1000,10 @@ class MirrorEngine internal constructor(
         if (here.isEmpty() || offered.isEmpty()) return emptyList()
         val wanted = offered.mapTo(HashSet()) { (_, v) -> SongKey.fold(v.name) to v.follow?.id }
         val mapped = r.map.values.mapTo(HashSet()) { it.localId }
+        // One holding songs the mirror doesn't carry (a file with no tags, songs past the cap) is never the same songs: the
+        // rule would compare only the carried ones, and the space's version would leave the rest behind (review M4).
         val cands = here.filter { it.id !in mapped && !it.ro && (SongKey.fold(it.name) to it.follow?.id) in wanted }
-            .mapNotNull { p -> lib.playlist(p.id)?.let { p.id to it } }
+            .mapNotNull { p -> lib.playlist(p.id)?.takeIf { it.held == 0 }?.let { p.id to it } }
         val to = FirstMerge.adopt(
             cands.map { (_, v) -> FirstMerge.AdoptHere(v.name, v.items, v.follow?.id, ro = v.ro) },
             offered.map { (id, v) -> FirstMerge.AdoptThere(id, v.name, v.items, v.follow?.id) },
@@ -1294,6 +1296,10 @@ class MirrorEngine internal constructor(
                     continue
                 }
                 if (!cfg.playlists.dir.phoneSends && !v.ro) continue // only the read-only ones go phone → web whatever the direction
+                // Longer than the mirror carries, once sent: a song an insert pushes past the cap would go out as removed. Not
+                // sent while it is that long; other devices' edits still come in. One never sent goes once, its first
+                // 10,000 (review M4).
+                if (v.overCap && base?.items != null) continue
                 val follow = v.follow ?: m.follow?.follow()
                 val items = withGhosts(r.ghosts[mid], v.items)
                 val pv = PlVersion(v.name, items, at, follow, v.ro)
