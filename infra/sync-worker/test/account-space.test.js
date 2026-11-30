@@ -432,6 +432,39 @@ test("the daily check: a space whose account was deleted goes; one whose account
     assert.equal(w.env.SPACES.ctxs.get(unreachable.spaceId).alarm, w.clock.t + RETENTION_EVERY_MS);
 });
 
+test("a deleted account's space never outlives its name's hold: the hold's end deletes it first, or waits an hour when it can't", async () => {
+    const w = world();
+    const gone = await signUp(w);
+    const laptop = await addDevice(w, gone.c, gone.spaceId, { type: "desktop" });
+    // The account is deleted, the space's own deletion never arrives, and its daily check never reaches the account.
+    let mend = cut(w.env.SPACES, "dissolve");
+    await quietly(() => w.fetch(asMember("DELETE", "/v1/account", gone.device, gone.spaceId, { body: { authKey: gone.c.authKey } })));
+    mend();
+    assert.ok(sqlOf(w, gone.spaceId).tables().includes("meta"));
+    // Once the name was let go, a second Delete would answer no_account and the daily check would only take the mark off,
+    // leaving the laptop in the deleted account's space as a plain link.
+    w.clock.t += NAME_HOLD_MS;
+    mend = cut(w.env.SPACES, "dissolve");
+    const errors = await quietly(() => runAlarm(w.env.ACCOUNTS, gone.c.name));
+    mend();
+    assert.equal(errors.length, 1, "the hold's end deletes the space first");
+    assert.ok(stored(w, gone.c.name).a.heldUntil > 0, "the name stays held while its space is still there");
+    assert.equal(w.env.ACCOUNTS.ctxs.get(gone.c.name).alarm, w.clock.t + EXPIRY_RETRY_MS);
+    assert.equal((await info(w, gone.spaceId, laptop)).account.name, gone.c.name);
+    w.clock.t += EXPIRY_RETRY_MS;
+    await runAlarm(w.env.ACCOUNTS, gone.c.name);
+    assert.equal(stored(w, gone.c.name).a, null, "now the name is free");
+    assert.deepEqual(sqlOf(w, gone.spaceId).tables(), []);
+    assert.equal((await w.fetch(spaceCall("GET", gone.spaceId, "", laptop))).status, 401);
+    // A space that went at the deletion, as it should, is not made again by the hold's end.
+    const done = await signUp(w);
+    assert.equal((await w.fetch(asMember("DELETE", "/v1/account", done.device, done.spaceId, { body: { authKey: done.c.authKey } }))).status, 204);
+    w.clock.t += NAME_HOLD_MS;
+    await runAlarm(w.env.ACCOUNTS, done.c.name);
+    assert.equal(stored(w, done.c.name).a, null);
+    assert.deepEqual(sqlOf(w, done.spaceId).tables(), []);
+});
+
 test("sign out everywhere that stopped after the account took its new key: no sign-in is handed the old envelopes, and asking again finishes it", async () => {
     const w = world();
     const { c, device: phone, spaceId } = await signUp(w);

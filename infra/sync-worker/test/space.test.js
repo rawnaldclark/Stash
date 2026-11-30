@@ -404,6 +404,26 @@ test("key rotation: epoch + 1, one envelope per device, config re-encrypted, old
     assert.equal(code(await call(browser, "logAfter", { seq: 0 })), "snapshot");
 });
 
+test("a label is written only under the current key: one of another epoch is refused, by a rename and in a rotation (sync-v1 §3.6)", async () => {
+    const { call, phone, browser } = await setup();
+    const envelopes = { [phone.id]: keyBox(2, phone), [browser.id]: keyBox(2, browser) };
+    // A rotation's labels are under the new key, every one of them.
+    const stale = await call(phone, "rotate", {}, { epoch: 2, envelopes, labels: { [phone.id]: box(2), [browser.id]: box(1) } });
+    assert.equal(stale.status, 400, "a label left under the old key would get its device removed at the next rotation");
+    const labels = { [phone.id]: box(2), [browser.id]: box(2) };
+    assert.equal((await call(phone, "rotate", {}, { epoch: 2, envelopes, labels })).status, 200);
+    // A rename sealed a moment before that rotation lands after it: refused, so the good label stays.
+    const late = await call(browser, "label", {}, { labelCt: box(1) });
+    assert.deepEqual([late.status, code(late)], [409, "epoch"]);
+    assert.equal(code(await call(browser, "label", {}, { labelCt: box(3) })), "epoch", "nor one of a key that isn't there yet");
+    const listed = (await call(phone, "get")).body.devices.find((d) => d.id === browser.id).labelCt;
+    assert.deepEqual(listed, labels[browser.id]);
+    // Under the current key it goes through.
+    const renamed = box(2);
+    assert.equal((await call(browser, "label", {}, { labelCt: renamed })).status, 204);
+    assert.deepEqual((await call(phone, "get")).body.devices.find((d) => d.id === browser.id).labelCt, renamed);
+});
+
 test("rotation with the snapshot inline replaces the old log at once; it must cover the whole log", async () => {
     const { call, phone, browser } = await setup();
     for (let i = 0; i < 3; i++) await call(phone, "logAppend", {}, env1(64));

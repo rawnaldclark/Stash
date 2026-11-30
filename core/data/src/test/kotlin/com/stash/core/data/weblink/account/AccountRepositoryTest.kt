@@ -23,10 +23,18 @@ import com.stash.core.data.weblink.mirror.FirstMergeChoice
 import com.stash.core.data.weblink.mirror.InMemoryMirrorStore
 import com.stash.core.data.weblink.mirror.Kind
 import com.stash.core.data.weblink.mirror.MirrorEngine
+import com.stash.core.data.weblink.mirror.MirrorOp
 import com.stash.core.data.weblink.mirror.MirrorRun
+import com.stash.core.data.weblink.mirror.MirrorWire
 import com.stash.core.data.weblink.mirror.song
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -93,6 +101,15 @@ class AccountRepositoryTest {
             return AccountRepository(server, store, WebLinkRepository(server, store, k), k, quick, null, { model })
         }
         suspend fun sync(): MirrorRun = engine.sync().also { clock += 1_000 }
+
+        /** The ops this phone wrote that are still in the log (after the last snapshot), opened with its keys. */
+        suspend fun sentOps(): List<MirrorOp> {
+            val sp = store.space()!!
+            return server.spaces.getValue(sp.spaceId).log.filter { it.device == me }.flatMap {
+                val k = SyncCrypto.dataKey(sp.keyFor(it.env.e)!!, sp.spaceId)
+                MirrorWire.readOps(SyncCrypto.open(k, sp.spaceId, SyncCrypto.Place.LOG, it.env)).ops
+            }
+        }
 
         suspend fun link(name: String = "Chrome on Windows"): FakeBrowser {
             val b = FakeBrowser(server, name = name)
@@ -416,6 +433,20 @@ class AccountRepositoryTest {
         assertThat(b.engine.status.value.question).isNull()
     }
 
+    @Test fun `none of this phone's likes missing from the account - no question, the account's extras come here`() = runTest {
+        for (t in listOf("Song 1", "Song 2", "Song 3")) a.lib.like(song(t))
+        aCreates()
+        a.sync()
+        // "This phone has 0 that aren't in it yet": Combine would only add the account's, so nothing is asked.
+        b.lib.like(song("Song 2"))
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        b.accounts.firstSync()
+        assertThat(b.engine.status.value.question).isNull()
+        assertThat(b.lib.likedTitles()).containsExactly("Song 1", "Song 2", "Song 3")
+        a.sync()
+        assertThat(a.lib.likedTitles()).containsExactly("Song 1", "Song 2", "Song 3")
+    }
+
     @Test fun `a phone waits for the likes of whoever turned them on, whatever kind of device that is`() = runTest {
         a.lib.like(song("A"))
         aCreates()
@@ -461,6 +492,74 @@ class AccountRepositoryTest {
         b.sync()
         assertThat(a.lib.playlists).isEmpty()
         assertThat(b.lib.playlists).isEmpty()
+    }
+
+    @Test fun `I1 - a delete from another device the library here couldn't finish is finished by the next run, never sent back as new`() = runTest {
+        val id = a.lib.addPlaylist("Late night", listOf(song("Gooey")))
+        aCreates()
+        a.sync()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        b.accounts.firstSync()
+        assertThat(b.lib.playlists.values.map { it.name }).containsExactly("Late night")
+        a.sync()
+        a.engine.beforeDelete(id, everywhere = true)
+        a.lib.playlists.remove(id)
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+
+        // On b the copy can't go this time (a full disk): the run stops between "no longer held" and the copy going.
+        b.lib.failDeletes = 1
+        assertThat(b.sync()).isNotEqualTo(MirrorRun.Done)
+        assertThat(b.lib.playlists).hasSize(1)
+        // The next run deletes it, and sends nothing for it: no new playlist from the copy that was left.
+        assertThat(b.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(b.lib.playlists).isEmpty()
+        assertThat(b.sentOps().filterIsInstance<MirrorOp.Pl>().filter { it.items != null && it.name == "Late night" }).isEmpty()
+        a.sync()
+        assertThat(a.lib.playlists).isEmpty()
+    }
+
+    private fun FakeMirrorLibrary.shown() = playlists.values.map { it.name to it.items.map { s -> s.title } }
+
+    @Test fun `signing out of this phone and back in keeps one copy of each playlist, and sends nothing for it (same songs = one)`() = runTest {
+        a.lib.addPlaylist("Late night", listOf(song("Gooey"), song("Angel"), song("Roads")))
+        aCreates()
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        val ids = a.engine.status.value.config!!.ids
+        assertThat(a.accounts.signOut()).isEqualTo(ok)
+        // Signed out, the mirror forgot which playlist here is the account's; meanwhile a song went here and the order changed.
+        a.lib.playlists.values.single().items = listOf(song("Roads"), song("Gooey"))
+        assertThat(a.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        // Every song here is one of the account's: it is the account's playlist again, with its songs in its order, under its id.
+        assertThat(a.lib.shown()).containsExactly("Late night" to listOf("Gooey", "Angel", "Roads"))
+        assertThat(a.engine.status.value.config!!.ids).isEqualTo(ids)
+        assertThat(a.engine.status.value.mirrored.keys).containsExactly(ids.single())
+        assertThat(a.sentOps().filterIsInstance<MirrorOp.Pl>()).isEmpty()
+        // Nor on the next run: its base is the account's version.
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(a.sentOps().filterIsInstance<MirrorOp.Pl>()).isEmpty()
+        // Another phone signing in finds one "Late night".
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        b.accounts.firstSync()
+        assertThat(b.lib.shown()).containsExactly("Late night" to listOf("Gooey", "Angel", "Roads"))
+    }
+
+    @Test fun `a phone signing in that holds the account's playlist keeps one, a song more keeps two (same songs = one)`() = runTest {
+        a.lib.addPlaylist("Late night", listOf(song("Gooey"), song("Angel")))
+        a.lib.addPlaylist("Morning", listOf(song("Roads")))
+        aCreates()
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        // The other phone held both before it signed in: "Late night" in another order, "Morning" with a song more.
+        b.lib.addPlaylist("Late night", listOf(song("Angel"), song("Gooey")))
+        b.lib.addPlaylist("Morning", listOf(song("Roads"), song("Sun")))
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        b.accounts.firstSync()
+        assertThat(b.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(b.lib.shown()).containsExactly("Late night" to listOf("Gooey", "Angel"), "Morning" to listOf("Roads", "Sun"), "Morning" to listOf("Roads"))
+        // Only the playlist that differs went out.
+        assertThat(b.sentOps().filterIsInstance<MirrorOp.Pl>().map { it.name to it.items?.map { s -> s.title } }).containsExactly("Morning" to listOf("Roads", "Sun"))
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(a.lib.shown()).containsExactly("Late night" to listOf("Gooey", "Angel"), "Morning" to listOf("Roads"), "Morning" to listOf("Roads", "Sun"))
     }
 
     @Test fun `the same likes on both sides ask nothing`() = runTest {
@@ -709,6 +808,74 @@ class AccountRepositoryTest {
         assertThat(a.signedIn.hasRecoveryCode).isFalse()
     }
 
+    // ------------------------------------------------------------------------------------------------ a phone's own name
+
+    /** The name [p]'s label carries, as phone [a] verifies it from the space. */
+    private suspend fun nameSeenByA(p: Phone): String {
+        a.repo.refresh()
+        return a.linked().devices.single { it.id == p.me }.name
+    }
+
+    @Test fun `a renamed phone signs out of this phone and back in - it joins under the name it was given`() = runTest {
+        aCreates()
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(b.repo.rename(b.me, "Kitchen phone")).isEqualTo(WebLinkResult.Ok)
+        assertThat(nameSeenByA(b)).isEqualTo("Kitchen phone")
+
+        assertThat(b.accounts.signOut()).isEqualTo(ok)
+        assertThat(b.store.id).isNull() // the identity went with the link
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+
+        assertThat(b.store.id!!.name).isEqualTo("Kitchen phone")
+        assertThat(nameSeenByA(b)).isEqualTo("Kitchen phone")
+    }
+
+    @Test fun `a renamed phone put out by sign out everywhere signs in again under the name it was given`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        assertThat(b.repo.rename(b.me, "Kitchen phone")).isEqualTo(WebLinkResult.Ok)
+
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(ok)
+        b.accounts.refresh()
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.accounts.signIn(NAME, NEW_PASSWORD, byCode = false)).isEqualTo(ok)
+
+        assertThat(nameSeenByA(b)).isEqualTo("Kitchen phone")
+    }
+
+    @Test fun `a renamed phone keeps its name for a new account and for a code`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        assertThat(b.repo.rename(b.me, "Kitchen phone")).isEqualTo(WebLinkResult.Ok)
+        assertThat(b.accounts.signOut()).isEqualTo(ok)
+
+        // A new account of its own: a new space with itself in it, under the name it was given.
+        assertThat(b.accounts.create("listener_two", PASSWORD, false)).isEqualTo(ok)
+        b.repo.refresh()
+        assertThat(b.linked().devices.map { it.name }).containsExactly("Kitchen phone")
+        assertThat(b.accounts.deleteAccount(PASSWORD)).isEqualTo(ok)
+        assertThat(b.store.id).isNull()
+
+        // A code from a browser: the label it hands over names it so too.
+        val browser = FakeBrowser(server)
+        val link = browser.openCode()
+        server.onAnswered = { slot ->
+            browser.readAnswer(slot)
+            browser.reply()
+        }
+        b.session.open(link)
+        assertThat(b.session.confirm()).isEqualTo(PairingState.Linked(browser.name, browser.deviceId))
+        assertThat(browser.answer!!.label.name).isEqualTo("Kitchen phone")
+    }
+
+    @Test fun `a phone never renamed keeps joining under its model`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        assertThat(b.accounts.signOut()).isEqualTo(ok)
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(nameSeenByA(b)).isEqualTo("Pixel 6")
+    }
+
     @Test fun `sign out of this phone - it leaves the account's devices, the account and the other phone stay`() = runTest {
         a.lib.like(song("A"))
         aCreates()
@@ -764,14 +931,16 @@ class AccountRepositoryTest {
     @Test fun `deleting the account never says unlinked from a browser, even when a sync meets the deleted space first`() = runTest {
         a.link() // a browser in the space: an unlink would name it
         aCreates()
-        // This phone's own sync reaches the server between the deletion and the phone's wipe, and meets `401 revoked`.
+        // This phone's own sync reaches the link right after the deletion: it waits for the link's lock, which the deletion
+        // holds through its wipe, and finds nothing left to unlink.
         val racing = object : SyncApi by server {
             override suspend fun accountDelete(auth: DeviceAuth, spaceId: String, body: AccountDeleteBody): SyncResult<Unit> =
-                server.accountDelete(auth, spaceId, body).also { a.repo.refresh() }
+                server.accountDelete(auth, spaceId, body).also { this@runTest.launch { a.repo.refresh() } }
         }
         val accounts = AccountRepository(racing, a.store, a.repo, a.keeper, quick, a.engine, { a.model })
         accounts.load()
         assertThat(accounts.deleteAccount(PASSWORD)).isEqualTo(ok)
+        testScheduler.advanceUntilIdle()
         assertThat(a.repo.status.value).isEqualTo(WebLinkStatus.NotLinked)
         assertThat(a.repo.notice.value).isNull()
         assertThat(accounts.state.value).isEqualTo(AccountState.SignedOut(linked = false))
@@ -781,6 +950,220 @@ class AccountRepositoryTest {
         server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
         assertThat(a.repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
         assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.unlinkedFrom("Firefox on Linux"))
+    }
+
+    // -- This phone's own ending whose answer was lost (review C5): said as its own, never as another device's -----------------
+
+    /** [a]'s link and account over [api] (the same files and library): a phone whose requests meet that network. */
+    private fun aOver(api: SyncApi): Pair<WebLinkRepository, AccountRepository> {
+        val repo = WebLinkRepository(api, a.store, a.keeper)
+        return repo to AccountRepository(api, a.store, repo, a.keeper, quick, null, { a.model })
+    }
+
+    @Test fun `C5 - a sign-out whose answer was lost is said as this phone's own when the link ends`() = runTest {
+        a.link() // a browser in the space: an unlink would name it
+        aCreates()
+        val (repo, accounts) = aOver(object : SyncApi by server {
+            override suspend fun removeDevice(auth: DeviceAuth, spaceId: String, deviceId: String): SyncResult<Unit> {
+                server.removeDevice(auth, spaceId, deviceId) // it lands...
+                return SyncResult.Unreachable("answer lost") // ...and the answer never comes back
+            }
+        })
+        accounts.load()
+        assertThat(accounts.signOut()).isEqualTo(failed(AccountProblem.Offline))
+
+        // The next read of the space finds this phone out: that is its own sign-out.
+        assertThat(repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_HERE)
+        assertThat(a.store.space()).isNull()
+    }
+
+    /** [a]'s account repository over [api], with [a]'s own link, files and mirror. */
+    private suspend fun aAccountsOver(api: SyncApi) = AccountRepository(api, a.store, a.repo, a.keeper, quick, a.engine, { a.model }).also { it.load() }
+
+    /** A Delete whose answer was lost: what the server did is [landed] (the whole deletion, or nothing at all). */
+    private fun deleteAnswerLost(landed: Boolean) = object : SyncApi by server {
+        override suspend fun accountDelete(auth: DeviceAuth, spaceId: String, body: AccountDeleteBody): SyncResult<Unit> {
+            if (landed) server.accountDelete(auth, spaceId, body)
+            return SyncResult.Unreachable("answer lost")
+        }
+    }
+
+    /** The Worker deletes the account, then the space: a 5xx between the two leaves the space answering as a member. */
+    private val deleteStopsHalfWay = object : SyncApi by server {
+        override suspend fun accountDelete(auth: DeviceAuth, spaceId: String, body: AccountDeleteBody): SyncResult<Unit> {
+            val name = server.spaces.getValue(spaceId).account!!
+            server.accounts.remove(name)
+            return SyncResult.Error(503, SyncErrorCode.UNAVAILABLE)
+        }
+    }
+
+    @Test fun `M3 - a deletion whose answer was lost and whose space is gone says only what is sure`() = runTest {
+        a.link()
+        aCreates()
+        val accounts = aAccountsOver(deleteAnswerLost(landed = true))
+        assertThat(accounts.deleteAccount(PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        assertThat(server.accounts).isEmpty()
+
+        // `401 revoked` is the same for a space that went with its account and a phone another device signed out.
+        assertThat(a.repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.DELETE_UNSURE)
+    }
+
+    @Test fun `M3 - a deletion that never landed, then a sign-out by another device, is never said as done`() = runTest {
+        a.link()
+        aCreates()
+        val accounts = aAccountsOver(deleteAnswerLost(landed = false))
+        assertThat(accounts.deleteAccount(PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        assertThat(server.accounts).containsKey(NAME)
+
+        // Another device signs this phone out before it read the space again.
+        server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
+        assertThat(a.repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.DELETE_UNSURE)
+    }
+
+    @Test fun `M3 - a deletion an account route showed never landed leaves no mark - a later sign-out is another device's`() = runTest {
+        a.link()
+        aCreates()
+        val accounts = aAccountsOver(deleteAnswerLost(landed = false))
+        assertThat(accounts.deleteAccount(PASSWORD)).isEqualTo(failed(AccountProblem.Offline))
+        assertThat(a.repo.refresh()).isEqualTo(WebLinkResult.Ok) // the space, then GET /account: the account is there
+        assertThat(a.file.saved!!.ending).isNull()
+
+        server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
+        assertThat(a.repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
+    }
+
+    @Test fun `M3 - a deletion that stopped half way is confirmed by the next mirror run - this phone leaves and says so`() = runTest {
+        a.link()
+        aCreates()
+        a.sync()
+        val sid = a.store.space()!!.spaceId
+        val me = a.me
+        val accounts = aAccountsOver(deleteStopsHalfWay)
+        assertThat(accounts.deleteAccount(PASSWORD)).isNotEqualTo(ok)
+        assertThat(server.accounts).isEmpty()
+        assertThat(server.spaces).containsKey(sid) // the space still answers this phone as a member
+
+        a.sync()
+        assertThat(a.store.space()).isNull()
+        assertThat(server.spaces.getValue(sid).devices).doesNotContainKey(me)
+        assertThat(a.repo.notice.value).isEqualTo(WebLinkCopy.ACCOUNT_DELETED)
+        accounts.load()
+        assertThat(accounts.state.value).isEqualTo(AccountState.SignedOut(linked = false))
+    }
+
+    @Test fun `M3 - Delete again after one that stopped half way finishes it`() = runTest {
+        a.link()
+        aCreates()
+        val sid = a.store.space()!!.spaceId
+        val me = a.me
+        assertThat(aAccountsOver(deleteStopsHalfWay).deleteAccount(PASSWORD)).isNotEqualTo(ok)
+
+        // The account is gone, the space answers 404 no_account: the deletion is done, and this phone leaves the space.
+        assertThat(a.accounts.deleteAccount(PASSWORD)).isEqualTo(ok)
+        assertThat(a.store.space()).isNull()
+        assertThat(server.spaces.getValue(sid).devices).doesNotContainKey(me)
+        assertThat(a.state).isEqualTo(AccountState.SignedOut(linked = false))
+    }
+
+    @Test fun `M4 - a phone in an account's space by a code says it was signed out, even when the app started again`() = runTest {
+        a.link()
+        // Another device made the space an account's; this phone was never signed in (it is in by the code).
+        val sid = a.store.space()!!.spaceId
+        server.spaces.getValue(sid).account = "someone_else"
+        assertThat(a.repo.refresh()).isEqualTo(WebLinkResult.Ok)
+        assertThat(a.file.saved).isNull()
+
+        // A fresh process (a background run): nothing held in memory.
+        val keeper = AccountKeeper(a.file, a.store)
+        val repo = WebLinkRepository(server, a.store, keeper)
+        server.spaces.getValue(sid).devices.remove(a.me)
+        assertThat(repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
+    }
+
+    @Test fun `C5 - a sign-out that never landed leaves no mark, and a later removal is not said as this phone's own`() = runTest {
+        a.link()
+        aCreates()
+        val (repo, accounts) = aOver(object : SyncApi by server {
+            override suspend fun removeDevice(auth: DeviceAuth, spaceId: String, deviceId: String): SyncResult<Unit> =
+                SyncResult.Unreachable("offline") // never reached the server
+        })
+        accounts.load()
+        assertThat(accounts.signOut()).isEqualTo(failed(AccountProblem.Offline))
+        // A read of the space as its member: the sign-out never landed.
+        assertThat(repo.refresh()).isEqualTo(WebLinkResult.Ok)
+
+        // Later another device signs this phone out.
+        server.spaces.getValue(a.store.space()!!.spaceId).devices.remove(a.me)
+        assertThat(repo.refresh()).isInstanceOf(WebLinkResult.Unlinked::class.java)
+        assertThat(repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
+    }
+
+    // -- Your Stash after "Sign out of this phone" ---------------------------------------------------------------------------
+
+    @Test fun `signing out of this phone shows signed out at once, while a mirror run still holds the mirror`() = runTest {
+        a.link()
+        aCreates()
+        // A mirror run (Your Stash starts one each time it opens) waits on the network, holding the mirror.
+        val entered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : SyncApi by server {
+            override suspend fun space(auth: DeviceAuth, spaceId: String): SyncResult<com.stash.core.data.weblink.SpaceInfo> {
+                entered.complete(Unit)
+                gate.await()
+                return server.space(auth, spaceId)
+            }
+        }
+        val engine = MirrorEngine(slow, a.store, a.repo, a.records, a.lib, { clock }, { "m_slowrun000000000" })
+        val accounts = AccountRepository(server, a.store, a.repo, a.keeper, quick, engine, { a.model })
+        accounts.load()
+        assertThat(accounts.state.value).isInstanceOf(AccountState.SignedIn::class.java)
+        val run = launch { engine.sync() }
+        withContext(Dispatchers.Default) { withTimeout(5_000) { entered.await() } }
+
+        val out = launch { accounts.signOut() }
+        // The page shows the signed-out layout as soon as this phone is out, not once the run lets go of the mirror.
+        val shown = withContext(Dispatchers.Default) { withTimeoutOrNull(5_000) { accounts.state.first { it is AccountState.SignedOut } } }
+        gate.complete(Unit)
+        out.join()
+        run.join()
+        assertThat(shown).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(accounts.state.value).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(engine.status.value.linked).isFalse()
+    }
+
+    // -- The account ended on another device: said as what happened, naming no device that did nothing ----------------------
+
+    @Test fun `signed out everywhere on another device - this phone says it was signed out of its Stash`() = runTest {
+        a.link() // a browser in the space: the old notice named it
+        aCreates()
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(ok)
+
+        b.accounts.refresh()
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
+    }
+
+    @Test fun `the account deleted on another device - this phone says it was signed out of its Stash`() = runTest {
+        a.link()
+        aCreates()
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(a.accounts.deleteAccount(PASSWORD)).isEqualTo(ok)
+
+        b.accounts.refresh()
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.repo.notice.value).isEqualTo(WebLinkCopy.SIGNED_OUT_ELSEWHERE)
+    }
+
+    @Test fun `C5 - a wrong password leaves no mark of a deletion`() = runTest {
+        aCreates()
+        assertThat(a.accounts.deleteAccount("not the password!")).isEqualTo(failed(AccountProblem.Denied))
+        assertThat(a.file.saved!!.ending).isNull()
     }
 
     @Test fun `the account page's facts come from the server - the choice, the code, the expiry`() = runTest {

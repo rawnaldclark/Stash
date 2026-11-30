@@ -4,8 +4,9 @@
  * deleted name), and `f`, the wrong guesses still counted per network. An object per name gives uniqueness, per-name guessing
  * limits and self-expiry with no table of every account that could be listed or leaked in one piece (design §8).
  *
- * The alarm deletes the account, and its space, 122 days after it was last seen; it also ends a deleted name's 30-day hold,
- * and clears the guesses counted for a name that has no account. The object holds no timers or promises between requests.
+ * The alarm deletes the account, and its space, 122 days after it was last seen; it also ends a deleted name's 30-day hold
+ * (deleting that account's space first, should it still be there), and clears the guesses counted for a name that has no
+ * account. The object holds no timers or promises between requests.
  */
 import {
     changePassword, changeRecovery, claimTicket, createAccount, expireAccount, holdOver, loginAccount, nextAlarm, ownsSpace,
@@ -110,7 +111,8 @@ export class Account {
     }
 
     /**
-     * Expiry, the end of a hold, and old guesses. An expired account's space is deleted first: if the space can't be reached
+     * Expiry, the end of a hold, and old guesses. An expired account's space is deleted first, and so is a deleted one's
+     * that is somehow still there when its hold ends: if the space can't be reached
      * nothing is deleted, the account stays whole, and the alarm is set again for an hour later (by hand: the runtime's own
      * retries of a failed alarm end after a few tries, and an account must not outlive its expiry for good).
      */
@@ -128,7 +130,20 @@ export class Account {
             }
             a = e.state;
         }
-        if (holdOver(a, now)) a = null;
+        if (holdOver(a, now)) {
+            // The deleted account's space goes before its name is let go. It went at the deletion, or the space's daily check
+            // took it ("deleted"); this catches one whose deletion never arrived. Once the name is free that check answers
+            // "no" and only takes the mark off, so the other devices would stay in a deleted account's space. `dissolve` obeys
+            // only a space that still names this account, and answers the same for one that is gone.
+            try {
+                await rpc(this.env.SPACES.get(this.env.SPACES.idFromName(a.spaceId)), "dissolve", { name: a.name });
+            } catch (err) {
+                console.error(err);
+                await this.ctx.storage.setAlarm(now + EXPIRY_RETRY_MS);
+                return;
+            }
+            a = null;
+        }
         const f = pruneFails(await this.fails(), now);
         const next = nextAlarm(a, f, now);
         if (next === null) {

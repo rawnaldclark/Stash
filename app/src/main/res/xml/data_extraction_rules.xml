@@ -2,12 +2,18 @@
 <!--
     Android 12+ backup and device-to-device transfer. allowBackup="false" stops cloud backup, but not a device-to-device transfer
     when targeting API 31+. Link Stash on the web's state (stash_sync.db, its sealed keys, the Tink keyset prefs that seal them,
-    the handoff and inbox prefs, the mirror's state and a Stash account's sealed key in no_backup/) must never move to another phone: its keys are bound to this phone's Keystore, so a copied link could
+    the handoff and inbox prefs, the mirror's state, the link's notes, the phone's own name and a Stash account's sealed key in no_backup/) must never move to another phone: its keys are bound to this phone's Keystore, so a copied link could
     neither be used nor cleanly removed (link-sync spec §4.4).
     The user's own add-ons (user_addons: links, tokens and their own Tidal server) are sealed with the same keys and are
     logins all the same: a new phone adds them again (add-ons phase 4 §2.10).
     What Stash keeps about add-ons goes with them: the manifests it kept (addon_manifests) name add-ons whose entries do
     not come along and would never be cleaned up, and the signed list (addon_index) is fetched again on the new phone.
+    Every other sign-in goes too, as in the app's own settings backup (DatabaseBackupManager.NEVER_BACKED_UP): the Qobuz
+    login (qbdlx_creds), the Spotify, YouTube, SoundCloud and Discord sign-ins (auth_tokens), the Last.fm session
+    (lastfm_session), the ListenBrainz token (listenbrainz) and this install's own pass for Stash's Tidal
+    (tidal_install_pass). A new phone signs in or registers again.
+    And the three that were already left out of the app's own backup but not of this one: the Community key
+    (community_preference), the Ko-fi supporter token (supporter) and the download queue's Pause (download_queue_state).
 -->
 <data-extraction-rules>
     <cloud-backup>
@@ -21,9 +27,19 @@
         <exclude domain="sharedpref" path="weblink_mirror.xml" />
         <exclude domain="root" path="no_backup/stash_mirror.json.gz" />
         <exclude domain="root" path="no_backup/stash_account.bin" />
+        <exclude domain="root" path="no_backup/stash_link_notes.json" />
+        <exclude domain="root" path="no_backup/stash_device_name.txt" />
         <exclude domain="file" path="datastore/user_addons.preferences_pb" />
         <exclude domain="file" path="datastore/addon_manifests.preferences_pb" />
         <exclude domain="file" path="datastore/addon_index.preferences_pb" />
+        <exclude domain="file" path="datastore/qbdlx_creds.preferences_pb" />
+        <exclude domain="file" path="datastore/auth_tokens.preferences_pb" />
+        <exclude domain="file" path="datastore/lastfm_session.preferences_pb" />
+        <exclude domain="file" path="datastore/listenbrainz.preferences_pb" />
+        <exclude domain="file" path="datastore/tidal_install_pass.preferences_pb" />
+        <exclude domain="file" path="datastore/community_preference.preferences_pb" />
+        <exclude domain="file" path="datastore/supporter.preferences_pb" />
+        <exclude domain="file" path="datastore/download_queue_state.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="database" path="stash_sync.db" />
@@ -36,8 +52,18 @@
         <exclude domain="sharedpref" path="weblink_mirror.xml" />
         <exclude domain="root" path="no_backup/stash_mirror.json.gz" />
         <exclude domain="root" path="no_backup/stash_account.bin" />
+        <exclude domain="root" path="no_backup/stash_link_notes.json" />
+        <exclude domain="root" path="no_backup/stash_device_name.txt" />
         <exclude domain="file" path="datastore/user_addons.preferences_pb" />
         <exclude domain="file" path="datastore/addon_manifests.preferences_pb" />
         <exclude domain="file" path="datastore/addon_index.preferences_pb" />
+        <exclude domain="file" path="datastore/qbdlx_creds.preferences_pb" />
+        <exclude domain="file" path="datastore/auth_tokens.preferences_pb" />
+        <exclude domain="file" path="datastore/lastfm_session.preferences_pb" />
+        <exclude domain="file" path="datastore/listenbrainz.preferences_pb" />
+        <exclude domain="file" path="datastore/tidal_install_pass.preferences_pb" />
+        <exclude domain="file" path="datastore/community_preference.preferences_pb" />
+        <exclude domain="file" path="datastore/supporter.preferences_pb" />
+        <exclude domain="file" path="datastore/download_queue_state.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

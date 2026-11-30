@@ -119,17 +119,21 @@ internal object ListeningLabels {
 
     /**
      * Where a listen came from when it wasn't this phone, as a short tag for its row: null for this
-     * phone's own. Imports name their service; everything else from another device is Stash on the
-     * web (the web player, its mirror, a library file sent from it).
+     * phone's own. Imports name their service, and a Stash on the web library file says "Web". A
+     * listen from another device of this Stash (mirrored, or sent) is named as this phone knows that
+     * device ([names]: its verified device list, by device id, with this phone's nicknames), as the
+     * desktop and the web do; a device not in that list (removed since, or not verified here) is
+     * "Another device", never a guess at what it was.
      */
-    fun origin(originDevice: String?): String? = when {
+    fun origin(originDevice: String?, names: Map<String, String>): String? = when {
         originDevice == null -> null
         originDevice == "import:lastfm" -> "Last.fm"
         originDevice == "import:listenbrainz" -> "ListenBrainz"
-        else -> "Web"
+        originDevice == ORIGIN_FILE -> "Web"
+        else -> names[originDevice]?.trim()?.takeIf { it.isNotEmpty() } ?: ANOTHER_DEVICE
     }
 
-    /** A History row's trailing text: "9:41 PM", or "Web · 9:41 PM" for a listen from elsewhere. */
+    /** A History row's trailing text: "9:41 PM", or "Studio Laptop · 2:23 AM" for a listen from elsewhere. */
     fun rowTrailing(time: String, origin: String?): String = if (origin == null) time else "$origin · $time"
 
     /**
@@ -153,4 +157,10 @@ internal object ListeningLabels {
     }
 
     private const val MINUTES_PER_DAY = 1440
+
+    /** The `origin_device` of plays imported from a Stash library file (`WebLibraryImporter.ORIGIN_FILE`). */
+    private const val ORIGIN_FILE = com.stash.core.data.weblibrary.WebLibraryImporter.ORIGIN_FILE
+
+    /** A device this phone has no name for: the desktop's words ("another device"), at the start of a row's tag. */
+    private const val ANOTHER_DEVICE = "Another device"
 }
