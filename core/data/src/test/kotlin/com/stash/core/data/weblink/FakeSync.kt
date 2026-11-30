@@ -626,6 +626,8 @@ class FakeSyncServer : SyncApi {
     override suspend fun putSnapshot(auth: DeviceAuth, spaceId: String, uptoSeq: Long, part: Int, count: Int, env: SyncEnvelope): SyncResult<SnapshotPut> {
         calls += "putSnapshot:$uptoSeq:$part/$count"
         forced("putSnapshot")?.let { return it }
+        // Another device took the staging over: every part of this upload is answered `complete: false`, nothing replaced.
+        if (snapshotTakenOver) return SyncResult.Ok(SnapshotPut(false))
         val (space, _) = member(auth, spaceId) ?: return err(401, SyncErrorCode.REVOKED)
         if (space.rotationDue) return err(409, SyncErrorCode.ROTATION_DUE)
         if (env.e != space.epoch) return err(409, SyncErrorCode.EPOCH)
@@ -641,6 +643,9 @@ class FakeSyncServer : SyncApi {
         space.compactDue = false
         return SyncResult.Ok(SnapshotPut(true))
     }
+
+    /** Each snapshot part is answered `complete: false`, as when another device took the staging over (review M1). */
+    var snapshotTakenOver = false
 
     override suspend fun snapshotPart(auth: DeviceAuth, spaceId: String, part: Int): SyncResult<SnapshotPartInfo> {
         calls += "snapshotPart:$part"

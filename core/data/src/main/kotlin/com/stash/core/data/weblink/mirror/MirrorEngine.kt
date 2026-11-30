@@ -1430,9 +1430,10 @@ class MirrorEngine internal constructor(
                 throw ApiError(SyncResult.Error(413, SyncErrorCode.SPACE_FULL))
             }
             var stale = false
+            var landed = false
             for ((p, env) in envs.withIndex()) {
                 when (val res = api.putSnapshot(c.auth, c.sp.spaceId, uptoSeq, p, envs.size, env)) {
-                    is SyncResult.Ok -> Unit
+                    is SyncResult.Ok -> landed = res.value.complete
                     is SyncResult.Error -> if (res.code == SyncErrorCode.STALE && i == 0) {
                         stale = true
                         break
@@ -1443,6 +1444,10 @@ class MirrorEngine internal constructor(
                 }
             }
             if (stale) continue
+            // The last part answered `complete: false`: another device took the staging over (or a key change cleared it), so
+            // this snapshot replaced nothing. Nothing moves and no key goes for it (review M1, sync-v1 §3.5): a later run
+            // uploads again. (Asked for the whole log, the batch then meets `409 compact` again and the run stops there.)
+            if (!landed) return
             r.snapUpto = uptoSeq
             r.snapEpoch = maxOf(r.snapEpoch, c.sp.epoch)
             r.logBytes = 0

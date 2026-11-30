@@ -1040,6 +1040,25 @@ class MirrorEngineTest {
         assertThat(web.snapshot()!!.likes.filter { it.on }.map { it.s.title }).containsAtLeast("A", "B", "C")
     }
 
+    @Test fun `M1 - a snapshot another device took over is never taken for one that landed - no key goes for it`() = runTest {
+        link()
+        likesMirroring()
+        val space = server.spaces.getValue(web.spaceId)
+        space.devices["d_gone00000000000"] = FakeSyncServer.Dev("d_gone00000000000", "web", "x", "y", null)
+        repo.remove("d_gone00000000000")
+        assertThat(store.space()!!.epoch).isEqualTo(2)
+        server.snapshotTakenOver = true // each part of the upload answered complete: false
+        run()
+        assertThat(space.compactDue).isTrue()
+        assertThat(records.record!!.snapEpoch).isLessThan(2)
+        assertThat(store.space()!!.keyFor(1)).isNotNull()
+
+        server.snapshotTakenOver = false
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(space.compactDue).isFalse()
+        assertThat(store.space()!!.keyFor(1)).isNull()
+    }
+
     @Test fun `two key changes before a run - the browser's batches under the first key are still read, and the log compacts`() = runTest {
         link()
         likesMirroring()
