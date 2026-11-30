@@ -249,7 +249,7 @@ export class Space {
             if (SEALED.has(op) && m.rotationDue) return err(409, "rotation_due", "A device was removed: rotate the key first");
             switch (op) {
                 case "get": return this.info(m, me, now);
-                case "label": return this.setLabel(me, body);
+                case "label": return this.setLabel(m, me, body);
                 case "removeDevice": return this.removeDeviceOp(m, me, params.target, now);
                 // An account's space is deleted with its account (`DELETE /v1/account`, which also wants the password proof).
                 case "deleteSpace": return this.acct() ? err(409, "account", "This link belongs to an account: delete the account instead") : { status: 204, body: null, deleteSpace: true };
@@ -517,9 +517,15 @@ export class Space {
         return this.tx(() => !!this.meta() && this.acct()?.name === name);
     }
 
-    setLabel(me, body) {
+    /**
+     * A device's own label (a rename), only under the current key (sync-v1 §3.6): every client trusts a label of the current
+     * epoch alone and removes a device whose label is older at the next rotation, so a rename sealed just before a rotation
+     * landed must not replace the label that rotation carried forward. The device catches up and seals it again.
+     */
+    setLabel(m, me, body) {
         const labelCt = cleanBox(body?.labelCt, LIMITS.labelChars);
         if (!labelCt) return bad("Not a label");
+        if (labelCt.e !== m.epoch) return epochErr();
         this.sql.exec("UPDATE devices SET labelCt = ? WHERE id = ?", JSON.stringify(labelCt), me.id);
         return { status: 204, body: null };
     }
@@ -674,7 +680,8 @@ export class Space {
         if (body.labels !== undefined) {
             if (!body.labels || typeof body.labels !== "object" || Array.isArray(body.labels)) return bad("Not labels");
             labels = Object.entries(body.labels).map(([id, b]) => [id, ids.includes(id) ? cleanBox(b, LIMITS.labelChars) : null]);
-            if (labels.some(([, b]) => !b)) return bad("Not a label");
+            // Under the new key, as a rename's are (setLabel): a label left under an older one gets its device removed next time.
+            if (labels.some(([, b]) => !b || b.e !== epoch)) return bad("Not a label under the new key");
         }
         const oldConfig = this.one("SELECT serverAt FROM slots WHERE name = 'config'");
         let config = null;
