@@ -119,7 +119,8 @@ private val Context.tidalPassDataStore: DataStore<Preferences> by preferencesDat
  * **Until the add-on offers its check** (its `/register` answers 404 or 503), nothing changes: the access token, as
  * before. A pass the add-on refuses (a 401 on the v1 wire, [refused]) is let go and attestation runs again; refused
  * twice within [REFUSED_AGAIN_MS], the check is offered instead. The pass is kept in its own DataStore, never logged;
- * Android backups are off for the app.
+ * it is on the settings backup's and Android's transfer exclusion lists (`DatabaseBackupManager`,
+ * `data_extraction_rules.xml`), so a backup or a new phone never gets a copy.
  */
 @Singleton
 class TidalInstallPass internal constructor(

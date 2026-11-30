@@ -177,10 +177,10 @@ class TidalInstallPassTest {
         }
     }
 
-    @Test fun `no card when the check page can't be reached`() = runBlocking {
+    @Test fun `no card when the check page answers anything but 200, 404 or 503`() = runBlocking {
         chain = null
         server.enqueue(challengeAnswer())
-        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START))
+        server.enqueue(MockResponse().setResponseCode(500))
         val p = pass()
         p.ensure()
         assertNull(p.checkPage.value)
@@ -259,11 +259,13 @@ class TidalInstallPassTest {
     @Test fun `the solved check gets the pass`() = runBlocking {
         chain = null
         server.enqueue(challengeAnswer())
+        server.enqueue(page200())
         val p = pass()
         p.ensure()
         server.enqueue(passAnswer())
         assertEquals(CheckOutcome.Passed, p.registerWithTurnstile("TOKEN.x-y_z"))
-        server.takeRequest()
+        server.takeRequest() // the challenge
+        server.takeRequest() // the check page, asked for before the card
         val sent = Json.parseToJsonElement(server.takeRequest(1, TimeUnit.SECONDS)!!.body.readUtf8()).jsonObject
         assertEquals("android", sent["app"]!!.jsonPrimitive.content)
         assertEquals("turnstile", sent["proof"]!!.jsonObject["kind"]!!.jsonPrimitive.content)
