@@ -206,8 +206,11 @@ class WebSide(private val server: FakeSyncServer, private val browser: FakeBrows
 
     private fun keyFor(e: Int): ByteArray = if (e == epoch) k else grant.k
 
-    suspend fun post(vararg ops: MirrorOp) {
-        val env = SyncCrypto.seal(key(), spaceId, epoch, SyncCrypto.Place.LOG, MirrorWire.opsJson(id, ops.toList()))
+    suspend fun post(vararg ops: MirrorOp) = postText(MirrorWire.opsJson(id, ops.toList()))
+
+    /** A batch of exactly [text] (a newer format, say). */
+    suspend fun postText(text: String) {
+        val env = SyncCrypto.seal(key(), spaceId, epoch, SyncCrypto.Place.LOG, text)
         val r = server.postLog(browser.auth, spaceId, env)
         check(r is SyncResult.Ok) { "post: $r" }
     }

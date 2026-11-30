@@ -247,6 +247,41 @@ class MirrorEngineTest {
         assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>().map { it.id to it.name }).contains(mid to "Mine")
     }
 
+    // -- What a pull applied is saved page by page (review M-a): an entry read again would undo an edit made here since ---------
+
+    @Test fun `M-a - a run that stops after a page of the log keeps what it applied - a like given again here is never undone`() = runTest {
+        link()
+        likesMirroring()
+        server.logPage = 1
+        web.wall = server.serverNow + 60_000
+        web.post(MirrorOp.Like(song("B"), false, web.at())) // the browser unlikes B
+        val unlike = web.head
+        web.post(MirrorOp.Like(song("D"), true, web.at())) // on the next page
+        server.failLogAfter = unlike // that page never comes
+        assertThat(run()).isNotEqualTo(MirrorRun.Done)
+        assertThat(lib.likedTitles()).doesNotContain("B")
+
+        server.failLogAfter = null
+        lib.like(song("B")) // the listener likes it again
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(lib.likedTitles()).containsAtLeast("B", "D")
+        assertThat(likeOps(me).last { it.s.title == "B" }.on).isTrue()
+    }
+
+    @Test fun `M-a - an entry in a newer format stops its page, and what the page applied before it stays applied`() = runTest {
+        link()
+        likesMirroring()
+        web.wall = server.serverNow + 60_000
+        web.post(MirrorOp.Like(song("B"), false, web.at()))
+        val unlike = web.head
+        web.postText(MirrorWire.opsJson(web.id, listOf(MirrorOp.Like(song("E"), true, web.at()))).replace("\"v\":1", "\"v\":9"))
+        assertThat(run()).isInstanceOf(MirrorRun.Failed::class.java)
+        assertThat(lib.likedTitles()).doesNotContain("B")
+        // Saved up to the unlike: the next run never reads it again over a like given here meanwhile.
+        assertThat(records.record!!.seen).isEqualTo(unlike)
+        assertThat(records.record!!.baseLikes.single { it.s.title == "B" }.on).isFalse()
+    }
+
     @Test fun `a like the phone can't hold isn't sent back as an unlike`() = runTest {
         link()
         lib.unholdable += "Ghost"

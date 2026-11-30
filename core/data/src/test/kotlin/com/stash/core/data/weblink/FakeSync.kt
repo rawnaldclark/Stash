@@ -594,13 +594,20 @@ class FakeSyncServer : SyncApi {
         return SyncResult.Ok(SlotWritten(serverNow))
     }
 
+    /** How many entries one log page holds (the Worker's is larger; a test makes pages of one). */
+    var logPage = 200
+
+    /** A read of the log after this position answers 503 (the page never comes). */
+    var failLogAfter: Long? = null
+
     override suspend fun logAfter(auth: DeviceAuth, spaceId: String, seq: Long): SyncResult<LogPage> {
         calls += "logAfter:$seq"
         forced("logAfter")?.let { return it }
+        if (seq == failLogAfter) return err(503, SyncErrorCode.UNAVAILABLE)
         val (space, _) = member(auth, spaceId) ?: return err(401, SyncErrorCode.REVOKED)
         if (seq < space.snapUpto) return err(409, SyncErrorCode.SNAPSHOT)
         val after = space.log.filter { it.seq > seq }
-        return SyncResult.Ok(LogPage(after.take(200), space.head, after.size > 200))
+        return SyncResult.Ok(LogPage(after.take(logPage), space.head, after.size > logPage))
     }
 
     /** Runs once before the next post, by anyone: another device's batch landing between a device's pull and its push. */

@@ -649,25 +649,50 @@ class MirrorEngine internal constructor(
         return SongIndex.of(diff.map { it.s to true })
     }
 
+    /**
+     * Reads what the others wrote (the snapshot when this phone is behind it, then the log, page by page) and applies it.
+     *
+     * Saved after the snapshot and after each page applied whole, and when an entry stops its page before anything of it is
+     * applied (a key to settle, a newer format), with what the page applied before it (review M-a, sync-v1 §5.4 "Saving a run").
+     * A later page that fails must not make the next run read again what this one applied: read again over an edit made here
+     * in between, an unlike would take away the like the listener gave the song again (and a browser's live op would go on to
+     * the services a second time). Never ahead of the library: every library write of what was applied is in by then. Per
+     * page, not per entry: the record is one gzip file of the whole view.
+     */
     private suspend fun pull(c: Ctx) {
         val r = c.r
         val snap = c.info.snapshot?.takeIf { it.parts > 0 }
         // A snapshot now covers what this phone couldn't read, written by a device that could: the view starts from it again.
         val closes = snap != null && r.gaps.isNotEmpty() && r.gaps.max() <= snap.uptoSeq && c.sp.keyFor(snap.epoch) != null
-        if (snap != null && (r.seen < snap.uptoSeq || closes)) readSnapshot(c, snap)
+        if (snap != null && (r.seen < snap.uptoSeq || closes)) {
+            readSnapshot(c, snap)
+            records.save(r)
+        }
         for (page in 0 until 1_000) {
             val res = api.logAfter(c.auth, c.sp.spaceId, r.seen)
             if (res is SyncResult.Error && res.code == SyncErrorCode.SNAPSHOT) {
                 c.info = api.space(c.auth, c.sp.spaceId).get()
                 val again = c.info.snapshot?.takeIf { it.parts > 0 } ?: throw ApiError(res)
                 readSnapshot(c, again)
+                records.save(r)
                 continue
             }
             val pageBody = res.get()
-            for (e in pageBody.entries) {
-                if (e.seq <= r.seen) continue
-                applyEntry(c, e)
+            val from = r.seen
+            try {
+                for (e in pageBody.entries) {
+                    if (e.seq <= r.seen) continue
+                    applyEntry(c, e)
+                }
+            } catch (x: Settle) {
+                // Stopped before anything of that entry was applied ([keyOrSettle] is its first step): the ones before it are.
+                if (r.seen > from) records.save(r)
+                throw x
+            } catch (x: MirrorWireException) {
+                if (x.newer && r.seen > from) records.save(r)
+                throw x
             }
+            if (r.seen > from) records.save(r)
             if (!pageBody.more || pageBody.entries.isEmpty()) break
         }
     }
