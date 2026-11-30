@@ -1,7 +1,9 @@
 package com.stash.core.data.weblink.store
 
+import com.stash.core.data.weblink.WebLinkRepository
 import java.nio.ByteBuffer
 import java.security.PrivateKey
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -156,7 +158,18 @@ interface WebLinkStore {
     /** Makes this device's id, token and long-term key (the first link); replaces any earlier identity. */
     suspend fun createIdentity(name: String): LinkIdentity
 
+    /** This phone's name in its label, after a rename. Also remembered apart from the link ([rememberedName]). */
     suspend fun setName(name: String)
+
+    /**
+     * The name this phone last went by in its label (the one the listener gave it, else its model), or null when it never had
+     * one. Kept apart from the link: it outlives [wipe] (a sign-out, a "sign out everywhere" from another device, a deletion),
+     * so a phone that joins again (a sign-in, a code, a new account) seals its label under that name, never its model again
+     * ([nameForNewIdentity]). As the computer does, which keeps its device, name included, when its link ends. Never synced,
+     * never in a backup (a backup restored on another phone must not bring this one's name). Null as well when it can't be
+     * read just now: the model then stands in.
+     */
+    suspend fun rememberedName(): String? = null
 
     suspend fun space(): LinkedSpace?
 
@@ -175,7 +188,10 @@ interface WebLinkStore {
      */
     val rosterVersion: StateFlow<Long>
 
-    /** Unlinked: forgets the space, the roster, the identity and the device key. The library is never touched. */
+    /**
+     * Unlinked: forgets the space, the roster, the identity and the device key. The library is never touched, and neither is
+     * the phone's name ([rememberedName]), which is remembered here as it was.
+     */
     suspend fun wipe()
 
     /**
@@ -186,4 +202,21 @@ interface WebLinkStore {
 
     /** Writes [notes] (only for the space this phone is in; others are dropped). Throws when they can't be kept. */
     suspend fun saveNotes(notes: LinkNotes) = Unit
+}
+
+/**
+ * The name a new identity of this phone takes, for the label it seals when it joins (a sign-in, a code, a new account): the
+ * name it went by before ([WebLinkStore.rememberedName]: a rename outlives a sign-out), else [model] ("Pixel 6"), else
+ * "Phone". Cleaned as every label name is ([com.stash.core.data.weblink.WebLinkRepository.cleanName]). A remembered name that
+ * can't be read just now never stops a join: the model stands in.
+ */
+suspend fun WebLinkStore.nameForNewIdentity(model: String): String {
+    val kept = try {
+        rememberedName()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+    return kept?.let(WebLinkRepository::cleanName) ?: WebLinkRepository.cleanName(model) ?: "Phone"
 }

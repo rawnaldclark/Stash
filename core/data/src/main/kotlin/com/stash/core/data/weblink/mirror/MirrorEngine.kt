@@ -1238,8 +1238,10 @@ class MirrorEngine internal constructor(
         val reasked = r.answer != null && answer == null && r.answer!!.since == kc.since
         if (r.answer != null && answer == null) r.answer = null
         val choice = when {
-            there.isEmpty() || (n.onlyA == 0 && n.onlyB == 0) -> FirstMergeChoice.COMBINE
-            here.isEmpty() -> FirstMergeChoice.THEIRS
+            // Not asked (sync-v1 §7.4) when nothing is there, or nothing here is missing there (the same songs on both sides,
+            // or none here): Combine then only adds the space's extras here, where "Use theirs" would end too, and nothing of
+            // this phone's is left out. "0 of yours aren't in it yet" is no question.
+            there.isEmpty() || n.onlyA == 0 -> FirstMergeChoice.COMBINE
             answer != null -> answer.choice
             else -> null
         }

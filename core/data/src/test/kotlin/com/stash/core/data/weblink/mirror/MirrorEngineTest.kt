@@ -93,6 +93,34 @@ class MirrorEngineTest {
         assertThat(engine.status.value.question).isNull()
     }
 
+    @Test fun `every like here is already there - no question, the other side's extras come here (as Combine)`() = runTest {
+        link()
+        lib.like(song("B"))
+        lib.like(song("D"))
+        web.configure(likes = Dir.BOTH)
+        val since = web.head
+        web.post(*listOf("A", "B", "C", "D").map { MirrorOp.Like(song(it), true, web.at()) }.toTypedArray(), MirrorOp.Joined(Kind.LIKES, since))
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(engine.status.value.question).isNull()
+        assertThat(lib.likedTitles()).containsExactly("A", "B", "C", "D")
+        // Nothing of this phone's was missing there: no like to send, only the `joined` mark.
+        assertThat(likeOps(me)).isEmpty()
+        assertThat(web.ops(me).filterIsInstance<MirrorOp.Joined>().single().kind).isEqualTo(Kind.LIKES)
+        assertThat(engine.status.value.joined).contains(Kind.LIKES)
+    }
+
+    @Test fun `web to phone only, every like here already there - Add and Replace end the same, so neither is asked`() = runTest {
+        link()
+        lib.like(song("A"))
+        web.configure(likes = Dir.TO_PHONE)
+        val since = web.head
+        web.post(MirrorOp.Like(song("A"), true, web.at()), MirrorOp.Like(song("B"), true, web.at()), MirrorOp.Joined(Kind.LIKES, since))
+        run()
+        assertThat(engine.status.value.question).isNull()
+        assertThat(lib.likedTitles()).containsExactly("A", "B")
+        assertThat(likeOps(me)).isEmpty()
+    }
+
     @Test fun `Use the browser's, the phone's extras go, except a Spotify like it can't undo, which isn't sent back`() = runTest {
         link()
         lib.like(song("S"), external = true)

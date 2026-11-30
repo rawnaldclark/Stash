@@ -433,6 +433,20 @@ class AccountRepositoryTest {
         assertThat(b.engine.status.value.question).isNull()
     }
 
+    @Test fun `none of this phone's likes missing from the account - no question, the account's extras come here`() = runTest {
+        for (t in listOf("Song 1", "Song 2", "Song 3")) a.lib.like(song(t))
+        aCreates()
+        a.sync()
+        // "This phone has 0 that aren't in it yet": Combine would only add the account's, so nothing is asked.
+        b.lib.like(song("Song 2"))
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        b.accounts.firstSync()
+        assertThat(b.engine.status.value.question).isNull()
+        assertThat(b.lib.likedTitles()).containsExactly("Song 1", "Song 2", "Song 3")
+        a.sync()
+        assertThat(a.lib.likedTitles()).containsExactly("Song 1", "Song 2", "Song 3")
+    }
+
     @Test fun `a phone waits for the likes of whoever turned them on, whatever kind of device that is`() = runTest {
         a.lib.like(song("A"))
         aCreates()
@@ -792,6 +806,74 @@ class AccountRepositoryTest {
         assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(ok)
         assertThat(server.accounts.getValue(NAME).recHash).isNull()
         assertThat(a.signedIn.hasRecoveryCode).isFalse()
+    }
+
+    // ------------------------------------------------------------------------------------------------ a phone's own name
+
+    /** The name [p]'s label carries, as phone [a] verifies it from the space. */
+    private suspend fun nameSeenByA(p: Phone): String {
+        a.repo.refresh()
+        return a.linked().devices.single { it.id == p.me }.name
+    }
+
+    @Test fun `a renamed phone signs out of this phone and back in - it joins under the name it was given`() = runTest {
+        aCreates()
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(b.repo.rename(b.me, "Kitchen phone")).isEqualTo(WebLinkResult.Ok)
+        assertThat(nameSeenByA(b)).isEqualTo("Kitchen phone")
+
+        assertThat(b.accounts.signOut()).isEqualTo(ok)
+        assertThat(b.store.id).isNull() // the identity went with the link
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+
+        assertThat(b.store.id!!.name).isEqualTo("Kitchen phone")
+        assertThat(nameSeenByA(b)).isEqualTo("Kitchen phone")
+    }
+
+    @Test fun `a renamed phone put out by sign out everywhere signs in again under the name it was given`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        assertThat(b.repo.rename(b.me, "Kitchen phone")).isEqualTo(WebLinkResult.Ok)
+
+        assertThat(a.accounts.signOutEverywhere(NEW_PASSWORD)).isEqualTo(ok)
+        b.accounts.refresh()
+        assertThat(b.state).isEqualTo(AccountState.SignedOut(linked = false))
+        assertThat(b.accounts.signIn(NAME, NEW_PASSWORD, byCode = false)).isEqualTo(ok)
+
+        assertThat(nameSeenByA(b)).isEqualTo("Kitchen phone")
+    }
+
+    @Test fun `a renamed phone keeps its name for a new account and for a code`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        assertThat(b.repo.rename(b.me, "Kitchen phone")).isEqualTo(WebLinkResult.Ok)
+        assertThat(b.accounts.signOut()).isEqualTo(ok)
+
+        // A new account of its own: a new space with itself in it, under the name it was given.
+        assertThat(b.accounts.create("listener_two", PASSWORD, false)).isEqualTo(ok)
+        b.repo.refresh()
+        assertThat(b.linked().devices.map { it.name }).containsExactly("Kitchen phone")
+        assertThat(b.accounts.deleteAccount(PASSWORD)).isEqualTo(ok)
+        assertThat(b.store.id).isNull()
+
+        // A code from a browser: the label it hands over names it so too.
+        val browser = FakeBrowser(server)
+        val link = browser.openCode()
+        server.onAnswered = { slot ->
+            browser.readAnswer(slot)
+            browser.reply()
+        }
+        b.session.open(link)
+        assertThat(b.session.confirm()).isEqualTo(PairingState.Linked(browser.name, browser.deviceId))
+        assertThat(browser.answer!!.label.name).isEqualTo("Kitchen phone")
+    }
+
+    @Test fun `a phone never renamed keeps joining under its model`() = runTest {
+        aCreates()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        assertThat(b.accounts.signOut()).isEqualTo(ok)
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        assertThat(nameSeenByA(b)).isEqualTo("Pixel 6")
     }
 
     @Test fun `sign out of this phone - it leaves the account's devices, the account and the other phone stay`() = runTest {
