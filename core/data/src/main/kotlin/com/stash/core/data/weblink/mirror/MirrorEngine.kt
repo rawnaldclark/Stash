@@ -85,6 +85,8 @@ data class MirrorStatus(
     val lastRunOk: Boolean = false,
     /** This phone's mirrored playlists that are read-only elsewhere (synced from Spotify / YouTube Music). */
     val readOnly: Set<Long> = emptySet(),
+    /** The space is a Stash account's (sync-v1 §11.6), as last read: a mirrored playlist deleted here goes on every device. */
+    val account: Boolean = false,
 ) {
     companion object {
         const val OTHERS = "your browsers"
@@ -223,6 +225,14 @@ class MirrorEngine internal constructor(
     }
 
     /**
+     * A delete (or Remove) of [localId] here goes to every device with no choice to make: the space is an account's (sync-v1
+     * §11.6, where "only here" means nothing, since every device adds its own playlists back to the chosen ones) and the
+     * delete can go everywhere ([canDeleteEverywhere]). [beforeDelete] then deletes it everywhere whatever it is told, so
+     * the dialogs say so instead of asking. False in a space with no account, and with no link: their dialogs stay as they were.
+     */
+    fun deleteGoesEverywhere(localId: Long): Boolean = _status.value.account && canDeleteEverywhere(localId)
+
+    /**
      * Before [localId] is deleted or removed here (spec §2.4; review B5, S2, S5). [everywhere]: the listener chose "Everywhere",
      * so the next run sends it as deleted on every device. Otherwise ("Only here", the default, and every delete that asks
      * nothing) it is let go: kept on the other devices, taken out of the shared choice by the next run that reaches the service
@@ -233,7 +243,9 @@ class MirrorEngine internal constructor(
         mutex.withLock {
             val r = guard(null) { records.load() } ?: return@withLock
             val mid = r.map.entries.firstOrNull { it.value.localId == localId }?.key ?: return@withLock
-            val allowed = everywhere && canDeleteEverywhere(localId)
+            // An account's space (sync-v1 §11.6): "only here" has no meaning when every device adds its own playlists back
+            // to the chosen ones, so a delete the listener asked for is on every device.
+            val allowed = (everywhere || r.account) && canDeleteEverywhere(localId)
             if (allowed) {
                 // Stamped now: a delete chosen offline still beats an older edit elsewhere when it goes, and loses to a newer one.
                 val wall = clock() + ClockOffset.of(r.samples.map { ClockOffset.Sample(it.sent, it.received, it.serverTime) })
@@ -315,6 +327,7 @@ class MirrorEngine internal constructor(
                 readOnly = r?.let { rec -> rec.map.filter { (mid, _) -> rec.basePlaylists[mid]?.ro == true }.values.map { m -> m.localId }.toSet() } ?: emptySet(),
                 heldRemovals = r?.heldRemovals ?: 0,
                 syncedAt = r?.lastRunAt?.takeIf { r.lastResult == RESULT_OK } ?: it.syncedAt,
+                account = r?.account ?: false,
             )
         }
     }
@@ -436,6 +449,9 @@ class MirrorEngine internal constructor(
             // op it sends would be skipped by every reader as from the future, while its base moves past them. Back to now.
             r.last?.let { if (it.wall > info.serverTime + Hlc.MAX_FUTURE_MS) r.last = Hlc(info.serverTime, 0, id.deviceId) }
         }
+        r.account = info.account != null
+        // Said at once: the delete dialogs read it ([deleteGoesEverywhere]), and [beforeDelete] acts on the record's copy.
+        _status.update { it.copy(account = r.account) }
         if (info.rotationDue || info.epoch > sp.epoch) throw Settle()
         val names = store.roster().filter { it.type == TYPE_WEB }.map { it.displayName }
         _status.update { it.copy(linked = true, otherName = names.singleOrNull() ?: MirrorStatus.OTHERS) }
@@ -463,6 +479,7 @@ class MirrorEngine internal constructor(
         pull(c)
         records.save(r)
         if (op != null) op(c)
+        if (c.info.account != null) accountDefaults(c)
         join(c)
         mirrorNewOnes(c)
         records.save(r)
@@ -530,7 +547,7 @@ class MirrorEngine internal constructor(
     }
 
     /** Writes the settings with [change] (`If-Match` the slot as read; `412 changed` reads it again and makes the change on top). */
-    private suspend fun writeConfig(c: Ctx, change: MirrorChange) {
+    private suspend fun writeConfig(c: Ctx, change: MirrorChange, since: Long? = null) {
         val r = c.r
         repeat(3) { attempt ->
             val cur = c.cfg
@@ -538,7 +555,7 @@ class MirrorEngine internal constructor(
             for ((k, dir) in change.dirs) {
                 val kc = cur.of(k)
                 // Turned on: what the space held of it from before is stale (since = the log's head, which this run pulled to).
-                next = next.with(k, if (kc.dir == Dir.OFF && dir != Dir.OFF) KindConfig(dir, r.seen, c.me) else kc.copy(dir = dir))
+                next = next.with(k, if (kc.dir == Dir.OFF && dir != Dir.OFF) KindConfig(dir, since ?: r.seen, c.me) else kc.copy(dir = dir))
             }
             change.newOnes?.let { next = next.copy(newOnes = it) }
             val ids = next.ids.toMutableList()
@@ -1009,10 +1026,17 @@ class MirrorEngine internal constructor(
         // Who waits for whose `joined` mark (sync-v1 §7.4, pinned by mirror-vectors.json "wait").
         val browsers = c.roster.filterValues { it == TYPE_WEB }.keys
         val markOf = { d: String -> MirrorView.joinMark(Kind.LIKES, kc.since, d) in view.joined }
-        r.waiting = when (val w = MirrorView.likesJoinWait("phone", c.me, kc.dir, kc.by, c.me, browsers)) {
-            null -> false
-            MirrorView.ANY_BROWSER -> browsers.none(markOf)
-            else -> !markOf(w)
+        r.waiting = if (c.info.account != null) {
+            // An account's space (sync-v1 §11.6): one rule for every device. It waits for the mark of whoever turned likes
+            // on, unless that is this phone, or is unknown or no longer one of the devices.
+            val by = kc.by
+            by != null && by != c.me && c.info.devices.any { it.id == by } && !markOf(by)
+        } else {
+            when (val w = MirrorView.likesJoinWait("phone", c.me, kc.dir, kc.by, c.me, browsers)) {
+                null -> false
+                MirrorView.ANY_BROWSER -> browsers.none(markOf)
+                else -> !markOf(w)
+            }
         }
         if (r.waiting) {
             r.question = null
@@ -1070,6 +1094,26 @@ class MirrorEngine internal constructor(
         val since = c.cfg.of(k).since
         c.r.joined = c.r.joined + (k to since)
         c.r.marks = c.r.marks.filter { it.kind != k } + PendingMark(k, since)
+    }
+
+    /**
+     * An account's space (design 2026-11-28 §3, §5.2): everything mirrors, both ways, with nothing to choose. Whatever the
+     * shared settings say, a device makes them say so: every kind `both`, "new playlists too" on, and every playlist made in
+     * Stash on this phone among the chosen ones. Written as the ordinary shared settings, so the first merge is today's
+     * (the device that turns a kind on joins at once; the next one compares, and asks about likes only when both sides
+     * differ). Playlists that come from a service stay out until they are matched by the service's own id (phase A5): two
+     * phones syncing one Spotify account would otherwise double them. A space with no account never comes here.
+     */
+    private suspend fun accountDefaults(c: Ctx) {
+        val cfg = c.cfg
+        val dirs = Kind.entries.filter { cfg.of(it).dir != Dir.BOTH }.associateWith { Dir.BOTH }
+        val mapped = c.r.map.values.mapTo(HashSet()) { it.localId }
+        val fresh = lib.playlists().filter { it.id !in mapped && !it.ro }.map { it.id }
+        if (dirs.isEmpty() && cfg.newOnes && fresh.isEmpty()) return
+        // With no settings in the space at all (nothing ever mirrored there) `since` is 0 (sync-v1 §11.6); a kind that was
+        // off gets the log position this run pulled to, as any device turning it on does.
+        val never = c.r.configServerAt == 0L
+        writeConfig(c, MirrorChange(dirs = dirs, add = fresh, newOnes = if (cfg.newOnes) null else true), since = if (never) 0L else null)
     }
 
     /** "Mirror new playlists too": playlists made here since it was turned on join the chosen ones. */

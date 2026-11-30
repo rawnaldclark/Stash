@@ -1,0 +1,43 @@
+{
+  "comment": "The account's key envelope, sealed by the A1 reference (MP3APK infra/sync-worker/scripts/account-crypto.mjs: accountProof, stashKey, sealKey) to the account key of account-vectors.json. The ephemeral key and the nonce are random, so this file pins the reader; never edit by hand. Nothing here is secret.",
+  "v": 1,
+  "accountKey": {
+    "privateScalarHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyChRANCAARRXD1uueOWuQTT_sp_VP3NDMHpl783XcpRWtCmw7QDX0U2vjpQ8xj7-aVHWQKiIVAr7w1X4IxTsswKVvF9n5NU",
+    "pub": "BFFcPW6545a5BNP-yn9U_c0MwemXvzddylFa0KbDtANfRTa-OlDzGPv5pUdZAqIhUCvvDVfgjFOyzApW8X2fk1Q"
+  },
+  "cases": [
+    {
+      "spaceId": "s_AAECAwQFBgcICQoLDA0ODw",
+      "epoch": 1,
+      "k": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+      "members": [
+        "d_P7x2Lk9QwZr4Tn8M"
+      ],
+      "proof": "EeG5XOyhW8rES1uPPSbovHAePkJknUjxdoy_e1pBEVI",
+      "env": {
+        "e": 1,
+        "n": "iBhRne-Za6GzfZke",
+        "c": "sKMPI6PbYLD-GR-ayHxOUUKdILFITTzKHx_I-ny8SdRjJTuSiP2SVdUF3LyrabfVN5cQCgtXvzbOozRAt6RKyyxNbBjypKMxtV2uAN5NLN1S8eSec73pVWBK-F2VQqjvf6ZL6KFBHUwupLP1wltqwXiyQtsYMceOs5Hgr4-Rd-wS0S1yMiX0975cchGJnHNTDytOwQBa7c3tnQ7kZikl-OTByqWPSj7E_4d7zv02CIMokNs1KhbPcVuJ1HmssU5Lng",
+        "p": "BCqfkZOTeSW7zqdLBkM7Ucth0abN-GnyX_966VjZUGEQ7rEH9T1n41HZMLRwDw8vhRfNsenMFz5vebPuqFTzWxk"
+      }
+    },
+    {
+      "spaceId": "s_EBESExQVFhcYGRobHB0eHw",
+      "epoch": 7,
+      "k": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8",
+      "members": [
+        "d_P7x2Lk9QwZr4Tn8M",
+        "d_a1B2c3D4e5F6g7H8",
+        "d_b8Rk2Lm9QwZr4TnX"
+      ],
+      "proof": "5LPkg-3f5t8CZn5XDivSXlQ3_edv5uV-jZnI1FlU0t8",
+      "env": {
+        "e": 7,
+        "n": "qSNvkMerwvzWmujs",
+        "c": "NO35CnX4EoA3CwA0ccmY2CChf4imwlALS75S67BvqSaQvEhXGAmo05do-47xTwwt9q6L_CIY25d4W4MDS-PGWI0Ap3c-44VJFXXyzJ5IiEe7T8asi_cXjmsHuQqb64PzPs1dJQDPotec2_-zt9eKGwOap0wOVBoLXwmZP7pGN_XlBbP6QAzUbY_ULrSlsQ0j8rtnDpRLgfoE1VZtsYJfFiMwPzC2_9g6XvEaiG4MOfU_hrNUkJ1t5CYE0T09JZVATxlJAD0jJGcLkuRlDOYX7dy-AMdj00gVGuT7YxoyhA",
+        "p": "BDKSDvvI2l9ZGLBIU7-i0_XjS2c-GiveCsrpBUB4VlmeQcS_JLleK19uWYqULyyJRhXnNhZ3DDOarzM22RxEo1E"
+      }
+    }
+  ]
+}

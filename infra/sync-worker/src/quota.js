@@ -21,6 +21,11 @@ export const QUOTAS = {
      * signed-in player session (`space`, 10 a day), so this cap only has to stop one host fanning out over many sessions.
      */
     spaceIp4: { n: 100, ms: DAY_MS },
+    /**
+     * Accounts created (or tried: a name that turns out to be taken counts too, so sign-up can't be used to list names) from
+     * one IPv4 address or IPv6 /64 per day (plan 2026-11-28 A1).
+     */
+    account: { n: 10, ms: DAY_MS },
 };
 
 /** The per-IP space quota for a limitKey: IPv6 keys (a /64) contain ':'; IPv4 ones don't. */

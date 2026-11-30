@@ -1096,7 +1096,6 @@
     <string name="settings_your_stash_cloud_connect_title">Connecter votre stockage en ligne</string>
     <string name="settings_your_stash_section_backups">Sauvegardes</string>
     <string name="settings_your_stash_section_coming">Ce qui arrive</string>
-    <string name="settings_your_stash_coming_passkey_desc">Si vous perdez votre téléphone, une clé d’accès ramène votre Stash. Toujours sans e-mail, sans mot de passe.</string>
     <string name="settings_your_stash_coming_backup_desc">Votre bibliothèque et vos paramètres, sauvegardés chaque nuit et chiffrés d’abord sur votre téléphone, pour que vous seul puissiez les lire.</string>
     <string name="settings_your_stash_coming_restore_title">Restaurer sur un nouveau téléphone</string>
     <string name="settings_your_stash_coming_restore_desc">Votre bibliothèque, vos mentions « J’aime » et vos paramètres sur un nouveau téléphone. Les sessions ne sont pas restaurées.</string>
@@ -1297,7 +1296,6 @@
     <string name="settings_spotify_others_add_signin_title">Ajouter un compte Spotify</string>
     <string name="update_sheet_you_have">Vous avez %1$s</string>
     <string name="settings_spotify_others_not_removed">Impossible de déconnecter %1$s sur ce téléphone, il n’a donc pas été supprimé. Réessayez.</string>
-    <string name="settings_your_stash_posture">Votre Stash, ce sont vos appareils. Ni compte, ni e-mail. Ce que votre téléphone et vos navigateurs partagent entre eux est chiffré avant de les quitter.</string>
     <string name="settings_your_stash_section_supporter">Soutien</string>
     <string name="settings_supporter_msg_unlocked_pending">Code accepté. Tidal et Qobuz illimités apparaîtront ici une fois que Stash l’aura confirmé.</string>
     <string name="web_library_import_result_added">%1$s ajoutés.</string>

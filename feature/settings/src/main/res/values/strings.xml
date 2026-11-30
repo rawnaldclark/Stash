@@ -1106,7 +1106,7 @@
     <!-- Settings > Library & Storage > Your Stash: the link's page, which also gathers supporter status, cloud and backups -->
     <string name="settings_your_stash_title">Your Stash</string>
     <string name="settings_your_stash_nav_subtitle">Link the web player, see your devices, supporter status, cloud and backups</string>
-    <string name="settings_your_stash_posture">Your Stash is your devices. No account, no email. What your phone and browsers share with each other is encrypted before it leaves them.</string>
+    <string name="settings_your_stash_posture">Your Stash is your devices. An account is optional; with none, nothing changes. What your phone and browsers share with each other is encrypted before it leaves them.</string>
     <string name="settings_your_stash_section_devices">Devices</string>
     <string name="settings_your_stash_no_browser_yet">No browser linked yet</string>
     <string name="settings_your_stash_section_supporter">Supporter</string>
@@ -1118,7 +1118,7 @@
     <string name="settings_your_stash_section_backups">Backups</string>
     <string name="settings_your_stash_section_coming">What\'s coming</string>
     <string name="settings_your_stash_coming_passkey_title">Recover with a passkey</string>
-    <string name="settings_your_stash_coming_passkey_desc">Lose your phone and a passkey brings Your Stash back. Still no email, no password.</string>
+    <string name="settings_your_stash_coming_passkey_desc">Lose your phone and a passkey brings Your Stash back. Still no email.</string>
     <string name="settings_your_stash_coming_backup_title">Nightly encrypted backup</string>
     <string name="settings_your_stash_coming_backup_desc">Your library and settings, backed up each night and encrypted on your phone first, so only you can read them.</string>
     <string name="settings_your_stash_coming_restore_title">Restore on a new phone</string>
@@ -1551,4 +1551,200 @@
     <string name="settings_addons_sheet_more_title">Wants to see more</string>
     <string name="settings_addons_sheet_more_intro">%1$s, on %2$s, now asks for more than you agreed to. Stash doesn\'t run it or check it.</string>
     <string name="settings_addons_sheet_allow">Allow</string>
+
+    <!-- Stash accounts (optional): the welcome screen. Shown over the listener's own covers. -->
+    <string name="account_cd_wordmark">Stash</string>
+    <string name="account_welcome_title">Your music.\nEvery device.</string>
+    <string name="account_welcome_lead">Sign in once. Your likes, playlists and history follow you to your phone, browser and computer.</string>
+    <string name="account_create_action">Create your Stash</string>
+    <string name="account_have_account_action">I have an account</string>
+    <string name="account_optional_note">Optional. Stash works the same without one.</string>
+    <string name="account_not_now">Not now</string>
+    <!-- Screen reader: which of the four sign-up steps this is, e.g. "Step 2 of 4" -->
+    <string name="account_cd_step">Step %1$d of %2$d</string>
+    <string name="account_cd_chosen">Chosen</string>
+    <string name="account_cd_not_chosen">Not chosen</string>
+    <string name="account_continue">Continue</string>
+
+    <!-- Sign up, step 1: the Stash name (3 to 24 of a-z 0-9 _; used only to sign in) -->
+    <string name="account_name_title">Pick your Stash name</string>
+    <string name="account_name_lead">It\'s how you sign in. Nobody else sees it.</string>
+    <string name="account_name_label">Stash name</string>
+    <string name="account_name_placeholder">your_name</string>
+    <string name="account_name_rule">3 to 24 letters, numbers or _</string>
+    <string name="account_name_taken">That name is taken. Try another.</string>
+    <string name="account_name_good">Looks good</string>
+    <string name="account_name_taken_sign_in">Just made it? Sign in</string>
+
+    <!-- Sign up, step 2: the password (10 characters or more) -->
+    <string name="account_password_title">Make a password</string>
+    <string name="account_password_lead">A short sentence you\'ll remember works well.</string>
+    <string name="account_password_label">Password</string>
+    <string name="account_password_rule">10 characters or more</string>
+    <plurals name="account_password_more">
+        <item quantity="one">%1$d more to go</item>
+        <item quantity="other">%1$d more to go</item>
+    </plurals>
+    <string name="account_password_good">Good to go</string>
+    <string name="account_password_is_name">Pick something other than your Stash name.</string>
+    <string name="account_password_common">Too many people use that one. Pick another.</string>
+    <string name="account_password_note">Stash never sees your password, so it can\'t reset it. A device you\'re signed in on can set a new one.</string>
+    <string name="account_password_show">Show password</string>
+    <string name="account_password_hide">Hide password</string>
+    <string name="account_making">Making your Stash</string>
+
+    <!-- Sign up, step 3: the listening choice. Two equal tiles, nothing chosen until the listener picks. -->
+    <string name="account_share_title">Share your\nlistening?</string>
+    <string name="account_share_lead">Your call. Everything syncs either way.</string>
+    <string name="account_share_on_title">Share my listening</string>
+    <string name="account_share_on_body">Your plays, skips and likes shape your history and better recommendations.</string>
+    <string name="account_private_title">Keep it private</string>
+    <string name="account_private_body">Stash can\'t read what you play. Your library still syncs.</string>
+    <string name="account_share_note">Change it any time. You can delete what you shared.</string>
+
+    <!-- Sign up, step 4: the recovery code (24 characters, shown in 6 groups of 4) -->
+    <string name="account_recovery_title">Keep this\nsomewhere safe</string>
+    <string name="account_recovery_lead">Forget your password with no device signed in, and this code is the only way back.</string>
+    <string name="account_recovery_code_label">Recovery code</string>
+    <!-- Screen reader: the recovery card. %1$s is the Stash name, %2$s the code spelled out -->
+    <string name="account_cd_recovery_code">Recovery code for %1$s: %2$s</string>
+    <string name="account_recovery_save">Save</string>
+    <string name="account_recovery_copy">Copy</string>
+    <string name="account_recovery_copied">Copied</string>
+    <string name="account_recovery_saved_action">I\'ve saved it</string>
+    <string name="account_recovery_skip">Skip for now</string>
+    <string name="account_recovery_skip_anyway">Skip anyway</string>
+    <string name="account_recovery_skip_warning">Without the code, a forgotten password and no signed-in device means nobody can open your online copy. This phone keeps its own library.</string>
+    <!-- The saved file. %1$s is the Stash name, %2$s the code in six groups -->
+    <string name="account_recovery_file_name">Stash recovery code (%1$s).txt</string>
+    <string name="account_recovery_file_text">Stash recovery code\n\nStash name: %1$s\nRecovery code: %2$s\n\nSign in with your Stash name and this code if you forget your password. Keep it somewhere safe: Stash can\'t show it again.</string>
+
+    <!-- Sign up: done -->
+    <string name="account_done_title">You\'re in, %1$s</string>
+    <string name="account_done_lead">This phone is syncing now. Sign in anywhere else and it\'s all there.</string>
+    <string name="account_expiry_note">An account nobody opens for 4 months is deleted. Opening Stash on any device keeps yours.</string>
+    <string name="account_see_your_stash">See Your Stash</string>
+
+    <!-- Sign in -->
+    <string name="account_sign_in_title">Welcome back</string>
+    <string name="account_sign_in_action">Sign in</string>
+    <string name="account_sign_in_use_code">Forgot it? Use my recovery code</string>
+    <string name="account_sign_in_use_password">Use my password instead</string>
+    <string name="account_sign_in_code_placeholder">K7QF-3M9X-…</string>
+    <string name="account_sign_in_code_note">You\'ll set a new password next.</string>
+    <string name="account_sign_in_create_instead">Create your Stash instead</string>
+    <!-- This phone is linked to a browser or computer the old way and is about to sign in to an account -->
+    <string name="account_sign_in_leaves_link_title">This phone is linked</string>
+    <string name="account_sign_in_leaves_link_body">Signing in moves this phone to your account\'s devices. Its link with the browser or computer it is linked to now ends. Nothing is deleted from this phone.</string>
+    <string name="account_opening_title">Opening your Stash</string>
+    <string name="account_opening_lead">Unlocking it on this phone. Your password never leaves it.</string>
+
+    <!-- Sign in: this phone has likes the account doesn't. %1$d = liked songs in the account, %2$d = liked songs only on this phone -->
+    <string name="account_likes_title">This phone has\nlikes too</string>
+    <string name="account_likes_lead">Your account has %1$s liked songs. This phone has %2$s that aren\'t in it yet.</string>
+    <string name="account_likes_combine_title">Combine them</string>
+    <string name="account_likes_combine_body">Keep every like from both.</string>
+    <string name="account_likes_account_title">Use my account\'s</string>
+    <string name="account_likes_account_body">This phone\'s %1$s extra are unliked here.</string>
+    <string name="account_likes_phone_title">Use this phone\'s</string>
+    <string name="account_likes_phone_body">Your account\'s likes become this phone\'s.</string>
+    <string name="account_likes_note">Playlists and history are always combined.</string>
+    <string name="account_welcome_back_title">Welcome back, %1$s</string>
+    <string name="account_welcome_back_lead">Your likes, playlists and history are on this phone now. Songs stream or download as you play them.</string>
+
+    <!-- A new password: after signing in with the recovery code, from Change password, and for Sign out everywhere -->
+    <string name="account_new_password_title">Make a new password</string>
+    <string name="account_new_password_after_code_lead">You signed in with your recovery code. Set a new password to finish.</string>
+    <string name="account_new_password_change_lead">Your other devices stay signed in.</string>
+    <string name="account_new_password_everywhere_lead">Every other device is signed out. This phone stays.</string>
+    <string name="account_new_password_action">Set password</string>
+    <string name="account_password_changed">Password changed.</string>
+    <string name="account_new_code_title">Your new\nrecovery code</string>
+    <string name="account_new_code_lead">The old code stops working. Keep this one somewhere safe.</string>
+    <string name="account_everywhere_action">Sign out everywhere</string>
+    <string name="account_new_code_everywhere_lead">Every other device is signed out, and your old recovery code no longer works. Keep this new one somewhere safe.</string>
+    <string name="account_everywhere_done">Every other device is signed out.</string>
+
+    <!-- Your Stash, signed in -->
+    <plurals name="account_devices_count">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <string name="account_status_in_sync">%1$s · all in sync</string>
+    <string name="account_status_syncing">%1$s · syncing</string>
+    <string name="account_device_sign_out">Sign out</string>
+    <string name="account_device_sign_out_title">Sign out %1$s?</string>
+    <string name="account_device_sign_out_body">It stops syncing and has to sign in again. Nothing is deleted from it.</string>
+    <string name="account_add_device_title">Add a device</string>
+    <string name="account_add_device_subtitle">Sign in there, or scan a code from here</string>
+    <string name="account_section_listening">Your listening</string>
+    <string name="account_sharing_on">On: for your history and recommendations</string>
+    <string name="account_sharing_off">Off: Stash can\'t read what you play</string>
+    <string name="account_sharing_choose">Not chosen yet</string>
+    <string name="account_section_signing_in">Signing in</string>
+    <string name="account_change_password_title">Change password</string>
+    <string name="account_change_password_subtitle">Other devices stay signed in</string>
+    <string name="account_recovery_row_saved">Saved. Make a new one any time.</string>
+    <string name="account_recovery_row_none">None yet. Make one now.</string>
+    <string name="account_new_code_confirm_title">Make a new recovery code?</string>
+    <string name="account_new_code_confirm_body">The one you have now stops working.</string>
+    <string name="account_new_code_confirm_action">Make a new one</string>
+    <string name="account_everywhere_subtitle">If someone else knows your password</string>
+    <string name="account_sign_out_phone">Sign out of this phone</string>
+    <string name="account_sign_out_phone_title">Sign out of this phone?</string>
+    <string name="account_sign_out_phone_body">It stops syncing with your other devices. Nothing is deleted from this phone.</string>
+    <string name="account_delete_action">Delete account</string>
+    <string name="account_delete_title">Delete your account?</string>
+    <string name="account_delete_body">Your Stash name and the online copy of your library are deleted for good. Every device keeps its own library. Type your password to confirm.</string>
+    <!-- After this phone deletes its own account (a toast, as the flow's other confirmations are). -->
+    <string name="account_deleted">Your account is deleted. This phone keeps its library.</string>
+    <string name="account_page_note">Signing out never deletes anything from this phone. An account nobody opens for 4 months is deleted.</string>
+    <string name="account_password_changed_elsewhere">Password changed on another device</string>
+    <string name="account_finish_setup_title">Finish setting up</string>
+    <string name="account_finish_setup_choice">Choose whether to share your listening</string>
+    <string name="account_finish_setup_code">Save a recovery code</string>
+    <string name="account_set_password_first_title">Set a new password</string>
+    <string name="account_set_password_first_subtitle">You signed in with your recovery code</string>
+    <string name="account_likes_waiting_title">This phone has likes too</string>
+    <string name="account_likes_waiting_subtitle">Choose how to bring them together</string>
+    <!-- This phone is one of an account's devices (added by a code) but never signed in. %1$s is the Stash name -->
+    <string name="account_member_title">This phone is in %1$s\'s Stash</string>
+    <string name="account_member_body">It syncs, but it hasn\'t signed in. Sign in here to change the password, or to keep syncing after a device is removed.</string>
+    <!-- The same card when this phone's key for the account is from before a "sign out everywhere" (an answer it never got) -->
+    <string name="account_member_old_key_body">Its key is from before you signed out everywhere. Sign in here to keep syncing and to change the password.</string>
+    <!-- The account's sealed file couldn't be read just now (a passing phone error): neither signed in nor out -->
+    <string name="account_unreadable_title">Can\'t read your account on this phone right now</string>
+    <string name="account_unreadable_body">Nothing is lost. Try again in a moment.</string>
+    <string name="account_try_again">Try again</string>
+    <!-- A notice row: this phone sent "sign out everywhere" and never got the answer; tapping it runs it again -->
+    <string name="account_everywhere_unfinished_title">Sign out everywhere didn\'t finish</string>
+    <string name="account_everywhere_unfinished_subtitle">Run it again to finish</string>
+    <string name="account_without_account">Without an account</string>
+    <string name="account_lock_title">Confirm it\'s you</string>
+    <string name="account_lock_subtitle_password">Unlock to set a new password</string>
+    <string name="account_lock_subtitle_everywhere">Unlock to sign out everywhere</string>
+
+    <!-- Why an account action stopped -->
+    <string name="account_problem_offline">Can\'t reach Stash right now. Try again in a minute.</string>
+    <string name="account_problem_denied">That name and password don\'t match.</string>
+    <string name="account_problem_denied_code">That name and recovery code don\'t match.</string>
+    <string name="account_problem_denied_password">That password doesn\'t match.</string>
+    <plurals name="account_problem_wait_minutes">
+        <item quantity="one">Too many tries. Wait %1$d minute, then try again.</item>
+        <item quantity="other">Too many tries. Wait %1$d minutes, then try again.</item>
+    </plurals>
+    <string name="account_problem_busy">Too many tries. Wait a minute and try again.</string>
+    <string name="account_problem_full">Your account has 3 phones. Sign one out first.</string>
+    <string name="account_problem_half_signed_out">Your account is being signed out everywhere on another device. Try again in a minute.</string>
+    <string name="account_problem_cant_open">Stash couldn\'t open your account on this phone. Nothing changed. Try again.</string>
+    <string name="account_problem_update">Update Stash to sign in to this account.</string>
+    <string name="account_problem_too_slow">Opening your account took too long on this phone. Close other apps and try again.</string>
+    <string name="account_problem_memory">This phone doesn\'t have enough free memory to open this account. Close other apps and try again.</string>
+    <string name="account_problem_not_a_code">That\'s not a recovery code. It has 24 letters and numbers.</string>
+    <string name="account_problem_has_account">This phone\'s devices already belong to a Stash account. Sign in to it.</string>
+    <string name="account_problem_not_signed_in">This phone isn\'t signed in any more.</string>
+    <string name="account_problem_unfinished">That didn\'t finish. Try again.</string>
+    <string name="account_problem_old_key">This phone has the key from before you signed out everywhere. Sign in on it again first.</string>
+    <string name="account_problem_everywhere_unfinished">Sign out everywhere hasn\'t finished. Run it again from this phone first.</string>
+    <string name="account_problem_still_working">Still finishing the last try. Wait a moment, then try again.</string>
 </resources>

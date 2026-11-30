@@ -69,6 +69,92 @@ export function cleanDevice(v, type) {
     return { id: v.id, type, tokenHash: v.tokenHash, pub: v.pub, labelCt };
 }
 
+// ---------------------------------------------------------------- accounts (plan 2026-11-28 A1)
+
+/**
+ * The account's place among a space's key envelopes: every rotation of an account's space seals the new key to the account
+ * under this id. Shorter than any device id (8 characters at least), so it can never be one.
+ */
+export const ACCOUNT_KEY_ID = "acct";
+
+/** A Stash name: 3 to 24 of `a-z 0-9 _`, already lower-cased by the client. The server folds nothing: another spelling is refused. */
+export const isAccountName = (v) => typeof v === "string" && /^[a-z0-9_]{3,24}$/.test(v);
+
+/** Names nobody can take (they would read as Stash itself, or as a value a client printed by mistake). */
+export const RESERVED_NAMES = new Set(["stash", "admin", "support", "official", "staff", "help", "moderator", "mod", "root", "system",
+    "security", "null", "undefined", "me", "you"]);
+
+/**
+ * 32 bytes in base64url (43 characters): a password proof (`authKey`), a recovery proof (`recAuth`) or a join ticket. Like a
+ * device token, it is hashed at the Worker and goes no further.
+ */
+export function isKey32(v) {
+    if (typeof v !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(v)) return false;
+    return fromBase64url(v)?.length === 32;
+}
+
+/**
+ * The bounds of the Argon2id parameters an account may carry. They travel with the account (so they can be raised later), and
+ * every device that signs in runs them: too little memory makes a stolen hash cheap to guess, too much locks a phone out.
+ */
+export const KDF_BOUNDS = {
+    /** Memory in KiB: 32 MiB (the fallback for the slowest phone) to 256 MiB. */
+    m: [32 * 1024, 256 * 1024],
+    /** Passes. */
+    t: [2, 10],
+    /** Lanes. */
+    p: [1, 4],
+    /** The salt's length in bytes. */
+    saltBytes: 16,
+};
+
+const within = (v, [lo, hi]) => Number.isSafeInteger(v) && v >= lo && v <= hi;
+
+/** A 16-byte salt in strict base64url (22 characters whose last 4 bits are zero, so it has one spelling). */
+export function isSalt(v) {
+    if (typeof v !== "string" || !/^[A-Za-z0-9_-]{21}[AQgw]$/.test(v)) return false;
+    return fromBase64url(v)?.length === KDF_BOUNDS.saltBytes;
+}
+
+/** `{ alg: "argon2id", m, t, p, salt }` rebuilt from its known fields, or null. */
+export function cleanKdf(v) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    const { alg, m, t, p, salt } = v;
+    if (alg !== "argon2id" || !within(m, KDF_BOUNDS.m) || !within(t, KDF_BOUNDS.t) || !within(p, KDF_BOUNDS.p) || !isSalt(salt)) return null;
+    return { alg, m, t, p, salt };
+}
+
+/**
+ * A vault: the account's private key sealed on the device, `{ n, c }` (12-byte nonce, ciphertext with its tag), base64url.
+ * The key that sealed it never leaves the device, so the server can only check its form and size.
+ */
+export function cleanVault(v) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    const { n, c } = v;
+    if (!isNonce(n) || typeof c !== "string" || c.length < 22 || c.length > LIMITS.vaultChars || !B64URL.test(c)) return null;
+    return { n, c };
+}
+
+/**
+ * The listening choice as a device sends it: `{ on, wording }`, where `wording` names the version of the text that was shown
+ * (a short label such as `2026-11-28`). The server adds the time.
+ */
+export function cleanRecordChoice(v) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    if (typeof v.on !== "boolean" || typeof v.wording !== "string" || !/^[A-Za-z0-9._-]{1,32}$/.test(v.wording)) return null;
+    return { on: v.on, wording: v.wording };
+}
+
+/**
+ * A device that signs in to an account, `{ id, type, pub, tokenHash }`: it names its own type (a pairing knows it from who
+ * opened the code) and has no label yet (it can only seal one once it holds the space's key, so the label comes with the join).
+ */
+export function cleanNewDevice(v) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    if (!isDeviceId(v.id) || !DEVICE_TYPES.includes(v.type) || !isTokenHash(v.tokenHash) || !isPub(v.pub)) return null;
+    return { id: v.id, type: v.type, tokenHash: v.tokenHash, pub: v.pub };
+}
+
 /** Whole numbers in a path segment. */
 export function pathInt(s, max = Number.MAX_SAFE_INTEGER) {
     if (!/^(0|[1-9][0-9]{0,15})$/.test(s)) return null;
@@ -96,6 +182,13 @@ export const LIMITS = {
     parts: 16,
     phones: 1,
     browsers: 4,
+    /** A space that belongs to an account (plan 2026-11-28 A1): 3 phones, and 7 browsers and computers together. */
+    accountPhones: 3,
+    accountBrowsers: 7,
+    /** One vault (the account's PKCS#8 private key, sealed): about 210 characters today, with room for another key type. */
+    vaultChars: 1024,
+    /** Any account request's body: a few hashes, two vaults, a key envelope and a label. */
+    accountBody: 16 * 1024,
     /** Whole space, excluding a snapshot being uploaded (which is at most parts × blob). */
     spaceBytes: 32 * MiB,
     /** The server refuses new batches past this many; clients compact at 500. */
