@@ -33,6 +33,7 @@ import com.stash.core.data.sync.workers.ArtBackfillWorker
 import com.stash.core.data.sync.workers.ArtistImageBackfillWorker
 import com.stash.core.data.sync.workers.QualityInfoBackfillWorker
 import com.stash.core.data.sync.workers.LoudnessBackfillWorker
+import com.stash.core.data.sync.workers.TuningBackfillWorker
 import com.stash.core.data.sync.workers.StashDiscoveryWorker
 import com.stash.core.data.sync.workers.StashMixRefreshWorker
 import com.stash.core.data.sync.workers.StashMixRefreshStamp
@@ -213,6 +214,23 @@ class StashApplication : Application(), Configuration.Provider {
     lateinit var webRemote: com.stash.core.data.weblink.remote.WebRemote
 
     @Inject
+    lateinit var listenTogetherController: com.stash.core.media.listen.ListenTogetherController
+
+    /** Sessions: makes and keeps a session's recap when it ends, whether or not the app is on screen. */
+    @Inject
+    lateinit var sessionRecapRecorder: com.stash.core.media.listen.SessionRecapRecorder
+
+    /** Sessions: puts this phone's station on the air by itself, by its schedule or always. */
+    @Inject
+    lateinit var sessionAutoLive: com.stash.core.media.listen.SessionAutoLive
+
+    @Inject
+    lateinit var autoLiveNotifier: com.stash.core.media.listen.AutoLiveNotifier
+
+    @Inject
+    lateinit var awayRequestsNotifier: com.stash.core.media.listen.AwayRequestsNotifier
+
+    @Inject
     lateinit var handoffPublisher: com.stash.core.media.handoff.HandoffPublisher
 
     /** Recap story audio: its song pauses while the app is in the background and carries on when it's back. */
@@ -366,6 +384,16 @@ class StashApplication : Application(), Configuration.Provider {
             .setWorkerFactory(workerFactory)
             .build()
 
+    init {
+        // Debug builds only (a release build's field is always ""): every share API call goes to a share Worker on the
+        // developer's PC (`share.baseUrl` in local.properties, see app/build.gradle.kts). Here, before Hilt makes
+        // anything: each share client copies ShareConfig.API_BASE_URLS when it's made.
+        if (BuildConfig.SHARE_BASE_URL.isNotBlank()) {
+            com.stash.core.model.share.ShareConfig.apiOverride = BuildConfig.SHARE_BASE_URL
+            Log.w("StashStartup", "share API calls go to ${BuildConfig.SHARE_BASE_URL} (local.properties share.baseUrl)")
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         // First thing after super: install the crash-to-file handler so any
@@ -388,9 +416,15 @@ class StashApplication : Application(), Configuration.Provider {
         // early as possible; the first STARTED event doesn't fire until after
         // onCreate completes anyway.
         mirrorSignal.start()
+        sessionRecapRecorder.start()
+        sessionAutoLive.start()
+        autoLiveNotifier.start()
+        awayRequestsNotifier.start()
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
+                    // A session's host is "in the booth" while Stash is on screen (Sessions).
+                    listenTogetherController.setInBooth(true)
                     // The playback service stops itself after five idle minutes and the
                     // controller drops with it; the next tap then pays ~1 s of service
                     // start (Pixel 6, 2026-09-06). Reconnect while the user is still
@@ -420,6 +454,8 @@ class StashApplication : Application(), Configuration.Provider {
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
+                    // ...and "away" once it isn't: requests wait, or play by themselves with Auto-accept.
+                    listenTogetherController.setInBooth(false)
                     // The BotGuard WebView is ~50 MB; drop it while backgrounded, it
                     // rebuilds on the next play (or the next onStart pre-warm).
                     applicationScope.launch { innerTubeClient.releasePoTokens() }
@@ -600,6 +636,7 @@ class StashApplication : Application(), Configuration.Provider {
             YtDlpUpdateWorker.schedulePeriodicUpdate(this@StashApplication)
             UpdateCheckWorker.schedulePeriodicCheck(this@StashApplication)
             LoudnessBackfillWorker.schedulePeriodic(this@StashApplication)
+            TuningBackfillWorker.schedulePeriodic(this@StashApplication)
             // Genres of listened artists for Top genres in "Your listening". Not behind the Stash
             // Mixes switch like TagEnrichmentWorker: listening stats don't depend on mixes.
             ArtistGenreWorker.schedulePeriodic(this@StashApplication)

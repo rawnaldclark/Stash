@@ -289,6 +289,7 @@ fun LibraryScreen(
             onDeletePlaylist = viewModel::deletePlaylist,
             isMirrored = viewModel::isMirrored,
             canDeleteEverywhere = viewModel::canDeleteEverywhere,
+            deleteGoesEverywhere = viewModel::deleteGoesEverywhere,
             followedPlaylistIds = followedPlaylistIds,
             onUnfollowPlaylist = viewModel::unfollowPlaylist,
             onSetPlaylistImage = viewModel::setPlaylistImage,
@@ -608,6 +609,8 @@ private fun LibraryContent(
     onDeletePlaylist: (Playlist, Boolean, Boolean) -> Unit,
     isMirrored: (Long) -> Boolean = { false },
     canDeleteEverywhere: (Long) -> Boolean = { false },
+    /** A Stash account's space: a delete or Remove of the playlist goes to every device, with nothing to choose. */
+    deleteGoesEverywhere: (Long) -> Boolean = { false },
     followedPlaylistIds: Set<Long> = emptySet(),
     onUnfollowPlaylist: (Playlist) -> Unit = {},
     onSetPlaylistImage: (Long, Uri) -> Unit,
@@ -954,6 +957,7 @@ private fun LibraryContent(
                         onDeletePlaylist = onDeletePlaylist,
                         isMirrored = isMirrored,
                         canDeleteEverywhere = canDeleteEverywhere,
+                        deleteGoesEverywhere = deleteGoesEverywhere,
                         followedPlaylistIds = followedPlaylistIds,
                         onUnfollowPlaylist = onUnfollowPlaylist,
                         onSetPlaylistImage = onSetPlaylistImage,
@@ -1482,6 +1486,8 @@ private fun PlaylistsGrid(
     onDeletePlaylist: (Playlist, Boolean, Boolean) -> Unit,
     isMirrored: (Long) -> Boolean = { false },
     canDeleteEverywhere: (Long) -> Boolean = { false },
+    /** A Stash account's space: a delete or Remove of the playlist goes to every device, with nothing to choose. */
+    deleteGoesEverywhere: (Long) -> Boolean = { false },
     followedPlaylistIds: Set<Long> = emptySet(),
     onUnfollowPlaylist: (Playlist) -> Unit = {},
     onSetPlaylistImage: (Long, Uri) -> Unit,
@@ -1849,15 +1855,23 @@ private fun PlaylistsGrid(
 
     // ── Remove confirmation dialog ──────────────────────────────────────
     playlistToRemove?.let { playlist ->
+        // A Stash account's space: removing it here removes it on every device (sync-v1 §11.6), said before anything goes.
+        val allDevices = remember(playlist.id) { deleteGoesEverywhere(playlist.id) }
         AlertDialog(
             onDismissRequest = { playlistToRemove = null },
             title = { Text("Remove \"${playlist.name}\"?") },
             text = {
-                Text(
-                    "The playlist is removed from your library; its songs stay. " +
-                        "If you shared it, its link stops working for everyone who follows it. " +
-                        "This cannot be undone.",
-                )
+                Column {
+                    Text(
+                        "The playlist is removed from your library; its songs stay. " +
+                            "If you shared it, its link stops working for everyone who follows it. " +
+                            "This cannot be undone.",
+                    )
+                    if (allDevices) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(stringResource(R.string.library_playlist_removed_on_all_devices), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
@@ -1884,7 +1898,9 @@ private fun PlaylistsGrid(
         val mirrored = remember(playlist.id) { isMirrored(playlist.id) }
         // "Everywhere" only when this phone sends playlists and has joined them, or for a read-only one (as the web; R-S4).
         val offerEverywhere = remember(playlist.id) { canDeleteEverywhere(playlist.id) }
-        var everywhere by remember(playlist.id) { mutableStateOf(false) }
+        // A Stash account's space: there is no "only here" (sync-v1 §11.6). No choice, one line, and it goes everywhere.
+        val allDevices = remember(playlist.id) { deleteGoesEverywhere(playlist.id) }
+        var everywhere by remember(playlist.id) { mutableStateOf(allDevices) }
         AlertDialog(
             onDismissRequest = { playlistToDelete = null },
             title = { Text("Delete \"${playlist.name}\"?") },
@@ -1895,14 +1911,18 @@ private fun PlaylistsGrid(
                             "except songs that are also in Liked Songs or another playlist. " +
                             "This cannot be undone.",
                     )
-                    if (mirrored && !offerEverywhere) {
+                    if (allDevices) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(stringResource(R.string.library_playlist_deleted_on_all_devices), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (!allDevices && mirrored && !offerEverywhere) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             "It stops mirroring here; your other devices keep their copy.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    if (mirrored && offerEverywhere) {
+                    if (!allDevices && mirrored && offerEverywhere) {
                         Spacer(modifier = Modifier.height(12.dp))
                         listOf(true to "Everywhere — on all your linked devices", false to "Only here — and stop mirroring it").forEach { (all, label) ->
                             Row(

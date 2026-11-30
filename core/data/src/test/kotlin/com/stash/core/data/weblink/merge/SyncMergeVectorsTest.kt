@@ -155,6 +155,23 @@ class SyncMergeVectorsTest {
         }
     }
 
+    @Test fun `first merge - same songs are one`() {
+        val cases = v["firstMerge"]["adopt"].list
+        assertThat(cases).hasSize(22)
+        val followOf = { e: JsonElement -> if (e.has("follow")) e["follow"]["id"].s else null }
+        for (c in cases) {
+            val here = c["local"].list.map {
+                FirstMerge.AdoptHere(it["name"].s, it["items"].list.map(::song), followOf(it), if (it.has("mirrorId")) it["mirrorId"].s else null, it.has("ro") && it["ro"].jsonPrimitive.boolean)
+            }
+            val there = c["account"].list.map {
+                val items = if (it["items"] is JsonNull) null else it["items"].list.map(::song)
+                FirstMerge.AdoptThere(it["id"].s, it["name"].s, items, followOf(it), it.has("ro") && it["ro"].jsonPrimitive.boolean)
+            }
+            val want = c["expect"].list.map { if (it is JsonNull) null else it.s }
+            assertWithMessage(c["name"].s).that(FirstMerge.adopt(here, there)).isEqualTo(want)
+        }
+    }
+
     @Test fun `an HLC tie on wall and counter falls to the device id`() {
         assertThat(Hlc(1, 0, "d_web") > Hlc(1, 0, "d_phone")).isTrue()
     }

@@ -6,8 +6,12 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import com.stash.core.media.service.StashPlaybackService
 import com.stash.core.model.listen.RoomMember
+import com.stash.core.model.listen.RoomRequest
 import com.stash.core.model.listen.RoomSuggestion
+import com.stash.core.model.listen.DecksInfo
 import com.stash.core.model.listen.ServerMessage
+import com.stash.core.model.listen.SongStats
+import com.stash.core.model.listen.SessionInfo
 import com.stash.core.model.share.SharedTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -22,10 +26,12 @@ import kotlinx.coroutines.flow.asStateFlow
 
 sealed interface ListenTogetherState {
     data object Idle : ListenTogetherState
-    data class Connecting(val hosting: Boolean) : ListenTogetherState
+
+    /** [station]: the station whose session this is (Sessions), also while moving to its newer session; null for a private room. */
+    data class Connecting(val hosting: Boolean, val station: String? = null) : ListenTogetherState
     data class InRoom(
         val code: String,
-        /** The invite link, `https://…/l/{code}`. */
+        /** The invite link, `https://…/l/{code}`; a session's is its station's, `https://…/s/{id}`. */
         val url: String,
         val myId: String,
         val isHost: Boolean,
@@ -58,8 +64,28 @@ sealed interface ListenTogetherState {
         val myGuestsAdd: Boolean = true,
         /** The host's app is older than guest adds: "Rawn's Stash needs an update to let you add songs." */
         val hostAppOutdated: Boolean = false,
+        /** A session's state (its station, listeners, co-hosts, Auto-accept, presence); null in a private room. */
+        val session: SessionInfo? = null,
+        /** This phone's part in the session; null in a private room. */
+        val role: SessionRole? = null,
+        /** The waiting requests this phone may see: all of them for the host and co-hosts, a listener's own. */
+        val requests: List<RoomRequest> = emptyList(),
+        /** In a session, the room's song is playing on this phone now: what a listener's time toward a station's vote counts. */
+        val onAir: Boolean = false,
+        /** In a session, the playing song's crowd counts: people who reacted and saved, and whether it's a crowd favourite. */
+        val songStats: SongStats? = null,
+        /** In a session, the open decks (who's on, whose turn is next, the line); null while they're closed. */
+        val decks: DecksInfo? = null,
+        /**
+         * For the host of a session: how many of this station's sessions each listener stayed for before this one, by
+         * member id. Empty for everyone else, and for listeners on their first visits.
+         */
+        val visits: Map<String, Int> = emptyMap(),
     ) : ListenTogetherState
 }
+
+/** A phone's part in a session: who plays the music, who helps (adds straight in, takes songs out), who listens. */
+enum class SessionRole { HOST, COHOST, LISTENER }
 
 /**
  * Something a person did in the room, for a short named notice: "Maya joined", "Rawn skipped", "Sam added Xtal".
@@ -81,7 +107,17 @@ class ListenTogetherController @Inject constructor(@ApplicationContext private v
     sealed interface Command {
         data object Host : Command
         data class Join(val code: String) : Command
-        /** A listener leaves; a host hands the room to the longest-joined listener, then leaves. */
+
+        /** Tune in to station [stationId]'s session, room [code] (Sessions). Leaves any room first, as [Join] does. */
+        data class TuneIn(val code: String, val stationId: String) : Command
+
+        /**
+         * Go live: open a session for this phone's station [stationId], hosted as [name] (the station's DJ name, or
+         * null for the display name). The user's queue becomes the session's, as with [Host]. Only from outside a room.
+         */
+        data class GoLive(val stationId: String, val name: String? = null) : Command
+
+        /** A listener leaves; a host hands the room to the longest-joined listener, then leaves. A session's host ends it. */
         data object Leave : Command
         /** Host only: ends the room for everyone. */
         data object End : Command
@@ -97,7 +133,59 @@ class ListenTogetherController @Inject constructor(@ApplicationContext private v
         data class SetGuestsAdd(val on: Boolean) : Command
         /** Catch up with the room after a local pause (see [ListenTogetherState.InRoom.pausedLocally]). */
         data object Rejoin : Command
+
+        // ── A session's host and co-hosts (Sessions step 3) ──
+
+        /** The host or a co-host answers waiting request [id]: Play next, Add to queue, or pass. */
+        data class AnswerRequest(val id: String, val answer: RequestAnswer) : Command
+
+        /** A listener takes back their own request [id] while it still waits for an answer. */
+        data class CancelRequest(val id: String) : Command
+
+        /** Host only: while on, requests go straight into the queue. */
+        data class SetAutoAccept(val on: Boolean) : Command
+
+        /** Host only: [memberId] becomes a co-host, or stops being one. */
+        data class SetCohost(val memberId: String, val on: Boolean) : Command
+
+        /** Host only: [memberId] leaves the session and can't come back. A co-host stops being one first. */
+        data class Boot(val memberId: String) : Command
+
+        /**
+         * A co-host's Skip: the room passes it to the host's phone, which moves on. Its own command because a
+         * listener's player takes no "next" (a co-host is a listener to the player), so a transport Skip never arrives.
+         */
+        data object Skip : Command
+
+        /** Host only, "End after this song": the session ends when the playing song does. [on] false takes it back. */
+        data class LastSong(val on: Boolean) : Command
+
+        // ── Open decks (Sessions step 7) ──
+
+        /** Host only: opens or closes the decks. */
+        data class OpenDecks(val open: Boolean) : Command
+
+        /** A listener sits down with [track] ready (or joins the line); already on the decks, it replaces their ready song. */
+        data class DeckPick(val track: SharedTrack) : Command
+
+        /** Steps down from the decks, or leaves the line. */
+        data object LeaveDecks : Command
+
+        /** Host only: takes [memberId] off the decks. */
+        data class RemoveFromDecks(val memberId: String) : Command
+
+        /** A quick phrase, by its id ([com.stash.core.model.listen.RoomProtocol.PHRASES]); a session only. */
+        data class Say(val phrase: String) : Command
+
+        /** This phone saved the session's playing song to Liked Songs: the room counts it, once a person. */
+        data object SavedSong : Command
+
+        /** [inBooth] changed: a session's host tells the room. Sent by [setInBooth], never by a screen. */
+        data object PresenceChanged : Command
     }
+
+    /** What a host or co-host does with a request. */
+    enum class RequestAnswer(val action: String) { NEXT("next"), QUEUE("queue"), PASS("pass") }
 
     private val _active = MutableStateFlow(false)
     /** True from the moment a session starts until it ends (spec §4 "One session-active flag"). */
@@ -126,7 +214,28 @@ class ListenTogetherController @Inject constructor(@ApplicationContext private v
 
     @Volatile internal var serviceAttached = false
 
+    /**
+     * Whether Stash is on this phone's screen, from the app's own lifecycle. A session's host says it to the room
+     * ("Maya is in the booth" / "Maya is away"), when it changes and after every reconnect.
+     */
+    @Volatile var inBooth: Boolean = true
+        private set
+
+    /** The app came to the screen ([on]) or left it. Outside a room this only remembers: it never starts the service. */
+    fun setInBooth(on: Boolean) {
+        if (inBooth == on) return
+        inBooth = on
+        if (_active.value) commands.trySend(Command.PresenceChanged)
+    }
+
+    /**
+     * The person chose to leave the room they're in (rather than it ending around them): what the recap recorder
+     * reads to tell the two apart. Set by [send], cleared by the recorder.
+     */
+    @Volatile var userLeft: Boolean = false
+
     fun send(command: Command) {
+        if (command == Command.Leave) userLeft = true
         commands.trySend(command)
         // The session lives in the playback service, which stops itself after 5 idle minutes.
         // The user is looking at the app when they tap Start or Join, so a plain start is allowed.
@@ -157,8 +266,21 @@ class ListenTogetherController @Inject constructor(@ApplicationContext private v
 
     internal fun publish(state: ListenTogetherState) { _state.value = state }
     internal fun reaction(reaction: ServerMessage.Reaction) { _reactions.tryEmit(reaction) }
+
+    private val _deckOuts = MutableSharedFlow<ServerMessage.DeckOut>(extraBufferCapacity = 8)
+
+    /** DJs the room took off the decks (skipped twice), for the feed. */
+    val deckOuts: SharedFlow<ServerMessage.DeckOut> = _deckOuts.asSharedFlow()
+    internal fun deckOut(out: ServerMessage.DeckOut) { _deckOuts.tryEmit(out) }
+
+    private val _said = MutableSharedFlow<ServerMessage.Said>(extraBufferCapacity = 16)
+
+    /** Quick phrases as they're said in the session, for its feed. */
+    val said: SharedFlow<ServerMessage.Said> = _said.asSharedFlow()
+    internal fun said(said: ServerMessage.Said) { _said.tryEmit(said) }
     internal fun message(text: String) { _messages.tryEmit(text) }
-    internal fun message(@StringRes id: Int, vararg args: Any) = message(context.getString(id, *args))
+    internal fun message(@StringRes id: Int, vararg args: Any) = message(text(id, *args))
+    internal fun text(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
     internal fun quantityMessage(@PluralsRes id: Int, count: Int, vararg args: Any) =
         message(context.resources.getQuantityString(id, count, *args))
     internal fun event(event: SessionEvent) { _events.tryEmit(event) }

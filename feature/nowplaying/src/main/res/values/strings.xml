@@ -22,6 +22,11 @@
     <string name="play_on_button_playing">Playing on %1$s</string>
     <string name="play_on_this_phone">This phone</string>
     <string name="play_on_browsers">Browsers</string>
+    <string name="play_on_computers">Computers</string>
+    <string name="play_on_computer_not_open">Open Stash on that computer to play there</string>
+    <string name="play_on_computer_volume">Computer volume</string>
+    <string name="play_on_computer_note">The computer keeps the queue: what you play, add or reorder here goes to it, and it plays on when this phone is closed.</string>
+    <string name="play_on_computer_unavailable">Stash isn\'t open on that computer any more.</string>
     <string name="play_on_speakers">Speakers</string>
     <!-- A browser row's line. -->
     <string name="play_on_browser_ready">Ready</string>
@@ -122,4 +127,307 @@
     <string name="np_tuning_cents_standard">Standard pitch, as recorded</string>
     <string name="np_tuning_set">Set</string>
     <string name="np_tuning_cancel">Cancel</string>
+    <string name="np_tuning_song_recorded">This song was recorded at A = %1$s Hz.</string>
+    <string name="np_tuning_song_lower">This song was recorded at A = %1$s Hz. Shifted %2$s cents lower.</string>
+    <string name="np_tuning_song_higher">This song was recorded at A = %1$s Hz. Shifted %2$s cents higher.</string>
+    <string name="np_tuning_song_already">This song is already at A = %1$s Hz. Not shifted.</string>
+    <string name="np_tuning_song_no_pitch">This song\'s tuning couldn\'t be measured. Shifted as a standard recording.</string>
+    <string name="np_tuning_song_not_measured">This song is being measured as it plays. Until then it\'s shifted as a standard recording.</string>
+    <string name="np_tuning_output_on">Measured at the output: A = %1$s Hz</string>
+    <string name="np_tuning_output_off">Measured at the output: A = %1$s Hz, %2$s cents off</string>
+    <string name="np_tuning_measure_again">Measure again</string>
+    <string name="np_tuning_measuring">Measuring…</string>
+
+    <!-- Sessions: going live. Your "station" is your own radio; going live plays it for anyone in Community who tunes in. -->
+    <!-- The action in Now Playing's menu, the sheet's title and its main button -->
+    <string name="go_live_title">Go live</string>
+    <!-- The action while your session is opening -->
+    <string name="go_live_going">Going live…</string>
+    <!-- The action while your station is on the air. %d: how many people are listening -->
+    <string name="go_live_on_air_count">On the air · %d</string>
+    <string name="go_live_on_air">On the air</string>
+    <!-- The first-time sheet: what going live shares, in one sentence -->
+    <string name="go_live_shares">Going live shares each song you play, your station\'s name and your name with anyone who tunes in.</string>
+    <string name="go_live_name_label">Name your station</string>
+    <string name="go_live_name_hint">Like Rawn\'s Basement</string>
+    <!-- Over the field for the name listeners see for you -->
+    <string name="go_live_host_label">Your name</string>
+    <string name="go_live_vibe_label">What\'s playing tonight?</string>
+    <!-- Beside "What's playing tonight?": the line is optional, then how many characters are typed, of how many allowed -->
+    <string name="go_live_vibe_count">optional · %1$d / %2$d</string>
+    <string name="go_live_vibe_hint">90s house, requests open</string>
+    <string name="go_live_vibe_note">Shown on your Live now card and in your session. Kept for next time.</string>
+    <string name="go_live_not_now">Not now</string>
+
+    <!-- Sessions: the room. What the player shows while you listen to, or host, a station's session. -->
+    <!-- The header, before the station's name has loaded -->
+    <string name="room_station">Station</string>
+    <string name="room_collapse">Collapse</string>
+    <string name="room_menu">More</string>
+    <!-- Beside the red dot in the header: the station is on the air -->
+    <string name="room_live">LIVE</string>
+    <!-- How many people are listening, the host not counted -->
+    <plurals name="room_listening">
+        <item quantity="one">%d listening</item>
+        <item quantity="other">%d listening</item>
+    </plurals>
+    <string name="room_no_listeners">nobody yet</string>
+    <string name="room_follow">Follow</string>
+    <string name="room_following">Following</string>
+    <string name="room_leave">Leave</string>
+    <string name="room_end">End session</string>
+    <string name="room_share">Share station</string>
+    <!-- The message sent when you share the station you\'re listening to. %1$s: its name; %2$s: its link -->
+    <string name="room_share_text">Tune in to %1$s on Stash: %2$s</string>
+    <string name="room_about">About this station</string>
+    <!-- %1$s: the name the host goes by -->
+    <string name="room_about_host">Hosted by %1$s</string>
+    <plurals name="room_about_followers">
+        <item quantity="one">%d follower</item>
+        <item quantity="other">%d followers</item>
+    </plurals>
+    <string name="room_close">Close</string>
+    <!-- A station\'s one line about what it plays, in quotation marks. %1$s: the line -->
+    <string name="room_vibe">“%1$s”</string>
+    <!-- Shown to a host whose music is paused: listeners hear nothing, and the station isn\'t listed -->
+    <string name="room_host_paused">Paused. Press play to go on the air.</string>
+    <!-- Whose song is playing. %1$s: their name -->
+    <string name="room_pick">%1$s\'s pick</string>
+    <string name="room_pick_yours">Your pick</string>
+    <string name="room_pick_someone">A listener\'s pick</string>
+    <!-- Under a face in the crowd -->
+    <string name="room_host">host</string>
+    <string name="room_cohost">co-host</string>
+    <!-- This phone\'s own name in a list of people -->
+    <string name="room_you">You</string>
+    <!-- After the faces that fit: how many more people are in the room. %d: how many -->
+    <string name="room_more">+%d</string>
+    <string name="room_nobody">Nobody\'s tuned in yet</string>
+    <!-- Names, then how many others. %1$s: "You, Lee, Jo"; %2$d: how many more -->
+    <plurals name="room_names_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <!-- TalkBack: what tapping the crowd does. Also the heading of that list. -->
+    <string name="room_everyone">Everyone here</string>
+    <plurals name="room_here">
+        <item quantity="one">%d person here</item>
+        <item quantity="other">%d people here</item>
+    </plurals>
+    <string name="room_up_next">Up next</string>
+    <string name="room_up_next_empty">Nothing queued yet</string>
+    <plurals name="room_up_next_more">
+        <item quantity="one">And %d more song</item>
+        <item quantity="other">And %d more songs</item>
+    </plurals>
+    <!-- A listener\'s button to ask the host for a song -->
+    <string name="room_request">Request</string>
+    <string name="room_react">React</string>
+
+    <!-- Sessions: the React tray, quick phrases, the feed, a song\'s crowd -->
+    <string name="life_say">SAY</string>
+    <!-- Over the React tray's last row: text faces that play big, over everyone's screen -->
+    <string name="life_big">BIG ONES · PLAY OVER EVERYONE\'S SCREEN</string>
+    <string name="phrase_hi">Hi all</string>
+    <string name="phrase_who">Who is this?</string>
+    <string name="phrase_tune">Tune!</string>
+    <string name="phrase_again">Run it back!</string>
+    <string name="phrase_louder">Turn it up</string>
+    <string name="phrase_more">More like this</string>
+    <string name="phrase_chills">Chills</string>
+    <string name="phrase_thanks">Thanks for the set</string>
+    <string name="phrase_morning">Good morning</string>
+    <string name="phrase_night">Good night</string>
+    <!-- The feed. %1$s: a person\'s name -->
+    <string name="life_joined">%1$s tuned in</string>
+    <!-- %1$s: who said it; %2$s: the phrase -->
+    <string name="life_said">%1$s · %2$s</string>
+    <!-- The same phrase from several people. %1$s: the phrase; %2$d: how many times -->
+    <string name="life_said_many">%1$s ×%2$d</string>
+    <!-- %1$s: the song -->
+    <string name="life_favourite_line">%1$s is a crowd favourite</string>
+    <string name="life_favourite">Crowd favourite</string>
+    <!-- The host's crowd list, beside a listener: how many of this station's sessions they stayed for before this one -->
+    <plurals name="room_visits">
+        <item quantity="one">here %d time before</item>
+        <item quantity="other">here %d times before</item>
+    </plurals>
+    <!-- A regular arriving. %1$s: their name -->
+    <string name="life_back">%1$s is back</string>
+    <!-- The host is ending the session after the song that\'s playing -->
+    <string name="life_last_song">Last song</string>
+    <plurals name="life_saved">
+        <item quantity="one">%d saved this</item>
+        <item quantity="other">%d saved this</item>
+    </plurals>
+
+    <!-- Sessions: the recap after a session ends -->
+    <!-- %1$s: the station -->
+    <string name="recap_title">That was %1$s</string>
+    <string name="recap_title_host">Your session</string>
+    <!-- %1$s: the host -->
+    <string name="recap_with">with %1$s</string>
+    <string name="session_ended_plain">The session ended</string>
+    <!-- %1$d: hours; %2$d: minutes -->
+    <string name="recap_hours_minutes">%1$d h %2$d min</string>
+    <plurals name="recap_minutes">
+        <item quantity="one">%d min</item>
+        <item quantity="other">%d min</item>
+    </plurals>
+    <string name="recap_listened">listened</string>
+    <string name="recap_on_air">on the air</string>
+    <plurals name="recap_songs">
+        <item quantity="one">song</item>
+        <item quantity="other">songs</item>
+    </plurals>
+    <plurals name="recap_people">
+        <item quantity="one">person came by</item>
+        <item quantity="other">people came by</item>
+    </plurals>
+    <string name="recap_peak">most at once</string>
+    <plurals name="recap_requests">
+        <item quantity="one">request played</item>
+        <item quantity="other">requests played</item>
+    </plurals>
+    <!-- The host's recap: people who followed the station while it was on the air -->
+    <plurals name="recap_new_followers">
+        <item quantity="one">+%d new follower</item>
+        <item quantity="other">+%d new followers</item>
+    </plurals>
+    <!-- The host's recap: listeners who became regulars in this session -->
+    <plurals name="recap_new_regulars">
+        <item quantity="one">+%d new regular</item>
+        <item quantity="other">+%d new regulars</item>
+    </plurals>
+    <plurals name="recap_regulars">
+        <item quantity="one">regular</item>
+        <item quantity="other">regulars</item>
+    </plurals>
+    <string name="recap_your_picks">YOUR PICKS THAT PLAYED</string>
+    <plurals name="recap_reacted">
+        <item quantity="one">%d reacted</item>
+        <item quantity="other">%d reacted</item>
+    </plurals>
+    <string name="recap_favourites">CROWD FAVOURITES</string>
+    <string name="recap_saved">SONGS YOU SAVED</string>
+    <string name="recap_most_saved">MOST SAVED</string>
+    <!-- A listener's recap: when the station's schedule puts it on the air next. %1$s: a day and time, like "Sat 9:00 PM" -->
+    <string name="recap_next_on">Next on the air: %1$s</string>
+    <string name="recap_done">Done</string>
+
+    <!-- Sessions: open decks, where the host and a few listeners take turns playing one song each -->
+    <string name="decks_title">ON THE DECKS</string>
+    <string name="decks_now">NOW</string>
+    <string name="decks_next">NEXT</string>
+    <plurals name="decks_open_seats">
+        <item quantity="one">%d open spot</item>
+        <item quantity="other">%d open spots</item>
+    </plurals>
+    <string name="decks_full">No open spots</string>
+    <plurals name="decks_waiting">
+        <item quantity="one">%d waiting</item>
+        <item quantity="other">%d waiting</item>
+    </plurals>
+    <string name="decks_join">Join the decks</string>
+    <string name="decks_your_pick">Your pick</string>
+    <string name="decks_join_body">Pick a song and take a spot. You play one song each turn.</string>
+    <string name="decks_join_body_line">The spots are taken. Pick a song and wait in line for the next one.</string>
+    <string name="decks_join_with">Join with this</string>
+    <string name="decks_pick_this">Pick this</string>
+    <string name="decks_your_song">Your song is playing. Pick your next one.</string>
+    <string name="decks_pick_needed">Pick a song for your turn, or you\'ll be skipped.</string>
+    <string name="decks_up_next">You\'re up next.</string>
+    <!-- %d: how many songs until this person\'s turn -->
+    <plurals name="decks_turn_in">
+        <item quantity="one">Your turn in %d song.</item>
+        <item quantity="other">Your turn in %d songs.</item>
+    </plurals>
+    <!-- %1$d: this person\'s place in the line -->
+    <string name="decks_in_line">You\'re number %1$d in line for a spot.</string>
+    <string name="decks_foot">On the decks you keep one song ready. Miss two turns in a row and you\'re off them.</string>
+    <string name="decks_leave">Leave the decks</string>
+    <string name="decks_leave_line">Leave the line</string>
+    <string name="decks_open">Open the decks</string>
+    <string name="decks_open_sub">Up to 4 listeners take turns, one song each</string>
+    <string name="decks_take_off">Off the decks</string>
+    <!-- The feed. %1$s: a person\'s name -->
+    <string name="decks_feed_off">%1$s is off the decks</string>
+
+    <!-- Sessions: requests, co-hosts and the booth -->
+    <string name="dj_the_host">The host</string>
+    <string name="dj_request_title">Request a song</string>
+    <!-- %1$s: the host\'s name -->
+    <string name="dj_presence_booth">%1$s is in the booth and sees requests.</string>
+    <string name="dj_presence_booth_auto">%1$s is in the booth. Requests play automatically.</string>
+    <string name="dj_presence_away_wait">%1$s is away. Requests wait.</string>
+    <string name="dj_presence_away_auto">%1$s is away. Requests play automatically.</string>
+    <string name="dj_your_requests">YOUR REQUESTS</string>
+    <!-- How many of this listener\'s requests are waiting, of how many can. -->
+    <string name="dj_waiting_of">%1$d of %2$d waiting</string>
+    <string name="dj_state_up_next">Up next</string>
+    <string name="dj_state_waiting">Waiting</string>
+    <string name="dj_take_back">Take back</string>
+    <string name="dj_search_hint">Search your library</string>
+    <string name="dj_search_none">Nothing in your library matches. Search anywhere in Stash and choose Request.</string>
+    <!-- %1$d: how many can wait; %2$s: the host\'s name -->
+    <string name="dj_request_foot">Up to %1$d waiting at a time. When %2$s plays yours, the room sees your name on it. You can also request from any song in Stash.</string>
+    <string name="dj_request_full">You have %1$d waiting. You can request more when one is answered.</string>
+    <string name="dj_requests_title">Requests</string>
+    <plurals name="dj_requests_waiting">
+        <item quantity="one">%d request waiting</item>
+        <item quantity="other">%d requests waiting</item>
+    </plurals>
+    <plurals name="dj_requests_line">
+        <item quantity="one">%d request waiting</item>
+        <item quantity="other">%d requests waiting</item>
+    </plurals>
+    <string name="dj_requests_line_none">No requests waiting</string>
+    <!-- The booth: how lively the crowd is. %d: reactions and phrases from listeners in the last minute -->
+    <plurals name="dj_energy">
+        <item quantity="one">%d reaction this minute</item>
+        <item quantity="other">%d reactions this minute</item>
+    </plurals>
+    <string name="dj_requests_line_auto">Requests play automatically</string>
+    <string name="dj_requests_none">Nobody has asked for a song yet.</string>
+    <string name="dj_requests_none_auto">Nothing is waiting.</string>
+    <!-- A co-host's button: skip the song that's playing. -->
+    <string name="dj_skip">Skip this song</string>
+    <string name="dj_auto_accept">Auto-accept</string>
+    <string name="dj_auto_accept_sub">Requests go straight into the queue</string>
+    <string name="dj_answer_next">Next</string>
+    <string name="dj_answer_queue">Queue</string>
+    <string name="dj_answer_pass">Pass</string>
+    <string name="dj_cohost_make">Co-host</string>
+    <string name="dj_cohost_remove">Remove co-host</string>
+    <string name="dj_cohosts_full">3 co-hosts already</string>
+    <string name="dj_boot">Boot</string>
+    <!-- %1$s: the person\'s name -->
+    <string name="dj_boot_title">Boot %1$s?</string>
+    <string name="dj_boot_body">They leave now and can\'t come back to this session.</string>
+    <!-- The heart: saves the song that\'s playing to your Liked Songs -->
+    <string name="room_save">Save to Liked Songs</string>
+    <string name="room_saved">In your Liked Songs</string>
+    <string name="room_unsave">Remove from Liked Songs</string>
+    <!-- The song card that "Who is this?" opens: its artist's page -->
+    <string name="song_card_artist">Go to artist</string>
+    <string name="room_end_title">End the session for everyone?</string>
+    <string name="room_end_now">End now</string>
+    <string name="room_end_after">End after this song</string>
+    <string name="room_end_not_after">Don\'t end after this song</string>
+    <plurals name="room_end_body">
+        <item quantity="one">%d person is listening. Your own queue comes back as you left it.</item>
+        <item quantity="other">%d people are listening. Your own queue comes back as you left it.</item>
+    </plurals>
+    <string name="room_end_body_empty">Your station goes off the air. Your own queue comes back as you left it.</string>
+    <!-- Under a station\'s vote arrows until you\'ve listened to its sessions for 2 minutes; also shown when a dimmed arrow is tapped -->
+    <string name="room_vote_listen_first">Listen 2 minutes to vote</string>
+    <!-- A vote that couldn\'t go for now. Nothing was lost. -->
+    <string name="room_vote_try_again">Couldn\'t vote right now. Try again.</string>
+    <!-- The small sheet after you leave a session. %1$s: the station\'s name -->
+    <string name="room_parting_title">How was %1$s?</string>
+    <string name="room_parting_follow">Follow this station</string>
+    <string name="room_parting_done">Done</string>
+    <!-- The mini player in a session, under the song: the station and that it\'s live. %1$s: the station; %2$d: how many are listening -->
+    <string name="mini_session_live">%1$s · LIVE</string>
+    <string name="mini_session_live_count">%1$s · LIVE · %2$d</string>
 </resources>
