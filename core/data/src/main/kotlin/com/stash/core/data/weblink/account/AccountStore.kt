@@ -40,6 +40,11 @@ import kotlinx.serialization.json.Json
  *   [pub] / [pkcs8] when the answer comes or the space names a later [keyEpoch] ([AccountKeeper.spaceSeen]).
  * @property stale the space names another account key than [keyEpoch] and no [pendingKey] explains it: this phone's key is
  *   old. It still syncs, but must not seal anything to the account (a rotation, a vault); signing in again gives it the new key.
+ * @property ending this phone asked to end its own link ([OwnEnding]: its sign-out, or the account's deletion) and heard no
+ *   answer: if the link ends before one comes, that ending is this phone's own, said as such, never as another device's
+ *   (review C5). Gone with the link. A sign-out's goes once a read of the space shows this phone still in it (the request
+ *   never landed); a deletion's only once an account route answers (review M3): the account there, it never landed; gone
+ *   (`no_account`), it did, and the link ends as that deletion. A link that ends before either says only what is sure.
  */
 @Serializable
 data class LocalAccount(
@@ -57,6 +62,7 @@ data class LocalAccount(
     val setup: String? = null,
     val pendingKey: PendingKey? = null,
     val stale: Boolean = false,
+    val ending: OwnEnding? = null,
 ) {
     fun key(): AccountKey = AccountCrypto.accountKeyFromPkcs8(Base64Url.decode(pkcs8))
 
@@ -77,6 +83,10 @@ data class LocalAccount(
         const val SETUP_RECOVERY = "recovery"
     }
 }
+
+/** This phone ending its own link: "Sign out of this phone", or "Delete account". */
+@Serializable
+enum class OwnEnding { SIGN_OUT, DELETE }
 
 /**
  * The key pair a "sign out everywhere" carries, kept while its answer is outstanding ([LocalAccount.pendingKey]).
@@ -203,6 +213,18 @@ interface AccountKeys {
     /** This phone left its space, or was removed from it: the account's state goes with the link's. */
     suspend fun forget()
 
+    /**
+     * This phone is about to end its own link ([ending]), or heard its request refused and nothing ended (null: back to
+     * none). The caller holds the link's lock through the request it marks. Nothing without an account.
+     */
+    suspend fun markEnding(ending: OwnEnding?) {}
+
+    /** This phone's own ending whose answer it never got ([markEnding]), or null. */
+    suspend fun ending(): OwnEnding? = null
+
+    /** This phone is in an account's space: signed in here, or added to it by a code (as the space last said). */
+    suspend fun inAccount(): Boolean = false
+
     /** No accounts: what a build with the flag off, and every test of the plain link, uses. */
     object None : AccountKeys {
         override suspend fun keyFor(spaceId: String, keyEpoch: Int): AccountKey? = null
@@ -245,6 +267,8 @@ class AccountKeeper @Inject constructor(
             // A passing failure throws before `loaded` is set: "unreadable" is never remembered as "no account".
             cached = files.load()
             loaded = true
+            // A fresh process: the space's account as kept with the link, until a read of the space says (review M4).
+            if (_memberOf.value == null) _memberOf.value = notedAccount()
         }
         val a = cached
         if (a != null) {
@@ -304,11 +328,49 @@ class AccountKeeper @Inject constructor(
      * is the key; with none waiting, this phone's key is old ([LocalAccount.stale]). A file that can't be read just now is
      * left for the next read (the link's refresh doesn't fail over it).
      */
+    override suspend fun markEnding(ending: OwnEnding?) {
+        update { it.copy(ending = ending) }
+    }
+
+    override suspend fun ending(): OwnEnding? = current()?.ending
+
+    /**
+     * In memory ([memberOf]), else as kept with the link on disk ([LinkNotes.account]: a fresh process, such as a background
+     * run, has read no space yet), else signed in here (review M4).
+     */
+    override suspend fun inAccount(): Boolean = _memberOf.value != null || notedAccount() != null || current() != null
+
+    /** The space's account name kept with the link, or null (none, or not readable just now). */
+    private suspend fun notedAccount(): String? = try {
+        link.notes()?.account
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Keeps [name] as the account of space [spaceId] with the link on disk, when it changed. A failure is tried at the next read. */
+    private suspend fun noteAccount(spaceId: String, name: String?) {
+        try {
+            val notes = link.notes()?.takeIf { it.spaceId == spaceId } ?: return
+            if (notes.account != name) link.saveNotes(notes.copy(account = name))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "the space's account is noted next time (${e.javaClass.simpleName})")
+        }
+    }
+
     override suspend fun spaceSeen(spaceId: String, account: SpaceAccount?) {
         _memberOf.value = account?.name
+        noteAccount(spaceId, account?.name)
         if (account == null) return
         try {
-            update { a -> if (a.spaceId != spaceId) a else seen(a, account) }
+            // Read as a member, under the link's lock (after any request of this phone's own that is marked): a sign-out of its
+            // own still waiting for its answer never landed (review C5). A deletion's mark stays: the service deletes the
+            // account before the space, so one that stopped half way leaves the space answering as a member. Only an account
+            // route can say (WebLinkRepository.confirmDelete, review M3).
+            update { a -> if (a.spaceId != spaceId) a else seen(a, account).let { if (it.ending == OwnEnding.SIGN_OUT) it.copy(ending = null) else it } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: AccountStoreUnavailable) {

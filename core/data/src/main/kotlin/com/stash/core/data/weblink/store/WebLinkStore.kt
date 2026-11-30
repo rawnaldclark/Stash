@@ -50,6 +50,24 @@ class LinkedSpace(
     }
 
     /**
+     * The keys of epochs before [e] go, never the current one's (sync-v1 §3.5: a device keeps the previous epoch's key "until a
+     * snapshot under the new key lands"). The caller knows nothing left to read is sealed under them.
+     */
+    fun droppedBefore(e: Int): LinkedSpace {
+        val floor = minOf(e, epoch)
+        val keepPrev = prevK != null && prevEpoch > 0 && prevEpoch >= floor
+        return LinkedSpace(
+            spaceId, epoch, k,
+            prevEpoch = if (keepPrev) prevEpoch else 0,
+            prevK = if (keepPrev) prevK else null,
+            older = older.filterKeys { it >= floor },
+        )
+    }
+
+    /** How many keys of earlier epochs this phone holds besides the current one. */
+    val earlierKeys: Int get() = (if (prevK != null && prevEpoch > 0) 1 else 0) + older.size
+
+    /**
      * [prevK] and [older] as one blob, for a store that seals the previous key in one column: [prevK] alone while there are no
      * older ones (the format before them, so a store written then reads back the same), else [prevK] followed by a 4-byte
      * big-endian epoch and the key for each older one.
@@ -63,8 +81,13 @@ class LinkedSpace(
     }
 
     companion object {
-        /** How many previous keys are kept: a device further behind walks the key envelopes from its own key anyway. */
-        const val KEPT_EPOCHS = 8
+        /**
+         * How many previous keys are kept: the server keeps key envelopes for the last 32 epochs (sync-v1 §3.5), and the web and
+         * the computer keep as many. Only a snapshot that landed under a newer key drops older ones ([droppedBefore]); a walk
+         * across key changes ([advanced]) or this phone's own rotation drops nothing short of this bound, else two key changes
+         * before anyone compacted would leave log entries no key here opens (review I2).
+         */
+        const val KEPT_EPOCHS = 32
 
         private const val KEY_BYTES = 32
 
@@ -83,6 +106,29 @@ class LinkedSpace(
             return LinkedSpace(spaceId, epoch, k, prevEpoch, prev, older)
         }
     }
+}
+
+/**
+ * What this phone notes beside its link that is no secret and no key: kept on disk with the link, gone with it ([WebLinkStore.wipe],
+ * [WebLinkStore.createIdentity]), and only ever for [spaceId] (notes of another space count as none).
+ *
+ * @property removed devices this phone removed while the key was of [removedEpoch] (review M2). Marked before the removal's
+ *   request goes: until the key moves on, their labels are still of the current epoch and would verify, so a service that
+ *   went on listing one would have the new key sealed to it. A rotation never seals to one ([removedAt]) and removes it again
+ *   first; once the key moves past [removedEpoch] their labels are of an older epoch, which never counts (sync-v1 §3.6).
+ * @property account the Stash name of the account whose space this is, as the space last said (null: a plain link), signed
+ *   in here or not (a phone added by a code). Kept on disk so a link that ends in a fresh process (a background run) is
+ *   still said as a sign-out from that Stash, never "Unlinked from" a browser that did nothing (review M4).
+ */
+@kotlinx.serialization.Serializable
+data class LinkNotes(
+    val spaceId: String,
+    val removed: Set<String> = emptySet(),
+    val removedEpoch: Int = 0,
+    val account: String? = null,
+) {
+    /** The devices removed here while the key is the one of [epoch]: none once the key moved on. */
+    fun removedAt(epoch: Int): Set<String> = if (removedEpoch == epoch) removed else emptySet()
 }
 
 /** One verified member (sync-v1 §3.6): id, type, the name in its label, its pinned key, and this phone's nickname for it. */
@@ -131,4 +177,13 @@ interface WebLinkStore {
 
     /** Unlinked: forgets the space, the roster, the identity and the device key. The library is never touched. */
     suspend fun wipe()
+
+    /**
+     * The [LinkNotes] of the space this phone is in: empty ones when none were written for it, null when it is in no space.
+     * Throws [LinkStoreUnavailable] when they can't be read just now.
+     */
+    suspend fun notes(): LinkNotes? = space()?.let { LinkNotes(it.spaceId) }
+
+    /** Writes [notes] (only for the space this phone is in; others are dropped). Throws when they can't be kept. */
+    suspend fun saveNotes(notes: LinkNotes) = Unit
 }

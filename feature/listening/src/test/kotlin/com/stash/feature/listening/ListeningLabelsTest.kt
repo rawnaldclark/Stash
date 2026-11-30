@@ -47,12 +47,24 @@ class ListeningLabelsTest {
     }
 
     @Test fun `other devices get a short tag, this phone none`() {
-        assertThat(ListeningLabels.origin(null)).isNull()
-        assertThat(ListeningLabels.origin("import:lastfm")).isEqualTo("Last.fm")
-        assertThat(ListeningLabels.origin("import:listenbrainz")).isEqualTo("ListenBrainz")
-        assertThat(ListeningLabels.origin("web-1234")).isEqualTo("Web")
+        val names = mapOf("d_studio000000000" to "Studio Laptop", "d_chrome000000000" to "Chrome on Windows")
+        assertThat(ListeningLabels.origin(null, names)).isNull()
+        assertThat(ListeningLabels.origin("import:lastfm", names)).isEqualTo("Last.fm")
+        assertThat(ListeningLabels.origin("import:listenbrainz", names)).isEqualTo("ListenBrainz")
+        assertThat(ListeningLabels.origin("file", names)).isEqualTo("Web") // a Stash on the web library file
         assertThat(ListeningLabels.rowTrailing("9:41 PM", null)).isEqualTo("9:41 PM")
-        assertThat(ListeningLabels.rowTrailing("9:41 PM", "Web")).isEqualTo("Web · 9:41 PM")
+        assertThat(ListeningLabels.rowTrailing("2:23 AM", "Studio Laptop")).isEqualTo("Studio Laptop · 2:23 AM")
+    }
+
+    @Test fun `a listen from another device names that device, else says another device`() {
+        val names = mapOf("d_studio000000000" to "Studio Laptop", "d_chrome000000000" to "Chrome on Windows")
+        assertThat(ListeningLabels.origin("d_studio000000000", names)).isEqualTo("Studio Laptop")
+        assertThat(ListeningLabels.origin("d_chrome000000000", names)).isEqualTo("Chrome on Windows")
+        // A device not in this phone's list (removed since, or never verified here): never "Web", which it may not be.
+        assertThat(ListeningLabels.origin("d_gone00000000000", names)).isEqualTo("Another device")
+        assertThat(ListeningLabels.origin("d_studio000000000", emptyMap())).isEqualTo("Another device")
+        // A blank name is no name.
+        assertThat(ListeningLabels.origin("d_blank0000000000", mapOf("d_blank0000000000" to " "))).isEqualTo("Another device")
     }
 
     @Test fun `ages go from just now to a date`() {

@@ -668,6 +668,9 @@ class AccountRepository internal constructor(
     /**
      * Sign out of this phone: it removes itself from the account's devices. Nothing is deleted from the library. The phone
      * ends its own link here, so nothing on the way says "Unlinked from …" ([WebLinkRepository.endingOwnLink]).
+     *
+     * The page shows "signed out" as soon as the phone is out ([load]): clearing the mirror's record waits for a mirror run
+     * in progress (Your Stash starts one each time it opens), and until then the page showed the signed-in layout.
      */
     suspend fun signOut(): AccountResult = act {
         when (val r = repo.endingOwnLink { repo.leave() }) {
@@ -675,6 +678,7 @@ class AccountRepository internal constructor(
             else -> Unit
         }
         // (leave() already forgot the account with the link, under the link's lock.)
+        load()
         engine?.forget()
     }
 
@@ -685,17 +689,36 @@ class AccountRepository internal constructor(
      * From the server's answer to this phone's wipe, anything else of this phone's that reaches the server (a sync, a page
      * refresh queued on the link's lock) meets `401 revoked`: that is this deletion, so it says nothing
      * ([WebLinkRepository.endingOwnLink]). The page says "deleted" in its own words.
+     *
+     * The request goes under the link's lock, marked first ([AccountKeeper.markEnding]): if its answer is lost and the link
+     * ends later, that is this phone's own ending, never another device's doing (review C5); said as this deletion only once
+     * an account route confirms it ([WebLinkRepository.settleOwnEnding], review M3). A definite refusal (a wrong password)
+     * puts the mark back as it was. `no_account`: an earlier try stopped half way, and this one finishes it.
      */
     suspend fun deleteAccount(password: String): AccountResult = act {
         val (a, id) = signedIn()
         val kdf = api.accountStart(a.name).orStop().kdf
         val keys = derive(password, kdf)
         repo.endingOwnLink {
-            api.accountDelete(auth(id), a.spaceId, AccountDeleteBody(Base64Url.encode(keys.authKey))).orStop()
             repo.locked {
+                val before = keeper.ending()
+                keeper.markEnding(OwnEnding.DELETE)
+                when (val r = api.accountDelete(auth(id), a.spaceId, AccountDeleteBody(Base64Url.encode(keys.authKey)))) {
+                    is SyncResult.Ok -> Unit
+                    // No account behind the space any more: an earlier try stopped half way (the account went, the space
+                    // stayed). The deletion is done; this phone leaves the space, as the deletion would have taken it (review M3).
+                    is SyncResult.Error -> if (r.code == SyncErrorCode.NO_ACCOUNT) {
+                        api.removeDevice(auth(id), a.spaceId, "me")
+                    } else {
+                        if (r.status in 400..499) withContext(NonCancellable) { keeper.markEnding(before) }
+                        throw Stop(problemOf(r))
+                    }
+                    is SyncResult.Unreachable -> throw Stop(AccountProblem.Offline)
+                }
                 store.wipe()
                 keeper.forget()
             }
+            load() // the page shows it at once, not after a mirror run in progress lets go of the mirror (as in [signOut])
             engine?.forget()
             repo.refresh()
         }
