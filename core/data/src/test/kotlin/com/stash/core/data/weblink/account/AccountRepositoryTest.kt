@@ -433,6 +433,20 @@ class AccountRepositoryTest {
         assertThat(b.engine.status.value.question).isNull()
     }
 
+    @Test fun `none of this phone's likes missing from the account - no question, the account's extras come here`() = runTest {
+        for (t in listOf("Song 1", "Song 2", "Song 3")) a.lib.like(song(t))
+        aCreates()
+        a.sync()
+        // "This phone has 0 that aren't in it yet": Combine would only add the account's, so nothing is asked.
+        b.lib.like(song("Song 2"))
+        assertThat(b.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(ok)
+        b.accounts.firstSync()
+        assertThat(b.engine.status.value.question).isNull()
+        assertThat(b.lib.likedTitles()).containsExactly("Song 1", "Song 2", "Song 3")
+        a.sync()
+        assertThat(a.lib.likedTitles()).containsExactly("Song 1", "Song 2", "Song 3")
+    }
+
     @Test fun `a phone waits for the likes of whoever turned them on, whatever kind of device that is`() = runTest {
         a.lib.like(song("A"))
         aCreates()
