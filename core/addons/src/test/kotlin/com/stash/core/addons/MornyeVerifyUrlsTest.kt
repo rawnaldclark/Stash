@@ -4,14 +4,15 @@ import com.google.common.truth.Truth.assertThat
 import com.stash.core.addons.MornyeVerifyUrls.Decision
 import org.junit.Test
 
-/** What a verification page may load: http(s) pages only, on every navigation; the callback is caught, never loaded. */
+/** What a verification page may load: https pages only (and about:blank), on every navigation; the callback is caught, never loaded. */
 class MornyeVerifyUrlsTest {
     private val never: (String) -> Boolean = { false }
     private val always: (String) -> Boolean = { true }
 
-    @Test fun `http and https pages are allowed`() {
+    @Test fun `https pages are allowed and plain http is blocked`() {
         assertThat(MornyeVerifyUrls.decide("https://verify.example.org/page?x=1", never)).isEqualTo(Decision.ALLOW)
-        assertThat(MornyeVerifyUrls.decide("http://verify.example.org/", never)).isEqualTo(Decision.ALLOW)
+        assertThat(MornyeVerifyUrls.decide("http://verify.example.org/", never)).isEqualTo(Decision.BLOCK)
+        assertThat(MornyeVerifyUrls.isAllowedPage("http://verify.example.org/")).isFalse()
         assertThat(MornyeVerifyUrls.decide("HTTPS://Verify.Example.org/", never)).isEqualTo(Decision.ALLOW)
     }
 
@@ -24,6 +25,7 @@ class MornyeVerifyUrlsTest {
             "content://com.stash.app.provider/x",
             "data:text/html,<script>1</script>",
             "about:blank#x",
+            "about:other",
             "blob:https://x.example/abc",
             "market://details?id=x",
             "android-app://com.other",
@@ -36,6 +38,14 @@ class MornyeVerifyUrlsTest {
             "https:/nohost",
         )
         for (url in refused) assertThat(MornyeVerifyUrls.decide(url, never)).isEqualTo(Decision.BLOCK)
+    }
+
+    @Test fun `about blank is allowed to load and is never asked as a callback`() {
+        val asked = mutableListOf<String>()
+        assertThat(MornyeVerifyUrls.decide("about:blank") { asked += it; true }).isEqualTo(Decision.ALLOW)
+        assertThat(asked).isEmpty()
+        assertThat(MornyeVerifyUrls.isAllowedPage("about:blank")).isTrue()
+        assertThat(MornyeVerifyUrls.isAllowedPage("about:other")).isFalse()
     }
 
     @Test fun `the extension's callback is caught before it loads, whatever its scheme`() {

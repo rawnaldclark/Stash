@@ -1,5 +1,10 @@
 package com.stash.core.addons
 
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,7 +14,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Where an extension's verification is, for the screen that shows its page: nothing, asking the engine for the page, or
@@ -42,31 +46,67 @@ class MornyeVerifyFlow(
     fun open(key: String) {
         if (!current.compareAndSet(State.Idle, State.Opening(key))) return
         scope.launch {
-            when (val start = verification.start(key)) {
-                is MornyeVerification.Start.Page -> current.value = State.Page(key, start.url)
-                MornyeVerification.Start.Ready -> {
-                    current.value = State.Idle
-                    told.tryEmit(Said.DONE)
+            try {
+                when (val start = verification.start(key)) {
+                    is MornyeVerification.Start.Page -> current.value = State.Page(key, start.url)
+                    MornyeVerification.Start.Ready -> {
+                        current.value = State.Idle
+                        told.tryEmit(Said.DONE)
+                    }
+                    MornyeVerification.Start.Refused -> {
+                        current.value = State.Idle
+                        told.tryEmit(Said.REFUSED)
+                    }
+                    MornyeVerification.Start.Failed -> {
+                        current.value = State.Idle
+                        told.tryEmit(Said.FAILED)
+                    }
                 }
-                MornyeVerification.Start.Refused -> {
-                    current.value = State.Idle
-                    told.tryEmit(Said.REFUSED)
-                }
-                MornyeVerification.Start.Failed -> {
-                    current.value = State.Idle
-                    told.tryEmit(Said.FAILED)
-                }
+            } catch (e: CancellationException) {
+                // The screen is gone: not an error to tell, but the row must not stay busy.
+                current.value = State.Idle
+                throw e
+            } catch (e: Exception) {
+                // Whatever went wrong, the row is not left busy: back to idle, and the person is told it did not work.
+                current.value = State.Idle
+                told.tryEmit(Said.FAILED)
             }
         }
     }
 
+    /** One thread for the engine's answers; it ends after a few idle seconds, and [release] ends it at once. */
+    private val answers = ThreadPoolExecutor(0, 1, ANSWER_THREAD_IDLE_S, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+        Thread(task, "mornye-callback").apply { isDaemon = true }
+    }
+
     /**
-     * Whether [url] is the open page's callback, asked of the engine from the page's own thread (the navigation must be
-     * decided at once): false when none is open or the engine does not answer in time.
+     * Whether [url] is the open page's callback. The engine is asked on its own thread and waited for at most
+     * [callbackWaitMs], because the page's thread must decide a navigation at once and must not run a coroutine itself.
+     * False when no page is open, the engine does not answer in time, or it fails; a late call is cancelled.
      */
-    fun isCallback(url: String): Boolean {
+    fun isCallbackNow(url: String): Boolean {
         val page = current.value as? State.Page ?: return false
-        return runBlocking { withTimeoutOrNull(callbackWaitMs) { verification.isCallback(page.key, url) } } == true
+        val future = try {
+            answers.submit<Boolean> { runBlocking { verification.isCallback(page.key, url) } }
+        } catch (e: RejectedExecutionException) {
+            return false
+        }
+        return try {
+            future.get(callbackWaitMs, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            future.cancel(true)
+            Thread.currentThread().interrupt()
+            false
+        } catch (e: Exception) {
+            // A timeout or a failure: no answer means "not the callback". The call is cancelled, not left running.
+            future.cancel(true)
+            false
+        }
+    }
+
+    /** The screen that owns this flow is gone: its answer thread ends, and nothing more is asked of the engine. */
+    fun release() {
+        answers.shutdownNow()
     }
 
     /** The page reached the callback [url]: the engine takes it, the extension becomes a source at once, and the page closes. */
@@ -90,5 +130,6 @@ class MornyeVerifyFlow(
 
     companion object {
         const val CALLBACK_WAIT_MS = 1_500L
+        private const val ANSWER_THREAD_IDLE_S = 5L
     }
 }

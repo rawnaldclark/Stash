@@ -3,6 +3,8 @@ package com.stash.core.addons
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.mornye.MornyeBackend
 import com.stash.core.mornye.MornyeEngine
+import com.stash.core.mornye.MornyeLog
+import com.stash.core.mornye.MornyeTrouble
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +39,8 @@ class MornyeVerificationTest {
         @Volatile var page: String? = "https://verify.example.org/start"
         @Volatile var callbackUrl = "spotiflac://session-grant"
         @Volatile var failCallback = false
+        @Volatile var crashOnVerify: String? = null
+        @Volatile var slowCallbackMs = 0L
 
         private fun state() = """{"installed":[{"key":"jio","name":"jio","display_name":"Jio","version":"1","description":"d",
             "enabled":true,"playable":true,"methods":["searchTracks","download"],"repository":"official","installed_at":5,
@@ -48,8 +52,8 @@ class MornyeVerificationTest {
             calls += method to args
             return when (method) {
                 "state" -> state()
-                "verify" -> if (ready) """{"url":null}""" else """{"url":${page?.let { "\"$it\"" } ?: "null"}}"""
-                "isCallback" -> """{"callback":${args["url"]!!.jsonPrimitive.content.startsWith(callbackUrl)}}"""
+                "verify" -> if (crashOnVerify != null) throw IllegalStateException(crashOnVerify) else if (ready) """{"url":null}""" else """{"url":${page?.let { "\"$it\"" } ?: "null"}}"""
+                "isCallback" -> if (slowCallbackMs > 0) Thread.sleep(slowCallbackMs).let { """{"callback":true}""" } else """{"callback":${args["url"]!!.jsonPrimitive.content.startsWith(callbackUrl)}}"""
                 "callback" -> {
                     if (failCallback) return """{"failure":"refused","trouble":"failed"}"""
                     ready = true
@@ -132,8 +136,8 @@ class MornyeVerificationTest {
         val collecting = scope.launch { flow.said.collect { said += it } }
         flow.open("jio")
         waitFor { flow.state.value is MornyeVerifyFlow.State.Page }
-        assertThat(flow.isCallback("spotiflac://session-grant?code=1")).isTrue()
-        assertThat(flow.isCallback("https://verify.example.org/next")).isFalse()
+        assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isTrue()
+        assertThat(flow.isCallbackNow("https://verify.example.org/next")).isFalse()
         flow.caught("spotiflac://session-grant?code=1")
         flow.caught("spotiflac://session-grant?code=1") // a second catch is ignored
         waitFor { said.isNotEmpty() }
@@ -150,7 +154,7 @@ class MornyeVerificationTest {
         flow.closed()
         assertThat(flow.state.value).isEqualTo(MornyeVerifyFlow.State.Idle)
         // The callback of a page that is gone is nobody's.
-        assertThat(flow.isCallback("spotiflac://session-grant?code=1")).isFalse()
+        assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isFalse()
         flow.caught("spotiflac://session-grant?code=1")
         waitFor { backend.count("state") >= 3 }
         assertThat(backend.count("callback")).isEqualTo(0)
@@ -170,6 +174,51 @@ class MornyeVerificationTest {
         assertThat(said).containsExactly(MornyeVerifyFlow.Said.REFUSED)
         assertThat(flow.state.value).isEqualTo(MornyeVerifyFlow.State.Idle)
         collecting.cancel()
+    }
+
+    @Test fun `an engine call that throws puts the flow back to idle and says it failed`() = runBlocking<Unit> {
+        backend.crashOnVerify = "boom at https://secret.example/cb?code=1"
+        val flow = MornyeVerifyFlow(verification(), scope)
+        val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
+        val collecting = scope.launch { flow.said.collect { said += it } }
+        flow.open("jio")
+        waitFor { said.isNotEmpty() }
+        assertThat(said).containsExactly(MornyeVerifyFlow.Said.FAILED)
+        assertThat(flow.state.value).isEqualTo(MornyeVerifyFlow.State.Idle)
+        // The row is free again: a second tap works once the engine does.
+        backend.crashOnVerify = null
+        flow.open("jio")
+        waitFor { flow.state.value is MornyeVerifyFlow.State.Page }
+        collecting.cancel()
+    }
+
+    @Test fun `a second tap while opening changes nothing`() = runBlocking<Unit> {
+        val flow = MornyeVerifyFlow(verification(), scope)
+        flow.open("jio")
+        flow.open("jio")
+        waitFor { flow.state.value is MornyeVerifyFlow.State.Page }
+        assertThat(backend.count("verify")).isEqualTo(1)
+    }
+
+    @Test fun `an engine that is too slow to say is not the callback, and the wait is bounded`() = runBlocking<Unit> {
+        val flow = MornyeVerifyFlow(verification(), scope, callbackWaitMs = 100)
+        flow.open("jio")
+        waitFor { flow.state.value is MornyeVerifyFlow.State.Page }
+        backend.slowCallbackMs = 3_000
+        val started = System.nanoTime()
+        assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isFalse()
+        assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(1_500)
+        flow.release()
+        // After release nothing is asked any more.
+        assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isFalse()
+    }
+
+    @Test fun `what is logged about a failed verification never holds the address`() {
+        val url = "https://secret.example/cb?code=1234567890abcdef"
+        // Both log lines in MornyeVerification are built with MornyeLog.safe(trouble); the flow logs nothing itself.
+        val line = MornyeLog.safe(MornyeTrouble.Failed("could not reach $url"))
+        assertThat(line).doesNotContain("secret.example")
+        assertThat(line).doesNotContain("1234567890abcdef")
     }
 
     private suspend fun waitFor(check: () -> Boolean) {
