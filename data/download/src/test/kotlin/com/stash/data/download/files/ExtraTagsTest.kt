@@ -240,7 +240,7 @@ class ExtraTagsTest {
         // Resting after a refusal is Busy too.
         now += 3_200
         server.enqueue(MockResponse().setResponseCode(429))
-        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.NoMatch)
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.Busy)
         assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.Busy)
 
         // Switch off, or nothing to ask with, is nothing owed.
@@ -249,5 +249,107 @@ class ExtraTagsTest {
         assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.NoMatch)
         switchOn = true
         assertThat(catalogue.ask(track(title = "", artist = ""), patient = false)).isEqualTo(CatalogueAnswer.NoMatch)
+    }
+
+    private fun raw(
+        genre: String? = null, year: String? = null, date: String? = null, ext: String = "opus", album: String? = null,
+        track: String? = null, ms: Long? = null,
+    ) = ExistingTags.fromRaw(album, genre, year, date, track, ext, ms)
+
+    @Test
+    fun `yt-dlp's placeholder genre and upload date count as blank, so the catalogue's replace them`() {
+        val youtube = raw(genre = "Music", date = "20160406", album = "Paramore")
+        assertThat(youtube.hasGenre).isFalse()
+        assertThat(youtube.hasYear).isFalse()
+        // Its year is derived from that date by the tag reader: still the upload date.
+        assertThat(raw(genre = "music", year = "2016", date = "20160406").hasYear).isFalse()
+        assertThat(raw(genre = "MUSIC", date = "20160406T000000.000Z").hasYear).isFalse()
+        assertThat(raw(genre = "Entertainment").hasGenre).isFalse()
+
+        val found = ExtraTags(album = "Paramore", year = 2013, trackNumber = 3, genre = "Rock")
+        assertThat(found.onlyBlanks(youtube, track(album = "Paramore")))
+            .isEqualTo(ExtraTags(year = 2013, trackNumber = 3, genre = "Rock"))
+        assertThat(youtube.isComplete(track(album = "Paramore"))).isFalse()
+    }
+
+    @Test
+    fun `a real genre and a real year stay`() {
+        for (date in listOf("1997", "1997-05-21", "1997-05-21T00:00:00Z")) {
+            assertThat(raw(genre = "Alternative", date = date).hasYear).isTrue()
+            assertThat(raw(genre = "Alternative", date = date).hasGenre).isTrue()
+        }
+        assertThat(raw(genre = "Comedy", year = "1997").hasGenre).isTrue()
+        assertThat(raw(year = "1997").hasYear).isTrue()
+        // A lossless source tags its own files: 19970521 is a release date there, never an upload date.
+        assertThat(raw(ext = "flac", date = "19970521").hasYear).isTrue()
+        // An implausible run of digits is no upload date.
+        assertThat(ExistingTags.isUploadDate("19970521")).isFalse()
+        assertThat(ExistingTags.isUploadDate("20161340")).isFalse()
+        assertThat(ExistingTags.isUploadDate("20160406")).isTrue()
+
+        val found = ExtraTags(album = "In Rainbows", year = 2007, trackNumber = 3, genre = "Pop")
+        val real = raw(genre = "Alternative", date = "1997-05-21", album = "In Rainbows", track = "3")
+        assertThat(found.onlyBlanks(real, track(album = "In Rainbows")).isEmpty).isTrue()
+    }
+
+    @Test
+    fun `an MP4 file's date is not read as a year, and its length is kept`() {
+        assertThat(raw(ext = "m4a", date = "20160406").hasYear).isFalse()
+        assertThat(raw(ext = "m4a", year = "2013", date = "20160406").hasYear).isTrue()
+        assertThat(raw(ext = "m4a", year = "20160406").hasYear).isFalse()
+        assertThat(raw(ext = "m4a", ms = 309_000).durationMs).isEqualTo(309_000)
+        assertThat(raw(ms = -5).durationMs).isEqualTo(0)
+    }
+
+    @Test
+    fun `an edition of the same album is the same album, another record is not`() {
+        assertThat(CatalogueMatch.albumKey("Paramore (Deluxe Edition)")).isEqualTo(CatalogueMatch.albumKey("Paramore"))
+        assertThat(CatalogueMatch.albumKey("Riot! [2011 Remaster]")).isEqualTo(CatalogueMatch.albumKey("riot"))
+        assertThat(CatalogueMatch.albumKey("Hits - Expanded Edition")).isEqualTo(CatalogueMatch.albumKey("Hits"))
+        assertThat(CatalogueMatch.albumKey("Paramore - Single")).isEqualTo(CatalogueMatch.albumKey("Paramore"))
+        assertThat(CatalogueMatch.albumKey("Paramore (Live at Wembley)")).isNotEqualTo(CatalogueMatch.albumKey("Paramore"))
+
+        val found = ExtraTags(album = "Paramore (Deluxe Edition)", year = 2013, trackNumber = 7, genre = "Rock")
+        val file = ExistingTags(album = "Paramore", hasGenre = true, hasYear = false, hasTrackNumber = false)
+        assertThat(found.onlyBlanks(file, track(album = "Paramore")))
+            .isEqualTo(ExtraTags(year = 2013, trackNumber = 7))
+    }
+
+    @Test
+    fun `a failed request, a 5xx, a rest and a garbled answer are Busy, a real answer settles`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.Busy)
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.Busy)
+        server.enqueue(MockResponse().setBody("<html>sign in to the wifi</html>"))
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.Busy)
+
+        // Turned away: this song is owed one too, not only the ones after it.
+        server.enqueue(MockResponse().setResponseCode(429))
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.Busy)
+        now += 130_000
+
+        server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.NoMatch)
+        server.enqueue(MockResponse().setBody(oneHit))
+        assertThat(catalogue.ask(track(), patient = false)).isInstanceOf(CatalogueAnswer.Found::class.java)
+    }
+
+    @Test
+    fun `a download never holds the catalogue longer than its budget, on a slow answer or a failed connect`() = runBlocking {
+        catalogue.inlineBudgetMs = 400
+        server.enqueue(MockResponse().setBody(oneHit).setHeadersDelay(5, java.util.concurrent.TimeUnit.SECONDS))
+        var started = System.nanoTime()
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.Busy)
+        assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(2_000)
+
+        // Nothing listening: a refused connection is Busy, at once.
+        val port = server.port
+        server.shutdown()
+        catalogue.baseUrl = "http://127.0.0.1:$port/"
+        started = System.nanoTime()
+        assertThat(catalogue.ask(track(), patient = false)).isEqualTo(CatalogueAnswer.Busy)
+        assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(2_000)
+        server = MockWebServer().also { it.start() }
     }
 }

@@ -96,4 +96,33 @@ class MetadataEmbedderOwedTest {
         owed.remove(9)
         assertTrue(owed.isEmpty())
     }
+
+    @Test fun `the song's own length, not the library's, is what the catalogue is asked about`() = runTest {
+        var asked: Long = -1
+        val spy = object : ExtraTagSource {
+            override suspend fun lookUp(track: Track): ExtraTags? = null
+            override suspend fun ask(track: Track, patient: Boolean): CatalogueAnswer {
+                asked = track.durationMs
+                return CatalogueAnswer.NoMatch
+            }
+        }
+        val e = MetadataEmbedder(context, version, spy, owed).apply {
+            readExisting = { ExistingTags(durationMs = 309_000) }
+        }
+        val audio = File(root, "dur.opus").apply { writeText("original") }
+        runCatching { e.embedMetadata(audio, Track(id = 3, title = "Nude", artist = "Radiohead", durationMs = 283_000)) }
+
+        assertEquals(309_000L, asked)
+    }
+
+    @Test fun `the pass leaves a file alone when the catalogue still cannot answer`() = runTest {
+        val audio = File(root, "patient.opus").apply { writeText("original") }
+
+        val report = embedder(CatalogueAnswer.Busy)
+            .embedMetadataReporting(audio, Track(id = 7, title = "Nude", artist = "Radiohead"), null, patient = true)
+
+        assertTrue(report.lookupBusy)
+        assertEquals("original", audio.readText())
+        assertTrue(owed.isEmpty())
+    }
 }

@@ -43,6 +43,8 @@ class TrackFinalizer @Inject constructor(
     private val fileOrganizer: FileOrganizer,
     private val audioExtractor: AudioDurationExtractor,
     private val albumArtCache: AlbumArtCache,
+    /** A song saved without its catalogue lookup and without a library row yet is owed one by its file's path. */
+    private val owed: com.stash.data.download.files.OwedTagLookups? = null,
 ) {
     /**
      * Embed metadata, commit to library, probe. Caller passes a [Track]
@@ -59,6 +61,7 @@ class TrackFinalizer @Inject constructor(
         format: AudioFormat,
         embedMetadata: Boolean = true,
     ): FinalizeResult = try {
+        var lookupBusy = false
         if (embedMetadata) {
             val art = runCatching { albumArtCache.resolveArt(track) }
                 .onFailure { e ->
@@ -66,7 +69,8 @@ class TrackFinalizer @Inject constructor(
                     Log.w(TAG, "art resolve failed: ${e.message}")
                 }
                 .getOrNull()
-            runCatching { metadataEmbedder.embedMetadata(sourceFile, track, art) }
+            runCatching { metadataEmbedder.embedMetadataReporting(sourceFile, track, art) }
+                .onSuccess { lookupBusy = it.lookupBusy }
                 .onFailure { e ->
                     if (e is CancellationException) throw e
                     Log.w(TAG, "metadata embed failed: ${e.message}")
@@ -84,6 +88,14 @@ class TrackFinalizer @Inject constructor(
             trackId = track.id.takeIf { it > 0 },
         )
         val meta: AudioMetadata? = audioExtractor.extract(committed.filePath)
+        // A song with a row was marked by the embedder (by id). One without (search, single downloads) is marked
+        // now, by the path it was committed to: the row is written right after, well before the pass looks.
+        if (lookupBusy && track.id <= 0 && owed != null) {
+            runCatching { owed?.addPath(committed.filePath) }.onFailure {
+                if (it is CancellationException) throw it
+                Log.w(TAG, "owed lookup not recorded for ${committed.filePath}: ${it.message}")
+            }
+        }
         FinalizeResult.Success(committed, meta)
     } catch (e: CancellationException) {
         throw e

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
+import com.stash.data.download.backfill.TagLookupPass
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,12 +29,38 @@ private val Context.owedTagLookupsDataStore: DataStore<Preferences> by preferenc
  * settings backups and Android's transfer (the ids belong to this phone's library).
  */
 @Singleton
-class OwedTagLookups internal constructor(private val store: DataStore<Preferences>) {
-    @Inject constructor(@ApplicationContext context: Context) : this(context.owedTagLookupsDataStore)
+class OwedTagLookups internal constructor(
+    private val store: DataStore<Preferences>,
+    /** Asks for the pass to run (WorkManager); a test seam. */
+    private val schedulePass: () -> Unit = {},
+) {
+    @Inject constructor(@ApplicationContext context: Context) :
+        this(context.owedTagLookupsDataStore, { TagLookupPass.schedule(context) })
 
     suspend fun add(trackId: Long) {
         store.edit { it[KEY] = it[KEY].orEmpty() + trackId.toString() }
     }
+
+    /**
+     * A song with no library row yet (a search or single download is tagged before its row is written): the debt
+     * is keyed by the file's path, which the pass turns into the row's id when it runs, a minute or more later.
+     * Asks for the pass too.
+     */
+    suspend fun addPath(filePath: String) {
+        store.edit { it[KEY] = it[KEY].orEmpty() + (PATH_PREFIX + filePath) }
+        runCatching { schedulePass() }
+    }
+
+    suspend fun removeEntry(entry: String) {
+        store.edit { p ->
+            val now = p[KEY].orEmpty() - entry
+            if (now.isEmpty()) p.remove(KEY) else p[KEY] = now
+        }
+    }
+
+    /** Every debt as stored: a track id as digits, or [PATH_PREFIX] and a file path. Ids first, in order. */
+    suspend fun entries(): List<String> =
+        store.data.first()[KEY].orEmpty().sortedWith(compareBy({ it.startsWith(PATH_PREFIX) }, { it.toLongOrNull() ?: Long.MAX_VALUE }, { it }))
 
     suspend fun remove(trackId: Long) {
         store.edit { p ->
@@ -49,6 +76,7 @@ class OwedTagLookups internal constructor(private val store: DataStore<Preferenc
 
     companion object {
         const val DATASTORE_NAME = "owed_tag_lookups"
+        const val PATH_PREFIX = "path:"
         private val KEY = stringSetPreferencesKey("ids")
     }
 }

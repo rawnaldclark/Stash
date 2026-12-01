@@ -97,6 +97,9 @@ class MetadataEmbedder @Inject constructor(
         val asked = extraTagsFor(audioFile, track, patient)
         val extra = asked.tags
 
+        // The background pass is only here for the lookup: when the catalogue still can't answer, the file is left as it is.
+        if (patient && asked.busy) return@withContext EmbedReport(audioFile, true)
+
         // The catalogue was too busy to ask about this song: it is owed a lookup, for when downloads are quiet.
         // Recorded before anything is written (and so before a failure or cancel can skip it): the pass drops a
         // song that never reached the library.
@@ -267,7 +270,9 @@ class MetadataEmbedder @Inject constructor(
         return try {
             val existing = readExisting(audioFile)
             if (existing.isComplete(track)) return Asked(null, false)
-            when (val answer = extraTags.ask(track, patient)) {
+            // The file's own length beats the library's, which is sometimes wrong (283 s for a 309 s file).
+            val asking = existing.durationMs.takeIf { it > 0 }?.let { track.copy(durationMs = it) } ?: track
+            when (val answer = extraTags.ask(asking, patient)) {
                 is CatalogueAnswer.Found -> Asked(answer.tags.onlyBlanks(existing, track).takeUnless { it.isEmpty }, false)
                 CatalogueAnswer.NoMatch -> Asked(null, false)
                 CatalogueAnswer.Busy -> Asked(null, true)
@@ -287,15 +292,15 @@ class MetadataEmbedder @Inject constructor(
         val retriever = android.media.MediaMetadataRetriever()
         return try {
             retriever.setDataSource(file.absolutePath)
-            fun has(key: Int) = !retriever.extractMetadata(key).isNullOrBlank()
-            ExistingTags(
-                album = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty().trim(),
-                hasGenre = has(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE),
-                // An MP4 file's DATE is its container's creation time, not a release year.
-                hasYear = has(android.media.MediaMetadataRetriever.METADATA_KEY_YEAR) ||
-                    (file.extension.lowercase() !in MP4_EXTENSIONS &&
-                        has(android.media.MediaMetadataRetriever.METADATA_KEY_DATE)),
-                hasTrackNumber = has(android.media.MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),
+            fun raw(key: Int): String? = retriever.extractMetadata(key)
+            ExistingTags.fromRaw(
+                album = raw(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                genre = raw(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE),
+                year = raw(android.media.MediaMetadataRetriever.METADATA_KEY_YEAR),
+                date = raw(android.media.MediaMetadataRetriever.METADATA_KEY_DATE),
+                trackNumber = raw(android.media.MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),
+                extension = file.extension,
+                durationMs = raw(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull(),
             )
         } catch (e: Exception) {
             // Unreadable here is not "has no tags": claim nothing, add nothing a source may have written.

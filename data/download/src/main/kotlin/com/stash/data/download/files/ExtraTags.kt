@@ -29,7 +29,7 @@ data class ExtraTags(
         val albumNow = existing.album.ifBlank { track.album }
         val noAlbum = albumNow.isBlank()
         val sameAlbum = album.isNotBlank() &&
-            (noAlbum || CatalogueMatch.fold(albumNow) == CatalogueMatch.fold(album))
+            (noAlbum || CatalogueMatch.albumKey(albumNow) == CatalogueMatch.albumKey(album))
         val takeTrack = sameAlbum && !existing.hasTrackNumber
         return ExtraTags(
             album = if (noAlbum) album else "",
@@ -42,16 +42,78 @@ data class ExtraTags(
     }
 }
 
-/** What a file's own tags already say, as far as [ExtraTags] is concerned. */
+/**
+ * What a file's own tags already say, as far as [ExtraTags] is concerned.
+ *
+ * A genre that is only a placeholder, and a date that is only a download's upload date, say nothing about the
+ * song: they count as blank ([fromRaw]), so the catalogue's genre and release year replace them.
+ */
 data class ExistingTags(
     val album: String = "",
     val hasGenre: Boolean = false,
     val hasYear: Boolean = false,
     val hasTrackNumber: Boolean = false,
+    /** The file's own length, when it could be read: a library duration is sometimes wrong, the file's is not. */
+    val durationMs: Long = 0,
 ) {
     /** Nothing a catalogue could add. */
     fun isComplete(track: Track): Boolean =
         hasGenre && hasYear && hasTrackNumber && (album.isNotBlank() || track.album.isNotBlank())
+
+    companion object {
+        /**
+         * yt-dlp writes the video's category as the genre: "Music" for a song, or another of YouTube's category
+         * names. None of them is a genre of the song. (A real genre that is also a category, "Comedy" or "Gaming",
+         * is not in the list: it stays.)
+         */
+        private val PLACEHOLDER_GENRES = setOf(
+            "music", "entertainment", "people & blogs", "film & animation", "howto & style", "news & politics",
+            "education", "science & technology", "autos & vehicles", "pets & animals", "travel & events",
+            "nonprofits & activism", "sports",
+        )
+
+        /** yt-dlp's DATE: the upload date as 20160406 (or as the player reports it, 20160406T000000.000Z). */
+        private val UPLOAD_DATE = Regex("""^(\d{4})(\d{2})(\d{2})(T\d{6}(\.\d+)?Z?)?$""")
+
+        /** Lossless files come from sources that tag their own files: never from yt-dlp, so no upload date. */
+        private val LOSSLESS = setOf("flac", "wav", "alac", "aiff")
+
+        /** An MP4 file's DATE is its container's creation time, not a release year. */
+        private val MP4 = setOf("m4a", "mp4", "m4b", "aac")
+
+        fun isPlaceholderGenre(genre: String?): Boolean =
+            genre.isNullOrBlank() || genre.trim().lowercase() in PLACEHOLDER_GENRES
+
+        /** Whether [date] is a bare `YYYYMMDD` (a real calendar day from YouTube's years on), which is how yt-dlp writes an upload date. */
+        fun isUploadDate(date: String?): Boolean {
+            val m = UPLOAD_DATE.matchEntire(date?.trim().orEmpty()) ?: return false
+            val (y, mo, d) = m.groupValues.drop(1).take(3).map { it.toInt() }
+            return y in 2005..2100 && mo in 1..12 && d in 1..31
+        }
+
+        /** The tags as the Android tag reader reports them, for a file with [extension]. Pure, so it is tested without a device. */
+        fun fromRaw(
+            album: String?,
+            genre: String?,
+            year: String?,
+            date: String?,
+            trackNumber: String?,
+            extension: String,
+            durationMs: Long?,
+        ): ExistingTags {
+            val ext = extension.lowercase()
+            // An MP4's DATE is its container's creation time: only its year tag can be yt-dlp's upload date.
+            val uploadDate = ext !in LOSSLESS && (isUploadDate(year) || (ext !in MP4 && isUploadDate(date)))
+            val yearSaid = !year.isNullOrBlank() || (ext !in MP4 && !date.isNullOrBlank())
+            return ExistingTags(
+                album = album.orEmpty().trim(),
+                hasGenre = !isPlaceholderGenre(genre),
+                hasYear = yearSaid && !uploadDate,
+                hasTrackNumber = !trackNumber.isNullOrBlank(),
+                durationMs = durationMs?.takeIf { it > 0 } ?: 0,
+            )
+        }
+    }
 }
 
 /** Where [ExtraTags] come from. Never throws: no answer is `null`. */
@@ -184,6 +246,27 @@ object CatalogueMatch {
             discNumber = best.discNumber.takeIf { it in 1..999 },
             genre = best.genre.trim(),
         ).takeUnless { it.isEmpty }
+    }
+
+    /** A part of an album's title that only says which edition it is. */
+    private val EDITION = Regex(
+        """remaster|deluxe|edition|expanded|anniversary|reissue|bonus|special|collector|\bversion\b|\bmono\b|\bstereo\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * An album as it is compared: folded, without a trailing edition label in brackets or after a dash
+     * ("Paramore (Deluxe Edition)" is "paramore"), and without the catalogue's " - Single" or " - EP".
+     * A part that says anything else stays: "Live at Wembley" is another record.
+     */
+    fun albumKey(name: String): String {
+        var rest = albumName(name)
+        while (true) {
+            val match = LAST_BRACKET.find(rest) ?: LAST_DASH.find(rest) ?: break
+            if (!EDITION.containsMatchIn(match.groupValues[1])) break
+            rest = rest.removeRange(match.range).trim()
+        }
+        return fold(rest)
     }
 
     /** An album's name without the catalogue's own label for a single or an EP. */

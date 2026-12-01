@@ -21,7 +21,7 @@ import java.io.File
 /**
  * Unit tests for [TrackFinalizer]. v0.9.35 introduces art-resolution
  * through [AlbumArtCache] — these tests pin that the resolved file
- * (or null) is forwarded to [MetadataEmbedder.embedMetadata].
+ * (or null) is forwarded to [MetadataEmbedder.embedMetadataReporting].
  */
 class TrackFinalizerTest {
 
@@ -43,12 +43,12 @@ class TrackFinalizerTest {
         }
         var passedArt: File? = SENTINEL
         coEvery { albumArtCache.resolveArt(any()) } returns art
-        coEvery { metadataEmbedder.embedMetadata(any(), any(), any()) } answers {
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } answers {
             // Capture the third arg out of band — MockK matchers on
             // nullable types are awkward; recording the call's args is
             // less brittle.
             passedArt = thirdArg()
-            firstArg()
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
         }
         coEvery {
             fileOrganizer.commitDownload(any(), any(), any(), any(), any(), any())
@@ -61,7 +61,7 @@ class TrackFinalizerTest {
             format = AudioFormat(codec = "flac", bitrateKbps = 0, bitsPerSample = 16, sampleRateHz = 44100),
         )
 
-        coVerify { metadataEmbedder.embedMetadata(any(), any(), any()) }
+        coVerify { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) }
         assertSame(art, passedArt)
         assertTrue(result is TrackFinalizer.FinalizeResult.Success)
         art.delete()
@@ -71,10 +71,10 @@ class TrackFinalizerTest {
         var passedArt: File? = SENTINEL
         var embedderCalled = false
         coEvery { albumArtCache.resolveArt(any()) } returns null
-        coEvery { metadataEmbedder.embedMetadata(any(), any(), any()) } answers {
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } answers {
             embedderCalled = true
             passedArt = thirdArg()
-            firstArg()
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
         }
         coEvery {
             fileOrganizer.commitDownload(any(), any(), any(), any(), any(), any())
@@ -148,5 +148,26 @@ class TrackFinalizerTest {
         // Sentinel so we can distinguish "third arg captured as null" from
         // "test never updated the variable" — the test fails fast either way.
         private val SENTINEL: File = File("__never_captured__")
+    }
+
+    @Test fun `a song saved busy without a library row is owed by its file's path, one with a row is not`() = runTest {
+        val store = com.stash.data.download.files.OwedTagLookups(
+            com.stash.data.download.lossless.tidal.MemoryPreferencesStore(),
+        )
+        val withOwed = TrackFinalizer(metadataEmbedder, fileOrganizer, audioExtractor, albumArtCache, store)
+        coEvery { albumArtCache.resolveArt(any()) } returns null
+        coEvery {
+            fileOrganizer.commitDownload(any(), any(), any(), any(), any(), any())
+        } returns FileOrganizer.CommittedTrack("/library/Drake/x.opus", 100)
+        coEvery { audioExtractor.extract(any()) } returns null
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } answers {
+            com.stash.data.download.files.EmbedReport(firstArg(), true)
+        }
+
+        withOwed.finalizeFile(File.createTempFile("src", ".opus"), stubTrack().copy(id = 0), AudioFormat(codec = "opus", bitrateKbps = 0))
+        assertEquals(listOf("path:/library/Drake/x.opus"), store.entries())
+
+        withOwed.finalizeFile(File.createTempFile("src", ".opus"), stubTrack().copy(id = 9), AudioFormat(codec = "opus", bitrateKbps = 0))
+        assertEquals(1, store.entries().size)
     }
 }

@@ -56,6 +56,9 @@ class CatalogueTags internal constructor(
     internal var paceMs = 3_200L
     internal var downloadWaitMs = 1_000L
     internal var patientWaitMs = 30_000L
+
+    /** The most a download in flight may spend on the catalogue in all, its wait for a turn included. */
+    internal var inlineBudgetMs = 2_000L
     internal var coolOffMs = 120_000L
     internal var clock: () -> Long = { SystemClock.elapsedRealtime() }
 
@@ -79,9 +82,15 @@ class CatalogueTags internal constructor(
             // The catalogue may have turned a request away, or the switch been turned off, while this one waited.
             if (!enabled()) return CatalogueAnswer.NoMatch
             if (clock() < quietUntil) return CatalogueAnswer.Busy
-            CatalogueMatch.pick(track, search(query))?.let { CatalogueAnswer.Found(it) } ?: CatalogueAnswer.NoMatch
+            // Only a real answer settles a song: a match, or a definite "no such recording". A timeout, a failed
+            // connection, a 5xx or an answer that isn't the catalogue's own is "try later" (the song stays owed).
+            val hits = search(query, patient, wait) ?: return CatalogueAnswer.Busy
+            CatalogueMatch.pick(track, hits)?.let { CatalogueAnswer.Found(it) } ?: CatalogueAnswer.NoMatch
         } catch (e: CancellationException) {
             throw e
+        } catch (e: java.io.IOException) {
+            Log.w(TAG, "catalogue not reached: ${e.javaClass.simpleName}")
+            CatalogueAnswer.Busy
         } catch (e: Exception) {
             Log.w(TAG, "catalogue lookup failed: ${e.message}")
             CatalogueAnswer.NoMatch
@@ -100,24 +109,43 @@ class CatalogueTags internal constructor(
         start - now
     }
 
-    private suspend fun search(query: String): List<CatalogueHit> = withContext(Dispatchers.IO) {
+    /** The catalogue's recordings for [query], or null when it gave no real answer (see [ask]). */
+    private suspend fun search(query: String, patient: Boolean, waitedMs: Long): List<CatalogueHit>? = withContext(Dispatchers.IO) {
         val url = baseUrl.toHttpUrl().newBuilder()
             .addPathSegment("search")
             .addQueryParameter("term", query)
             .addQueryParameter("entity", "song")
             .addQueryParameter("limit", "50")
             .build()
-        val call = httpClient.newCall(Request.Builder().url(url).get().build())
+        // A download in flight gets a short budget, its wait included: a failed connect must not hold it for seconds.
+        val client = if (patient) {
+            httpClient
+        } else {
+            val ms = maxOf(500L, inlineBudgetMs - waitedMs)
+            httpClient.newBuilder()
+                .connectTimeout(ms, TimeUnit.MILLISECONDS)
+                .readTimeout(ms, TimeUnit.MILLISECONDS)
+                .callTimeout(ms, TimeUnit.MILLISECONDS)
+                .build()
+        }
+        val call = client.newCall(Request.Builder().url(url).get().build())
         runInterruptible {
             call.execute().use { response ->
                 if (response.code == 403 || response.code == 429) {
                     // Asked too fast for the catalogue's liking: leave it alone for a while.
                     quietUntil = clock() + coolOffMs
-                    return@use emptyList()
+                    return@use null
                 }
-                if (!response.isSuccessful) return@use emptyList()
+                if (!response.isSuccessful) return@use null
                 val body = response.body?.string().orEmpty()
-                JSON.decodeFromString<Answer>(body).results
+                val parsed = try {
+                    JSON.decodeFromString<Answer>(body)
+                } catch (e: kotlinx.serialization.SerializationException) {
+                    return@use null
+                } catch (e: IllegalArgumentException) {
+                    return@use null
+                }
+                parsed.results
                     .filter { it.kind.isEmpty() || it.kind == "song" }
                     .map {
                         CatalogueHit(

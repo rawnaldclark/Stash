@@ -66,11 +66,12 @@ class TagLookupPassWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         var waiting = false
-        for (id in owed.ids()) {
+        for (entry in owed.entries()) {
             currentCoroutineContext().ensureActive()
             // Switched off: nothing is sent, and the debt waits for the switch to come back on.
             if (!preference.current()) return Result.success()
             if (!downloadsIdle()) return Result.retry()
+            val id = resolve(entry) ?: continue
             when (settle(id)) {
                 Settled.DONE -> Unit
                 Settled.LATER -> waiting = true
@@ -82,6 +83,17 @@ class TagLookupPassWorker @AssistedInject constructor(
     }
 
     private fun downloadsIdle(): Boolean = downloadSlots.permits.availablePermits == DownloadSlots.COUNT
+
+    /**
+     * The track id a debt is for. A path debt (a song saved before its row existed) becomes an id debt once the row
+     * is there; a path with no row, or no file, is dropped.
+     */
+    private suspend fun resolve(entry: String): Long? {
+        if (!entry.startsWith(OwedTagLookups.PATH_PREFIX)) return entry.toLongOrNull() ?: run { owed.removeEntry(entry); null }
+        val row = trackDao.getByFilePath(entry.removePrefix(OwedTagLookups.PATH_PREFIX))
+        owed.removeEntry(entry)
+        return row?.id?.also { owed.add(it) }
+    }
 
     private enum class Settled { DONE, LATER, CATALOGUE_BUSY }
 

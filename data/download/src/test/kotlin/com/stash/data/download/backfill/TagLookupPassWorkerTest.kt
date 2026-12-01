@@ -184,4 +184,29 @@ class TagLookupPassWorkerTest {
         assertEquals(ListenableWorker.Result.success(), result)
         assertTrue(owed.isEmpty())
     }
+
+    @Test fun `a song owed by its path is found by its row once there is one, and filled in`() = runTest {
+        val s = song(5)
+        given(s)
+        coEvery { trackDao.getByFilePath(s.filePath!!) } returns s
+        owed.addPath(s.filePath!!)
+
+        val result = worker().doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 1) { embedder.embedMetadataReporting(any(), any(), any(), eq(true)) }
+        assertTrue(owed.isEmpty())
+    }
+
+    @Test fun `a path with no row is dropped from the debt`() = runTest {
+        given()
+        coEvery { trackDao.getByFilePath(any()) } returns null
+        owed.addPath("/gone/x.opus")
+
+        val result = worker().doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 0) { embedder.embedMetadataReporting(any(), any(), any(), any()) }
+        assertTrue(owed.isEmpty())
+    }
 }
