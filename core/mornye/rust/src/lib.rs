@@ -1,29 +1,30 @@
 //! Mornye extensions on Android: a thin JNI layer over the PC's `stash-mornye` crate.
 //!
-//! Spike surface (PR 1 of the Mornye-on-Android plan): enough to prove the crate builds for every Android ABI,
-//! loads in the app and runs an extension on a phone. Every entry takes and returns plain strings (JSON for
-//! anything structured) and never lets a panic cross into the JVM: a panic becomes `{"failure": "..."}`.
-//!
-//! Kotlin side: `com.stash.core.mornye.MornyeNative` (static methods; the names below must match it, and the
-//! consumer ProGuard rules keep that class).
+//! The JNI surface is four static methods of `com.stash.core.mornye.MornyeNative` (the names below must match it,
+//! and the consumer ProGuard rules keep that class): `version`, `selfTest`, `call` (every other thing, by name and
+//! JSON arguments; see [`facade`]) and `readAt` (the bytes of a song being played). Nothing here lets a panic cross
+//! into the JVM: a panic becomes `{"failure": "..."}`, and `readAt` throws `IOException`.
 
-use std::io::Write;
+pub mod facade;
+pub mod fixture;
+
+#[cfg(test)]
+mod tests;
+
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use jni::JNIEnv;
-use jni::objects::{JClass, JString};
-use jni::sys::{jint, jstring};
+use jni::objects::{JByteArray, JClass, JString};
+use jni::sys::{jint, jlong, jstring};
 use serde_json::{Value, json};
-use stash_mornye::packages::Packages;
 
-/// What the host reports as Stash's version to extensions that ask (`utils.appVersion` is Mornye's own).
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+use facade::{APP_VERSION, Fail, Facade};
 
-/// The open add-on store, once [`init`] has run.
-static PACKAGES: Mutex<Option<Arc<Packages>>> = Mutex::new(None);
+/// The open add-on store, once `open` has run.
+static FACADE: Mutex<Option<Arc<Facade>>> = Mutex::new(None);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -31,174 +32,89 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn failure(message: impl Into<String>) -> String {
-    json!({ "failure": message.into() }).to_string()
-}
-
-/// The 32-byte master key the sealed store draws its keys from, as 64 hex digits.
-fn master_from_hex(hex: &str) -> Result<[u8; 32], String> {
-    let hex = hex.trim();
-    if hex.len() != 64 || !hex.is_ascii() {
-        return Err("The master key must be 64 hex digits".into());
-    }
-    let mut key = [0u8; 32];
-    for (i, byte) in key.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)
-            .map_err(|_| "The master key must be 64 hex digits".to_string())?;
-    }
-    Ok(key)
-}
-
-fn open_packages(root: &str, master_hex: &str) -> Result<Arc<Packages>, String> {
-    let master = master_from_hex(master_hex)?;
-    Packages::open(PathBuf::from(root), master, APP_VERSION)
-}
-
-/// Opens (or reopens) the add-on store under `root`.
-pub fn init(root: &str, master_hex: &str) -> String {
-    match open_packages(root, master_hex) {
-        Ok(packages) => {
-            *lock(&PACKAGES) = Some(packages);
-            json!({ "ok": true }).to_string()
-        }
-        Err(error) => failure(error),
-    }
-}
-
-fn opened() -> Result<Arc<Packages>, String> {
-    lock(&PACKAGES)
+fn opened() -> Result<Arc<Facade>, Fail> {
+    lock(&FACADE)
         .clone()
-        .ok_or_else(|| "Mornye is not initialised".to_string())
+        .ok_or_else(|| Fail::failed("Mornye is not initialised"))
 }
 
-fn installed_json(packages: &Packages) -> Value {
-    Value::Array(
-        packages
-            .installed()
-            .iter()
-            .map(|view| serde_json::to_value(view).unwrap_or(Value::Null))
-            .collect(),
+/// Answers one `call` from the app: `open` here (it makes the facade), everything else by the facade.
+pub fn call(method: &str, args_json: &str) -> String {
+    let args: Value = serde_json::from_str(args_json).unwrap_or(Value::Null);
+    let answer = match method {
+        "open" => open(&args),
+        "version" => Ok(json!({ "version": version() })),
+        "close" => {
+            if let Some(old) = lock(&FACADE).take() {
+                old.close();
+            }
+            Ok(json!({ "ok": true }))
+        }
+        other => opened().map(|facade| facade.call(other, &args)),
+    };
+    match answer {
+        Ok(value) => value,
+        Err(fail) => fail.to_json(),
+    }
+    .to_string()
+}
+
+fn open(args: &Value) -> Result<Value, Fail> {
+    let text = |name: &str| args.get(name).and_then(Value::as_str);
+    let root = text("root").ok_or_else(|| Fail::failed("Missing root"))?;
+    let master = text("masterKey").ok_or_else(|| Fail::failed("Missing masterKey"))?;
+    let opened = Facade::open(
+        root,
+        master,
+        text("appVersion").unwrap_or(APP_VERSION),
+        text("ffmpeg"),
+    )?;
+    // The old store's downloads stop; its work folders were removed when the new one opened.
+    if let Some(old) = lock(&FACADE).replace(Arc::new(opened)) {
+        old.close();
+    }
+    Ok(json!({ "ok": true }))
+}
+
+fn version() -> String {
+    format!(
+        "stash-mornye-android {APP_VERSION} (Mornye {})",
+        stash_mornye::COMPAT_VERSION
     )
 }
 
-/// Installs the package file at `path`.
-pub fn install_file(path: &str) -> String {
-    let run = || -> Result<Value, String> {
-        let packages = opened()?;
-        let bytes = std::fs::read(path).map_err(|e| format!("Cannot read the package: {e}"))?;
-        let view = packages.install_file(&bytes)?;
-        serde_json::to_value(view).map_err(|e| e.to_string())
-    };
-    match run() {
-        Ok(view) => json!({ "installed": view }).to_string(),
-        Err(error) => failure(error),
-    }
-}
-
-/// The installed extensions.
-pub fn list() -> String {
-    match opened() {
-        Ok(packages) => json!({ "installed": installed_json(&packages) }).to_string(),
-        Err(error) => failure(error),
-    }
-}
-
-/// Asks the extension `key` for songs matching `query`.
-pub fn search(key: &str, query: &str, limit: usize) -> String {
-    let run = || -> Result<Value, String> {
-        let packages = opened()?;
-        let tracks = packages
-            .search(key, query, limit)
-            .map_err(|trouble| trouble.message().to_string())?;
-        serde_json::to_value(tracks).map_err(|e| e.to_string())
-    };
-    match run() {
-        Ok(tracks) => json!({ "tracks": tracks }).to_string(),
-        Err(error) => failure(error),
-    }
-}
-
-/// The self-test extension: no network, no storage. It answers `searchTracks` with one song whose title carries
-/// digests computed through the host (so the engine, the prelude and the host bridge all ran).
-const SELF_TEST_CODE: &str = r#"
-registerExtension({
-  // A download provider must have one; the self test never asks for it.
-  download() { return { success: false, error: 'not used' }; },
-  searchTracks(query, limit) {
-    return {
-      success: true,
-      tracks: [{
-        id: 'selftest-1',
-        name: String(query) + '|' + utils.md5('abc') + '|' + utils.sha256('abc'),
-        artists: 'Stash',
-        album: 'Self test',
-        duration_ms: 1000,
-      }],
-    };
-  },
-});
-"#;
-
-fn self_test_package() -> Result<Vec<u8>, String> {
-    let manifest = json!({
-        "name": "stash-selftest",
-        "displayName": "Stash self test",
-        "version": "1.0.0",
-        "description": "Runs once to prove the extension engine works on this phone.",
-        "type": ["download_provider"],
-        "permissions": { "network": [], "storage": false, "file": false }
-    });
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default();
-    for (name, bytes) in [
-        ("manifest.json", manifest.to_string().into_bytes()),
-        ("index.js", SELF_TEST_CODE.as_bytes().to_vec()),
-    ] {
-        writer
-            .start_file(name, options)
-            .map_err(|e| e.to_string())?;
-        writer.write_all(&bytes).map_err(|e| e.to_string())?;
-    }
-    writer
-        .finish()
-        .map(|cursor| cursor.into_inner())
-        .map_err(|e| e.to_string())
-}
-
-/// Opens a scratch store under `dir`, installs the self-test package from memory, searches it, and checks
-/// what came back. The JSON says what ran and how long each step took.
+/// Opens a scratch store under `dir`, installs the self-test package, searches it, and checks what came back.
+/// The JSON says what ran and how long each step took.
 pub fn self_test(dir: &str) -> String {
-    let run = || -> Result<Value, String> {
+    let run = || -> Result<Value, Fail> {
         let root = PathBuf::from(dir).join("selftest");
         let _ = std::fs::remove_dir_all(&root);
         let started = Instant::now();
-        let packages = Packages::open(root.clone(), [7u8; 32], APP_VERSION)?;
+        let facade = Facade::open(root.to_str().unwrap_or_default(), &"07".repeat(32), APP_VERSION, None)?;
         let opened_ms = started.elapsed().as_millis();
 
         let step = Instant::now();
-        let bytes = self_test_package()?;
-        let view = packages.install_file(&bytes)?;
+        let package = root.join("selftest.sflx");
+        std::fs::write(&package, fixture::self_test_package()).map_err(|e| Fail::failed(e.to_string()))?;
+        let installed = facade.call("installFile", &json!({ "path": package.to_string_lossy() }));
+        let key = installed["installed"]["key"]
+            .as_str()
+            .ok_or_else(|| Fail::failed(format!("The self-test package did not install: {installed}")))?
+            .to_string();
         let installed_ms = step.elapsed().as_millis();
 
         let step = Instant::now();
-        let tracks = packages
-            .search(&view.key, "hello", 5)
-            .map_err(|trouble| trouble.message().to_string())?;
+        let found = facade.call("search", &json!({ "key": key, "query": "hello", "limit": 5 }));
         let searched_ms = step.elapsed().as_millis();
-
-        let title = tracks.first().map(|t| t.name.clone()).unwrap_or_default();
-        let want = format!(
-            "hello|900150983cd24fb0d6963f7d28e17f72|{}",
-            stash_mornye::hex(&stash_mornye::crypto::sha256(b"abc"))
-        );
+        let title = found["tracks"][0]["name"].as_str().unwrap_or_default().to_string();
+        let want = fixture::self_test_title("hello");
         let _ = std::fs::remove_dir_all(&root);
         if title != want {
-            return Err(format!("The extension answered {title:?}, not {want:?}"));
+            return Err(Fail::failed(format!("The extension answered {found}, not {want:?}")));
         }
         Ok(json!({
             "ok": true,
-            "key": view.key,
-            "methods": view.methods,
+            "key": key,
             "title": title,
             "openMs": opened_ms,
             "installMs": installed_ms,
@@ -208,7 +124,7 @@ pub fn self_test(dir: &str) -> String {
     };
     match run() {
         Ok(report) => report.to_string(),
-        Err(error) => failure(error),
+        Err(fail) => fail.to_json().to_string(),
     }
 }
 
@@ -222,7 +138,7 @@ fn read(env: &mut JNIEnv, value: &JString) -> String {
 /// Runs `body` without letting a panic reach the JVM, and hands its answer back as a Java string.
 fn answer(env: &mut JNIEnv, body: impl FnOnce() -> String) -> jstring {
     let text = catch_unwind(AssertUnwindSafe(body))
-        .unwrap_or_else(|_| failure("Mornye hit an unexpected error"));
+        .unwrap_or_else(|_| Fail::failed("Mornye hit an unexpected error").to_json().to_string());
     env.new_string(text)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
@@ -233,9 +149,7 @@ pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_version(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    answer(&mut env, || {
-        format!("stash-mornye-android {APP_VERSION} (Mornye {})", stash_mornye::COMPAT_VERSION)
-    })
+    answer(&mut env, version)
 }
 
 #[unsafe(no_mangle)]
@@ -249,70 +163,50 @@ pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_selfTest(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_init(
+pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_call(
     mut env: JNIEnv,
     _class: JClass,
-    root: JString,
-    master_hex: JString,
+    method: JString,
+    args: JString,
 ) -> jstring {
-    let root = read(&mut env, &root);
-    let master = read(&mut env, &master_hex);
-    answer(&mut env, || init(&root, &master))
+    let method = read(&mut env, &method);
+    let args = read(&mut env, &args);
+    answer(&mut env, || call(&method, &args))
 }
 
+/// `readAt(token, offset, buffer, length)`: fills `buffer` with up to `length` bytes of the song from `offset`
+/// (waiting for bytes still coming in); the count, 0 at the end. Throws `IOException` when the song cannot be read.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_installFile(
+pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_readAt(
     mut env: JNIEnv,
     _class: JClass,
-    path: JString,
-) -> jstring {
-    let path = read(&mut env, &path);
-    answer(&mut env, || install_file(&path))
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_list(
-    mut env: JNIEnv,
-    _class: JClass,
-) -> jstring {
-    answer(&mut env, list)
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_search(
-    mut env: JNIEnv,
-    _class: JClass,
-    key: JString,
-    query: JString,
-    limit: jint,
-) -> jstring {
-    let key = read(&mut env, &key);
-    let query = read(&mut env, &query);
-    answer(&mut env, || search(&key, &query, limit.max(0) as usize))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_master_key_is_read_from_hex() {
-        assert_eq!(master_from_hex(&"ab".repeat(32)).unwrap(), [0xab; 32]);
-        assert!(master_from_hex("abc").is_err());
-        assert!(master_from_hex(&"zz".repeat(32)).is_err());
-    }
-
-    #[test]
-    fn the_self_test_extension_runs() {
-        let dir = std::env::temp_dir().join(format!("mornye-jni-test-{}", std::process::id()));
-        let report: Value = serde_json::from_str(&self_test(dir.to_str().unwrap())).unwrap();
-        assert_eq!(report["ok"], json!(true), "{report}");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn nothing_works_before_init() {
-        let said: Value = serde_json::from_str(&search("x", "y", 3)).unwrap();
-        assert!(said["failure"].is_string());
+    token: JString,
+    offset: jlong,
+    buffer: JByteArray,
+    length: jint,
+) -> jint {
+    let token = read(&mut env, &token);
+    let capacity = env.get_array_length(&buffer).unwrap_or(0).max(0) as usize;
+    let wanted = (length.max(0) as usize).min(capacity);
+    let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<Vec<u8>, String> {
+        let facade = opened().map_err(|f| f.message)?;
+        let mut bytes = vec![0u8; wanted];
+        let read = facade.read_at(&token, offset.max(0) as u64, &mut bytes)?;
+        bytes.truncate(read);
+        Ok(bytes)
+    }))
+    .unwrap_or_else(|_| Err("Mornye hit an unexpected error".into()));
+    match outcome {
+        Ok(bytes) => {
+            let signed: Vec<i8> = bytes.iter().map(|b| *b as i8).collect();
+            if env.set_byte_array_region(&buffer, 0, &signed).is_err() {
+                return -1;
+            }
+            bytes.len() as jint
+        }
+        Err(message) => {
+            let _ = env.throw_new("java/io/IOException", message);
+            -1
+        }
     }
 }

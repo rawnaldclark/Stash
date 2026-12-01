@@ -19,6 +19,7 @@ crate-type = ["cdylib"]
 # Pinned to one stash-desktop revision (and Cargo.lock is committed): bump the `rev` to take a PC fix.
 stash-mornye = { git = "https://github.com/rawnaldclark/stash-desktop", rev = "dd43575" }
 jni = "0.21"
+serde = "1"
 serde_json = "1"
 # Builds the self-test package (a zip) in memory; the same settings the crate uses to read one.
 zip = { version = "9.6.0", default-features = false, features = ["deflate"] }

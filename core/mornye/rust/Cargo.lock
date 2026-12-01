@@ -1241,6 +1241,7 @@ version = "0.1.0"
 dependencies = [
  "jni",
  "rquickjs",
+ "serde",
  "serde_json",
  "stash-mornye",
  "zip",
