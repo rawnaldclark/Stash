@@ -22,17 +22,21 @@ class MornyeEngineTest {
         enabled: Boolean = true,
         ffmpeg: () -> String? = { "/lib/ffmpeg" },
         ffmpegEnv: () -> Map<String, String> = { mapOf("LD_LIBRARY_PATH" to "/libs") },
+        key: () -> String = { hexKey },
+        keyReplaced: () -> Boolean = { false },
     ) = MornyeEngine(
         backend,
         root,
         readyDir = File("/data/cache/mornye-ready"),
-        masterKey = { hexKey },
+        masterKey = key,
         appVersion = "9.9.9",
         enabled = enabled,
+        keyReplaced = keyReplaced,
         ffmpegPath = ffmpeg,
         ffmpegEnv = ffmpegEnv,
         dispatcher = Dispatchers.IO,
         controlDispatcher = Dispatchers.IO,
+        waitDispatcher = Dispatchers.IO,
     )
 
     private fun failure(kind: String, words: String, extra: String = "") =
@@ -340,5 +344,89 @@ class MornyeEngineTest {
         assertThat(MornyeLog.safe(null)).isEmpty()
         assertThat(MornyeLog.safe(MornyeTrouble.Verify("https://x.test/v?code=1", "go to https://x.test/v?code=1")))
             .isEqualTo("needs verification: go to <url>")
+    }
+
+    @Test fun `a Keystore that refuses is a failed call that says nothing of why`() {
+        val backend = FakeMornyeBackend()
+        val engine = engine(backend, key = { throw IllegalStateException("keystore locked: secret detail") })
+        val said = trouble { engine.search("jio", "x") }
+        assertThat(said).isEqualTo(MornyeTrouble.Failed("The Mornye key is not available"))
+        assertThat(backend.calls).isEmpty()
+    }
+
+    @Test fun `a cancelled caller is not turned into a key failure`() = runBlocking<Unit> {
+        val backend = FakeMornyeBackend()
+        val engine = engine(backend, key = { throw CancellationException("stop") })
+        val outcome = runCatching { engine.search("jio", "x") }.exceptionOrNull()
+        assertThat(outcome).isInstanceOf(CancellationException::class.java)
+        assertThat(outcome).isNotInstanceOf(MornyeException::class.java)
+    }
+
+    @Test fun `the engine says when the key was made anew`() = runBlocking<Unit> {
+        val fresh = engine(FakeMornyeBackend())
+        assertThat(fresh.keyWasReplaced.value).isFalse()
+        fresh.refreshState()
+        assertThat(fresh.keyWasReplaced.value).isFalse()
+
+        var replaced = false
+        val engine = engine(FakeMornyeBackend(), keyReplaced = { replaced })
+        assertThat(engine.keyWasReplaced.value).isFalse()
+        // Read once the key has been drawn, which is when the engine opens.
+        replaced = true
+        engine.refreshState()
+        assertThat(engine.keyWasReplaced.value).isTrue()
+    }
+
+    @Test fun `an answer without what the app needs is a MornyeException`() {
+        val backend = FakeMornyeBackend()
+        val engine = engine(backend)
+        backend.replies["startDownload"] = { """{"key":"jio","id":"t1","playable":false,"finished":false}""" }
+        assertThat(trouble { engine.startDownload("jio", "t1") }).isInstanceOf(MornyeTrouble.Failed::class.java)
+        backend.replies["search"] = { """{"tracks":[{"name":"No id"}]}""" }
+        assertThat(trouble { engine.search("jio", "x") }).isInstanceOf(MornyeTrouble.Failed::class.java)
+        backend.replies["install"] = { """{"installed":{"display_name":"No key"}}""" }
+        assertThat(trouble { engine.install("official", "x") }).isInstanceOf(MornyeTrouble.Failed::class.java)
+    }
+
+    @Test fun `a download says the quality it was made at`() = runBlocking<Unit> {
+        val backend = FakeMornyeBackend().apply {
+            replies["status"] = { status(true, true, ""","quality":"LOSSLESS","done":true""") }
+        }
+        assertThat(engine(backend).status("tok").quality).isEqualTo("LOSSLESS")
+    }
+
+    @Test fun `waiting for a download never opens the engine`() = runBlocking<Unit> {
+        val backend = FakeMornyeBackend().apply {
+            replies["status"] = { status(false, false) }
+            replies["awaitReady"] = { status(true, false) }
+        }
+        val got = engine(backend).awaitPlayable("tok", 5_000)
+        assertThat(got.playable).isTrue()
+        assertThat(backend.callsTo("open")).isEmpty()
+    }
+
+    @Test fun `cancelling while a download starts lets the job go and stays a cancellation`() = runBlocking<Unit> {
+        val backend = FakeMornyeBackend().apply {
+            replies["startDownload"] = {
+                Thread.sleep(250)
+                status(false, false)
+            }
+        }
+        val engine = engine(backend)
+        val starting = async(Dispatchers.Default) { engine.startDownload("jio", "t1") }
+        delay(100)
+        starting.cancel()
+        val outcome = runCatching { starting.await() }.exceptionOrNull()
+        assertThat(outcome).isInstanceOf(CancellationException::class.java)
+        assertThat(outcome).isNotInstanceOf(MornyeException::class.java)
+        // The job that was made is released: nobody holds its token.
+        assertThat(backend.callsTo("release").map { it["token"]!!.jsonPrimitive.content }).containsExactly("tok")
+    }
+
+    @Test fun `an exception carries only safe words`() {
+        val e = MornyeException(MornyeTrouble.Failed("could not reach https://api.example.com/t?token=abcDEF123456 today"))
+        assertThat(e.message).isEqualTo("could not reach <url> today")
+        // The trouble keeps the words as they were, for a screen that shows them.
+        assertThat(e.trouble.message).contains("https://api.example.com")
     }
 }

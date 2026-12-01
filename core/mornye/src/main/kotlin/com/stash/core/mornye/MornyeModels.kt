@@ -115,6 +115,8 @@ data class MornyeDownload(
     val durationMs: Long?,
     val bitrate: Long?,
     val file: String?,
+    /** The quality option the song was downloaded at. */
+    val quality: String?,
     val failure: MornyeTrouble?,
 )
 
@@ -127,6 +129,11 @@ private fun JsonObject.long(name: String): Long? =
     (this[name] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.let { it.longOrNull ?: it.doubleOrNull?.toLong() }
 
 private fun JsonObject.int(name: String): Int? = long(name)?.toInt()
+
+/** A field the app cannot do without: an answer that lacks it is not one it can read. */
+private fun JsonObject.need(name: String): String =
+    str(name)?.takeIf { it.isNotEmpty() }
+        ?: throw MornyeException(MornyeTrouble.Failed("Mornye gave an answer the app cannot read"))
 
 private fun JsonObject.bool(name: String): Boolean = (this[name] as? JsonPrimitive)?.booleanOrNull ?: false
 
@@ -155,7 +162,7 @@ internal fun JsonObject.toAccess() = MornyeAccess(
 )
 
 internal fun JsonObject.toExtension() = MornyeExtension(
-    key = str("key").orEmpty(),
+    key = need("key"),
     name = str("name").orEmpty(),
     displayName = str("display_name").orEmpty(),
     version = str("version").orEmpty(),
@@ -172,7 +179,7 @@ internal fun JsonObject.toExtension() = MornyeExtension(
 )
 
 internal fun JsonObject.toSong() = MornyeSong(
-    id = str("id").orEmpty(),
+    id = need("id"),
     name = str("name").orEmpty(),
     artists = str("artists").orEmpty(),
     album = str("album"),
@@ -190,8 +197,8 @@ internal fun JsonObject.toSong() = MornyeSong(
 )
 
 internal fun JsonObject.toCatalogueEntry() = MornyeCatalogueEntry(
-    repository = str("repository").orEmpty(),
-    id = str("id").orEmpty(),
+    repository = need("repository"),
+    id = need("id"),
     version = str("version").orEmpty(),
     displayName = str("display_name").orEmpty(),
     description = str("description").orEmpty(),
@@ -201,7 +208,7 @@ internal fun JsonObject.toCatalogueEntry() = MornyeCatalogueEntry(
 )
 
 internal fun JsonObject.toRepository() = MornyeRepository(
-    id = str("id").orEmpty(),
+    id = need("id"),
     url = str("url").orEmpty(),
     name = str("name"),
     official = bool("official"),
@@ -211,7 +218,7 @@ internal fun JsonObject.toRepository() = MornyeRepository(
 )
 
 internal fun JsonObject.toDownload() = MornyeDownload(
-    token = str("token").orEmpty(),
+    token = need("token"),
     key = str("key").orEmpty(),
     id = str("id").orEmpty(),
     stage = str("stage"),
@@ -230,5 +237,6 @@ internal fun JsonObject.toDownload() = MornyeDownload(
     durationMs = long("duration_ms"),
     bitrate = long("bitrate"),
     file = str("file"),
+    quality = str("quality"),
     failure = toTrouble(),
 )

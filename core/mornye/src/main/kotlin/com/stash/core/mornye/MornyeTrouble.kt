@@ -22,5 +22,9 @@ sealed class MornyeTrouble(open val message: String) {
     data class Missing(override val message: String) : MornyeTrouble(message)
 }
 
-/** A failed call, as an exception. Cancellation is never wrapped in it. */
-class MornyeException(val trouble: MornyeTrouble) : Exception(trouble.message)
+/**
+ * A failed call, as an exception. Cancellation is never wrapped in it. The message is what [MornyeLog.safe] makes of the
+ * trouble's words (an extension wrote them: they may carry a URL or a token), so logging or printing the exception is
+ * safe; [trouble] keeps the words as they were, for a screen that shows them to the person.
+ */
+class MornyeException(val trouble: MornyeTrouble) : Exception(MornyeLog.safe(trouble.message))

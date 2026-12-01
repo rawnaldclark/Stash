@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -103,7 +104,11 @@ internal object MornyeSelfTest {
                 }
                 Log.i(TAG, "rig[$name]: playable after ${since(t)} ms: codec=${playable.codec} total=${playable.total} done=${playable.done} stage=${playable.stage}")
                 var now = playable
-                while (!now.finished && since(t) < 240_000) now = engine.awaitPlayable(started.token, 5_000)
+                while (!now.finished && since(t) < 240_000) {
+                    // awaitPlayable returns at once for a song that can already be read: wait here, not in a busy loop.
+                    delay(500)
+                    now = engine.awaitPlayable(started.token, 5_000)
+                }
                 Log.i(TAG, "rig[$name]: whole after ${since(t)} ms: done=${now.done} codec=${now.codec} rate=${now.sampleRate} depth=${now.bitDepth} bytes=${now.total}")
                 val buffer = ByteArray(16)
                 val read = engine.readAt(started.token, 0, buffer, 0, buffer.size)

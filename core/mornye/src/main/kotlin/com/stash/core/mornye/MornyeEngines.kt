@@ -14,7 +14,8 @@ object MornyeEngines {
         val key = MornyeMasterKey(MornyePaths.keyFile(noBackup), AndroidKeystoreKeyWrapper())
         // The FFmpeg the app already ships (youtubedl-android's, unpacked beside the native libraries): it opens
         // encrypted files and joins pieces for extensions that need it. It needs the libraries youtubedl-android unpacks
-        // under no_backup (python, ffmpeg, aria2c) on its library path, the way the app's own FFmpegBridge starts it.
+        // under no_backup (python, ffmpeg, aria2c) on its library path, and a temporary folder, the way the app's own
+        // FFmpegBridge starts it.
         val ffmpeg = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
         val packages = File(noBackup, "youtubedl-android/packages")
         return MornyeEngine(
@@ -25,11 +26,18 @@ object MornyeEngines {
             masterKey = key::hex,
             appVersion = appVersion,
             enabled = enabled,
-            ffmpegPath = { ffmpeg.takeIf { it.isFile }?.path },
+            keyReplaced = { key.replaced },
+            // Only once FFmpeg is really usable: the binary is there AND the libraries it loads were unpacked (the app
+            // unpacks them at its start). Until then extensions are told there is no FFmpeg, and a song that needs it fails
+            // with that said, rather than starting a process that cannot load.
+            ffmpegPath = {
+                ffmpeg.takeIf { it.isFile && File(packages, "ffmpeg/usr/lib").isDirectory }?.path
+            },
             ffmpegEnv = {
                 mapOf(
                     "LD_LIBRARY_PATH" to listOf("python", "ffmpeg", "aria2c")
                         .joinToString(":") { File(packages, "$it/usr/lib").path },
+                    "TMPDIR" to context.cacheDir.absolutePath,
                 )
             },
         )

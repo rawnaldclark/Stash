@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -44,10 +46,13 @@ class MornyeEngine(
     private val masterKey: () -> String,
     private val appVersion: String,
     private val enabled: Boolean = true,
+    /** Whether the master key had to be made anew (see [MornyeMasterKey.replaced]); read once the engine has opened. */
+    private val keyReplaced: () -> Boolean = { false },
     private val ffmpegPath: () -> String? = { null },
     private val ffmpegEnv: () -> Map<String, String> = { emptyMap() },
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(PARALLEL_CALLS),
     private val controlDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(CONTROL_CALLS),
+    private val waitDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(WAIT_CALLS),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val openLock = Mutex()
@@ -58,6 +63,13 @@ class MornyeEngine(
     @Volatile private var ffmpegGiven: Pair<String?, Map<String, String>>? = null
 
     private val installedFlow = MutableStateFlow<List<MornyeExtension>>(emptyList())
+    private val keyReplacedFlow = MutableStateFlow(false)
+
+    /**
+     * True when the key extensions' sign-ins are sealed with had to be made anew this run (the Keystore key was lost): what
+     * they had sealed is unreadable, and a screen may say "Extension sign-ins were reset".
+     */
+    val keyWasReplaced: StateFlow<Boolean> = keyReplacedFlow
 
     /** The installed extensions as of the last read ([refreshState] and every change keep it current). */
     val installed: StateFlow<List<MornyeExtension>> = installedFlow
@@ -73,11 +85,19 @@ class MornyeEngine(
         openLock.withLock {
             if (opened) return
             if (!enabled) throw MornyeException(MornyeTrouble.Failed("Mornye extensions are not turned on in this build"))
+            // The Keystore may refuse (locked, busy): that is a failed call, not a crash, and says nothing of why.
+            val key = try {
+                withContext(dispatcher) { masterKey() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw MornyeException(MornyeTrouble.Failed("The Mornye key is not available"))
+            }
             val reply = withContext(dispatcher) {
                 val args = buildJsonObject {
                     put("root", root.path)
                     put("readyDir", readyDir.path)
-                    put("masterKey", masterKey())
+                    put("masterKey", key)
                     put("appVersion", appVersion)
                     put("ffmpeg", ffmpegPath())
                     put("ffmpegEnv", ffmpegEnv().toJson())
@@ -86,6 +106,7 @@ class MornyeEngine(
             }
             reply.toTrouble()?.let { throw MornyeException(it) }
             ffmpegGiven = ffmpegPath() to ffmpegEnv()
+            keyReplacedFlow.value = keyReplaced()
             opened = true
             readState()
         }
@@ -128,6 +149,10 @@ class MornyeEngine(
     /** A quick call that must not queue behind the blocking ones (the engine is already open when a job exists). */
     private suspend fun control(method: String, args: JsonObject): JsonObject =
         withContext(controlDispatcher) { parse(backend.call(method, args.toString())) }.orFail()
+
+    /** `awaitReady`: a call that waits, so it has a pool of its own and never opens the engine (a job already exists). */
+    private suspend fun waitCall(args: JsonObject): JsonObject =
+        withContext(waitDispatcher) { parse(backend.call("awaitReady", args.toString())) }.orFail()
 
     private fun JsonObject.orFail(): JsonObject = also { reply -> reply.toTrouble()?.let { throw MornyeException(it) } }
 
@@ -269,16 +294,27 @@ class MornyeEngine(
     ): MornyeDownload {
         open()
         passFfmpegOn()
-        val reply = call(
-            "startDownload",
-            buildJsonObject {
-                put("key", key)
-                put("id", id)
-                quality?.let { put("quality", it) }
-                put("forPlayback", forPlayback)
-            },
-        )
-        return shaped { reply.toDownload() }
+        // The native start is not interrupted: a cancelled caller would otherwise leave a job nobody holds the token of.
+        val started = withContext(NonCancellable) {
+            val reply = call(
+                "startDownload",
+                buildJsonObject {
+                    put("key", key)
+                    put("id", id)
+                    quality?.let { put("quality", it) }
+                    put("forPlayback", forPlayback)
+                },
+            )
+            shaped { reply.toDownload() }
+        }
+        if (!currentCoroutineContext().isActive) {
+            // Cancelled while it started: let the job go (straight to the library, as a cancel does), then say so.
+            withContext(NonCancellable + controlDispatcher) {
+                runCatching { backend.call("release", buildJsonObject { put("token", started.token) }.toString()) }
+            }
+            throw CancellationException("cancelled while the download started")
+        }
+        return started
     }
 
     /**
@@ -315,10 +351,7 @@ class MornyeEngine(
             while (!now.playable && !now.finished) {
                 val left = (deadline - System.nanoTime()) / 1_000_000
                 if (left <= 0) break
-                val reply = call(
-                    "awaitReady",
-                    buildJsonObject { put("token", token); put("timeoutMs", minOf(left, SLICE_MS)) },
-                )
+                val reply = waitCall(buildJsonObject { put("token", token); put("timeoutMs", minOf(left, SLICE_MS)) })
                 now = shaped { reply.toDownload() }
             }
             now.failure?.let { throw MornyeException(it) }
@@ -385,6 +418,9 @@ class MornyeEngine(
 
         /** Quick calls (status, cancel, release): their own small pool, so a blocked download never delays them. */
         private const val CONTROL_CALLS = 2
+
+        /** Waits for a download (`awaitReady`): a pool of their own, so they are never stuck behind searches. */
+        private const val WAIT_CALLS = 2
 
         /** How long one wait for a download lasts: short, so cancelling the caller stops it quickly. */
         private const val SLICE_MS = 500L
