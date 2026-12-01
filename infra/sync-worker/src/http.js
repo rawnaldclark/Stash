@@ -91,6 +91,15 @@ export function fromBase64url(text) {
 /** 128 random bits from crypto.getRandomValues, base64url (22 characters, no modulo anywhere): pair ids. */
 export const randomId = () => base64url(crypto.getRandomValues(new Uint8Array(16)));
 
+/** 256 random bits, base64url (43 characters): a sign-in's join ticket. */
+export const randomKey = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
+
+/** HMAC-SHA256 of `text` under a secret string: the 32 bytes. */
+export async function hmacSha256(secret, text) {
+    const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(text)));
+}
+
 /** `Authorization: Stash-Device <deviceId>:<token>` → { deviceId, token } or null. */
 export function parseDeviceAuth(header) {
     const m = /^Stash-Device ([A-Za-z0-9_-]{8,64}):([A-Za-z0-9_-]{43})$/.exec(header ?? "");

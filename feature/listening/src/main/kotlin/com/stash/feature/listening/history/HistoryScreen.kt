@@ -104,6 +104,8 @@ fun HistoryScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val nowPlayingId by viewModel.nowPlayingTrackId.collectAsStateWithLifecycle()
+    // Other devices' names, for a listen's "Studio Laptop · 2:23 AM".
+    val deviceNames by viewModel.deviceNames.collectAsStateWithLifecycle()
     val playlists by viewModel.userPlaylists.collectAsStateWithLifecycle(initialValue = emptyList())
     val context = LocalContext.current
     val use24Hour = remember(context) { DateFormat.is24HourFormat(context) }
@@ -229,7 +231,7 @@ fun HistoryScreen(
                                     isPlaying = track.id == nowPlayingId,
                                     onClick = { viewModel.play(row) },
                                     onLongPress = { optionsFor = row },
-                                    trailingText = ListeningLabels.rowTrailing(time, ListeningLabels.origin(row.event.originDevice)),
+                                    trailingText = ListeningLabels.rowTrailing(time, ListeningLabels.origin(row.event.originDevice, deviceNames)),
                                 )
                             }
                         }

@@ -1,0 +1,145 @@
+{
+  "comment": "Stash account derivation vectors (MP3APK docs/superpowers/plans/2026-11-28-accounts-a1-server.md). Made by `node scripts/account-peer.mjs --vectors`; never edit by hand. Bytes are base64url without padding unless a name ends in Hex. Nothing here is secret.",
+  "v": 1,
+  "rules": {
+    "password": "UTF-8 of the password's Unicode NFC form",
+    "root": "Argon2id(password, salt, m KiB, t passes, p lanes, 32 bytes), version 0x13, no secret, no associated data",
+    "authKey": "HKDF-SHA256(root, salt = empty, info = \"stash-account v1 auth\", 32)",
+    "wrapKey": "HKDF-SHA256(root, salt = empty, info = \"stash-account v1 wrap\", 32)",
+    "authHash": "base64url(SHA-256(authKey)): what the server stores",
+    "recoveryCode": "15 bytes as 24 characters of RFC 4648 base32 (A-Z 2-7); read without regard to case, spaces and dashes",
+    "recAuth": "HKDF-SHA256(the code's 15 bytes, salt = the account's salt, info = \"stash-account v1 recovery auth\", 32)",
+    "recWrap": "HKDF-SHA256(the code's 15 bytes, salt = the account's salt, info = \"stash-account v1 recovery wrap\", 32)",
+    "vault": "AES-256-GCM(wrapKey or recWrap, the private key's PKCS#8, 12-byte nonce, AAD = UTF-8 of `aad`); c = ciphertext then the 16-byte tag"
+  },
+  "accountKey": {
+    "privateScalarHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyChRANCAARRXD1uueOWuQTT_sp_VP3NDMHpl783XcpRWtCmw7QDX0U2vjpQ8xj7-aVHWQKiIVAr7w1X4IxTsswKVvF9n5NU",
+    "pub": "BFFcPW6545a5BNP-yn9U_c0MwemXvzddylFa0KbDtANfRTa-OlDzGPv5pUdZAqIhUCvvDVfgjFOyzApW8X2fk1Q"
+  },
+  "cases": [
+    {
+      "case": "the default parameters",
+      "name": "listener_one",
+      "password": "correct horse battery staple",
+      "passwordUtf8Hex": "636f727265637420686f727365206261747465727920737461706c65",
+      "kdf": {
+        "alg": "argon2id",
+        "m": 65536,
+        "t": 3,
+        "p": 1,
+        "salt": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "root": "DRo8ZSPI8G5OCvnFFapbVEjP69aDjy1Sw9i2743cPC4",
+      "authKey": "HqFUzU_0vGo8sq2sa7GxP1SKawuy2QkQXPPphp4FY-4",
+      "wrapKey": "IjyCr9vzu_eFpWY3UeOYAxLON7NJxXU9MKfrIsis608",
+      "authHash": "kkYWMznTefrlyFrXspEvbnK7_Wea_-0GU0ueOzpLVzY",
+      "recovery": {
+        "code": "6DY7F47U6X3PP6HZ7L57Z7P6",
+        "typed": "6dy7-f47u-6x3p-p6hz-7l57-z7p6 ",
+        "bytes": "8PHy8_T19vf4-fr7_P3-",
+        "recAuth": "96aAVzW8KktZerTNY3Q1aBYgRIxFqvWUHFIFWZ55pEQ",
+        "recWrap": "CDrOmP1QF7i2g4HBFVHlAzKsBdEy57RKMXmA7vpGPjA",
+        "recHash": "tiPXsXtt7JwCNaxsQH9yVCPJBULhAC2a8WmObQI4DUc"
+      },
+      "vaultPw": {
+        "aad": "stash-account/1|listener_one|vault|pw",
+        "key": "IjyCr9vzu_eFpWY3UeOYAxLON7NJxXU9MKfrIsis608",
+        "vault": {
+          "n": "QEFCQ0RFRkdISUpL",
+          "c": "MBEKuJemfe-QtyH2wnhHqiUDFUv4e98f66EeqtW_8bLiFo74NwQRnP2SVelXVwMropMWUISIjfWDFjhIgEkWa0IWn11DZu6bSnv6FgSebxp3IJvh7EDD-8G8MkWemJt83JivIX2Py0pmMSmgOpBSqm7WT-OfFj7o5bcxEjV0XvXqBOLuOqJcM2HW5RrW67EMMYANwP9ziqoXAQ"
+        }
+      },
+      "vaultRc": {
+        "aad": "stash-account/1|listener_one|vault|rc",
+        "key": "CDrOmP1QF7i2g4HBFVHlAzKsBdEy57RKMXmA7vpGPjA",
+        "vault": {
+          "n": "UFFSU1RVVldYWVpb",
+          "c": "GTpexAUEMmQWmxIrjMm_hxL16ulb2NjKhnKwTOdMWj4sEUcxSGKBZMS2W6XZnciXduYx4AB6WXPUCUIEvP9tGAdkT-idwtmTq7a6jnk3HOoLFFE2e8HVnD8Ta2DjOmLC1hPE1mrJN2NaPxToLZkgiT84IwS6FeyYHlT84KZ8aEWYso7in5u7bIhbBFlfi_PFQ_tBxAN5RKj0og"
+        }
+      }
+    },
+    {
+      "case": "the fallback for a slow phone: 32 MiB, 4 passes",
+      "name": "listener_two",
+      "password": "a longer passphrase, with a comma",
+      "passwordUtf8Hex": "61206c6f6e67657220706173737068726173652c2077697468206120636f6d6d61",
+      "kdf": {
+        "alg": "argon2id",
+        "m": 32768,
+        "t": 4,
+        "p": 1,
+        "salt": "EBESExQVFhcYGRobHB0eHw"
+      },
+      "root": "1QC8QcZIkh_lisgfU0CExYB5cK3srOmfWWXql93-c5k",
+      "authKey": "sIMGND2YDHrUYHkjDQ_a6kgDAb2ar_6U-PdUWgPrdhE",
+      "wrapKey": "mMWsA-YLJGlr11HfY5Gn102A1N0Cv9HP77ufWlc7uC0",
+      "authHash": "zaZaJY0MwpY9aj9EEXueA_de-8rUEBH4ds1vWPYoBNs",
+      "recovery": {
+        "code": "EERCGJBFEYTSQKJKFMWC2LRP",
+        "typed": "eerc-gjbf-eyts-qkjk-fmwc-2lrp ",
+        "bytes": "ISIjJCUmJygpKissLS4v",
+        "recAuth": "Q_W81L-GA1pmfkJOjUPv5DmdlcT436iFHtfYr5mEH_M",
+        "recWrap": "V3jE8ztfXKG2T5rg6DgvwuhBSe9NrNbz_5oCTECGTXo",
+        "recHash": "VdiKldWItzeXlsPMkQulbHTvIMP-s5LjH_MLOOhHaUo"
+      },
+      "vaultPw": {
+        "aad": "stash-account/1|listener_two|vault|pw",
+        "key": "mMWsA-YLJGlr11HfY5Gn102A1N0Cv9HP77ufWlc7uC0",
+        "vault": {
+          "n": "YGFiY2RlZmdoaWpr",
+          "c": "tImwE7ExSi0L4zlpN4C_6QdkSWiMAcYDFXu3KhCMLss01v8zGa65PRhwXpvLNNk6COnn13uCYDyB8MsvFKRwfyxm3aTV9-ziKymcSwrHgc--XIbU6TPCid_ebJq2Bls3JHwno5ce6-UXQgK4SaakDOWZ7TcWPO-jcBZV1ywQnHCyaup7Hy0Wbwyu-_PcTGvZm5QqOMccOysifQ"
+        }
+      },
+      "vaultRc": {
+        "aad": "stash-account/1|listener_two|vault|rc",
+        "key": "V3jE8ztfXKG2T5rg6DgvwuhBSe9NrNbz_5oCTECGTXo",
+        "vault": {
+          "n": "cHFyc3R1dnd4eXp7",
+          "c": "-adwkYqOnSh62rvqyGupHO0uCWja5UYK-J-Y_SlIX7_alq8lg2biNTFcFEXGEA2z8Le_-ejAQQGRryvbyRu62HZl80s5fT06QHei_oAdXx_DK3EbDZvPHAXxaLsvzZMPBjE-gnTsWIMAXblHZoV6Ake4-LbWco1A6eaJ5pdiRRwkxlSRhXO8qyW21fOE13-HYQ0D8mGeeGXBKg"
+        }
+      }
+    },
+    {
+      "case": "a password outside ASCII, typed decomposed: hashed as NFC",
+      "name": "h0rer_3",
+      "password": "café 🎵 2026",
+      "passwordUtf8Hex": "636166c3a920f09f8eb52032303236",
+      "kdf": {
+        "alg": "argon2id",
+        "m": 65536,
+        "t": 3,
+        "p": 1,
+        "salt": "oKGio6SlpqeoqaqrrK2urw"
+      },
+      "root": "z9WoymyMPI9EtlaAHqwpuyOF5IJbwsggFCAOP0tvXPQ",
+      "authKey": "sZZ23BVQz0-Z8VWBebGisbitDNV2L1lrHTMzsAebuIY",
+      "wrapKey": "iodaoiolWq1zRA7A5N0VU79Z_vP3C9vB2jWkWDdao2Q",
+      "authHash": "QD1CfDpdmOG5v8uBglP2psOnmH2mMdKbHptrxSEkWno",
+      "recovery": {
+        "code": "AAAQEAYEAUDAOCAJBIFQYDIO",
+        "typed": "aaaq-eaye-auda-ocaj-bifq-ydio ",
+        "bytes": "AAECAwQFBgcICQoLDA0O",
+        "recAuth": "Ik5SpiGsNsdDFX2fgI-lGvHhy3DFx2yL1rHmxA932ck",
+        "recWrap": "tM35tgPC8Z2iAgSFWOVc08mV83P8w5A6-gmozLqkVQo",
+        "recHash": "wiXNjq-J7SIDHBRT0-W-cLFCpHS2tE60dHGnmoxVyLo"
+      },
+      "vaultPw": {
+        "aad": "stash-account/1|h0rer_3|vault|pw",
+        "key": "iodaoiolWq1zRA7A5N0VU79Z_vP3C9vB2jWkWDdao2Q",
+        "vault": {
+          "n": "gIGCg4SFhoeIiYqL",
+          "c": "rwgKBPoa-wiYds2FFFWML0p4aUbuTeS8AhAPkSB-XVUg_fCqkdTQ30RwCa0hn7yBzv2sFf0yszXG72oJXBeEcHB6XvbiGGzwNgWoE9YE3nnYNnIpcruA3TRq7_KiU7Ef0KQ1bSDvg5i6-Me7MkYTBoactFo7QYHh2GigyIaFstLE0iEIPGyMKbR5O4vvpDjodD9GrTXfCecsUA"
+        }
+      },
+      "vaultRc": {
+        "aad": "stash-account/1|h0rer_3|vault|rc",
+        "key": "tM35tgPC8Z2iAgSFWOVc08mV83P8w5A6-gmozLqkVQo",
+        "vault": {
+          "n": "kJGSk5SVlpeYmZqb",
+          "c": "maY4fpSDMM6vXKZF-VpkbspdNFvY1IKZFySNmwdRo7D8xQwVZLjP4F8WsrZuv_lsowy6aeIX7vPlQFlxmAt-1nJTyGB7y6pAWEq4KhZLVtpUYbr64BIfLN7WjdCcWpogw9taPFqq5XpV5mGc03UUl1Zx5qJBmNVVy3o6oSdPhMlQeCbsXzz71OIEzr7MnOh1j_eESqZTqNsMkg"
+        }
+      }
+    }
+  ]
+}

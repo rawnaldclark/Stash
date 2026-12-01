@@ -5,6 +5,7 @@ import android.util.Base64
 import android.util.Log
 import com.stash.core.common.AppVersionProvider
 import com.stash.core.model.Track
+import com.stash.data.download.backfill.TagLookupPass
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -17,8 +18,19 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
+ * What a tag pass came to.
+ *
+ * @property file the tagged file (the same path it was given).
+ * @property lookupBusy the catalogue was too busy to ask about this song (a deep queue, or resting after a
+ *   refusal), so its album, year, track number and genre may still be missing and are owed a later lookup.
+ */
+class EmbedReport(val file: File, val lookupBusy: Boolean)
+
+/**
  * Embeds metadata (TITLE, ARTIST, ALBUMARTIST, ALBUM, ISRC, ENCODER)
- * and optional cover art into audio files using ffmpeg. Container-
+ * and optional cover art into audio files using ffmpeg, plus the album,
+ * year, track number and genre a catalogue knows when the file lacks
+ * them ([ExtraTagSource]). Container-
  * agnostic — `-c copy` muxes the new metadata + picture stream into
  * the original codec without re-encoding.
  *
@@ -37,7 +49,16 @@ import javax.inject.Singleton
 class MetadataEmbedder @Inject constructor(
     @ApplicationContext private val context: Context,
     private val appVersion: AppVersionProvider,
+    private val extraTags: ExtraTagSource = ExtraTagSource.None,
+    /** Songs saved without their catalogue lookup because it was busy, for [TagLookupPass] to fill in later. */
+    private val owed: OwedTagLookups? = null,
 ) {
+    /** Test seam: asks for the later pass to run (WorkManager). */
+    internal var scheduleOwedPass: () -> Unit = { TagLookupPass.schedule(context) }
+
+    /** Test seam: what a file's own tags already say (see [extraTagsFor]). */
+    internal var readExisting: (File) -> ExistingTags = ::readExistingTags
+
     internal var renameFile: (File, File) -> Boolean = { source, target ->
         source.renameTo(target)
     }
@@ -45,32 +66,68 @@ class MetadataEmbedder @Inject constructor(
     /** Test seam: how long one ffmpeg tag pass may run before it is killed. */
     internal var ffmpegTimeoutSec: Long = FFMPEG_TIMEOUT_SEC
 
+    /**
+     * @param patient true for a background re-tag nobody waits on ([MetadataBackfillWorker]): the
+     *   catalogue lookup may wait for its turn. A download in flight leaves it false and never
+     *   waits more than about a second for the catalogue.
+     */
     suspend fun embedMetadata(
         audioFile: File,
         track: Track,
         albumArtFile: File? = null,
-    ): File = withContext(Dispatchers.IO) {
+        patient: Boolean = false,
+    ): File = embedMetadataReporting(audioFile, track, albumArtFile, patient).file
+
+    /** [embedMetadata], and whether the catalogue was too busy to be asked (see [EmbedReport.lookupBusy]). */
+    suspend fun embedMetadataReporting(
+        audioFile: File,
+        track: Track,
+        albumArtFile: File? = null,
+        patient: Boolean = false,
+    ): EmbedReport = withContext(Dispatchers.IO) {
         val outputFile = File(
             audioFile.parent,
             "${audioFile.nameWithoutExtension}_tagged.${audioFile.extension}",
         )
         var backupFile: File? = null
+        var opusPictureMetadataFile: File? = null
 
-        // Issue #118: realistic album art (300–500KB JPEG → 400–700KB base64)
-        // can push a single argv entry near or past Linux's MAX_ARG_STRLEN
-        // (~128KB on most kernels), and when ffmpeg's exec() truncates that
-        // entry the whole metadata pass silently fails — title/artist all
-        // come back null. For Opus/Ogg we route the picture block through
-        // a sidecar ffmetadata file whenever the base64 would be large, so
-        // argv stays small regardless of cover size.
-        val opusPictureMetadataFile = prepareOpusPictureMetadataFile(audioFile, outputFile, albumArtFile)
+        // The catalogue lookup is the one place before ffmpeg where a cancel can land (it suspends),
+        // so it runs before anything is written to disk: a cancelled download leaves no sidecar.
+        val asked = extraTagsFor(audioFile, track, patient)
+        val extra = asked.tags
 
-        val args = buildFfmpegArgs(
-            audioFile, outputFile, track, albumArtFile, appVersion,
-            opusPictureMetadataFile = opusPictureMetadataFile,
-        )
+        // The background pass is only here for the lookup: when the catalogue still can't answer, the file is left as it is.
+        if (patient && asked.busy) return@withContext EmbedReport(audioFile, true)
+
+        // The catalogue was too busy to ask about this song: it is owed a lookup, for when downloads are quiet.
+        // Recorded before anything is written (and so before a failure or cancel can skip it): the pass drops a
+        // song that never reached the library.
+        // Only a download in flight leaves a debt (the pass itself is patient), and only a song with a row.
+        if (asked.busy && !patient && track.id > 0 && owed != null) {
+            runCatching { owed.add(track.id) }
+                .onSuccess { runCatching { scheduleOwedPass() } }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    Log.w(TAG, "owed lookup not recorded for ${track.id}: ${it.message}")
+                }
+        }
 
         try {
+            // Issue #118: realistic album art (300–500KB JPEG → 400–700KB base64)
+            // can push a single argv entry near or past Linux's MAX_ARG_STRLEN
+            // (~128KB on most kernels), and when ffmpeg's exec() truncates that
+            // entry the whole metadata pass silently fails — title/artist all
+            // come back null. For Opus/Ogg we route the picture block through
+            // a sidecar ffmetadata file whenever the base64 would be large, so
+            // argv stays small regardless of cover size.
+            opusPictureMetadataFile = prepareOpusPictureMetadataFile(audioFile, outputFile, albumArtFile)
+
+            val args = buildFfmpegArgs(
+                audioFile, outputFile, track, albumArtFile, appVersion,
+                opusPictureMetadataFile = opusPictureMetadataFile,
+                extraTags = extra,
+            )
             val ffmpegPath = resolveFfmpegBinary()
                 ?: throw IOException("ffmpeg binary not found")
             val pb = ProcessBuilder(listOf(ffmpegPath.absolutePath) + args)
@@ -162,7 +219,7 @@ class MetadataEmbedder @Inject constructor(
             opusPictureMetadataFile?.delete()
         }
 
-        audioFile
+        EmbedReport(audioFile, asked.busy)
     }
 
     /**
@@ -197,6 +254,59 @@ class MetadataEmbedder @Inject constructor(
         } catch (e: Exception) {
             Log.w(TAG, "ffmetadata picture-file build failed for ${audioFile.absolutePath}: ${e.message}")
             null
+        }
+    }
+
+    /**
+     * The album, year, track number and genre a catalogue knows and the
+     * file does not say: a source that hands over a bare stream leaves a
+     * file with only its title and artist, which sorts poorly in any
+     * music library. A file that already carries them (a source that
+     * tags its own files) is not looked up at all. No answer, or any
+     * failure, is `null`: the file is tagged with what Stash knows.
+     */
+    private suspend fun extraTagsFor(audioFile: File, track: Track, patient: Boolean): Asked {
+        if (extraTags === ExtraTagSource.None) return Asked(null, false)
+        return try {
+            val existing = readExisting(audioFile)
+            if (existing.isComplete(track)) return Asked(null, false)
+            // The file's own length beats the library's, which is sometimes wrong (283 s for a 309 s file).
+            val asking = existing.durationMs.takeIf { it > 0 }?.let { track.copy(durationMs = it) } ?: track
+            when (val answer = extraTags.ask(asking, patient)) {
+                is CatalogueAnswer.Found -> Asked(answer.tags.onlyBlanks(existing, track).takeUnless { it.isEmpty }, false)
+                CatalogueAnswer.NoMatch -> Asked(null, false)
+                CatalogueAnswer.Busy -> Asked(null, true)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "extra tags skipped for ${audioFile.name}: ${e.message}")
+            Asked(null, false)
+        }
+    }
+
+    /** What [extraTagsFor] came to: the tags to write, and whether the catalogue was too busy to ask. */
+    private class Asked(val tags: ExtraTags?, val busy: Boolean)
+
+    private fun readExistingTags(file: File): ExistingTags {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            fun raw(key: Int): String? = retriever.extractMetadata(key)
+            ExistingTags.fromRaw(
+                album = raw(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                genre = raw(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE),
+                year = raw(android.media.MediaMetadataRetriever.METADATA_KEY_YEAR),
+                date = raw(android.media.MediaMetadataRetriever.METADATA_KEY_DATE),
+                trackNumber = raw(android.media.MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),
+                extension = file.extension,
+                durationMs = raw(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull(),
+            )
+        } catch (e: Exception) {
+            // Unreadable here is not "has no tags": claim nothing, add nothing a source may have written.
+            ExistingTags(hasGenre = true, hasYear = true, hasTrackNumber = true, album = "?")
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 
@@ -271,6 +381,7 @@ class MetadataEmbedder @Inject constructor(
         // Containers that don't support ffmpeg's `-disposition:v:0 attached_pic`
         // mapping (mux fails with exit 234). Tag writing still works for these.
         private val OPUS_OGG_EXTENSIONS = setOf("opus", "ogg")
+        private val MP4_EXTENSIONS = setOf("m4a", "mp4", "m4b", "aac")
 
         // Issue #118 threshold: max base64 length we'll inline into argv before
         // switching to the ffmetadata-file fallback. Linux MAX_ARG_STRLEN is
@@ -300,6 +411,7 @@ class MetadataEmbedder @Inject constructor(
             albumArtFile: File?,
             appVersion: AppVersionProvider,
             opusPictureMetadataFile: File? = null,
+            extraTags: ExtraTags? = null,
         ): List<String> = buildList {
             add("-i"); add(audioFile.absolutePath)
 
@@ -314,6 +426,14 @@ class MetadataEmbedder @Inject constructor(
             val hasArt = albumArtFile != null && albumArtFile.exists() && albumArtFile.length() > 0
             val useMetadataFileFallback = !supportsAttachedPic && opusPictureMetadataFile != null
 
+            // Ogg and Opus files carry their tags (Vorbis comments) on the audio stream. When the source already
+            // has some, ffmpeg's muxer writes THOSE and ignores container-level `-metadata`: a file yt-dlp tagged
+            // (GENRE=Music, DATE=20160406, TITLE=<the video's>) kept every old value and took none of ours. A
+            // stream-level `-metadata:s:a:0 key=value` replaces the key whatever its case (GENRE or genre: one
+            // comment is left, not two) and keeps the stream's other tags. Checked with ffmpeg 7.0.1, the version
+            // the app bundles, and 8.1. MP3, M4A and FLAC take container-level tags and keep `-metadata`.
+            val tagFlag = if (supportsAttachedPic) "-metadata" else "-metadata:s:a:0"
+
             if (supportsAttachedPic && hasArt) {
                 add("-i"); add(albumArtFile.absolutePath)
                 add("-map"); add("0:a")
@@ -324,28 +444,45 @@ class MetadataEmbedder @Inject constructor(
                 // bloating argv. `-map_metadata 1` lifts the global tags from
                 // the sidecar; the inline `-metadata title=…` flags below
                 // still override / extend per-key, which is what we want.
+                //
+                // The tags go on the audio STREAM here, not the container, and the sidecar is mapped onto
+                // the stream too (see [tagFlag]). The stream's own tags come first, so mapping the sidecar
+                // does not wipe them: an explicit stream mapping replaces what ffmpeg would copy by itself.
                 add("-i"); add(opusPictureMetadataFile.absolutePath)
-                add("-map_metadata"); add("1")
+                add("-map_metadata:s:a:0"); add("0:s:a:0")
+                add("-map_metadata:s:a:0"); add("1:g")
             }
 
-            add("-metadata"); add("title=${sanitize(track.title)}")
-            add("-metadata"); add("artist=${sanitize(track.artist)}")
+            add(tagFlag); add("title=${sanitize(track.title)}")
+            add(tagFlag); add("artist=${sanitize(track.artist)}")
 
             if (track.album.isNotEmpty()) {
-                add("-metadata"); add("album=${sanitize(track.album)}")
+                add(tagFlag); add("album=${sanitize(track.album)}")
+            } else if (!extraTags?.album.isNullOrBlank()) {
+                add(tagFlag); add("album=${sanitize(extraTags!!.album)}")
+            }
+
+            // What a catalogue added for the file's blanks. ffmpeg writes
+            // these under each container's own names (GENRE / DATE /
+            // TRACKNUMBER / DISCNUMBER in FLAC and Opus).
+            extraTags?.let { extra ->
+                if (extra.genre.isNotBlank()) { add(tagFlag); add("genre=${sanitize(extra.genre)}") }
+                extra.year?.let { add(tagFlag); add("date=$it") }
+                extra.trackNumber?.let { add(tagFlag); add("track=$it") }
+                extra.discNumber?.let { add(tagFlag); add("disc=$it") }
             }
 
             val effectiveAlbumArtist = track.albumArtist.ifBlank { track.artist }
             if (effectiveAlbumArtist.isNotEmpty()) {
-                add("-metadata"); add("ALBUMARTIST=${sanitize(effectiveAlbumArtist)}")
-                add("-metadata"); add("album_artist=${sanitize(effectiveAlbumArtist)}")
+                add(tagFlag); add("ALBUMARTIST=${sanitize(effectiveAlbumArtist)}")
+                add(tagFlag); add("album_artist=${sanitize(effectiveAlbumArtist)}")
             }
 
             track.isrc?.takeIf { it.isNotBlank() }?.let {
-                add("-metadata"); add("ISRC=${sanitize(it)}")
+                add(tagFlag); add("ISRC=${sanitize(it)}")
             }
 
-            add("-metadata"); add("ENCODER=Stash ${appVersion.versionName}")
+            add(tagFlag); add("ENCODER=Stash ${appVersion.versionName}")
 
             // Opus / Ogg cover art: build a FLAC Picture block from the JPEG
             // bytes, base64-encode it (NO_WRAP — ffmpeg's metadata value parser
@@ -361,7 +498,7 @@ class MetadataEmbedder @Inject constructor(
                 try {
                     val pictureBlock = FlacPictureBlock.build(albumArtFile.readBytes())
                     val base64Block = Base64.encodeToString(pictureBlock, Base64.NO_WRAP)
-                    add("-metadata"); add("METADATA_BLOCK_PICTURE=$base64Block")
+                    add(tagFlag); add("METADATA_BLOCK_PICTURE=$base64Block")
                 } catch (e: Exception) {
                     Log.w(TAG, "FlacPictureBlock build failed for ${audioFile.absolutePath}: ${e.message}")
                 }

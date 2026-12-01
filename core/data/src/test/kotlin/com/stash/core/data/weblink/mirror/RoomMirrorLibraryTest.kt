@@ -349,6 +349,146 @@ class RoomMirrorLibraryTest {
         assertThat(db.trackDao().getById(1)).isNotNull() // the songs stay
     }
 
+    // -- Edit order (three-way proof, 2026-11-30: a move on the phone never reached the computer or the web) -------------------
+
+    /** A playlist the mirror wrote, songs "1", "2", "3" in that order. */
+    private suspend fun mirrored(mid: String = "m_OOOOOOOOOOOOOOOO"): Long {
+        for (t in listOf("1", "2", "3")) track(t)
+        return lib.putPlaylist(null, mid, "Road trip", listOf(song("1"), song("2"), song("3"))).id
+    }
+
+    @Test fun `a move in Edit order is the order the mirror reads, the order the screen shows`() = runTest {
+        val id = mirrored()
+        // "3" dragged to the top (above "1"), as the screen's drop calls it.
+        assertThat(db.playlistOrderDao().move(id, idOf("3"), beforeTrackId = idOf("1"), afterTrackId = null)).isTrue()
+
+        assertThat(db.playlistOrderDao().memberIdsInOrder(id)).containsExactly(idOf("3"), idOf("1"), idOf("2")).inOrder()
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("3", "1", "2").inOrder()
+    }
+
+    @Test fun `a move in Edit order moves the mirror's playlist digest, and the order tables are watched`() = runTest {
+        val id = mirrored()
+        val before = db.mirrorDao().playlistsDigest(listOf(id))
+        db.playlistOrderDao().move(id, idOf("3"), beforeTrackId = idOf("1"), afterTrackId = null)
+        val seeded = db.mirrorDao().playlistsDigest(listOf(id))
+        assertThat(seeded).isNotEqualTo(before)
+        // A second move on an order already its own: only a rank changes.
+        db.playlistOrderDao().move(id, idOf("1"), beforeTrackId = null, afterTrackId = idOf("2"))
+        assertThat(db.mirrorDao().playlistsDigest(listOf(id))).isNotEqualTo(seeded)
+        assertThat(MirrorTriggers.TABLES.toList()).containsAtLeast("playlist_order", "playlist_order_entries")
+        // Every watched name is a table of this database (Room refuses an observer naming one that isn't).
+        val observer = object : androidx.room.InvalidationTracker.Observer(MirrorTriggers.TABLES) {
+            override fun onInvalidated(tables: Set<String>) = Unit
+        }
+        db.invalidationTracker.addObserver(observer)
+        db.invalidationTracker.removeObserver(observer)
+    }
+
+    @Test fun `a merged order written over a listener's own order is the order shown, and read back`() = runTest {
+        val id = mirrored()
+        db.playlistOrderDao().move(id, idOf("3"), beforeTrackId = idOf("1"), afterTrackId = null) // shown: 3 1 2
+        // The engine's merge (this phone's move and another device's) wrote 2 3 1; the positions held 1 2 3 before.
+        lib.putPlaylist(id, "m_OOOOOOOOOOOOOOOO", "Road trip", listOf(song("2"), song("3"), song("1")))
+
+        assertThat(db.playlistOrderDao().memberIdsInOrder(id)).containsExactly(idOf("2"), idOf("3"), idOf("1")).inOrder()
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("2", "3", "1").inOrder()
+        // The same merged order as the positions already hold, under a listener's order that differs: the shown one goes too.
+        db.playlistOrderDao().move(id, idOf("1"), beforeTrackId = idOf("2"), afterTrackId = null) // shown: 1 2 3
+        lib.putPlaylist(id, "m_OOOOOOOOOOOOOOOO", "Road trip", listOf(song("2"), song("3"), song("1")))
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("2", "3", "1").inOrder()
+    }
+
+    @Test fun `M-g - a move in Edit order made while a run merged stays, and is the order read next`() = runTest {
+        val id = mirrored()
+        val read = lib.playlist(id)!! // what the run read: 1 2 3
+        // Meanwhile the listener drags 3 to the top.
+        db.playlistOrderDao().move(id, idOf("3"), beforeTrackId = idOf("1"), afterTrackId = null)
+        // The run writes its merge of what it read (another device renamed it only).
+        lib.putPlaylist(id, "m_OOOOOOOOOOOOOOOO", "Road trip!", listOf(song("1"), song("2"), song("3")), shown = read.order)
+
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("3", "1", "2").inOrder()
+        assertThat(db.playlistDao().getById(id)!!.name).isEqualTo("Road trip!")
+        // Nothing moved since the read: the merged order is the one shown, as before.
+        val again = lib.playlist(id)!!
+        lib.putPlaylist(id, "m_OOOOOOOOOOOOOOOO", "Road trip!", listOf(song("2"), song("3"), song("1")), shown = again.order)
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("2", "3", "1").inOrder()
+    }
+
+    // -- Rows the mirror doesn't carry (review M4: another device's edit took them out of the playlist here) --------------------
+
+    /** A playlist the mirror made (as mirror id [mid]), holding [rows] (track ids) in that order. */
+    private suspend fun playlistOf(vararg rows: Long, mid: String = "m_HHHHHHHHHHHHHHHH"): Long {
+        val id = db.playlistDao().insert(
+            PlaylistEntity(name = "Road trip", source = MusicSource.BOTH, sourceId = "custom_sync_$mid", type = PlaylistType.CUSTOM),
+        )
+        rows.forEachIndexed { i, t -> db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(id, t, i)) }
+        return id
+    }
+
+    /** A file with no tags: no title, no artist. The mirror can't describe it, so no other device could ever find it. */
+    private suspend fun untagged(file: String) =
+        db.trackDao().insert(TrackEntity(title = "", artist = "", source = MusicSource.LOCAL, isDownloaded = true, filePath = file))
+
+    @Test fun `M4 - a file with no tags stays in a mirrored playlist another device edits, after the song it followed`() = runTest {
+        for (t in listOf("1", "2", "3")) track(t)
+        val x = untagged("/music/x.mp3")
+        val y = untagged("/music/y.mp3")
+        // Shown here: 1, X, 2, Y, 3. The mirror carries 1, 2, 3 only.
+        val id = playlistOf(idOf("1"), x, idOf("2"), y, idOf("3"))
+        assertThat(lib.playlist(id)!!.let { it.items.map { s -> s.title } to it.held }).isEqualTo(listOf("1", "2", "3") to 2)
+
+        // Another device's version: 2 removed, a new song at the end. X stays after 1; Y, whose song (2) went, after 1 too.
+        lib.putPlaylist(id, "m_HHHHHHHHHHHHHHHH", "Road trip", listOf(song("1"), song("3"), song("New")))
+        assertThat(db.playlistOrderDao().memberIdsInOrder(id)).containsExactly(idOf("1"), x, y, idOf("3"), idOf("New")).inOrder()
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("1", "3", "New").inOrder()
+        assertThat(db.playlistDao().getById(id)!!.trackCount).isEqualTo(5)
+
+        // Moved first by another device: X goes with the song it followed.
+        lib.putPlaylist(id, "m_HHHHHHHHHHHHHHHH", "Road trip", listOf(song("3"), song("1"), song("New")))
+        assertThat(db.playlistOrderDao().memberIdsInOrder(id)).containsExactly(idOf("3"), idOf("1"), x, y, idOf("New")).inOrder()
+    }
+
+    @Test fun `M4 - songs past the cap stay when another device's version is written, and the playlist says it is over`() = runTest {
+        val capped = RoomMirrorLibrary(db, HandoffSongMatcher(db.trackDao(), music, db), StashLikedPlaylistRepository(db.playlistDao(), db.trackDao(), music), MemoryAliasStore(), cap = 3)
+        for (t in listOf("1", "2", "3", "4", "5")) track(t)
+        val id = playlistOf(idOf("1"), idOf("2"), idOf("3"), idOf("4"), idOf("5"))
+        val v = capped.playlist(id)!!
+        assertThat(v.items.map { it.title }).containsExactly("1", "2", "3").inOrder()
+        assertThat(v.held).isEqualTo(2)
+        assertThat(v.overCap).isTrue()
+
+        capped.putPlaylist(id, "m_HHHHHHHHHHHHHHHH", "Road trip", listOf(song("2"), song("1"), song("3")))
+        assertThat(db.playlistOrderDao().memberIdsInOrder(id)).containsExactly(idOf("2"), idOf("1"), idOf("3"), idOf("4"), idOf("5")).inOrder()
+        // Under the cap, nothing is held.
+        val short = playlistOf(idOf("1"), idOf("2"), mid = "m_UUUUUUUUUUUUUUUU")
+        assertThat(capped.playlist(short)!!.let { it.held to it.overCap }).isEqualTo(0 to false)
+    }
+
+    // -- A sign-out and back in (three-way proof, 2026-11-30: a copy with one song more was overwritten by the account's) -------
+
+    @Test fun `while signed in, a playlist the mirror made is found again by its mirror id (a lost mapping makes no second copy)`() = runTest {
+        for (t in listOf("1", "2")) track(t)
+        val first = lib.putPlaylist(null, "m_VVVVVVVVVVVVVVVV", "Evening", listOf(song("1"), song("2"))).id
+        assertThat(lib.putPlaylist(null, "m_VVVVVVVVVVVVVVVV", "Evening", listOf(song("2"))).id).isEqualTo(first)
+    }
+
+    @Test fun `after a sign-out a mirrored copy is this phone's own - the account's version arriving again goes beside it`() = runTest {
+        for (t in listOf("1", "2", "3")) track(t)
+        val mine = lib.putPlaylist(null, "m_VVVVVVVVVVVVVVVV", "Evening", listOf(song("1"), song("2"))).id
+        lib.forget() // signed out: the mapping goes with the mirror's state
+        // Edited while signed out: one song more, so the first merge keeps it as a playlist of its own (a new mirror id).
+        db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(mine, idOf("3"), 2))
+
+        // Signed in again: the account's Evening arrives, mapped to no playlist here.
+        val theirs = lib.putPlaylist(null, "m_VVVVVVVVVVVVVVVV", "Evening", listOf(song("1"), song("2"))).id
+
+        assertThat(theirs).isNotEqualTo(mine)
+        assertThat(lib.playlist(mine)!!.items.map { it.title }).containsExactly("1", "2", "3").inOrder()
+        assertThat(lib.playlist(theirs)!!.items.map { it.title }).containsExactly("1", "2").inOrder()
+        assertThat(db.playlistDao().getById(mine)!!.sourceId).startsWith("custom_")
+        assertThat(db.playlistDao().getById(mine)!!.sourceId).doesNotContain("sync")
+    }
+
     @Test fun `a Spotify-synced playlist is read-only for the mirror`() = runTest {
         val sp = db.playlistDao().insert(PlaylistEntity(name = "Discover Weekly", source = MusicSource.SPOTIFY, sourceId = "37i9dQZEVXcJ", type = PlaylistType.CUSTOM, syncEnabled = true))
         val mine = db.playlistDao().insert(PlaylistEntity(name = "Mine", source = MusicSource.BOTH, sourceId = "custom_1", type = PlaylistType.CUSTOM, syncEnabled = true))

@@ -12,6 +12,7 @@ import com.stash.core.data.listening.HistoryCursor
 import com.stash.core.data.listening.ListeningHistoryPreference
 import com.stash.core.data.listening.ListeningHistoryRepository
 import com.stash.core.data.repository.MusicRepository
+import com.stash.core.data.weblink.store.WebLinkStore
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.model.PlaybackSource
@@ -111,6 +112,8 @@ class HistoryViewModel @VisibleForTesting internal constructor(
     private val zone: () -> ZoneId,
     /** Start radio from a song's menu (null in tests that don't need it). */
     private val radioStarter: com.stash.core.media.RadioStarter? = null,
+    /** This phone's list of the other devices of its Stash, to name where a listen came from (null: none named). */
+    private val linkStore: WebLinkStore? = null,
 ) : ViewModel() {
 
     @Inject
@@ -122,11 +125,32 @@ class HistoryViewModel @VisibleForTesting internal constructor(
         musicRepository: MusicRepository,
         connectivityMonitor: ConnectivityMonitor,
         radioStarter: com.stash.core.media.RadioStarter,
+        linkStore: WebLinkStore,
     ) : this(
         savedStateHandle, history, historyPreference, playerRepository, musicRepository, connectivityMonitor,
         { ZoneId.systemDefault() },
         radioStarter,
+        linkStore,
     )
+
+    /**
+     * The other devices' names by device id, as this phone verified them (with its nicknames for them), for a listen's
+     * "Studio Laptop · 2:23 AM" ([ListeningLabels.origin]). Read again whenever the list changes (a rename, a removal, an
+     * unlink); a list that can't be read names no device, and History shows as ever.
+     */
+    val deviceNames: StateFlow<Map<String, String>> = (linkStore?.rosterVersion ?: kotlinx.coroutines.flow.flowOf(0L))
+        .map { readDeviceNames() }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    private suspend fun readDeviceNames(): Map<String, String> = try {
+        linkStore?.roster().orEmpty().associate { it.deviceId to it.displayName }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.util.Log.w(TAG, "device names unreadable: ${e.javaClass.simpleName}")
+        emptyMap()
+    }
 
     private val _state = MutableStateFlow(
         HistoryUiState(today = history.today(), query = savedStateHandle.get<String>(ARG_QUERY).orEmpty()),

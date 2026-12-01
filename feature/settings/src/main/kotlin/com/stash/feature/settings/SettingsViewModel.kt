@@ -46,7 +46,10 @@ import com.stash.data.download.files.ReorganizeLibraryState
 import com.stash.data.download.lossless.LosslessAvailability
 import com.stash.data.download.lossless.LosslessQualityTier
 import com.stash.data.download.lossless.LosslessSourcePreferences
+import com.stash.data.download.lossless.ProbeState
 import com.stash.data.download.lossless.RoutingRow
+import com.stash.data.download.lossless.RoutingState
+import com.stash.data.download.lossless.SourceProbe
 import com.stash.data.download.lossless.qbdlx.QbdlxCredentialStore
 import com.stash.data.download.lossless.qbdlx.QobuzAccountConnector
 import com.stash.data.download.lossless.qbdlx.QobuzLoginResult
@@ -55,6 +58,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.QualityTier
 import com.stash.core.model.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -63,6 +67,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -123,6 +129,7 @@ class SettingsViewModel @Inject constructor(
     private val streamingQualityPrefs: StreamingQualityPreferences,
     private val qbdlxCredentialStore: QbdlxCredentialStore,
     private val losslessAvailability: LosslessAvailability,
+    private val sourceProbe: SourceProbe,
     private val qobuzAccountConnector: QobuzAccountConnector,
     private val likePreferences: LikePreferences,
     private val trackDao: TrackDao,
@@ -543,6 +550,13 @@ class SettingsViewModel @Inject constructor(
     private val _qobuzConnectError = MutableStateFlow<String?>(null)
     val qobuzConnectError: StateFlow<String?> = _qobuzConnectError
 
+    /** Settings › Lossless sources › Check again: the last check's verdict per ROUTING row id. */
+    private val _probe = MutableStateFlow<Map<String, ProbeState>>(emptyMap())
+    val sourceProbeResults: StateFlow<Map<String, ProbeState>> = _probe.asStateFlow()
+
+    private val _probing = MutableStateFlow(false)
+    val sourceProbing: StateFlow<Boolean> = _probing.asStateFlow()
+
     init {
         // Refresh on construction so the Diagnostics card shows the
         // correct enabled/disabled state on first frame. Cheap (a
@@ -550,6 +564,10 @@ class SettingsViewModel @Inject constructor(
         // Must follow _localState declaration: Kotlin initializes properties
         // top-to-bottom and refreshDiagnostics() writes to _localState.
         refreshDiagnostics()
+        // A switch flipped or an account connected makes the last check describe a list that is gone.
+        viewModelScope.launch {
+            losslessRouting.drop(1).collect { if (!_probing.value) _probe.value = emptyMap() }
+        }
     }
 
     /**
@@ -2044,12 +2062,74 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Connect with a pasted Qobuz user_auth_token instead of email + password. [onConnected] runs
+     * after a successful connect, so the screen can clear the field (the token is not kept anywhere
+     * on screen once it is stored). Every failure, whatever its kind, ends as a message: nothing
+     * thrown here may reach the crash reporter, and the token is never put in a message or a log.
+     */
+    fun onConnectQobuzToken(token: String, onConnected: () -> Unit = {}) {
+        if (token.isBlank()) {
+            _qobuzConnectError.value = "Paste your Qobuz user auth token."
+            return
+        }
+        viewModelScope.launch {
+            _qobuzConnecting.value = true
+            _qobuzConnectError.value = null
+            try {
+                when (qobuzAccountConnector.connectWithToken(token)) {
+                    is QobuzLoginResult.Success -> onConnected()
+                    QobuzLoginResult.InvalidCredentials ->
+                        _qobuzConnectError.value = "That token was rejected. It may be expired, from a different app, or have a stray character in it."
+                    QobuzLoginResult.FreeAccount ->
+                        _qobuzConnectError.value = "That account has no lossless subscription — Qobuz only serves FLAC to paid plans."
+                    QobuzLoginResult.Error ->
+                        _qobuzConnectError.value = "Couldn't reach Qobuz. Check your connection and try again."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _qobuzConnectError.value = "Couldn't connect that token. Please try again."
+            } finally {
+                _qobuzConnecting.value = false
+            }
+        }
+    }
+
     /** Disconnect the connected Qobuz account. */
     fun onDisconnectQobuz() {
         viewModelScope.launch {
             qobuzAccountConnector.disconnect()
             // The email clears itself — disconnect() removes the DataStore key.
             _qobuzConnectError.value = null
+        }
+    }
+
+    /**
+     * Settings › Lossless sources › Check again. Waits for the real routing rows (the list is empty
+     * until its first emission), probes only the rows that are set up, and drops the answer if the
+     * rows changed while it ran: it would describe a list that is gone.
+     */
+    fun onCheckSources() {
+        if (_probing.value) return
+        _probing.value = true
+        viewModelScope.launch {
+            try {
+                val rows = losslessRouting.first { it.isNotEmpty() }
+                _probe.value = rows.filter { it.state != RoutingState.NOT_CONFIGURED }
+                    .associate { it.id to ProbeState.Checking }
+                val result = try {
+                    sourceProbe.probeAll(rows)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    rows.filter { it.state != RoutingState.NOT_CONFIGURED }
+                        .associate { it.id to ProbeState.NotAnswering }
+                }
+                _probe.value = if (losslessRouting.value == rows) result else emptyMap()
+            } finally {
+                _probing.value = false
+            }
         }
     }
 

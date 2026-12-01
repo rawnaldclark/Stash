@@ -148,12 +148,22 @@ interface MirrorDao {
     @Query("SELECT id FROM tracks WHERE id IN (:ids)")
     suspend fun existingTracks(ids: List<Long>): List<Long>
 
-    /** A playlist's songs in order (removed ones left out). */
+    /**
+     * A playlist's songs in the order the screen shows them (removed ones left out): the listener's own order (Edit order,
+     * [PlaylistOrderDao]) when the playlist has one, else `position`, as [PlaylistOrderDao.memberIdsInOrder] orders a playlist
+     * that isn't a daily mix. A move in Edit order is a change the mirror sends.
+     */
     @Query(
         """
         SELECT $COLUMNS FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+        JOIN playlists p ON p.id = pt.playlist_id
+        LEFT JOIN playlist_order o ON o.playlist_id = pt.playlist_id AND NOT """ + SAVED_ALBUM + """
+        LEFT JOIN playlist_order_entries e ON e.playlist_id = pt.playlist_id AND e.track_id = pt.track_id
         WHERE pt.playlist_id = :playlistId AND pt.removed_at IS NULL
-        ORDER BY pt.position ASC, pt.added_at ASC, t.id ASC
+        ORDER BY
+            CASE WHEN o.playlist_id IS NOT NULL THEN e.rank IS NULL END ASC,
+            CASE WHEN o.playlist_id IS NOT NULL THEN e.rank END ASC,
+            pt.position ASC, pt.added_at ASC, t.id ASC
         LIMIT :limit
         """,
     )
@@ -165,6 +175,19 @@ interface MirrorDao {
 
     @Query("DELETE FROM playlist_tracks WHERE playlist_id = :playlistId")
     suspend fun clearPlaylist(playlistId: Long)
+
+    /**
+     * Unlinked or signed out ([com.stash.core.data.weblink.mirror.RoomMirrorLibrary.forget]): every playlist the mirror made
+     * (`custom_sync_<mirror id>`) becomes this phone's own, keyed `custom_<random>` like a playlist made here. A key left behind
+     * let the next sign-in's arrival of that mirror id take the row over after the first merge had kept it as a playlist of its
+     * own (A4 three-way proof: two mirror ids on one row, the phone's extra song overwritten everywhere). Source ids are unique:
+     * 16 random bytes make each key new.
+     */
+    @Query(
+        "UPDATE playlists SET source_id = 'custom_' || lower(hex(randomblob(16))) " +
+            "WHERE substr(source_id, 1, 12) = 'custom_sync_'",
+    )
+    suspend fun releaseMirrored(): Int
 
     // ------------------------------------------------------------------------------------- the change signal's cheap digests
 
@@ -184,13 +207,19 @@ interface MirrorDao {
     @Query("SELECT COALESCE(MAX(id), 0) FROM listening_events WHERE origin_device IS NULL")
     suspend fun playsDigest(): Long
 
-    /** Playlists [ids]: names, songs and order. */
+    /**
+     * Playlists [ids]: names, songs and order, the listener's own order (Edit order) too. A rank is folded modulo a prime so the
+     * sum can't overflow; a move that changes no folded rank (its new rank a multiple of that prime away) waits for the next run.
+     */
     @Query(
         """
         SELECT COALESCE(GROUP_CONCAT(d, ';'), '') FROM (
             SELECT p.id || ':' || p.name || ':' || p.is_active || ':' || (
                 SELECT COUNT(*) || '/' || COALESCE(SUM(pt.track_id * (pt.position + 1)), 0) FROM playlist_tracks pt
                 WHERE pt.playlist_id = p.id AND pt.removed_at IS NULL
+            ) || ':' || (
+                SELECT COUNT(*) || '/' || COALESCE(SUM(e.track_id * (e.rank % 1000003)), 0) FROM playlist_order_entries e
+                WHERE e.playlist_id = p.id
             ) AS d FROM playlists p WHERE p.id IN (:ids) ORDER BY p.id
         )
         """,

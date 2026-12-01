@@ -265,6 +265,16 @@ class StashApplication : Application(), Configuration.Provider {
     lateinit var addonRegistry: com.stash.core.addons.InTreeAddonRegistry
 
     /**
+     * This install's own pass for Stash's Tidal add-on (anti-leech step 3): Android key attestation after each applied
+     * config while there is none, against the default add-ons before the pass goes in ([signedDefaultAddons]).
+     */
+    @Inject
+    lateinit var tidalInstallPass: com.stash.data.download.lossless.tidal.TidalInstallPass
+
+    @Inject
+    lateinit var signedDefaultAddons: com.stash.data.download.lossless.addon.SignedConfigDefaultAddons
+
+    /**
      * The signed add-on index (the official list and the blocklist, add-ons phase 4 §1.5): its kept
      * copy at once, then a fetch after every applied config, at most once in 6 hours.
      */
@@ -302,6 +312,10 @@ class StashApplication : Application(), Configuration.Provider {
      */
     @Inject
     lateinit var metadataBackfillScheduler: MetadataBackfillScheduler
+
+    /** Songs saved without their catalogue lookup in a busy sync: the pass for them is queued at start when any are left. */
+    @Inject
+    lateinit var owedTagLookups: com.stash.data.download.files.OwedTagLookups
 
     /** Gate for the one-time canonical re-key after schema 55, see [maybeEnqueueCanonicalRecompute]. */
     @Inject
@@ -477,6 +491,8 @@ class StashApplication : Application(), Configuration.Provider {
         startLosslessConfig()
         addonIndexFetcher.start(applicationScope, losslessConfigFetcher)
         addonRegistry.start(applicationScope, losslessConfigFetcher.refreshedAt)
+        // This install's own pass for Stash's Tidal add-on, once the add-on offers its check (anti-leech step 3).
+        tidalInstallPass.start(applicationScope, signedDefaultAddons.unpassed, losslessConfigFetcher.refreshedAt)
         losslessQuotaRefresher.start(applicationScope)
         // A restore whose user picked a different library folder than the
         // backup's: it could not be written before the restart (the live
@@ -796,6 +812,15 @@ class StashApplication : Application(), Configuration.Provider {
         // Idempotent (re-installing the same binary does not re-enqueue).
         applicationScope.launch {
             metadataBackfillScheduler.scheduleIfNeeded()
+        }
+        applicationScope.launch {
+            try {
+                com.stash.data.download.backfill.TagLookupPass.scheduleIfOwed(applicationContext, owedTagLookups)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("StashStartup", "tag lookup pass not queued", e)
+            }
         }
         // No automatic lyrics walk over the library (owner decision 2026-10-21): the word-synced
         // upgrade runs only when the user asks (Settings → Playback → Lyrics → "Re-check library",
