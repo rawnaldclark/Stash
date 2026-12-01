@@ -12,6 +12,7 @@ import com.stash.data.download.files.AlbumArtCache
 import com.stash.data.download.files.MetadataEmbedder
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import java.io.File
 
@@ -121,8 +122,23 @@ class MetadataBackfillWorker @AssistedInject constructor(
         val file = File(pathString)
         if (!file.exists()) return markFailed(track.id)
 
-        val art = runCatching { albumArtCache.resolveArt(track) }.getOrNull()
-        val embedded = runCatching { metadataEmbedder.embedMetadata(file, track, art) }.isSuccess
+        val art = try {
+            albumArtCache.resolveArt(track)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        // A cancelled worker is stopping, not failing: the song is left for the next run, not stamped 0L.
+        val embedded = try {
+            metadataEmbedder.embedMetadata(file, track, art, patient = true)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "embed failed for track ${track.id}: ${e.message}")
+            false
+        }
         if (embedded) {
             trackDao.setMetadataEmbeddedAt(track.id, System.currentTimeMillis())
         } else {

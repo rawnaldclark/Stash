@@ -85,6 +85,7 @@ private val NEVER_BACKED_UP = listOf(
     "lastfm_session.preferences_pb",
     "listenbrainz.preferences_pb",
     "tidal_install_pass.preferences_pb",
+    "owed_tag_lookups.preferences_pb",
 )
 
 /** The same list, for the test that keeps `data_extraction_rules.xml` in step with it. */

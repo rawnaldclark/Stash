@@ -31,7 +31,8 @@ private enum class QualitySheet { WIFI, CELLULAR, DOWNLOAD_MODE, FLAC_TIER, YOUT
  *
  *  - Streaming: the Lossless switch, Lossless sources, per-network FLAC tier,
  *    Data saver, Prefer Tidal AAC.
- *  - Downloads: the format, and only the switches that format uses.
+ *  - Downloads: the format, and only the switches that format uses, and whether missing tags
+ *    are filled in from Apple's catalogue.
  *  - Output: Hi-Res output, Tuning and the Equalizer.
  *
  * Every control calls the same [SettingsViewModel] method as before.
@@ -54,6 +55,8 @@ fun SettingsAudioQualityScreen(
     val cloudAccounts by cloud.accounts.collectAsStateWithLifecycle()
     val flacViewModel: FlacUpgradeViewModel = hiltViewModel()
     val autoFlacUpgrade by flacViewModel.autoEnabled.collectAsStateWithLifecycle()
+    val tagsViewModel: CatalogueTagsViewModel = hiltViewModel()
+    val fillMissingTags by tagsViewModel.enabled.collectAsStateWithLifecycle()
     val quotaViewModel: LosslessQuotaViewModel = hiltViewModel()
     val losslessToday by quotaViewModel.line.collectAsStateWithLifecycle()
     var sheet by rememberSaveable { mutableStateOf<QualitySheet?>(null) }
@@ -210,6 +213,15 @@ fun SettingsAudioQualityScreen(
                     onClick = { sheet = QualitySheet.YOUTUBE },
                 )
             }
+        }
+        // Every download mode: the file's missing album, year, track number and genre come from Apple's public catalogue.
+        downloads += {
+            SettingsToggleRow(
+                title = stringResource(R.string.settings_catalogue_tags_title),
+                subtitle = stringResource(R.string.settings_catalogue_tags_subtitle),
+                checked = fillMissingTags,
+                onCheckedChange = tagsViewModel::setEnabled,
+            )
         }
         SettingsGroupCard(rows = downloads)
 

@@ -11,10 +11,12 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -90,7 +92,7 @@ class MetadataBackfillWorkerTest {
         coVerify { backfillState.markStarted(0) }
         coVerify { backfillState.markFinished() }
         coVerify(exactly = 0) { trackDao.setMetadataEmbeddedAt(any(), any()) }
-        coVerify(exactly = 0) { metadataEmbedder.embedMetadata(any(), any(), any()) }
+        coVerify(exactly = 0) { metadataEmbedder.embedMetadata(any(), any(), any(), any()) }
     }
 
     @Test
@@ -104,7 +106,7 @@ class MetadataBackfillWorkerTest {
         every { trackDao.observeTracksNeedingEmbedCount() } returns flowOf(2)
         coEvery { trackDao.getTracksNeedingEmbed(any(), any()) } returnsMany listOf(rows, emptyList())
         coEvery { albumArtCache.resolveArt(any()) } returns null
-        coEvery { metadataEmbedder.embedMetadata(any(), any(), any()) } answers { firstArg() }
+        coEvery { metadataEmbedder.embedMetadata(any(), any(), any(), any()) } answers { firstArg() }
 
         val result = buildSubject().doWork()
 
@@ -114,13 +116,43 @@ class MetadataBackfillWorkerTest {
     }
 
     @Test
+    fun `a cancelled worker is not a failed song and the song is not stamped`() = runTest {
+        val file = newTempAudio()
+        val rows = listOf(stubEntity(id = 4, filePath = file.absolutePath))
+        every { trackDao.observeTracksNeedingEmbedCount() } returns flowOf(1)
+        coEvery { trackDao.getTracksNeedingEmbed(any(), any()) } returns rows
+        coEvery { albumArtCache.resolveArt(any()) } returns null
+        coEvery { metadataEmbedder.embedMetadata(any(), any(), any(), any()) } throws
+            CancellationException("worker stopped")
+
+        val failure = runCatching { buildSubject().doWork() }.exceptionOrNull()
+
+        assertTrue("the cancellation is rethrown, not swallowed", failure is CancellationException)
+        coVerify(exactly = 0) { trackDao.setMetadataEmbeddedAt(any(), any()) }
+    }
+
+    @Test
+    fun `the backfill is patient with the catalogue`() = runTest {
+        val file = newTempAudio()
+        val rows = listOf(stubEntity(id = 5, filePath = file.absolutePath))
+        every { trackDao.observeTracksNeedingEmbedCount() } returns flowOf(1)
+        coEvery { trackDao.getTracksNeedingEmbed(any(), any()) } returnsMany listOf(rows, emptyList())
+        coEvery { albumArtCache.resolveArt(any()) } returns null
+        coEvery { metadataEmbedder.embedMetadata(any(), any(), any(), any()) } answers { firstArg() }
+
+        buildSubject().doWork()
+
+        coVerify { metadataEmbedder.embedMetadata(any(), any(), any(), eq(true)) }
+    }
+
+    @Test
     fun `embed failure stamps 0L instead of a success timestamp`() = runTest {
         val file = newTempAudio()
         val rows = listOf(stubEntity(id = 3, filePath = file.absolutePath))
         every { trackDao.observeTracksNeedingEmbedCount() } returns flowOf(1)
         coEvery { trackDao.getTracksNeedingEmbed(any(), any()) } returnsMany listOf(rows, emptyList())
         coEvery { albumArtCache.resolveArt(any()) } returns null
-        coEvery { metadataEmbedder.embedMetadata(any(), any(), any()) } throws
+        coEvery { metadataEmbedder.embedMetadata(any(), any(), any(), any()) } throws
             IllegalStateException("ffmpeg failed")
 
         val result = buildSubject().doWork()
@@ -142,7 +174,7 @@ class MetadataBackfillWorkerTest {
 
         coVerify { trackDao.setMetadataEmbeddedAt(eq(5L), eq(0L)) }
         coVerify { backfillState.incrementSafSkipped() }
-        coVerify(exactly = 0) { metadataEmbedder.embedMetadata(any(), any(), any()) }
+        coVerify(exactly = 0) { metadataEmbedder.embedMetadata(any(), any(), any(), any()) }
         coVerify(exactly = 0) { albumArtCache.resolveArt(any()) }
     }
 
@@ -156,6 +188,6 @@ class MetadataBackfillWorkerTest {
 
         coVerify { trackDao.setMetadataEmbeddedAt(eq(9L), eq(0L)) }
         coVerify(exactly = 0) { backfillState.incrementSafSkipped() }
-        coVerify(exactly = 0) { metadataEmbedder.embedMetadata(any(), any(), any()) }
+        coVerify(exactly = 0) { metadataEmbedder.embedMetadata(any(), any(), any(), any()) }
     }
 }

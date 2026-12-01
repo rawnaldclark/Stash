@@ -1779,6 +1779,9 @@ interface TrackDao {
      * from [getTracksNeedingEmbed]'s result set so the worker
      * terminates.
      */
+    @Query("SELECT * FROM tracks WHERE file_path = :filePath LIMIT 1")
+    suspend fun getByFilePath(filePath: String): TrackEntity?
+
     @Query("UPDATE tracks SET metadata_embedded_at = :timestamp WHERE id = :trackId")
     suspend fun setMetadataEmbeddedAt(trackId: Long, timestamp: Long)
 
