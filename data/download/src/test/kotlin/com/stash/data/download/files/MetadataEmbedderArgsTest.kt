@@ -229,10 +229,10 @@ class MetadataEmbedderArgsTest {
             "ffmetadata sidecar must be passed as -i input",
             args.contains(metaFile.absolutePath),
         )
-        // ...and its global tags are pulled in via -map_metadata 1.
-        val mapMetaIdx = args.indexOf("-map_metadata")
-        assertTrue("argv must include -map_metadata", mapMetaIdx >= 0)
-        assertEquals("1", args[mapMetaIdx + 1])
+        // ...and mapped onto the audio stream (after the stream's own tags, which it must not wipe).
+        val maps = args.indices.filter { args[it] == "-map_metadata:s:a:0" }.map { args[it + 1] }
+        assertEquals(listOf("0:s:a:0", "1:g"), maps)
+        assertFalse("no container-level -map_metadata", args.contains("-map_metadata"))
 
         // Inline METADATA_BLOCK_PICTURE MUST be absent — duplicating it
         // would defeat the fallback.
@@ -269,6 +269,7 @@ class MetadataEmbedderArgsTest {
             args.zipMetadataValues().any { it.startsWith("METADATA_BLOCK_PICTURE=") },
         )
         assertFalse("No -map_metadata when no sidecar", args.contains("-map_metadata"))
+        assertFalse("No stream mapping when no sidecar", args.contains("-map_metadata:s:a:0"))
         // Exactly one -i (audio only).
         assertTrue("Exactly one -i flag", args.count { it == "-i" } == 1)
         art.delete()
@@ -291,7 +292,7 @@ class MetadataEmbedderArgsTest {
         val result = mutableListOf<String>()
         var i = 0
         while (i < size - 1) {
-            if (this[i] == "-metadata") result.add(this[i + 1])
+            if (this[i] == "-metadata" || this[i] == "-metadata:s:a:0") result.add(this[i + 1])
             i++
         }
         return result

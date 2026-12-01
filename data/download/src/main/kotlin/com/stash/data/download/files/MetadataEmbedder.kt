@@ -426,6 +426,14 @@ class MetadataEmbedder @Inject constructor(
             val hasArt = albumArtFile != null && albumArtFile.exists() && albumArtFile.length() > 0
             val useMetadataFileFallback = !supportsAttachedPic && opusPictureMetadataFile != null
 
+            // Ogg and Opus files carry their tags (Vorbis comments) on the audio stream. When the source already
+            // has some, ffmpeg's muxer writes THOSE and ignores container-level `-metadata`: a file yt-dlp tagged
+            // (GENRE=Music, DATE=20160406, TITLE=<the video's>) kept every old value and took none of ours. A
+            // stream-level `-metadata:s:a:0 key=value` replaces the key whatever its case (GENRE or genre: one
+            // comment is left, not two) and keeps the stream's other tags. Checked with ffmpeg 7.0.1, the version
+            // the app bundles, and 8.1. MP3, M4A and FLAC take container-level tags and keep `-metadata`.
+            val tagFlag = if (supportsAttachedPic) "-metadata" else "-metadata:s:a:0"
+
             if (supportsAttachedPic && hasArt) {
                 add("-i"); add(albumArtFile.absolutePath)
                 add("-map"); add("0:a")
@@ -436,40 +444,45 @@ class MetadataEmbedder @Inject constructor(
                 // bloating argv. `-map_metadata 1` lifts the global tags from
                 // the sidecar; the inline `-metadata title=…` flags below
                 // still override / extend per-key, which is what we want.
+                //
+                // The tags go on the audio STREAM here, not the container, and the sidecar is mapped onto
+                // the stream too (see [tagFlag]). The stream's own tags come first, so mapping the sidecar
+                // does not wipe them: an explicit stream mapping replaces what ffmpeg would copy by itself.
                 add("-i"); add(opusPictureMetadataFile.absolutePath)
-                add("-map_metadata"); add("1")
+                add("-map_metadata:s:a:0"); add("0:s:a:0")
+                add("-map_metadata:s:a:0"); add("1:g")
             }
 
-            add("-metadata"); add("title=${sanitize(track.title)}")
-            add("-metadata"); add("artist=${sanitize(track.artist)}")
+            add(tagFlag); add("title=${sanitize(track.title)}")
+            add(tagFlag); add("artist=${sanitize(track.artist)}")
 
             if (track.album.isNotEmpty()) {
-                add("-metadata"); add("album=${sanitize(track.album)}")
+                add(tagFlag); add("album=${sanitize(track.album)}")
             } else if (!extraTags?.album.isNullOrBlank()) {
-                add("-metadata"); add("album=${sanitize(extraTags!!.album)}")
+                add(tagFlag); add("album=${sanitize(extraTags!!.album)}")
             }
 
             // What a catalogue added for the file's blanks. ffmpeg writes
             // these under each container's own names (GENRE / DATE /
             // TRACKNUMBER / DISCNUMBER in FLAC and Opus).
             extraTags?.let { extra ->
-                if (extra.genre.isNotBlank()) { add("-metadata"); add("genre=${sanitize(extra.genre)}") }
-                extra.year?.let { add("-metadata"); add("date=$it") }
-                extra.trackNumber?.let { add("-metadata"); add("track=$it") }
-                extra.discNumber?.let { add("-metadata"); add("disc=$it") }
+                if (extra.genre.isNotBlank()) { add(tagFlag); add("genre=${sanitize(extra.genre)}") }
+                extra.year?.let { add(tagFlag); add("date=$it") }
+                extra.trackNumber?.let { add(tagFlag); add("track=$it") }
+                extra.discNumber?.let { add(tagFlag); add("disc=$it") }
             }
 
             val effectiveAlbumArtist = track.albumArtist.ifBlank { track.artist }
             if (effectiveAlbumArtist.isNotEmpty()) {
-                add("-metadata"); add("ALBUMARTIST=${sanitize(effectiveAlbumArtist)}")
-                add("-metadata"); add("album_artist=${sanitize(effectiveAlbumArtist)}")
+                add(tagFlag); add("ALBUMARTIST=${sanitize(effectiveAlbumArtist)}")
+                add(tagFlag); add("album_artist=${sanitize(effectiveAlbumArtist)}")
             }
 
             track.isrc?.takeIf { it.isNotBlank() }?.let {
-                add("-metadata"); add("ISRC=${sanitize(it)}")
+                add(tagFlag); add("ISRC=${sanitize(it)}")
             }
 
-            add("-metadata"); add("ENCODER=Stash ${appVersion.versionName}")
+            add(tagFlag); add("ENCODER=Stash ${appVersion.versionName}")
 
             // Opus / Ogg cover art: build a FLAC Picture block from the JPEG
             // bytes, base64-encode it (NO_WRAP — ffmpeg's metadata value parser
@@ -485,7 +498,7 @@ class MetadataEmbedder @Inject constructor(
                 try {
                     val pictureBlock = FlacPictureBlock.build(albumArtFile.readBytes())
                     val base64Block = Base64.encodeToString(pictureBlock, Base64.NO_WRAP)
-                    add("-metadata"); add("METADATA_BLOCK_PICTURE=$base64Block")
+                    add(tagFlag); add("METADATA_BLOCK_PICTURE=$base64Block")
                 } catch (e: Exception) {
                     Log.w(TAG, "FlacPictureBlock build failed for ${audioFile.absolutePath}: ${e.message}")
                 }
