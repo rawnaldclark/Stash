@@ -144,7 +144,9 @@ if (!skipRust) {
         ndkVersion.set("27.0.12077973")
         this.rustDir.set(rustDir)
         sdkDir.set(androidComponents.sdkComponents.sdkDirectory)
-        outputDir.set(layout.buildDirectory.dir("rustJniLibs"))
+        // Only a default, for running the task by itself: when the Android plugin wires it into a variant
+        // (addGeneratedSourceDirectory below) it sets the directory to build/generated/jniLibs/cargoNdk instead.
+        outputDir.convention(layout.buildDirectory.dir("rustJniLibs"))
     }
     // The libraries are packaged from the task's output, and only the steps that gather native libraries wait for Rust:
     // compiling or unit-testing Kotlin never needs the Rust toolchain.
