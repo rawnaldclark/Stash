@@ -49,6 +49,17 @@ class FileMover(
     },
     private val copy: (Path, Path) -> Unit = { from, to -> Files.copy(from, to, StandardCopyOption.REPLACE_EXISTING) },
 ) {
+    /** Copies [from] to [to] and leaves [from] alone; a copy that stopped half way leaves nothing ([IOException]). */
+    fun copyKeeping(from: File, to: File) {
+        to.parentFile?.mkdirs()
+        try {
+            copy(from.toPath(), to.toPath())
+        } catch (e: IOException) {
+            runCatching { to.delete() }
+            throw IOException("The song could not be copied")
+        }
+    }
+
     /** Moves [from] to [to]; an [IOException] ("The song could not be moved") when neither way worked, with [to] not left. */
     fun move(from: File, to: File) {
         to.parentFile?.mkdirs()
@@ -88,6 +99,8 @@ class MornyeKeeper(
     /** How many keeps may run at once now. */
     private val limit: () -> Int = { 1 },
     private val mover: FileMover = FileMover(),
+    /** The finished download of a song a play left in the song cache, or null ([MornyePlays.cachedDownload]). */
+    private val cached: suspend (key: String, id: String, quality: String?) -> MornyeDownload? = { _, _, _ -> null },
 ) {
     private val running = AtomicInteger()
 
@@ -123,6 +136,10 @@ class MornyeKeeper(
         onProgress: (written: Long, total: Long) -> Unit = { _, _ -> },
         check: (MornyeDownload) -> Unit = {},
     ): MornyeKept {
+        // A song a play already brought into the song cache is COPIED out of it (the cache keeps its own file): nothing is
+        // downloaded again and no slot is used. Any trouble with the copy (the cache may drop the file meanwhile) falls
+        // through to a download. The caller's check applies to it as to a download.
+        copyFromCache(key, id, quality, destination, check)?.let { return it }
         takeSlot()
         try {
             val run: suspend () -> MornyeKept = { download(key, id, quality, destination, onProgress, check) }
@@ -134,6 +151,20 @@ class MornyeKeeper(
         } finally {
             running.decrementAndGet()
         }
+    }
+
+    private suspend fun copyFromCache(
+        key: String, id: String, quality: String?, destination: File, check: (MornyeDownload) -> Unit,
+    ): MornyeKept? {
+        val done = cached(key, id, quality) ?: return null
+        val file = File(done.file ?: return null)
+        check(done)
+        try {
+            mover.copyKeeping(file, destination)
+        } catch (e: IOException) {
+            return null
+        }
+        return MornyeKept(destination, done.codec, done.quality, done.bitDepth, done.sampleRate)
     }
 
     private suspend fun download(

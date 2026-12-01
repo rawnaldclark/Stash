@@ -267,6 +267,47 @@ class MornyeKeeperTest {
         assertThat(released(backend)).containsExactly("job1")
     }
 
+    // ------------------------------------------------------------------------------- a song a play already cached
+
+    private fun cachedDownload(file: File) = MornyeDownload(
+        token = "play1", key = "jio", id = "t1", stage = "ready", percent = 100.0, message = null, playable = true, finished = true,
+        done = true, written = 10, total = 10, codec = "flac", contentType = null, container = null, sampleRate = 44100, bitDepth = 16,
+        durationMs = null, bitrate = null, file = file.path, quality = "FLAC_16", failure = null,
+    )
+
+    @Test fun `a song a play left in the cache is copied out of it, not downloaded again, and the cache keeps its file`() = runBlocking<Unit> {
+        val cachedFile = made(ready, "cached.flac", "cached-bytes")
+        val backend = backend({ made(work) })
+        val keeper = MornyeKeeper(engine(backend), pollMs = 5, cached = { _, _, _ -> cachedDownload(cachedFile) })
+        val destination = File(tmp.newFolder("temp"), "x.flac")
+        val kept = keeper.keep("jio", "t1", "FLAC_16", destination, check = { assertThat(it.codec).isEqualTo("flac") })
+        assertThat(backend.callsTo("startDownload")).isEmpty() // nothing downloaded, no slot used
+        assertThat(destination.readText()).isEqualTo("cached-bytes")
+        assertThat(cachedFile.exists()).isTrue() // copied, not moved
+        assertThat(kept.bitDepth).isEqualTo(16)
+    }
+
+    @Test fun `a cached copy that fails is dropped and the song is downloaded instead`() = runBlocking<Unit> {
+        val cachedFile = made(ready, "cached.flac", "cached-bytes")
+        val song = made(work)
+        val backend = backend({ song })
+        val broken = FileMover(copy = { _: Path, target: Path -> target.toFile().writeText("par"); throw IOException("gone") })
+        val keeper = MornyeKeeper(engine(backend), pollMs = 5, mover = broken, cached = { _, _, _ -> cachedDownload(cachedFile) })
+        val destination = File(tmp.newFolder("temp"), "x.flac")
+        keeper.keep("jio", "t1", "FLAC_16", destination)
+        assertThat(backend.callsTo("startDownload")).hasSize(1)
+        assertThat(cachedFile.exists()).isTrue()
+    }
+
+    @Test fun `the check applies to a cached song too, and a refused one is not copied`() = runBlocking<Unit> {
+        val cachedFile = made(ready, "cached.flac")
+        val keeper = MornyeKeeper(engine(backend({ made(work) })), pollMs = 5, cached = { _, _, _ -> cachedDownload(cachedFile) })
+        val destination = File(tmp.newFolder("temp"), "x.flac")
+        val thrown = runCatching { keeper.keep("jio", "t1", null, destination, check = { throw IllegalStateException("no") }) }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
+        assertThat(destination.exists()).isFalse()
+    }
+
     // ---------------------------------------------------------------------------------------- moving the file
 
     @Test fun `when a rename is not possible the file is copied then the original removed`() {

@@ -1,5 +1,6 @@
 package com.stash.core.mornye
 
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -75,6 +76,29 @@ class MornyePlays(
         if (leasesOut.get() > 0) return true
         val last = lastPreparedNs.get()
         return last != 0L && System.nanoTime() - last < BUSY_AFTER_PREPARE_NS
+    }
+
+    /**
+     * The finished download of the song ([key], [id], [quality]) if a play of it left its file in the song cache, else
+     * null. For keeping it: the file is COPIED out of the cache (the play may still read it, and the cache owns it), so
+     * the song is not downloaded again. Never throws: any trouble reading the job says "not there".
+     */
+    suspend fun cachedDownload(key: String, id: String, quality: String?): MornyeDownload? {
+        val tokens = tableLock.withLock {
+            entries.values.filter { it.key == key && it.id == id && it.quality == quality }.mapNotNull { it.job.get() }
+        }
+        for (token in tokens) {
+            val now = try {
+                engine.status(token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                continue
+            }
+            val file = now.file?.let(::File) ?: continue
+            if (now.finished && now.done && now.failure == null && file.isFile && engine.isInReadyCache(file)) return now
+        }
+        return null
     }
 
     private val tableLock = Mutex()

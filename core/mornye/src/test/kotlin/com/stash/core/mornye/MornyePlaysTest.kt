@@ -245,4 +245,30 @@ class MornyePlaysTest {
             first.close()
         }
     }
+
+    @Test fun `a finished song of a play is found in the cache for keeping, and only there`() = runBlocking<Unit> {
+        val dir = java.nio.file.Files.createTempDirectory("plays-ready").toFile()
+        try {
+            val cached = File(dir, "a.flac").apply { writeText("x") }
+            val outside = File.createTempFile("outside", ".flac").apply { writeText("x") }
+            var file: File = cached
+            val backend = backend().apply {
+                replies["status"] = { args -> status(args["token"]!!.jsonPrimitive.content, finished = true, extra = ""","file":"${file.path.replace("\\", "\\\\")}"""") }
+            }
+            val engine = MornyeEngine(
+                backend, File("/store"), dir, { "ab".repeat(32) }, "1",
+                dispatcher = Dispatchers.IO, controlDispatcher = Dispatchers.IO, waitDispatcher = Dispatchers.IO,
+            )
+            val plays = MornyePlays(engine, scope, 60_000, 60_000, 128)
+            plays.prepare("jio", "t1", "FLAC_16", 5_000)
+            assertThat(plays.cachedDownload("jio", "t1", "FLAC_16")?.file).isEqualTo(cached.path)
+            assertThat(plays.cachedDownload("jio", "t1", "OTHER")).isNull() // another quality is another file
+            assertThat(plays.cachedDownload("jio", "t2", "FLAC_16")).isNull()
+            file = outside // a file outside the song cache is never offered
+            assertThat(plays.cachedDownload("jio", "t1", "FLAC_16")).isNull()
+            outside.delete()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
