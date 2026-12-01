@@ -195,4 +195,38 @@ class MornyePlaysTest {
         assertThat(again.token).isEqualTo("job2")
         again.close()
     }
+
+    @Test fun `a read that failed drops the job at once, so the very next open is not handed it`() = runBlocking<Unit> {
+        val backend = backend()
+        val plays = plays(backend)
+        val prepared = plays.prepare("jio", "a", null, 5_000)
+        val lease = plays.open(prepared.handle)
+        lease.failed()
+        // No waiting between the failure and the next open.
+        val again = plays.open(prepared.handle)
+        assertThat(again.token).isEqualTo("job2")
+        again.close()
+        lease.close()
+    }
+
+    @Test fun `making room never waits behind a song an open is busy with`() = runBlocking<Unit> {
+        val backend = backend().apply {
+            // The reopened job ("job2") takes a while to become readable.
+            replies["status"] = { args ->
+                val token = args["token"]!!.jsonPrimitive.content
+                if (token == "job2") Thread.sleep(900)
+                status(token, finished = true)
+            }
+        }
+        val plays = MornyePlays(engine(backend), scope, pendingMs = 50, graceMs = 60_000, songsKept = 1)
+        val a = plays.prepare("jio", "a", null, 5_000)
+        waitFor("a's pending job is let go") { released(backend) == listOf("job1") }
+        val reopening = scope.async { plays.open(a.handle, waitMs = 5_000) }
+        delay(150) // the open now holds a's lock, waiting for its job
+        val startedAt = System.nanoTime()
+        plays.prepare("jio", "b", null, 5_000) // would evict a, which is busy: skipped, not waited for
+        val tookMs = (System.nanoTime() - startedAt) / 1_000_000
+        assertThat(tookMs).isLessThan(600)
+        reopening.await().close()
+    }
 }

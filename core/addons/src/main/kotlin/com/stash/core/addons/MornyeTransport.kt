@@ -22,6 +22,11 @@ import javax.inject.Singleton
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -62,6 +67,9 @@ class ResolveDeadline(private val deadlineMs: Long, private val startedNanos: Lo
     companion object Key : CoroutineContext.Key<ResolveDeadline>
 }
 
+/** Thrown by a transport that has no time for a call: the client files it as [AddonFailure.SteppedAside]. */
+class SteppedAsideException : Exception("stepped aside")
+
 /** Nothing is in the build: every call fails (tests that do not touch Mornye, and a build without it). */
 object NoMornyeTransport : MornyeTransport {
     override suspend fun search(addon: InstalledAddon, query: String, limit: Int): SearchResponse =
@@ -81,6 +89,11 @@ class EngineMornyeTransport @Inject constructor(
     private val plays: MornyePlays,
     private val keeper: MornyeKeeper,
 ) : MornyeTransport {
+    /** Where searches run, so one can be abandoned at its limit (see [search]). */
+    private val searchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** How long a search is waited for; tests shorten it. */
+    @Volatile internal var searchLimitMs: Long = SEARCH_MS
 
     override suspend fun keep(
         addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File, onProgress: (Long, Long) -> Unit,
@@ -103,21 +116,32 @@ class EngineMornyeTransport @Inject constructor(
 
     override suspend fun search(addon: InstalledAddon, query: String, limit: Int): SearchResponse {
         val key = keyOf(addon)
-        // Finding and matching the song has the budget any add-on has; the preparation comes after, with its own.
+        // Finding and matching the song has the budget any add-on has; the preparation comes after, with its own. The native
+        // call cannot be interrupted (its own limit is 30 s), so it runs in a call this waiter ABANDONS at the limit: the
+        // play moves on at once, and the stuck call goes on holding one engine thread until the native side gives it up.
+        val call = searchScope.async { engine.search(key, query, limit) }
         val found = try {
-            withTimeoutOrNull(SEARCH_MS) { engine.search(key, query, limit) }
+            withTimeoutOrNull(searchLimitMs) { call.await() }
         } catch (e: MornyeException) {
             refreshWhenVerifying(e)
             throw e
-        } ?: throw MornyeException(MornyeTrouble.Failed("the search took too long"))
+        } catch (e: CancellationException) {
+            call.cancel()
+            throw e
+        }
+        if (found == null) {
+            call.cancel()
+            throw MornyeException(MornyeTrouble.Failed("the search took too long"))
+        }
         return SearchResponse(tracks = found.mapNotNull(::trackOf))
     }
 
     override suspend fun stream(addon: InstalledAddon, id: String, request: StreamRequest): StreamInfo {
         val key = keyOf(addon)
         val waitMs = prepareBudgetMs(coroutineContext[ResolveDeadline]?.remainingMs())
-        // No time left for the sources after it: this one steps aside (a miss, not a failure of the extension).
-        if (waitMs <= 0) throw MornyeException(MornyeTrouble.Unavailable("no time left to prepare the song"))
+        // Too little time left for the sources after it to start a download that can finish: this one steps aside. That is
+        // neither a miss of the song (no ref dropped, nothing stamped) nor a failure of the extension (no breaker count).
+        if (waitMs < MIN_PREPARE_MS) throw SteppedAsideException()
         val options = engine.installed.value.firstOrNull { it.key == key }?.qualityOptions
         val quality = options?.let { MornyeQuality.pick(it, request) }
         val prepared = try {
@@ -143,6 +167,9 @@ class EngineMornyeTransport @Inject constructor(
 
         /** The most a song may take to become readable. */
         const val MAX_PREPARE_MS = 20_000L
+
+        /** The least worth starting a download for: with less than this left of the play's deadline the extension steps aside. */
+        const val MIN_PREPARE_MS = 4_000L
 
         /** What the sources after this one need of the play's resolve deadline (JioSaavn, then YouTube). */
         const val RESERVE_MS = 10_000L

@@ -467,6 +467,8 @@ class HttpAddonClient @Inject constructor(
             AddonResult.Ok(block())
         } catch (e: CancellationException) {
             throw e
+        } catch (e: SteppedAsideException) {
+            AddonResult.Failed(AddonFailure.SteppedAside)
         } catch (e: com.stash.core.mornye.MornyeException) {
             AddonResult.Failed(EngineMornyeTransport.failureOf(e.trouble))
         } catch (e: Exception) {
@@ -612,7 +614,7 @@ class HttpAddonClient @Inject constructor(
                     rateGate.onAnswer(key)
             }
             AddonFailure.Timeout, AddonFailure.Network, is AddonFailure.InvalidResponse -> rateGate.onFailure(key)
-            AddonFailure.Paused, AddonFailure.NotOffered -> Unit
+            AddonFailure.Paused, AddonFailure.NotOffered, AddonFailure.SteppedAside -> Unit
         }
     }
 

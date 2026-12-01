@@ -32,10 +32,32 @@ class MornyeQualityTest {
         assertThat(MornyeQuality.pick(qobuz, StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS))).isEqualTo("FLAC_16")
     }
 
-    @Test fun `an extension with no option in the range is refused up front`() {
-        assertThat(MornyeQuality.answers(jio, StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS))).isFalse()
-        assertThat(MornyeQuality.answers(jio, StreamRequest(Tier.HIGH, Tier.HIGH))).isTrue()
+    @Test fun `an extension with no option in the range gets none picked`() {
         assertThat(MornyeQuality.pick(jio, StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS))).isNull()
+        assertThat(MornyeQuality.pick(jio, StreamRequest(Tier.HIGH, Tier.HIGH))).isEqualTo("AAC_320")
+    }
+
+    @Test fun `within a tier the best option wins, whatever order the list is in`() {
+        val lossy = options("""[{"id":"AAC_96","kind":"lossy","label":"AAC 96 kbps"},{"id":"AAC_160","kind":"lossy","label":"AAC 160 kbps"},{"id":"AAC_48","kind":"lossy","label":"AAC 48 kbps"}]""")
+        assertThat(MornyeQuality.pick(lossy, StreamRequest(Tier.LOW, Tier.LOW))).isEqualTo("AAC_160")
+        val flac = options(
+            """[{"id":"FLAC_16_44","kind":"lossless","label":"FLAC 16-bit 44.1 kHz"},{"id":"FLAC_24_192","kind":"lossless","label":"FLAC 24-bit 192 kHz"},
+            {"id":"FLAC_24_96","kind":"lossless","label":"FLAC 24-bit 96 kHz"}]""",
+        )
+        assertThat(MornyeQuality.pick(flac, StreamRequest(Tier.HIRES, Tier.HIRES))).isEqualTo("FLAC_24_192")
+        // Two options of one tier that say nothing to tell them apart: the list's order.
+        val plain = options("""[{"id":"A","kind":"lossless"},{"id":"B","kind":"lossless"}]""")
+        assertThat(MornyeQuality.pick(plain, StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS))).isEqualTo("A")
+    }
+
+    @Test fun `CD and hi-res words make an option lossless`() {
+        fun tier(json: String) = MornyeQuality.tierOf(Json.parseToJsonElement(json))
+        assertThat(tier("""{"id":"cd","label":"CD quality"}""")).isEqualTo(Tier.LOSSLESS)
+        assertThat(tier("""{"id":"HI_RES","label":"Hi-Res"}""")).isEqualTo(Tier.HIRES)
+        assertThat(tier("""{"id":"hires","label":"Studio"}""")).isEqualTo(Tier.HIRES)
+        assertThat(tier("""{"id":"HI RES","label":"max"}""")).isEqualTo(Tier.HIRES)
+        // Not a word of CD or hi-res at all.
+        assertThat(tier("""{"id":"ACDC_320","kind":"lossy","label":"MP3 320 kbps"}""")).isEqualTo(Tier.HIGH)
     }
 
     @Test fun `preparation keeps ten seconds of the resolve deadline for the sources after it`() {

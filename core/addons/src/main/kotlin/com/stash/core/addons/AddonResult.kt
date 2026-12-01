@@ -79,6 +79,12 @@ sealed interface AddonFailure {
     /** Not asked: the add-on's manifest doesn't list the resource. */
     data object NotOffered : AddonFailure
 
+    /**
+     * Not asked either, for want of time: the add-on stepped aside for the sources after it. Nothing is said of the song
+     * or of the add-on: no ref is dropped, no miss is stamped, the breaker hears nothing.
+     */
+    data object SteppedAside : AddonFailure
+
     /** A miss the host may remember (not_found, quality_unavailable, region_unavailable). Never a failure of the add-on. */
     val isMiss: Boolean get() = this is Refused && code.isMiss
 

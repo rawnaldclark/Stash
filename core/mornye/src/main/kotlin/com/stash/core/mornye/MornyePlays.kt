@@ -47,7 +47,9 @@ class MornyePlays(
     /** A song a stream URL names, and the job behind it, if there is one. */
     private class Entry(val key: String, val id: String, val quality: String?, val seq: Long) {
         val lock = Mutex()
-        var jobToken: String? = null
+
+        /** The engine job behind the song. Atomic so a failed read can drop it at once, without waiting for [lock]. */
+        val job = java.util.concurrent.atomic.AtomicReference<String?>(null)
         var download: MornyeDownload? = null
         var leases = 0
 
@@ -87,7 +89,7 @@ class MornyePlays(
         }
         val handle = newHandle()
         val entry = Entry(key, id, quality, sequence.incrementAndGet()).apply {
-            jobToken = started.token
+            job.set(started.token)
             download = ready
         }
         entry.timer = scope.launch { expireAfter(entry, pendingMs, keepRunning = true) }
@@ -108,7 +110,7 @@ class MornyePlays(
         val lease = entry.lock.withLock {
             entry.timer?.cancel()
             entry.timer = null
-            if (entry.jobToken == null) {
+            if (entry.job.get() == null) {
                 // Let go earlier (or died): the song is in the ready cache, or is fetched again.
                 val started = engine.startDownload(entry.key, entry.id, entry.quality, forPlayback = true)
                 val ready = try {
@@ -124,12 +126,12 @@ class MornyePlays(
                     letGo(started.token)
                     throw MornyeException(MornyeTrouble.Failed("the song took too long to download"))
                 }
-                entry.jobToken = started.token
+                entry.job.set(started.token)
                 entry.download = ready
             }
             entry.leases++
             entry.opened = true
-            MornyeLease(handle, entry.jobToken!!, entry.download!!, { returned(entry) }, { died(entry, it) })
+            MornyeLease(handle, entry.job.get()!!, entry.download!!, { returned(entry) }, { died(entry, it) })
         }
         letGoStalePending(except = entry)
         return lease
@@ -148,14 +150,14 @@ class MornyePlays(
         }
     }
 
-    /** A read of the job [token] failed for good: it is let go now, so the next open starts the song again. */
+    /**
+     * A read of the job [token] failed for good. The job is dropped from the song AT ONCE (a compare-and-set, no lock to
+     * wait for), so an open that comes next starts the song again and is never handed the dead job; the engine's release
+     * of it follows.
+     */
     private fun died(entry: Entry, token: String) {
-        scope.launch {
-            val dead = entry.lock.withLock {
-                if (entry.jobToken == token) entry.jobToken.also { entry.jobToken = null } else null
-            }
-            dead?.let { letGo(it) }
-        }
+        if (!entry.job.compareAndSet(token, null)) return
+        scope.launch { letGo(token) }
     }
 
     /**
@@ -168,7 +170,7 @@ class MornyePlays(
         while (true) {
             val token = entry.lock.withLock {
                 if (entry.leases > 0) return
-                entry.jobToken ?: return
+                entry.job.get() ?: return
             }
             if (keepRunning) {
                 val running = try {
@@ -184,8 +186,7 @@ class MornyePlays(
                 }
             }
             val gone = entry.lock.withLock {
-                if (entry.leases > 0 || entry.jobToken != token) return
-                entry.jobToken = null
+                if (entry.leases > 0 || !entry.job.compareAndSet(token, null)) return
                 entry.timer = null
                 token
             }
@@ -208,7 +209,7 @@ class MornyePlays(
                 if (entry.opened || entry.leases > 0) return@withLock null
                 entry.timer?.cancel()
                 entry.timer = null
-                entry.jobToken.also { entry.jobToken = null }
+                entry.job.getAndSet(null)
             }
             token?.let { letGo(it) }
         }
@@ -220,13 +221,19 @@ class MornyePlays(
         val it = entries.entries.iterator()
         while (entries.size > songsKept && it.hasNext()) {
             val (_, entry) = it.next()
-            // Under the song's own lock (table, then song: the one order used anywhere).
-            val taken = entry.lock.withLock {
-                if (entry.leases > 0) return@withLock false
-                entry.timer?.cancel()
-                entry.jobToken?.let(gone::add)
-                entry.jobToken = null
-                true
+            // Under the song's own lock (table, then song: the one order used anywhere), but never waiting for it: a song
+            // an open is busy with (it may wait 30 s for its job) is skipped, so eviction never holds an open up.
+            if (!entry.lock.tryLock()) continue
+            val taken = try {
+                if (entry.leases > 0) {
+                    false
+                } else {
+                    entry.timer?.cancel()
+                    entry.job.getAndSet(null)?.let(gone::add)
+                    true
+                }
+            } finally {
+                entry.lock.unlock()
             }
             if (taken) it.remove()
         }
@@ -244,7 +251,7 @@ class MornyePlays(
         for (entry in all) {
             val token = entry.lock.withLock {
                 entry.timer?.cancel()
-                entry.jobToken.also { entry.jobToken = null }
+                entry.job.getAndSet(null)
             }
             token?.let { letGo(it) }
         }

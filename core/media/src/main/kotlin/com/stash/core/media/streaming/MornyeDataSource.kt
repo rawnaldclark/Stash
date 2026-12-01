@@ -99,6 +99,12 @@ class MornyeDataSource(
             if (closed || Thread.currentThread().isInterrupted) throw InterruptedIOException("The Mornye source was cancelled")
             val read = try {
                 engine.readAt(held.token, position, buffer, offset, want, readWaitMs)
+            } catch (e: InterruptedException) {
+                // Cancelled while waiting inside the engine: the flag is put back and the load ends.
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException("The Mornye source was cancelled")
+            } catch (e: InterruptedIOException) {
+                throw e
             } catch (e: IOException) {
                 // The song cannot be read (the download failed, the job is gone): its job is let go, so the next open of
                 // the address starts it again. No cause is kept: the engine's message may hold an extension's words.
