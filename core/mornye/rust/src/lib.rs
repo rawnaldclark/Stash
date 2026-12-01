@@ -13,15 +13,18 @@ mod tests;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, MutexGuard, Once};
+use std::time::{Duration, Instant};
 
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jint, jlong, jstring};
 use serde_json::{Value, json};
 
-use facade::{APP_VERSION, Fail, Facade};
+use facade::{APP_VERSION, Fail, Facade, OpenOptions};
+
+/// What `readAt` answers when no bytes came in time (the song is still downloading): not an error and not the end.
+const TRY_AGAIN: jint = -2;
 
 /// The open add-on store, once `open` has run.
 static FACADE: Mutex<Option<Arc<Facade>>> = Mutex::new(None);
@@ -37,6 +40,54 @@ fn opened() -> Result<Arc<Facade>, Fail> {
         .clone()
         .ok_or_else(|| Fail::failed("Mornye is not initialised"))
 }
+
+// ---- the log -----------------------------------------------------------------------------------------------
+
+#[cfg(target_os = "android")]
+mod log {
+    use std::ffi::{CString, c_char, c_int};
+
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(priority: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+
+    /// One line to logcat (tag `MornyeNative`, warning).
+    pub fn warn(line: &str) {
+        let (Ok(tag), Ok(text)) = (CString::new("MornyeNative"), CString::new(line.replace('\0', " "))) else {
+            return;
+        };
+        // SAFETY: both pointers are NUL-terminated C strings that live through the call.
+        unsafe {
+            __android_log_write(5, tag.as_ptr(), text.as_ptr());
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+mod log {
+    pub fn warn(line: &str) {
+        eprintln!("MornyeNative: {line}");
+    }
+}
+
+/// A panic anywhere in the library is logged as a line with its place and nothing else: the message of a panic can
+/// carry what an extension handed over (a URL, a token), and logs get shared.
+fn install_panic_hook() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            let place = info
+                .location()
+                .map(|l| format!("{}:{}", l.file(), l.line()))
+                .unwrap_or_else(|| "an unknown place".into());
+            let thread = std::thread::current();
+            log::warn(&format!("panic in thread {} at {place}", thread.name().unwrap_or("unnamed")));
+        }));
+    });
+}
+
+// ---- calls -------------------------------------------------------------------------------------------------
 
 /// Answers one `call` from the app: `open` here (it makes the facade), everything else by the facade.
 pub fn call(method: &str, args_json: &str) -> String {
@@ -59,17 +110,17 @@ pub fn call(method: &str, args_json: &str) -> String {
     .to_string()
 }
 
+/// Opens the store. One store per process: opening the folder that is already open changes nothing (its downloads
+/// go on), so every part of the app may ask; a different folder replaces the old store, whose downloads stop.
 fn open(args: &Value) -> Result<Value, Fail> {
-    let text = |name: &str| args.get(name).and_then(Value::as_str);
-    let root = text("root").ok_or_else(|| Fail::failed("Missing root"))?;
-    let master = text("masterKey").ok_or_else(|| Fail::failed("Missing masterKey"))?;
-    let opened = Facade::open(
-        root,
-        master,
-        text("appVersion").unwrap_or(APP_VERSION),
-        text("ffmpeg"),
-    )?;
-    // The old store's downloads stop; its work folders were removed when the new one opened.
+    install_panic_hook();
+    let root = args.get("root").and_then(Value::as_str).map(PathBuf::from);
+    if let (Some(root), Some(open)) = (&root, lock(&FACADE).as_ref())
+        && open.root() == root
+    {
+        return Ok(json!({ "ok": true }));
+    }
+    let opened = facade::open_from(args)?;
     if let Some(old) = lock(&FACADE).replace(Arc::new(opened)) {
         old.close();
     }
@@ -86,11 +137,23 @@ fn version() -> String {
 /// Opens a scratch store under `dir`, installs the self-test package, searches it, and checks what came back.
 /// The JSON says what ran and how long each step took.
 pub fn self_test(dir: &str) -> String {
+    install_panic_hook();
     let run = || -> Result<Value, Fail> {
         let root = PathBuf::from(dir).join("selftest");
         let _ = std::fs::remove_dir_all(&root);
         let started = Instant::now();
-        let facade = Facade::open(root.to_str().unwrap_or_default(), &"07".repeat(32), APP_VERSION, None)?;
+        let ready = root.join("ready");
+        let store = root.join("store");
+        let facade = Facade::open(OpenOptions {
+            root: store.to_str().unwrap_or_default(),
+            ready_dir: ready.to_str().unwrap_or_default(),
+            master_hex: &"07".repeat(32),
+            app_version: APP_VERSION,
+            ffmpeg: None,
+            ffmpeg_env: Vec::new(),
+            ready_bytes: 0,
+            max_downloads: 0,
+        })?;
         let opened_ms = started.elapsed().as_millis();
 
         let step = Instant::now();
@@ -108,6 +171,7 @@ pub fn self_test(dir: &str) -> String {
         let searched_ms = step.elapsed().as_millis();
         let title = found["tracks"][0]["name"].as_str().unwrap_or_default().to_string();
         let want = fixture::self_test_title("hello");
+        facade.close();
         let _ = std::fs::remove_dir_all(&root);
         if title != want {
             return Err(Fail::failed(format!("The extension answered {found}, not {want:?}")));
@@ -128,10 +192,36 @@ pub fn self_test(dir: &str) -> String {
     }
 }
 
+/// `readAt`'s work: the bytes, `None` for try again.
+fn read(
+    token: &str,
+    offset: i64,
+    capacity: usize,
+    buffer_offset: i32,
+    length: i32,
+    wait_ms: i32,
+) -> Result<Option<Vec<u8>>, String> {
+    if offset < 0 {
+        return Err("A negative offset cannot be read".into());
+    }
+    if buffer_offset < 0 || length < 0 || (buffer_offset as usize).saturating_add(length as usize) > capacity {
+        return Err("The buffer cannot hold that read".into());
+    }
+    let facade = opened().map_err(|f| f.message)?;
+    let mut bytes = vec![0u8; length as usize];
+    let wait = Duration::from_millis(wait_ms.max(0) as u64);
+    Ok(facade
+        .read_at(token, offset as u64, &mut bytes, wait)?
+        .map(|read| {
+            bytes.truncate(read);
+            bytes
+        }))
+}
+
 // ---- JNI entries -------------------------------------------------------------------------------------------
 
 /// Reads a Java string, or an empty one when the reference is null or not readable.
-fn read(env: &mut JNIEnv, value: &JString) -> String {
+fn text(env: &mut JNIEnv, value: &JString) -> String {
     env.get_string(value).map(String::from).unwrap_or_default()
 }
 
@@ -158,7 +248,7 @@ pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_selfTest(
     _class: JClass,
     dir: JString,
 ) -> jstring {
-    let dir = read(&mut env, &dir);
+    let dir = text(&mut env, &dir);
     answer(&mut env, || self_test(&dir))
 }
 
@@ -169,13 +259,15 @@ pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_call(
     method: JString,
     args: JString,
 ) -> jstring {
-    let method = read(&mut env, &method);
-    let args = read(&mut env, &args);
+    let method = text(&mut env, &method);
+    let args = text(&mut env, &args);
     answer(&mut env, || call(&method, &args))
 }
 
-/// `readAt(token, offset, buffer, length)`: fills `buffer` with up to `length` bytes of the song from `offset`
-/// (waiting for bytes still coming in); the count, 0 at the end. Throws `IOException` when the song cannot be read.
+/// `readAt(token, offset, buffer, bufferOffset, length, waitMs)`: fills `buffer` from `bufferOffset` with up to `length`
+/// bytes of the song from `offset`, waiting at most `waitMs` for bytes still coming in. The count, 0 at the end, -2
+/// when none came in time. Throws `IOException` for a bad argument (a negative offset, a null or too small buffer) and
+/// when the song cannot be read.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_readAt(
     mut env: JNIEnv,
@@ -183,30 +275,30 @@ pub extern "system" fn Java_com_stash_core_mornye_MornyeNative_readAt(
     token: JString,
     offset: jlong,
     buffer: JByteArray,
+    buffer_offset: jint,
     length: jint,
+    wait_ms: jint,
 ) -> jint {
-    let token = read(&mut env, &token);
+    let throw = |env: &mut JNIEnv, message: &str| -> jint {
+        let _ = env.throw_new("java/io/IOException", message);
+        -1
+    };
+    if buffer.as_raw().is_null() {
+        return throw(&mut env, "A read needs a buffer");
+    }
+    let token = text(&mut env, &token);
     let capacity = env.get_array_length(&buffer).unwrap_or(0).max(0) as usize;
-    let wanted = (length.max(0) as usize).min(capacity);
-    let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<Vec<u8>, String> {
-        let facade = opened().map_err(|f| f.message)?;
-        let mut bytes = vec![0u8; wanted];
-        let read = facade.read_at(&token, offset.max(0) as u64, &mut bytes)?;
-        bytes.truncate(read);
-        Ok(bytes)
-    }))
-    .unwrap_or_else(|_| Err("Mornye hit an unexpected error".into()));
+    let outcome = catch_unwind(AssertUnwindSafe(|| read(&token, offset, capacity, buffer_offset, length, wait_ms)))
+        .unwrap_or_else(|_| Err("Mornye hit an unexpected error".into()));
     match outcome {
-        Ok(bytes) => {
+        Ok(Some(bytes)) => {
             let signed: Vec<i8> = bytes.iter().map(|b| *b as i8).collect();
-            if env.set_byte_array_region(&buffer, 0, &signed).is_err() {
+            if env.set_byte_array_region(&buffer, buffer_offset, &signed).is_err() {
                 return -1;
             }
             bytes.len() as jint
         }
-        Err(message) => {
-            let _ = env.throw_new("java/io/IOException", message);
-            -1
-        }
+        Ok(None) => TRY_AGAIN,
+        Err(message) => throw(&mut env, &message),
     }
 }

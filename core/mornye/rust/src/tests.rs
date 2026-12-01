@@ -1,5 +1,6 @@
 //! Host tests of the facade: every JSON shape the app reads, the Trouble mapping, and a song from a fixture
-//! extension from the download to the bytes. (The JNI entries themselves are proved on a phone.)
+//! extension from the download to the bytes. (The playing logic itself, the cache, the limits and the panics, is
+//! tested in the crate: `stash_mornye::play`. The JNI entries are proved on a phone.)
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -7,7 +8,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use stash_mornye::Trouble;
 
-use crate::facade::{Facade, Fail};
+use crate::facade::{Facade, Fail, OpenOptions};
 use crate::fixture;
 
 /// A scratch folder that goes when the test does.
@@ -29,12 +30,18 @@ impl Drop for Scratch {
 }
 
 fn open(scratch: &Scratch) -> Facade {
-    Facade::open(
-        scratch.0.join("store").to_str().unwrap(),
-        &"ab".repeat(32),
-        "9.9.9",
-        None,
-    )
+    let store = scratch.0.join("store");
+    let ready = scratch.0.join("ready");
+    Facade::open(OpenOptions {
+        root: store.to_str().unwrap(),
+        ready_dir: ready.to_str().unwrap(),
+        master_hex: &"ab".repeat(32),
+        app_version: "9.9.9",
+        ffmpeg: None,
+        ffmpeg_env: Vec::new(),
+        ready_bytes: 0,
+        max_downloads: 0,
+    })
     .unwrap()
 }
 
@@ -136,20 +143,24 @@ fn bad_calls_are_failures_and_never_a_panic() {
     assert_eq!(facade.call("status", &json!({ "token": "nope" }))["failure"], json!("Unknown download"));
     let missing = facade.call("installFile", &json!({ "path": "/no/such/file" }));
     assert!(missing["failure"].as_str().unwrap().contains("Cannot read"));
-    assert!(Facade::open("/x", "short", "1", None).is_err());
+    assert!(crate::facade::open_from(&json!({ "root": "/x", "readyDir": "/y", "masterKey": "short" })).is_err());
 }
 
 fn await_done(facade: &Facade, token: &str) -> Value {
-    let status = facade.call("awaitReady", &json!({ "token": token, "timeoutMs": 20_000 }));
+    facade.call("awaitReady", &json!({ "token": token, "timeoutMs": 20_000 }));
     // A song that is playable may still be coming in; wait for the end too.
-    for _ in 0..200 {
+    for _ in 0..400 {
         let now = facade.call("status", &json!({ "token": token }));
         if now["finished"] == json!(true) {
             return now;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(25));
     }
-    status
+    panic!("the download did not end");
+}
+
+fn read(facade: &Facade, token: &str, offset: u64, buf: &mut [u8]) -> Result<Option<usize>, String> {
+    facade.read_at(token, offset, buf, Duration::from_secs(2))
 }
 
 #[test]
@@ -168,20 +179,47 @@ fn a_song_is_downloaded_read_and_played_again_from_the_ready_cache() {
     assert_eq!(done["content_type"], json!("audio/flac"));
     assert_eq!(done["total"], json!(fixture::FLAC_HEAD.len()));
     assert_eq!(done["percent"], json!(100.0));
+    assert!(done["quality"].is_string(), "{done}");
+    // The song is in the cache folder the app gave, not in the store.
+    assert!(done["file"].as_str().unwrap().starts_with(scratch.0.join("ready").to_str().unwrap()));
 
     // The bytes the player reads: whole, from an offset, and nothing past the end.
     let mut buf = vec![0u8; 100];
-    assert_eq!(facade.read_at(&token, 0, &mut buf).unwrap(), 42);
+    assert_eq!(read(&facade, &token, 0, &mut buf).unwrap(), Some(42));
     assert_eq!(&buf[..42], &fixture::FLAC_HEAD[..]);
-    assert_eq!(facade.read_at(&token, 40, &mut buf).unwrap(), 2);
-    assert_eq!(facade.read_at(&token, 42, &mut buf).unwrap(), 0);
+    assert_eq!(read(&facade, &token, 40, &mut buf).unwrap(), Some(2));
+    assert_eq!(read(&facade, &token, 42, &mut buf).unwrap(), Some(0));
     facade.call("release", &json!({ "token": token }));
-    assert!(facade.read_at(&token, 0, &mut buf).is_err());
+    assert!(read(&facade, &token, 0, &mut buf).is_err());
 
-    // The same song again is ready at once, without asking the extension.
+    // The same song again is ready at once, without asking the extension, with its quality.
     let again = facade.call("startDownload", &json!({ "key": key, "id": "t1", "forPlayback": true }));
     assert_eq!(again["done"], json!(true), "{again}");
     assert_eq!(again["stage"], json!("ready"));
+    assert_eq!(again["quality"], done["quality"]);
+}
+
+#[test]
+fn changing_settings_or_signing_out_drops_the_songs_kept() {
+    let scratch = Scratch::new("forget");
+    let facade = open(&scratch);
+    let key = install(&facade, &scratch, "t", fixture::downloader_package());
+    for change in ["setSettings", "logout"] {
+        let started = facade.call("startDownload", &json!({ "key": key, "id": "t1" }));
+        let token = started["token"].as_str().unwrap().to_string();
+        assert_eq!(await_done(&facade, &token)["done"], json!(true));
+        facade.call("release", &json!({ "token": token }));
+        let hit = facade.call("startDownload", &json!({ "key": key, "id": "t1" }));
+        assert_eq!(hit["done"], json!(true), "kept before {change}: {hit}");
+        facade.call("release", &json!({ "token": hit["token"] }));
+
+        let changed = facade.call(change, &json!({ "key": key, "values": {} }));
+        assert!(changed.get("failure").is_none(), "{change}: {changed}");
+        let after = facade.call("startDownload", &json!({ "key": key, "id": "t1" }));
+        assert_eq!(after["done"], json!(false), "the song is asked for again after {change}: {after}");
+        await_done(&facade, after["token"].as_str().unwrap());
+        facade.call("release", &json!({ "token": after["token"] }));
+    }
 }
 
 #[test]
@@ -197,7 +235,7 @@ fn a_song_the_extension_refuses_fails_with_its_words() {
     assert_eq!(done["trouble"], json!("failed"));
     assert!(done["failure"].as_str().unwrap().contains("no such song"), "{done}");
     let mut buf = [0u8; 4];
-    assert!(facade.read_at(&token, 0, &mut buf).is_err());
+    assert!(read(&facade, &token, 0, &mut buf).is_err());
 }
 
 #[test]
@@ -215,9 +253,34 @@ fn a_kept_song_is_cleaned_up_when_released() {
 }
 
 #[test]
-fn nothing_works_before_open() {
+fn the_store_is_opened_once_and_opening_it_again_changes_nothing() {
+    // The one test that touches the process-wide store.
     let said: Value = serde_json::from_str(&crate::call("search", "{}")).unwrap();
     assert_eq!(said["failure"], json!("Mornye is not initialised"));
+
+    let scratch = Scratch::new("global");
+    let args = json!({
+        "root": scratch.0.join("store").to_str().unwrap(),
+        "readyDir": scratch.0.join("ready").to_str().unwrap(),
+        "masterKey": "cd".repeat(32),
+    })
+    .to_string();
+    let call = |method: &str, args: &str| -> Value { serde_json::from_str(&crate::call(method, args)).unwrap() };
+    assert_eq!(call("open", &args), json!({ "ok": true }));
+    let path = scratch.0.join("t.sflx");
+    std::fs::write(&path, fixture::downloader_package()).unwrap();
+    let installed = call("installFile", &json!({ "path": path.to_str().unwrap() }).to_string());
+    let key = installed["installed"]["key"].as_str().unwrap().to_string();
+    let started = call("startDownload", &json!({ "key": key, "id": "t1" }).to_string());
+    let token = started["token"].as_str().unwrap().to_string();
+
+    // A second open (the app's other parts asking) leaves the download alone.
+    assert_eq!(call("open", &args), json!({ "ok": true }));
+    let status = call("status", &json!({ "token": token }).to_string());
+    assert_eq!(status["token"], json!(token), "{status}");
+
+    assert_eq!(call("close", "{}"), json!({ "ok": true }));
+    assert_eq!(call("search", "{}")["failure"], json!("Mornye is not initialised"));
 }
 
 #[test]
