@@ -110,7 +110,11 @@ class MornyePlays(
         val lease = entry.lock.withLock {
             entry.timer?.cancel()
             entry.timer = null
-            if (entry.job.get() == null) {
+            // Read once: a failed read may drop the job at any moment, and the lease must get the token this open decided on.
+            val existing = entry.job.get()
+            val token = if (existing != null) {
+                existing
+            } else {
                 // Let go earlier (or died): the song is in the ready cache, or is fetched again.
                 val started = engine.startDownload(entry.key, entry.id, entry.quality, forPlayback = true)
                 val ready = try {
@@ -128,10 +132,11 @@ class MornyePlays(
                 }
                 entry.job.set(started.token)
                 entry.download = ready
+                started.token
             }
             entry.leases++
             entry.opened = true
-            MornyeLease(handle, entry.job.get()!!, entry.download!!, { returned(entry) }, { died(entry, it) })
+            MornyeLease(handle, token, entry.download!!, { returned(entry) }, { died(entry, it) })
         }
         letGoStalePending(except = entry)
         return lease

@@ -229,4 +229,20 @@ class MornyePlaysTest {
         assertThat(tookMs).isLessThan(600)
         reopening.await().close()
     }
+
+    @Test fun `open racing a failed read always hands the lease a token it decided on`() = runBlocking<Unit> {
+        val backend = backend()
+        val plays = plays(backend)
+        val prepared = plays.prepare("jio", "a", null, 5_000)
+        repeat(100) {
+            val first = plays.open(prepared.handle)
+            val failing = scope.async { first.failed() }
+            val opening = scope.async { plays.open(prepared.handle) }
+            failing.await()
+            val second = opening.await()
+            assertThat(second.token).isNotEmpty()
+            second.close()
+            first.close()
+        }
+    }
 }

@@ -94,4 +94,18 @@ class MornyeSteppedAsideTest {
     @Test fun `the minimum is four seconds`() {
         assertThat(EngineMornyeTransport.MIN_PREPARE_MS).isEqualTo(4_000)
     }
+
+    @Test fun `while an abandoned search still runs, the next search of that extension steps aside at once`() = runBlocking<Unit> {
+        val backend = SlowBackend(searchMs = 1_500)
+        val transport = transport(backend)
+        runCatching { transport.search(addon(), "x", 5) } // abandoned at 200 ms; the native call goes on
+        val startedAt = System.nanoTime()
+        val second = runCatching { transport.search(addon(), "y", 5) }.exceptionOrNull()
+        assertThat(second).isInstanceOf(SteppedAsideException::class.java)
+        assertThat((System.nanoTime() - startedAt) / 1_000_000).isLessThan(100)
+        // Once the stuck call is over, the extension is asked again.
+        kotlinx.coroutines.delay(1_800)
+        // (it is slow again, so it times out as a failure of the extension, not a step aside)
+        assertThat(runCatching { transport.search(addon(), "z", 5) }.exceptionOrNull()).isInstanceOf(com.stash.core.mornye.MornyeException::class.java)
+    }
 }
