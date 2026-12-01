@@ -78,11 +78,17 @@ class EngineMornyeTransport @Inject constructor(
     /** Where searches run, so one can be abandoned at its limit (see [search]). */
     private val searchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** Per extension: the search that was given up on and still holds an engine thread. */
+    private val abandoned = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<*>>()
+
     /** How long a search is waited for; tests shorten it. */
     @Volatile internal var searchLimitMs: Long = SEARCH_MS
 
     override suspend fun search(addon: InstalledAddon, query: String, limit: Int): SearchResponse {
         val key = keyOf(addon)
+        // A search of this extension that was abandoned is still running in the engine: another now would only queue behind
+        // it. It steps aside (no failure of the extension, so no breaker count) until the stuck call is over.
+        if (abandoned[key]?.isCompleted == false) throw SteppedAsideException()
         // Finding and matching the song has the budget any add-on has; the preparation comes after, with its own. The native
         // call cannot be interrupted (its own limit is 30 s), so it runs in a call this waiter ABANDONS at the limit: the
         // play moves on at once, and the stuck call goes on holding one engine thread until the native side gives it up.
@@ -97,6 +103,9 @@ class EngineMornyeTransport @Inject constructor(
             throw e
         }
         if (found == null) {
+            // Cancelling cannot interrupt the native call: it is remembered until it ends.
+            abandoned[key] = call
+            call.invokeOnCompletion { abandoned.remove(key, call) }
             call.cancel()
             throw MornyeException(MornyeTrouble.Failed("the search took too long"))
         }
