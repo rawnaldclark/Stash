@@ -43,6 +43,9 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
 @Serializable data object SettingsAddonsRoute
 /** One add-on's page (§2.9); [key]: its row in the play order, `tidal` or `addon:<id>`. Never a link. */
 @Serializable data class SettingsAddonRoute(val key: String)
+
+/** Settings › Add-ons › Mornye extensions; with a key, opened at that extension's settings. */
+@Serializable data class SettingsMornyeRoute(val key: String? = null)
 /**
  * Add from a link (§2.2). [link]: a link shared to Stash or an official add-on's, read as the screen opens.
  * [replace]: the handle of the add-on whose link is being replaced, from its page.

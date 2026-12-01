@@ -33,10 +33,14 @@ data class ExtraListing(
     val key: String? = null,
     /** Set when it is not a source yet for want of this: the row says so and offers the page. */
     val needs: ExtraNeeds? = null,
+    /** Switched on in the engine. The one switch of an extension: the play order's follows it. Off ones stay listed. */
+    val enabled: Boolean = true,
+    /** It declares a lossless quality: only then does it keep songs, as well as play them. */
+    val lossless: Boolean = false,
 )
 
 /** What an extension that is not ready waits for, from the engine's access state. */
-enum class ExtraNeeds { VERIFYING, SIGN_IN }
+enum class ExtraNeeds { VERIFYING, SIGN_IN, SETTINGS }
 
 /** Add-ons that come from somewhere other than manifests read over HTTP: merged into the registry's list. */
 interface ExtraAddons {
@@ -44,6 +48,9 @@ interface ExtraAddons {
 
     /** The same add-ons for the Add-ons screen, switched off ones too. */
     val listed: StateFlow<List<ExtraListing>> get() = NoExtraAddons.listed
+
+    /** Switches the add-on [id] on or off where it really lives (for an extension, in the engine). False when it could not be. */
+    suspend fun setEnabled(id: String, on: Boolean): Boolean = false
 }
 
 /** No extra add-ons: for hand-built wiring in tests. */
@@ -76,6 +83,19 @@ class MornyeAddons @Inject constructor(
     private val listing = MutableStateFlow<List<ExtraListing>>(emptyList())
     private val started = java.util.concurrent.atomic.AtomicBoolean(false)
     override val listed: StateFlow<List<ExtraListing>> = listing.asStateFlow()
+
+    override suspend fun setEnabled(id: String, on: Boolean): Boolean {
+        val key = listing.value.firstOrNull { it.id == id }?.key ?: return false
+        return try {
+            engine.setEnabled(key, on)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: MornyeException) {
+            Log.w(TAG, "switch failed: ${MornyeLog.safe(e.trouble)}")
+            false
+        }
+    }
 
     /**
      * Reads what is installed and keeps [addons] current. Does nothing in a build with Mornye off or without its library
@@ -129,6 +149,9 @@ class MornyeAddons @Inject constructor(
         /** Whether [id] (an add-on id, or the part after `addon:` in a play-order key) is a Mornye extension's. */
         fun isMornyeId(id: String?): Boolean = id?.startsWith(ID_PREFIX) == true
 
+        /** Whether any of an extension's quality options is lossless: only then does it keep songs, as well as play them. */
+        fun isLossless(qualityOptions: JsonElement): Boolean = tiersOf(qualityOptions).any { it.isLossless }
+
         /** The tiers an extension's songs come in, from its quality options ([MornyeQuality]). */
         internal fun tiersOf(qualityOptions: JsonElement): List<Tier> = MornyeQuality.tiersOf(qualityOptions)
 
@@ -137,22 +160,29 @@ class MornyeAddons @Inject constructor(
             installed.sortedWith(compareByDescending<MornyeExtension> { it.installedAt }.thenBy { it.key })
 
         /**
-         * The rows Settings › Add-ons shows: every extension that could be a source (ready, switched off in the play order
-         * or not), and each one that is on but waits for its verification or sign-in, with what it waits for.
+         * The rows Settings › Add-ons shows: every extension that can search and play, switched off ones too (an extension the
+         * engine has off must not vanish from the list, or its switch could never be flipped back), each with what it waits
+         * for when it is on but not ready.
          */
-        internal fun listingOf(installed: List<MornyeExtension>): List<ExtraListing> = inOrder(installed).mapNotNull { x ->
-            toAddon(x, emptySet())?.let { ExtraListing(it.id, it.manifest.name, it.manifest.version, key = x.key) }
-                ?: needsOf(x)?.let { needs ->
-                    ExtraListing(idOf(x.key), x.displayName.ifBlank { x.name }, x.version, key = x.key, needs = needs)
-                }
+        internal fun listingOf(installed: List<MornyeExtension>): List<ExtraListing> = inOrder(installed).filter { it.playable }.map { x ->
+            ExtraListing(
+                id = idOf(x.key),
+                name = x.displayName.ifBlank { x.name },
+                version = x.version,
+                key = x.key,
+                needs = needsOf(x),
+                enabled = x.enabled,
+                lossless = isLossless(x.qualityOptions),
+            )
         }
 
-        /** What an extension that is on and able to play waits for, or null (ready, off, or waiting for something else). */
+        /** What an extension that is on and able to play waits for, or null (ready, off, or nothing the person can do). */
         internal fun needsOf(x: MornyeExtension): ExtraNeeds? {
-            if (!x.enabled || !x.playable || x.access.ready || x.access.verified) return null
-            return when (x.access.kind) {
-                "verification" -> ExtraNeeds.VERIFYING
-                "login" -> ExtraNeeds.SIGN_IN
+            if (!x.enabled || !x.playable || x.access.ready) return null
+            return when {
+                x.access.kind == "verification" && !x.access.verified -> ExtraNeeds.VERIFYING
+                x.access.kind == "login" && !x.access.verified -> ExtraNeeds.SIGN_IN
+                x.access.missing.isNotEmpty() -> ExtraNeeds.SETTINGS
                 else -> null
             }
         }

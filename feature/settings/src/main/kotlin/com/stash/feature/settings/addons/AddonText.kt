@@ -150,6 +150,7 @@ internal fun AddonOverview.Row.problemLine(): String? = when (status) {
     AddonOverview.Status.NOT_REACHABLE -> stringResource(R.string.settings_addons_not_loaded)
     AddonOverview.Status.NEEDS_VERIFYING -> stringResource(R.string.settings_addons_status_verify)
     AddonOverview.Status.NEEDS_SIGN_IN -> stringResource(R.string.settings_addons_status_sign_in)
+    AddonOverview.Status.NEEDS_SETTINGS -> stringResource(R.string.settings_addons_status_settings)
 }
 
 /**

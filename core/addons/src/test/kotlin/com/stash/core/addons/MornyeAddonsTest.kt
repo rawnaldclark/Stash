@@ -159,17 +159,24 @@ class MornyeAddonsTest {
         assertThat((thrown as MornyeException).trouble).isInstanceOf(MornyeTrouble.Missing::class.java)
     }
 
-    @Test fun `the list shows an extension that waits to be verified or signed in, with what it waits for, and not one that is off`() {
-        val ready = extension("jio")
+    @Test fun `the list shows every extension that can play, with what an on one waits for, and an off one stays so its switch can come back`() {
+        val ready = extension("jio", qualities = """[{"id":"flac","label":"FLAC 16-bit"}]""")
         val verify = extension("qobuz", ready = false)
         val signIn = extension("tidalx", ready = false).let { it.copy(access = it.access.copy(kind = "login")) }
         val off = extension("off", enabled = false, ready = false)
-        val needsSettings = extension("cfg", ready = false).let { it.copy(access = it.access.copy(kind = "settings")) }
-        val rows = MornyeAddons.listingOf(listOf(ready, verify, signIn, off, needsSettings)).associateBy { it.key }
+        val needsSettings = extension("cfg", ready = false).let { it.copy(access = MornyeAccess("settings", false, listOf("Region"), false)) }
+        val noSearch = extension("quiet", playable = false)
+        val rows = MornyeAddons.listingOf(listOf(ready, verify, signIn, off, needsSettings, noSearch)).associateBy { it.key }
         assertThat(rows["jio"]!!.needs).isNull()
+        assertThat(rows["jio"]!!.enabled).isTrue()
+        assertThat(rows["jio"]!!.lossless).isTrue() // only a lossless extension keeps songs
         assertThat(rows["qobuz"]!!.needs).isEqualTo(ExtraNeeds.VERIFYING)
         assertThat(rows["tidalx"]!!.needs).isEqualTo(ExtraNeeds.SIGN_IN)
-        assertThat(rows).doesNotContainKey("off")
-        assertThat(rows).doesNotContainKey("cfg")
+        assertThat(rows["cfg"]!!.needs).isEqualTo(ExtraNeeds.SETTINGS)
+        // Off in the engine: still listed, off, waiting for nothing.
+        assertThat(rows["off"]!!.enabled).isFalse()
+        assertThat(rows["off"]!!.needs).isNull()
+        // It cannot search: it is no source and has no place in the play order (its own page lists it).
+        assertThat(rows).doesNotContainKey("quiet")
     }
 }

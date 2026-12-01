@@ -42,6 +42,9 @@ class AddonsViewModel @Inject constructor(
     /** The verification page of a Mornye extension that needs one: where it is, and what the person is told. */
     val verify: MornyeVerifyFlow? = verification?.let { MornyeVerifyFlow(it, viewModelScope) }
 
+    /** Mornye extensions are part of this build: their page is offered under Get add-ons. */
+    val extensionsAvailable: Boolean = verification?.available == true
+
     val state: StateFlow<AddonOverview.State> =
         overview.state.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AddonOverview.State())
 

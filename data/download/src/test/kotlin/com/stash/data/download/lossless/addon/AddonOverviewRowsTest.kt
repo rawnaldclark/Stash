@@ -378,9 +378,11 @@ class AddonOverviewRowsTest {
         val signIn = verifying.copy(needs = com.stash.core.addons.ExtraNeeds.SIGN_IN)
         assertThat(build(extras = listOf(signIn)).row("addon:mornye.qobuz")!!.status).isEqualTo(AddonOverview.Status.NEEDS_SIGN_IN)
 
-        // A ready extension has no key to verify with.
+        // A ready one has its key too (it opens its settings), and a switch.
         val ready = com.stash.core.addons.ExtraListing("mornye.jio", "Jio", "1", key = "jio")
-        assertThat(build(extras = listOf(ready)).row("addon:mornye.jio")!!.extensionKey).isNull()
+        val jio = build(extras = listOf(ready)).row("addon:mornye.jio")!!
+        assertThat(jio.extensionKey).isEqualTo("jio")
+        assertThat(jio.canSwitch).isTrue()
     }
 
     @Test fun `a ready extension whose play came back verify-first says needs verifying, never needs a new link`() {
@@ -392,5 +394,33 @@ class AddonOverviewRowsTest {
         // Once the page is passed the pause ends (forgive), and it is a plain working row again.
         val again = build(extras = listOf(ready)).row("addon:mornye.qobuz")!!
         assertThat(again.status).isEqualTo(AddonOverview.Status.WORKING)
+    }
+
+    @Test fun `an extension the engine has off stays in the list, off, with its switch, and one switch decides it`() {
+        val listing = com.stash.core.addons.ExtraListing("mornye.jio", "Jio", "1", key = "jio", enabled = false)
+        val row = build(extras = listOf(listing)).row("addon:mornye.jio")!!
+        assertThat(row.status).isEqualTo(AddonOverview.Status.OFF)
+        assertThat(row.on).isFalse()
+        assertThat(row.canSwitch).isTrue()
+        // The play order's switch off says the same, whatever the engine says.
+        val orderOff = build(
+            extras = listOf(listing.copy(enabled = true)),
+            named = both.copy(off = setOf("addon:mornye.jio")),
+        ).row("addon:mornye.jio")!!
+        assertThat(orderOff.on).isFalse()
+    }
+
+    @Test fun `only a lossless extension says it keeps songs`() {
+        val lossy = build(extras = listOf(com.stash.core.addons.ExtraListing("mornye.jio", "Jio", "1", key = "jio"))).row("addon:mornye.jio")!!
+        assertThat(lossy.uses).containsExactly(AddonLinks.Use.PLAYS_SONGS)
+        val flac = build(extras = listOf(com.stash.core.addons.ExtraListing("mornye.q", "Q", "1", key = "q", lossless = true))).row("addon:mornye.q")!!
+        assertThat(flac.uses).containsExactly(AddonLinks.Use.PLAYS_SONGS, AddonLinks.Use.LOSSLESS, AddonLinks.Use.DOWNLOADS).inOrder()
+    }
+
+    @Test fun `an extension that needs a setting says so, with a button's row`() {
+        val x = com.stash.core.addons.ExtraListing("mornye.c", "C", "1", key = "c", needs = com.stash.core.addons.ExtraNeeds.SETTINGS)
+        val row = build(extras = listOf(x)).row("addon:mornye.c")!!
+        assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_SETTINGS)
+        assertThat(row.canSwitch).isFalse()
     }
 }

@@ -18,6 +18,9 @@ class MornyeVerification @Inject constructor(
     private val engine: MornyeEngine,
     private val client: HttpAddonClient,
 ) {
+    /** Mornye is part of this build and its library loaded. */
+    val available: Boolean get() = engine.isAvailable
+
     /** What starting a verification found. */
     sealed interface Start {
         /** Nothing to pass: the extension is verified already (its state was read again). */

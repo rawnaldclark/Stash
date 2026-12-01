@@ -61,6 +61,18 @@ class MornyeVerifyFlow(
     }
 
     /**
+     * Opens a page an extension's own action asked for (a sign-in), held to the same rule as any verification page: only
+     * http(s) is opened; anything else is refused and said so. Does nothing while a page is open.
+     */
+    fun openPage(key: String, url: String) {
+        if (!MornyeVerifyUrls.isAllowedPage(url)) {
+            told.tryEmit(Said.REFUSED)
+            return
+        }
+        current.compareAndSet(State.Idle, State.Page(key, url))
+    }
+
+    /**
      * Whether [url] is the open page's callback, asked of the engine from the page's own thread (the navigation must be
      * decided at once): false when none is open or the engine does not answer in time.
      */
