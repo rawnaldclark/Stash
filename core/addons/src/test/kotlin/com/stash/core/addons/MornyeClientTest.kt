@@ -162,10 +162,10 @@ class MornyeClientTest {
             assertThat(failed(result)).isEqualTo(expected)
             assertThat(told).isEmpty()
         }
-        // A busy slot and no time left step aside: nothing reported either.
-        val (busy, busyTold) = keepOutcome(com.stash.core.mornye.MornyeKeepException(com.stash.core.mornye.MornyeKeepException.Kind.BUSY))
-        assertThat(failed(busy)).isEqualTo(AddonFailure.SteppedAside)
-        assertThat(busyTold).isEmpty()
+        // No time left to wait for the play's slots steps aside: nothing reported either.
+        val (late, lateTold) = keepOutcome(SteppedAsideException())
+        assertThat(failed(late)).isEqualTo(AddonFailure.SteppedAside)
+        assertThat(lateTold).isEmpty()
         // The extension's own: a rate limit, a page to verify, "cannot give it", a stall.
         assertThat(keepOutcome(com.stash.core.mornye.MornyeException(com.stash.core.mornye.MornyeTrouble.RateLimited(30, "slow down"))).second)
             .containsExactly("limited:30000")

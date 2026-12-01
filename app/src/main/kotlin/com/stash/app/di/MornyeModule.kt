@@ -37,7 +37,7 @@ object MornyeModule {
     fun provideMornyeKeeper(engine: MornyeEngine, plays: MornyePlays): com.stash.core.mornye.MornyeKeeper =
         // Two keeps at once when nothing is playing, one while a play is going on (it keeps the other slots).
         com.stash.core.mornye.MornyeKeeper(
-            engine, limit = { if (plays.isBusy()) 1 else 2 }, cached = { key, id, quality -> plays.cachedDownload(key, id, quality) },
+            engine, limit = { if (plays.isBusy()) 1 else 2 }, cached = { key, id, quality -> plays.cachedSong(key, id, quality) },
         )
 
     @Provides

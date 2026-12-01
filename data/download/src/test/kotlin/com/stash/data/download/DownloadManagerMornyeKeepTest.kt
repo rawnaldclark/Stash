@@ -110,12 +110,6 @@ class DownloadManagerMornyeKeepTest {
         isDownloaded = true,
     )
 
-    private fun ytDlpWrites(bytes: Int): File {
-        val file = tmp.newFile("dl_7_abcd1234.webm").apply { writeBytes(ByteArray(bytes)) }
-        coEvery { downloadExecutor.download(any(), any(), any(), any(), any()) } returns DownloadResult.Success(file)
-        return file
-    }
-
     private val mornyeSource = SourceResult(
         sourceId = "addon:mornye.qobuz",
         downloadUrl = "mornye-keep:",
@@ -157,8 +151,6 @@ class DownloadManagerMornyeKeepTest {
     }
 
     private companion object {
-        /** A yt-dlp error body written as audio. */
-        const val JUNK_BYTES = 274
         val AUDIO_BYTES = (StashConstants.MIN_PLAYABLE_LOCAL_BYTES + 1).toInt()
     }
 }
