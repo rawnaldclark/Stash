@@ -420,7 +420,7 @@ class StashApplication : Application(), Configuration.Provider {
         // recent logs are available to attach when the user shares a report.
         logcatCapture.start()
         // Mornye PR 1 spike: prove the Rust engine runs on this phone (debug builds only, logcat tag MornyeSelfTest).
-        if (BuildConfig.DEBUG) MornyeSelfTest.runInBackground(this)
+        if (BuildConfig.MORNYE_ENABLED && BuildConfig.DEBUG) MornyeSelfTest.runInBackground(this)
         // Install the app-wide Coil ImageLoader synchronously so it is ready
         // for the first Compose frame (and any AsyncImage composed before any
         // async startup work completes).
