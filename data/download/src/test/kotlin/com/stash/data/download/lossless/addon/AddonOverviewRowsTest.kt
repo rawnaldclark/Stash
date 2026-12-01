@@ -62,7 +62,8 @@ class AddonOverviewRowsTest {
         unauthorized: Set<String> = emptySet(),
         described: (String) -> OfficialEntry? = { null },
         setAside: Map<String, com.stash.data.download.lossless.LosslessSourceHealthGate.SetAside> = emptyMap(),
-    ) = AddonOverview.build(users, entries, reading, named, saved, official, unauthorized, described, setAside)
+        extras: List<com.stash.core.addons.ExtraListing> = emptyList(),
+    ) = AddonOverview.build(users, entries, reading, named, saved, official, unauthorized, described, setAside, extras)
 
     // ------------------------------------------------------------------------------------------ set aside for a wrong file
 
@@ -336,5 +337,31 @@ class AddonOverviewRowsTest {
         assertThat(row.canRemove).isFalse()
         assertThat(row.on).isFalse()
         assertThat(row.userAdded).isFalse()
+    }
+
+    @Test fun `a Mornye extension has a row in the play order that can be switched but not removed here`() {
+        val listing = com.stash.core.addons.ExtraListing("mornye.jio", "JioSaavn", "1.0.10")
+        val on = build(extras = listOf(listing)).row("addon:mornye.jio")!!
+        assertThat(on.name).isEqualTo("JioSaavn")
+        assertThat(on.mark).isEqualTo(AddonOverview.Mark.NOT_MADE_BY_STASH)
+        assertThat(on.status).isEqualTo(AddonOverview.Status.WORKING)
+        assertThat(on.on).isTrue()
+        assertThat(on.canSwitch).isTrue()
+        assertThat(on.canRemove).isFalse()
+        assertThat(on.playsSongs).isTrue()
+        assertThat(on.userAdded).isFalse()
+        assertThat(on.host).isNull()
+
+        // Switched off in the play order, it stays listed (so it can be switched back on).
+        val off = build(
+            extras = listOf(listing),
+            named = both.copy(off = setOf("addon:mornye.jio")),
+        ).row("addon:mornye.jio")!!
+        assertThat(off.status).isEqualTo(AddonOverview.Status.OFF)
+        assertThat(off.on).isFalse()
+
+        // It is in the order after the named rows, and its key is one the order keeps.
+        val state = build(extras = listOf(listing))
+        assertThat(state.keys).contains("addon:mornye.jio")
     }
 }

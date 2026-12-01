@@ -25,14 +25,24 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+/**
+ * An extra add-on as Settings › Add-ons lists it: its [id] (the play-order key is `addon:<id>`), name and version. Listed
+ * whether or not it is switched off, so a switch can always be flipped back.
+ */
+data class ExtraListing(val id: String, val name: String, val version: String)
+
 /** Add-ons that come from somewhere other than manifests read over HTTP: merged into the registry's list. */
 interface ExtraAddons {
     val addons: StateFlow<List<InstalledAddon>>
+
+    /** The same add-ons for the Add-ons screen, switched off ones too. */
+    val listed: StateFlow<List<ExtraListing>> get() = NoExtraAddons.listed
 }
 
 /** No extra add-ons: for hand-built wiring in tests. */
 object NoExtraAddons : ExtraAddons {
     override val addons: StateFlow<List<InstalledAddon>> = MutableStateFlow<List<InstalledAddon>>(emptyList()).asStateFlow()
+    override val listed: StateFlow<List<ExtraListing>> = MutableStateFlow<List<ExtraListing>>(emptyList()).asStateFlow()
 }
 
 /**
@@ -56,6 +66,8 @@ class MornyeAddons @Inject constructor(
 ) : ExtraAddons {
     private val state = MutableStateFlow<List<InstalledAddon>>(emptyList())
     override val addons: StateFlow<List<InstalledAddon>> = state.asStateFlow()
+    private val listing = MutableStateFlow<List<ExtraListing>>(emptyList())
+    override val listed: StateFlow<List<ExtraListing>> = listing.asStateFlow()
 
     /**
      * Reads what is installed and keeps [addons] current. Does nothing in a build with Mornye off or without its library
@@ -75,6 +87,13 @@ class MornyeAddons @Inject constructor(
         scope.launch(Dispatchers.Default) {
             combine(engine.installed, switches.defaultsOff) { installed, off -> installed.mapNotNull { toAddon(it, off) } }
                 .collect { state.value = it }
+        }
+        scope.launch(Dispatchers.Default) {
+            // Every extension that could be a source (ready), switched off in the play order or not.
+            engine.installed.collect { installed ->
+                listing.value = installed.mapNotNull { toAddon(it, emptySet()) }
+                    .map { ExtraListing(it.id, it.manifest.name, it.manifest.version) }
+            }
         }
     }
 
