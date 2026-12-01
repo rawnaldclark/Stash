@@ -91,6 +91,14 @@ private val NEVER_BACKED_UP = listOf(
 /** The same list, for the test that keeps `data_extraction_rules.xml` in step with it. */
 internal val NEVER_BACKED_UP_FILES: List<String> get() = NEVER_BACKED_UP
 
+/**
+ * Mornye extensions (`:core:mornye`) keep everything under `no_backup/` (their packages, what they sealed, the
+ * Keystore-sealed key). `no_backup/` is never in Android's backup or a device transfer and this backup does not read it,
+ * but the paths are listed in `data_extraction_rules.xml` anyway, and a test keeps that file in step with this list. The
+ * names are `MornyePaths.DIR` and `MornyePaths.KEY_FILE` (a test there checks them).
+ */
+internal val NEVER_BACKED_UP_NO_BACKUP_PATHS: List<String> = listOf("mornye", "mornye.key")
+
 private fun neverBackedUp(fileName: String): Boolean = NEVER_BACKED_UP.any { fileName.startsWith(it) }
 
 /**
