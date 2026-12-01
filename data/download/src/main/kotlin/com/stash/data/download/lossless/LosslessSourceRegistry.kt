@@ -57,7 +57,9 @@ class LosslessSourceRegistry @Inject constructor(
         chainLog("chain [${ordered.joinToString(",") { it.id }}]")
         val minQuality = prefs.minQualityNow()
 
+        val skip = kotlinx.coroutines.currentCoroutineContext()[SkipLosslessSources]?.ids.orEmpty()
         for (source in ordered) {
+            if (source.id in skip) continue
             if (healthGate.isDegraded(source.id)) {
                 Log.d(TAG, "skipping ${source.id}: degraded (content-health cooldown)")
                 continue

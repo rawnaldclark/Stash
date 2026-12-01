@@ -64,6 +64,19 @@ class MornyePlays(
         val uri: String get() = URI_PREFIX + handle
     }
 
+    private val leasesOut = java.util.concurrent.atomic.AtomicInteger()
+    private val lastPreparedNs = AtomicLong(0)
+
+    /**
+     * Whether a play is going on or about to (a lease is out, or a song was prepared a moment ago): downloads to keep
+     * leave the engine's download slots to it ([MornyeKeeper]).
+     */
+    fun isBusy(): Boolean {
+        if (leasesOut.get() > 0) return true
+        val last = lastPreparedNs.get()
+        return last != 0L && System.nanoTime() - last < BUSY_AFTER_PREPARE_NS
+    }
+
     private val tableLock = Mutex()
     private val entries = LinkedHashMap<String, Entry>()
     private val sequence = AtomicLong()
@@ -87,6 +100,7 @@ class MornyePlays(
             letGo(started.token)
             throw MornyeException(MornyeTrouble.Failed("the song took too long to download"))
         }
+        lastPreparedNs.set(System.nanoTime().let { if (it == 0L) 1L else it })
         val handle = newHandle()
         val entry = Entry(key, id, quality, sequence.incrementAndGet()).apply {
             job.set(started.token)
@@ -135,6 +149,7 @@ class MornyePlays(
                 started.token
             }
             entry.leases++
+            leasesOut.incrementAndGet()
             entry.opened = true
             MornyeLease(handle, token, entry.download!!, { returned(entry) }, { died(entry, it) })
         }
@@ -144,6 +159,7 @@ class MornyePlays(
 
     /** A lease was closed: the last one starts the grace period. */
     private fun returned(entry: Entry) {
+        leasesOut.decrementAndGet()
         scope.launch {
             entry.lock.withLock {
                 entry.leases = (entry.leases - 1).coerceAtLeast(0)
@@ -277,6 +293,9 @@ class MornyePlays(
 
         /** How often a look-ahead still downloading is looked at, once its pending time is over. */
         const val RUNNING_CHECK_MS = 10_000L
+
+        /** A song prepared this recently still counts as a play about to start. */
+        private const val BUSY_AFTER_PREPARE_NS = 30_000_000_000L
 
         /** Songs a URL can still name. */
         const val SONGS_KEPT = 128

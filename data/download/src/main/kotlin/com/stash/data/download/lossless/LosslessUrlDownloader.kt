@@ -42,6 +42,7 @@ class LosslessUrlDownloader @Inject constructor(
     httpClient: OkHttpClient,
     private val dashDownloader: DashFlacDownloader,
     private val addons: HttpAddonClient,
+    private val refs: com.stash.data.download.lossless.addon.AddonRefs,
 ) {
     // Whole-file lossless fetches are large (a Hi-Res FLAC runs 70-140 MB). The
     // shared client's 30 s read timeout is an inter-byte stall limit — fine for
@@ -110,8 +111,9 @@ class LosslessUrlDownloader @Inject constructor(
         val limitMs = source.maxBytes?.takeIf { isAddonSource(source.sourceId) }?.let(timeLimitMs)
         val keep = source.mornyeKeep
         val fetched = if (keep != null) {
-            // A song from a Mornye extension is made in the engine and MOVED here: no URL is fetched, no request is built.
-            withFetchTimeLimit(limitMs) { keepFromEngine(keep, destination, onProgress) } ?: Result.failure(TookTooLongException())
+            // A song from a Mornye extension is made in the engine and MOVED here: no URL is fetched, no request is built. Its
+            // time limit starts when the download does, after the wait for a slot, so the keeper applies it, not this.
+            keepFromEngine(keep, destination, limitMs, source.maxBytes, onProgress)
         } else if (source.isDash) {
             // A DASH manifest (Tidal) is not the file: fetch its segments and remux.
             dashDownloader.download(
@@ -140,13 +142,19 @@ class LosslessUrlDownloader @Inject constructor(
      * thrown; a cancelled caller cancels the engine's job (the keeper releases it) and the cancellation is rethrown first.
      */
     private suspend fun keepFromEngine(
-        keep: MornyeKeep, destination: File, onProgress: (Long, Long) -> Unit,
+        keep: MornyeKeep, destination: File, timeLimitMs: Long?, maxBytes: Long?, onProgress: (Long, Long) -> Unit,
     ): Result<File> = try {
-        when (val kept = addons.keepMornye(keep.addon, keep.remoteId, keep.request, destination, paced = true, onProgress = onProgress)) {
-            is com.stash.core.addons.AddonResult.Ok -> Result.success(kept.value.file)
+        val limits = com.stash.core.addons.KeepLimits(timeLimitMs, maxBytes)
+        when (val kept = addons.keepMornye(keep.addon, keep.remoteId, keep.request, destination, limits, paced = true, onProgress = onProgress)) {
+            is com.stash.core.addons.AddonResult.Ok -> {
+                keep.kept.set(kept.value)
+                Result.success(kept.value.file)
+            }
             is com.stash.core.addons.AddonResult.Failed -> {
                 runCatching { destination.delete() }
-                Result.failure(IllegalStateException("keep failed: ${kept.failure.javaClass.simpleName}"))
+                // The extension cannot give this song: its match is dropped or its miss stamped, so it is not asked again.
+                refs.keepFailed(keep.addon, keep.query, kept.failure)
+                Result.failure(MornyeKeepFailed())
             }
         }
     } catch (e: CancellationException) {
@@ -156,6 +164,13 @@ class LosslessUrlDownloader @Inject constructor(
         runCatching { destination.delete() }
         Result.failure(IllegalStateException("keep failed: ${e.javaClass.simpleName}"))
     }
+
+    /**
+     * A keep from a Mornye extension that gave no file, for a reason of its own (the extension cannot give the song, a busy
+     * slot, a failed move): this source is left out of the rest of the attempt and the next one is tried. Not a wrong file,
+     * not a preview: the source is not cooled down for it.
+     */
+    class MornyeKeepFailed : Exception("keep failed")
 
     /** Tests: the time an add-on's fetch may take for a ceiling of so many bytes ([timeLimitFor]). */
     internal var timeLimitMs: (Long) -> Long = { timeLimitFor(it) }

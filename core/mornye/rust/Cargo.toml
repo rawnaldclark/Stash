@@ -17,7 +17,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # Pinned to one stash-desktop revision (and Cargo.lock is committed): bump the `rev` to take a PC fix.
-stash-mornye = { git = "https://github.com/rawnaldclark/stash-desktop", rev = "11b8c67" }
+stash-mornye = { git = "https://github.com/rawnaldclark/stash-desktop", rev = "9f0fcc5" }
 jni = "0.21"
 serde = "1"
 serde_json = "1"

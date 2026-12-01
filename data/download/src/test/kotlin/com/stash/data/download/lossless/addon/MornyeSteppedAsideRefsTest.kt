@@ -50,7 +50,7 @@ class MornyeSteppedAsideRefsTest {
             return streamBehaviour()
         }
         override suspend fun keep(
-            addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File, onProgress: (Long, Long) -> Unit,
+            addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File, limits: com.stash.core.addons.KeepLimits, onProgress: (Long, Long) -> Unit,
         ): com.stash.core.addons.KeptSong = error("not a keep")
     }
 

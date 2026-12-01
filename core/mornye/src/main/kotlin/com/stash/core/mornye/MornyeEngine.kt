@@ -378,7 +378,6 @@ class MornyeEngine(
         control("cancel", buildJsonObject { put("token", token) })
     }
 
-    /** Lets go of a download: stops it if it still runs, and removes what it owns (a file kept for the caller goes). */
     /** Whether [file] is inside the song cache (the folder of songs kept to play again): a file there is never moved out. */
     fun isInReadyCache(file: File): Boolean = try {
         file.canonicalFile.toPath().startsWith(readyDir.canonicalFile.toPath())
@@ -386,6 +385,7 @@ class MornyeEngine(
         true // cannot tell: treated as the cache's, so it is not taken
     }
 
+    /** Lets go of a download: stops it if it still runs, and removes what it owns (a file kept for the caller goes). */
     suspend fun release(token: String) {
         control("release", buildJsonObject { put("token", token) })
     }

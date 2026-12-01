@@ -34,8 +34,9 @@ object MornyeModule {
     /** Keeps songs from extensions in the library: one download at a time, so a play never waits behind them. */
     @Provides
     @Singleton
-    fun provideMornyeKeeper(engine: MornyeEngine): com.stash.core.mornye.MornyeKeeper =
-        com.stash.core.mornye.MornyeKeeper(engine)
+    fun provideMornyeKeeper(engine: MornyeEngine, plays: MornyePlays): com.stash.core.mornye.MornyeKeeper =
+        // Two keeps at once when nothing is playing, one while a play is going on (it keeps the other slots).
+        com.stash.core.mornye.MornyeKeeper(engine, limit = { if (plays.isBusy()) 1 else 2 })
 
     @Provides
     @Singleton
