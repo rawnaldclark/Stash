@@ -375,5 +375,11 @@ jobs:
       - name: Check 16 KB alignment of Stash's native libraries
         run: |
           APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n1)
-          python3 tools/check-elf-alignment.py --only lib/ "$APK" | grep -E "libstash_" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 tools/check-elf-alignment.py --only libstash_ "$APK"
+          # The Mornye library must be IN the APK for each ABI the release keeps (the checker fails when it finds no
+          # matching library, so a build that lost it cannot pass), and every Stash library must be aligned.
+          for abi in arm64-v8a armeabi-v7a; do
+            python3 tools/check-elf-alignment.py --only "lib/$abi/libstash_mornye_jni.so" "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
+            test "${PIPESTATUS[0]}" -eq 0
+          done
+          python3 tools/check-elf-alignment.py --only libstash_ "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "${PIPESTATUS[0]}" -eq 0
