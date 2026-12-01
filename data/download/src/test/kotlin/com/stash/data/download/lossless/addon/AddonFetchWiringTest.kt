@@ -144,6 +144,13 @@ class AddonFetchWiringTest {
         assertThat(appInterceptorSaw).containsExactly("/b.flac")
     }
 
+    @Test fun `an address the HTTP client refuses is a failed download, not an exception that skips the next source`() = runBlocking<Unit> {
+        val bad = source("/a.flac").copy(downloadUrl = "stash-mornye://play/handle")
+        val result = downloader.download(bad, dest())
+        assertThat(result.isFailure).isTrue()
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
     @Test fun `a redirect to a private address - the download fails and no second connection is attempted`() = runBlocking<Unit> {
         server.enqueue(redirect("https://192.168.1.1/a.flac"))
         val dest = dest()

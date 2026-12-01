@@ -342,9 +342,6 @@ class StreamSourceRegistry internal constructor(
         // leave the chain and the song streams from the lossy rungs at the policy's LossyQuality,
         // as with Lossless off. On unmetered Wi-Fi this is false and nothing below changes.
         val dataSaver = qualityPolicy?.dataSaverApplies() == true
-        // A look-ahead never starts a Mornye extension's download on a metered network (it would spend data on a song that
-        // may never be played).
-        val metered = qualityPolicy?.isMetered() == true
         val losslessRungs = lossless && !dataSaver
         // "Prefer Tidal AAC while streaming" (Settings › Audio & Quality, off by default). Read
         // through the policy on every resolve, so a flip also drops the cached URLs of the
@@ -428,10 +425,13 @@ class StreamSourceRegistry internal constructor(
                 // on: empty, nothing else is read, and the chain is unchanged.
                 val addonRungs = if (allowYtDlp && losslessRungs) addons?.rungs().orEmpty() else emptyList()
                 val addonTier = if (addonRungs.isEmpty()) null else qualityPolicy?.streamingTier()
+                // A look-ahead never starts a Mornye extension's download on a metered network (it downloads the song to
+                // play it: data spent on a song that may never be played). Asked only when a Mornye rung is there.
+                val holdMornyeAhead = speculative && addonRungs.any { it.isMornye } && qualityPolicy?.isMetered() == true
                 val addAddon = { rung: AddonStreamRung ->
                     // A look-ahead stops at a metered add-on, as at Tidal: no allowance spent on
                     // a song the user may never play, and no lossy URL cached ahead of it.
-                    if (speculative && (rung.spendsQuota || (rung.isMornye && metered))) {
+                    if (speculative && (rung.spendsQuota || (rung.isMornye && holdMornyeAhead))) {
                         add(ADDON_DEFERRED to { _: TrackEntity -> null })
                     } else {
                         add(rung.name to { t: TrackEntity -> rung.resolve(t, addonTier) })
@@ -490,8 +490,9 @@ class StreamSourceRegistry internal constructor(
                 val lossyRungs = if (allowYouTube && allowYtDlp) order.sorted(addons?.lossyRungs().orEmpty()) { it.name } else emptyList()
                 if (lossyRungs.isNotEmpty()) {
                     val lossyQuality = qualityPolicy?.lossyQuality() ?: LossyQuality.FULL
+                    val holdMornyeLossyAhead = speculative && lossyRungs.any { it.isMornye } && qualityPolicy?.isMetered() == true
                     lossyRungs.forEach { rung ->
-                        if (speculative && (rung.spendsQuota || (rung.isMornye && metered))) {
+                        if (speculative && (rung.spendsQuota || (rung.isMornye && holdMornyeLossyAhead))) {
                             add(ADDON_LOSSY_DEFERRED to { _: TrackEntity -> null })
                         } else {
                             add(rung.lossyName to { t: TrackEntity -> rung.resolveLossy(t, lossyQuality) })
