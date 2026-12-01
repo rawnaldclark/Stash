@@ -59,7 +59,7 @@ class MornyeKeepTransportTest {
     private fun transport(options: String, songFile: File): Pair<EngineMornyeTransport, Backend> {
         val backend = Backend(options, songFile)
         val engine = MornyeEngine(
-            backend, File("/store"), tmp.newFolder("ready"), { "ab".repeat(32) }, "1",
+            backend, File("/store"), tmp.newFolder(), { "ab".repeat(32) }, "1",
             dispatcher = Dispatchers.IO, controlDispatcher = Dispatchers.IO, waitDispatcher = Dispatchers.IO,
         )
         runBlocking { engine.refreshState() }
@@ -78,11 +78,12 @@ class MornyeKeepTransportTest {
     private val lossless = """[{"id":"FLAC_24","kind":"lossless","label":"Hi-Res FLAC 24-bit"},{"id":"FLAC_16","kind":"lossless","label":"FLAC 16-bit"},
         {"id":"MP3_320","kind":"lossy","label":"MP3 320"}]"""
 
-    private fun song(): File = tmp.newFile("song.flac").apply { writeText("fLaC") }
+    private var songs = 0
+    private fun song(): File = tmp.newFile("song${++songs}.flac").apply { writeText("fLaC") }
 
     @Test fun `the quality asked for is the extension's option for that tier, and the job is not for playing`() = runBlocking<Unit> {
         val (transport, backend) = transport(lossless, song())
-        val dest = File(tmp.newFolder("t"), "k.flac")
+        val dest = File(tmp.newFolder(), "k.flac")
         val cd = transport.keep(addonOf(transport), "t1", StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS), dest) { _, _ -> }
         assertThat(cd.file.readText()).isEqualTo("fLaC")
         val start = backend.started().single()
@@ -92,7 +93,7 @@ class MornyeKeepTransportTest {
 
     @Test fun `hi-res asked for picks the hi-res option`() = runBlocking<Unit> {
         val (transport, backend) = transport(lossless, song())
-        transport.keep(addonOf(transport), "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), File(tmp.newFolder("t"), "k.flac")) { _, _ -> }
+        transport.keep(addonOf(transport), "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), File(tmp.newFolder(), "k.flac")) { _, _ -> }
         assertThat(backend.started().single()["quality"]!!.jsonPrimitive.content).isEqualTo("FLAC_24")
     }
 
@@ -105,7 +106,7 @@ class MornyeKeepTransportTest {
 
         val (lossyOnly, lossyBackend) = transport("""[{"id":"AAC_320","kind":"lossy","label":"AAC 320 kbps"}]""", song())
         val none = runCatching {
-            lossyOnly.keep(addonOf(lossyOnly), "t1", StreamRequest(Tier.LOSSLESS, Tier.HIRES), File("x.flac")) { _, _ -> }
+            lossyOnly.keep(addonOf(lossyOnly), "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), File("x.flac")) { _, _ -> }
         }.exceptionOrNull()
         assertThat(none).isInstanceOf(MornyeException::class.java)
         assertThat(backend.started()).isEmpty()

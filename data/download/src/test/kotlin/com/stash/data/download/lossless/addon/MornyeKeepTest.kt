@@ -129,11 +129,11 @@ class MornyeKeepTest {
     private fun dest() = File(tmp.newFolder(), "lossless_1.flac")
 
     @Test fun `a kept song arrives where the library wants it, as a flac, with no URL fetched`() = runBlocking<Unit> {
-        val transport = Transport { to, _ -> to.writeText("fLaC-song"); KeptSong(to, "flac") }
+        val transport = Transport { to, _ -> to.writeText("fLaC-song-bytes-of-a-song"); KeptSong(to, "flac") }
         val dest = dest()
         val result = downloaderFor(transport).download(keepSource(), dest)
         assertThat(result.isSuccess).isTrue()
-        assertThat(dest.readText()).isEqualTo("fLaC-song")
+        assertThat(dest.readText()).isEqualTo("fLaC-song-bytes-of-a-song")
         assertThat(transport.keeps.single().first).isEqualTo("9")
     }
 
@@ -148,7 +148,7 @@ class MornyeKeepTest {
     @Test fun `a keep that fails is a failed download that leaves no file, so the next source is tried`() = runBlocking<Unit> {
         val transport = Transport { to, _ ->
             to.writeText("partial")
-            throw com.stash.core.mornye.MornyeException(com.stash.core.mornye.MornyeTrouble.Unavailable("gone"))
+            throw IllegalStateException("gone")
         }
         val dest = dest()
         val result = downloaderFor(transport).download(keepSource(), dest)
