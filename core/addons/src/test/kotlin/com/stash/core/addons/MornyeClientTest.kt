@@ -48,6 +48,15 @@ class MornyeClientTest {
             streams += id
             return next() as StreamInfo
         }
+
+        val keeps = CopyOnWriteArrayList<String>()
+
+        override suspend fun keep(
+            addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File, onProgress: (Long, Long) -> Unit,
+        ): KeptSong {
+            keeps += id
+            return next() as KeptSong
+        }
     }
 
     private val gate = Gate()
@@ -105,6 +114,36 @@ class MornyeClientTest {
         assertThat(held.code).isEqualTo(ErrorCode.QUALITY_UNAVAILABLE)
         assertThat(held.held).isNotNull()
         assertThat(transport.streams).containsExactly("t1")
+    }
+
+    @Test fun `a lossless song is kept through the engine, and the circuit hears it`() = runBlocking<Unit> {
+        val file = java.io.File("kept.flac")
+        transport.next = { KeptSong(file, "flac") }
+        val lossless = addon("""[{"id":"FLAC_16","kind":"lossless"}]""")
+        val result = client.keepMornye(lossless, "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), file)
+        assertThat((result as AddonResult.Ok).value.file).isEqualTo(file)
+        assertThat(transport.keeps).containsExactly("t1")
+        assertThat(gate.told).containsExactly("answer")
+    }
+
+    @Test fun `a lossy extension is never asked to keep a lossless song, and nothing is downloaded`() = runBlocking<Unit> {
+        val refused = failed(client.keepMornye(addon(), "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), java.io.File("x.flac"))) as AddonFailure.Refused
+        assertThat(refused.code).isEqualTo(ErrorCode.QUALITY_UNAVAILABLE)
+        assertThat(transport.keeps).isEmpty()
+    }
+
+    @Test fun `a keep that fails is a failure the circuit knows, and a cancelled one is not`() = runBlocking<Unit> {
+        val lossless = addon("""[{"id":"FLAC_16","kind":"lossless"}]""")
+        transport.next = { throw com.stash.core.mornye.MornyeException(com.stash.core.mornye.MornyeTrouble.Failed("boom")) }
+        val failure = failed(client.keepMornye(lossless, "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), java.io.File("x.flac")))
+        assertThat(failure).isNotEqualTo(AddonFailure.Paused)
+        assertThat(gate.told).containsExactly("failure")
+
+        gate.told.clear()
+        transport.next = { throw kotlinx.coroutines.CancellationException("stop") }
+        val outcome = runCatching { client.keepMornye(lossless, "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), java.io.File("x.flac")) }
+        assertThat(outcome.exceptionOrNull()).isInstanceOf(kotlinx.coroutines.CancellationException::class.java)
+        assertThat(gate.told).isEmpty()
     }
 
     @Test fun `trouble reaches the circuit as it does for an add-on over HTTP`() = runBlocking<Unit> {

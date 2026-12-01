@@ -1,0 +1,114 @@
+package com.stash.core.addons
+
+import com.google.common.truth.Truth.assertThat
+import com.stash.addons.contract.StreamRequest
+import com.stash.addons.contract.Tier
+import com.stash.core.mornye.MornyeBackend
+import com.stash.core.mornye.MornyeEngine
+import com.stash.core.mornye.MornyeException
+import com.stash.core.mornye.MornyeKeeper
+import com.stash.core.mornye.MornyePlays
+import com.stash.core.mornye.MornyeTrouble
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** What the transport asks of the engine to keep a song: the quality option for the tier, lossless only, never a playing job. */
+class MornyeKeepTransportTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private class Backend(private val options: String, private val songFile: File) : MornyeBackend {
+        override val isAvailable = true
+        val calls = CopyOnWriteArrayList<Pair<String, kotlinx.serialization.json.JsonObject>>()
+        override fun call(method: String, argsJson: String): String {
+            val args = Json.parseToJsonElement(argsJson).jsonObject
+            calls += method to args
+            return when (method) {
+                "state" -> """{"installed":[{"key":"jio","name":"jio","display_name":"Jio","version":"1","description":"d",
+                    "enabled":true,"playable":true,"methods":["searchTracks","download"],"repository":"official","installed_at":5,
+                    "settings":[],"quality_options":$options,"global_actions":[],
+                    "access":{"kind":"none","verified":true,"missing":[],"ready":true}}],"catalogue":[],"repositories":[]}"""
+                "startDownload", "status" ->
+                    """{"token":"job1","key":"jio","id":"t1","stage":"done","playable":true,"finished":true,"done":true,"written":3,"total":3,
+                    "codec":"flac","quality":"FLAC_16","file":${Json.encodeToString(kotlinx.serialization.serializer<String>(), songFile.path)}}"""
+                else -> "{}"
+            }
+        }
+
+        override fun readAt(token: String, offset: Long, buffer: ByteArray, bufferOffset: Int, length: Int, waitMs: Int) = 0
+        fun started() = calls.filter { it.first == "startDownload" }.map { it.second }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @After fun tearDown() {
+        scope.cancel()
+    }
+
+    private fun transport(options: String, songFile: File): Pair<EngineMornyeTransport, Backend> {
+        val backend = Backend(options, songFile)
+        val engine = MornyeEngine(
+            backend, File("/store"), tmp.newFolder("ready"), { "ab".repeat(32) }, "1",
+            dispatcher = Dispatchers.IO, controlDispatcher = Dispatchers.IO, waitDispatcher = Dispatchers.IO,
+        )
+        runBlocking { engine.refreshState() }
+        return EngineMornyeTransport(engine, MornyePlays(engine, scope), MornyeKeeper(engine, pollMs = 5)) to backend
+    }
+
+    private fun addonOf(transport: EngineMornyeTransport): InstalledAddon = InstalledAddon(
+        base = "mornye://jio",
+        manifest = com.stash.addons.contract.Manifest(
+            stash = 1, id = "mornye.jio", name = "Jio", version = "1", kind = com.stash.addons.contract.AddonKind.PHONE,
+            resources = listOf("search", "stream"),
+        ),
+        dialect = AddonDialect.MORNYE,
+    )
+
+    private val lossless = """[{"id":"FLAC_24","kind":"lossless","label":"Hi-Res FLAC 24-bit"},{"id":"FLAC_16","kind":"lossless","label":"FLAC 16-bit"},
+        {"id":"MP3_320","kind":"lossy","label":"MP3 320"}]"""
+
+    private fun song(): File = tmp.newFile("song.flac").apply { writeText("fLaC") }
+
+    @Test fun `the quality asked for is the extension's option for that tier, and the job is not for playing`() = runBlocking<Unit> {
+        val (transport, backend) = transport(lossless, song())
+        val dest = File(tmp.newFolder("t"), "k.flac")
+        val cd = transport.keep(addonOf(transport), "t1", StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS), dest) { _, _ -> }
+        assertThat(cd.file.readText()).isEqualTo("fLaC")
+        val start = backend.started().single()
+        assertThat(start["quality"]!!.jsonPrimitive.content).isEqualTo("FLAC_16")
+        assertThat(start["forPlayback"]!!.jsonPrimitive.content).isEqualTo("false")
+    }
+
+    @Test fun `hi-res asked for picks the hi-res option`() = runBlocking<Unit> {
+        val (transport, backend) = transport(lossless, song())
+        transport.keep(addonOf(transport), "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), File(tmp.newFolder("t"), "k.flac")) { _, _ -> }
+        assertThat(backend.started().single()["quality"]!!.jsonPrimitive.content).isEqualTo("FLAC_24")
+    }
+
+    @Test fun `a request that is not lossless, or an extension with no lossless option, starts nothing`() = runBlocking<Unit> {
+        val (transport, backend) = transport(lossless, song())
+        val lossy = runCatching {
+            transport.keep(addonOf(transport), "t1", StreamRequest(Tier.HIGH, Tier.HIGH), File("x.flac")) { _, _ -> }
+        }.exceptionOrNull()
+        assertThat((lossy as MornyeException).trouble).isInstanceOf(MornyeTrouble.Unavailable::class.java)
+
+        val (lossyOnly, lossyBackend) = transport("""[{"id":"AAC_320","kind":"lossy","label":"AAC 320 kbps"}]""", song())
+        val none = runCatching {
+            lossyOnly.keep(addonOf(lossyOnly), "t1", StreamRequest(Tier.LOSSLESS, Tier.HIRES), File("x.flac")) { _, _ -> }
+        }.exceptionOrNull()
+        assertThat(none).isInstanceOf(MornyeException::class.java)
+        assertThat(backend.started()).isEmpty()
+        assertThat(lossyBackend.started()).isEmpty()
+    }
+}

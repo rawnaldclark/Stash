@@ -108,7 +108,11 @@ class LosslessUrlDownloader @Inject constructor(
         // the format check after it, which are the phone's own work (round 3, nit 5). Stash's
         // own sources have none.
         val limitMs = source.maxBytes?.takeIf { isAddonSource(source.sourceId) }?.let(timeLimitMs)
-        val fetched = if (source.isDash) {
+        val keep = source.mornyeKeep
+        val fetched = if (keep != null) {
+            // A song from a Mornye extension is made in the engine and MOVED here: no URL is fetched, no request is built.
+            withFetchTimeLimit(limitMs) { keepFromEngine(keep, destination, onProgress) } ?: Result.failure(TookTooLongException())
+        } else if (source.isDash) {
             // A DASH manifest (Tidal) is not the file: fetch its segments and remux.
             dashDownloader.download(
                 client = clientFor(source),
@@ -129,6 +133,28 @@ class LosslessUrlDownloader @Inject constructor(
             runCatching { if (destination.exists()) destination.delete() }
         }
         fetched.asStated(source)
+    }
+
+    /**
+     * Keeps a song through the engine: a failure of the extension is a failed fetch (the next source is tried), never
+     * thrown; a cancelled caller cancels the engine's job (the keeper releases it) and the cancellation is rethrown first.
+     */
+    private suspend fun keepFromEngine(
+        keep: MornyeKeep, destination: File, onProgress: (Long, Long) -> Unit,
+    ): Result<File> = try {
+        when (val kept = addons.keepMornye(keep.addon, keep.remoteId, keep.request, destination, paced = true, onProgress = onProgress)) {
+            is com.stash.core.addons.AddonResult.Ok -> Result.success(kept.value.file)
+            is com.stash.core.addons.AddonResult.Failed -> {
+                runCatching { destination.delete() }
+                Result.failure(IllegalStateException("keep failed: ${kept.failure.javaClass.simpleName}"))
+            }
+        }
+    } catch (e: CancellationException) {
+        runCatching { destination.delete() }
+        throw e
+    } catch (e: Exception) {
+        runCatching { destination.delete() }
+        Result.failure(IllegalStateException("keep failed: ${e.javaClass.simpleName}"))
     }
 
     /** Tests: the time an add-on's fetch may take for a ceiling of so many bytes ([timeLimitFor]). */

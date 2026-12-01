@@ -31,6 +31,12 @@ object MornyeModule {
     fun provideMornyePlays(engine: MornyeEngine): MornyePlays =
         MornyePlays(engine, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
+    /** Keeps songs from extensions in the library: one download at a time, so a play never waits behind them. */
+    @Provides
+    @Singleton
+    fun provideMornyeKeeper(engine: MornyeEngine): com.stash.core.mornye.MornyeKeeper =
+        com.stash.core.mornye.MornyeKeeper(engine)
+
     @Provides
     @Singleton
     fun provideMornyeEngine(@ApplicationContext context: Context): MornyeEngine =

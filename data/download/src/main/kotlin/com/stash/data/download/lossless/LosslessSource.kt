@@ -300,6 +300,19 @@ data class SourceResult(
      * refused before a segment is fetched ([LosslessUrlDownloader.PreviewException]).
      */
     val songMs: Long = 0L,
+
+    /**
+     * Set for a song kept from a Mornye extension: the song is a file made in the engine, not a URL, so [downloadUrl] is
+     * never fetched ([LosslessUrlDownloader] moves the engine's file instead).
+     */
+    val mornyeKeep: MornyeKeep? = null,
+)
+
+/** Which song of which Mornye extension to keep, and the quality range asked for. */
+data class MornyeKeep(
+    val addon: com.stash.core.addons.InstalledAddon,
+    val remoteId: String,
+    val request: com.stash.addons.contract.StreamRequest,
 )
 
 /**

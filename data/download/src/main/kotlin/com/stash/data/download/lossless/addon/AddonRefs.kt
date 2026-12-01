@@ -570,7 +570,9 @@ class AddonRefs @Inject constructor(
          * Whether a lookup for [addon] may match by search (review-882 J3): always for a play; for
          * a download only when Stash vouches for the add-on (a default of the signed config).
          */
-        fun matchesBySearch(addon: InstalledAddon, download: Boolean): Boolean = !download || !addon.userAdded
+        fun matchesBySearch(addon: InstalledAddon, download: Boolean): Boolean =
+            // A Mornye extension has no /resolve: its songs are matched by search, whoever installed it.
+            addon.dialect == com.stash.core.addons.AddonDialect.MORNYE || !download || !addon.userAdded
 
         /** `/resolve` answers the exact recording or nothing (SPEC.md 4.3): as sure as a matched search. */
         const val RESOLVE_CONFIDENCE = 0.9f

@@ -363,6 +363,23 @@ class HttpAddonClient @Inject constructor(
     ): AddonResult<StreamInfo> =
         streamLike(addon, Route.DOWNLOAD, "download", id, request, paced, circuit)
 
+    /**
+     * Keeps the song [id] of a Mornye extension ([addon] must be one): downloaded in the engine and moved to [destination],
+     * never fetched by URL. The same gates as a play (the circuit, the metered pause), paced as a download. A range its
+     * declared tiers cannot reach is refused before anything is downloaded.
+     */
+    suspend fun keepMornye(
+        addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File,
+        paced: Boolean = true, onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): AddonResult<KeptSong> {
+        if (addon.dialect != AddonDialect.MORNYE) return AddonResult.Failed(AddonFailure.NotOffered)
+        val declared = addon.manifest.stream?.knownTiers.orEmpty()
+        if (declared.isNotEmpty() && declared.none { it in request.minTier..request.tier }) {
+            return AddonResult.Failed(AddonFailure.Refused(ErrorCode.QUALITY_UNAVAILABLE, 404, null, null))
+        }
+        return inProcess(addon, Route.STREAM, paced, circuit = true) { mornye.keep(addon, id, request, destination, onProgress) }
+    }
+
     private suspend fun streamLike(
         addon: InstalledAddon, route: Route, segment: String, id: String, request: StreamRequest, paced: Boolean, circuit: Boolean,
     ): AddonResult<StreamInfo> {
