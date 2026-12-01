@@ -18,6 +18,10 @@ import com.stash.core.mornye.MornyeSong
 import com.stash.core.mornye.MornyeTrouble
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What [HttpAddonClient] asks of a Mornye extension ([AddonDialect.MORNYE]) in place of an HTTP route: in this process,
@@ -27,10 +31,25 @@ interface MornyeTransport {
     suspend fun search(addon: InstalledAddon, query: String, limit: Int): SearchResponse
 
     /**
-     * The song [id] ready to play: it is downloaded until it can be read (a FLAC or a fast-start MP4 plays as it comes in),
-     * and the answer's URL is `stash-mornye://play/<handle>` ([MornyePlays]).
+     * The song [id] ready to play at the quality [request] asks for: the extension's option that fits it is chosen
+     * ([MornyeQuality.pick]), the song is downloaded until it can be read (a FLAC or a fast-start MP4 plays as it comes
+     * in), and the answer's URL is `stash-mornye://play/<handle>` ([MornyePlays]). How long that may take is the play's
+     * business: see [ResolveDeadline].
      */
-    suspend fun stream(addon: InstalledAddon, id: String): StreamInfo
+    suspend fun stream(addon: InstalledAddon, id: String, request: StreamRequest): StreamInfo
+}
+
+/**
+ * How much of a play's resolve deadline is left, carried in the coroutine context from where the deadline starts (the
+ * stream source registry) down to a Mornye extension's preparation, so that it never takes the time the sources after it
+ * (JioSaavn, YouTube) need. Without one (a background fetch, a test) preparation has its full time.
+ */
+class ResolveDeadline(private val deadlineMs: Long, private val startedNanos: Long = System.nanoTime()) :
+    AbstractCoroutineContextElement(Key) {
+    /** Milliseconds until the deadline, from now. */
+    fun remainingMs(nanoTime: Long = System.nanoTime()): Long = deadlineMs - (nanoTime - startedNanos) / 1_000_000
+
+    companion object Key : CoroutineContext.Key<ResolveDeadline>
 }
 
 /** Nothing is in the build: every call fails (tests that do not touch Mornye, and a build without it). */
@@ -38,7 +57,7 @@ object NoMornyeTransport : MornyeTransport {
     override suspend fun search(addon: InstalledAddon, query: String, limit: Int): SearchResponse =
         throw MornyeException(MornyeTrouble.Missing("Mornye extensions are not available"))
 
-    override suspend fun stream(addon: InstalledAddon, id: String): StreamInfo =
+    override suspend fun stream(addon: InstalledAddon, id: String, request: StreamRequest): StreamInfo =
         throw MornyeException(MornyeTrouble.Missing("Mornye extensions are not available"))
 }
 
@@ -51,20 +70,56 @@ class EngineMornyeTransport @Inject constructor(
 
     override suspend fun search(addon: InstalledAddon, query: String, limit: Int): SearchResponse {
         val key = keyOf(addon)
-        return SearchResponse(tracks = engine.search(key, query, limit).mapNotNull(::trackOf))
+        // Finding and matching the song has the budget any add-on has; the preparation comes after, with its own.
+        val found = try {
+            withTimeoutOrNull(SEARCH_MS) { engine.search(key, query, limit) }
+        } catch (e: MornyeException) {
+            refreshWhenVerifying(e)
+            throw e
+        } ?: throw MornyeException(MornyeTrouble.Failed("the search took too long"))
+        return SearchResponse(tracks = found.mapNotNull(::trackOf))
     }
 
-    override suspend fun stream(addon: InstalledAddon, id: String): StreamInfo {
-        val prepared = plays.prepare(keyOf(addon), id, quality = null, waitMs = PREPARE_MS)
+    override suspend fun stream(addon: InstalledAddon, id: String, request: StreamRequest): StreamInfo {
+        val key = keyOf(addon)
+        val waitMs = prepareBudgetMs(coroutineContext[ResolveDeadline]?.remainingMs())
+        // No time left for the sources after it: this one steps aside (a miss, not a failure of the extension).
+        if (waitMs <= 0) throw MornyeException(MornyeTrouble.Unavailable("no time left to prepare the song"))
+        val options = engine.installed.value.firstOrNull { it.key == key }?.qualityOptions
+        val quality = options?.let { MornyeQuality.pick(it, request) }
+        val prepared = try {
+            plays.prepare(key, id, quality, waitMs)
+        } catch (e: MornyeException) {
+            refreshWhenVerifying(e)
+            throw e
+        }
         return streamInfoOf(prepared.uri, prepared.download, declared = addon.manifest.stream?.knownTiers.orEmpty())
+    }
+
+    /** An extension that now needs its verification page is not ready any more: the list is read again so it leaves the sources. */
+    private suspend fun refreshWhenVerifying(e: MornyeException) {
+        if (e.trouble is MornyeTrouble.Verify) runCatching { engine.refreshState() }
     }
 
     private fun keyOf(addon: InstalledAddon): String =
         MornyeAddons.keyOf(addon) ?: throw MornyeException(MornyeTrouble.Missing("Not a Mornye extension"))
 
     companion object {
-        /** How long a song may take to become readable. The resolve deadline is 45 s; the rung's budget is shorter. */
-        const val PREPARE_MS = 25_000L
+        /** Finding the song: the budget any add-on has for it. */
+        const val SEARCH_MS = 6_000L
+
+        /** The most a song may take to become readable. */
+        const val MAX_PREPARE_MS = 20_000L
+
+        /** What the sources after this one need of the play's resolve deadline (JioSaavn, then YouTube). */
+        const val RESERVE_MS = 10_000L
+
+        /**
+         * How long a song may take to become readable: [MAX_PREPARE_MS], or less so that [RESERVE_MS] of the play's
+         * [remainingMs] is left to the sources after it (null: no deadline in force). Zero or less: no time for it.
+         */
+        internal fun prepareBudgetMs(remainingMs: Long?): Long =
+            if (remainingMs == null) MAX_PREPARE_MS else (remainingMs - RESERVE_MS).coerceAtMost(MAX_PREPARE_MS)
 
         /** A search row as an add-on's track; one with no title or artist is no use to the matcher. */
         internal fun trackOf(song: MornyeSong): Track? {

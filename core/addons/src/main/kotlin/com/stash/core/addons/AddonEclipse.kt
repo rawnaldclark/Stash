@@ -42,7 +42,8 @@ object AddonEclipse {
     /** The reason a BitChord-only add-on is refused with (the Add screen's words). */
     const val ONLY_BITCHORD = "This add-on only works in BitChord"
 
-    private val MANIFEST_ID = Regex("^[a-z0-9][a-z0-9.-]{0,63}$")
+    // `mornye.` ids are Mornye extensions' (core:addons MornyeAddons): a manifest read over HTTP cannot take one.
+    private val MANIFEST_ID = Regex("^(?!mornye\\.)[a-z0-9][a-z0-9.-]{0,63}$")
     private val ISRC = Regex("^[A-Za-z0-9]{12}$")
     private val KBPS = Regex("(\\d+)\\s*kbps", RegexOption.IGNORE_CASE)
 

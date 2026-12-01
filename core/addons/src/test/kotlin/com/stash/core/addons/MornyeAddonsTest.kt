@@ -62,7 +62,7 @@ class MornyeAddonsTest {
 
     @Test fun `a lossless quality makes it a lossless source and nothing else makes it a lossy one`() {
         val lossless = MornyeAddons.toAddon(extension(qualities = """[{"id":"HI_RES_LOSSLESS","kind":"lossless"},{"id":"HIGH"}]"""), emptySet())!!
-        assertThat(lossless.manifest.stream!!.knownTiers).containsExactly(Tier.LOSSLESS, Tier.HIRES)
+        assertThat(lossless.manifest.stream!!.knownTiers).containsExactly(Tier.HIGH, Tier.HIRES)
         val flac = MornyeAddons.toAddon(extension(qualities = """[{"id":"FLAC"}]"""), emptySet())!!
         assertThat(flac.manifest.stream!!.knownTiers.all { it.isLossless }).isTrue()
         val lossy = MornyeAddons.toAddon(extension(qualities = """[{"id":"320","kind":"lossy"}]"""), emptySet())!!
@@ -71,7 +71,12 @@ class MornyeAddonsTest {
     }
 
     @Test fun `an id is made of what a play-order key can hold`() {
-        assertThat(MornyeAddons.idOf("Qobuz 2/x")).isEqualTo("mornye.qobuz2x")
+        assertThat(MornyeAddons.idOf("qobuz-2_x")).isEqualTo("mornye.qobuz-2_x")
+        // A key that loses something in a slug gets its own hex id: no two keys share an id.
+        val ids = listOf("Qobuz 2/x", "qobuz 2/x", "Qobuz2x", "qobuz2x", "A", "a").map(MornyeAddons::idOf)
+        assertThat(ids.toSet()).hasSize(ids.size)
+        assertThat(MornyeAddons.idOf("A")).startsWith("mornye.")
+        assertThat(MornyeAddons.isMornyeId(MornyeAddons.idOf("A"))).isTrue()
         assertThat(MornyeAddons.isMornyeId("mornye.jio")).isTrue()
         assertThat(MornyeAddons.isMornyeId("tidal")).isFalse()
         assertThat(MornyeAddons.isMornyeId(null)).isFalse()

@@ -209,4 +209,40 @@ class MornyeDataSourceTest {
         assertThat(source.read(ByteArray(4), 0, 0)).isEqualTo(0)
         assertThrows(IOException::class.java) { source.read(ByteArray(4), 0, 4) }
     }
+
+    @Test fun `an interrupted reader stops at once, and the song is let go after the grace`() {
+        val backend = Backend("0123456789abcdef".toByteArray()).apply { alwaysTryAgain = true }
+        val (source, plays) = source(backend, graceMs = 50)
+        val uri = uriFor(plays)
+        source.open(DataSpec(Uri.parse(uri)))
+        val outcome = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val reader = Thread {
+            try {
+                source.read(ByteArray(8), 0, 8)
+            } catch (e: Throwable) {
+                outcome.set(e)
+            } finally {
+                source.close()
+            }
+        }
+        reader.start()
+        Thread.sleep(100)
+        reader.interrupt() // what the player does to cancel a load
+        reader.join(2_000)
+        assertThat(reader.isAlive).isFalse()
+        assertThat(outcome.get()).isInstanceOf(java.io.InterruptedIOException::class.java)
+        waitFor("the song is let go") { releases(backend) == 1 }
+    }
+
+    @Test fun `a failed read says nothing the extension wrote and keeps no cause`() {
+        val backend = Backend("0123456789abcdef".toByteArray())
+        val (source, plays) = source(backend)
+        val uri = uriFor(plays)
+        source.open(DataSpec(Uri.parse(uri)))
+        backend.failReads = true
+        val thrown = assertThrows(IOException::class.java) { source.read(ByteArray(8), 0, 8) }
+        assertThat(thrown.cause).isNull()
+        assertThat(thrown.message).doesNotContain("extension wrote")
+        source.close()
+    }
 }

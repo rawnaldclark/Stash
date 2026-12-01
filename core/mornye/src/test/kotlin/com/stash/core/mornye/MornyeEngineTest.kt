@@ -211,7 +211,8 @@ class MornyeEngineTest {
         assertThrows(IOException::class.java) { engine.readAt("tok", 0, buffer, 3, 2) }
         assertThrows(IOException::class.java) { engine.readAt("tok", 0, buffer, 0, -2) }
         assertThrows(IOException::class.java) { engine.readAt("broken", 0, buffer, 0, 1) }
-        assertThat(backend.reads.map { it[0] }).containsExactly("broken")
+        assertThrows(IOException::class.java) { engine.readAt("minus", 0, buffer, 0, 1) }
+        assertThat(backend.reads.map { it[0] }).containsExactly("broken", "minus").inOrder()
     }
 
     @Test fun `a slow download answers try again, which is not the end of the song`() {

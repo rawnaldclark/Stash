@@ -390,7 +390,10 @@ class MornyeEngine(
             throw IOException("The buffer cannot hold that read")
         }
         if (length == 0) return 0
-        return backend.readAt(token, offset, buffer, bufferOffset, length, waitMs.coerceIn(0, MAX_READ_WAIT_MS))
+        val read = backend.readAt(token, offset, buffer, bufferOffset, length, waitMs.coerceIn(0, MAX_READ_WAIT_MS))
+        // 0 is the end of the song and [READ_TRY_AGAIN] is "not yet"; any other negative is not an answer to read as an end.
+        if (read < 0 && read != READ_TRY_AGAIN) throw IOException("The Mornye song could not be read")
+        return read
     }
 
     /** Stops every download and closes the engine (it opens again on the next call). */

@@ -30,6 +30,7 @@ class FakeMornyeBackend(override val isAvailable: Boolean = true) : MornyeBacken
         reads += listOf(token, offset, bufferOffset, length, waitMs)
         if (token == "broken") throw IOException("no bytes")
         if (token == "slow") return MornyeBackend.TRY_AGAIN
+        if (token == "minus") return -7
         if (offset >= bytes.size) return 0
         val n = minOf(length, bytes.size - offset.toInt())
         bytes.copyInto(buffer, bufferOffset, offset.toInt(), offset.toInt() + n)

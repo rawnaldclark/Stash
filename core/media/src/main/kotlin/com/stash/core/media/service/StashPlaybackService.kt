@@ -823,7 +823,7 @@ class StashPlaybackService : MediaLibraryService() {
             },
             // An add-on's stream plays on the add-on media client: no fetch from the user's own
             // network, whatever the add-on answered (add-ons plan phase 4 §2.6).
-            addonDataSourceFactory = com.stash.core.media.streaming.AddonPlayback.dataSourceFactory(addonClient, mornyeDataSources),
+            addonDataSourceFactory = com.stash.core.media.streaming.AddonPlayback.dataSourceFactory(addonClient, mornyeDataSources.takeIf { it.available }),
             isAddonOrigin = { item ->
                 val scheme = item.localConfiguration?.uri?.scheme?.lowercase()
                 val origin = item.mediaMetadata.extras?.getString(EXTRA_STREAM_ORIGIN)

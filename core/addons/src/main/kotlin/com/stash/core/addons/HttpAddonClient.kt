@@ -426,7 +426,7 @@ class HttpAddonClient @Inject constructor(
         if (declared.isNotEmpty() && declared.none { it in request.minTier..request.tier }) {
             return AddonResult.Failed(AddonFailure.Refused(ErrorCode.QUALITY_UNAVAILABLE, 404, null, null))
         }
-        val result = inProcess(addon, route, paced, circuit) { mornye.stream(addon, id) }
+        val result = inProcess(addon, route, paced, circuit) { mornye.stream(addon, id, request) }
         val info = (result as? AddonResult.Ok)?.value ?: return result
         if (!request.allows(info)) {
             return AddonResult.Failed(AddonFailure.Refused(ErrorCode.QUALITY_UNAVAILABLE, 404, null, null, held = HeldStream(info)))

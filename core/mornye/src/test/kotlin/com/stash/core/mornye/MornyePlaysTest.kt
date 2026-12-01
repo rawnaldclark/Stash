@@ -31,7 +31,7 @@ class MornyePlaysTest {
     /** A library where every download is a new job `jobN`, readable at once. */
     private fun backend() = FakeMornyeBackend().apply {
         replies["startDownload"] = { status("job${jobs.incrementAndGet()}", playable = false) }
-        replies["status"] = { args -> status(args["token"]!!.jsonPrimitive.content) }
+        replies["status"] = { args -> status(args["token"]!!.jsonPrimitive.content, finished = true) }
         replies["awaitReady"] = { args -> status(args["token"]!!.jsonPrimitive.content) }
     }
 
@@ -156,5 +156,43 @@ class MornyePlaysTest {
         plays.prepare("jio", "b", null, 5_000)
         plays.releaseAll()
         assertThat(released(backend)).containsExactly("job1", "job2")
+    }
+
+    @Test fun `opening one song lets go of the songs prepared and never played, but the newest`() = runBlocking<Unit> {
+        val backend = backend()
+        val plays = plays(backend)
+        val played = plays.prepare("jio", "a", null, 5_000)   // job1
+        plays.prepare("jio", "b", null, 5_000)                // job2 skipped
+        plays.prepare("jio", "c", null, 5_000)                // job3 skipped
+        plays.prepare("jio", "d", null, 5_000)                // job4 the newest look-ahead
+        val lease = plays.open(played.handle)
+        assertThat(released(backend)).containsExactly("job2", "job3")
+        lease.close()
+    }
+
+    @Test fun `a look-ahead still downloading after its pending time is left to finish, then let go`() = runBlocking<Unit> {
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        val backend = backend().apply {
+            replies["status"] = { args -> status(args["token"]!!.jsonPrimitive.content, finished = !running.get()) }
+        }
+        val plays = MornyePlays(engine(backend), scope, pendingMs = 50, graceMs = 60_000, runningCheckMs = 30)
+        plays.prepare("jio", "a", null, 5_000)
+        delay(300)
+        assertThat(released(backend)).isEmpty()
+        running.set(false)
+        waitFor("the finished look-ahead is let go") { released(backend) == listOf("job1") }
+    }
+
+    @Test fun `a read that failed lets the job go and the next open starts the song again`() = runBlocking<Unit> {
+        val backend = backend()
+        val plays = plays(backend)
+        val prepared = plays.prepare("jio", "a", null, 5_000)
+        val lease = plays.open(prepared.handle)
+        lease.failed()
+        lease.close()
+        waitFor("the dead job is let go") { released(backend) == listOf("job1") }
+        val again = plays.open(prepared.handle)
+        assertThat(again.token).isEqualTo("job2")
+        again.close()
     }
 }

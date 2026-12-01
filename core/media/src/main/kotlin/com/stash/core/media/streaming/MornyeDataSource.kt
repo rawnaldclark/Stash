@@ -14,6 +14,7 @@ import com.stash.core.mornye.MornyeLease
 import com.stash.core.mornye.MornyeLog
 import com.stash.core.mornye.MornyePlays
 import java.io.IOException
+import java.io.InterruptedIOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
@@ -59,8 +60,8 @@ class MornyeDataSource(
             val taken = try {
                 runBlocking { plays.open(handle) }
             } catch (e: MornyeException) {
-                // The engine's words are an extension's: kept out of the message (the cause is the safe-messaged exception).
-                throw IOException("The Mornye song could not be opened (${MornyeLog.safe(e.trouble)})", e)
+                // What the exception says is an extension's words, made safe: no cause is kept, so nothing else can print them.
+                throw IOException("The Mornye song could not be opened (${MornyeLog.safe(e.trouble)})")
             } catch (e: InterruptedException) {
                 // The player cancelled the load: the thread's flag stays set for it.
                 Thread.currentThread().interrupt()
@@ -90,21 +91,33 @@ class MornyeDataSource(
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
         val held = lease ?: throw IOException("The Mornye source is closed")
         val want = if (bytesRemaining == C.LENGTH_UNSET.toLong()) length else minOf(length.toLong(), bytesRemaining).toInt()
-        val waitingSince = nanoTime()
+        var lastProgress = nanoTime()
+        var seenWritten = -1L
         while (true) {
-            if (closed) throw IOException("The Mornye source was closed")
+            // The player cancels a load by interrupting its thread, and only closes the source after the load returns: so
+            // both are looked at here, at the start of every slice.
+            if (closed || Thread.currentThread().isInterrupted) throw InterruptedIOException("The Mornye source was cancelled")
             val read = try {
                 engine.readAt(held.token, position, buffer, offset, want, readWaitMs)
             } catch (e: IOException) {
-                // Said the same way for every failure of the song; an extension's words are not repeated.
-                throw IOException("The Mornye song could not be read", e)
+                // The song cannot be read (the download failed, the job is gone): its job is let go, so the next open of
+                // the address starts it again. No cause is kept: the engine's message may hold an extension's words.
+                held.failed()
+                throw IOException("The Mornye song could not be read")
             }
             when {
                 read == MornyeEngine.READ_TRY_AGAIN -> {
-                    // Still coming in. Bounded here, whatever the engine's own stall limit is.
-                    if ((nanoTime() - waitingSince) / 1_000_000 > stallMs) throw IOException("The Mornye song stopped coming in")
+                    // Still coming in. The stall is time without a new byte arriving, not time waited: a slow download that
+                    // goes on is no stall. Bounded here, whatever the engine's own limit is.
+                    val written = writtenSoFar(held)
+                    if (written > seenWritten) {
+                        seenWritten = written
+                        lastProgress = nanoTime()
+                    } else if ((nanoTime() - lastProgress) / 1_000_000 > stallMs) {
+                        throw IOException("The Mornye song stopped coming in")
+                    }
                 }
-                read <= 0 -> return C.RESULT_END_OF_INPUT
+                read == 0 -> return C.RESULT_END_OF_INPUT
                 else -> {
                     position += read
                     if (bytesRemaining != C.LENGTH_UNSET.toLong()) bytesRemaining -= read
@@ -113,6 +126,17 @@ class MornyeDataSource(
                 }
             }
         }
+    }
+
+    /** How many bytes of the song have arrived; a failed download is a failed read (no words of the extension's kept). */
+    private fun writtenSoFar(held: MornyeLease): Long = try {
+        runBlocking { engine.status(held.token).written }
+    } catch (e: MornyeException) {
+        held.failed()
+        throw IOException("The Mornye song could not be read")
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw InterruptedIOException("The Mornye source was cancelled")
     }
 
     override fun getUri(): Uri? = uri
@@ -141,6 +165,9 @@ class MornyeDataSource(
         private val plays: MornyePlays,
         private val engine: MornyeEngine,
     ) : DataSource.Factory {
+        /** Whether Mornye is on in this build (and its library is there): when it is not, nothing here is wired in. */
+        val available: Boolean get() = engine.isAvailable
+
         override fun createDataSource(): DataSource = MornyeDataSource(plays, engine)
     }
 

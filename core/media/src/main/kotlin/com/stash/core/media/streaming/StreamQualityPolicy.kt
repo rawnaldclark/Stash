@@ -73,6 +73,9 @@ class StreamQualityPolicy @Inject constructor(
      */
     suspend fun dataSaverApplies(): Boolean = snapshot().dataSaver
 
+    /** Whether the active network is metered, whatever the Data saver switch says. */
+    suspend fun isMetered(): Boolean = connectivity.isMetered()
+
     /**
      * What the lossy rungs (JioSaavn, YouTube) ask for. Read here, not from the preferences, so the
      * cache-clearing below sees a flip of the switch, the Lossless switch or the network too.

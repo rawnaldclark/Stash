@@ -44,7 +44,7 @@ class MornyeClientTest {
             return next() as SearchResponse
         }
 
-        override suspend fun stream(addon: InstalledAddon, id: String): StreamInfo {
+        override suspend fun stream(addon: InstalledAddon, id: String, request: StreamRequest): StreamInfo {
             streams += id
             return next() as StreamInfo
         }

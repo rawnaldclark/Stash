@@ -134,6 +134,9 @@ class AddonStreamRung internal constructor(
     /** Added by the user. Where it is asked is the play order's call (`PlayOrder`). */
     val userAdded: Boolean get() = addon.userAdded
 
+    /** A Mornye extension: it downloads the song to play it, so a look-ahead on a metered network leaves it out. */
+    val isMornye: Boolean get() = addon.dialect == AddonDialect.MORNYE
+
     /** A metered add-on (its manifest lists `quota`): a look-ahead never spends its allowance. */
     val spendsQuota: Boolean get() = addon.offers(Resource.QUOTA)
 
@@ -202,10 +205,11 @@ class AddonStreamRung internal constructor(
         const val UNOFFICIAL_PLAY_BUDGET_MS = 6_000L
 
         /**
-         * The same for a Mornye extension: it finds the song, downloads it until it can be read (a few seconds, up to
-         * ten for a song whose pieces are joined), and only then answers. The resolve deadline (45 s) is the real limit.
+         * The same for a Mornye extension: finding the song has the usual 6 s, then it downloads the song until it can be
+         * read (up to 20 s, and less when the play's resolve deadline is nearer: [com.stash.core.addons.ResolveDeadline]), and
+         * only then answers, so JioSaavn and YouTube always get their turn inside the 45 s deadline.
          */
-        const val MORNYE_PLAY_BUDGET_MS = 30_000L
+        const val MORNYE_PLAY_BUDGET_MS = 28_000L
 
         /** SPEC.md 5.3: with no `expiresAt`, a stream is good for 30 minutes. */
         private const val DEFAULT_TTL_MS = 30 * 60_000L

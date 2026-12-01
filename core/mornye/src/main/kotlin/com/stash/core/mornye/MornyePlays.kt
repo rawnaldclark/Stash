@@ -1,6 +1,7 @@
 package com.stash.core.mornye
 
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -21,14 +22,18 @@ import kotlinx.coroutines.withContext
  * (the cache cap cannot evict a song a job holds). So a URL names a *song* by a handle of its own, and this class keeps
  * the job behind it exactly as long as someone needs it:
  *
- * - [prepare] starts the download, waits until it can be read, and leaves it *pending* for [pendingMs]: a stream that is
- *   resolved and never played (a look-ahead the listener skips, an answer held for a lower quality) lets its job go then.
+ * - [prepare] starts the download, waits until it can be read, and leaves it *pending*: a stream that is resolved and never
+ *   played (a look-ahead the listener skips, an answer held for a lower quality) lets its job go after [pendingMs] — unless
+ *   the song is still downloading, then it is let finish into the ready cache first, and let go when it has.
  * - [open] takes a [MornyeLease] on it (the job is started again if it was let go: the song is then in the ready cache and
- *   starts at once). While a lease is out the job stays. When the last one is closed the job stays [graceMs] more (the
- *   player closes and re-opens at a seek), then it goes: a download still running is cancelled, and the song stays in the
- *   cache for the next play.
+ *   starts at once). While a lease is out the job stays. Opening one song lets go of the pending jobs of songs that were
+ *   never played, all but the newest (a look-ahead for the next song is wanted; a pile of skipped ones is not).
+ * - When the last lease is closed the job stays [graceMs] more (the player closes and re-opens at a seek), then it goes: a
+ *   download still running is cancelled, and a finished song stays in the cache for the next play.
+ * - A read that fails kills the job for good: the lease reports it ([MornyeLease.failed]) and the next open starts again.
  *
  * What a handle names ([key], [id], quality) is kept for as long as the stream URL may be used, a few hundred songs.
+ * Every engine call here is made under the lock of the one song it is about.
  */
 class MornyePlays(
     private val engine: MornyeEngine,
@@ -36,13 +41,18 @@ class MornyePlays(
     private val pendingMs: Long = PENDING_MS,
     private val graceMs: Long = GRACE_MS,
     private val songsKept: Int = SONGS_KEPT,
+    /** How often a look-ahead that is still downloading is looked at, after its pending time. */
+    private val runningCheckMs: Long = RUNNING_CHECK_MS,
 ) {
     /** A song a stream URL names, and the job behind it, if there is one. */
-    private class Entry(val key: String, val id: String, val quality: String?) {
+    private class Entry(val key: String, val id: String, val quality: String?, val seq: Long) {
         val lock = Mutex()
         var jobToken: String? = null
         var download: MornyeDownload? = null
         var leases = 0
+
+        /** A lease was ever taken: the song was (or is being) played, so it is not a look-ahead any more. */
+        var opened = false
         var timer: Job? = null
     }
 
@@ -54,6 +64,7 @@ class MornyePlays(
 
     private val tableLock = Mutex()
     private val entries = LinkedHashMap<String, Entry>()
+    private val sequence = AtomicLong()
 
     /**
      * Starts the song [id] of the extension [key] for playing and waits (at most [waitMs]) until it can be read. Throws
@@ -75,11 +86,11 @@ class MornyePlays(
             throw MornyeException(MornyeTrouble.Failed("the song took too long to download"))
         }
         val handle = newHandle()
-        val entry = Entry(key, id, quality).apply {
+        val entry = Entry(key, id, quality, sequence.incrementAndGet()).apply {
             jobToken = started.token
             download = ready
         }
-        entry.timer = scope.launch { expireAfter(entry, pendingMs) }
+        entry.timer = scope.launch { expireAfter(entry, pendingMs, keepRunning = true) }
         val evicted = tableLock.withLock {
             entries[handle] = entry
             evictOldIdle()
@@ -94,11 +105,11 @@ class MornyePlays(
      */
     suspend fun open(handle: String, waitMs: Long = REOPEN_WAIT_MS): MornyeLease {
         val entry = tableLock.withLock { entries[handle] } ?: throw IOException("This Mornye stream is not known any more")
-        entry.lock.withLock {
+        val lease = entry.lock.withLock {
             entry.timer?.cancel()
             entry.timer = null
             if (entry.jobToken == null) {
-                // Let go earlier: the song is in the ready cache (or is fetched again).
+                // Let go earlier (or died): the song is in the ready cache, or is fetched again.
                 val started = engine.startDownload(entry.key, entry.id, entry.quality, forPlayback = true)
                 val ready = try {
                     engine.awaitPlayable(started.token, waitMs)
@@ -117,8 +128,11 @@ class MornyePlays(
                 entry.download = ready
             }
             entry.leases++
-            return MornyeLease(handle, entry.jobToken!!, entry.download!!) { returned(entry) }
+            entry.opened = true
+            MornyeLease(handle, entry.jobToken!!, entry.download!!, { returned(entry) }, { died(entry, it) })
         }
+        letGoStalePending(except = entry)
+        return lease
     }
 
     /** A lease was closed: the last one starts the grace period. */
@@ -128,35 +142,93 @@ class MornyePlays(
                 entry.leases = (entry.leases - 1).coerceAtLeast(0)
                 if (entry.leases == 0) {
                     entry.timer?.cancel()
-                    entry.timer = scope.launch { expireAfter(entry, graceMs) }
+                    entry.timer = scope.launch { expireAfter(entry, graceMs, keepRunning = false) }
                 }
             }
         }
     }
 
-    /** After [ms], if no lease is out, lets the job go (a running download is cancelled; the song stays cached). */
-    private suspend fun expireAfter(entry: Entry, ms: Long) {
+    /** A read of the job [token] failed for good: it is let go now, so the next open starts the song again. */
+    private fun died(entry: Entry, token: String) {
+        scope.launch {
+            val dead = entry.lock.withLock {
+                if (entry.jobToken == token) entry.jobToken.also { entry.jobToken = null } else null
+            }
+            dead?.let { letGo(it) }
+        }
+    }
+
+    /**
+     * After [ms], if no lease is out, lets the job go (a running download is cancelled; the song stays cached). With
+     * [keepRunning] a download that is still coming in is left to finish into the cache first, and let go when it has
+     * (or has failed).
+     */
+    private suspend fun expireAfter(entry: Entry, ms: Long, keepRunning: Boolean) {
         delay(ms)
-        val token = entry.lock.withLock {
-            if (entry.leases > 0) return
-            entry.jobToken.also {
+        while (true) {
+            val token = entry.lock.withLock {
+                if (entry.leases > 0) return
+                entry.jobToken ?: return
+            }
+            if (keepRunning) {
+                val running = try {
+                    !engine.status(token).finished
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: MornyeException) {
+                    false
+                }
+                if (running) {
+                    delay(runningCheckMs)
+                    continue
+                }
+            }
+            val gone = entry.lock.withLock {
+                if (entry.leases > 0 || entry.jobToken != token) return
                 entry.jobToken = null
                 entry.timer = null
+                token
             }
+            letGo(gone)
+            return
         }
-        token?.let { letGo(it) }
+    }
+
+    /**
+     * Songs prepared and never played, but the newest one: a look-ahead for the next song is wanted, a pile of skipped ones
+     * is not. Their jobs are let go (a running download is cancelled).
+     */
+    private suspend fun letGoStalePending(except: Entry) {
+        val pending = tableLock.withLock { entries.values.filter { it !== except && !it.opened } }
+        if (pending.size <= 1) return
+        val newest = pending.maxByOrNull { it.seq }
+        for (entry in pending) {
+            if (entry === newest) continue
+            val token = entry.lock.withLock {
+                if (entry.opened || entry.leases > 0) return@withLock null
+                entry.timer?.cancel()
+                entry.timer = null
+                entry.jobToken.also { entry.jobToken = null }
+            }
+            token?.let { letGo(it) }
+        }
     }
 
     /** The oldest songs beyond [songsKept] that nobody holds; their jobs are returned to be let go. Call with [tableLock] held. */
-    private fun evictOldIdle(): List<String> {
+    private suspend fun evictOldIdle(): List<String> {
         val gone = mutableListOf<String>()
         val it = entries.entries.iterator()
         while (entries.size > songsKept && it.hasNext()) {
             val (_, entry) = it.next()
-            if (entry.leases > 0) continue
-            entry.timer?.cancel()
-            entry.jobToken?.let(gone::add)
-            it.remove()
+            // Under the song's own lock (table, then song: the one order used anywhere).
+            val taken = entry.lock.withLock {
+                if (entry.leases > 0) return@withLock false
+                entry.timer?.cancel()
+                entry.jobToken?.let(gone::add)
+                entry.jobToken = null
+                true
+            }
+            if (taken) it.remove()
         }
         return gone
     }
@@ -170,8 +242,10 @@ class MornyePlays(
     suspend fun releaseAll() {
         val all = tableLock.withLock { entries.values.toList().also { entries.clear() } }
         for (entry in all) {
-            entry.timer?.cancel()
-            val token = entry.lock.withLock { entry.jobToken.also { entry.jobToken = null } }
+            val token = entry.lock.withLock {
+                entry.timer?.cancel()
+                entry.jobToken.also { entry.jobToken = null }
+            }
             token?.let { letGo(it) }
         }
     }
@@ -183,11 +257,14 @@ class MornyePlays(
         const val SCHEME = "stash-mornye"
         const val URI_PREFIX = "$SCHEME://play/"
 
-        /** A stream that is made and not played lets its job go after this. */
+        /** A stream that is made and not played lets its job go after this (a download still running first finishes). */
         const val PENDING_MS = 2 * 60_000L
 
         /** After the last lease closes, the job stays this long: a seek closes and opens the source again. */
-        const val GRACE_MS = 30_000L
+        const val GRACE_MS = 5_000L
+
+        /** How often a look-ahead still downloading is looked at, once its pending time is over. */
+        const val RUNNING_CHECK_MS = 10_000L
 
         /** Songs a URL can still name. */
         const val SONGS_KEPT = 128
@@ -196,7 +273,8 @@ class MornyePlays(
         const val REOPEN_WAIT_MS = 30_000L
 
         /** The handle in a stream URL of ours, or null. */
-        fun handleOf(uri: String): String? = uri.takeIf { it.startsWith(URI_PREFIX) }?.removePrefix(URI_PREFIX)?.substringBefore('?')?.takeIf { it.isNotEmpty() }
+        fun handleOf(uri: String): String? =
+            uri.takeIf { it.startsWith(URI_PREFIX) }?.removePrefix(URI_PREFIX)?.substringBefore('?')?.takeIf { it.isNotEmpty() }
     }
 }
 
@@ -210,10 +288,16 @@ class MornyeLease internal constructor(
     val token: String,
     val download: MornyeDownload,
     private val onClose: () -> Unit,
+    private val onFailed: (token: String) -> Unit = {},
 ) {
     @Volatile
     var closed: Boolean = false
         private set
+
+    /** A read of this song failed for good: its job is let go, and the next open of the URL starts the song again. */
+    fun failed() {
+        onFailed(token)
+    }
 
     fun close() {
         if (closed) return

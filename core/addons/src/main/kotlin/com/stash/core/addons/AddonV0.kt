@@ -31,7 +31,8 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object AddonV0 {
 
-    private val MANIFEST_ID = Regex("^[a-z0-9][a-z0-9.-]{0,63}$")
+    // `mornye.` ids are Mornye extensions' (core:addons MornyeAddons): a manifest read over HTTP cannot take one.
+    private val MANIFEST_ID = Regex("^(?!mornye\\.)[a-z0-9][a-z0-9.-]{0,63}$")
     private val V0_RESOURCES = setOf("search", "resolve", "stream", "lyrics", "album", "artist", "catalog")
     private val MIME = Regex("^audio/[A-Za-z0-9_.+-]+(\\s*;[^\\u0000-\\u001f]*)?$")
 

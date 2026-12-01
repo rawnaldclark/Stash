@@ -28,7 +28,7 @@ object MornyeModule {
     /** What each stream URL of an extension's song names, and the engine jobs behind them (see [MornyePlays]). */
     @Provides
     @Singleton
-    fun provideMornynePlays(engine: MornyeEngine): MornyePlays =
+    fun provideMornyePlays(engine: MornyeEngine): MornyePlays =
         MornyePlays(engine, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     @Provides

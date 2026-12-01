@@ -74,6 +74,8 @@ internal object MornyeSelfTest {
         val removeOnly = spec.startsWith("remove:")
         val name = spec.substringAfter(':')
         if (removeOnly) {
+            // A name is needed: an empty one would match, and remove, every extension.
+            if (name.isBlank()) return
             engine.refreshState().installed.filter { it.name.contains(name, true) || it.displayName.contains(name, true) }
                 .forEach { engine.remove(it.key); Log.i(TAG, "rig[$name]: removed") }
             return
