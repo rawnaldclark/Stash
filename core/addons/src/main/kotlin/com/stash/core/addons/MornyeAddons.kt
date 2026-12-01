@@ -25,7 +25,18 @@ import kotlinx.serialization.json.JsonElement
  * An extra add-on as Settings › Add-ons lists it: its [id] (the play-order key is `addon:<id>`), name and version. Listed
  * whether or not it is switched off, so a switch can always be flipped back.
  */
-data class ExtraListing(val id: String, val name: String, val version: String)
+data class ExtraListing(
+    val id: String,
+    val name: String,
+    val version: String,
+    /** The engine's key for it, to open its verification page; null for an add-on that has none. */
+    val key: String? = null,
+    /** Set when it is not a source yet for want of this: the row says so and offers the page. */
+    val needs: ExtraNeeds? = null,
+)
+
+/** What an extension that is not ready waits for, from the engine's access state. */
+enum class ExtraNeeds { VERIFYING, SIGN_IN }
 
 /** Add-ons that come from somewhere other than manifests read over HTTP: merged into the registry's list. */
 interface ExtraAddons {
@@ -89,10 +100,7 @@ class MornyeAddons @Inject constructor(
         }
         scope.launch(Dispatchers.Default) {
             // Every extension that could be a source (ready), switched off in the play order or not.
-            engine.installed.collect { installed ->
-                listing.value = inOrder(installed).mapNotNull { toAddon(it, emptySet()) }
-                    .map { ExtraListing(it.id, it.manifest.name, it.manifest.version) }
-            }
+            engine.installed.collect { installed -> listing.value = listingOf(installed) }
         }
     }
 
@@ -127,6 +135,27 @@ class MornyeAddons @Inject constructor(
         /** Extensions as the PC lists them: the newest installed first, then by key. */
         internal fun inOrder(installed: List<MornyeExtension>): List<MornyeExtension> =
             installed.sortedWith(compareByDescending<MornyeExtension> { it.installedAt }.thenBy { it.key })
+
+        /**
+         * The rows Settings › Add-ons shows: every extension that could be a source (ready, switched off in the play order
+         * or not), and each one that is on but waits for its verification or sign-in, with what it waits for.
+         */
+        internal fun listingOf(installed: List<MornyeExtension>): List<ExtraListing> = inOrder(installed).mapNotNull { x ->
+            toAddon(x, emptySet())?.let { ExtraListing(it.id, it.manifest.name, it.manifest.version, key = x.key) }
+                ?: needsOf(x)?.let { needs ->
+                    ExtraListing(idOf(x.key), x.displayName.ifBlank { x.name }, x.version, key = x.key, needs = needs)
+                }
+        }
+
+        /** What an extension that is on and able to play waits for, or null (ready, off, or waiting for something else). */
+        internal fun needsOf(x: MornyeExtension): ExtraNeeds? {
+            if (!x.enabled || !x.playable || x.access.ready || x.access.verified) return null
+            return when (x.access.kind) {
+                "verification" -> ExtraNeeds.VERIFYING
+                "login" -> ExtraNeeds.SIGN_IN
+                else -> null
+            }
+        }
 
         /** The add-on for [extension], or null when it is not ready, is off, or is switched off in the play order. */
         internal fun toAddon(extension: MornyeExtension, off: Set<String>): InstalledAddon? {

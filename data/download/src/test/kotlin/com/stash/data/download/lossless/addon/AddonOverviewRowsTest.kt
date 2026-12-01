@@ -364,4 +364,22 @@ class AddonOverviewRowsTest {
         val state = build(extras = listOf(listing))
         assertThat(state.keys).contains("addon:mornye.jio")
     }
+
+    @Test fun `an extension that waits for its verification has a button's row, not a switch, and no place to be played from yet`() {
+        val verifying = com.stash.core.addons.ExtraListing(
+            "mornye.qobuz", "Qobuz", "2.0", key = "qobuz", needs = com.stash.core.addons.ExtraNeeds.VERIFYING,
+        )
+        val row = build(extras = listOf(verifying)).row("addon:mornye.qobuz")!!
+        assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_VERIFYING)
+        assertThat(row.extensionKey).isEqualTo("qobuz")
+        assertThat(row.canSwitch).isFalse()
+        assertThat(row.canRemove).isFalse()
+
+        val signIn = verifying.copy(needs = com.stash.core.addons.ExtraNeeds.SIGN_IN)
+        assertThat(build(extras = listOf(signIn)).row("addon:mornye.qobuz")!!.status).isEqualTo(AddonOverview.Status.NEEDS_SIGN_IN)
+
+        // A ready extension has no key to verify with.
+        val ready = com.stash.core.addons.ExtraListing("mornye.jio", "Jio", "1", key = "jio")
+        assertThat(build(extras = listOf(ready)).row("addon:mornye.jio")!!.extensionKey).isNull()
+    }
 }

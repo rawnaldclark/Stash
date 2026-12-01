@@ -1,0 +1,161 @@
+package com.stash.feature.settings.addons
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.stash.core.addons.MornyeVerifyUrls
+import com.stash.feature.settings.R
+
+/**
+ * A Mornye extension's verification (or sign-in) page in a WebView, the way Stash's Tidal check is shown
+ * ([TidalCheckScreen]). The page's address comes from the extension, so it is not trusted:
+ * - only http(s) pages are loaded, at the start and on EVERY navigation (a redirect, a link, a script): `intent:`, `file:`,
+ *   `javascript:`, `content:` and custom schemes are refused ([MornyeVerifyUrls.decide]);
+ * - the extension's callback is caught before it loads and handed to [onCaught]: it is never opened, and its scheme is
+ *   never handed to the system;
+ * - no file or content access, no second window, no bridge between the page's script and the app (script is on because
+ *   verification pages need it);
+ * - the WebView's cookies are shared with the app's other sign-ins (Spotify, YouTube), so NOTHING here wipes them: no
+ *   `removeAllCookies`, no clearing of any origin. What the extension itself keeps is the engine's, not this page's.
+ * No address is logged.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MornyeVerifyScreen(
+    page: String,
+    /** Whether the engine says this address is the extension's callback (decided on the page's thread, at once). */
+    isCallback: (String) -> Boolean,
+    onCaught: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    var caught by remember { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+
+    BackHandler(onBack = onDismiss)
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.apply {
+                stopLoading()
+                destroy()
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(stringResource(R.string.settings_addons_verify_screen_title)) },
+            navigationIcon = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) } },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+        )
+        if (loading && !failed) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
+        }
+        if (failed) {
+            Text(
+                text = stringResource(R.string.settings_addons_verify_unreachable),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+        Box(modifier = Modifier.weight(1f)) {
+            AndroidView(
+                factory = { context ->
+                    WebView(context).apply {
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            cacheMode = WebSettings.LOAD_NO_CACHE
+                            allowFileAccess = false
+                            allowContentAccess = false
+                            @Suppress("DEPRECATION")
+                            allowFileAccessFromFileURLs = false
+                            @Suppress("DEPRECATION")
+                            allowUniversalAccessFromFileURLs = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            setSupportMultipleWindows(false)
+                            javaScriptCanOpenWindowsAutomatically = false
+                        }
+                        webViewClient = object : WebViewClient() {
+                            /** True when the navigation is not to be loaded; a callback is handed over once. */
+                            private fun refuses(url: String): Boolean = when (MornyeVerifyUrls.decide(url, isCallback)) {
+                                MornyeVerifyUrls.Decision.ALLOW -> false
+                                MornyeVerifyUrls.Decision.BLOCK -> true
+                                MornyeVerifyUrls.Decision.CALLBACK -> {
+                                    if (!caught) {
+                                        caught = true
+                                        onCaught(url)
+                                    }
+                                    true
+                                }
+                            }
+
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                val url = request?.url?.toString() ?: return true
+                                return refuses(url)
+                            }
+
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                // A load that began some other way (a script, a form post): the same rule, stopped at once.
+                                if (url != null && url != "about:blank" && refuses(url)) {
+                                    view?.stopLoading()
+                                    return
+                                }
+                                loading = true
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                loading = false
+                            }
+
+                            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                if (request?.isForMainFrame == true) failed = true
+                            }
+
+                            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
+                                if (request?.isForMainFrame == true && isErrorStatus(errorResponse?.statusCode)) failed = true
+                            }
+                        }
+                        // The first address is held to the same rule: the flow only hands over an http(s) page, and so is this.
+                        if (MornyeVerifyUrls.isAllowedPage(page)) loadUrl(page) else failed = true
+                    }.also { webView = it }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
