@@ -31,13 +31,18 @@ class MornyeDataSourceTest {
         val tryAgains = AtomicInteger(0)
         @Volatile var alwaysTryAgain = false
         @Volatile var failReads = false
+
+        /** What the engine says of the bytes written so far: it grows with every ask while [growing]. */
+        val written = java.util.concurrent.atomic.AtomicLong(0)
+        @Volatile var growing = false
         val reads = CopyOnWriteArrayList<Long>()
 
         override fun call(method: String, argsJson: String): String {
             calls += method
+            if (method == "status" && growing) written.incrementAndGet()
             return when (method) {
                 "startDownload", "status", "awaitReady" ->
-                    """{"token":"job1","key":"jio","id":"t1","playable":true,"finished":false,"done":false,"written":0,"total":${data.size},"codec":"aac","content_type":"audio/mp4"}"""
+                    """{"token":"job1","key":"jio","id":"t1","playable":true,"finished":false,"done":false,"written":${written.get()},"total":${data.size},"codec":"aac","content_type":"audio/mp4"}"""
                 else -> "{}"
             }
         }
@@ -243,6 +248,32 @@ class MornyeDataSourceTest {
         val thrown = assertThrows(IOException::class.java) { source.read(ByteArray(8), 0, 8) }
         assertThat(thrown.cause).isNull()
         assertThat(thrown.message).doesNotContain("extension wrote")
+        source.close()
+    }
+
+    @Test fun `a download that goes on writing is no stall, however long it takes, and one that stops is`() {
+        val backend = Backend("0123456789abcdef".toByteArray()).apply { alwaysTryAgain = true; growing = true }
+        val (source, plays) = source(backend, stallMs = 150)
+        val uri = uriFor(plays)
+        source.open(DataSpec(Uri.parse(uri)))
+        val outcome = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val reader = Thread {
+            try {
+                source.read(ByteArray(8), 0, 8)
+            } catch (e: Throwable) {
+                outcome.set(e)
+            }
+        }
+        reader.start()
+        // Several stall limits go by while bytes keep arriving: still waiting.
+        Thread.sleep(600)
+        assertThat(reader.isAlive).isTrue()
+        assertThat(outcome.get()).isNull()
+        // Then the bytes stop: the stall limit applies from there.
+        backend.growing = false
+        reader.join(3_000)
+        assertThat(reader.isAlive).isFalse()
+        assertThat(outcome.get()).isInstanceOf(IOException::class.java)
         source.close()
     }
 }
