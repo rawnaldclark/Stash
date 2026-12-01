@@ -382,4 +382,15 @@ class AddonOverviewRowsTest {
         val ready = com.stash.core.addons.ExtraListing("mornye.jio", "Jio", "1", key = "jio")
         assertThat(build(extras = listOf(ready)).row("addon:mornye.jio")!!.extensionKey).isNull()
     }
+
+    @Test fun `a ready extension whose play came back verify-first says needs verifying, never needs a new link`() {
+        val ready = com.stash.core.addons.ExtraListing("mornye.qobuz", "Qobuz", "2.0", key = "qobuz")
+        val row = build(extras = listOf(ready), unauthorized = setOf("mornye.qobuz")).row("addon:mornye.qobuz")!!
+        assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_VERIFYING)
+        assertThat(row.extensionKey).isEqualTo("qobuz") // the button that opens its page
+        assertThat(row.canSwitch).isFalse()
+        // Once the page is passed the pause ends (forgive), and it is a plain working row again.
+        val again = build(extras = listOf(ready)).row("addon:mornye.qobuz")!!
+        assertThat(again.status).isEqualTo(AddonOverview.Status.WORKING)
+    }
 }

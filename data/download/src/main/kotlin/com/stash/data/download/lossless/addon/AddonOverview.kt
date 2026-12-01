@@ -339,7 +339,9 @@ class AddonOverview @Inject constructor(
                 val waiting = when (x.needs) {
                     com.stash.core.addons.ExtraNeeds.VERIFYING -> Status.NEEDS_VERIFYING
                     com.stash.core.addons.ExtraNeeds.SIGN_IN -> Status.NEEDS_SIGN_IN
-                    null -> null
+                    // A play that came back "verify first" (filed as unauthorized): the same words as one not verified yet,
+                    // and never "needs a new link" (an extension has no link). Passing the page ends the pause.
+                    null -> if (x.key != null && x.id in unauthorized) Status.NEEDS_VERIFYING else null
                 }
                 Row(
                     key = key, kind = Kind.ADDON, name = x.name, host = null, mark = Mark.NOT_MADE_BY_STASH,
