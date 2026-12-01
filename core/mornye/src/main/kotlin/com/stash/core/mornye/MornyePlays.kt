@@ -1,5 +1,6 @@
 package com.stash.core.mornye
 
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -64,6 +65,42 @@ class MornyePlays(
         val uri: String get() = URI_PREFIX + handle
     }
 
+    private val leasesOut = java.util.concurrent.atomic.AtomicInteger()
+    private val lastPreparedNs = AtomicLong(0)
+
+    /**
+     * Whether a play is going on or about to (a lease is out, or a song was prepared a moment ago): downloads to keep
+     * leave the engine's download slots to it ([MornyeKeeper]).
+     */
+    fun isBusy(): Boolean {
+        if (leasesOut.get() > 0) return true
+        val last = lastPreparedNs.get()
+        return last != 0L && System.nanoTime() - last < BUSY_AFTER_PREPARE_NS
+    }
+
+    /**
+     * The finished download of the song ([key], [id], [quality]) if a play of it left its file in the song cache, else
+     * null. For keeping it: the file is COPIED out of the cache (the play may still read it, and the cache owns it), so
+     * the song is not downloaded again. Never throws: any trouble reading the job says "not there".
+     */
+    suspend fun cachedDownload(key: String, id: String, quality: String?): MornyeDownload? {
+        val tokens = tableLock.withLock {
+            entries.values.filter { it.key == key && it.id == id && it.quality == quality }.mapNotNull { it.job.get() }
+        }
+        for (token in tokens) {
+            val now = try {
+                engine.status(token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                continue
+            }
+            val file = now.file?.let(::File) ?: continue
+            if (now.finished && now.done && now.failure == null && file.isFile && engine.isInReadyCache(file)) return now
+        }
+        return null
+    }
+
     private val tableLock = Mutex()
     private val entries = LinkedHashMap<String, Entry>()
     private val sequence = AtomicLong()
@@ -87,6 +124,7 @@ class MornyePlays(
             letGo(started.token)
             throw MornyeException(MornyeTrouble.Failed("the song took too long to download"))
         }
+        lastPreparedNs.set(System.nanoTime().let { if (it == 0L) 1L else it })
         val handle = newHandle()
         val entry = Entry(key, id, quality, sequence.incrementAndGet()).apply {
             job.set(started.token)
@@ -110,7 +148,11 @@ class MornyePlays(
         val lease = entry.lock.withLock {
             entry.timer?.cancel()
             entry.timer = null
-            if (entry.job.get() == null) {
+            // Read once: a failed read may drop the job at any moment, and the lease must get the token this open decided on.
+            val existing = entry.job.get()
+            val token = if (existing != null) {
+                existing
+            } else {
                 // Let go earlier (or died): the song is in the ready cache, or is fetched again.
                 val started = engine.startDownload(entry.key, entry.id, entry.quality, forPlayback = true)
                 val ready = try {
@@ -128,10 +170,12 @@ class MornyePlays(
                 }
                 entry.job.set(started.token)
                 entry.download = ready
+                started.token
             }
             entry.leases++
+            leasesOut.incrementAndGet()
             entry.opened = true
-            MornyeLease(handle, entry.job.get()!!, entry.download!!, { returned(entry) }, { died(entry, it) })
+            MornyeLease(handle, token, entry.download!!, { returned(entry) }, { died(entry, it) })
         }
         letGoStalePending(except = entry)
         return lease
@@ -139,6 +183,7 @@ class MornyePlays(
 
     /** A lease was closed: the last one starts the grace period. */
     private fun returned(entry: Entry) {
+        leasesOut.decrementAndGet()
         scope.launch {
             entry.lock.withLock {
                 entry.leases = (entry.leases - 1).coerceAtLeast(0)
@@ -272,6 +317,9 @@ class MornyePlays(
 
         /** How often a look-ahead still downloading is looked at, once its pending time is over. */
         const val RUNNING_CHECK_MS = 10_000L
+
+        /** A song prepared this recently still counts as a play about to start. */
+        private const val BUSY_AFTER_PREPARE_NS = 30_000_000_000L
 
         /** Songs a URL can still name. */
         const val SONGS_KEPT = 128

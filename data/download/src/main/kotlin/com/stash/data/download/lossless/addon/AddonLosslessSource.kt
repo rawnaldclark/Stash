@@ -169,7 +169,7 @@ class AddonLosslessSource internal constructor(
             coverArtUrl = ref.artwork,
             // The downloader's time limit comes from this ceiling, as for a file by URL.
             maxBytes = ceilingBytes(ceilingLengthMs(query.durationMs, query.durationReliable, ref.durationMs), null),
-            mornyeKeep = MornyeKeep(addon, ref.remoteId, request),
+            mornyeKeep = MornyeKeep(addon, ref.remoteId, request, query),
         )
     }
 

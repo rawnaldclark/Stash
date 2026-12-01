@@ -52,7 +52,7 @@ class MornyeClientTest {
         val keeps = CopyOnWriteArrayList<String>()
 
         override suspend fun keep(
-            addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File, onProgress: (Long, Long) -> Unit,
+            addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File, limits: KeepLimits, onProgress: (Long, Long) -> Unit,
         ): KeptSong {
             keeps += id
             return next() as KeptSong
@@ -132,18 +132,51 @@ class MornyeClientTest {
         assertThat(transport.keeps).isEmpty()
     }
 
-    @Test fun `a keep that fails is a failure the circuit knows, and a cancelled one is not`() = runBlocking<Unit> {
+    @Test fun `a cancelled keep is no failure of the extension`() = runBlocking<Unit> {
         val lossless = addon("""[{"id":"FLAC_16","kind":"lossless"}]""")
-        transport.next = { throw com.stash.core.mornye.MornyeException(com.stash.core.mornye.MornyeTrouble.Failed("boom")) }
-        val failure = failed(client.keepMornye(lossless, "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), java.io.File("x.flac")))
-        assertThat(failure).isNotEqualTo(AddonFailure.Paused)
-        assertThat(gate.told).containsExactly("failure")
-
         gate.told.clear()
         transport.next = { throw kotlinx.coroutines.CancellationException("stop") }
         val outcome = runCatching { client.keepMornye(lossless, "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), java.io.File("x.flac")) }
         assertThat(outcome.exceptionOrNull()).isInstanceOf(kotlinx.coroutines.CancellationException::class.java)
         assertThat(gate.told).isEmpty()
+    }
+
+    private fun keepOutcome(throwing: Throwable): Pair<AddonResult<KeptSong>, List<String>> = runBlocking {
+        gate.told.clear()
+        transport.next = { throw throwing }
+        val lossless = addon("""[{"id":"FLAC_16","kind":"lossless"}]""")
+        client.keepMornye(lossless, "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), java.io.File("x.flac")) to gate.told.toList()
+    }
+
+    @Test fun `only the extension's own faults reach its circuit when a keep fails`() {
+        val mornyeFailed = com.stash.core.mornye.MornyeTrouble.Failed("x")
+        // Ours: no report, no refusal of the song.
+        val ours = listOf<Pair<Throwable, AddonFailure>>(
+            java.io.IOException("disk full") to AddonFailure.Network,
+            com.stash.core.mornye.MornyeKeepException(com.stash.core.mornye.MornyeKeepException.Kind.LOCAL) to AddonFailure.Network,
+            com.stash.core.mornye.MornyeKeepException(com.stash.core.mornye.MornyeKeepException.Kind.TOO_SLOW) to AddonFailure.Timeout,
+            com.stash.core.mornye.MornyeException(mornyeFailed) to AddonFailure.Network,
+        )
+        for ((local, expected) in ours) {
+            val (result, told) = keepOutcome(local)
+            assertThat(failed(result)).isEqualTo(expected)
+            assertThat(told).isEmpty()
+        }
+        // A busy slot and no time left step aside: nothing reported either.
+        val (busy, busyTold) = keepOutcome(com.stash.core.mornye.MornyeKeepException(com.stash.core.mornye.MornyeKeepException.Kind.BUSY))
+        assertThat(failed(busy)).isEqualTo(AddonFailure.SteppedAside)
+        assertThat(busyTold).isEmpty()
+        // The extension's own: a rate limit, a page to verify, "cannot give it", a stall.
+        assertThat(keepOutcome(com.stash.core.mornye.MornyeException(com.stash.core.mornye.MornyeTrouble.RateLimited(30, "slow down"))).second)
+            .containsExactly("limited:30000")
+        assertThat(keepOutcome(com.stash.core.mornye.MornyeException(com.stash.core.mornye.MornyeTrouble.Unavailable("gone"))).second)
+            .containsExactly("answer")
+        assertThat(keepOutcome(com.stash.core.mornye.MornyeKeepException(com.stash.core.mornye.MornyeKeepException.Kind.STALLED)).second)
+            .containsExactly("failure")
+        // A file that is not what was asked for is the song's refusal (quality_unavailable), an answer and not a fault.
+        val (refused, told) = keepOutcome(MornyeKeepRefused("not a flac"))
+        assertThat((failed(refused) as AddonFailure.Refused).code).isEqualTo(ErrorCode.QUALITY_UNAVAILABLE)
+        assertThat(told).containsExactly("answer")
     }
 
     @Test fun `trouble reaches the circuit as it does for an add-on over HTTP`() = runBlocking<Unit> {

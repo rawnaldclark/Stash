@@ -109,7 +109,7 @@ class AddonFetchWiringTest {
     @Before fun setUp() {
         server.start(InetAddress.getByName("127.0.0.1"), 0)
         val addons = HttpAddonClient(shared, OpenAddonRateGate, NoFirstPartyAddons, UnsignedAddons, host)
-        downloader = LosslessUrlDownloader(shared, DashFlacDownloader(ffmpeg), addons)
+        downloader = LosslessUrlDownloader(shared, DashFlacDownloader(ffmpeg), addons, AddonRefs(addons, com.stash.data.download.lossless.tidal.FakeAddonRefDao()))
     }
 
     @After fun tearDown() = server.shutdown()
@@ -225,7 +225,7 @@ class AddonFetchWiringTest {
         val dao = com.stash.data.download.lossless.tidal.FakeAddonRefDao()
         lateinit var refs: AddonRefs
         val client = HttpAddonClient(shared, OpenAddonRateGate, NoFirstPartyAddons, UnsignedAddons, host, RefsMediaRefusals(dagger.Lazy { refs }))
-        val downloader = LosslessUrlDownloader(shared, DashFlacDownloader(ffmpeg), client)
+        val downloader = LosslessUrlDownloader(shared, DashFlacDownloader(ffmpeg), client, AddonRefs(client, com.stash.data.download.lossless.tidal.FakeAddonRefDao()))
         val addon: com.stash.core.addons.InstalledAddon
 
         init {

@@ -102,7 +102,9 @@ class MornyeKeepTest {
         val keeps = CopyOnWriteArrayList<Pair<String, StreamRequest>>()
         override suspend fun search(addon: InstalledAddon, query: String, limit: Int) = SearchResponse(emptyList())
         override suspend fun stream(addon: InstalledAddon, id: String, request: StreamRequest): StreamInfo = error("not for a keep")
-        override suspend fun keep(addon: InstalledAddon, id: String, request: StreamRequest, destination: File, onProgress: (Long, Long) -> Unit): KeptSong {
+        override suspend fun keep(
+            addon: InstalledAddon, id: String, request: StreamRequest, destination: File, limits: com.stash.core.addons.KeepLimits, onProgress: (Long, Long) -> Unit,
+        ): KeptSong {
             keeps += id to request
             return body(destination, request)
         }
@@ -112,10 +114,14 @@ class MornyeKeepTest {
         override suspend fun runWithStderrCapture(args: List<String>): String = ""
     }
 
+    private val dao = FakeAddonRefDao()
+
     private fun downloaderFor(transport: Transport): LosslessUrlDownloader {
         val client = HttpAddonClient(OkHttpClient(), OpenAddonRateGate, NoFirstPartyAddons, UnsignedAddons, mornye = transport)
-        return LosslessUrlDownloader(OkHttpClient(), DashFlacDownloader(ffmpeg), client)
+        return LosslessUrlDownloader(OkHttpClient(), DashFlacDownloader(ffmpeg), client, AddonRefs(client, dao))
     }
+
+    private val song = TrackQuery(artist = "Daft Punk", title = "Digital Love")
 
     private fun keepSource() = SourceResult(
         sourceId = "addon:mornye.qobuz",
@@ -123,7 +129,7 @@ class MornyeKeepTest {
         format = AudioFormat(codec = "flac", bitrateKbps = 0, sampleRateHz = 0, bitsPerSample = 0, fileExtension = "flac"),
         confidence = 1f,
         maxBytes = 50_000_000L,
-        mornyeKeep = MornyeKeep(lossless, "9", StreamRequest(Tier.HIRES, Tier.LOSSLESS)),
+        mornyeKeep = MornyeKeep(lossless, "9", StreamRequest(Tier.HIRES, Tier.LOSSLESS), song),
     )
 
     private fun dest() = File(tmp.newFolder(), "lossless_1.flac")
@@ -152,8 +158,32 @@ class MornyeKeepTest {
         }
         val dest = dest()
         val result = downloaderFor(transport).download(keepSource(), dest)
-        assertThat(result.isFailure).isTrue()
+        // The typed failure the download manager reads as "try the next source", not a wrong file and not a cooldown.
+        assertThat(result.exceptionOrNull()).isInstanceOf(LosslessUrlDownloader.MornyeKeepFailed::class.java)
         assertThat(dest.exists()).isFalse()
+        // An error that says nothing of the song leaves its match alone.
+        assertThat(dao.rows).isEmpty()
+    }
+
+    @Test fun `an extension that cannot give the song loses its match and is stamped a lossless miss, so it is not asked again and again`() = runBlocking<Unit> {
+        val key = com.stash.data.download.lossless.tidal.TidalClient.cacheKey(song)
+        val rid = AddonRefs.rowId(lossless.id)
+        dao.upsert(com.stash.core.data.db.entity.AddonRefEntity(rid, key, remoteId = "9", resolvedAt = 1L))
+        val transport = Transport { _, _ -> throw com.stash.core.addons.MornyeKeepRefused("no lossless quality") }
+        val result = downloaderFor(transport).download(keepSource(), dest())
+        assertThat(result.exceptionOrNull()).isInstanceOf(LosslessUrlDownloader.MornyeKeepFailed::class.java)
+        val row = dao.get(rid, key)!!
+        assertThat(row.remoteId).isNull() // the match is dropped
+        assertThat(row.losslessMissAt).isNotNull() // and the miss stamped
+    }
+
+    @Test fun `what the engine says the file is reaches the source result, for the library to record`() = runBlocking<Unit> {
+        val transport = Transport { to, _ -> to.writeText("fLaC-song-bytes-of-a-song"); KeptSong(to, "flac", bitDepth = 24, sampleRate = 96_000, quality = "FLAC_24") }
+        val source = keepSource()
+        downloaderFor(transport).download(source, dest())
+        val kept = source.mornyeKeep!!.kept.get()!!
+        assertThat(kept.bitDepth).isEqualTo(24)
+        assertThat(kept.sampleRate).isEqualTo(96_000)
     }
 
     @Test fun `a cancelled download cancels the keep, rethrows the cancellation and leaves no file`() = runBlocking<Unit> {

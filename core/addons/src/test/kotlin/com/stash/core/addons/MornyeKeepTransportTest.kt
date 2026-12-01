@@ -30,6 +30,12 @@ class MornyeKeepTransportTest {
 
     private class Backend(private val options: String, private val songFile: File) : MornyeBackend {
         override val isAvailable = true
+
+        /** What the engine says the finished file is. */
+        @Volatile var codec = "flac"
+        @Volatile var bitDepth = 16
+        @Volatile var sampleRate = 44100
+        @Volatile var total = 3
         val calls = CopyOnWriteArrayList<Pair<String, kotlinx.serialization.json.JsonObject>>()
         override fun call(method: String, argsJson: String): String {
             val args = Json.parseToJsonElement(argsJson).jsonObject
@@ -40,8 +46,8 @@ class MornyeKeepTransportTest {
                     "settings":[],"quality_options":$options,"global_actions":[],
                     "access":{"kind":"none","verified":true,"missing":[],"ready":true}}],"catalogue":[],"repositories":[]}"""
                 "startDownload", "status" ->
-                    """{"token":"job1","key":"jio","id":"t1","stage":"done","playable":true,"finished":true,"done":true,"written":3,"total":3,
-                    "codec":"flac","quality":"FLAC_16","file":${Json.encodeToString(kotlinx.serialization.serializer<String>(), songFile.path)}}"""
+                    """{"token":"job1","key":"jio","id":"t1","stage":"done","playable":true,"finished":true,"done":true,"written":3,"total":$total,
+                    "codec":"$codec","bit_depth":$bitDepth,"sample_rate":$sampleRate,"quality":"FLAC_16","file":${Json.encodeToString(kotlinx.serialization.serializer<String>(), songFile.path)}}"""
                 else -> "{}"
             }
         }
@@ -84,7 +90,7 @@ class MornyeKeepTransportTest {
     @Test fun `the quality asked for is the extension's option for that tier, and the job is not for playing`() = runBlocking<Unit> {
         val (transport, backend) = transport(lossless, song())
         val dest = File(tmp.newFolder(), "k.flac")
-        val cd = transport.keep(addonOf(transport), "t1", StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS), dest) { _, _ -> }
+        val cd = transport.keep(addonOf(transport), "t1", StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS), dest, KeepLimits()) { _, _ -> }
         assertThat(cd.file.readText()).isEqualTo("fLaC")
         val start = backend.started().single()
         assertThat(start["quality"]!!.jsonPrimitive.content).isEqualTo("FLAC_16")
@@ -93,23 +99,74 @@ class MornyeKeepTransportTest {
 
     @Test fun `hi-res asked for picks the hi-res option`() = runBlocking<Unit> {
         val (transport, backend) = transport(lossless, song())
-        transport.keep(addonOf(transport), "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), File(tmp.newFolder(), "k.flac")) { _, _ -> }
+        transport.keep(addonOf(transport), "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), File(tmp.newFolder(), "k.flac"), KeepLimits()) { _, _ -> }
         assertThat(backend.started().single()["quality"]!!.jsonPrimitive.content).isEqualTo("FLAC_24")
     }
 
     @Test fun `a request that is not lossless, or an extension with no lossless option, starts nothing`() = runBlocking<Unit> {
         val (transport, backend) = transport(lossless, song())
         val lossy = runCatching {
-            transport.keep(addonOf(transport), "t1", StreamRequest(Tier.HIGH, Tier.HIGH), File("x.flac")) { _, _ -> }
+            transport.keep(addonOf(transport), "t1", StreamRequest(Tier.HIGH, Tier.HIGH), File("x.flac"), KeepLimits()) { _, _ -> }
         }.exceptionOrNull()
-        assertThat((lossy as MornyeException).trouble).isInstanceOf(MornyeTrouble.Unavailable::class.java)
+        assertThat(lossy).isInstanceOf(MornyeKeepRefused::class.java)
 
         val (lossyOnly, lossyBackend) = transport("""[{"id":"AAC_320","kind":"lossy","label":"AAC 320 kbps"}]""", song())
         val none = runCatching {
-            lossyOnly.keep(addonOf(lossyOnly), "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), File("x.flac")) { _, _ -> }
+            lossyOnly.keep(addonOf(lossyOnly), "t1", StreamRequest(Tier.HIRES, Tier.LOSSLESS), File("x.flac"), KeepLimits()) { _, _ -> }
         }.exceptionOrNull()
-        assertThat(none).isInstanceOf(MornyeException::class.java)
+        assertThat(none).isInstanceOf(MornyeKeepRefused::class.java)
         assertThat(backend.started()).isEmpty()
         assertThat(lossyBackend.started()).isEmpty()
+    }
+
+    private val request = StreamRequest(Tier.HIRES, Tier.LOSSLESS)
+
+    @Test fun `an ALAC option is left out when keeping, so an extension with only ALAC is refused before any download`() = runBlocking<Unit> {
+        val alacOnly = """[{"id":"ALAC_16","kind":"lossless","label":"ALAC 16-bit"}]"""
+        val (alac, backend) = transport(alacOnly, song())
+        val thrown = runCatching { alac.keep(addonOf(alac), "t1", request, File("x.flac"), KeepLimits()) { _, _ -> } }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(MornyeKeepRefused::class.java)
+        assertThat(backend.started()).isEmpty()
+
+        // With a FLAC option beside it, the FLAC one is asked for.
+        val both = """[{"id":"ALAC_24","kind":"lossless","label":"ALAC 24-bit"},{"id":"FLAC_16","kind":"lossless","label":"FLAC 16-bit"}]"""
+        val (mixed, mixedBackend) = transport(both, song())
+        mixed.keep(addonOf(mixed), "t1", request, File(tmp.newFolder(), "k.flac"), KeepLimits()) { _, _ -> }
+        assertThat(mixedBackend.started().single()["quality"]!!.jsonPrimitive.content).isEqualTo("FLAC_16")
+    }
+
+    @Test fun `a file that is not a flac is refused before it is moved`() = runBlocking<Unit> {
+        val file = song()
+        val (transport, backend) = transport(lossless, file)
+        backend.codec = "alac"
+        val thrown = runCatching { transport.keep(addonOf(transport), "t1", request, File(tmp.newFolder(), "k.flac"), KeepLimits()) { _, _ -> } }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(MornyeKeepRefused::class.java)
+        assertThat(file.exists()).isTrue()
+    }
+
+    @Test fun `a file outside the quality asked for is refused, and one inside it is kept`() = runBlocking<Unit> {
+        val cdOnly = StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS)
+        val file = song()
+        val (transport, backend) = transport(lossless, file)
+        backend.bitDepth = 24
+        backend.sampleRate = 96000 // hi-res, where only CD was asked for
+        val refused = runCatching { transport.keep(addonOf(transport), "t1", cdOnly, File(tmp.newFolder(), "k.flac"), KeepLimits()) { _, _ -> } }.exceptionOrNull()
+        assertThat(refused).isInstanceOf(MornyeKeepRefused::class.java)
+        assertThat(file.exists()).isTrue()
+
+        val kept = transport.keep(addonOf(transport), "t1", request, File(tmp.newFolder(), "k.flac"), KeepLimits()) { _, _ -> }
+        assertThat(kept.bitDepth).isEqualTo(24)
+        assertThat(kept.sampleRate).isEqualTo(96000)
+    }
+
+    @Test fun `a file bigger than the song can be is refused`() = runBlocking<Unit> {
+        val file = song()
+        val (transport, backend) = transport(lossless, file)
+        backend.total = 500
+        val thrown = runCatching {
+            transport.keep(addonOf(transport), "t1", request, File(tmp.newFolder(), "k.flac"), KeepLimits(maxBytes = 100)) { _, _ -> }
+        }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(MornyeKeepRefused::class.java)
+        assertThat(file.exists()).isTrue()
     }
 }
