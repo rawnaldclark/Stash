@@ -71,4 +71,70 @@ class QobuzLoginClientTest {
         assertThat(noCreds.login("me@example.com", "pw")).isEqualTo(QobuzLoginResult.Error)
         assertThat(server.requestCount).isEqualTo(0) // never hit login
     }
+
+    // -- Pasted user_auth_token ---------------------------------------------------
+
+    @Test fun `a paid account's token yields Success with its email`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"email":"me@example.com","credential":{"parameters":{"lossless_streaming":true}}}"""))
+        val r = client.loginWithToken("  UAT-1.x_y  ")
+        assertThat(r).isInstanceOf(QobuzLoginResult.Success::class.java)
+        val ok = r as QobuzLoginResult.Success
+        assertThat(ok.token).isEqualTo("UAT-1.x_y") // trimmed
+        assertThat(ok.email).isEqualTo("me@example.com")
+        val req = server.takeRequest()
+        assertThat(req.getHeader("X-User-Auth-Token")).isEqualTo("UAT-1.x_y")
+        assertThat(req.path).contains("app_id=712109809")
+    }
+
+    @Test fun `a token with a non-ASCII character is rejected before any request and never throws`() = runTest {
+        // A stray character from a copy: OkHttp would throw an IllegalArgumentException quoting the token.
+        assertThat(client.loginWithToken("UAT\u00e9123")).isEqualTo(QobuzLoginResult.InvalidCredentials)
+        assertThat(client.loginWithToken("UAT 123")).isEqualTo(QobuzLoginResult.InvalidCredentials)
+        assertThat(client.loginWithToken("UAT\n123")).isEqualTo(QobuzLoginResult.InvalidCredentials)
+        assertThat(client.loginWithToken("   ")).isEqualTo(QobuzLoginResult.InvalidCredentials)
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test fun `a failed web-creds scrape is Error for a token too`() = runTest {
+        client.fetchCreds = { null }
+        assertThat(client.loginWithToken("UAT123")).isEqualTo(QobuzLoginResult.Error)
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test fun `an unreachable server is Error, not a crash`() = runTest {
+        server.shutdown()
+        assertThat(client.loginWithToken("UAT123")).isEqualTo(QobuzLoginResult.Error)
+    }
+
+    @Test fun `cleanToken keeps letters digits dash underscore and dot only`() {
+        assertThat(QobuzLoginClient.cleanToken(" aZ09-_. ")).isEqualTo("aZ09-_.")
+        assertThat(QobuzLoginClient.cleanToken("")).isNull()
+        assertThat(QobuzLoginClient.cleanToken("a b")).isNull()
+        assertThat(QobuzLoginClient.cleanToken("a\u00e9")).isNull()
+        assertThat(QobuzLoginClient.cleanToken("a/b")).isNull()
+        assertThat(QobuzLoginClient.cleanToken("a".repeat(513))).isNull()
+    }
+
+    @Test fun `classifyToken maps 400 and 401 to InvalidCredentials`() {
+        assertThat(client.classifyToken(401, "", "t", creds)).isEqualTo(QobuzLoginResult.InvalidCredentials)
+        assertThat(client.classifyToken(400, "", "t", creds)).isEqualTo(QobuzLoginResult.InvalidCredentials)
+    }
+
+    @Test fun `classifyToken maps other statuses and unreadable bodies to Error`() {
+        assertThat(client.classifyToken(500, "", "t", creds)).isEqualTo(QobuzLoginResult.Error)
+        assertThat(client.classifyToken(200, "not json", "t", creds)).isEqualTo(QobuzLoginResult.Error)
+    }
+
+    @Test fun `classifyToken maps a free account to FreeAccount`() {
+        assertThat(client.classifyToken(200, """{"email":"a@b.c","credential":{"parameters":null}}""", "t", creds))
+            .isEqualTo(QobuzLoginResult.FreeAccount)
+        assertThat(client.classifyToken(200, """{"credential":{"parameters":{}}}""", "t", creds))
+            .isEqualTo(QobuzLoginResult.FreeAccount)
+        assertThat(client.classifyToken(200, """{"email":"a@b.c"}""", "t", creds)).isEqualTo(QobuzLoginResult.FreeAccount)
+    }
+
+    @Test fun `classifyToken keeps the token and the scraped pair for a paid account, a blank email as null`() {
+        val r = client.classifyToken(200, """{"email":" ","credential":{"parameters":{"lossless_streaming":true}}}""", "tok", creds)
+        assertThat(r).isEqualTo(QobuzLoginResult.Success("tok", creds.appId, creds.appSecret, null))
+    }
 }

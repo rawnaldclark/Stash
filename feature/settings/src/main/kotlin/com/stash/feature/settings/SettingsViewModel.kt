@@ -2062,6 +2062,40 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Connect with a pasted Qobuz user_auth_token instead of email + password. [onConnected] runs
+     * after a successful connect, so the screen can clear the field (the token is not kept anywhere
+     * on screen once it is stored). Every failure, whatever its kind, ends as a message: nothing
+     * thrown here may reach the crash reporter, and the token is never put in a message or a log.
+     */
+    fun onConnectQobuzToken(token: String, onConnected: () -> Unit = {}) {
+        if (token.isBlank()) {
+            _qobuzConnectError.value = "Paste your Qobuz user auth token."
+            return
+        }
+        viewModelScope.launch {
+            _qobuzConnecting.value = true
+            _qobuzConnectError.value = null
+            try {
+                when (qobuzAccountConnector.connectWithToken(token)) {
+                    is QobuzLoginResult.Success -> onConnected()
+                    QobuzLoginResult.InvalidCredentials ->
+                        _qobuzConnectError.value = "That token was rejected. It may be expired, from a different app, or have a stray character in it."
+                    QobuzLoginResult.FreeAccount ->
+                        _qobuzConnectError.value = "That account has no lossless subscription — Qobuz only serves FLAC to paid plans."
+                    QobuzLoginResult.Error ->
+                        _qobuzConnectError.value = "Couldn't reach Qobuz. Check your connection and try again."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _qobuzConnectError.value = "Couldn't connect that token. Please try again."
+            } finally {
+                _qobuzConnecting.value = false
+            }
+        }
+    }
+
     /** Disconnect the connected Qobuz account. */
     fun onDisconnectQobuz() {
         viewModelScope.launch {
