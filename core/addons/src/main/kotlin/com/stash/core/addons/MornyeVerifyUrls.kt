@@ -50,6 +50,9 @@ object MornyeVerifyUrls {
         return uri.scheme?.lowercase() in loadable && !uri.host.isNullOrBlank()
     }
 
+    /** Whether a frame inside the page (never the page itself) may load [url]: http or https, and never a callback. */
+    fun isSubframeAllowed(url: String): Boolean = schemeOf(url) in setOf("http", "https")
+
     /**
      * What to do with a navigation to [url]. A dangerous scheme (or an address that is not one) is blocked without asking
      * the engine; otherwise [isCallback] (the engine's answer, true for the extension's callback) decides: a callback is

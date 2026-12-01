@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,10 +95,11 @@ fun AddonsScreen(
         .collectAsStateWithLifecycle()
     VerifyToast(verify)
     val verifyingPage = verifying as? MornyeVerifyFlow.State.Page
+    val verifyingKey = (verifying as? MornyeVerifyFlow.State.Opening)?.key
     if (verify != null && verifyingPage != null) {
         MornyeVerifyScreen(
             page = verifyingPage.url,
-            isCallback = verify::isCallback,
+            isCallback = verify::isCallbackNow,
             onCaught = verify::caught,
             onDismiss = verify::closed,
             modifier = modifier,
@@ -135,6 +137,7 @@ fun AddonsScreen(
         tidalCheck = if (checkPage != null || check is TidalCheck.Sending) check else null,
         onTidalCheck = viewModel::onTidalCheckOpened,
         onVerify = { row -> row.extensionKey?.let { verify?.open(it) } },
+        verifyingKey = verifyingKey,
     )
 }
 
@@ -173,6 +176,8 @@ internal fun AddonsContent(
     onTidalCheck: () -> Unit = {},
     /** Verify or Sign in on a Mornye extension's row that waits for it. */
     onVerify: (AddonOverview.Row) -> Unit = {},
+    /** The extension whose page is being asked for: its button shows progress, and no Verify button answers a tap. */
+    verifyingKey: String? = null,
 ) {
     // The page's own scroll, so holding a dragged row near the top or bottom can scroll it.
     val scrollState = rememberScrollState()
@@ -253,6 +258,7 @@ internal fun AddonsContent(
                                             onSwitched = { onSwitched(row, it) },
                                             onRemove = { removing = row.key },
                                             onVerify = { onVerify(row) },
+                            verifyingKey = verifyingKey,
                                             held = held,
                                             canMoveUp = i > 0 && !reorder.isDragging,
                                             canMoveDown = i < shown.lastIndex && !reorder.isDragging,
@@ -289,6 +295,7 @@ internal fun AddonsContent(
                             onSwitched = { onSwitched(row, it) },
                             onRemove = { removing = row.key },
                             onVerify = { onVerify(row) },
+                            verifyingKey = verifyingKey,
                         )
                     }
                 },
@@ -348,6 +355,8 @@ private fun AddonRow(
     onRemove: () -> Unit = {},
     /** The row of an extension that waits for its verification or sign-in: its button. */
     onVerify: () -> Unit = {},
+    /** The extension whose page is being asked for (null: none); while one is, no Verify button answers a tap. */
+    verifyingKey: String? = null,
     held: Boolean = false,
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
@@ -419,8 +428,10 @@ private fun AddonRow(
         } else if (row.extensionKey != null &&
             (row.status == AddonOverview.Status.NEEDS_VERIFYING || row.status == AddonOverview.Status.NEEDS_SIGN_IN)
         ) {
-            TextButton(onClick = onVerify, modifier = Modifier.testTag("mornye_verify")) {
-                Text(
+            TextButton(onClick = onVerify, enabled = verifyingKey == null, modifier = Modifier.testTag("mornye_verify")) {
+                if (verifyingKey != null && verifyingKey == row.extensionKey) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else Text(
                     stringResource(
                         if (row.status == AddonOverview.Status.NEEDS_SIGN_IN) R.string.settings_addons_sign_in_action else R.string.settings_addons_verify_action,
                     ),

@@ -3,9 +3,11 @@ package com.stash.feature.settings.addons
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -23,7 +25,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,15 +39,18 @@ import com.stash.feature.settings.R
 /**
  * A Mornye extension's verification (or sign-in) page in a WebView, the way Stash's Tidal check is shown
  * ([TidalCheckScreen]). The page's address comes from the extension, so it is not trusted:
- * - only http(s) pages are loaded, at the start and on EVERY navigation (a redirect, a link, a script): `intent:`, `file:`,
- *   `javascript:`, `content:` and custom schemes are refused ([MornyeVerifyUrls.decide]);
+ * - only https pages are loaded, at the start and on EVERY navigation (a redirect, a link, a script): plain `http:`,
+ *   `intent:`, `file:`, `javascript:`, `content:` and custom schemes are refused ([MornyeVerifyUrls.decide]); only the
+ *   main frame asks the engine whether an address is the callback, a frame inside the page gets only the scheme check;
  * - the extension's callback is caught before it loads and handed to [onCaught]: it is never opened, and its scheme is
  *   never handed to the system;
  * - no file or content access, no second window, no bridge between the page's script and the app (script is on because
  *   verification pages need it);
- * - the WebView's cookies are shared with the app's other sign-ins (Spotify, YouTube), so NOTHING here wipes them: no
- *   `removeAllCookies`, no clearing of any origin. What the extension itself keeps is the engine's, not this page's.
- * No address is logged.
+ * - where the WebView supports profiles, the page has a profile of its own ([MornyeVerifyProfile]) that is deleted when the
+ *   page is done, so its cookies and storage are kept apart and thrown away. Otherwise it uses the default profile, shared
+ *   with the app's other sign-ins (Spotify, YouTube), so NOTHING here wipes cookies: no `removeAllCookies`, no clearing of
+ *   any origin. What the extension itself keeps is the engine's, not this page's;
+ * - the page's console messages are swallowed, and no address is logged.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,17 +66,8 @@ internal fun MornyeVerifyScreen(
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var caught by remember { mutableStateOf(false) }
-    var webView by remember { mutableStateOf<WebView?>(null) }
 
     BackHandler(onBack = onDismiss)
-    DisposableEffect(Unit) {
-        onDispose {
-            webView?.apply {
-                stopLoading()
-                destroy()
-            }
-        }
-    }
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -95,6 +90,8 @@ internal fun MornyeVerifyScreen(
             AndroidView(
                 factory = { context ->
                     WebView(context).apply {
+                        // Its own profile first, before the WebView does anything else.
+                        MornyeVerifyProfile.attach(this)
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         settings.apply {
                             javaScriptEnabled = true
@@ -109,6 +106,10 @@ internal fun MornyeVerifyScreen(
                             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             setSupportMultipleWindows(false)
                             javaScriptCanOpenWindowsAutomatically = false
+                        }
+                        // The page's console output is consumed: it reaches no log.
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean = true
                         }
                         webViewClient = object : WebViewClient() {
                             /** True when the navigation is not to be loaded; a callback is handed over once. */
@@ -126,12 +127,14 @@ internal fun MornyeVerifyScreen(
 
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                 val url = request?.url?.toString() ?: return true
+                                // A frame inside the page: the scheme check only, never a callback, the engine is not asked.
+                                if (!request.isForMainFrame) return !MornyeVerifyUrls.isSubframeAllowed(url)
                                 return refuses(url)
                             }
 
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 // A load that began some other way (a script, a form post): the same rule, stopped at once.
-                                if (url != null && url != "about:blank" && refuses(url)) {
+                                if (url != null && refuses(url)) {
                                     view?.stopLoading()
                                     return
                                 }
@@ -150,11 +153,17 @@ internal fun MornyeVerifyScreen(
                                 if (request?.isForMainFrame == true && isErrorStatus(errorResponse?.statusCode)) failed = true
                             }
                         }
-                        // The first address is held to the same rule: the flow only hands over an http(s) page, and so is this.
+                        // The first address is held to the same rule: the flow only hands over an https page, and so is this.
                         if (MornyeVerifyUrls.isAllowedPage(page)) loadUrl(page) else failed = true
-                    }.also { webView = it }
+                    }
                 },
                 modifier = Modifier.fillMaxSize(),
+                // Destroyed once, here; only then can the page's profile be deleted (not while a WebView uses it).
+                onRelease = { view ->
+                    view.stopLoading()
+                    view.destroy()
+                    MornyeVerifyProfile.delete()
+                },
             )
         }
     }

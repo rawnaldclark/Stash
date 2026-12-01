@@ -50,6 +50,8 @@ dependencies {
     implementation(libs.zxing.core)
 
     implementation(libs.appcompat)
+    // A WebView profile of its own for a Mornye extension's verification page (cookies kept apart, then deleted).
+    implementation(libs.androidx.webkit)
     // Stash accounts: the phone's screen lock before a new password or "sign out everywhere".
     implementation(libs.biometric)
 

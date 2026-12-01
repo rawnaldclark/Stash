@@ -63,6 +63,14 @@ class MornyeVerifyUrlsTest {
         assertThat(asked).isEmpty()
     }
 
+    @Test fun `a frame inside the page gets only the scheme check`() {
+        assertThat(MornyeVerifyUrls.isSubframeAllowed("https://ads.example/x")).isTrue()
+        assertThat(MornyeVerifyUrls.isSubframeAllowed("http://ads.example/x")).isTrue()
+        for (url in listOf("intent://x#Intent;end", "file:///x", "javascript:1", "spotiflac://x", "about:blank", "")) {
+            assertThat(MornyeVerifyUrls.isSubframeAllowed(url)).isFalse()
+        }
+    }
+
     @Test fun `a page address must be clean to be opened`() {
         assertThat(MornyeVerifyUrls.isAllowedPage("https://verify.example.org/")).isTrue()
         assertThat(MornyeVerifyUrls.isAllowedPage(" https://verify.example.org/")).isFalse()
