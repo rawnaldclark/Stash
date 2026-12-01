@@ -23,7 +23,9 @@ import kotlinx.coroutines.launch
  * `no_backup/mornye-rig-test` (`adb shell run-as com.stash.app.debug sh -c 'echo jiosaavn > no_backup/mornye-rig-test'`),
  * its text naming the extensions to try, comma separated (`jiosaavn`, `soundcloud`; empty means JioSaavn). For each it
  * installs the extension from Mornye's own repository, finds songs, downloads the first that plays, logs how long each
- * step took, and removes the extension again. The file is deleted first, so a crash never repeats it.
+ * step took, and removes the extension again. `keep:jiosaavn` only installs it and leaves it installed, so it is a source
+ * in the play order and a song can be played through the normal player (and `remove:jiosaavn` removes it). The file is
+ * deleted first, so a crash never repeats it.
  *
  * What an extension wrote (a failure's words) goes through [MornyeLog.safe] before it is logged: never a URL or a token.
  */
@@ -66,8 +68,16 @@ internal object MornyeSelfTest {
         }
     }
 
-    private suspend fun runRigCheck(engine: MornyeEngine, name: String) {
+    private suspend fun runRigCheck(engine: MornyeEngine, spec: String) {
         fun since(start: Long) = (System.nanoTime() - start) / 1_000_000
+        val keep = spec.startsWith("keep:")
+        val removeOnly = spec.startsWith("remove:")
+        val name = spec.substringAfter(':')
+        if (removeOnly) {
+            engine.refreshState().installed.filter { it.name.contains(name, true) || it.displayName.contains(name, true) }
+                .forEach { engine.remove(it.key); Log.i(TAG, "rig[$name]: removed") }
+            return
+        }
         var t = System.nanoTime()
         val state = engine.refreshRepositories()
         Log.i(TAG, "rig[$name]: repositories read in ${since(t)} ms, ${state.catalogue.size} packages listed")
@@ -79,6 +89,10 @@ internal object MornyeSelfTest {
         t = System.nanoTime()
         val installed = engine.install(entry.repository, entry.id)
         Log.i(TAG, "rig[$name]: installed ${installed.name} ${installed.version} in ${since(t)} ms, ready=${installed.access.ready}")
+        if (keep) {
+            Log.i(TAG, "rig[$name]: kept: it is a source now")
+            return
+        }
         var token: String? = null
         try {
             t = System.nanoTime()

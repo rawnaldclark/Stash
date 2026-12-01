@@ -1,0 +1,160 @@
+package com.stash.core.mornye
+
+import com.google.common.truth.Truth.assertThat
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class MornyePlaysTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val jobs = AtomicInteger()
+
+    @After fun tearDown() {
+        scope.cancel()
+    }
+
+    private fun status(token: String, playable: Boolean = true, finished: Boolean = false, extra: String = "") =
+        """{"token":"$token","key":"jio","id":"t1","playable":$playable,"finished":$finished,"done":${playable && finished},"written":1,"total":9,"codec":"aac"$extra}"""
+
+    /** A library where every download is a new job `jobN`, readable at once. */
+    private fun backend() = FakeMornyeBackend().apply {
+        replies["startDownload"] = { status("job${jobs.incrementAndGet()}", playable = false) }
+        replies["status"] = { args -> status(args["token"]!!.jsonPrimitive.content) }
+        replies["awaitReady"] = { args -> status(args["token"]!!.jsonPrimitive.content) }
+    }
+
+    private fun engine(backend: FakeMornyeBackend) = MornyeEngine(
+        backend, File("/store"), File("/ready"), { "ab".repeat(32) }, "1",
+        dispatcher = Dispatchers.IO, controlDispatcher = Dispatchers.IO, waitDispatcher = Dispatchers.IO,
+    )
+
+    private fun plays(backend: FakeMornyeBackend, pendingMs: Long = 60_000, graceMs: Long = 60_000, kept: Int = 128) =
+        MornyePlays(engine(backend), scope, pendingMs, graceMs, kept)
+
+    private fun released(backend: FakeMornyeBackend) = backend.callsTo("release").map { it["token"]!!.jsonPrimitive.content }
+
+    private suspend fun waitFor(what: String, check: () -> Boolean) {
+        repeat(200) {
+            if (check()) return
+            delay(10)
+        }
+        error("never: $what")
+    }
+
+    @Test fun `a prepared song has a handle and an address the player can open`() = runBlocking<Unit> {
+        val prepared = plays(backend()).prepare("jio", "t1", null, 5_000)
+        assertThat(prepared.uri).isEqualTo("stash-mornye://play/${prepared.handle}")
+        assertThat(MornyePlays.handleOf(prepared.uri)).isEqualTo(prepared.handle)
+        assertThat(MornyePlays.handleOf("https://x.test/a")).isNull()
+        assertThat(prepared.download.codec).isEqualTo("aac")
+    }
+
+    @Test fun `a song made and never played lets its job go`() = runBlocking<Unit> {
+        val backend = backend()
+        plays(backend, pendingMs = 80).prepare("jio", "t1", null, 5_000)
+        waitFor("the pending job is let go") { released(backend) == listOf("job1") }
+    }
+
+    @Test fun `a lease keeps the job, and the last one closing lets it go after the grace`() = runBlocking<Unit> {
+        val backend = backend()
+        val plays = plays(backend, pendingMs = 60_000, graceMs = 100)
+        val prepared = plays.prepare("jio", "t1", null, 5_000)
+        val one = plays.open(prepared.handle)
+        val two = plays.open(prepared.handle)
+        assertThat(one.token).isEqualTo("job1")
+        one.close()
+        delay(300)
+        assertThat(released(backend)).isEmpty() // another lease is still out
+        two.close()
+        two.close() // closing twice changes nothing
+        waitFor("the job goes after the grace") { released(backend) == listOf("job1") }
+        assertThat(released(backend)).hasSize(1)
+    }
+
+    @Test fun `opening again after the job went starts it again, and the URL still works`() = runBlocking<Unit> {
+        val backend = backend()
+        val plays = plays(backend, pendingMs = 60, graceMs = 60)
+        val prepared = plays.prepare("jio", "t1", "LOSSLESS", 5_000)
+        waitFor("pending expires") { released(backend) == listOf("job1") }
+        val lease = plays.open(prepared.handle)
+        assertThat(lease.token).isEqualTo("job2")
+        val starts = backend.callsTo("startDownload")
+        assertThat(starts).hasSize(2)
+        assertThat(starts[1]["quality"]!!.jsonPrimitive.content).isEqualTo("LOSSLESS")
+        lease.close()
+    }
+
+    @Test fun `a handle that is not known is an IOException`() {
+        assertThrows(IOException::class.java) { runBlocking { plays(backend()).open("nope") } }
+    }
+
+    @Test fun `a song that fails to download lets its job go and says why`() = runBlocking<Unit> {
+        val backend = backend().apply {
+            replies["status"] = { args ->
+                status(args["token"]!!.jsonPrimitive.content, playable = false, finished = true, extra = ""","failure":"gone","trouble":"unavailable"""")
+            }
+        }
+        val thrown = runCatching { plays(backend).prepare("jio", "t1", null, 5_000) }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(MornyeException::class.java)
+        assertThat((thrown as MornyeException).trouble).isEqualTo(MornyeTrouble.Unavailable("gone"))
+        assertThat(released(backend)).containsExactly("job1")
+    }
+
+    @Test fun `a song that is still not readable at the deadline is let go`() = runBlocking<Unit> {
+        val backend = backend().apply {
+            replies["status"] = { args -> status(args["token"]!!.jsonPrimitive.content, playable = false) }
+            replies["awaitReady"] = { args -> Thread.sleep(20); status(args["token"]!!.jsonPrimitive.content, playable = false) }
+        }
+        val thrown = runCatching { plays(backend).prepare("jio", "t1", null, 100) }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(MornyeException::class.java)
+        assertThat(released(backend)).containsExactly("job1")
+    }
+
+    @Test fun `a caller cancelled while a song is prepared leaves nothing pinned`() = runBlocking<Unit> {
+        val backend = backend().apply {
+            replies["status"] = { args -> status(args["token"]!!.jsonPrimitive.content, playable = false) }
+            replies["awaitReady"] = { args -> Thread.sleep(20); status(args["token"]!!.jsonPrimitive.content, playable = false) }
+        }
+        val plays = plays(backend)
+        val preparing = async(Dispatchers.Default) { plays.prepare("jio", "t1", null, 60_000) }
+        delay(150)
+        preparing.cancel()
+        val outcome = runCatching { preparing.await() }.exceptionOrNull()
+        assertThat(outcome).isInstanceOf(CancellationException::class.java)
+        waitFor("the job is let go") { "job1" in released(backend) }
+    }
+
+    @Test fun `the oldest songs nobody holds are forgotten past the limit and their jobs let go`() = runBlocking<Unit> {
+        val backend = backend()
+        val plays = plays(backend, kept = 2)
+        val first = plays.prepare("jio", "a", null, 5_000)
+        val held = plays.open(first.handle)
+        plays.prepare("jio", "b", null, 5_000)
+        plays.prepare("jio", "c", null, 5_000)
+        // The held song stays; the idle one that was oldest goes.
+        assertThat(released(backend)).containsExactly("job2")
+        held.close()
+        assertThat(plays.open(first.handle).token).isEqualTo("job1")
+    }
+
+    @Test fun `releasing everything lets every job go`() = runBlocking<Unit> {
+        val backend = backend()
+        val plays = plays(backend)
+        plays.prepare("jio", "a", null, 5_000)
+        plays.prepare("jio", "b", null, 5_000)
+        plays.releaseAll()
+        assertThat(released(backend)).containsExactly("job1", "job2")
+    }
+}
