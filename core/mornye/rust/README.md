@@ -17,6 +17,8 @@ Gradle does it: `:core:mornye:cargoNdk` runs `cargo ndk` for each ABI and the li
 3. **libclang** for rquickjs's bindgen (rquickjs ships no prebuilt bindings for Android). Set `LIBCLANG_PATH` to the
    folder holding `libclang.dll` / `libclang.so`. On Windows, LLVM from <https://github.com/llvm/llvm-project/releases>
    (or `winget install LLVM.LLVM`); only `bin/libclang.dll` and `lib/clang/<version>/include` are used.
+   On Windows the build also passes bindgen the folder `<LIBCLANG_PATH>/../lib/clang/<version>` as `-resource-dir`
+   (some `libclang.dll` builds cannot find their own headers: `'stdbool.h' file not found`); it is not done on Linux.
 4. **The NDK** pinned in `core/mornye/build.gradle.kts` (the same one the C++ tuning library uses).
 
 No Rust? `-Pstash.mornye=skip` builds the app without the library: `MornyeNative.isLoaded` is then false and the
