@@ -977,7 +977,10 @@ class DownloadManager @Inject constructor(
             // time limit (round 2, F7 and F2).
             // A preview answer (its DASH manifest is a clip of the song) is the same: not the song.
             if (e is LosslessUrlDownloader.MornyeKeepFailed) {
-                // Nobody's fault to record: the next source is tried (this one is left out of the next attempt).
+                // Nobody's fault to record: the next source is tried (this one is left out of the next attempt). A keep that
+                // ran past its time limit lands here too, and is deliberately NOT recordDegraded like TookTooLongException: its
+                // time was spent in the engine (a queue, extension work, a copy), which says little of the extension's files,
+                // and a 14-day cool-down for one slow song would turn the next lossless syncs lossy.
                 keepFailedSources += match.sourceId
                 return@repeat
             }

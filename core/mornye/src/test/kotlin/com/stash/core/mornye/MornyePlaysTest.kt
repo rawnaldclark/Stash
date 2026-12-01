@@ -246,14 +246,17 @@ class MornyePlaysTest {
         }
     }
 
-    @Test fun `a finished song of a play is found in the cache for keeping, and only there`() = runBlocking<Unit> {
+    @Test fun `a finished song of a play is found in the cache for keeping, at its real quality, and only there`() = runBlocking<Unit> {
         val dir = java.nio.file.Files.createTempDirectory("plays-ready").toFile()
         try {
             val cached = File(dir, "a.flac").apply { writeText("x") }
             val outside = File.createTempFile("outside", ".flac").apply { writeText("x") }
             var file: File = cached
+            var realQuality = "FLAC_16"
             val backend = backend().apply {
-                replies["status"] = { args -> status(args["token"]!!.jsonPrimitive.content, finished = true, extra = ""","file":"${file.path.replace("\\", "\\\\")}"""") }
+                replies["status"] = { args ->
+                    status(args["token"]!!.jsonPrimitive.content, finished = true, extra = ""","file":"${file.path.replace("\\", "\\\\")}","quality":"$realQuality"""")
+                }
             }
             val engine = MornyeEngine(
                 backend, File("/store"), dir, { "ab".repeat(32) }, "1",
@@ -261,14 +264,67 @@ class MornyePlaysTest {
             )
             val plays = MornyePlays(engine, scope, 60_000, 60_000, 128)
             plays.prepare("jio", "t1", "FLAC_16", 5_000)
-            assertThat(plays.cachedDownload("jio", "t1", "FLAC_16")?.file).isEqualTo(cached.path)
-            assertThat(plays.cachedDownload("jio", "t1", "OTHER")).isNull() // another quality is another file
-            assertThat(plays.cachedDownload("jio", "t2", "FLAC_16")).isNull()
+            assertThat(plays.cachedSong("jio", "t1", "FLAC_16")?.download?.file).isEqualTo(cached.path)
+            assertThat(plays.cachedSong("jio", "t1", "OTHER")).isNull() // another quality is another file
+            assertThat(plays.cachedSong("jio", "t1", null)).isNull() // no quality named: cannot tell what it is
+            assertThat(plays.cachedSong("jio", "t2", "FLAC_16")).isNull()
+            // The cache is keyed by song: the file's own quality is what counts, not what the play asked for.
+            realQuality = "MP3_320"
+            assertThat(plays.cachedSong("jio", "t1", "FLAC_16")).isNull()
+            realQuality = "FLAC_16"
             file = outside // a file outside the song cache is never offered
-            assertThat(plays.cachedDownload("jio", "t1", "FLAC_16")).isNull()
+            assertThat(plays.cachedSong("jio", "t1", "FLAC_16")).isNull()
             outside.delete()
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test fun `a song let go of is asked for again from the cache for keeping, and that job is let go once it was copied`() = runBlocking<Unit> {
+        val dir = java.nio.file.Files.createTempDirectory("plays-ready2").toFile()
+        try {
+            val cached = File(dir, "a.flac").apply { writeText("x") }
+            val backend = backend().apply {
+                // A job answers from the cache at once, whole.
+                replies["startDownload"] = { status("job${jobs.incrementAndGet()}", playable = true, finished = true, extra = ""","file":"${cached.path.replace("\\", "\\\\")}","quality":"FLAC_16"""") }
+                replies["status"] = { args -> status(args["token"]!!.jsonPrimitive.content, finished = false, playable = false) } // the first job is gone
+            }
+            val engine = MornyeEngine(
+                backend, File("/store"), dir, { "ab".repeat(32) }, "1",
+                dispatcher = Dispatchers.IO, controlDispatcher = Dispatchers.IO, waitDispatcher = Dispatchers.IO,
+            )
+            val plays = MornyePlays(engine, scope, 60_000, 60_000, 128)
+            plays.prepare("jio", "t1", "FLAC_16", 5_000)
+            val song = plays.cachedSong("jio", "t1", "FLAC_16")!!
+            assertThat(song.download.file).isEqualTo(cached.path)
+            assertThat(released(backend)).doesNotContain(song.download.token)
+            song.release()
+            assertThat(released(backend)).contains(song.download.token)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun `a play being started counts as busy before its download is readable`() = runBlocking<Unit> {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val backend = backend().apply {
+            replies["awaitReady"] = { args -> runBlocking { gate.await() }; status(args["token"]!!.jsonPrimitive.content) }
+        }
+        val plays = plays(backend)
+        assertThat(plays.isBusy()).isFalse()
+        val preparing = scope.async { plays.prepare("jio", "t1", null, 5_000) }
+        waitFor("the play is being started") { plays.isBusy() }
+        gate.complete(Unit)
+        preparing.await()
+        assertThat(plays.isBusy()).isTrue() // a song prepared a moment ago still counts
+    }
+
+    @Test fun `a play that fails to start leaves nothing counted as busy`() = runBlocking<Unit> {
+        val backend = FakeMornyeBackend().apply {
+            replies["startDownload"] = { """{"failure":"gone","trouble":"unavailable"}""" }
+        }
+        val plays = plays(backend)
+        runCatching { plays.prepare("jio", "t1", null, 1_000) }
+        assertThat(plays.isBusy()).isFalse()
     }
 }
