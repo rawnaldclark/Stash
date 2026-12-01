@@ -122,6 +122,8 @@ pub fn search(key: &str, query: &str, limit: usize) -> String {
 /// digests computed through the host (so the engine, the prelude and the host bridge all ran).
 const SELF_TEST_CODE: &str = r#"
 registerExtension({
+  // A download provider must have one; the self test never asks for it.
+  download() { return { success: false, error: 'not used' }; },
   searchTracks(query, limit) {
     return {
       success: true,
