@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
  * A second check goes on the network and costs data, so it runs only when asked: create the file
  * `no_backup/mornye-rig-test` (`adb shell run-as com.stash.app.debug sh -c 'echo jiosaavn > no_backup/mornye-rig-test'`),
  * its text naming the extensions to try, comma separated (`jiosaavn`, `soundcloud`; empty means JioSaavn). For each it
- * installs the extension from Mornye's own repository, finds one song, downloads it for playback, logs how long each
+ * installs the extension from Mornye's own repository, finds songs, downloads the first that plays, logs how long each
  * step took, and removes the extension again. The file is deleted first, so a crash never repeats it.
  *
  * What an extension wrote (a failure's words) goes through [MornyeLog.safe] before it is logged: never a URL or a token.
@@ -50,7 +50,8 @@ internal object MornyeSelfTest {
                 Log.i(TAG, "engine: installed=${state.installed.size} listed=${state.catalogue.size} repositories=${state.repositories.size}")
                 val flag = File(appContext.noBackupFilesDir, RIG_FLAG)
                 if (flag.exists()) {
-                    val wanted = flag.readText().split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.ifEmpty { listOf("jiosaavn") }
+                    val wanted = flag.readText().split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+                        .ifEmpty { listOf("jiosaavn") }
                     flag.delete()
                     wanted.forEach { runRigCheck(engine, it) }
                 }
@@ -82,22 +83,37 @@ internal object MornyeSelfTest {
             t = System.nanoTime()
             val songs = engine.search(installed.key, queries[name] ?: name, 5)
             Log.i(TAG, "rig[$name]: search found ${songs.size} songs in ${since(t)} ms; first: ${songs.firstOrNull()?.let { MornyeLog.safe("${it.name} / ${it.artists}") }}")
-            val song = songs.firstOrNull() ?: return
-            t = System.nanoTime()
-            val started = engine.startDownload(installed.key, song.id, forPlayback = true)
-            token = started.token
-            val playable = engine.awaitPlayable(started.token, 180_000)
-            Log.i(TAG, "rig[$name]: playable after ${since(t)} ms: codec=${playable.codec} total=${playable.total} done=${playable.done} stage=${playable.stage}")
-            var now = playable
-            while (!now.finished && since(t) < 240_000) now = engine.awaitPlayable(started.token, 5_000)
-            Log.i(TAG, "rig[$name]: whole after ${since(t)} ms: done=${now.done} codec=${now.codec} rate=${now.sampleRate} depth=${now.bitDepth} bytes=${now.total}")
-            val buffer = ByteArray(16)
-            val read = engine.readAt(started.token, 0, buffer, 0, buffer.size)
-            Log.i(TAG, "rig[$name]: read $read bytes from the start")
-            t = System.nanoTime()
-            val again = engine.startDownload(installed.key, song.id, forPlayback = true)
-            Log.i(TAG, "rig[$name]: the same song again: done=${again.done} in ${since(t)} ms (from the ready cache)")
-            engine.release(again.token)
+            // Some songs an extension finds are not playable (a preview, a region): the next one is tried.
+            for (song in songs) {
+                t = System.nanoTime()
+                val started = try {
+                    engine.startDownload(installed.key, song.id, forPlayback = true)
+                } catch (e: MornyeException) {
+                    Log.w(TAG, "rig[$name]: ${MornyeLog.safe(e.trouble)}")
+                    continue
+                }
+                token = started.token
+                val playable = try {
+                    engine.awaitPlayable(started.token, 180_000)
+                } catch (e: MornyeException) {
+                    Log.w(TAG, "rig[$name]: song skipped: ${MornyeLog.safe(e.trouble)}")
+                    engine.release(started.token)
+                    token = null
+                    continue
+                }
+                Log.i(TAG, "rig[$name]: playable after ${since(t)} ms: codec=${playable.codec} total=${playable.total} done=${playable.done} stage=${playable.stage}")
+                var now = playable
+                while (!now.finished && since(t) < 240_000) now = engine.awaitPlayable(started.token, 5_000)
+                Log.i(TAG, "rig[$name]: whole after ${since(t)} ms: done=${now.done} codec=${now.codec} rate=${now.sampleRate} depth=${now.bitDepth} bytes=${now.total}")
+                val buffer = ByteArray(16)
+                val read = engine.readAt(started.token, 0, buffer, 0, buffer.size)
+                Log.i(TAG, "rig[$name]: read $read bytes from the start")
+                t = System.nanoTime()
+                val again = engine.startDownload(installed.key, song.id, forPlayback = true)
+                Log.i(TAG, "rig[$name]: the same song again: done=${again.done} in ${since(t)} ms (from the ready cache)")
+                engine.release(again.token)
+                break
+            }
         } catch (e: MornyeException) {
             Log.w(TAG, "rig[$name]: ${MornyeLog.safe(e.trouble)}")
         } finally {
