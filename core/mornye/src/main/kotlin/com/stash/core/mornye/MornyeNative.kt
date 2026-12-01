@@ -32,9 +32,10 @@ object MornyeNative {
     @JvmStatic external fun call(method: String, args: String): String
 
     /**
-     * Fills [buffer] with up to [length] bytes of the song [token] from [offset], waiting for bytes still coming in; the
-     * count, 0 at the end.
+     * Fills [buffer] from [bufferOffset] with up to [length] bytes of the song [token] from [offset], waiting at most
+     * [waitMs] for bytes still coming in. The count, 0 at the end, or -2 when none came in time. Throws on a bad
+     * argument (a negative offset, a null or too small buffer) and when the song cannot be read.
      */
     @JvmStatic @Throws(IOException::class)
-    external fun readAt(token: String, offset: Long, buffer: ByteArray, length: Int): Int
+    external fun readAt(token: String, offset: Long, buffer: ByteArray, bufferOffset: Int, length: Int, waitMs: Int): Int
 }

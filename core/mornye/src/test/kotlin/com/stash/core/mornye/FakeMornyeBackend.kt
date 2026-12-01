@@ -23,11 +23,16 @@ class FakeMornyeBackend(override val isAvailable: Boolean = true) : MornyeBacken
         return replies[method]?.invoke(args) ?: "{}"
     }
 
-    override fun readAt(token: String, offset: Long, buffer: ByteArray, length: Int): Int {
+    /** The reads asked, as (token, offset, bufferOffset, length, waitMs). */
+    val reads = CopyOnWriteArrayList<List<Any>>()
+
+    override fun readAt(token: String, offset: Long, buffer: ByteArray, bufferOffset: Int, length: Int, waitMs: Int): Int {
+        reads += listOf(token, offset, bufferOffset, length, waitMs)
         if (token == "broken") throw IOException("no bytes")
+        if (token == "slow") return MornyeBackend.TRY_AGAIN
         if (offset >= bytes.size) return 0
         val n = minOf(length, bytes.size - offset.toInt())
-        bytes.copyInto(buffer, 0, offset.toInt(), offset.toInt() + n)
+        bytes.copyInto(buffer, bufferOffset, offset.toInt(), offset.toInt() + n)
         return n
     }
 

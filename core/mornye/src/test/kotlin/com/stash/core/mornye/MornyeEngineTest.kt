@@ -17,8 +17,23 @@ class MornyeEngineTest {
     private val root = File("/data/no_backup/mornye")
     private val hexKey = "ab".repeat(32)
 
-    private fun engine(backend: FakeMornyeBackend) =
-        MornyeEngine(backend, root, masterKey = { hexKey }, appVersion = "9.9.9", ffmpegPath = { "/lib/ffmpeg" }, dispatcher = Dispatchers.IO)
+    private fun engine(
+        backend: FakeMornyeBackend,
+        enabled: Boolean = true,
+        ffmpeg: () -> String? = { "/lib/ffmpeg" },
+        ffmpegEnv: () -> Map<String, String> = { mapOf("LD_LIBRARY_PATH" to "/libs") },
+    ) = MornyeEngine(
+        backend,
+        root,
+        readyDir = File("/data/cache/mornye-ready"),
+        masterKey = { hexKey },
+        appVersion = "9.9.9",
+        enabled = enabled,
+        ffmpegPath = ffmpeg,
+        ffmpegEnv = ffmpegEnv,
+        dispatcher = Dispatchers.IO,
+        controlDispatcher = Dispatchers.IO,
+    )
 
     private fun failure(kind: String, words: String, extra: String = "") =
         """{"failure":"$words","trouble":"$kind"$extra}"""
@@ -172,14 +187,36 @@ class MornyeEngineTest {
         assertThat(args["forPlayback"]!!.jsonPrimitive.content).isEqualTo("false")
     }
 
-    @Test fun `reading bytes goes to the library and its errors are IOExceptions`() {
+    @Test fun `reading bytes goes to the library at the buffer offset`() {
         val backend = FakeMornyeBackend().apply { bytes = byteArrayOf(1, 2, 3, 4, 5) }
         val engine = engine(backend)
         val buffer = ByteArray(10)
-        assertThat(engine.readAt("tok", 2, buffer, 10)).isEqualTo(3)
-        assertThat(buffer.take(3)).containsExactly(3.toByte(), 4.toByte(), 5.toByte()).inOrder()
-        assertThat(engine.readAt("tok", 5, buffer, 10)).isEqualTo(0)
-        assertThrows(IOException::class.java) { engine.readAt("broken", 0, buffer, 1) }
+        assertThat(engine.readAt("tok", 2, buffer, 4, 6)).isEqualTo(3)
+        assertThat(buffer.toList().subList(4, 7)).containsExactly(3.toByte(), 4.toByte(), 5.toByte()).inOrder()
+        assertThat(buffer[0]).isEqualTo(0.toByte())
+        assertThat(engine.readAt("tok", 5, buffer, 0, 10)).isEqualTo(0)
+        assertThat(backend.reads.first()).containsExactly("tok", 2L, 4, 6, MornyeEngine.DEFAULT_READ_WAIT_MS).inOrder()
+    }
+
+    @Test fun `a read that is badly asked is an IOException and never reaches the library`() {
+        val backend = FakeMornyeBackend().apply { bytes = byteArrayOf(1, 2, 3) }
+        val engine = engine(backend)
+        val buffer = ByteArray(4)
+        assertThrows(IOException::class.java) { engine.readAt("tok", -1, buffer, 0, 4) }
+        assertThrows(IOException::class.java) { engine.readAt("tok", 0, buffer, -1, 2) }
+        assertThrows(IOException::class.java) { engine.readAt("tok", 0, buffer, 3, 2) }
+        assertThrows(IOException::class.java) { engine.readAt("tok", 0, buffer, 0, -2) }
+        assertThrows(IOException::class.java) { engine.readAt("broken", 0, buffer, 0, 1) }
+        assertThat(backend.reads.map { it[0] }).containsExactly("broken")
+    }
+
+    @Test fun `a slow download answers try again, which is not the end of the song`() {
+        val backend = FakeMornyeBackend()
+        val engine = engine(backend)
+        val got = engine.readAt("slow", 0, ByteArray(8), 0, 8, waitMs = 50)
+        assertThat(got).isEqualTo(MornyeEngine.READ_TRY_AGAIN)
+        assertThat(got).isNotEqualTo(0)
+        assertThat(backend.reads.single()[4]).isEqualTo(50)
     }
 
     @Test fun `installing re-reads what is installed`() = runBlocking<Unit> {
@@ -201,5 +238,107 @@ class MornyeEngineTest {
         engine.search("jio", "b")
         assertThat(backend.callsTo("open")).hasSize(2)
         assertThat(backend.callsTo("close")).hasSize(1)
+    }
+
+    @Test fun `an answer of the wrong shape is a MornyeException, not a crash`() {
+        val backend = FakeMornyeBackend()
+        val engine = engine(backend)
+        for (reply in listOf("{}", """{"installed":5}""", """{"installed":[1,2]}""", """{"installed":null}""")) {
+            backend.replies["install"] = { reply }
+            assertThat(trouble { engine.install("official", "x") }).isInstanceOf(MornyeTrouble.Failed::class.java)
+        }
+        backend.replies["access"] = { """{"access":"nope"}""" }
+        assertThat(trouble { engine.access("jio") }).isInstanceOf(MornyeTrouble.Failed::class.java)
+        backend.replies["addRepository"] = { """{"repository":[]}""" }
+        assertThat(trouble { engine.addRepository("https://x.test") }).isInstanceOf(MornyeTrouble.Failed::class.java)
+        backend.replies["state"] = { """{"installed":[{"key":5,"enabled":"yes","methods":{"a":1},"access":7}],"catalogue":3}""" }
+        // Odd values are read as what they can be; nothing throws.
+        assertThat(runBlocking { engine.refreshState().installed.single().enabled }).isFalse()
+    }
+
+    @Test fun `a build with Mornye off never opens the engine`() {
+        val backend = FakeMornyeBackend()
+        val engine = engine(backend, enabled = false)
+        assertThat(engine.isAvailable).isFalse()
+        assertThat(trouble { engine.search("jio", "x") }).isInstanceOf(MornyeTrouble.Failed::class.java)
+        assertThat(backend.calls).isEmpty()
+    }
+
+    @Test fun `cancelling a wait does not open an engine that was closed`() = runBlocking<Unit> {
+        val backend = FakeMornyeBackend().apply {
+            replies["status"] = { status(false, false) }
+            replies["awaitReady"] = {
+                Thread.sleep(40)
+                status(false, false)
+            }
+        }
+        val engine = engine(backend)
+        val waiting = async(Dispatchers.Default) { engine.awaitPlayable("tok", 60_000) }
+        delay(150)
+        engine.close()
+        val opensBefore = backend.callsTo("open").size
+        waiting.cancel()
+        val outcome = runCatching { waiting.await() }.exceptionOrNull()
+        // The cancel went straight to the library, and the closed engine stayed closed.
+        assertThat(outcome).isInstanceOf(CancellationException::class.java)
+        assertThat(backend.callsTo("cancel")).isNotEmpty()
+        assertThat(backend.callsTo("open")).hasSize(opensBefore)
+    }
+
+    /** A library whose `cancel` blows up. */
+    private class CancelBreaks : MornyeBackend {
+        private val inner = FakeMornyeBackend().apply {
+            replies["status"] = { """{"token":"tok","key":"k","id":"i","playable":false,"finished":false}""" }
+            replies["awaitReady"] = {
+                Thread.sleep(20)
+                """{"token":"tok","key":"k","id":"i","playable":false,"finished":false}"""
+            }
+        }
+        override val isAvailable get() = true
+        override fun call(method: String, argsJson: String): String =
+            if (method == "cancel") throw IllegalStateException("the library is gone") else inner.call(method, argsJson)
+        override fun readAt(token: String, offset: Long, buffer: ByteArray, bufferOffset: Int, length: Int, waitMs: Int) = 0
+    }
+
+    @Test fun `a library that fails the cancel does not turn the cancellation into something else`() = runBlocking<Unit> {
+        val engine = MornyeEngine(
+            CancelBreaks(), root, File("/data/cache/r"), { hexKey }, "1",
+            dispatcher = Dispatchers.IO, controlDispatcher = Dispatchers.IO,
+        )
+        val waiting = async(Dispatchers.Default) { engine.awaitPlayable("tok", 60_000) }
+        delay(150)
+        waiting.cancel()
+        val outcome = runCatching { waiting.await() }.exceptionOrNull()
+        assertThat(outcome).isInstanceOf(CancellationException::class.java)
+    }
+
+    @Test fun `ffmpeg and its environment go to the engine when it opens and again when they change`() = runBlocking<Unit> {
+        val backend = FakeMornyeBackend().apply { replies["startDownload"] = { status(false, false) } }
+        var path: String? = null
+        var libs = emptyMap<String, String>()
+        val engine = engine(backend, ffmpeg = { path }, ffmpegEnv = { libs })
+        engine.startDownload("jio", "t1")
+        // Opened without FFmpeg (the app had not unpacked it yet): nothing to pass on.
+        assertThat(backend.callsTo("open").single()["ffmpeg"].toString()).isEqualTo("null")
+        assertThat(backend.callsTo("setFfmpeg")).isEmpty()
+        path = "/native/libffmpeg.so"
+        libs = mapOf("LD_LIBRARY_PATH" to "/a:/b")
+        engine.startDownload("jio", "t2")
+        engine.startDownload("jio", "t3")
+        val given = backend.callsTo("setFfmpeg").single()
+        assertThat(given["path"]!!.jsonPrimitive.content).isEqualTo("/native/libffmpeg.so")
+        assertThat(given["env"].toString()).contains("/a:/b")
+    }
+
+    @Test fun `what an extension wrote is made safe to log`() {
+        assertThat(MornyeLog.safe("failed at https://api.example.com/track?token=abcDEF123456 now")).isEqualTo("failed at <url> now")
+        assertThat(MornyeLog.safe("Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 sent")).isEqualTo("Bearer <redacted> sent")
+        assertThat(MornyeLog.safe("a\nb\r\tc")).isEqualTo("a b c")
+        assertThat(MornyeLog.safe("word ".repeat(100))).hasLength(163)
+        // A run that looks like a secret goes, however it is made.
+        assertThat(MornyeLog.safe("x".repeat(500))).isEqualTo("<redacted>")
+        assertThat(MornyeLog.safe(null)).isEmpty()
+        assertThat(MornyeLog.safe(MornyeTrouble.Verify("https://x.test/v?code=1", "go to https://x.test/v?code=1")))
+            .isEqualTo("needs verification: go to <url>")
     }
 }

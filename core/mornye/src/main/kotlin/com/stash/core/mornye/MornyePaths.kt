@@ -11,6 +11,9 @@ object MornyePaths {
     /** The engine's folder: the index, the packages, what they keep sealed, downloads in progress. */
     const val DIR = "mornye"
 
+    /** Songs kept to play again, in the app's cache directory (not `no_backup/`: Android may clear it). */
+    const val READY_DIR = "mornye-ready"
+
     /** The Keystore-sealed master key. */
     const val KEY_FILE = "mornye.key"
 

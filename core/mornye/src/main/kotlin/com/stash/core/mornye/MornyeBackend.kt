@@ -10,9 +10,19 @@ interface MornyeBackend {
     /** One call to the engine: the JSON answer. Never throws. */
     fun call(method: String, argsJson: String): String
 
-    /** Bytes of a song being played; throws [IOException] when it cannot be read. */
+    /**
+     * Reads up to [length] bytes of the song [token] from [offset] into [buffer] at [bufferOffset], waiting at most
+     * [waitMs] for bytes still coming in. Returns the count (0 is the end of the song), or [TRY_AGAIN] when none came in
+     * time (the song is still downloading: ask again, or give up). Throws [IOException] when it cannot be read: a bad
+     * argument, a failed download, a song that is not there.
+     */
     @Throws(IOException::class)
-    fun readAt(token: String, offset: Long, buffer: ByteArray, length: Int): Int
+    fun readAt(token: String, offset: Long, buffer: ByteArray, bufferOffset: Int, length: Int, waitMs: Int): Int
+
+    companion object {
+        /** [readAt]'s answer when the wait ran out. */
+        const val TRY_AGAIN = -2
+    }
 }
 
 /** The real thing: [MornyeNative]. */
@@ -26,8 +36,8 @@ object JniMornyeBackend : MornyeBackend {
             """{"failure":"Mornye is not available on this build","trouble":"failed"}"""
         }
 
-    override fun readAt(token: String, offset: Long, buffer: ByteArray, length: Int): Int {
+    override fun readAt(token: String, offset: Long, buffer: ByteArray, bufferOffset: Int, length: Int, waitMs: Int): Int {
         if (!MornyeNative.isLoaded) throw IOException("Mornye is not available on this build")
-        return MornyeNative.readAt(token, offset, buffer, length)
+        return MornyeNative.readAt(token, offset, buffer, bufferOffset, length, waitMs)
     }
 }

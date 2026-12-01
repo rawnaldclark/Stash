@@ -344,6 +344,10 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var storagePreference: com.stash.core.data.prefs.StoragePreference
 
+    /** The one Mornye engine of the app (see MornyeModule); only the debug check uses it so far. Lazy: it is not made in a build that does not run it. */
+    @Inject
+    lateinit var mornyeEngine: dagger.Lazy<com.stash.core.mornye.MornyeEngine>
+
     /** Forgets other Spotify accounts' sign-ins whose account is gone (a restore, a removal cut short). */
     @Inject
     lateinit var spotifyExtraSignInCleanup: com.stash.core.data.sync.SpotifyExtraSignInCleanup
@@ -420,7 +424,7 @@ class StashApplication : Application(), Configuration.Provider {
         // recent logs are available to attach when the user shares a report.
         logcatCapture.start()
         // Mornye PR 1 spike: prove the Rust engine runs on this phone (debug builds only, logcat tag MornyeSelfTest).
-        if (BuildConfig.MORNYE_ENABLED && BuildConfig.DEBUG) MornyeSelfTest.runInBackground(this)
+        if (BuildConfig.MORNYE_ENABLED && BuildConfig.DEBUG) MornyeSelfTest.runInBackground(this, mornyeEngine.get())
         // Install the app-wide Coil ImageLoader synchronously so it is ready
         // for the first Compose frame (and any AsyncImage composed before any
         // async startup work completes).
