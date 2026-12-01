@@ -186,10 +186,6 @@ jobs:
       - name: Install NDK and CMake
         run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
 
-      # MetadataEmbedderRealFfmpegTest runs the tag arguments through a real ffmpeg when there is one.
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
-
       - name: Run all unit tests
         run: ./gradlew testDebugUnitTest --continue --no-daemon
 
