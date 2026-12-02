@@ -227,7 +227,7 @@ class MornyeVerificationTest {
     @Test fun `a page an action asks for opens only when it is https, and not over another page`() = runBlocking<Unit> {
         val flow = MornyeVerifyFlow(verification(), scope)
         val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
-        val collecting = scope.launch { flow.said.collect { said += it } }
+        val collecting = scope.launch(start = CoroutineStart.UNDISPATCHED) { flow.said.collect { said += it } }
         kotlinx.coroutines.delay(200) // the collector is listening before anything is said
         for (bad in listOf("http://x.example/", "about:blank", "javascript:alert(1)", "intent://x#Intent;end", "spotiflac://x")) {
             assertThat(flow.openPage("jio", bad)).isEqualTo(MornyeVerifyFlow.PageOpening.REFUSED)
