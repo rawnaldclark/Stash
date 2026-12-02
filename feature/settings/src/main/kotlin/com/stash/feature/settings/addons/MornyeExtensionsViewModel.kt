@@ -118,7 +118,16 @@ class MornyeExtensionsViewModel @Inject constructor(
                     uiState.update { it.copy(installed = shown()) }
                 }
             }
-            viewModelScope.launch { apply(manager.read()) }
+            viewModelScope.launch {
+                val first = manager.read()
+                apply(first)
+                // A fresh install has read no repository yet, so its list would say "All installed" over nothing until
+                // Refresh: the first open reads the repositories itself, showing "Loading" meanwhile.
+                if (first is MornyeManager.Result.Ok && first.value.catalogue.isEmpty()) {
+                    uiState.update { it.copy(loaded = false) }
+                    apply(manager.refresh())
+                }
+            }
             // A verification that finished: what the extension needs has changed.
             viewModelScope.launch {
                 verify.said.collect {
