@@ -1519,7 +1519,8 @@
     <string name="settings_addons_not_loaded">Not reachable right now</string>
     <string name="settings_addons_status_verify">Needs verifying</string>
     <string name="settings_addons_status_sign_in">Needs signing in</string>
-    <string name="settings_addons_status_verify_detail">Open its page once and it starts working. Stash keeps nothing from the page but what the extension itself asks for.</string>
+    <string name="settings_addons_status_verify_detail">Open its page once and it starts working. Stash never logs the page or its address.</string>
+    <string name="settings_addons_verify_opening">Opening its page</string>
     <string name="settings_addons_settings_action">Settings</string>
     <string name="settings_addons_mornye_title">Mornye extensions</string>
     <string name="settings_addons_mornye_subtitle">Install, sign in to and set up extensions that run on this phone</string>

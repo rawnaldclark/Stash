@@ -91,12 +91,12 @@ fun MornyeExtensionsScreen(
             android.widget.Toast.makeText(context, words, android.widget.Toast.LENGTH_LONG).show()
         }
     }
-    // The page of a verification, in its own screen (http(s) only, nothing wiped): the same one the Add-ons list opens.
+    // The page of a verification, in its own screen (https only, in its own cookie store): the same one the Add-ons list opens.
     val page = verifying as? com.stash.core.addons.MornyeVerifyFlow.State.Page
     if (page != null) {
         MornyeVerifyScreen(
             page = page.url,
-            isCallback = viewModel.verify::isCallback,
+            isCallback = viewModel.verify::isCallbackNow,
             onCaught = viewModel.verify::caught,
             onDismiss = viewModel.verify::closed,
             modifier = modifier,

@@ -45,6 +45,11 @@ class AddonsViewModel @Inject constructor(
     /** Mornye extensions are part of this build: their page is offered under Get add-ons. */
     val extensionsAvailable: Boolean = verification?.available == true
 
+    override fun onCleared() {
+        verify?.release()
+        super.onCleared()
+    }
+
     val state: StateFlow<AddonOverview.State> =
         overview.state.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AddonOverview.State())
 

@@ -398,7 +398,6 @@ class HttpAddonClient @Inject constructor(
             return AddonResult.Failed(failure)
         } catch (e: com.stash.core.mornye.MornyeKeepException) {
             return when (e.kind) {
-                com.stash.core.mornye.MornyeKeepException.Kind.BUSY -> AddonResult.Failed(AddonFailure.SteppedAside)
                 com.stash.core.mornye.MornyeKeepException.Kind.STALLED ->
                     AddonResult.Failed(AddonFailure.Timeout).also { report(addon.id, it) }
                 com.stash.core.mornye.MornyeKeepException.Kind.TOO_SLOW -> AddonResult.Failed(AddonFailure.Timeout)

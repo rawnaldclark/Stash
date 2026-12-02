@@ -1211,7 +1211,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 [[package]]
 name = "stash-mornye"
 version = "0.1.0"
-source = "git+https://github.com/rawnaldclark/stash-desktop?rev=dd2caab#dd2caab65bc1ae059c26ae7aa6d0666330a62854"
+source = "git+https://github.com/rawnaldclark/stash-desktop?rev=2e94743#2e947437a840fb6882fc9b07a77d65319a9d9962"
 dependencies = [
  "aes",
  "aes-gcm",

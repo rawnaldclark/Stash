@@ -162,7 +162,8 @@ class LosslessUrlDownloader @Inject constructor(
         throw e
     } catch (e: Exception) {
         runCatching { destination.delete() }
-        Result.failure(IllegalStateException("keep failed: ${e.javaClass.simpleName}"))
+        // Anything else is still "this keep gave no file": the next source is tried, like any other keep that failed.
+        Result.failure(MornyeKeepFailed())
     }
 
     /**

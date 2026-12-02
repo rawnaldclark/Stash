@@ -1,5 +1,10 @@
 package com.stash.core.addons
 
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +25,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 class MornyeVerifyFlow(
     private val verification: MornyeVerification,
     private val scope: CoroutineScope,
+    /** How long [open] waits for the engine to give the page; past it the person is told it failed. */
+    private val startWaitMs: Long = START_WAIT_MS,
     /** How long the page waits for the engine to say whether an address is the callback; false when it cannot say. */
     private val callbackWaitMs: Long = CALLBACK_WAIT_MS,
 ) {
@@ -42,30 +49,47 @@ class MornyeVerifyFlow(
     fun open(key: String) {
         if (!current.compareAndSet(State.Idle, State.Opening(key))) return
         scope.launch {
-            when (val start = verification.start(key)) {
-                is MornyeVerification.Start.Page -> current.value = State.Page(key, start.url)
-                MornyeVerification.Start.Ready -> {
-                    current.value = State.Idle
-                    told.tryEmit(Said.DONE)
+            try {
+                // withTimeoutOrNull, not withTimeout: its exception would look like a cancellation and skip the message.
+                val started = withTimeoutOrNull(startWaitMs) { verification.start(key) } ?: MornyeVerification.Start.Failed
+                when (val start = started) {
+                    is MornyeVerification.Start.Page -> current.value = State.Page(key, start.url)
+                    MornyeVerification.Start.Ready -> {
+                        current.value = State.Idle
+                        told.tryEmit(Said.DONE)
+                    }
+                    MornyeVerification.Start.Refused -> {
+                        current.value = State.Idle
+                        told.tryEmit(Said.REFUSED)
+                    }
+                    MornyeVerification.Start.Failed -> {
+                        current.value = State.Idle
+                        told.tryEmit(Said.FAILED)
+                    }
                 }
-                MornyeVerification.Start.Refused -> {
-                    current.value = State.Idle
-                    told.tryEmit(Said.REFUSED)
-                }
-                MornyeVerification.Start.Failed -> {
-                    current.value = State.Idle
-                    told.tryEmit(Said.FAILED)
-                }
+            } catch (e: CancellationException) {
+                // The screen is gone: not an error to tell, but the row must not stay busy.
+                current.value = State.Idle
+                throw e
+            } catch (e: Exception) {
+                // Whatever went wrong, the row is not left busy: back to idle, and the person is told it did not work.
+                current.value = State.Idle
+                told.tryEmit(Said.FAILED)
             }
         }
     }
 
+    /** One thread for the engine's answers; it ends after a few idle seconds, and [release] ends it at once. */
+    private val answers = ThreadPoolExecutor(0, 1, ANSWER_THREAD_IDLE_S, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+        Thread(task, "mornye-callback").apply { isDaemon = true }
+    }
+
     /**
      * Opens a page an extension's own action asked for (a sign-in), held to the same rule as any verification page: only
-     * http(s) is opened; anything else is refused and said so. Does nothing while a page is open.
+     * https is opened, never a blank page; anything else is refused and said so. Does nothing while a page is open.
      */
     fun openPage(key: String, url: String) {
-        if (!MornyeVerifyUrls.isAllowedPage(url)) {
+        if (url == "about:blank" || !MornyeVerifyUrls.isAllowedPage(url)) {
             told.tryEmit(Said.REFUSED)
             return
         }
@@ -73,12 +97,29 @@ class MornyeVerifyFlow(
     }
 
     /**
-     * Whether [url] is the open page's callback, asked of the engine from the page's own thread (the navigation must be
-     * decided at once): false when none is open or the engine does not answer in time.
+     * Whether [url] is the open page's callback. The engine is asked on its own thread and waited for at most
+     * [callbackWaitMs], because the page's thread must decide a navigation at once and must not run a coroutine itself.
+     * False when no page is open, the engine does not answer in time, or it fails; a late call is cancelled.
      */
-    fun isCallback(url: String): Boolean {
+    fun isCallbackNow(url: String): Boolean {
         val page = current.value as? State.Page ?: return false
-        return runBlocking { withTimeoutOrNull(callbackWaitMs) { verification.isCallback(page.key, url) } } == true
+        val future = try {
+            answers.submit<Boolean> { runBlocking { verification.isCallback(page.key, url) } }
+        } catch (e: RejectedExecutionException) {
+            return false
+        }
+        return try {
+            future.get(callbackWaitMs, TimeUnit.MILLISECONDS)
+        } catch (e: Exception) {
+            // A timeout, an interruption or a failure: no answer means "not the callback". The call is cancelled, not left running.
+            future.cancel(true)
+            false
+        }
+    }
+
+    /** The screen that owns this flow is gone: its answer thread ends, and nothing more is asked of the engine. */
+    fun release() {
+        answers.shutdownNow()
     }
 
     /** The page reached the callback [url]: the engine takes it, the extension becomes a source at once, and the page closes. */
@@ -102,5 +143,9 @@ class MornyeVerifyFlow(
 
     companion object {
         const val CALLBACK_WAIT_MS = 1_500L
+
+        /** How long the engine has to give the page before the person is told it did not work. */
+        const val START_WAIT_MS = 20_000L
+        private const val ANSWER_THREAD_IDLE_S = 5L
     }
 }

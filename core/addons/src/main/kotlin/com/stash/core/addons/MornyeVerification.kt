@@ -26,10 +26,10 @@ class MornyeVerification @Inject constructor(
         /** Nothing to pass: the extension is verified already (its state was read again). */
         data object Ready : Start
 
-        /** The page to show; always an address [MornyeVerifyUrls.isAllowedPage] accepts. */
+        /** The page to show; always an https address [MornyeVerifyUrls.isAllowedPage] accepts, never `about:blank`. */
         data class Page(val url: String) : Start
 
-        /** The extension named a page that may not be opened (not http or https). Nothing is opened. */
+        /** The extension named a page that may not be opened (not https, or blank). Nothing is opened. */
         data object Refused : Start
 
         /** The engine could not say (the extension is off, or the call failed). */
@@ -55,7 +55,7 @@ class MornyeVerification @Inject constructor(
                 finish(key, null)
                 Start.Ready
             }
-            else -> if (MornyeVerifyUrls.isAllowedPage(url)) Start.Page(url) else Start.Refused
+            else -> if (url != MornyeVerifyUrls.BLANK && MornyeVerifyUrls.isAllowedPage(url)) Start.Page(url) else Start.Refused
         }
     } catch (e: CancellationException) {
         throw e

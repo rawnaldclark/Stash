@@ -83,6 +83,11 @@ class MornyeExtensionsViewModel @Inject constructor(
     /** The verification page, in the screen of its own the Add-ons list uses. */
     val verify = MornyeVerifyFlow(verification, viewModelScope)
 
+    override fun onCleared() {
+        verify.release()
+        super.onCleared()
+    }
+
     init {
         if (manager.available) {
             viewModelScope.launch { apply(manager.read()) }
