@@ -8,6 +8,7 @@ import com.stash.core.mornye.MornyeTrouble
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -134,7 +135,7 @@ class MornyeVerificationTest {
     @Test fun `the flow opens the page, catches the callback once, and goes back to idle`() = runBlocking<Unit> {
         val flow = MornyeVerifyFlow(verification(), scope)
         val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
-        val collecting = scope.launch { flow.said.collect { said += it } }
+        val collecting = scope.launch(start = CoroutineStart.UNDISPATCHED) { flow.said.collect { said += it } }
         flow.open("jio")
         waitFor { flow.state.value is MornyeVerifyFlow.State.Page }
         assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isTrue()
@@ -169,7 +170,7 @@ class MornyeVerificationTest {
         backend.page = "intent://x#Intent;end"
         val flow = MornyeVerifyFlow(verification(), scope)
         val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
-        val collecting = scope.launch { flow.said.collect { said += it } }
+        val collecting = scope.launch(start = CoroutineStart.UNDISPATCHED) { flow.said.collect { said += it } }
         flow.open("jio")
         waitFor { said.isNotEmpty() }
         assertThat(said).containsExactly(MornyeVerifyFlow.Said.REFUSED)
@@ -181,7 +182,7 @@ class MornyeVerificationTest {
         backend.crashOnVerify = "boom at https://secret.example/cb?code=1"
         val flow = MornyeVerifyFlow(verification(), scope)
         val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
-        val collecting = scope.launch { flow.said.collect { said += it } }
+        val collecting = scope.launch(start = CoroutineStart.UNDISPATCHED) { flow.said.collect { said += it } }
         flow.open("jio")
         waitFor { said.isNotEmpty() }
         assertThat(said).containsExactly(MornyeVerifyFlow.Said.FAILED)
@@ -197,7 +198,7 @@ class MornyeVerificationTest {
         backend.slowVerifyMs = 3_000
         val flow = MornyeVerifyFlow(verification(), scope, startWaitMs = 100)
         val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
-        val collecting = scope.launch { flow.said.collect { said += it } }
+        val collecting = scope.launch(start = CoroutineStart.UNDISPATCHED) { flow.said.collect { said += it } }
         val started = System.nanoTime()
         flow.open("jio")
         waitFor { said.isNotEmpty() }
@@ -213,7 +214,7 @@ class MornyeVerificationTest {
         val own = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val flow = MornyeVerifyFlow(verification(), own)
         val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
-        val collecting = scope.launch { flow.said.collect { said += it } }
+        val collecting = scope.launch(start = CoroutineStart.UNDISPATCHED) { flow.said.collect { said += it } }
         flow.open("jio")
         waitFor { backend.count("verify") >= 1 }
         own.cancel()
@@ -226,7 +227,7 @@ class MornyeVerificationTest {
     @Test fun `a page an action asks for opens only when it is https, and not over another page`() = runBlocking<Unit> {
         val flow = MornyeVerifyFlow(verification(), scope)
         val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
-        val collecting = scope.launch { flow.said.collect { said += it } }
+        val collecting = scope.launch(start = CoroutineStart.UNDISPATCHED) { flow.said.collect { said += it } }
         kotlinx.coroutines.delay(200) // the collector is listening before anything is said
         for (bad in listOf("http://x.example/", "about:blank", "javascript:alert(1)", "intent://x#Intent;end", "spotiflac://x")) {
             assertThat(flow.openPage("jio", bad)).isEqualTo(MornyeVerifyFlow.PageOpening.REFUSED)
