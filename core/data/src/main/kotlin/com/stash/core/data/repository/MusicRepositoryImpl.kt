@@ -54,6 +54,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import androidx.core.net.toUri
+import com.stash.core.data.db.dao.artUsedByAnotherTrack
 import com.stash.core.data.db.dao.fileUsedByAnotherTrack
 import com.stash.core.data.db.dao.findBySpotifyUriOrAlias
 import com.stash.core.data.db.dao.findByYoutubeIdOrAlias
@@ -160,6 +161,22 @@ class MusicRepositoryImpl @Inject constructor(
      */
     private suspend fun deleteTrackAudio(trackId: Long, path: String) {
         if (trackDao.fileUsedByAnotherTrack(path, trackId)) return
+        deleteTrackFile(path)
+    }
+
+    /**
+     * Deletes [trackId]'s album-art file at [path], unless another track still
+     * records it (see [artUsedByAnotherTrack]): the downloaded-art cover store
+     * (#928, `DownloadedCoverStore`) names cover files by their content, so
+     * every track on one album records the same
+     * `filesDir/downloaded_art/cover_<sha1>.jpg` — the file goes only with the
+     * last of them, or the album's other rows go blank offline again. Mirrors
+     * [deleteTrackAudio]. Blank paths (the backfill's "" checked-and-none
+     * sentinel) delete nothing. The caller clears or removes the row either way.
+     */
+    private suspend fun deleteTrackArt(trackId: Long, path: String) {
+        if (path.isBlank()) return
+        if (trackDao.artUsedByAnotherTrack(path, trackId)) return
         deleteTrackFile(path)
     }
 
@@ -743,8 +760,9 @@ class MusicRepositoryImpl @Inject constructor(
         track.filePath?.let { deleteTrackAudio(track.id, it) }
         // Album art lives in the app cache (internal only) but route it
         // through the same helper so a future SAF-backed art cache would
-        // work without another code change.
-        track.albumArtPath?.let { deleteTrackFile(it) }
+        // work without another code change. Covers are shared per album
+        // since #928: only the last song recording one deletes the file.
+        track.albumArtPath?.let { deleteTrackArt(track.id, it) }
         trackDao.delete(track.toEntity())
         _trackDeletions.emit(track.id)
         return true
@@ -1619,7 +1637,7 @@ class MusicRepositoryImpl @Inject constructor(
             deleted = 0, keptProtected = 0, keptElsewhere = 0, blacklisted = 0,
         )
         track.filePath?.let { deleteTrackAudio(trackId, it) }
-        track.albumArtPath?.let { deleteTrackFile(it) }
+        track.albumArtPath?.let { deleteTrackArt(trackId, it) }
         trackDao.delete(track)
         _trackDeletions.emit(trackId)
         return MusicRepository.CascadeRemovalSummary(
@@ -1825,8 +1843,10 @@ class MusicRepositoryImpl @Inject constructor(
             // Delete the audio file from disk (SAF-aware — see deleteTrackFile),
             // unless a song that is not an orphan still plays from it.
             track.filePath?.let { deleteTrackAudio(track.id, it) }
-            // Delete locally-stored album art if present.
-            track.albumArtPath?.let { deleteTrackFile(it) }
+            // Delete locally-stored album art if present. Covers are shared
+            // per album since #928: only the last song recording one
+            // deletes the file.
+            track.albumArtPath?.let { deleteTrackArt(track.id, it) }
             _trackDeletions.emit(track.id)
         }
         // Orphans with listening history kept their row (see

@@ -32,8 +32,9 @@ import javax.inject.Singleton
  * **Part of the download, not a cache — so there is no eviction.** A cover
  * here is bytes the library already owns: the picture embedded in the audio
  * file, or the thumbnail the download fetched. The folder grows with the
- * library and never past it, and a cover goes away with its track (the same
- * delete path that unlinks the audio, see
+ * library and never past it, and a cover goes away when the last track
+ * recording it goes — every delete path checks whether another row still
+ * shows it first (the same guard the audio files have, see
  * [com.stash.core.data.repository.MusicRepositoryImpl]). A size cap would
  * re-introduce #928 at scale: an evicted file's row is already stamped, so
  * nothing re-derives it and that row's art is blank for good — and an LRU

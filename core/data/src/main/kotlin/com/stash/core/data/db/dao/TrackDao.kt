@@ -2636,6 +2636,18 @@ interface TrackDao {
     @Query("SELECT COUNT(*) FROM tracks WHERE file_path = :filePath AND id != :trackId")
     suspend fun countOtherTracksWithFilePath(filePath: String, trackId: Long): Int
 
+    /**
+     * How many OTHER tracks record [artPath] as their album art. The
+     * downloaded-art cover store (#928, `DownloadedCoverStore`) names cover
+     * files by their content (SHA-1), so every track on one album records the
+     * same `filesDir/downloaded_art/cover_<sha1>.jpg` — deleting that file
+     * for one row would blank the album's other rows offline. Mirrors
+     * [countOtherTracksWithFilePath], for covers (see
+     * [artUsedByAnotherTrack]).
+     */
+    @Query("SELECT COUNT(*) FROM tracks WHERE album_art_path = :artPath AND id != :trackId")
+    suspend fun countOtherTracksWithAlbumArtPath(artPath: String, trackId: Long): Int
+
     @Query("UPDATE tracks SET youtube_id = :youtubeId WHERE id = :trackId")
     suspend fun updateYoutubeId(trackId: Long, youtubeId: String)
 
