@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Where an extension's verification is, for the screen that shows its page: nothing, asking the engine for the page, or
@@ -24,6 +25,8 @@ import kotlinx.coroutines.runBlocking
 class MornyeVerifyFlow(
     private val verification: MornyeVerification,
     private val scope: CoroutineScope,
+    /** How long [open] waits for the engine to give the page; past it the person is told it failed. */
+    private val startWaitMs: Long = START_WAIT_MS,
     /** How long the page waits for the engine to say whether an address is the callback; false when it cannot say. */
     private val callbackWaitMs: Long = CALLBACK_WAIT_MS,
 ) {
@@ -47,7 +50,9 @@ class MornyeVerifyFlow(
         if (!current.compareAndSet(State.Idle, State.Opening(key))) return
         scope.launch {
             try {
-                when (val start = verification.start(key)) {
+                // withTimeoutOrNull, not withTimeout: its exception would look like a cancellation and skip the message.
+                val started = withTimeoutOrNull(startWaitMs) { verification.start(key) } ?: MornyeVerification.Start.Failed
+                when (val start = started) {
                     is MornyeVerification.Start.Page -> current.value = State.Page(key, start.url)
                     MornyeVerification.Start.Ready -> {
                         current.value = State.Idle
@@ -93,12 +98,8 @@ class MornyeVerifyFlow(
         }
         return try {
             future.get(callbackWaitMs, TimeUnit.MILLISECONDS)
-        } catch (e: InterruptedException) {
-            future.cancel(true)
-            Thread.currentThread().interrupt()
-            false
         } catch (e: Exception) {
-            // A timeout or a failure: no answer means "not the callback". The call is cancelled, not left running.
+            // A timeout, an interruption or a failure: no answer means "not the callback". The call is cancelled, not left running.
             future.cancel(true)
             false
         }
@@ -130,6 +131,9 @@ class MornyeVerifyFlow(
 
     companion object {
         const val CALLBACK_WAIT_MS = 1_500L
+
+        /** How long the engine has to give the page before the person is told it did not work. */
+        const val START_WAIT_MS = 20_000L
         private const val ANSWER_THREAD_IDLE_S = 5L
     }
 }

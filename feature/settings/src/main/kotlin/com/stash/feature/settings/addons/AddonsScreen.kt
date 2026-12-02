@@ -258,7 +258,7 @@ internal fun AddonsContent(
                                             onSwitched = { onSwitched(row, it) },
                                             onRemove = { removing = row.key },
                                             onVerify = { onVerify(row) },
-                            verifyingKey = verifyingKey,
+                                            verifyingKey = verifyingKey,
                                             held = held,
                                             canMoveUp = i > 0 && !reorder.isDragging,
                                             canMoveDown = i < shown.lastIndex && !reorder.isDragging,
@@ -430,7 +430,11 @@ private fun AddonRow(
         ) {
             TextButton(onClick = onVerify, enabled = verifyingKey == null, modifier = Modifier.testTag("mornye_verify")) {
                 if (verifyingKey != null && verifyingKey == row.extensionKey) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    val opening = stringResource(R.string.settings_addons_verify_opening)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp).semantics { contentDescription = opening },
+                        strokeWidth = 2.dp,
+                    )
                 } else Text(
                     stringResource(
                         if (row.status == AddonOverview.Status.NEEDS_SIGN_IN) R.string.settings_addons_sign_in_action else R.string.settings_addons_verify_action,

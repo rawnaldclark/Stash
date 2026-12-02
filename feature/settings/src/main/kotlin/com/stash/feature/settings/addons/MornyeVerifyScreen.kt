@@ -46,8 +46,8 @@ import com.stash.feature.settings.R
  *   never handed to the system;
  * - no file or content access, no second window, no bridge between the page's script and the app (script is on because
  *   verification pages need it);
- * - where the WebView supports profiles, the page has a profile of its own ([MornyeVerifyProfile]) that is deleted when the
- *   page is done, so its cookies and storage are kept apart and thrown away. Otherwise it uses the default profile, shared
+ * - where the WebView supports profiles, the page has a profile of its own ([MornyeVerifyProfile]) that is emptied when the
+ *   page is done (not on a rotation), so its cookies and storage are kept apart and thrown away. Otherwise it uses the default profile, shared
  *   with the app's other sign-ins (Spotify, YouTube), so NOTHING here wipes cookies: no `removeAllCookies`, no clearing of
  *   any origin. What the extension itself keeps is the engine's, not this page's;
  * - the page's console messages are swallowed, and no address is logged.
@@ -112,17 +112,27 @@ internal fun MornyeVerifyScreen(
                             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean = true
                         }
                         webViewClient = object : WebViewClient() {
+                            /** The last main-frame address decided and the answer, so one navigation asks the engine once. */
+                            private var lastUrl: String? = null
+                            private var lastRefused = false
+
                             /** True when the navigation is not to be loaded; a callback is handed over once. */
-                            private fun refuses(url: String): Boolean = when (MornyeVerifyUrls.decide(url, isCallback)) {
-                                MornyeVerifyUrls.Decision.ALLOW -> false
-                                MornyeVerifyUrls.Decision.BLOCK -> true
-                                MornyeVerifyUrls.Decision.CALLBACK -> {
-                                    if (!caught) {
+                            private fun refuses(url: String): Boolean {
+                                // Once the callback is caught, nothing else loads before the page is torn down.
+                                if (caught) return true
+                                if (url == lastUrl) return lastRefused
+                                val refused = when (MornyeVerifyUrls.decide(url, isCallback)) {
+                                    MornyeVerifyUrls.Decision.ALLOW -> false
+                                    MornyeVerifyUrls.Decision.BLOCK -> true
+                                    MornyeVerifyUrls.Decision.CALLBACK -> {
                                         caught = true
                                         onCaught(url)
+                                        true
                                     }
-                                    true
                                 }
+                                lastUrl = url
+                                lastRefused = refused
+                                return refused
                             }
 
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -133,7 +143,8 @@ internal fun MornyeVerifyScreen(
                             }
 
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                // A load that began some other way (a script, a form post): the same rule, stopped at once.
+                                // The same rule for a load that skipped shouldOverrideUrlLoading (a form post, history.back):
+                                // it is stopped here, after its request was already sent. A navigation just decided is not asked again.
                                 if (url != null && refuses(url)) {
                                     view?.stopLoading()
                                     return
@@ -154,15 +165,16 @@ internal fun MornyeVerifyScreen(
                             }
                         }
                         // The first address is held to the same rule: the flow only hands over an https page, and so is this.
-                        if (MornyeVerifyUrls.isAllowedPage(page)) loadUrl(page) else failed = true
+                        if (page != MornyeVerifyUrls.BLANK && MornyeVerifyUrls.isAllowedPage(page)) loadUrl(page) else failed = true
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
-                // Destroyed once, here; only then can the page's profile be deleted (not while a WebView uses it).
+                // Destroyed once, here; only then is the page's profile emptied (not on a rotation).
                 onRelease = { view ->
+                    val context = view.context
                     view.stopLoading()
                     view.destroy()
-                    MornyeVerifyProfile.delete()
+                    MornyeVerifyProfile.wipe(context)
                 },
             )
         }

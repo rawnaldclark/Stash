@@ -1520,6 +1520,7 @@
     <string name="settings_addons_status_verify">Needs verifying</string>
     <string name="settings_addons_status_sign_in">Needs signing in</string>
     <string name="settings_addons_status_verify_detail">Open its page once and it starts working. Stash never logs the page or its address.</string>
+    <string name="settings_addons_verify_opening">Opening its page</string>
     <string name="settings_addons_verify_action">Verify</string>
     <string name="settings_addons_sign_in_action">Sign in</string>
     <string name="settings_addons_verify_screen_title">Verify</string>

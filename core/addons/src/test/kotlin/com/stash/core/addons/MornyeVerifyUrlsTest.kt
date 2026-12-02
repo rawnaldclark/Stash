@@ -65,7 +65,7 @@ class MornyeVerifyUrlsTest {
 
     @Test fun `a frame inside the page gets only the scheme check`() {
         assertThat(MornyeVerifyUrls.isSubframeAllowed("https://ads.example/x")).isTrue()
-        assertThat(MornyeVerifyUrls.isSubframeAllowed("http://ads.example/x")).isTrue()
+        assertThat(MornyeVerifyUrls.isSubframeAllowed("http://ads.example/x")).isFalse()
         for (url in listOf("intent://x#Intent;end", "file:///x", "javascript:1", "spotiflac://x", "about:blank", "")) {
             assertThat(MornyeVerifyUrls.isSubframeAllowed(url)).isFalse()
         }

@@ -41,6 +41,7 @@ class MornyeVerificationTest {
         @Volatile var failCallback = false
         @Volatile var crashOnVerify: String? = null
         @Volatile var slowCallbackMs = 0L
+        @Volatile var slowVerifyMs = 0L
 
         private fun state() = """{"installed":[{"key":"jio","name":"jio","display_name":"Jio","version":"1","description":"d",
             "enabled":true,"playable":true,"methods":["searchTracks","download"],"repository":"official","installed_at":5,
@@ -52,7 +53,7 @@ class MornyeVerificationTest {
             calls += method to args
             return when (method) {
                 "state" -> state()
-                "verify" -> if (crashOnVerify != null) throw IllegalStateException(crashOnVerify) else if (ready) """{"url":null}""" else """{"url":${page?.let { "\"$it\"" } ?: "null"}}"""
+                "verify" -> if (slowVerifyMs > 0) Thread.sleep(slowVerifyMs).let { """{"url":"https://verify.example.org/start"}""" } else if (crashOnVerify != null) throw IllegalStateException(crashOnVerify) else if (ready) """{"url":null}""" else """{"url":${page?.let { "\"$it\"" } ?: "null"}}"""
                 "isCallback" -> if (slowCallbackMs > 0) Thread.sleep(slowCallbackMs).let { """{"callback":true}""" } else """{"callback":${args["url"]!!.jsonPrimitive.content.startsWith(callbackUrl)}}"""
                 "callback" -> {
                     if (failCallback) return """{"failure":"refused","trouble":"failed"}"""
@@ -192,6 +193,33 @@ class MornyeVerificationTest {
         collecting.cancel()
     }
 
+    @Test fun `an engine that never gives the page is said to have failed and the row is free again`() = runBlocking<Unit> {
+        backend.slowVerifyMs = 1_500
+        val flow = MornyeVerifyFlow(verification(), scope, startWaitMs = 100)
+        val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
+        val collecting = scope.launch { flow.said.collect { said += it } }
+        flow.open("jio")
+        waitFor { said.isNotEmpty() }
+        assertThat(said).containsExactly(MornyeVerifyFlow.Said.FAILED)
+        assertThat(flow.state.value).isEqualTo(MornyeVerifyFlow.State.Idle)
+        collecting.cancel()
+    }
+
+    @Test fun `a screen that goes away while opening leaves idle and says nothing`() = runBlocking<Unit> {
+        backend.slowVerifyMs = 500
+        val own = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val flow = MornyeVerifyFlow(verification(), own)
+        val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
+        val collecting = scope.launch { flow.said.collect { said += it } }
+        flow.open("jio")
+        waitFor { backend.count("verify") >= 1 }
+        own.cancel()
+        waitFor { flow.state.value == MornyeVerifyFlow.State.Idle }
+        kotlinx.coroutines.delay(200)
+        assertThat(said).isEmpty()
+        collecting.cancel()
+    }
+
     @Test fun `a second tap while opening changes nothing`() = runBlocking<Unit> {
         val flow = MornyeVerifyFlow(verification(), scope)
         flow.open("jio")
@@ -209,8 +237,11 @@ class MornyeVerificationTest {
         assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isFalse()
         assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(1_500)
         flow.release()
-        // After release nothing is asked any more.
+        // After release nothing is asked any more: the answer is no even for a callback, and the engine is not called.
+        backend.slowCallbackMs = 0
+        val asked = backend.count("isCallback")
         assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isFalse()
+        assertThat(backend.count("isCallback")).isEqualTo(asked)
     }
 
     @Test fun `what is logged about a failed verification never holds the address`() {

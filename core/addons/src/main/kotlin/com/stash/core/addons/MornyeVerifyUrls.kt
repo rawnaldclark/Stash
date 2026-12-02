@@ -50,8 +50,8 @@ object MornyeVerifyUrls {
         return uri.scheme?.lowercase() in loadable && !uri.host.isNullOrBlank()
     }
 
-    /** Whether a frame inside the page (never the page itself) may load [url]: http or https, and never a callback. */
-    fun isSubframeAllowed(url: String): Boolean = schemeOf(url) in setOf("http", "https")
+    /** Whether a frame inside the page (never the page itself) may load [url]: https only, and never a callback. */
+    fun isSubframeAllowed(url: String): Boolean = schemeOf(url) == "https"
 
     /**
      * What to do with a navigation to [url]. A dangerous scheme (or an address that is not one) is blocked without asking
