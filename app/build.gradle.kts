@@ -333,6 +333,8 @@ dependencies {
     implementation(project(":core:network"))
     // Stash Add-ons v1 host (registry + client); Hilt needs it on the app's classpath.
     implementation(project(":core:addons"))
+    // Mornye extensions: the Rust engine behind a JNI library (core/mornye/rust); PR 1 is the build and a debug self test.
+    implementation(project(":core:mornye"))
     implementation(project(":feature:home"))
     implementation(project(":feature:library"))
     implementation(project(":feature:nowplaying"))
