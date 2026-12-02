@@ -262,6 +262,16 @@ export class Live {
         }
     }
 
+    /**
+     * After a device added to the log (a like, a playlist, plays): every OTHER member's socket hears `changed` with the log's new
+     * head, and its mirror runs at once instead of at its next turn, so a like shows on the listener's other open devices within
+     * a second or two. Nothing of the entry is said (it stays sealed); the sender's own socket hears nothing.
+     */
+    changed(from, seq) {
+        const text = JSON.stringify({ t: "changed", seq });
+        for (const { ws, a } of this.bound()) if (a.device !== from) put(ws, text);
+    }
+
     /** After a rotation: every member fetches its new key before its next frame. */
     epochChanged(epoch) {
         const text = JSON.stringify({ t: "epoch", epoch });
