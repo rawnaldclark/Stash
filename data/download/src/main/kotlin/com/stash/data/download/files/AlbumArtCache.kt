@@ -2,6 +2,7 @@ package com.stash.data.download.files
 
 import android.util.Log
 import com.stash.core.common.ArtUrlSizer
+import com.stash.core.model.EmbeddedArtSource
 import com.stash.core.model.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -51,6 +52,7 @@ class AlbumArtCache @Inject constructor(
     private val httpClient: OkHttpClient,
     private val scaler: EmbedArtScaler,
     private val coverStore: DownloadedCoverStore,
+    private val coverPolicy: DownloadedCoverPolicy,
 ) {
     /**
      * The covers being fetched right now, by stored URL; each entry completes when its fetch is
@@ -100,6 +102,29 @@ class AlbumArtCache @Inject constructor(
             art.takeIf { it.isFile && it.length() > 0 }?.readBytes()
         }.getOrNull(),
     )
+
+    /**
+     * The cover address a freshly downloaded track should record on its row
+     * (#928 storage modes): a durable copy of the cover, the audio file's
+     * own embedded picture, or the embedded picture with a copy only when
+     * the file carries none — whichever the user's Album cover storage
+     * choice says. [art] is the cover this download resolved (null = none),
+     * [artEmbedded] whether the embedder actually put it in the file,
+     * [committedAudioPath] the library file it went into.
+     *
+     * Null when there is no address to record — no art at all, or a copy
+     * the mode wanted but the store could not write — and the caller
+     * leaves the row alone, exactly as [persistArtFile]'s callers do.
+     */
+    suspend fun addressForNewCover(committedAudioPath: String, art: File?, artEmbedded: Boolean): String? {
+        val mode = coverPolicy.mode()
+        val hasEmbedded = artEmbedded && art != null
+        return when {
+            art != null && coverPolicy.wantsDurableCopy(mode, hasEmbeddedArt = hasEmbedded) -> persistArtFile(art)
+            hasEmbedded -> EmbeddedArtSource.uriFor(committedAudioPath)
+            else -> null
+        }
+    }
 
     /** The cover at [stored] (a canonical stored URL): from the cache, else fetched into it. */
     private suspend fun cachedOrFetched(stored: String): File? {

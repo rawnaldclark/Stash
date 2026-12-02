@@ -183,6 +183,18 @@ data class SettingsUiState(
     val databaseBackupState: DatabaseBackupState = DatabaseBackupState.Idle,
     /** Whether the import confirmation dialog is showing. */
     val showImportConfirmation: Boolean = false,
+    /**
+     * Library & Storage → Album cover storage (#928): where a downloaded
+     * track's cover is kept — durable copies, the picture inside each audio
+     * file, or the embedded picture with a copy only as backup.
+     */
+    val albumCoverStorageMode: com.stash.core.model.AlbumCoverStorageMode =
+        com.stash.core.model.AlbumCoverStorageMode.PERMANENT,
+    /**
+     * A Library Health Cleanup run is deleting the stored cover copies
+     * (#928): the storage picker holds still while it works.
+     */
+    val coverCleanupRunning: Boolean = false,
 )
 
 /**

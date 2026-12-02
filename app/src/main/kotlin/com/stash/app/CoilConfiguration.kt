@@ -9,6 +9,7 @@ import coil3.request.crossfade
 import com.stash.core.common.DataSaverArtCap
 import com.stash.core.data.prefs.DataSaverSnapshot
 import com.stash.core.ui.util.ArtSizeInterceptor
+import com.stash.data.download.files.EmbeddedPictureReader
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
@@ -26,9 +27,16 @@ import okio.Path.Companion.toOkioPath
  *    stored URL when that fails or turns out smaller; rows are untouched. No
  *    variant above 1200px on a metered network while Android's Data Saver
  *    restricts the app or Stash's own Data saver switch is on.
+ *  - [EmbeddedArtFetcher]: the `embedded:<audio path>` cover addresses the
+ *    "read from audio files" storage modes record (#928), drawn from the
+ *    picture inside each downloaded file.
  */
 object CoilConfiguration {
-    fun build(context: PlatformContext, okHttp: OkHttpClient): ImageLoader =
+    fun build(
+        context: PlatformContext,
+        okHttp: OkHttpClient,
+        embeddedArtReader: EmbeddedPictureReader,
+    ): ImageLoader =
         ImageLoader.Builder(context)
             .memoryCache {
                 MemoryCache.Builder()
@@ -42,6 +50,7 @@ object CoilConfiguration {
                     .build()
             }
             .components {
+                add(EmbeddedArtFetcher.Factory(embeddedArtReader))
                 add(
                     ArtSizeInterceptor(
                         maxVariantPx = DataSaverArtCap(context) { DataSaverSnapshot.isOn(context) },

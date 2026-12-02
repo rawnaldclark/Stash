@@ -59,6 +59,7 @@ import com.stash.core.data.db.dao.fileUsedByAnotherTrack
 import com.stash.core.data.db.dao.findBySpotifyUriOrAlias
 import com.stash.core.data.db.dao.findByYoutubeIdOrAlias
 import com.stash.core.data.db.dao.findMergedInto
+import com.stash.core.model.EmbeddedArtSource
 
 /**
  * Default [MusicRepository] implementation backed by Room DAOs.
@@ -176,6 +177,10 @@ class MusicRepositoryImpl @Inject constructor(
      */
     private suspend fun deleteTrackArt(trackId: Long, path: String) {
         if (path.isBlank()) return
+        // An "embedded:" address is the audio file's own picture, not a file
+        // of ours — it leaves with the audio (see removeDownload), and there
+        // is nothing to delete here.
+        if (EmbeddedArtSource.isEmbedded(path)) return
         if (trackDao.artUsedByAnotherTrack(path, trackId)) return
         deleteTrackFile(path)
     }
@@ -912,6 +917,14 @@ class MusicRepositoryImpl @Inject constructor(
     override suspend fun removeDownload(trackId: Long) {
         val entity = trackDao.getById(trackId) ?: return
         entity.filePath?.let { deleteTrackAudio(trackId, it) }
+        // An "embedded:" cover address (#928 storage modes) pointed into the
+        // file that just went: clear it, and the row falls back to its
+        // remote URL until a future download re-stamps it. Durable copies
+        // stay, as ever — the row still shows them. Best-effort: a failed
+        // clear leaves a stale address the next download overwrites anyway.
+        if (EmbeddedArtSource.isEmbedded(entity.albumArtPath)) {
+            runCatching { trackDao.setAlbumArtPath(trackId, "") }
+        }
         // Drop pending/in-flight queue entries so a fresh download can't
         // immediately repopulate the file we just removed.
         downloadQueueDao.deleteByTrackId(trackId)

@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.db.BackupExportScope
 import com.stash.core.data.db.BackupImportScope
 import com.stash.core.data.weblibrary.WebLibraryFile
+import com.stash.core.model.AlbumCoverStorageMode
 import com.stash.core.model.DownloadNetworkMode
 import com.stash.core.ui.components.GlassCard
 import com.stash.core.ui.theme.StashTheme
@@ -171,6 +172,22 @@ private fun com.stash.core.data.prefs.LibraryLayout.displayDescription(): String
     com.stash.core.data.prefs.LibraryLayout.ARTIST_ALBUM -> stringResource(R.string.settings_storage_layout_artist_album_desc)
     com.stash.core.data.prefs.LibraryLayout.SINGLE_FOLDER -> stringResource(R.string.settings_storage_layout_single_folder_desc)
     com.stash.core.data.prefs.LibraryLayout.PLAYLIST -> stringResource(R.string.settings_storage_layout_playlist_desc)
+}
+
+/** Library & Storage → Album cover storage (#928): the short name on the row. */
+@Composable
+private fun AlbumCoverStorageMode.displayLabel(): String = when (this) {
+    AlbumCoverStorageMode.PERMANENT -> stringResource(R.string.settings_album_cover_storage_permanent)
+    AlbumCoverStorageMode.ORIGINAL -> stringResource(R.string.settings_album_cover_storage_original)
+    AlbumCoverStorageMode.COMBINED -> stringResource(R.string.settings_album_cover_storage_combined)
+}
+
+/** The cost line under each choice in the sheet. */
+@Composable
+private fun AlbumCoverStorageMode.displayDescription(): String = when (this) {
+    AlbumCoverStorageMode.PERMANENT -> stringResource(R.string.settings_album_cover_storage_permanent_desc)
+    AlbumCoverStorageMode.ORIGINAL -> stringResource(R.string.settings_album_cover_storage_original_desc)
+    AlbumCoverStorageMode.COMBINED -> stringResource(R.string.settings_album_cover_storage_combined_desc)
 }
 
 /**
@@ -392,6 +409,41 @@ fun SettingsLibraryStorageScreen(
             com.stash.feature.settings.components.ListeningHistorySheet(
                 viewModel = listeningHistory,
                 onDismiss = { showListeningHistory = false },
+            )
+        }
+
+        // -- Album covers: where a downloaded track's cover is kept (#928) --
+        var showCoverStorageSheet by rememberSaveable { mutableStateOf(false) }
+        SettingsSectionLabel(stringResource(R.string.settings_album_covers_section))
+        SettingsGroupCard(
+            rows = listOf(
+                {
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_album_cover_storage_title),
+                        value = uiState.albumCoverStorageMode.displayLabel(),
+                        onClick = { showCoverStorageSheet = true },
+                        // A Cleanup run is deleting the stored copies: the
+                        // choice holds still until it finishes.
+                        enabled = !uiState.coverCleanupRunning,
+                    )
+                },
+            ),
+        )
+        if (showCoverStorageSheet) {
+            SettingsChoiceSheet(
+                title = stringResource(R.string.settings_album_cover_storage_title),
+                choices = AlbumCoverStorageMode.entries.map { mode ->
+                    SettingsChoice(
+                        value = mode,
+                        title = mode.displayLabel(),
+                        subtitle = mode.displayDescription(),
+                        enabled = !uiState.coverCleanupRunning,
+                    )
+                },
+                selected = uiState.albumCoverStorageMode,
+                onSelect = viewModel::onAlbumCoverStorageModeChanged,
+                onDismiss = { showCoverStorageSheet = false },
+                footer = stringResource(R.string.settings_album_cover_storage_footnote),
             )
         }
 

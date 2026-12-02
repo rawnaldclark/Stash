@@ -1,6 +1,9 @@
 package com.stash.data.download.files
 
+import com.stash.core.model.AlbumCoverStorageMode
 import com.stash.core.model.Track
+import com.stash.core.data.prefs.AlbumCoverStoragePreference
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -54,8 +57,19 @@ class AlbumArtCacheTest {
     @Before fun setUp() {
         cacheDir.mkdirs()
         every { fileOrganizer.getAlbumArtDir() } returns cacheDir
-        subject = AlbumArtCache(fileOrganizer, httpClient, scaler, DownloadedCoverStore(persistDir))
+        subject = AlbumArtCache(fileOrganizer, httpClient, scaler, DownloadedCoverStore(persistDir), coverPolicy())
     }
+
+    /** A real policy over a stubbed preference — the address tests pick the mode per case. */
+    private fun coverPolicy(mode: AlbumCoverStorageMode = AlbumCoverStorageMode.PERMANENT): DownloadedCoverPolicy {
+        val preference = mockk<AlbumCoverStoragePreference>()
+        coEvery { preference.current() } returns mode
+        return DownloadedCoverPolicy(preference)
+    }
+
+    /** A fresh cache with a specific storage mode in force. */
+    private fun subject(mode: AlbumCoverStorageMode): AlbumArtCache =
+        AlbumArtCache(fileOrganizer, httpClient, scaler, DownloadedCoverStore(persistDir), coverPolicy(mode))
 
     @After fun tearDown() {
         cacheDir.deleteRecursively()
@@ -82,6 +96,40 @@ class AlbumArtCacheTest {
         assertNull(subject.persistArtFile(File(persistDir, "no-such-file.jpg")))
         val empty = File(persistDir, "empty.jpg").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(0)) }
         assertNull(subject.persistArtFile(empty))
+    }
+
+    // ── addressForNewCover (#928 storage modes) ────────────────────────
+
+    @Test fun `permanent copies always record the durable copy`() = runTest {
+        val art = File(cacheDir, "cover.jpg").apply { writeBytes(ByteArray(64) { 7 }) }
+        val path = subject(AlbumCoverStorageMode.PERMANENT).addressForNewCover("/music/a.flac", art, artEmbedded = true)
+        assertNotNull(path)
+        // The copy exists in the durable store and carries the art's bytes.
+        assertTrue(ByteArray(64) { 7 }.contentEquals(File(path!!).readBytes()))
+    }
+
+    @Test fun `read-from-audio-files records the file's own picture, no copy`() = runTest {
+        val art = File(cacheDir, "cover.jpg").apply { writeBytes(ByteArray(64) { 7 }) }
+        val path = subject(AlbumCoverStorageMode.ORIGINAL).addressForNewCover("/music/a.flac", art, artEmbedded = true)
+        assertEquals("embedded:/music/a.flac", path)
+        // Nothing was written to the durable store.
+        assertTrue(persistDir.listFiles().orEmpty().filter { it.name.startsWith(DownloadedCoverStore.PREFIX) }.isEmpty())
+    }
+
+    @Test fun `combined records the embedded picture and copies only when the file has none`() = runTest {
+        val art = File(cacheDir, "cover.jpg").apply { writeBytes(ByteArray(64) { 7 }) }
+        val embedded = subject(AlbumCoverStorageMode.COMBINED).addressForNewCover("/music/a.flac", art, artEmbedded = true)
+        assertEquals("embedded:/music/a.flac", embedded)
+        // The embed failed (or nothing was embedded): the copy is the backup.
+        val backup = subject(AlbumCoverStorageMode.COMBINED).addressForNewCover("/music/b.flac", art, artEmbedded = false)
+        assertNotNull(backup)
+        assertTrue(backup!!.startsWith(persistDir.absolutePath))
+    }
+
+    @Test fun `no resolved art means no address, in every mode`() = runTest {
+        for (mode in AlbumCoverStorageMode.entries) {
+            assertNull(subject(mode).addressForNewCover("/music/a.flac", null, artEmbedded = false))
+        }
     }
 
     @Test fun `fetches and caches a fresh URL`() = runTest {
