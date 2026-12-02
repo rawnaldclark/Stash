@@ -6,6 +6,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -50,8 +51,17 @@ class MornyeVerifyFlow(
         if (!current.compareAndSet(State.Idle, State.Opening(key))) return
         scope.launch {
             try {
-                // withTimeoutOrNull, not withTimeout: its exception would look like a cancellation and skip the message.
-                val started = withTimeoutOrNull(startWaitMs) { verification.start(key) } ?: MornyeVerification.Start.Failed
+                // The engine's call does not stop when it is cancelled (it is blocking work), so it runs on its own and the
+                // wait for it is what is bounded: past the limit the row is freed and a late answer is thrown away. Its
+                // failure is held in a Result, so it never cancels the screen's scope. withTimeoutOrNull, not withTimeout:
+                // the latter's exception would look like a cancellation and skip the message.
+                val pending = scope.async { runCatching { verification.start(key) } }
+                val started = withTimeoutOrNull(startWaitMs) { pending.await() }
+                    ?.getOrElse { MornyeVerification.Start.Failed }
+                    ?: run {
+                        pending.cancel()
+                        MornyeVerification.Start.Failed
+                    }
                 when (val start = started) {
                     is MornyeVerification.Start.Page -> current.value = State.Page(key, start.url)
                     MornyeVerification.Start.Ready -> {
@@ -87,21 +97,22 @@ class MornyeVerifyFlow(
     /**
      * Whether [url] is the open page's callback. The engine is asked on its own thread and waited for at most
      * [callbackWaitMs], because the page's thread must decide a navigation at once and must not run a coroutine itself.
-     * False when no page is open, the engine does not answer in time, or it fails; a late call is cancelled.
+     * False when no page is open; null when there is no answer (the engine is too slow or fails, or the flow was
+     * released): the page treats that as "not the callback" but must not remember it. A late call is cancelled.
      */
-    fun isCallbackNow(url: String): Boolean {
+    fun isCallbackNow(url: String): Boolean? {
         val page = current.value as? State.Page ?: return false
         val future = try {
             answers.submit<Boolean> { runBlocking { verification.isCallback(page.key, url) } }
         } catch (e: RejectedExecutionException) {
-            return false
+            return null
         }
         return try {
             future.get(callbackWaitMs, TimeUnit.MILLISECONDS)
         } catch (e: Exception) {
-            // A timeout, an interruption or a failure: no answer means "not the callback". The call is cancelled, not left running.
+            // A timeout, an interruption or a failure: no answer. The call is cancelled, not left running.
             future.cancel(true)
-            false
+            null
         }
     }
 

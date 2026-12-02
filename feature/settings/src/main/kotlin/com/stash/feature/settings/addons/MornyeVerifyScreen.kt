@@ -57,8 +57,11 @@ import com.stash.feature.settings.R
 @Composable
 internal fun MornyeVerifyScreen(
     page: String,
-    /** Whether the engine says this address is the extension's callback (decided on the page's thread, at once). */
-    isCallback: (String) -> Boolean,
+    /**
+     * Whether the engine says this address is the extension's callback (decided on the page's thread, at once); null when
+     * it gave no answer in time, which loads nothing as a callback and is not remembered, so the next look asks again.
+     */
+    isCallback: (String) -> Boolean?,
     onCaught: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -121,7 +124,13 @@ internal fun MornyeVerifyScreen(
                                 // Once the callback is caught, nothing else loads before the page is torn down.
                                 if (caught) return true
                                 if (url == lastUrl) return lastRefused
-                                val refused = when (MornyeVerifyUrls.decide(url, isCallback)) {
+                                var unanswered = false
+                                val decision = MornyeVerifyUrls.decide(url) { asked ->
+                                    val answer = isCallback(asked)
+                                    if (answer == null) unanswered = true
+                                    answer == true
+                                }
+                                val refused = when (decision) {
                                     MornyeVerifyUrls.Decision.ALLOW -> false
                                     MornyeVerifyUrls.Decision.BLOCK -> true
                                     MornyeVerifyUrls.Decision.CALLBACK -> {
@@ -130,7 +139,8 @@ internal fun MornyeVerifyScreen(
                                         true
                                     }
                                 }
-                                lastUrl = url
+                                // An address the engine gave no answer for is asked again when the page starts loading it.
+                                lastUrl = if (unanswered) null else url
                                 lastRefused = refused
                                 return refused
                             }
