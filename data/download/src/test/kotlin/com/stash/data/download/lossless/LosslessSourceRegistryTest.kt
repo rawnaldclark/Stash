@@ -141,6 +141,24 @@ class LosslessSourceRegistryTest {
     }
 
     @Test
+    fun `a source whose keep just failed is left out of the next attempt, and the next source is asked instead`() = runTest {
+        acceptAnyQuality()
+        coEvery { healthGate.isDegraded(any()) } returns false
+        val first = fakeSource("lucida", flacResult("lucida"))
+        val second = fakeSource("other_lossless", flacResult("other_lossless"))
+        val registry = registry(linkedSetOf(first, second))
+
+        // Nothing skipped: the first in the chain wins.
+        assertThat(registry.resolve(query)?.sourceId).isEqualTo("lucida")
+        // What the download set aside (its keep failed): never asked, and the second is.
+        val skipped = kotlinx.coroutines.withContext(SkipLosslessSources(setOf("lucida"))) { registry.resolve(query) }
+        assertThat(skipped?.sourceId).isEqualTo("other_lossless")
+        coVerify(exactly = 1) { first.resolve(any()) }
+        // Skipping is for that attempt only: the next resolve asks it again.
+        assertThat(registry.resolve(query)?.sourceId).isEqualTo("lucida")
+    }
+
+    @Test
     fun `degraded source is skipped without resolving and the next source wins`() = runTest {
         acceptAnyQuality()
         // Use active (non-parked) sources so the normal chain reaches them.

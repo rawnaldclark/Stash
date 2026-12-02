@@ -60,7 +60,7 @@ class MornyeSteppedAsideTest {
             dispatcher = Dispatchers.IO, controlDispatcher = Dispatchers.IO, waitDispatcher = Dispatchers.IO,
         )
         runBlocking { engine.refreshState() }
-        return EngineMornyeTransport(engine, MornyePlays(engine, scope)).apply { searchLimitMs = 200 }
+        return EngineMornyeTransport(engine, MornyePlays(engine, scope), com.stash.core.mornye.MornyeKeeper(engine)).apply { searchLimitMs = 200 }
     }
 
     private fun addon() = InstalledAddon(

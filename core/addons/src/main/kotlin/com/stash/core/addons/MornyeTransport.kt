@@ -13,6 +13,7 @@ import com.stash.addons.contract.Track
 import com.stash.core.mornye.MornyeDownload
 import com.stash.core.mornye.MornyeEngine
 import com.stash.core.mornye.MornyeException
+import com.stash.core.mornye.MornyeKeeper
 import com.stash.core.mornye.MornyePlays
 import com.stash.core.mornye.MornyeSong
 import com.stash.core.mornye.MornyeTrouble
@@ -42,7 +43,28 @@ interface MornyeTransport {
      * business: see [ResolveDeadline].
      */
     suspend fun stream(addon: InstalledAddon, id: String, request: StreamRequest): StreamInfo
+
+    /**
+     * Keeps the song [id] at the quality [request] asks for: downloaded as a file of its own (not for playing) and moved to
+     * [destination]. Refused (a trouble, nothing downloaded) when the extension is not lossless or has no option in range.
+     */
+    suspend fun keep(
+        addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File, limits: KeepLimits, onProgress: (Long, Long) -> Unit,
+    ): KeptSong
 }
+
+/** What the caller allows a keep: how long the download may take (from when it starts) and how big the file may be. */
+class KeepLimits(val timeLimitMs: Long? = null, val maxBytes: Long? = null)
+
+/** A song kept from an extension: the file, and what the engine says it is (null when not known). */
+class KeptSong(val file: java.io.File, val codec: String?, val bitDepth: Int? = null, val sampleRate: Int? = null, val quality: String? = null)
+
+/**
+ * The extension cannot give this song as the file that was asked for (no option in range, ALAC or lossy, a file outside
+ * the range or bigger than the song can be): a refusal about the song, filed as [ErrorCode.QUALITY_UNAVAILABLE]. Nothing
+ * is downloaded for the up-front ones, and a file that arrived is never moved.
+ */
+class MornyeKeepRefused(message: String) : Exception(message)
 
 /**
  * How much of a play's resolve deadline is left, carried in the coroutine context from where the deadline starts (the
@@ -67,6 +89,10 @@ object NoMornyeTransport : MornyeTransport {
 
     override suspend fun stream(addon: InstalledAddon, id: String, request: StreamRequest): StreamInfo =
         throw MornyeException(MornyeTrouble.Missing("Mornye extensions are not available"))
+
+    override suspend fun keep(
+        addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File, limits: KeepLimits, onProgress: (Long, Long) -> Unit,
+    ): KeptSong = throw MornyeException(MornyeTrouble.Missing("Mornye extensions are not available"))
 }
 
 /** The real transport: the app's one [MornyeEngine], with [MornyePlays] holding the jobs behind the stream URLs. */
@@ -74,6 +100,7 @@ object NoMornyeTransport : MornyeTransport {
 class EngineMornyeTransport @Inject constructor(
     private val engine: MornyeEngine,
     private val plays: MornyePlays,
+    private val keeper: MornyeKeeper,
 ) : MornyeTransport {
     /** Where searches run, so one can be abandoned at its limit (see [search]). */
     private val searchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -83,6 +110,36 @@ class EngineMornyeTransport @Inject constructor(
 
     /** How long a search is waited for; tests shorten it. */
     @Volatile internal var searchLimitMs: Long = SEARCH_MS
+
+    override suspend fun keep(
+        addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File, limits: KeepLimits, onProgress: (Long, Long) -> Unit,
+    ): KeptSong {
+        val key = keyOf(addon)
+        // Lossless extensions only (lossy ones come later): nothing is downloaded for a range that is not lossless, nor for
+        // an extension with no FLAC option in it. Both are refusals about the song's quality, not about the song.
+        if (!request.minTier.isLossless) throw MornyeKeepRefused("only lossless songs are kept")
+        val options = engine.installed.value.firstOrNull { it.key == key }?.qualityOptions
+        val quality = options?.let { MornyeQuality.pick(it, request, forKeeping = true) }
+            ?: throw MornyeKeepRefused("no lossless quality in range")
+        val kept = try {
+            keeper.keep(
+                key, id, quality, destination, limits.timeLimitMs, onProgress,
+                // The engine says what the file is before it is moved: a FLAC, in the range asked for, no bigger than the song can be.
+                check = { done -> checkKept(done, request, limits) },
+            )
+        } catch (e: MornyeException) {
+            refreshWhenVerifying(e)
+            throw e
+        }
+        return KeptSong(kept.file, kept.codec, kept.bitDepth, kept.sampleRate, kept.quality)
+    }
+
+    private fun checkKept(done: com.stash.core.mornye.MornyeDownload, request: StreamRequest, limits: KeepLimits) {
+        if (done.codec != "flac") throw MornyeKeepRefused("the file is not a FLAC")
+        if (!request.allows(streamInfoOf("", done, emptyList()))) throw MornyeKeepRefused("the file is outside the quality asked for")
+        val size = done.total?.takeIf { it > 0 } ?: done.written
+        if (limits.maxBytes != null && size > limits.maxBytes) throw MornyeKeepRefused("the file is bigger than the song can be")
+    }
 
     override suspend fun search(addon: InstalledAddon, query: String, limit: Int): SearchResponse {
         val key = keyOf(addon)

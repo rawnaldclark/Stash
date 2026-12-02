@@ -1,5 +1,6 @@
 package com.stash.core.mornye
 
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -64,6 +65,64 @@ class MornyePlays(
         val uri: String get() = URI_PREFIX + handle
     }
 
+    private val leasesOut = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Plays being started right now ([prepare], and [open] starting a let-go song again): a play about to need a slot. */
+    private val preparing = java.util.concurrent.atomic.AtomicInteger()
+    private val lastPreparedNs = AtomicLong(0)
+
+    /**
+     * Whether a play is going on or about to (one is being started, a lease is out, or a song was prepared a moment ago):
+     * downloads to keep leave the engine's download slots to it ([MornyeKeeper]).
+     */
+    fun isBusy(): Boolean {
+        if (preparing.get() > 0) return true
+        if (leasesOut.get() > 0) return true
+        val last = lastPreparedNs.get()
+        return last != 0L && System.nanoTime() - last < BUSY_AFTER_PREPARE_NS
+    }
+
+    /**
+     * A finished song of a play ([key], [id], [quality]) whose file is in the song cache and is really that quality, else
+     * null. For keeping it: the file is COPIED out of the cache by the keeper (the cache owns it), so the song is not
+     * downloaded again. The cache is keyed by song, so the quality of the file is checked here too, never taken from what
+     * was asked for. Never throws: any trouble reading the job says "not there".
+     *
+     * Where a play's job is still held, its state is used. Where it was let go (the file stays in the cache), the song is asked
+     * for again as a play: a hit answers at once from the cache; anything else (the cache dropped it) is not wanted, so
+     * that job is let go at once.
+     */
+    suspend fun cachedSong(key: String, id: String, quality: String?): CachedSong? {
+        if (quality == null) return null
+        val songs = tableLock.withLock { entries.values.filter { it.key == key && it.id == id && it.quality == quality } }
+        if (songs.isEmpty()) return null
+        for (token in songs.mapNotNull { it.job.get() }) {
+            val now = try {
+                engine.status(token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                continue
+            }
+            if (usable(now, quality)) return CachedSong(now)
+        }
+        val asked = try {
+            engine.startDownload(key, id, quality, forPlayback = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        if (usable(asked, quality)) return CachedSong(asked) { letGo(asked.token) }
+        letGo(asked.token)
+        return null
+    }
+
+    private fun usable(now: MornyeDownload, quality: String): Boolean {
+        val file = now.file?.let(::File) ?: return false
+        return now.finished && now.done && now.failure == null && now.quality == quality && file.isFile && engine.isInReadyCache(file)
+    }
+
     private val tableLock = Mutex()
     private val entries = LinkedHashMap<String, Entry>()
     private val sequence = AtomicLong()
@@ -73,20 +132,29 @@ class MornyePlays(
      * [MornyeException] when it fails or takes too long (the job is let go first); a cancelled caller lets it go too.
      */
     suspend fun prepare(key: String, id: String, quality: String?, waitMs: Long): Prepared {
-        val started = engine.startDownload(key, id, quality, forPlayback = true)
-        val ready = try {
-            engine.awaitPlayable(started.token, waitMs)
-        } catch (e: CancellationException) {
-            letGo(started.token)
-            throw e
-        } catch (e: MornyeException) {
-            letGo(started.token)
-            throw e
+        // Counted from before the download is asked for until it is readable, so a keep starting in between sees a play.
+        preparing.incrementAndGet()
+        val started: MornyeDownload
+        val ready: MornyeDownload
+        try {
+            started = engine.startDownload(key, id, quality, forPlayback = true)
+            ready = try {
+                engine.awaitPlayable(started.token, waitMs)
+            } catch (e: CancellationException) {
+                letGo(started.token)
+                throw e
+            } catch (e: MornyeException) {
+                letGo(started.token)
+                throw e
+            }
+            if (!ready.playable) {
+                letGo(started.token)
+                throw MornyeException(MornyeTrouble.Failed("the song took too long to download"))
+            }
+        } finally {
+            preparing.decrementAndGet()
         }
-        if (!ready.playable) {
-            letGo(started.token)
-            throw MornyeException(MornyeTrouble.Failed("the song took too long to download"))
-        }
+        lastPreparedNs.set(System.nanoTime().let { if (it == 0L) 1L else it })
         val handle = newHandle()
         val entry = Entry(key, id, quality, sequence.incrementAndGet()).apply {
             job.set(started.token)
@@ -115,26 +183,33 @@ class MornyePlays(
             val token = if (existing != null) {
                 existing
             } else {
-                // Let go earlier (or died): the song is in the ready cache, or is fetched again.
-                val started = engine.startDownload(entry.key, entry.id, entry.quality, forPlayback = true)
-                val ready = try {
-                    engine.awaitPlayable(started.token, waitMs)
-                } catch (e: CancellationException) {
-                    letGo(started.token)
-                    throw e
-                } catch (e: MornyeException) {
-                    letGo(started.token)
-                    throw e
+                // Let go earlier (or died): the song is in the ready cache, or is fetched again. Counted as a play being
+                // started, so a keep starting meanwhile leaves it the slots.
+                preparing.incrementAndGet()
+                try {
+                    val started = engine.startDownload(entry.key, entry.id, entry.quality, forPlayback = true)
+                    val ready = try {
+                        engine.awaitPlayable(started.token, waitMs)
+                    } catch (e: CancellationException) {
+                        letGo(started.token)
+                        throw e
+                    } catch (e: MornyeException) {
+                        letGo(started.token)
+                        throw e
+                    }
+                    if (!ready.playable) {
+                        letGo(started.token)
+                        throw MornyeException(MornyeTrouble.Failed("the song took too long to download"))
+                    }
+                    entry.job.set(started.token)
+                    entry.download = ready
+                    started.token
+                } finally {
+                    preparing.decrementAndGet()
                 }
-                if (!ready.playable) {
-                    letGo(started.token)
-                    throw MornyeException(MornyeTrouble.Failed("the song took too long to download"))
-                }
-                entry.job.set(started.token)
-                entry.download = ready
-                started.token
             }
             entry.leases++
+            leasesOut.incrementAndGet()
             entry.opened = true
             MornyeLease(handle, token, entry.download!!, { returned(entry) }, { died(entry, it) })
         }
@@ -144,6 +219,7 @@ class MornyePlays(
 
     /** A lease was closed: the last one starts the grace period. */
     private fun returned(entry: Entry) {
+        leasesOut.decrementAndGet()
         scope.launch {
             entry.lock.withLock {
                 entry.leases = (entry.leases - 1).coerceAtLeast(0)
@@ -277,6 +353,9 @@ class MornyePlays(
 
         /** How often a look-ahead still downloading is looked at, once its pending time is over. */
         const val RUNNING_CHECK_MS = 10_000L
+
+        /** A song prepared this recently still counts as a play about to start. */
+        private const val BUSY_AFTER_PREPARE_NS = 30_000_000_000L
 
         /** Songs a URL can still name. */
         const val SONGS_KEPT = 128

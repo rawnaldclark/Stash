@@ -363,6 +363,68 @@ class HttpAddonClient @Inject constructor(
     ): AddonResult<StreamInfo> =
         streamLike(addon, Route.DOWNLOAD, "download", id, request, paced, circuit)
 
+    /**
+     * Keeps the song [id] of a Mornye extension ([addon] must be one): downloaded in the engine and moved to [destination],
+     * never fetched by URL. The same gates as a play (the circuit, the metered pause), paced as a download. A range its
+     * declared tiers cannot reach is refused before anything is downloaded.
+     *
+     * Only the extension's own faults reach its circuit: a rate limit, a page to verify, "cannot give this song", and a
+     * download that stopped coming in. A file that is not what was asked for (its quality, its size) is the song's refusal
+     * (`quality_unavailable`), an answer and not a fault. What is ours is no report at all and no refusal of the song: a
+     * move that failed (disk full), a file in the song cache, the engine's own limits, a busy slot ([AddonFailure.SteppedAside]).
+     */
+    suspend fun keepMornye(
+        addon: InstalledAddon, id: String, request: StreamRequest, destination: java.io.File,
+        limits: KeepLimits = KeepLimits(), paced: Boolean = true, onProgress: (Long, Long) -> Unit = { _, _ -> },
+    ): AddonResult<KeptSong> {
+        if (addon.dialect != AddonDialect.MORNYE) return AddonResult.Failed(AddonFailure.NotOffered)
+        if (!addon.offers(Resource.STREAM)) return AddonResult.Failed(AddonFailure.NotOffered)
+        val declared = addon.manifest.stream?.knownTiers.orEmpty()
+        if (declared.isNotEmpty() && declared.none { it in request.minTier..request.tier }) {
+            return AddonResult.Failed(AddonFailure.Refused(ErrorCode.QUALITY_UNAVAILABLE, 404, null, null))
+        }
+        val key = rateKey(addon.id)
+        if (!rateGate.admit(key, paced)) return AddonResult.Failed(AddonFailure.Paused)
+        if (!rateGate.admit(meteredKey(addon.id), paced = false)) return AddonResult.Failed(AddonFailure.Paused)
+        val kept = try {
+            mornye.keep(addon, id, request, destination, limits, onProgress)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SteppedAsideException) {
+            return AddonResult.Failed(AddonFailure.SteppedAside)
+        } catch (e: MornyeKeepRefused) {
+            val failure = AddonFailure.Refused(ErrorCode.QUALITY_UNAVAILABLE, 404, null, null)
+            report(addon.id, AddonResult.Failed(failure)) // the extension answered: no fault
+            return AddonResult.Failed(failure)
+        } catch (e: com.stash.core.mornye.MornyeKeepException) {
+            return when (e.kind) {
+                com.stash.core.mornye.MornyeKeepException.Kind.STALLED ->
+                    AddonResult.Failed(AddonFailure.Timeout).also { report(addon.id, it) }
+                com.stash.core.mornye.MornyeKeepException.Kind.TOO_SLOW -> AddonResult.Failed(AddonFailure.Timeout)
+                com.stash.core.mornye.MornyeKeepException.Kind.LOCAL -> AddonResult.Failed(AddonFailure.Network)
+            }
+        } catch (e: com.stash.core.mornye.MornyeException) {
+            val trouble = e.trouble
+            return when (trouble) {
+                is com.stash.core.mornye.MornyeTrouble.Unavailable,
+                is com.stash.core.mornye.MornyeTrouble.RateLimited,
+                is com.stash.core.mornye.MornyeTrouble.Verify,
+                is com.stash.core.mornye.MornyeTrouble.Missing,
+                -> AddonResult.Failed(EngineMornyeTransport.failureOf(trouble)).also { report(addon.id, it) }
+                // A generic failure of the download: not reported either way (it may be the network, the disk or the extension).
+                is com.stash.core.mornye.MornyeTrouble.Failed -> AddonResult.Failed(AddonFailure.Network)
+            }
+        } catch (e: java.io.IOException) {
+            return AddonResult.Failed(AddonFailure.Network)
+        } catch (e: Exception) {
+            warn("${addon.id} keep: ${e.javaClass.simpleName}")
+            return AddonResult.Failed(AddonFailure.Network)
+        }
+        val ok = AddonResult.Ok(kept)
+        report(addon.id, ok)
+        return ok
+    }
+
     private suspend fun streamLike(
         addon: InstalledAddon, route: Route, segment: String, id: String, request: StreamRequest, paced: Boolean, circuit: Boolean,
     ): AddonResult<StreamInfo> {

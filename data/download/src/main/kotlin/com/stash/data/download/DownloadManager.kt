@@ -917,9 +917,16 @@ class DownloadManager @Inject constructor(
         // source's preview-stub and record it degraded, after which the
         // registry skips it — so we re-resolve to reach the next lossless
         // source. Capped so a pathologically-degrading set can't spin.
+        // Sources whose keep failed in this call (a Mornye extension that could not give the song, or had no free slot):
+        // left out of the next attempt, so the next source is tried instead of the same keep again.
+        val keepFailedSources = mutableSetOf<String>()
         repeat(MAX_LOSSLESS_FAILOVER_ATTEMPTS) {
         // The retry sweep may have found it a moment ago: take that answer, don't ask again.
-        val match: SourceResult = handoff.take(track.id, ResolvedSourceHandoff.Kind.LOSSLESS) ?: runCatching { losslessRegistry.resolve(query) }
+        val match: SourceResult = handoff.take(track.id, ResolvedSourceHandoff.Kind.LOSSLESS) ?: runCatching {
+            kotlinx.coroutines.withContext(com.stash.data.download.lossless.SkipLosslessSources(keepFailedSources.toSet())) {
+                losslessRegistry.resolve(query)
+            }
+        }
             .onFailure { e ->
                 // A stop lands here more than anywhere (the resolve is the long network
                 // wait). Swallowing it ran the lossy fallbacks for a cancelled download.
@@ -969,6 +976,14 @@ class DownloadManager @Inject constructor(
             // network: asking again asks for the same refusal) and for one that outlasted its
             // time limit (round 2, F7 and F2).
             // A preview answer (its DASH manifest is a clip of the song) is the same: not the song.
+            if (e is LosslessUrlDownloader.MornyeKeepFailed) {
+                // Nobody's fault to record: the next source is tried (this one is left out of the next attempt). A keep that
+                // ran past its time limit lands here too, and is deliberately NOT recordDegraded like TookTooLongException: its
+                // time was spent in the engine (a queue, extension work, a copy), which says little of the extension's files,
+                // and a 14-day cool-down for one slow song would turn the next lossless syncs lossy.
+                keepFailedSources += match.sourceId
+                return@repeat
+            }
             if (e is LosslessUrlDownloader.NotTheStatedFormatException || e is LosslessUrlDownloader.PreviewException) {
                 // Settings › Add-ons says this one: "Sent a file that wasn't what it said".
                 losslessHealthGate.recordWrongFile(match.sourceId)
@@ -1017,10 +1032,17 @@ class DownloadManager @Inject constructor(
         // TrackFinalizer is stateless w.r.t. DB — all DB writes remain here
         // so the full domain Track (spotifyUri, isrc, album, explicit, etc.)
         // is preserved without being funnelled through a thinner data class.
+        // A song kept from a Mornye extension: the library records what the engine says the file is, not the guess.
+        val keptFormat = match.mornyeKeep?.kept?.get()?.let { k ->
+            match.format.copy(
+                sampleRateHz = k.sampleRate ?: match.format.sampleRateHz,
+                bitsPerSample = k.bitDepth ?: match.format.bitsPerSample,
+            )
+        } ?: match.format
         val finalized = trackFinalizer.finalizeFile(
             sourceFile = fetched,
             track = effectiveTrack,
-            format = match.format,
+            format = keptFormat,
         )
         when (finalized) {
             is TrackFinalizer.FinalizeResult.Success -> {

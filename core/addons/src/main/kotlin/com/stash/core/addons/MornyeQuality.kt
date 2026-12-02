@@ -64,6 +64,9 @@ internal object MornyeQuality {
         }
     }
 
+    /** Whether the option says it is ALAC (an MP4 file), by its words. */
+    internal fun isAlac(option: JsonObject): Boolean = "alac" in wordsOf(option)
+
     private fun options(qualityOptions: JsonElement): List<JsonObject> =
         (qualityOptions as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
@@ -76,8 +79,10 @@ internal object MornyeQuality {
      * ([scoreOf]: the highest bitrate, or bit depth and rate), by its id; the list's order breaks only a true tie. Null
      * when the extension names no option we can read (it then picks its own) or none fits (the caller refuses first).
      */
-    fun pick(qualityOptions: JsonElement, request: StreamRequest): String? {
+    fun pick(qualityOptions: JsonElement, request: StreamRequest, forKeeping: Boolean = false): String? {
         val within = options(qualityOptions)
+            // A song kept is a FLAC (the library names the file by it): an ALAC option is refused up front, not downloaded.
+            .filterNot { forKeeping && isAlac(it) }
             .mapNotNull { o -> tierOf(o)?.takeIf { it in request.minTier..request.tier }?.let { it to o } }
         val best = within.maxWithOrNull(compareBy<Pair<Tier, JsonObject>>({ it.first.ordinal }, { scoreOf(it.second) })) ?: return null
         return (best.second["id"] as? JsonPrimitive)?.contentOrNull

@@ -31,6 +31,15 @@ object MornyeModule {
     fun provideMornyePlays(engine: MornyeEngine): MornyePlays =
         MornyePlays(engine, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
+    /** Keeps songs from extensions in the library: two at a time (one while a play is going on), so a play never waits behind them. */
+    @Provides
+    @Singleton
+    fun provideMornyeKeeper(engine: MornyeEngine, plays: MornyePlays): com.stash.core.mornye.MornyeKeeper =
+        // Two keeps at once when nothing is playing, one while a play is going on (it keeps the other slots).
+        com.stash.core.mornye.MornyeKeeper(
+            engine, limit = { if (plays.isBusy()) 1 else 2 }, cached = { key, id, quality -> plays.cachedSong(key, id, quality) },
+        )
+
     @Provides
     @Singleton
     fun provideMornyeEngine(@ApplicationContext context: Context): MornyeEngine =
