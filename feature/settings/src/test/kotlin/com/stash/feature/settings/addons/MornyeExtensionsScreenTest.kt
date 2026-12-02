@@ -38,7 +38,7 @@ class MornyeExtensionsScreenTest {
     private fun show(
         x: MornyeExtension,
         open: Boolean = false,
-        replaced: Boolean = false,
+        replaced: androidx.compose.runtime.MutableState<Boolean> = androidx.compose.runtime.mutableStateOf(false),
         onSwitched: (String, Boolean) -> Unit = { _, _ -> },
         onVerify: (String) -> Unit = {},
         onSignOut: (String) -> Unit = {},
@@ -48,7 +48,7 @@ class MornyeExtensionsScreenTest {
             MornyeExtensionsContent(
                 ui = MornyeExtensionsViewModel.Ui(loaded = true, installed = listOf(x)),
                 panel = if (open) MornyeExtensionsViewModel.Panel(key = x.key, loading = false, access = x.access) else null,
-                keyWasReplaced = replaced, onBack = {}, onSwitched = onSwitched, onVerify = onVerify, onUpdate = { _, _ -> },
+                keyWasReplaced = replaced.value, onBack = {}, onSwitched = onSwitched, onVerify = onVerify, onUpdate = { _, _ -> },
                 onTogglePanel = {}, onRemove = {}, onInstall = { _, _ -> }, onFromFile = {}, onRefresh = {},
                 onAddRepository = {}, onRemoveRepository = {}, onEdit = { _, _ -> }, onSave = {}, onAction = {},
                 onEditForm = { _, _ -> }, onSubmitForm = {}, onSignOut = onSignOut, onResetSeen = onResetSeen,
@@ -84,9 +84,11 @@ class MornyeExtensionsScreenTest {
 
     @Test fun `the reset notice is a dialog that says OK once`() {
         var seen = 0
-        show(extension(verified), replaced = true, onResetSeen = { seen++ })
+        val replaced = androidx.compose.runtime.mutableStateOf(true)
+        show(extension(verified), replaced = replaced, onResetSeen = { seen++; replaced.value = false })
         rule.onNodeWithText("Extension sign-ins were reset").assertExists()
         rule.onNodeWithTag("mornye_reset_ok").performClick()
         assertThat(seen).isEqualTo(1)
+        rule.onNodeWithText("Extension sign-ins were reset").assertDoesNotExist()
     }
 }

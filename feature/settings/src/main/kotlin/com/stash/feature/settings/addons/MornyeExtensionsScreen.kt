@@ -2,6 +2,8 @@ package com.stash.feature.settings.addons
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -46,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.addons.MornyeAction
 import com.stash.core.addons.MornyeActionResult
 import com.stash.core.addons.MornyeField
+import com.stash.core.addons.MornyeForm
 import com.stash.core.mornye.MornyeAccess
 import com.stash.core.mornye.MornyeCatalogueEntry
 import com.stash.core.mornye.MornyeExtension
@@ -84,11 +87,22 @@ fun MornyeExtensionsScreen(
     androidx.compose.runtime.LaunchedEffect(viewModel) {
         viewModel.verify.said.collect { said ->
             val words = when (said) {
-                com.stash.core.addons.MornyeVerifyFlow.Said.DONE -> R.string.settings_addons_verify_done
+                // A page an extension's action opened is a sign-in; the Verify button's is a verification.
+                com.stash.core.addons.MornyeVerifyFlow.Said.DONE ->
+                    if (viewModel.pageIsSignIn) R.string.settings_mornye_signed_in_done else R.string.settings_addons_verify_done
                 com.stash.core.addons.MornyeVerifyFlow.Said.REFUSED -> R.string.settings_addons_verify_refused
                 com.stash.core.addons.MornyeVerifyFlow.Said.FAILED -> R.string.settings_addons_verify_failed
             }
             android.widget.Toast.makeText(context, words, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    // Opened on an extension (from its row): its panel starts open, once. Kept above the page below, which leaves the
+    // composition while a verification page is open: the panel must not open again (or shut) when it comes back.
+    var opened by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(ui.loaded, openKey) {
+        if (!opened && ui.loaded && openKey != null && ui.installed.any { it.key == openKey }) {
+            opened = true
+            viewModel.openPanel(openKey)
         }
     }
     // The page of a verification, in its own screen (https only, in its own cookie store): the same one the Add-ons list opens.
@@ -102,14 +116,6 @@ fun MornyeExtensionsScreen(
             modifier = modifier,
         )
         return
-    }
-    // Opened on an extension (from its row): its panel starts open, once.
-    var opened by rememberSaveable { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(ui.loaded, openKey) {
-        if (!opened && ui.loaded && openKey != null && ui.installed.any { it.key == openKey }) {
-            opened = true
-            viewModel.togglePanel(openKey)
-        }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::installFrom) }
     MornyeExtensionsContent(
@@ -330,9 +336,10 @@ internal fun MornyeExtensionsContent(
     }
 }
 
-private fun extensionName(x: MornyeExtension) = x.displayName.ifBlank { x.name }
+// An extension's and a repository's own words are someone else's: cut and cleaned before they are shown.
+private fun extensionName(x: MornyeExtension) = MornyeForm.clean(x.displayName.ifBlank { x.name }, 80)
 
-private fun repoName(r: MornyeRepository) = if (r.official) "Mornye" else r.name ?: r.url
+private fun repoName(r: MornyeRepository) = if (r.official) "Mornye" else MornyeForm.clean(r.name ?: r.url, 120)
 
 @Composable
 private fun NoteCard(text: String) {
@@ -404,19 +411,26 @@ private fun InstalledRow(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val needsVerify = extension.enabled && !extension.access.ready && extension.access.kind in setOf("verification", "login") && !extension.access.verified
             if (needsVerify) {
-                TextButton(onClick = onVerify, modifier = Modifier.testTag("mornye_verify_${extension.key}")) {
+                val verifyDesc = stringResource(R.string.settings_mornye_verify_desc, name)
+                TextButton(onClick = onVerify, modifier = Modifier.semantics { contentDescription = verifyDesc }.testTag("mornye_verify_${extension.key}")) {
                     Text(stringResource(if (extension.access.kind == "login") R.string.settings_addons_sign_in_action else R.string.settings_addons_verify_action))
                 }
             }
             if (update != null) {
-                TextButton(onClick = onUpdate, enabled = busy == null && update.compatible, modifier = Modifier.testTag("mornye_update_${extension.key}")) {
+                val updateDesc = stringResource(R.string.settings_mornye_update_desc, name, update.version)
+                TextButton(
+                    onClick = onUpdate,
+                    enabled = busy == null && update.compatible,
+                    modifier = Modifier.semantics { contentDescription = updateDesc }.testTag("mornye_update_${extension.key}"),
+                ) {
                     Text(
-                        if (busy == update.repository + update.id) stringResource(R.string.settings_mornye_updating)
+                        if (busy == MornyeExtensionsViewModel.installKey(update.repository, update.id)) stringResource(R.string.settings_mornye_updating)
                         else stringResource(R.string.settings_mornye_update_to, update.version),
                     )
                 }
             }
-            TextButton(onClick = onTogglePanel, modifier = Modifier.testTag("mornye_settings_${extension.key}")) {
+            val settingsDesc = stringResource(R.string.settings_mornye_settings_desc, name)
+            TextButton(onClick = onTogglePanel, modifier = Modifier.semantics { contentDescription = settingsDesc }.testTag("mornye_settings_${extension.key}")) {
                 Text(stringResource(if (open) R.string.settings_mornye_close else R.string.settings_mornye_settings))
             }
             val removeDesc = stringResource(R.string.settings_mornye_remove_desc, name)
@@ -438,7 +452,7 @@ private fun AvailableRow(entry: MornyeCatalogueEntry, from: String?, busy: Strin
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = entry.displayName.ifBlank { entry.id },
+                text = MornyeForm.clean(entry.displayName.ifBlank { entry.id }, 80),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -446,7 +460,7 @@ private fun AvailableRow(entry: MornyeCatalogueEntry, from: String?, busy: Strin
             )
             val detail = buildString {
                 append(stringResource(R.string.settings_addons_version, entry.version))
-                if (entry.description.isNotBlank()) append(" · ").append(entry.description)
+                if (entry.description.isNotBlank()) append(" · ").append(MornyeForm.clean(entry.description))
                 if (from != null) append(" · ").append(stringResource(R.string.settings_mornye_from, from))
             }
             Text(
@@ -464,7 +478,7 @@ private fun AvailableRow(entry: MornyeCatalogueEntry, from: String?, busy: Strin
                 )
             }
         }
-        val key = entry.repository + entry.id
+        val key = MornyeExtensionsViewModel.installKey(entry.repository, entry.id)
         Button(
             onClick = onInstall,
             enabled = busy == null && entry.compatible,
@@ -495,7 +509,7 @@ private fun RepositoryRow(repo: MornyeRepository, enabled: Boolean, onRemove: ()
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             repo.error?.let {
-                Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(text = MornyeForm.clean(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
         if (!repo.official) {
@@ -561,7 +575,7 @@ private fun PanelContent(
         }
         // What it is, and what it does here: said plainly, true to what it can do.
         if (extension.description.isNotBlank()) {
-            Text(extension.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(MornyeForm.clean(extension.description), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         }
         val access = panel.access ?: extension.access
         val statusWords = when {
@@ -574,17 +588,17 @@ private fun PanelContent(
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (access.kind == "verification") {
-                OutlinedButton(onClick = onVerify, modifier = Modifier.heightIn(min = 48.dp).testTag("mornye_panel_verify")) {
+                OutlinedButton(onClick = onVerify, enabled = !panel.working, modifier = Modifier.heightIn(min = 48.dp).testTag("mornye_panel_verify")) {
                     Text(stringResource(if (access.verified) R.string.settings_mornye_verify_again else R.string.settings_addons_verify_action))
                 }
                 if (access.verified) {
-                    TextButton(onClick = onSignOut, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.settings_mornye_forget)) }
+                    TextButton(onClick = onSignOut, enabled = !panel.working, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.settings_mornye_forget)) }
                 }
             } else if (access.kind == "login") {
                 if (!access.verified) {
-                    OutlinedButton(onClick = onVerify, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.settings_addons_sign_in_action)) }
+                    OutlinedButton(onClick = onVerify, enabled = !panel.working, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.settings_addons_sign_in_action)) }
                 } else {
-                    TextButton(onClick = onSignOut, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.settings_mornye_sign_out)) }
+                    TextButton(onClick = onSignOut, enabled = !panel.working, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.settings_mornye_sign_out)) }
                 }
             }
         }
@@ -610,12 +624,12 @@ private fun PanelContent(
         if (panel.fields.any { it.type != MornyeField.Type.BUTTON }) {
             Button(
                 onClick = onSave,
-                enabled = panel.edited.isNotEmpty(),
+                enabled = panel.edited.isNotEmpty() && !panel.working,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("mornye_save"),
             ) { Text(stringResource(R.string.settings_mornye_save)) }
         }
         panel.actions.forEach { action ->
-            OutlinedButton(onClick = { onAction(action.action) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(action.label) }
+            OutlinedButton(onClick = { onAction(action.action) }, enabled = !panel.working, modifier = Modifier.heightIn(min = 48.dp)) { Text(action.label) }
         }
         panel.form?.let { form -> FormView(form, panel, onEditForm, onSubmitForm) }
         panel.said?.let {
@@ -630,15 +644,12 @@ private fun FieldView(field: MornyeField, panel: MornyeExtensionsViewModel.Panel
     val value: Any? = if (field.key in panel.edited) panel.edited[field.key] else panel.saved[field.key]
     when (field.type) {
         MornyeField.Type.BUTTON ->
-            OutlinedButton(onClick = { onAction(field.action ?: field.key) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(field.label) }
+            OutlinedButton(onClick = { onAction(field.action ?: field.key) }, enabled = !panel.working, modifier = Modifier.heightIn(min = 48.dp)) { Text(field.label) }
         MornyeField.Type.CHECKBOX ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = value == true, onCheckedChange = { onEdit(field.key, it) })
-                Text(field.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-            }
+            CheckRow(field.label, value == true) { onEdit(field.key, it) }
         MornyeField.Type.SELECT -> SelectField(field, value?.toString(), onChange = { onEdit(field.key, it) })
         else -> {
-            val saved = field.secret && panel.saved[field.key] != null && field.key !in panel.edited
+            val saved = field.secret && panel.saved[field.key] == MornyeForm.Saved && field.key !in panel.edited
             OutlinedTextField(
                 value = if (field.secret) (panel.edited[field.key]?.toString().orEmpty()) else value?.toString().orEmpty(),
                 onValueChange = { onEdit(field.key, it) },
@@ -648,13 +659,29 @@ private fun FieldView(field: MornyeField, panel: MornyeExtensionsViewModel.Panel
                     Text(if (saved) stringResource(R.string.settings_mornye_saved_type) else field.placeholder.orEmpty())
                 },
                 visualTransformation = if (field.secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(keyboardType = if (field.type == MornyeField.Type.NUMBER) KeyboardType.Number else if (field.secret) KeyboardType.Password else KeyboardType.Text),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (field.type == MornyeField.Type.NUMBER) KeyboardType.Number else if (field.secret) KeyboardType.Password else KeyboardType.Text,
+                    autoCorrectEnabled = !field.secret,
+                ),
                 modifier = Modifier.fillMaxWidth().testTag("mornye_field_${field.key}"),
             )
         }
     }
     field.help?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A checkbox with its label: the whole row is the control (one target for TalkBack, a larger one to tap). */
+@Composable
+private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -686,6 +713,8 @@ private fun FormView(form: MornyeActionResult.Form, panel: MornyeExtensionsViewM
         form.fields.forEach { f ->
             if (f.options.isNotEmpty()) {
                 SelectField(f, panel.formValues[f.key]?.toString(), onChange = { onEdit(f.key, it) })
+            } else if (f.type == MornyeField.Type.CHECKBOX) {
+                CheckRow(f.label, panel.formValues[f.key] == true) { onEdit(f.key, it) }
             } else {
                 OutlinedTextField(
                     value = panel.formValues[f.key]?.toString().orEmpty(),
@@ -693,10 +722,14 @@ private fun FormView(form: MornyeActionResult.Form, panel: MornyeExtensionsViewM
                     singleLine = true,
                     label = { Text(f.label) },
                     visualTransformation = if (f.secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (f.secret) KeyboardType.Password else KeyboardType.Text,
+                        autoCorrectEnabled = !f.secret,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
-        Button(onClick = onSubmit, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.settings_mornye_continue)) }
+        Button(onClick = onSubmit, enabled = !panel.working, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.settings_mornye_continue)) }
     }
 }

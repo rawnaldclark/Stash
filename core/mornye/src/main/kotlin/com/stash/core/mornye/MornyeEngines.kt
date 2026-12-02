@@ -26,7 +26,7 @@ object MornyeEngines {
             masterKey = key::hex,
             appVersion = appVersion,
             enabled = enabled,
-            keyReplaced = { key.replaced },
+            keyReplaced = { key.replaced.also { if (it) MornyeResetNotice.markPending(context) } },
             // Only once FFmpeg is really usable: the binary is there AND the libraries it loads were unpacked (the app
             // unpacks them at its start). Until then extensions are told there is no FFmpeg, and a song that needs it fails
             // with that said, rather than starting a process that cannot load.

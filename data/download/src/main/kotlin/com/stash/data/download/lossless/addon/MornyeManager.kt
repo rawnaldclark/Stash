@@ -1,5 +1,6 @@
 package com.stash.data.download.lossless.addon
 
+import android.content.Context
 import android.util.Log
 import com.stash.core.addons.MornyeActionResult
 import com.stash.core.addons.MornyeAddons
@@ -10,13 +11,18 @@ import com.stash.core.mornye.MornyeAccess
 import com.stash.core.mornye.MornyeEngine
 import com.stash.core.mornye.MornyeException
 import com.stash.core.mornye.MornyeLog
+import com.stash.core.mornye.MornyeResetNotice
 import com.stash.core.mornye.MornyeState
 import com.stash.data.download.lossless.PlayOrder
 import com.stash.data.download.lossless.PlayOrderSwitches
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -31,24 +37,47 @@ import kotlinx.serialization.json.JsonObject
  *   written to a log ([MornyeLog]).
  */
 @Singleton
-class MornyeManager @Inject constructor(
+class MornyeManager internal constructor(
     private val engine: MornyeEngine,
     private val switches: PlayOrderSwitches,
+    private val notice: ResetNotice,
 ) {
+    @Inject constructor(
+        engine: MornyeEngine,
+        switches: PlayOrderSwitches,
+        @ApplicationContext context: Context,
+    ) : this(
+        engine, switches,
+        object : ResetNotice {
+            override fun pending() = MornyeResetNotice.isPending(context)
+            override fun clear() = MornyeResetNotice.clear(context)
+        },
+    )
+
+    /** Whether the person still has to be told that sign-ins were reset; kept across runs until they have seen it. */
+    interface ResetNotice {
+        fun pending(): Boolean
+        fun clear()
+    }
+
     /** Mornye is part of this build and its library loaded. */
     val available: Boolean get() = engine.isAvailable
 
-    /** The key that seals extension sign-ins was made again (a backup restore, a new phone): they were reset. */
-    val keyWasReplaced: StateFlow<Boolean> get() = engine.keyWasReplaced
+    private val noticeChanged = MutableStateFlow(0)
 
-    private val resetAcknowledged = kotlinx.coroutines.flow.MutableStateFlow(false)
-
-    /** The person has seen the "sign-ins were reset" notice in this run: it is not shown again until the app restarts. */
-    val resetSeen: StateFlow<Boolean> get() = resetAcknowledged
+    /**
+     * The "sign-ins were reset" notice is owed: the key that seals them was made again (in this run or an earlier one) and the
+     * person has not yet said OK. Kept across runs, so it is not lost when this screen is not opened in the run it happened.
+     */
+    val resetNotice: Flow<Boolean> = combine(engine.keyWasReplaced, noticeChanged) { _, _ -> notice.pending() }
 
     fun acknowledgeReset() {
-        resetAcknowledged.value = true
+        notice.clear()
+        noticeChanged.value++
     }
+
+    /** The play order's off switches, live: an extension is shown on only when the engine has it on and this does not list it. */
+    val playOrderOff: Flow<Set<String>> get() = switches.off
 
     sealed interface Result<out T> {
         data class Ok<T>(val value: T) : Result<T>
@@ -87,7 +116,13 @@ class MornyeManager @Inject constructor(
     /** Removes the extension; its play-order switch is forgotten, so a later install of it starts switched on. */
     suspend fun remove(key: String): Result<MornyeState> = attempt {
         engine.remove(key)
-        runCatching { switches.setOn(PlayOrder.addonKey(MornyeAddons.idOf(key)), true) }
+        try {
+            switches.setOn(PlayOrder.addonKey(MornyeAddons.idOf(key)), true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Forgetting the switch is only tidiness: the extension is gone either way.
+        }
         engine.refreshState()
     }
 
@@ -111,23 +146,24 @@ class MornyeManager @Inject constructor(
     /** The settings form of [key], with the values saved. */
     suspend fun panel(key: String, schema: kotlinx.serialization.json.JsonElement, actions: kotlinx.serialization.json.JsonElement): Result<Panel> = attempt {
         val values = engine.settings(key)
-        Panel(MornyeForm.fields(schema), MornyeForm.values(values), MornyeForm.actions(actions), engine.access(key))
+        val fields = MornyeForm.fields(schema)
+        Panel(fields, MornyeForm.values(values, fields), MornyeForm.actions(actions), engine.access(key))
     }
 
     /** Saves the form: [edited] holds only what the person touched. Gives the values as they are saved now. */
-    suspend fun save(key: String, fields: List<MornyeField>, edited: Map<String, Any?>): Result<Map<String, Any?>> = attempt {
-        val saved = engine.setSettings(key, MornyeForm.toSave(fields, edited))
-        MornyeForm.values(saved)
+    suspend fun save(key: String, fields: List<MornyeField>, edited: Map<String, Any?>): Result<Map<String, Any?>> {
+        // Text typed into a number field that is not a number is said so, never saved as if it were.
+        MornyeForm.notANumber(fields, edited)?.let { return Result.Failed("“${it.label}” is not a number.") }
+        return attempt {
+            val saved = engine.setSettings(key, MornyeForm.toSave(fields, edited))
+            MornyeForm.values(saved, fields)
+        }
     }
 
     /** Runs one of the extension's own actions, or submits the form it asked for ([token]). */
     suspend fun runAction(key: String, action: String, input: JsonObject? = null, token: String? = null): Result<MornyeActionResult> = attempt {
-        val merged = if (token != null) {
-            JsonObject((input?.toMap().orEmpty()) + ("formToken" to kotlinx.serialization.json.JsonPrimitive(token)))
-        } else {
-            input
-        }
-        MornyeForm.result(engine.action(key, action, merged))
+        // The follow-up form's token goes beside the input, as the engine reads it; the input is what the person typed.
+        MornyeForm.result(engine.action(key, action, input, token))
     }
 
     suspend fun logout(key: String): Result<MornyeState> = attempt {
@@ -148,8 +184,9 @@ class MornyeManager @Inject constructor(
         throw e
     } catch (e: MornyeException) {
         Log.w(TAG, "call failed: ${MornyeLog.safe(e.trouble)}")
-        Result.Failed(e.trouble.message.trim().take(MAX_WORDS).ifEmpty { "That did not work." })
-    } catch (e: java.io.IOException) {
+        Result.Failed(MornyeForm.clean(e.trouble.message, MAX_WORDS).ifEmpty { "That did not work." })
+    } catch (e: Exception) {
+        // Anything else (a disk, a write to the play order) is a failure to show, never a crash; only its kind is logged.
         Log.w(TAG, "call failed: ${e.javaClass.simpleName}")
         Result.Failed("That did not work.")
     }

@@ -7,6 +7,7 @@ import com.stash.data.download.lossless.PlayOrderSwitches
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -41,9 +42,17 @@ class MornyeManagerTest {
 
     private class Written(val key: String, val off: Boolean)
 
-    private fun manager(backend: Backend, written: MutableList<Written>) = MornyeManager(
+    private class Notice(var pending: Boolean = false) : MornyeManager.ResetNotice {
+        override fun pending() = pending
+        override fun clear() {
+            pending = false
+        }
+    }
+
+    private fun manager(backend: Backend, written: MutableList<Written>, notice: MornyeManager.ResetNotice = Notice()) = MornyeManager(
         engine(backend),
         PlayOrderSwitches(kotlinx.coroutines.flow.flowOf(emptySet())) { key, off -> written += Written(key, off) },
+        notice,
     )
 
     @Test fun `one switch sets the engine and the play order together`() = runBlocking<Unit> {
@@ -57,11 +66,15 @@ class MornyeManagerTest {
         assertThat(written.single().off).isTrue()
     }
 
-    @Test fun `the reset notice is said once per run`() {
-        val m = manager(Backend(), mutableListOf())
-        assertThat(m.resetSeen.value).isFalse()
-        m.acknowledgeReset()
-        assertThat(m.resetSeen.value).isTrue()
+    @Test fun `the reset notice stays owed until the person says OK, across runs`() = runBlocking<Unit> {
+        val notice = Notice(pending = true)
+        val first = manager(Backend(), mutableListOf(), notice)
+        assertThat(first.resetNotice.first()).isTrue()
+        // A later run (a new manager over the same store) still owes it.
+        assertThat(manager(Backend(), mutableListOf(), notice).resetNotice.first()).isTrue()
+        first.acknowledgeReset()
+        assertThat(first.resetNotice.first()).isFalse()
+        assertThat(manager(Backend(), mutableListOf(), notice).resetNotice.first()).isFalse()
     }
 
     @Test fun `a switch the engine refused leaves the play order alone and says why`() = runBlocking<Unit> {
@@ -115,8 +128,51 @@ class MornyeManagerTest {
         }
         val got = manager(backend, mutableListOf()).runAction("jio", "login", JsonObject(emptyMap()), token = "t9")
         assertThat((got as MornyeManager.Result.Ok).value.message).isEqualTo("ok")
-        val input = backend.calls.first { it.first == "action" }.second["input"]!!.jsonObject
-        assertThat(input["formToken"]!!.jsonPrimitive.content).isEqualTo("t9")
-        assertThat(JsonNull.toString()).isEqualTo("null")
+        val args = backend.calls.first { it.first == "action" }.second
+        // The token is beside the input, where the engine reads it; the input is only what was typed.
+        assertThat(args["token"]!!.jsonPrimitive.content).isEqualTo("t9")
+        assertThat(args["input"]!!.jsonObject).doesNotContainKey("formToken")
+        assertThat(args["input"]!!.jsonObject).doesNotContainKey("token")
+    }
+
+    @Test fun `an action without a form sends no token`() = runBlocking<Unit> {
+        val backend = Backend().apply {
+            replies["action"] = { """{"result":{"success":true}}""" }
+            replies["state"] = { state }
+        }
+        manager(backend, mutableListOf()).runAction("jio", "clear")
+        assertThat(backend.calls.first { it.first == "action" }.second).doesNotContainKey("token")
+    }
+
+    @Test fun `text that is not a number is said so and nothing is saved`() = runBlocking<Unit> {
+        val backend = Backend().apply { replies["state"] = { state } }
+        val fields = com.stash.core.addons.MornyeForm.fields(Json.parseToJsonElement("""[{"key":"port","type":"number","label":"Port"}]"""))
+        val result = manager(backend, mutableListOf()).save("jio", fields, mapOf("port" to "abc"))
+        assertThat(result).isInstanceOf(MornyeManager.Result.Failed::class.java)
+        assertThat((result as MornyeManager.Result.Failed).message).contains("Port")
+        assertThat(backend.calls.none { it.first == "setSettings" }).isTrue()
+    }
+
+    @Test fun `an emptied number is sent, and the engine answers`() = runBlocking<Unit> {
+        val backend = Backend().apply {
+            replies["setSettings"] = { """{"settings":{}}""" }
+            replies["state"] = { state }
+        }
+        val fields = com.stash.core.addons.MornyeForm.fields(Json.parseToJsonElement("""[{"key":"port","type":"number"}]"""))
+        manager(backend, mutableListOf()).save("jio", fields, mapOf("port" to ""))
+        assertThat(backend.calls.first { it.first == "setSettings" }.second["values"]!!.jsonObject.keys).containsExactly("port")
+    }
+
+    @Test fun `a saved secret is held as a marker, never as its value`() = runBlocking<Unit> {
+        val backend = Backend().apply {
+            replies["settings"] = { """{"settings":{"pw":"hunter2","region":"eu"}}""" }
+            replies["access"] = { """{"access":{"kind":"none","verified":true,"missing":[],"ready":true}}""" }
+            replies["state"] = { state }
+        }
+        val schema = Json.parseToJsonElement("""[{"key":"pw","type":"password"},{"key":"region","type":"text"}]""")
+        val panel = (manager(backend, mutableListOf()).panel("jio", schema, kotlinx.serialization.json.JsonArray(emptyList())) as MornyeManager.Result.Ok).value
+        assertThat(panel.values["pw"]).isEqualTo(com.stash.core.addons.MornyeForm.Saved)
+        assertThat(panel.values.values.map { it.toString() }).doesNotContain("hunter2")
+        assertThat(panel.values["region"]).isEqualTo("eu")
     }
 }

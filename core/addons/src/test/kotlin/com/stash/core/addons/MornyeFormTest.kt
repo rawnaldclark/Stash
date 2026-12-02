@@ -51,6 +51,34 @@ class MornyeFormTest {
         assertThat(values["on"]).isEqualTo(true)
     }
 
+    @Test fun `text that looks like a number or a switch stays text, and a secret is never held`() {
+        val fields = MornyeForm.fields(parse("""[{"key":"pw","type":"password"},{"key":"empty","type":"password"}]"""))
+        val values = MornyeForm.values(parse("""{"code":"007","flag":"true","pw":"hunter2","empty":""}"""), fields)
+        assertThat(values["code"]).isEqualTo("007")
+        assertThat(values["flag"]).isEqualTo("true")
+        assertThat(values["pw"]).isEqualTo(MornyeForm.Saved)
+        assertThat(values["empty"]).isNull()
+        assertThat(values.values.map { it.toString() }).doesNotContain("hunter2")
+    }
+
+    @Test fun `an extension's words are cut, and control and direction characters are removed`() {
+        assertThat(MornyeForm.clean("a\u202Eb\u200Bc\nd")).isEqualTo("abc d")
+        assertThat(MornyeForm.clean("x".repeat(1000))).hasLength(MornyeForm.TEXT_MAX)
+        val field = MornyeForm.fields(parse("""[{"key":"k","label":"Na\u202Eme","description":"${"y".repeat(500)}"}]""")).single()
+        assertThat(field.label).isEqualTo("Name")
+        assertThat(field.help).hasLength(MornyeForm.TEXT_MAX)
+        val said = MornyeForm.result(parse("""{"success":true,"message":"${"m".repeat(500)}\u202E"}"""))
+        assertThat(said.message).hasLength(MornyeForm.TEXT_MAX)
+    }
+
+    @Test fun `a number field says when its text is not a number, and an emptied one is sent`() {
+        val fields = MornyeForm.fields(parse("""[{"key":"port","type":"number"},{"key":"name","type":"text"}]"""))
+        assertThat(MornyeForm.notANumber(fields, mapOf("port" to "abc"))?.key).isEqualTo("port")
+        assertThat(MornyeForm.notANumber(fields, mapOf("port" to "12", "name" to "abc"))).isNull()
+        assertThat(MornyeForm.notANumber(fields, mapOf("port" to ""))).isNull()
+        assertThat(MornyeForm.toSave(fields, mapOf("port" to ""))["port"]).isEqualTo(kotlinx.serialization.json.JsonNull)
+    }
+
     @Test fun `saving sends only what was touched, a number as a number, and a secret only when typed`() {
         val fields = MornyeForm.fields(
             parse("""[{"key":"region","type":"text"},{"key":"port","type":"number"},{"key":"on","type":"boolean"},{"key":"pw","type":"password"},{"key":"go","type":"button"}]"""),

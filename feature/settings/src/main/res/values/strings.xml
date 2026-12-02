@@ -1525,7 +1525,7 @@
     <string name="settings_addons_mornye_title">Mornye extensions</string>
     <string name="settings_addons_mornye_subtitle">Install, sign in to and set up extensions that run on this phone</string>
     <string name="settings_addons_page_extension_settings">Extension settings</string>
-    <string name="settings_addons_page_extension_ran">Runs on this phone. Its server is whatever the extension talks to, and Stash does not see or keep what it sends.</string>
+    <string name="settings_addons_page_extension_ran">Runs on this phone and talks to the sites it lists. Stash does not log or keep what it sends.</string>
     <string name="settings_mornye_title">Mornye extensions</string>
     <string name="settings_mornye_unavailable">Extensions are not available in this version of Stash.</string>
     <string name="settings_mornye_installed">Installed</string>
@@ -1550,7 +1550,7 @@
     <string name="settings_mornye_state_needs">Needs %1$s</string>
     <string name="settings_mornye_remove_desc">Remove %1$s</string>
     <string name="settings_mornye_remove_title">Remove %1$s?</string>
-    <string name="settings_mornye_remove_body">It stops being a source and its sign-in on this phone is forgotten.</string>
+    <string name="settings_mornye_remove_body">It stops being a source, and its settings and its sign-in on this phone are deleted.</string>
     <string name="settings_mornye_verified">Verified</string>
     <string name="settings_mornye_not_verified">Not verified</string>
     <string name="settings_mornye_signed_in">Signed in</string>
@@ -1568,6 +1568,12 @@
     <string name="settings_mornye_not_worked">That did not work.</string>
     <string name="settings_mornye_signed_out">Signed out.</string>
     <string name="settings_mornye_file_unreadable">That file could not be read.</string>
+    <string name="settings_mornye_file_too_big">That file is too big (over 32 MB).</string>
+    <string name="settings_mornye_page_busy">Another page is open. Finish or close it, then try again.</string>
+    <string name="settings_mornye_signed_in_done">Signed in.</string>
+    <string name="settings_mornye_verify_desc">Verify %1$s</string>
+    <string name="settings_mornye_settings_desc">Settings for %1$s</string>
+    <string name="settings_mornye_update_desc">Update %1$s to %2$s</string>
     <string name="settings_mornye_reset_title">Extension sign-ins were reset</string>
     <string name="settings_mornye_reset_body">The key that protects them on this phone was made again, so the extensions’ saved sign-ins and settings could not be opened. Sign in to them again.</string>
     <string name="settings_mornye_reset_ok">OK</string>
