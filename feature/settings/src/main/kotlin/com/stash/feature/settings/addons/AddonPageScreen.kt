@@ -36,6 +36,7 @@ import com.stash.data.download.lossless.addon.AddonOverview
 import com.stash.feature.settings.LosslessQuotaViewModel
 import com.stash.feature.settings.R
 import com.stash.feature.settings.components.SettingsGroupCard
+import androidx.compose.ui.platform.testTag
 import com.stash.feature.settings.components.SettingsNavRow
 import com.stash.feature.settings.components.SettingsRowPadH
 import com.stash.feature.settings.components.SettingsRowPadV
@@ -57,6 +58,8 @@ fun AddonPageScreen(
     onBack: () -> Unit,
     /** Opens Add from a link to replace the link of the add-on with this handle. */
     onReplaceLink: (entryKey: String) -> Unit,
+    /** Opens Mornye extensions at one extension's settings. */
+    onOpenExtension: (extensionKey: String) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: AddonPageViewModel = hiltViewModel(),
     quotaViewModel: LosslessQuotaViewModel = hiltViewModel(),
@@ -87,6 +90,7 @@ fun AddonPageScreen(
         onSwitched = { viewModel.onSwitched(row, it) },
         onNudged = { up -> viewModel.onNudged(row, up) },
         onReplaceLink = { row.entryKey?.let(onReplaceLink) },
+        onOpenExtension = { row.extensionKey?.let(onOpenExtension) },
         onRemove = { viewModel.onRemove(row) },
         onAgreed = { viewModel.onAgreed(row) },
         modifier = modifier,
@@ -111,6 +115,8 @@ internal fun AddonPageContent(
     onRemove: () -> Unit,
     onAgreed: () -> Unit,
     modifier: Modifier = Modifier,
+    /** An extension's own settings and sign-in (Mornye extensions). */
+    onOpenExtension: () -> Unit = {},
 ) {
     val title = row.title()
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
@@ -194,7 +200,32 @@ internal fun AddonPageContent(
         }
 
         // What it can see: the sheet's own sentences, for as long as it is added.
-        if (row.kind == AddonOverview.Kind.ADDON && (row.sees.isNotEmpty() || row.mark == AddonOverview.Mark.NOT_MADE_BY_STASH)) {
+        // An extension runs on the phone: there is no server of its own to see anything, so no such block for it.
+        if (row.extensionKey != null) {
+            SettingsSectionLabel(stringResource(R.string.settings_addons_page_extension_settings))
+            SettingsGroupCard(
+                rows = listOf(
+                    {
+                        Text(
+                            text = stringResource(R.string.settings_addons_page_extension_ran),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV),
+                        )
+                    },
+                    {
+                        SettingsNavRow(
+                            title = stringResource(R.string.settings_addons_page_extension_settings),
+                            onClick = onOpenExtension,
+                            modifier = Modifier.testTag("mornye_page_settings"),
+                        )
+                    },
+                ),
+            )
+        }
+        if (row.kind == AddonOverview.Kind.ADDON && row.extensionKey == null &&
+            (row.sees.isNotEmpty() || row.mark == AddonOverview.Mark.NOT_MADE_BY_STASH)
+        ) {
             SettingsSectionLabel(stringResource(R.string.settings_addons_page_sees))
             SettingsGroupCard(
                 rows = listOf(
@@ -367,6 +398,12 @@ private fun StatusRow(row: AddonOverview.Row, live: AddonPageViewModel.Live, onR
             stringResource(R.string.settings_addons_status_replaced) to stringResource(R.string.settings_addons_status_replaced_detail)
         AddonOverview.Status.NOT_REACHABLE ->
             stringResource(R.string.settings_addons_not_loaded) to stringResource(R.string.settings_addons_status_unreachable_detail)
+        AddonOverview.Status.NEEDS_VERIFYING ->
+            stringResource(R.string.settings_addons_status_verify) to stringResource(R.string.settings_addons_status_verify_detail)
+        AddonOverview.Status.NEEDS_SETTINGS ->
+            stringResource(R.string.settings_addons_status_settings) to stringResource(R.string.settings_addons_status_settings_detail)
+        AddonOverview.Status.NEEDS_SIGN_IN ->
+            stringResource(R.string.settings_addons_status_sign_in) to stringResource(R.string.settings_addons_status_verify_detail)
         // On, with a manifest, but not being asked right now: say so, and why.
         AddonOverview.Status.WORKING -> if (live.paused) {
             stringResource(R.string.settings_addons_status_paused) to stringResource(R.string.settings_addons_status_paused_detail)

@@ -19,8 +19,17 @@ object AddonPlayback {
      * The HTTP source for `addon:` streams, their DASH manifests and segments included: every
      * request and every redirect hop is held to the base rules by the media client's guard.
      */
-    fun dataSourceFactory(client: HttpAddonClient): DataSource.Factory =
-        OkHttpDataSource.Factory(client.mediaClient).setUserAgent(client.mediaUserAgent)
+    fun dataSourceFactory(client: HttpAddonClient, mornye: DataSource.Factory? = null): DataSource.Factory {
+        val http = OkHttpDataSource.Factory(client.mediaClient).setUserAgent(client.mediaUserAgent)
+        // A Mornye extension's song is read from the engine, not fetched: its own address takes its own source.
+        return if (mornye == null) http else SchemeRoutingDataSource.Factory(http, mapOf(MORNYE_SCHEME to mornye))
+    }
+
+    /** The address scheme of a song a Mornye extension downloaded ([com.stash.core.mornye.MornyePlays.SCHEME]). */
+    const val MORNYE_SCHEME = com.stash.core.mornye.MornyePlays.SCHEME
+
+    /** Whether a media item's address is one an add-on's stream can have: HTTP(S), or a Mornye song's own. */
+    fun isAddonScheme(scheme: String?): Boolean = scheme == "http" || scheme == "https" || scheme == MORNYE_SCHEME
 
     /** A stream origin ([StreamUrl.origin], the media item's origin extra) an add-on answered. */
     fun isAddonOrigin(origin: String?): Boolean = origin?.startsWith(AddonStreamRung.ORIGIN_PREFIX) == true

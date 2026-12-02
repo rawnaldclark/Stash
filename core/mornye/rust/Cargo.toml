@@ -1,0 +1,39 @@
+# The Android side of Mornye extensions: a thin JNI layer over the PC's `stash-mornye` crate (stash-desktop).
+# One host for PC and phone: the extension engine, host, sessions and package logic are that crate's.
+# Its own workspace root, so no parent workspace is ever picked up and the profiles below apply.
+[workspace]
+
+[package]
+name = "stash-mornye-android"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "JNI library (libstash_mornye_jni.so) that runs Mornye extensions inside Stash for Android."
+
+[lib]
+name = "stash_mornye_jni"
+crate-type = ["cdylib"]
+
+[dependencies]
+# Pinned to one stash-desktop revision (and Cargo.lock is committed): bump the `rev` to take a PC fix.
+stash-mornye = { git = "https://github.com/rawnaldclark/stash-desktop", rev = "2e94743" }
+jni = "0.21"
+serde = "1"
+serde_json = "1"
+# Builds the self-test package (a zip) in memory; the same settings the crate uses to read one.
+zip = { version = "9.6.0", default-features = false, features = ["deflate"] }
+
+# rquickjs ships no prebuilt bindings for Android targets, so bindgen makes them (needs libclang on the
+# build machine; see the README). Cargo unifies the feature into the crate's own rquickjs.
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { version = "0.14", features = ["bindgen"] }
+
+# Always optimised, also for the debug app: QuickJS unoptimised is about 10 times slower.
+# `panic = "unwind"` so `catch_unwind` at every JNI entry can turn a panic into an error, never a crash.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"

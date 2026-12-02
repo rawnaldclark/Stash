@@ -67,6 +67,7 @@ fun SettingsHubScreen(
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
     supportCard: SupportCardViewModel = hiltViewModel(),
+    accountVm: com.stash.feature.settings.account.AccountPageViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val streamingEnabled by viewModel.streamingEnabled.collectAsStateWithLifecycle()
@@ -108,8 +109,7 @@ fun SettingsHubScreen(
             SettingsPage.ADDONS to context.getString(R.string.settings_addons_title),
             SettingsPage.ACCOUNTS to context.getString(R.string.settings_accounts_sync_title),
             SettingsPage.LIBRARY to context.getString(R.string.settings_library_storage_title),
-            SettingsPage.YOUR_STASH to context.getString(R.string.settings_library_storage_title) +
-                " › " + context.getString(R.string.settings_your_stash_title),
+            SettingsPage.YOUR_STASH to context.getString(R.string.settings_your_stash_title),
             SettingsPage.APPEARANCE to context.getString(R.string.settings_appearance_title),
             SettingsPage.HOME_LAYOUT to context.getString(R.string.settings_appearance_title) +
                 " › " + context.getString(R.string.settings_home_layout_section),
@@ -164,6 +164,10 @@ fun SettingsHubScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // No "Settings" title: the tab bar already says where you are.
+        // Your Stash first (owner 12-02: signing in was buried in Library & Storage): who is signed in, or the way in.
+        if (onOpenYourStash != null && searchQuery.isBlank()) {
+            YourStashTopRow(accountVm, onOpenYourStash)
+        }
         val support by supportCard.state.collectAsStateWithLifecycle()
         SupportBanner(state = support, onOpenUrl = onOpenUrl)
         SettingsSearchField(
@@ -260,4 +264,48 @@ fun SettingsHubScreen(
             ),
         )
     }
+}
+
+/**
+ * The first row of Settings: Your Stash. Signed in, the Stash name beside the ring of the listener's covers; signed out, the
+ * way in. Either way it opens Your Stash, where the account is (its invitation, or its devices and sign-in). With accounts
+ * off in this build it is the plain Your Stash row.
+ */
+@Composable
+private fun YourStashTopRow(
+    accountVm: com.stash.feature.settings.account.AccountPageViewModel,
+    onOpen: () -> Unit,
+) {
+    val state by accountVm.state.collectAsStateWithLifecycle()
+    val covers by accountVm.covers.collectAsStateWithLifecycle()
+    val on = accountVm.enabled
+    val (title, subtitle) = if (!on) {
+        stringResource(R.string.settings_your_stash_title) to stringResource(R.string.settings_your_stash_nav_subtitle)
+    } else when (val s = state) {
+        is com.stash.core.data.weblink.account.AccountState.SignedIn ->
+            s.name to stringResource(R.string.settings_hub_stash_signed_in_subtitle)
+        is com.stash.core.data.weblink.account.AccountState.Member ->
+            s.name to stringResource(R.string.settings_hub_stash_member_subtitle)
+        com.stash.core.data.weblink.account.AccountState.Unreadable ->
+            stringResource(R.string.settings_your_stash_title) to stringResource(R.string.settings_hub_stash_unreadable_subtitle)
+        else -> stringResource(R.string.settings_hub_stash_sign_in_title) to stringResource(R.string.settings_hub_stash_sign_in_subtitle)
+    }
+    SettingsGroupCard(
+        rows = listOf(
+            {
+                SettingsNavRow(
+                    title = title,
+                    subtitle = subtitle,
+                    leadingContent = {
+                        com.stash.feature.settings.account.CoverRing(
+                            covers,
+                            44.dp,
+                            ringColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
+                        )
+                    },
+                    onClick = onOpen,
+                )
+            },
+        ),
+    )
 }

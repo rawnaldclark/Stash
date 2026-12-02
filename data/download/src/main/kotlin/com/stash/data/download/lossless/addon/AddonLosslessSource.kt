@@ -8,11 +8,13 @@ import com.stash.addons.contract.Resource
 import com.stash.addons.contract.StreamInfo
 import com.stash.addons.contract.StreamRequest
 import com.stash.addons.contract.Tier
+import com.stash.core.addons.AddonDialect
 import com.stash.core.addons.AddonRegistry
 import com.stash.core.addons.HttpAddonClient
 import com.stash.core.addons.InstalledAddon
 import com.stash.data.download.lossless.AggregatorRateLimiter
 import com.stash.data.download.lossless.AudioFormat
+import com.stash.data.download.lossless.MornyeKeep
 import com.stash.data.download.lossless.LosslessQualityTier
 import com.stash.data.download.lossless.LosslessSource
 import com.stash.data.download.lossless.LosslessSourcePreferences
@@ -71,6 +73,8 @@ class AddonDownloadSources @Inject constructor(
          */
         fun canDownloadLossless(addon: InstalledAddon): Boolean {
             val m = addon.manifest
+            // A Mornye extension: lossless only (lossy extensions come later), and it must say which tiers it has.
+            if (addon.dialect == AddonDialect.MORNYE && m.stream?.knownTiers.orEmpty().none { it.isLossless }) return false
             if (!m.offers(Resource.RESOLVE) && !m.offers(Resource.SEARCH)) return false
             if (!m.offers(Resource.DOWNLOAD) && !m.offers(Resource.STREAM)) return false
             if (!addon.allowsDownloads) return false
@@ -120,6 +124,7 @@ class AddonLosslessSource internal constructor(
 
     private suspend fun lookup(query: TrackQuery, paced: Boolean): SourceResult? {
         val request = lossless(prefs.qualityTierNow())
+        if (addon.dialect == AddonDialect.MORNYE) return lookupMornye(query, request, paced)
         // A download from an add-on the user added never matches by search: only its /resolve, or
         // a ref a play already made (review-882 J3).
         val streamed = refs.stream(
@@ -146,6 +151,28 @@ class AddonLosslessSource internal constructor(
         )
     }
 
+    /**
+     * A Mornye extension's song: matched by search like any add-on without /resolve, but NOT streamed: the song is not
+     * prepared for playing here. The match says which song to keep; the file is made when the download runs
+     * ([LosslessUrlDownloader] keeps it through the engine), so a failed match costs no download.
+     */
+    private suspend fun lookupMornye(query: TrackQuery, request: StreamRequest, paced: Boolean): SourceResult? {
+        val found = refs.find(addon, query, AddonRefs.Pass.LOSSLESS, paced = paced, bySearch = true) as? AddonRefs.Found.Hit ?: return null
+        val ref = found.ref
+        return SourceResult(
+            sourceId = id,
+            // Never fetched: the downloader moves the engine's file ([SourceResult.mornyeKeep]).
+            downloadUrl = "mornye-keep:",
+            format = AudioFormat(codec = "flac", bitrateKbps = 0, sampleRateHz = 0, bitsPerSample = 0, fileExtension = "flac"),
+            confidence = if (!query.isrc.isNullOrBlank() && ref.isrc.equals(query.isrc, ignoreCase = true)) 1f else ref.confidence,
+            sourceTrackId = ref.remoteId,
+            coverArtUrl = ref.artwork,
+            // The downloader's time limit comes from this ceiling, as for a file by URL.
+            maxBytes = ceilingBytes(ceilingLengthMs(query.durationMs, query.durationReliable, ref.durationMs), null),
+            mornyeKeep = MornyeKeep(addon, ref.remoteId, request, query),
+        )
+    }
+
     companion object {
         private const val TAG = "AddonLosslessSource"
 
@@ -168,10 +195,10 @@ class AddonLosslessSource internal constructor(
          * (round 2, F2). With no length known: an hour. A 4-minute CD FLAC may be 61 MB (it is
          * about 28); the same song at 24/192 may be 354 MB (about 140).
          */
-        fun ceilingBytes(durationMs: Long?, info: StreamInfo): Long {
+        fun ceilingBytes(durationMs: Long?, info: StreamInfo?): Long {
             val seconds = ((durationMs?.takeIf { it > 0 } ?: UNKNOWN_LENGTH_MS) + 999) / 1000
-            val bits = (info.bitDepth?.takeIf { it > 0 } ?: MAX_BITS).coerceIn(16, MAX_BITS)
-            val rate = (info.sampleRate?.takeIf { it > 0 } ?: MAX_RATE_HZ).coerceIn(44_100, MAX_RATE_HZ)
+            val bits = (info?.bitDepth?.takeIf { it > 0 } ?: MAX_BITS).coerceIn(16, MAX_BITS)
+            val rate = (info?.sampleRate?.takeIf { it > 0 } ?: MAX_RATE_HZ).coerceIn(44_100, MAX_RATE_HZ)
             val pcmBytesPerSecond = bits.toLong() / 8 * rate * 2
             return seconds * pcmBytesPerSecond * 5 / 4 + 8L * 1024 * 1024
         }

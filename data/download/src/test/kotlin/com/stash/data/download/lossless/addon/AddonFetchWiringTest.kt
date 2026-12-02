@@ -109,7 +109,7 @@ class AddonFetchWiringTest {
     @Before fun setUp() {
         server.start(InetAddress.getByName("127.0.0.1"), 0)
         val addons = HttpAddonClient(shared, OpenAddonRateGate, NoFirstPartyAddons, UnsignedAddons, host)
-        downloader = LosslessUrlDownloader(shared, DashFlacDownloader(ffmpeg), addons)
+        downloader = LosslessUrlDownloader(shared, DashFlacDownloader(ffmpeg), addons, AddonRefs(addons, com.stash.data.download.lossless.tidal.FakeAddonRefDao()))
     }
 
     @After fun tearDown() = server.shutdown()
@@ -142,6 +142,13 @@ class AddonFetchWiringTest {
         server.enqueue(MockResponse().setBody("FLAC_BYTES"))
         assertThat(downloader.download(source("/b.flac", sourceId = "qbdlx_qobuz"), dest()).isSuccess).isTrue()
         assertThat(appInterceptorSaw).containsExactly("/b.flac")
+    }
+
+    @Test fun `an address the HTTP client refuses is a failed download, not an exception that skips the next source`() = runBlocking<Unit> {
+        val bad = source("/a.flac").copy(downloadUrl = "stash-mornye://play/handle")
+        val result = downloader.download(bad, dest())
+        assertThat(result.isFailure).isTrue()
+        assertThat(server.requestCount).isEqualTo(0)
     }
 
     @Test fun `a redirect to a private address - the download fails and no second connection is attempted`() = runBlocking<Unit> {
@@ -218,7 +225,7 @@ class AddonFetchWiringTest {
         val dao = com.stash.data.download.lossless.tidal.FakeAddonRefDao()
         lateinit var refs: AddonRefs
         val client = HttpAddonClient(shared, OpenAddonRateGate, NoFirstPartyAddons, UnsignedAddons, host, RefsMediaRefusals(dagger.Lazy { refs }))
-        val downloader = LosslessUrlDownloader(shared, DashFlacDownloader(ffmpeg), client)
+        val downloader = LosslessUrlDownloader(shared, DashFlacDownloader(ffmpeg), client, AddonRefs(client, com.stash.data.download.lossless.tidal.FakeAddonRefDao()))
         val addon: com.stash.core.addons.InstalledAddon
 
         init {

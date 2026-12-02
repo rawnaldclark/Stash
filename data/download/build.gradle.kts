@@ -75,6 +75,8 @@ dependencies {
     implementation(project(":data:cloud"))
     // Stash Add-ons v1: add-on download sources (lossless/addon) and the client's host ports.
     implementation(project(":core:addons"))
+    // Mornye extensions: MornyeManager (install, settings, repositories) drives the engine directly.
+    implementation(project(":core:mornye"))
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.android.compiler)

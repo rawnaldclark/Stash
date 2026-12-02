@@ -3,6 +3,7 @@ package com.stash.core.data.weblink.remote
 import android.os.SystemClock
 import android.util.Log
 import com.stash.core.data.weblink.Base64Url
+import com.stash.core.data.weblink.mirror.MirrorScheduler
 import com.stash.core.data.weblink.SyncCrypto
 import com.stash.core.data.weblink.SyncEnvelope
 import com.stash.core.data.weblink.SyncJson
@@ -85,9 +86,11 @@ class WebRemote internal constructor(
     private val clock: () -> Long,
     private val wallClock: () -> Long,
     private val tickMs: Long,
+    /** Told when the socket hears `changed` (another device of the account added to the log): the mirror runs at once. */
+    private val mirror: MirrorScheduler? = null,
 ) : BrowserLink, ComputerLink {
-    @Inject constructor(store: WebLinkStore, repo: WebLinkRepository, config: WebLinkConfig, connector: LiveConnector) :
-        this(store, repo, config, connector, CoroutineScope(SupervisorJob() + Dispatchers.IO), { SystemClock.elapsedRealtime() }, System::currentTimeMillis, TICK_MS)
+    @Inject constructor(store: WebLinkStore, repo: WebLinkRepository, config: WebLinkConfig, connector: LiveConnector, mirror: MirrorScheduler) :
+        this(store, repo, config, connector, CoroutineScope(SupervisorJob() + Dispatchers.IO), { SystemClock.elapsedRealtime() }, System::currentTimeMillis, TICK_MS, mirror)
 
     private val lock = Mutex()
     /** Taking a number, sealing and sending are one step: commands reach the socket in the order of their numbers. */
@@ -460,6 +463,9 @@ class WebRemote internal constructor(
                 }
             }
             "state" -> onState(m.str("from"), m["env"])
+            // Another device of the account liked a song, changed a playlist or sent plays: the mirror runs now, so the change
+            // shows here within seconds instead of at the next foreground.
+            "changed" -> mirror?.live()
             "epoch" -> guard(Unit) { repo.refresh() }
             "error" -> when (m.str("code")) {
                 "epoch", "rotation_due" -> guard(Unit) { repo.refresh() }

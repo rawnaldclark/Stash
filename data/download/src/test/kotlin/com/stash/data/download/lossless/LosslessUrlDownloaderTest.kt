@@ -33,7 +33,7 @@ class LosslessUrlDownloaderTest {
         val http = OkHttpClient()
         // The add-on client is only reached for an `addon:` source (AddonFetchWiringTest); none here.
         val addons = HttpAddonClient(http, OpenAddonRateGate, NoFirstPartyAddons, UnsignedAddons)
-        downloader = LosslessUrlDownloader(http, io.mockk.mockk(relaxed = true), addons)
+        downloader = LosslessUrlDownloader(http, io.mockk.mockk(relaxed = true), addons, io.mockk.mockk(relaxed = true))
     }
 
     @After fun tearDown() = server.shutdown()

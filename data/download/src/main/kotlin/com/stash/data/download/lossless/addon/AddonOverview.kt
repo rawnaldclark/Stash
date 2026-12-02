@@ -54,6 +54,8 @@ class AddonOverview @Inject constructor(
     private val client: HttpAddonClient,
     private val limiter: AggregatorRateLimiter,
     private val links: AddonLinks,
+    /** Add-ons that are not read over HTTP (Mornye extensions): listed with the others, switched in the play order. */
+    private val extras: com.stash.core.addons.ExtraAddons = com.stash.core.addons.NoExtraAddons,
     /** The content-health gate: an add-on set aside for a file that wasn't what it said ([Status.SENT_WRONG_FILE]). */
     private val health: LosslessSourceHealthGate = LosslessSourceHealthGate(),
 ) {
@@ -99,6 +101,15 @@ class AddonOverview @Inject constructor(
 
         /** No manifest could be read, and none is kept. */
         NOT_REACHABLE,
+
+        /** A Mornye extension that is on but must pass its verification page first: not a source until it has. */
+        NEEDS_VERIFYING,
+
+        /** A Mornye extension that is on but must be signed in first. */
+        NEEDS_SIGN_IN,
+
+        /** A Mornye extension that is on but needs one of its own settings filled in first. */
+        NEEDS_SETTINGS,
     }
 
     data class Row(
@@ -133,6 +144,8 @@ class AddonOverview @Inject constructor(
         val metered: Boolean = false,
         /** [Status.SENT_WRONG_FILE]: when it is used again (epoch ms). */
         val setAsideUntilMs: Long? = null,
+        /** A Mornye extension's engine key: it opens its settings page, and its verification page when it waits for one. */
+        val extensionKey: String? = null,
     )
 
     data class State(
@@ -181,10 +194,12 @@ class AddonOverview @Inject constructor(
         combine(index.index, catalog.official, client.unauthorized, health.setAside) { _, official, unauthorized, setAside ->
             Asked(official, unauthorized, setAside)
         },
-    ) { read, named, saved, asked ->
+        extras.listed,
+    ) { read, named, saved, asked, extra ->
         build(
             read.users, read.entries, read.reading, named, saved, asked.official, asked.unauthorized, catalog::described,
             setAside = asked.setAside,
+            extras = extra,
         ).copy(unreadable = read.unreadable)
     }.distinctUntilChanged()
 
@@ -232,6 +247,10 @@ class AddonOverview @Inject constructor(
         row.kind == Kind.TIDAL -> saved { switches.setOn(PlayOrder.TIDAL, on) }
         row.kind == Kind.QOBUZ -> true
         row.userAdded -> row.entryKey?.let { links.setEnabled(it, on) } ?: true
+        // An extension has one switch: the engine's and the play order's are set together (the engine first: it can fail).
+        row.extensionKey != null -> PlayOrder.addonIdOf(row.key)?.let { id ->
+            extras.setEnabled(id, on) && saved { switches.setOn(row.key, on) }
+        } ?: true
         PlayOrder.addonIdOf(row.key) != null -> saved { switches.setOn(row.key, on) }
         else -> true
     }
@@ -304,6 +323,8 @@ class AddonOverview @Inject constructor(
             described: (String) -> OfficialEntry? = { null },
             /** The sources the content-health gate has set aside now, by id ([LosslessSourceHealthGate.setAside]). */
             setAside: Map<String, LosslessSourceHealthGate.SetAside> = emptyMap(),
+            /** Add-ons that are not read over HTTP (Mornye extensions), as [com.stash.core.addons.ExtraAddons.listed] gives them. */
+            extras: List<com.stash.core.addons.ExtraListing> = emptyList(),
         ): State {
             val byKey = entries.associateBy { it.key }
             val userRows = userEntries.filter { it.kind == UserAddonKind.MANIFEST }.map { e ->
@@ -316,7 +337,38 @@ class AddonOverview @Inject constructor(
                 .filter { !it.userAdded && it.hold != AddonHold.REPLACED }
                 .filter { !(it.firstParty && (it.manifest == null || it.manifest?.manifest?.id == NamedRungAddons.TIDAL)) }
                 .map { addonRow(it, null, it.key, reading, unauthorized, described, setAside) }
-            val addonRows = (userRows + defaultRows).distinctBy { it.key }
+            // An extension that is not made by Stash and plays songs: switched here like any default (its play-order key is
+            // `addon:<id>`); removing it is in its own page.
+            val extraRows = extras.map { x ->
+                val key = PlayOrder.addonKey(x.id)
+                // One switch: the engine's, with the play order's following it; either one off is off.
+                val off = !x.enabled || key in named.off
+                // One that waits for its verification, sign-in or a setting is no source yet: a button for it, and the switch stays
+                // (it can still be switched off).
+                val waiting = when (x.needs) {
+                    com.stash.core.addons.ExtraNeeds.VERIFYING -> Status.NEEDS_VERIFYING
+                    com.stash.core.addons.ExtraNeeds.SIGN_IN -> Status.NEEDS_SIGN_IN
+                    com.stash.core.addons.ExtraNeeds.SETTINGS -> Status.NEEDS_SETTINGS
+                    // A play that came back "verify first" (filed as unauthorized): the same words as one not verified yet,
+                    // and never "needs a new link" (an extension has no link). Passing the page ends the pause.
+                    null -> if (x.key != null && x.id in unauthorized && !off) Status.NEEDS_VERIFYING else null
+                }
+                Row(
+                    key = key, kind = Kind.ADDON, name = x.name, host = null, mark = Mark.NOT_MADE_BY_STASH,
+                    status = if (off) Status.OFF else waiting ?: Status.WORKING, on = !off,
+                    canSwitch = true, canRemove = false, playsSongs = true, version = x.version,
+                    // It plays songs on the phone; only a lossless one also keeps them (a lossy one is not a download source).
+                    uses = buildList {
+                        add(AddonLinks.Use.PLAYS_SONGS)
+                        if (x.lossless) {
+                            add(AddonLinks.Use.LOSSLESS)
+                            add(AddonLinks.Use.DOWNLOADS)
+                        }
+                    },
+                    extensionKey = x.key,
+                )
+            }
+            val addonRows = (userRows + defaultRows + extraRows).distinctBy { it.key }
             val inOrder = addonRows.filter { it.playsSongs }
             val order = PlayOrder.effective(saved, inOrder.map { it.key })
             val qobuz = Row(

@@ -420,6 +420,9 @@ class DatabaseBackupExportScopeTest {
                 val file = if (name.endsWith(".preferences_pb")) name else "$name.preferences_pb"
                 assertTrue("$tag must exclude datastore/$file", body.contains("path=\"datastore/$file\""))
             }
+            for (path in NEVER_BACKED_UP_NO_BACKUP_PATHS) {
+                assertTrue("$tag must exclude no_backup/$path", body.contains("path=\"no_backup/$path\""))
+            }
         }
     }
 

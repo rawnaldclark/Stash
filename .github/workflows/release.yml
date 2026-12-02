@@ -92,6 +92,11 @@ jobs:
           echo "Decoded keystore to $RUNNER_TEMP/stash-release.jks"
           ls -la "$RUNNER_TEMP/stash-release.jks"
 
+      # Mornye extensions (core/mornye/rust) are on in releases (BuildConfig.MORNYE_ENABLED): the release builds the
+      # Rust library, for the two ABIs the release APK keeps, as tests.yml's release job does on every PR.
+      - name: Set up Rust for Mornye
+        uses: ./.github/actions/setup-mornye-rust
+
       - name: Assemble release APK
         env:
           STASH_KEYSTORE_FILE: ${{ runner.temp }}/stash-release.jks
@@ -126,7 +131,7 @@ jobs:
           GOOGLE_DRIVE_ENABLED: ${{ secrets.GOOGLE_DRIVE_ENABLED }}
         # A 6 GB Gradle heap for R8: building from cold on the runner with gradle.properties' 4 GB, R8 ran for over
         # 20 minutes without finishing (tests.yml builds the same way on every PR). The runner has 16 GB.
-        run: ./gradlew :app:assembleRelease --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+        run: ./gradlew :app:assembleRelease -Pstash.mornye.abis=arm64-v8a,armeabi-v7a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
 
       - name: Locate release APK
         id: find_apk

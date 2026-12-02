@@ -16,6 +16,34 @@ permissions:
   contents: read
 
 jobs:
+  # The Rust half of Mornye extensions (core/mornye/rust): the facade's tests, run on the runner. They install fixture
+  # extensions, download a song through the engine and read its bytes: the glue between the app and the PC's crate.
+  # (The crate's own tests run in stash-desktop.)
+  mornye-rust:
+    name: Mornye Rust tests
+    if: >-
+      github.event_name != 'push' ||
+      github.ref == 'refs/heads/master' ||
+      contains(github.event.head_commit.message, '[do test]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@1.100.0
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core/mornye/rust
+
+      - name: Test the facade
+        working-directory: core/mornye/rust
+        run: cargo test --locked -j 2
+
   # Compiles the unit-test source set of EVERY module. This is the gate the
   # repo was missing: `unit-tests` below runs only :core:media, and
   # `assembleDebug` compiles main sources only — so a test that no longer
@@ -227,6 +255,11 @@ jobs:
       - name: Install NDK and CMake
         run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
 
+      # Mornye extensions (core/mornye/rust): Rust + cargo-ndk + libclang. Any job that packages the app builds
+      # libstash_mornye_jni.so, so it needs them (-Pstash.mornye=skip builds without).
+      - name: Set up Rust for Mornye
+        uses: ./.github/actions/setup-mornye-rust
+
       - name: Assemble debug APK
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
@@ -289,6 +322,11 @@ jobs:
       - name: Install NDK and CMake
         run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
 
+      # Mornye extensions (core/mornye/rust): Rust + cargo-ndk + libclang. Any job that packages the app builds
+      # libstash_mornye_jni.so, so it needs them (-Pstash.mornye=skip builds without).
+      - name: Set up Rust for Mornye
+        uses: ./.github/actions/setup-mornye-rust
+
       - name: Override R8 version
         run: |
           sed -i '/pluginManagement {/a\
@@ -309,7 +347,7 @@ jobs:
           # A feature flag, not a secret. It is a BuildConfig constant, so with it off R8 would drop the Drive code
           # and shrink a different program than release.yml does.
           GOOGLE_DRIVE_ENABLED: 'true'
-        run: ./gradlew :app:assembleRelease --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+        run: ./gradlew :app:assembleRelease -Pstash.mornye.abis=arm64-v8a,armeabi-v7a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
 
       - name: Report APK size
         run: |
@@ -319,3 +357,29 @@ jobs:
             exit 1
           fi
           echo "Built: $APK ($(du -h "$APK" | cut -f1))" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # What the Mornye library adds: its size per ABI as built and as it sits in the APK (compressed). The plan's budget
+      # is 6 MiB for the ABIs the release keeps (arm64-v8a and armeabi-v7a).
+      - name: Report the size of the Mornye library
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n1)
+          {
+            echo "### libstash_mornye_jni.so"
+            ls -l core/mornye/build/generated/jniLibs/cargoNdk/*/libstash_mornye_jni.so
+            unzip -lv "$APK" | grep libstash_mornye_jni.so
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # 16 KB-page phones refuse a native library whose LOAD segments are not 16 KB-aligned. Ours are linked for it
+      # (core/mornye/rust/.cargo/config.toml, core/media's CMake); this proves it on the library inside the APK.
+      # Only Stash's own libraries: the APK also holds youtubedl-android's binaries, known to be 4 KB-aligned.
+      - name: Check 16 KB alignment of Stash's native libraries
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n1)
+          # The Mornye library must be IN the APK for each ABI the release keeps (the checker fails when it finds no
+          # matching library, so a build that lost it cannot pass), and every Stash library must be aligned.
+          for abi in arm64-v8a armeabi-v7a; do
+            python3 tools/check-elf-alignment.py --only "lib/$abi/libstash_mornye_jni.so" "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
+            test "${PIPESTATUS[0]}" -eq 0
+          done
+          python3 tools/check-elf-alignment.py --only libstash_ "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "${PIPESTATUS[0]}" -eq 0

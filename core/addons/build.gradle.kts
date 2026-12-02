@@ -24,6 +24,8 @@ android {
 
 dependencies {
     implementation(project(":core:common"))
+    // Mornye extensions run in-process: the engine and the leases of the songs being played.
+    implementation(project(":core:mornye"))
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.android.compiler)

@@ -487,6 +487,16 @@ private fun StashNavGraph(
                 onAddFromLink = { link -> navController.navigate(SettingsAddonAddRoute(link = link)) },
                 // Your Qobuz account's row: its sign-in is on Lossless sources, which reads Settings' view model.
                 onOpenLosslessSources = { navController.openSettingsPage(SettingsLosslessSourcesRoute) },
+                onOpenExtensions = { key -> navController.navigate(SettingsMornyeRoute(key)) },
+                // A verification page takes the whole screen: the same hide as a multi-select.
+                onFullScreen = onSelectionModeChanged,
+            )
+        }
+        composable<SettingsMornyeRoute> { backStackEntry ->
+            com.stash.feature.settings.addons.MornyeExtensionsScreen(
+                onBack = { navController.popBackStack() },
+                openKey = backStackEntry.toRoute<SettingsMornyeRoute>().key,
+                onFullScreen = onSelectionModeChanged,
             )
         }
         composable<SettingsAddonRoute> { backStackEntry ->
@@ -494,6 +504,7 @@ private fun StashNavGraph(
                 addonKey = backStackEntry.toRoute<SettingsAddonRoute>().key,
                 onBack = { navController.popBackStack() },
                 onReplaceLink = { entryKey -> navController.navigate(SettingsAddonAddRoute(replace = entryKey)) },
+                onOpenExtension = { key -> navController.navigate(SettingsMornyeRoute(key)) },
             )
         }
         composable<SettingsAddonAddRoute> { backStackEntry ->

@@ -353,6 +353,8 @@ enum class AddonSees {
          */
         fun keeps(m: Manifest, allowsDownloads: Boolean = true): Boolean {
             if (!allowsDownloads) return false
+            // A Mornye extension is kept from only when it is lossless AND says so (lossy ones come later).
+            if (MornyeAddons.isMornyeId(m.id) && m.stream?.knownTiers.orEmpty().none { it.isLossless }) return false
             if (!m.offers(Resource.RESOLVE) && !m.offers(Resource.SEARCH)) return false
             if (!m.offers(Resource.DOWNLOAD) && !m.offers(Resource.STREAM)) return false
             val caps = m.stream ?: return false

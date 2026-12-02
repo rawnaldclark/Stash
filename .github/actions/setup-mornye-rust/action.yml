@@ -1,0 +1,40 @@
+name: Set up Rust for Mornye
+description: >-
+  Everything core/mornye/rust needs to build on a runner: Rust with the Android targets, cargo-ndk, libclang for
+  rquickjs's bindgen, and a build cache. Used by every job that assembles an APK. Keep the versions in step with
+  core/mornye/rust/README.md.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@1.100.0
+      with:
+        targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+    - name: Cache Rust build
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: core/mornye/rust
+
+    - name: Cache cargo-ndk
+      id: cargo-ndk-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cargo/bin/cargo-ndk
+        key: cargo-ndk-4.1.2-${{ runner.os }}
+
+    - name: Install cargo-ndk
+      if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: cargo install cargo-ndk --locked --version 4.1.2
+
+    # rquickjs ships no prebuilt bindings for Android targets, so bindgen makes them and needs libclang.
+    - name: Install libclang
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq libclang-dev
+        LIB="$(ls -d /usr/lib/llvm-*/lib | sort -V | tail -n1)"
+        echo "LIBCLANG_PATH=$LIB" >> "$GITHUB_ENV"
+        ls "$LIB" | grep -i libclang | head -3
