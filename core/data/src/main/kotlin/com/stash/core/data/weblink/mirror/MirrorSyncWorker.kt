@@ -53,6 +53,8 @@ class MirrorSyncWorker @AssistedInject constructor(
         private const val TAG = "WebLinkMirror"
         const val WORK_CHANGE = "stash_mirror_change"
         const val WORK_NOW = "stash_mirror_now"
+        /** Runs asked for by the live socket's `changed` (another device added to the log), one after another. */
+        const val WORK_LIVE = "stash_mirror_live"
         const val WORK_PLAYS = "stash_mirror_plays"
         const val WORK_FOLLOW = "stash_mirror_follow"
         const val WORK_FOLLOW_PLAYS = "stash_mirror_follow_plays"
@@ -109,6 +111,12 @@ interface MirrorScheduler {
     /** The app came to the foreground. */
     fun now()
 
+    /**
+     * Another device of the account changed the library (the live socket's `changed`): a run now, queued after one in progress
+     * (which may have read the log before the change).
+     */
+    fun live() = now()
+
     /** Mirroring is on (the 6-hour run), or off (no background work at all). */
     fun periodic(on: Boolean)
 }
@@ -137,6 +145,10 @@ class WorkManagerMirrorScheduler @Inject constructor(@ApplicationContext private
 
     override fun now() {
         wm.enqueueUniqueWork(MirrorSyncWorker.WORK_NOW, ExistingWorkPolicy.KEEP, MirrorSyncWorker.nowRequest())
+    }
+
+    override fun live() {
+        wm.enqueueUniqueWork(MirrorSyncWorker.WORK_LIVE, ExistingWorkPolicy.APPEND_OR_REPLACE, MirrorSyncWorker.nowRequest())
     }
 
     override fun periodic(on: Boolean) {

@@ -288,3 +288,19 @@ test("membership: a removed device's socket closes at once (4401); unlinking eve
     assert.equal((await w.fetch(req("DELETE", `/v1/spaces/${spaceId}`, { device: phone }))).status, 204);
     assert.equal(p.closeCode, CLOSE.revoked);
 });
+
+test("changed: a device's log append tells every other member's socket the new head, never its own; a refused one tells nobody", async () => {
+    const w = world();
+    const { phone, browser, spaceId } = await linkNew(w);
+    const p = await connect(w, spaceId, phone);
+    const b = await connect(w, spaceId, browser, { player: true });
+    const append = (device, env) => w.fetch(req("POST", `/v1/spaces/${spaceId}/log`, { device, player: device === browser, body: { env } }));
+    assert.equal((await append(phone, box(1))).status, 201);
+    assert.deepEqual(b.of("changed"), [{ t: "changed", seq: 1 }]);
+    assert.deepEqual(p.of("changed"), [], "the sender's own socket hears nothing");
+    assert.equal((await append(browser, box(1))).status, 201);
+    assert.deepEqual(p.of("changed"), [{ t: "changed", seq: 2 }]);
+    assert.equal(b.of("changed").length, 1);
+    assert.equal((await append(phone, box(9))).status, 409, "the wrong epoch");
+    assert.equal(b.of("changed").length, 1, "nothing was added: nobody is told");
+});
