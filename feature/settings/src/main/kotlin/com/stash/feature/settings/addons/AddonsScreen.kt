@@ -85,6 +85,8 @@ fun AddonsScreen(
     /** Opens Mornye extensions; with a key, at that extension's settings. */
     onOpenExtensions: (key: String?) -> Unit = {},
     modifier: Modifier = Modifier,
+    /** True while a Mornye verification page is open: the app hides its bottom chrome over it. */
+    onFullScreen: (Boolean) -> Unit = {},
     viewModel: AddonsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -106,6 +108,7 @@ fun AddonsScreen(
             onCaught = verify::caught,
             onDismiss = verify::closed,
             modifier = modifier,
+            onFullScreen = onFullScreen,
         )
         return
     }
