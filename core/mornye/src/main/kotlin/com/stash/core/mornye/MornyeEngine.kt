@@ -265,14 +265,18 @@ class MornyeEngine(
         readState()
     }
 
-    /** Runs one of the extension's own actions. */
-    suspend fun action(key: String, action: String, input: JsonElement? = null): JsonElement {
+    /**
+     * Runs one of the extension's own actions. [token] is the follow-up form's token (from the answer that asked for the
+     * form): it goes beside the input, not inside it, as the engine reads it.
+     */
+    suspend fun action(key: String, action: String, input: JsonElement? = null, token: String? = null): JsonElement {
         val reply = call(
             "action",
             buildJsonObject {
                 put("key", key)
                 put("action", action)
                 input?.let { put("input", it) }
+                token?.let { put("token", it) }
             },
         )
         readState()

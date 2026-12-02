@@ -25,6 +25,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +67,17 @@ internal fun MornyeVerifyScreen(
     onCaught: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * True while the page shows, false when it goes: the app hides its mini player and tab bar meanwhile, so the page's
+     * challenge (low on the page, and most of it in landscape) is never under them.
+     */
+    onFullScreen: (Boolean) -> Unit = {},
 ) {
+    val fullScreen by rememberUpdatedState(onFullScreen)
+    DisposableEffect(Unit) {
+        fullScreen(true)
+        onDispose { fullScreen(false) }
+    }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var caught by remember { mutableStateOf(false) }

@@ -95,6 +95,22 @@ class MornyeVerifyFlow(
     }
 
     /**
+     * Opens a page an extension's own action asked for (a sign-in), held to the same rule as any verification page: only
+     * https is opened, never a blank page; anything else is refused and said ([Said.REFUSED]). While another page is open
+     * or opening nothing changes, and the answer is [PageOpening.BUSY] so the caller can tell the person.
+     */
+    fun openPage(key: String, url: String): PageOpening {
+        if (url == "about:blank" || !MornyeVerifyUrls.isAllowedPage(url)) {
+            told.tryEmit(Said.REFUSED)
+            return PageOpening.REFUSED
+        }
+        return if (current.compareAndSet(State.Idle, State.Page(key, url))) PageOpening.OPENED else PageOpening.BUSY
+    }
+
+    /** What [openPage] did. */
+    enum class PageOpening { OPENED, REFUSED, BUSY }
+
+    /**
      * Whether [url] is the open page's callback. The engine is asked on its own thread and waited for at most
      * [callbackWaitMs], because the page's thread must decide a navigation at once and must not run a coroutine itself.
      * False when no page is open; null when there is no answer (the engine is too slow or fails, or the flow was
