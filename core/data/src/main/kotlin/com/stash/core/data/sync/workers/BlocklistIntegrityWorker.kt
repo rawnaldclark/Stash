@@ -13,6 +13,7 @@ import com.stash.core.data.db.dao.DownloadQueueDao
 import com.stash.core.data.db.dao.PlaylistDao
 import com.stash.core.data.db.dao.TrackBlocklistDao
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.db.dao.artUsedByAnotherTrack
 import com.stash.core.data.db.dao.fileUsedByAnotherTrack
 import com.stash.core.data.db.entity.TrackEntity
 import dagger.assisted.Assisted
@@ -84,7 +85,12 @@ class BlocklistIntegrityWorker @AssistedInject constructor(
             // song still plays from stays (two rows can share one); it goes
             // with the last of them.
             t.filePath?.takeUnless { trackDao.fileUsedByAnotherTrack(it, t.id) }?.let(fileDeleter::delete)
-            fileDeleter.delete(t.albumArtPath)
+            // A cover another song still shows stays (covers are shared per
+            // album since #928 — DownloadedCoverStore names files by their
+            // content); it goes with the last of them, like the audio. The
+            // blank checked-and-none sentinel deletes nothing.
+            t.albumArtPath?.takeUnless { it.isBlank() || trackDao.artUsedByAnotherTrack(it, t.id) }
+                ?.let(fileDeleter::delete)
             database.withTransaction {
                 playlistDao.deleteAllCrossRefsForTrack(t.id)
                 downloadQueueDao.deleteByTrackId(t.id)
