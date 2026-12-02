@@ -364,4 +364,33 @@ class AddonOverviewRowsTest {
         val state = build(extras = listOf(listing))
         assertThat(state.keys).contains("addon:mornye.jio")
     }
+
+    @Test fun `an extension that waits for its verification has a button's row, not a switch, and no place to be played from yet`() {
+        val verifying = com.stash.core.addons.ExtraListing(
+            "mornye.qobuz", "Qobuz", "2.0", key = "qobuz", needs = com.stash.core.addons.ExtraNeeds.VERIFYING,
+        )
+        val row = build(extras = listOf(verifying)).row("addon:mornye.qobuz")!!
+        assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_VERIFYING)
+        assertThat(row.extensionKey).isEqualTo("qobuz")
+        assertThat(row.canSwitch).isFalse()
+        assertThat(row.canRemove).isFalse()
+
+        val signIn = verifying.copy(needs = com.stash.core.addons.ExtraNeeds.SIGN_IN)
+        assertThat(build(extras = listOf(signIn)).row("addon:mornye.qobuz")!!.status).isEqualTo(AddonOverview.Status.NEEDS_SIGN_IN)
+
+        // A ready extension has no key to verify with.
+        val ready = com.stash.core.addons.ExtraListing("mornye.jio", "Jio", "1", key = "jio")
+        assertThat(build(extras = listOf(ready)).row("addon:mornye.jio")!!.extensionKey).isNull()
+    }
+
+    @Test fun `a ready extension whose play came back verify-first says needs verifying, never needs a new link`() {
+        val ready = com.stash.core.addons.ExtraListing("mornye.qobuz", "Qobuz", "2.0", key = "qobuz")
+        val row = build(extras = listOf(ready), unauthorized = setOf("mornye.qobuz")).row("addon:mornye.qobuz")!!
+        assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_VERIFYING)
+        assertThat(row.extensionKey).isEqualTo("qobuz") // the button that opens its page
+        assertThat(row.canSwitch).isFalse()
+        // Once the page is passed the pause ends (forgive), and it is a plain working row again.
+        val again = build(extras = listOf(ready)).row("addon:mornye.qobuz")!!
+        assertThat(again.status).isEqualTo(AddonOverview.Status.WORKING)
+    }
 }

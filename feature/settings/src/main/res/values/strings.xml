@@ -1517,6 +1517,17 @@
     <string name="settings_addons_status_working">Working</string>
     <string name="settings_addons_status_off">Switched off</string>
     <string name="settings_addons_not_loaded">Not reachable right now</string>
+    <string name="settings_addons_status_verify">Needs verifying</string>
+    <string name="settings_addons_status_sign_in">Needs signing in</string>
+    <string name="settings_addons_status_verify_detail">Open its page once and it starts working. Stash never logs the page or its address.</string>
+    <string name="settings_addons_verify_opening">Opening its page</string>
+    <string name="settings_addons_verify_action">Verify</string>
+    <string name="settings_addons_sign_in_action">Sign in</string>
+    <string name="settings_addons_verify_screen_title">Verify</string>
+    <string name="settings_addons_verify_unreachable">The page could not be loaded.</string>
+    <string name="settings_addons_verify_refused">This extension named a page Stash will not open.</string>
+    <string name="settings_addons_verify_failed">That did not work. Try again.</string>
+    <string name="settings_addons_verify_done">Verified.</string>
     <string name="settings_addons_status_new_link">Needs a new link</string>
     <string name="settings_addons_status_new_link_detail">The link you added stopped working. Ask whoever runs this add-on for a new one, then replace it here.</string>
     <string name="settings_addons_status_newer">Needs a newer Stash</string>

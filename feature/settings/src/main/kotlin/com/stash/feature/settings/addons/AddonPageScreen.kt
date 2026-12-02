@@ -367,6 +367,10 @@ private fun StatusRow(row: AddonOverview.Row, live: AddonPageViewModel.Live, onR
             stringResource(R.string.settings_addons_status_replaced) to stringResource(R.string.settings_addons_status_replaced_detail)
         AddonOverview.Status.NOT_REACHABLE ->
             stringResource(R.string.settings_addons_not_loaded) to stringResource(R.string.settings_addons_status_unreachable_detail)
+        AddonOverview.Status.NEEDS_VERIFYING ->
+            stringResource(R.string.settings_addons_status_verify) to stringResource(R.string.settings_addons_status_verify_detail)
+        AddonOverview.Status.NEEDS_SIGN_IN ->
+            stringResource(R.string.settings_addons_status_sign_in) to stringResource(R.string.settings_addons_status_verify_detail)
         // On, with a manifest, but not being asked right now: say so, and why.
         AddonOverview.Status.WORKING -> if (live.paused) {
             stringResource(R.string.settings_addons_status_paused) to stringResource(R.string.settings_addons_status_paused_detail)

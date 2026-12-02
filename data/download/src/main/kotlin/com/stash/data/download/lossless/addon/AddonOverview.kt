@@ -101,6 +101,12 @@ class AddonOverview @Inject constructor(
 
         /** No manifest could be read, and none is kept. */
         NOT_REACHABLE,
+
+        /** A Mornye extension that is on but must pass its verification page first: not a source until it has. */
+        NEEDS_VERIFYING,
+
+        /** A Mornye extension that is on but must be signed in first. */
+        NEEDS_SIGN_IN,
     }
 
     data class Row(
@@ -135,6 +141,8 @@ class AddonOverview @Inject constructor(
         val metered: Boolean = false,
         /** [Status.SENT_WRONG_FILE]: when it is used again (epoch ms). */
         val setAsideUntilMs: Long? = null,
+        /** A Mornye extension's engine key, to open its verification page ([Status.NEEDS_VERIFYING], [Status.NEEDS_SIGN_IN]). */
+        val extensionKey: String? = null,
     )
 
     data class State(
@@ -327,10 +335,19 @@ class AddonOverview @Inject constructor(
             val extraRows = extras.map { x ->
                 val key = PlayOrder.addonKey(x.id)
                 val off = key in named.off
+                // One that waits for its verification or sign-in is no source yet: no switch, a button instead.
+                val waiting = when (x.needs) {
+                    com.stash.core.addons.ExtraNeeds.VERIFYING -> Status.NEEDS_VERIFYING
+                    com.stash.core.addons.ExtraNeeds.SIGN_IN -> Status.NEEDS_SIGN_IN
+                    // A play that came back "verify first" (filed as unauthorized): the same words as one not verified yet,
+                    // and never "needs a new link" (an extension has no link). Passing the page ends the pause.
+                    null -> if (x.key != null && x.id in unauthorized) Status.NEEDS_VERIFYING else null
+                }
                 Row(
                     key = key, kind = Kind.ADDON, name = x.name, host = null, mark = Mark.NOT_MADE_BY_STASH,
-                    status = if (off) Status.OFF else Status.WORKING, on = !off, canSwitch = true, canRemove = false,
-                    playsSongs = true, version = x.version,
+                    status = waiting ?: if (off) Status.OFF else Status.WORKING, on = waiting != null || !off,
+                    canSwitch = waiting == null, canRemove = false, playsSongs = true, version = x.version,
+                    extensionKey = if (waiting != null) x.key else null,
                 )
             }
             val addonRows = (userRows + defaultRows + extraRows).distinctBy { it.key }

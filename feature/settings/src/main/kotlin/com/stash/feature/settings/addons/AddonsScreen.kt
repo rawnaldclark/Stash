@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stash.core.addons.MornyeVerifyFlow
 import com.stash.core.addons.OfficialEntry
 import com.stash.core.ui.components.StashSwitch
 import com.stash.core.ui.components.rememberReorderableColumnState
@@ -58,6 +61,7 @@ import com.stash.feature.settings.components.SettingsScaffold
 import com.stash.feature.settings.components.SettingsSectionLabel
 import com.stash.feature.settings.components.settingsDivider
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Settings › Add-ons (add-ons plan phase 4 §2.1, §2.8): where songs come from, and in what order.
@@ -86,6 +90,22 @@ fun AddonsScreen(
     val checkPage by viewModel.tidalCheckPage.collectAsStateWithLifecycle()
     val check by viewModel.tidalCheck.collectAsStateWithLifecycle()
     SaveFailedToast(saveFailed)
+    val verify = viewModel.verify
+    val verifying by (verify?.state ?: remember { MutableStateFlow<MornyeVerifyFlow.State>(MornyeVerifyFlow.State.Idle) })
+        .collectAsStateWithLifecycle()
+    VerifyToast(verify)
+    val verifyingPage = verifying as? MornyeVerifyFlow.State.Page
+    val verifyingKey = (verifying as? MornyeVerifyFlow.State.Opening)?.key
+    if (verify != null && verifyingPage != null) {
+        MornyeVerifyScreen(
+            page = verifyingPage.url,
+            isCallback = verify::isCallbackNow,
+            onCaught = verify::caught,
+            onDismiss = verify::closed,
+            modifier = modifier,
+        )
+        return
+    }
     val openPage = checkPage
     if (check == TidalCheck.Open && openPage != null) {
         TidalCheckScreen(
@@ -116,7 +136,25 @@ fun AddonsScreen(
         modifier = modifier,
         tidalCheck = if (checkPage != null || check is TidalCheck.Sending) check else null,
         onTidalCheck = viewModel::onTidalCheckOpened,
+        onVerify = { row -> row.extensionKey?.let { verify?.open(it) } },
+        verifyingKey = verifyingKey,
     )
+}
+
+/** What verifying an extension came to, said once: verified, a page Stash will not open, or it did not work. */
+@Composable
+private fun VerifyToast(verify: MornyeVerifyFlow?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(verify) {
+        verify?.said?.collect { said ->
+            val message = when (said) {
+                MornyeVerifyFlow.Said.DONE -> R.string.settings_addons_verify_done
+                MornyeVerifyFlow.Said.REFUSED -> R.string.settings_addons_verify_refused
+                MornyeVerifyFlow.Said.FAILED -> R.string.settings_addons_verify_failed
+            }
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 }
 
 /** [AddonsScreen] without its view model, for tests. */
@@ -136,6 +174,10 @@ internal fun AddonsContent(
     /** Stash's Tidal's quick check when this phone should pass it (or it is being handed in); null: no card. */
     tidalCheck: TidalCheck? = null,
     onTidalCheck: () -> Unit = {},
+    /** Verify or Sign in on a Mornye extension's row that waits for it. */
+    onVerify: (AddonOverview.Row) -> Unit = {},
+    /** The extension whose page is being asked for: its button shows progress, and no Verify button answers a tap. */
+    verifyingKey: String? = null,
 ) {
     // The page's own scroll, so holding a dragged row near the top or bottom can scroll it.
     val scrollState = rememberScrollState()
@@ -215,6 +257,8 @@ internal fun AddonsContent(
                                             onOpen = { onOpen(row) },
                                             onSwitched = { onSwitched(row, it) },
                                             onRemove = { removing = row.key },
+                                            onVerify = { onVerify(row) },
+                                            verifyingKey = verifyingKey,
                                             held = held,
                                             canMoveUp = i > 0 && !reorder.isDragging,
                                             canMoveDown = i < shown.lastIndex && !reorder.isDragging,
@@ -250,6 +294,8 @@ internal fun AddonsContent(
                             onOpen = { onOpen(row) },
                             onSwitched = { onSwitched(row, it) },
                             onRemove = { removing = row.key },
+                            onVerify = { onVerify(row) },
+                            verifyingKey = verifyingKey,
                         )
                     }
                 },
@@ -307,6 +353,10 @@ private fun AddonRow(
     onOpen: () -> Unit,
     onSwitched: (Boolean) -> Unit,
     onRemove: () -> Unit = {},
+    /** The row of an extension that waits for its verification or sign-in: its button. */
+    onVerify: () -> Unit = {},
+    /** The extension whose page is being asked for (null: none); while one is, no Verify button answers a tap. */
+    verifyingKey: String? = null,
     held: Boolean = false,
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
@@ -375,6 +425,22 @@ private fun AddonRow(
                 onCheckedChange = onSwitched,
                 modifier = Modifier.semantics { contentDescription = switchDesc },
             )
+        } else if (row.extensionKey != null &&
+            (row.status == AddonOverview.Status.NEEDS_VERIFYING || row.status == AddonOverview.Status.NEEDS_SIGN_IN)
+        ) {
+            TextButton(onClick = onVerify, enabled = verifyingKey == null, modifier = Modifier.testTag("mornye_verify")) {
+                if (verifyingKey != null && verifyingKey == row.extensionKey) {
+                    val opening = stringResource(R.string.settings_addons_verify_opening)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp).semantics { contentDescription = opening },
+                        strokeWidth = 2.dp,
+                    )
+                } else Text(
+                    stringResource(
+                        if (row.status == AddonOverview.Status.NEEDS_SIGN_IN) R.string.settings_addons_sign_in_action else R.string.settings_addons_verify_action,
+                    ),
+                )
+            }
         } else if (row.status == AddonOverview.Status.TURNED_OFF_BY_STASH && row.canRemove) {
             TextButton(
                 onClick = onRemove,

@@ -140,6 +140,8 @@ class SourceProbe @Inject constructor(
             AddonOverview.Status.TURNED_OFF_BY_STASH,
             AddonOverview.Status.WANTS_MORE,
             AddonOverview.Status.NEEDS_NEWER_STASH,
+            AddonOverview.Status.NEEDS_VERIFYING,
+            AddonOverview.Status.NEEDS_SIGN_IN,
             AddonOverview.Status.CHANGED,
             AddonOverview.Status.REPLACED,
             AddonOverview.Status.ONLY_BITCHORD -> ProbeState.NotAnswering

@@ -244,9 +244,13 @@ class MornyeEngine(
         (call("verify", buildJsonObject { put("key", key) })["url"] as? JsonPrimitive)
             ?.takeIf { it !is JsonNull }?.contentOrNull
 
-    /** Whether [url] is the address the extension's verification ends at (the page must not load it). */
+    /**
+     * Whether [url] is the address the extension's verification ends at (the page must not load it). A quick answer
+     * on the control path: it never queues behind a download. The engine is open already (a page exists only after
+     * [verify]); when it is not, the call fails and the answer is no.
+     */
     suspend fun isCallback(key: String, url: String): Boolean =
-        (call("isCallback", buildJsonObject { put("key", key); put("url", url) })["callback"] as? JsonPrimitive)
+        (control("isCallback", buildJsonObject { put("key", key); put("url", url) })["callback"] as? JsonPrimitive)
             ?.booleanOrNull == true
 
     /** Hands the extension the address its verification ended at. Re-reads the state: it may now be ready. */

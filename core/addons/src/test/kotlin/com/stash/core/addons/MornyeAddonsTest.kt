@@ -158,4 +158,18 @@ class MornyeAddonsTest {
         assertThat(thrown).isInstanceOf(MornyeException::class.java)
         assertThat((thrown as MornyeException).trouble).isInstanceOf(MornyeTrouble.Missing::class.java)
     }
+
+    @Test fun `the list shows an extension that waits to be verified or signed in, with what it waits for, and not one that is off`() {
+        val ready = extension("jio")
+        val verify = extension("qobuz", ready = false)
+        val signIn = extension("tidalx", ready = false).let { it.copy(access = it.access.copy(kind = "login")) }
+        val off = extension("off", enabled = false, ready = false)
+        val needsSettings = extension("cfg", ready = false).let { it.copy(access = it.access.copy(kind = "settings")) }
+        val rows = MornyeAddons.listingOf(listOf(ready, verify, signIn, off, needsSettings)).associateBy { it.key }
+        assertThat(rows["jio"]!!.needs).isNull()
+        assertThat(rows["qobuz"]!!.needs).isEqualTo(ExtraNeeds.VERIFYING)
+        assertThat(rows["tidalx"]!!.needs).isEqualTo(ExtraNeeds.SIGN_IN)
+        assertThat(rows).doesNotContainKey("off")
+        assertThat(rows).doesNotContainKey("cfg")
+    }
 }
