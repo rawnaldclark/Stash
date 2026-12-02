@@ -28,6 +28,7 @@ import com.stash.core.data.repository.MusicRepositoryImpl
 import com.stash.core.data.sync.SyncNotificationManager
 import com.stash.data.download.backfill.MetadataBackfillScheduler
 import com.stash.data.download.backfill.DownloadedArtBackfillScheduler
+import com.stash.data.download.files.EmbeddedPictureReader
 import com.stash.data.download.lyrics.LyricsUpgradeTrigger
 import com.stash.data.download.ytdlp.YtDlpManager
 import com.stash.core.data.sync.workers.ArtBackfillWorker
@@ -322,6 +323,11 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var downloadedArtBackfillScheduler: DownloadedArtBackfillScheduler
 
+    /** Reads the picture embedded in a downloaded audio file (#928): the Coil
+     *  pipeline's `embedded:` fetcher draws those cover addresses. */
+    @Inject
+    lateinit var embeddedPictureReader: EmbeddedPictureReader
+
     /** Gate for the one-time canonical re-key after schema 55, see [maybeEnqueueCanonicalRecompute]. */
     @Inject
     lateinit var canonicalRecomputeState: com.stash.core.data.library.CanonicalRecomputeState
@@ -427,7 +433,7 @@ class StashApplication : Application(), Configuration.Provider {
         // Install the app-wide Coil ImageLoader synchronously so it is ready
         // for the first Compose frame (and any AsyncImage composed before any
         // async startup work completes).
-        SingletonImageLoader.setSafe { ctx -> CoilConfiguration.build(ctx, okHttpClient) }
+        SingletonImageLoader.setSafe { ctx -> CoilConfiguration.build(ctx, okHttpClient, embeddedPictureReader) }
         syncNotificationManager.createChannels()
         // Foreground/background work: ProcessLifecycle rather than an Activity,
         // so rotation/recreation doesn't count as leaving. Registered here

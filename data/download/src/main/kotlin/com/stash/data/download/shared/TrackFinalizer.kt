@@ -61,33 +61,29 @@ class TrackFinalizer @Inject constructor(
         format: AudioFormat,
         embedMetadata: Boolean = true,
     ): FinalizeResult = try {
+        var art: File? = null
+        var artEmbedded = false
         var lookupBusy = false
-        var coverPath: String? = null
         if (embedMetadata) {
-            val art = runCatching { albumArtCache.resolveArt(track) }
+            art = runCatching { albumArtCache.resolveArt(track) }
                 .onFailure { e ->
                     if (e is CancellationException) throw e
                     Log.w(TAG, "art resolve failed: ${e.message}")
                 }
                 .getOrNull()
-            // A durable copy of the resolved cover (filesDir, #928): the
-            // cacheDir file it came from can be evicted, and library rows
-            // read album_art_path offline. Non-fatal — null leaves the row
-            // as it was (URL art online, backfill can fill it later).
-            if (art != null) {
-                coverPath = runCatching { albumArtCache.persistArtFile(art) }
-                    .onFailure { e ->
-                        if (e is CancellationException) throw e
-                        Log.w(TAG, "art persist failed: ${e.message}")
-                    }
-                    .getOrNull()
-            }
-            runCatching { metadataEmbedder.embedMetadataReporting(sourceFile, track, art) }
+            // Embed clean Stash-side tags + cover into the file. Failure is
+            // non-fatal: the file remains playable, and the row can still
+            // record a durable copy of the resolved art below. The embed
+            // also reports whether the catalogue pass was too busy to be
+            // asked (EmbedReport.lookupBusy, upstream): the caller marks
+            // row-less songs by path for the tag lookup.
+            artEmbedded = runCatching { metadataEmbedder.embedMetadataReporting(sourceFile, track, art) }
                 .onSuccess { lookupBusy = it.lookupBusy }
                 .onFailure { e ->
                     if (e is CancellationException) throw e
                     Log.w(TAG, "metadata embed failed: ${e.message}")
                 }
+                .isSuccess && art != null
         }
         val committed: CommittedTrack = fileOrganizer.commitDownload(
             tempFile = sourceFile,
@@ -109,6 +105,14 @@ class TrackFinalizer @Inject constructor(
                 Log.w(TAG, "owed lookup not recorded for ${committed.filePath}: ${it.message}")
             }
         }
+        // #928: the address the row records — a durable copy of the resolved
+        // cover, the file's own embedded picture, or the copy only when the
+        // file carries none — per the user's Album cover storage choice
+        // ([AlbumArtCache.addressForNewCover] asks the policy). Only a
+        // download that resolved art has an address to pick; null leaves the
+        // row as it was (URL art online, the downloaded-art backfill can
+        // fill it later).
+        val coverPath = art?.let { albumArtCache.addressForNewCover(committed.filePath, it, artEmbedded) }
         FinalizeResult.Success(committed, meta, coverPath)
     } catch (e: CancellationException) {
         throw e
@@ -122,10 +126,13 @@ class TrackFinalizer @Inject constructor(
          * [meta] is null only if [AudioDurationExtractor] could not
          * open the committed file (rare; file is still on disk and playable).
          *
-         * [coverPath] is the durable cover copy saved alongside the library
-         * (`filesDir/downloaded_art/`, #928) to record on the row with
-         * [com.stash.core.data.db.dao.TrackDao.setAlbumArtPath]; null when no
-         * art was resolved or the copy could not be written — callers leave
+         * [coverPath] is the cover address to record on the row with
+         * [com.stash.core.data.db.dao.TrackDao.setAlbumArtPath] (#928): a
+         * durable copy under `filesDir/downloaded_art/`, or — under the
+         * storage modes that read from audio files — an
+         * [com.stash.core.model.EmbeddedArtSource] address pointing into the
+         * committed file's own embedded picture. Null when no art was
+         * resolved or no address could be written — callers leave
          * `album_art_path` alone then.
          */
         data class Success(

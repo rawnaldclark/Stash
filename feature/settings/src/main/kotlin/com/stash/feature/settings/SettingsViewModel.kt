@@ -11,6 +11,7 @@ import android.content.Context
 import android.net.Uri
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.diagnostics.CrashFileStore
+import com.stash.core.data.prefs.AlbumCoverStoragePreference
 import com.stash.core.data.prefs.DownloadNetworkPreference
 import com.stash.core.data.prefs.LikePreferences
 import com.stash.core.data.social.Destination
@@ -44,6 +45,8 @@ import com.stash.data.download.files.MoveLibraryState
 import com.stash.data.download.files.ReorganizeLibraryCoordinator
 import com.stash.data.download.files.ReorganizeLibraryState
 import com.stash.data.download.lossless.LosslessAvailability
+import com.stash.data.download.files.CoverCleanupState
+import com.stash.data.download.files.DownloadedCoverCleanupManager
 import com.stash.data.download.lossless.LosslessQualityTier
 import com.stash.data.download.lossless.LosslessSourcePreferences
 import com.stash.data.download.lossless.ProbeState
@@ -133,6 +136,8 @@ class SettingsViewModel @Inject constructor(
     private val qobuzAccountConnector: QobuzAccountConnector,
     private val likePreferences: LikePreferences,
     private val trackDao: TrackDao,
+    private val albumCoverStoragePreference: AlbumCoverStoragePreference,
+    private val coverCleanupManager: DownloadedCoverCleanupManager,
     private val settingsDeepLinkController: com.stash.core.data.navigation.SettingsDeepLinkController,
     private val crashFileStore: CrashFileStore,
     private val streamingPreference: com.stash.core.data.prefs.StreamingPreference,
@@ -624,6 +629,8 @@ class SettingsViewModel @Inject constructor(
         homeSectionsPreference.communityOn,
         storagePreference.libraryLayout,
         reorganizeLibraryCoordinator.state,
+        albumCoverStoragePreference.mode,
+        coverCleanupManager.state,
     ) { values ->
         // Read strictly in the order the flows are declared above. See [Values]:
         // there are no positional indices to renumber, and requireExhausted()
@@ -672,6 +679,8 @@ class SettingsViewModel @Inject constructor(
         val communityOn = v.next<Boolean>()
         val libraryLayout = v.next<com.stash.core.data.prefs.LibraryLayout>()
         val reorganizeState = v.next<ReorganizeLibraryState>()
+        val albumCoverStorageMode = v.next<com.stash.core.model.AlbumCoverStorageMode>()
+        val coverCleanupState = v.next<CoverCleanupState>()
         v.requireExhausted()
 
         val lastFmState: LastFmAuthState = local.lastFmAuthOverride
@@ -711,6 +720,8 @@ class SettingsViewModel @Inject constructor(
             moveLibraryState = moveState,
             libraryLayout = libraryLayout,
             reorganizeLibraryState = reorganizeState,
+            albumCoverStorageMode = albumCoverStorageMode,
+            coverCleanupRunning = coverCleanupState is CoverCleanupState.Running,
             lastFmState = lastFmState,
             isScrobbleDraining = local.isScrobbleDraining,
             scrobbleDrainResult = local.lastScrobbleDrainResult,
@@ -1806,6 +1817,17 @@ class SettingsViewModel @Inject constructor(
             downloadNetworkPreference.setMode(mode)
             StashDiscoveryWorker.schedulePeriodic(appContext, mode)
             TagEnrichmentWorker.schedulePeriodic(appContext, mode)
+        }
+    }
+
+    /**
+     * Persists the Album cover storage choice (#928). Switching never
+     * deletes anything: rows already carrying a cover keep it, and the
+     * stored copies stay until the user runs Cleanup in Library Health.
+     */
+    fun onAlbumCoverStorageModeChanged(mode: com.stash.core.model.AlbumCoverStorageMode) {
+        viewModelScope.launch {
+            albumCoverStoragePreference.setMode(mode)
         }
     }
 

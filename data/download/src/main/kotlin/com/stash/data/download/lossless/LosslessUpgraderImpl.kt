@@ -8,6 +8,7 @@ import com.stash.core.data.audio.AudioDurationExtractor
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.dao.fileUsedByAnotherTrack
 import com.stash.core.data.lossless.LosslessUpgrader
+import com.stash.core.model.EmbeddedArtSource
 import com.stash.core.model.Track
 import com.stash.core.model.UpgradeResult
 import com.stash.data.download.DownloadManager
@@ -147,6 +148,19 @@ class LosslessUpgraderImpl @Inject constructor(
         // saved upgrade of one was asked for (Now Playing, or a Library batch).
         runCatching { trackDao.clearMatchPick(track.id) }
             .onFailure { e -> Log.w(TAG, "clearMatchPick failed for ${track.id}", e) }
+
+        // An "embedded:" cover address (#928 storage modes) pointed into a
+        // file this upgrade replaced. The download's own stamp usually
+        // wrote the new address already; one still pointing at the old path
+        // would outlive the file the upgrade deletes below — clear it, and
+        // the row falls back to its remote URL until the backfill
+        // re-derives it.
+        runCatching {
+            val currentArt = trackDao.getById(track.id)?.albumArtPath
+            if (EmbeddedArtSource.isEmbedded(currentArt) && currentArt != EmbeddedArtSource.uriFor(newPath)) {
+                trackDao.setAlbumArtPath(track.id, "")
+            }
+        }.onFailure { e -> Log.w(TAG, "stale embedded cover check failed for ${track.id}", e) }
 
         if (meta != null && meta.format != "unknown") {
             runCatching {

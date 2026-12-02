@@ -2669,6 +2669,24 @@ interface TrackDao {
     @Query("SELECT COUNT(*) FROM tracks WHERE album_art_path = :artPath AND id != :trackId")
     suspend fun countOtherTracksWithAlbumArtPath(artPath: String, trackId: Long): Int
 
+    /**
+     * Every distinct cover address rows currently record (#928). Cleanup
+     * (Library Health) uses it to clear the rows that point into the durable
+     * cover store before deleting the files, so no row is left on a file
+     * that is about to go.
+     */
+    @Query("SELECT DISTINCT album_art_path FROM tracks WHERE album_art_path IS NOT NULL AND album_art_path != ''")
+    suspend fun distinctAlbumArtPaths(): List<String>
+
+    /**
+     * Drops [path] as a cover address from every row that records it —
+     * Cleanup's row half: the rows fall back to their remote URL (and the
+     * downloaded-art backfill re-derives them under the current storage
+     * mode) while the file itself is deleted.
+     */
+    @Query("UPDATE tracks SET album_art_path = NULL WHERE album_art_path = :path")
+    suspend fun clearAlbumArtPath(path: String)
+
     @Query("UPDATE tracks SET youtube_id = :youtubeId WHERE id = :trackId")
     suspend fun updateYoutubeId(trackId: Long, youtubeId: String)
 

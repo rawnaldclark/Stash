@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.db.dao.LibraryHealthBucket
+import com.stash.core.model.AlbumCoverStorageMode
+import com.stash.data.download.files.CoverCleanupState
 import com.stash.core.ui.components.GlassCard
 import com.stash.core.ui.components.SectionHeader
 import com.stash.core.ui.theme.StashTheme
@@ -64,6 +66,7 @@ fun LibraryHealthScreen(
     lyricsViewModel: LyricsFetchViewModel = hiltViewModel(),
     flacViewModel: FlacUpgradeViewModel = hiltViewModel(),
     duplicatesViewModel: PossibleDuplicatesViewModel = hiltViewModel(),
+    cleanupViewModel: CoverCleanupViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val duplicates by duplicatesViewModel.state.collectAsStateWithLifecycle()
@@ -74,6 +77,8 @@ fun LibraryHealthScreen(
     }
     val lyricsStatus by lyricsViewModel.status.collectAsStateWithLifecycle()
     val flacState by flacViewModel.state.collectAsStateWithLifecycle()
+    val cleanupState by cleanupViewModel.state.collectAsStateWithLifecycle()
+    val cleanupMode by cleanupViewModel.mode.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -146,6 +151,14 @@ fun LibraryHealthScreen(
         LyricsFetchSection(
             status = lyricsStatus,
             onFetch = lyricsViewModel::fetchLyrics,
+        )
+
+        Spacer(Modifier.height(20))
+
+        CoverCleanupSection(
+            state = cleanupState,
+            mode = cleanupMode,
+            onStart = cleanupViewModel::startCleanup,
         )
 
         Spacer(Modifier.height(40.dp))
@@ -744,4 +757,95 @@ private fun humanizeFormat(format: String): String = when (format.lowercase()) {
     "vorbis" -> "Vorbis"
     "unknown" -> stringResource(R.string.settings_library_health_format_unknown)
     else -> format
+}
+
+/**
+ * "Delete stored cover copies" (#928 storage modes): offered only while
+ * covers are read from the audio files — while any mode still writes
+ * copies, deleting them would fight the writer. The run's progress counts
+ * unique cover files (one album's songs share a file), not songs.
+ */
+@Composable
+private fun CoverCleanupSection(
+    state: CoverCleanupState,
+    mode: AlbumCoverStorageMode,
+    onStart: () -> Unit,
+) {
+    SectionHeader(title = stringResource(R.string.settings_library_health_section_cover_cleanup))
+    GlassCard {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.settings_library_health_cleanup_title),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_library_health_cleanup_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            when (state) {
+                is CoverCleanupState.Running -> {
+                    val total = state.total.coerceAtLeast(1)
+                    Text(
+                        text = stringResource(
+                            R.string.settings_library_health_cleanup_progress,
+                            state.processed,
+                            total,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { state.processed.toFloat() / total.toFloat() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                is CoverCleanupState.Done -> {
+                    Text(
+                        text = if (state.filesDeleted > 0) {
+                            stringResource(
+                                R.string.settings_library_health_cleanup_done,
+                                state.filesDeleted,
+                                humanizeBytes(state.bytesFreed),
+                            )
+                        } else {
+                            stringResource(R.string.settings_library_health_cleanup_done_none)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    CoverCleanupOffer(mode, onStart)
+                }
+                CoverCleanupState.Idle -> CoverCleanupOffer(mode, onStart)
+            }
+        }
+    }
+}
+
+/** The button — or, in the modes that still write copies, why there is none. */
+@Composable
+private fun CoverCleanupOffer(mode: AlbumCoverStorageMode, onStart: () -> Unit) {
+    if (mode == AlbumCoverStorageMode.ORIGINAL) {
+        Button(onClick = onStart) {
+            Text(stringResource(R.string.settings_library_health_cleanup_button))
+        }
+    } else {
+        Text(
+            text = stringResource(R.string.settings_library_health_cleanup_locked_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 1.2 MB / 340 KB / 512 B — the same shape the storage rows use. */
+private fun humanizeBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024 -> "%.1f MB".format(bytes / (1024f * 1024f))
+    bytes >= 1024 -> "%.0f KB".format(bytes / 1024f)
+    else -> "$bytes B"
 }

@@ -44,7 +44,7 @@ class TrackFinalizerTest {
         }
         var passedArt: File? = SENTINEL
         coEvery { albumArtCache.resolveArt(any()) } returns art
-        every { albumArtCache.persistArtFile(any()) } returns "/files/downloaded_art/cover_abc.jpg"
+        coEvery { albumArtCache.addressForNewCover(any(), any(), any()) } returns "/files/downloaded_art/cover_abc.jpg"
         coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } answers {
             // Capture the third arg out of band — MockK matchers on
             // nullable types are awkward; recording the call's args is
@@ -101,7 +101,7 @@ class TrackFinalizerTest {
     @Test fun `a failed durable-copy write leaves coverPath null but the download succeeds`() = runTest {
         val art = File.createTempFile("art", ".jpg").apply { writeBytes(byteArrayOf(1)) }
         coEvery { albumArtCache.resolveArt(any()) } returns art
-        every { albumArtCache.persistArtFile(any()) } returns null
+        coEvery { albumArtCache.addressForNewCover(any(), any(), any()) } returns null
         coEvery {
             fileOrganizer.commitDownload(any(), any(), any(), any(), any(), any())
         } returns FileOrganizer.CommittedTrack("/library/Drake/x.flac", 100)
@@ -115,6 +115,29 @@ class TrackFinalizerTest {
 
         assertTrue(result is TrackFinalizer.FinalizeResult.Success)
         assertNull((result as TrackFinalizer.FinalizeResult.Success).coverPath)
+        art.delete()
+    }
+
+    @Test fun `the row can point into the file's own embedded picture (storage modes)` = runTest {
+        val art = File.createTempFile("art", ".jpg").apply { writeBytes(byteArrayOf(1)) }
+        coEvery { albumArtCache.resolveArt(any()) } returns art
+        coEvery { metadataEmbedder.embedMetadata(any(), any(), any()) } returns Unit
+        coEvery { albumArtCache.addressForNewCover(any(), any(), any()) } returns "embedded:/library/x.flac"
+        coEvery {
+            fileOrganizer.commitDownload(any(), any(), any(), any(), any(), any())
+        } returns FileOrganizer.CommittedTrack("/library/x.flac", 100)
+        coEvery { audioExtractor.extract(any()) } returns null
+
+        val result = subject.finalizeFile(
+            sourceFile = File.createTempFile("src", ".flac"),
+            track = stubTrack(),
+            format = AudioFormat(codec = "flac", bitrateKbps = 0),
+        )
+
+        assertTrue(result is TrackFinalizer.FinalizeResult.Success)
+        assertEquals("embedded:/library/x.flac", (result as TrackFinalizer.FinalizeResult.Success).coverPath)
+        // Art resolved and the embed succeeded: the address decision was told both.
+        coVerify { albumArtCache.addressForNewCover("/library/x.flac", art, true) }
         art.delete()
     }
 

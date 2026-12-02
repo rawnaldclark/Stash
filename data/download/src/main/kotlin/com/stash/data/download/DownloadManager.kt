@@ -629,6 +629,7 @@ class DownloadManager @Inject constructor(
         // suspend, so it runs even when the coroutine is cancelled.
         var committedFile = false
         var resolvedArt: File? = null
+        var artEmbedded = false
         val committed = try {
             // Embed clean Stash-side tags + cover art into the file before
             // commit. yt-dlp's --embed-metadata leaves YouTube-flavoured tags
@@ -638,11 +639,14 @@ class DownloadManager @Inject constructor(
             // stay in place. A cancel is not a failure: it propagates.
             val art = artDeferred.await()
             resolvedArt = art
-            runCatching { metadataEmbedder.embedMetadata(downloadedFile, effectiveTrack, art) }
+            // Whether the embedder actually put the resolved cover in the
+            // file decides between the storage modes' addresses below.
+            artEmbedded = runCatching { metadataEmbedder.embedMetadata(downloadedFile, effectiveTrack, art) }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     Log.w(TAG, "metadata embed failed for ${track.id}: ${it.message}")
                 }
+                .isSuccess && art != null
 
             // Metadata + cover art written above by MetadataEmbedder. yt-dlp's
             // --embed-metadata still runs as a fallback layer (see toYtDlpArgs).
@@ -669,12 +673,18 @@ class DownloadManager @Inject constructor(
         Log.i(TAG, "Downloaded: ${effectiveTrack.artist} - ${effectiveTrack.title} → ${committed.filePath}")
         runCatching { trackDao.setMetadataEmbeddedAt(track.id, System.currentTimeMillis()) }
             .onFailure { Log.w(TAG, "setMetadataEmbeddedAt failed for ${track.id}: ${it.message}") }
-        // #928: give the cover the embed used a durable copy too (filesDir),
-        // and record it on the row. The lossless path gets the same thing from
-        // TrackFinalizer's coverPath; the yt-dlp branch bypasses that class.
+        // #928: give the row its cover address under the user's Album cover
+        // storage choice — the durable copy every mode-agnostic build wrote,
+        // the file's own embedded picture, or the copy only when the file
+        // carries none (AlbumArtCache asks the policy). The lossless path
+        // gets the same thing from TrackFinalizer's coverPath; the yt-dlp
+        // branch bypasses that class.
+        // Only a download that resolved art has an address to pick (a null
+        // art resolves to null in every mode), and this keeps the no-art
+        // path free of any policy read.
         persistCoverArtPath(
             track.id,
-            resolvedArt?.let { art -> runCatching { albumArtCache.persistArtFile(art) }.getOrNull() },
+            resolvedArt?.let { albumArtCache.addressForNewCover(committed.filePath, it, artEmbedded) },
         )
         // v0.9.36 lyrics integration: fire the post-download lyrics fetch
         // on the same success boundary as the metadata stamp so any track
@@ -686,12 +696,12 @@ class DownloadManager @Inject constructor(
 
     /**
      * Records [path] (a durable cover copy under `filesDir/downloaded_art/`,
-     * saved by [AlbumArtCache.persistArtFile] or surfaced by
-     * [TrackFinalizer.FinalizeResult.Success.coverPath]) on the row, so the
-     * library keeps showing art offline (#928). Non-fatal: the file is on
-     * disk and playable; only the visual falls back to the remote URL, as
-     * before this existed. Null leaves the row alone — the downloaded-art
-     * backfill fills it on a later pass.
+     * or an `embedded:` address into the track's own audio file — see
+     * [AlbumArtCache.addressForNewCover]) on the row, so the library keeps
+     * showing art offline (#928). Non-fatal: the file is on disk and
+     * playable; only the visual falls back to the remote URL, as before this
+     * existed. Null leaves the row alone — the downloaded-art backfill fills
+     * it on a later pass.
      */
     private suspend fun persistCoverArtPath(trackId: Long, path: String?) {
         if (path == null) return

@@ -314,8 +314,16 @@ class LocalImportCoordinatorTest {
         context,
         FileOrganizer(context, storagePreference, trackDao),
         DownloadedCoverStore(File(tmp.root, "downloaded_art")),
+        coverPolicy(),
         musicRepository,
     )
+
+    /** A real policy over a stubbed preference: the coordinator's decision input. */
+    private fun coverPolicy(mode: com.stash.core.model.AlbumCoverStorageMode = com.stash.core.model.AlbumCoverStorageMode.PERMANENT): DownloadedCoverPolicy {
+        val preference = mockk<com.stash.core.data.prefs.AlbumCoverStoragePreference>()
+        coEvery { preference.current() } returns mode
+        return DownloadedCoverPolicy(preference)
+    }
 
     private fun importOne() = runBlocking {
         val coordinator = coordinator()

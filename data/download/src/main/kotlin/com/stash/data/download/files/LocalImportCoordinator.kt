@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.stash.core.data.repository.MusicRepository
+import com.stash.core.model.EmbeddedArtSource
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -86,6 +87,7 @@ class LocalImportCoordinator @Inject constructor(
     @ApplicationContext private val context: Context,
     private val fileOrganizer: FileOrganizer,
     private val downloadedCoverStore: DownloadedCoverStore,
+    private val coverPolicy: DownloadedCoverPolicy,
     private val musicRepository: MusicRepository,
 ) {
     private val _state = MutableStateFlow<LocalImportState>(LocalImportState.Idle)
@@ -217,12 +219,19 @@ class LocalImportCoordinator @Inject constructor(
             asNewFile = true,
         )
 
-        // The cover lives in the durable store (filesDir), named by its
-        // content so one album's imports share one file (#928). Null on a
-        // failed write: the row goes without a local cover (the next import
-        // of the album, or the downloaded-art backfill, tries again).
+        // The cover the imported file carries, addressed per the user's
+        // Album cover storage choice (#928): the durable store's shared copy
+        // (PERMANENT), or the file itself — an import's own tags carry the
+        // picture these bytes were read from, so ORIGINAL / COMBINED need no
+        // second copy. Null on a failed write: the row goes without a local
+        // cover (the next import of the album, or the downloaded-art
+        // backfill, tries again).
         val albumArtPath = metadata.embeddedArt?.let { bytes ->
-            downloadedCoverStore.save(bytes)
+            if (coverPolicy.wantsDurableCopy(coverPolicy.mode(), hasEmbeddedArt = true)) {
+                downloadedCoverStore.save(bytes)
+            } else {
+                EmbeddedArtSource.uriFor(committed.filePath)
+            }
         }
 
         musicRepository.insertTrack(

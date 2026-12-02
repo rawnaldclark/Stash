@@ -1063,6 +1063,24 @@
     <string name="settings_duplicates_kept_file_missing">The copy you\'re keeping isn\'t on your phone any more. Keep the other one.</string>
     <string name="settings_duplicates_dismissed">Won\'t be shown again.</string>
     <string name="settings_library_health_section_lyrics">Lyrics</string>
+    <!-- Album cover storage (#928): Library &amp; Storage picker + Library Health cleanup. -->
+    <string name="settings_album_covers_section">Album covers</string>
+    <string name="settings_album_cover_storage_title">Album cover storage</string>
+    <string name="settings_album_cover_storage_permanent">Permanent copies</string>
+    <string name="settings_album_cover_storage_permanent_desc">Every download keeps a copy of its cover in Stash\'s own storage. Covers survive even if the audio file later changes.</string>
+    <string name="settings_album_cover_storage_original">Read from audio files</string>
+    <string name="settings_album_cover_storage_original_desc">Covers are read from the picture inside each downloaded file. No extra storage; a file without a picture has no offline cover.</string>
+    <string name="settings_album_cover_storage_combined">Embedded picture, copy as backup</string>
+    <string name="settings_album_cover_storage_combined_desc">Reads the picture inside each file and keeps a copy only for files that don\'t have one. Best option for the best experience.</string>
+    <string name="settings_album_cover_storage_footnote">Switching never deletes covers you already have — nothing is removed until you run Cleanup in Library Health.</string>
+    <string name="settings_library_health_section_cover_cleanup">Album covers</string>
+    <string name="settings_library_health_cleanup_title">Delete stored cover copies</string>
+    <string name="settings_library_health_cleanup_desc">Removes the permanent cover copies in Stash\'s storage and clears their saved addresses. The pictures embedded in your audio files are never touched. Only available while Album cover storage is set to Read from audio files.</string>
+    <string name="settings_library_health_cleanup_button">Clean up</string>
+    <string name="settings_library_health_cleanup_progress">Cleaning up… %1$d / %2$d covers</string>
+    <string name="settings_library_health_cleanup_done">Removed %1$d cover files — %2$s freed.</string>
+    <string name="settings_library_health_cleanup_done_none">Nothing to remove — no stored cover copies.</string>
+    <string name="settings_library_health_cleanup_locked_desc">Cleanup is available once Album cover storage (Library &amp; Storage) is set to Read from audio files.</string>
     <string name="settings_library_health_fetch_lyrics_title">Fetch lyrics</string>
     <string name="settings_library_health_fetch_lyrics_queued_desc">Queued, waiting for a suitable connection. Tap to start now on any network.</string>
     <string name="settings_library_health_fetch_lyrics_idle_desc">Look up lyrics for downloaded tracks that are missing them. Keeps running in the background, so you can leave the app. A notification shows progress.</string>

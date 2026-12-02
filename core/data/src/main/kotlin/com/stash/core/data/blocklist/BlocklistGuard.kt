@@ -9,6 +9,7 @@ import com.stash.core.data.db.dao.TrackBlocklistDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.dao.artUsedByAnotherTrack
 import com.stash.core.data.db.dao.fileUsedByAnotherTrack
+import com.stash.core.model.EmbeddedArtSource
 import com.stash.core.data.db.entity.TrackBlocklistEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.library.CanonicalRecomputeState
@@ -103,9 +104,11 @@ class BlocklistGuard @Inject constructor(
         // Not a cover another song still shows: the downloaded-art cover store
         // (#928) names a cover by its content (SHA-1), so every song on one
         // album shares one file — the cover goes with the last of them, like
-        // the audio. The blank checked-and-none sentinel deletes nothing.
-        track.albumArtPath?.takeUnless { it.isBlank() || trackDao.artUsedByAnotherTrack(it, track.id) }
-            ?.let(fileDeleter::delete)
+        // the audio. The blank checked-and-none sentinel and "embedded:"
+        // addresses (the audio file's own picture) delete nothing.
+        track.albumArtPath?.takeUnless {
+            it.isBlank() || EmbeddedArtSource.isEmbedded(it) || trackDao.artUsedByAnotherTrack(it, track.id)
+        }?.let(fileDeleter::delete)
 
         val playlistIds = database.withTransaction {
             val heldBy = playlistDao.playlistIdsForTrack(track.id)

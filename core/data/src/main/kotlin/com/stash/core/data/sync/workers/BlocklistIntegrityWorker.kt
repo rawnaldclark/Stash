@@ -15,6 +15,7 @@ import com.stash.core.data.db.dao.TrackBlocklistDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.dao.artUsedByAnotherTrack
 import com.stash.core.data.db.dao.fileUsedByAnotherTrack
+import com.stash.core.model.EmbeddedArtSource
 import com.stash.core.data.db.entity.TrackEntity
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -88,9 +89,11 @@ class BlocklistIntegrityWorker @AssistedInject constructor(
             // A cover another song still shows stays (covers are shared per
             // album since #928 — DownloadedCoverStore names files by their
             // content); it goes with the last of them, like the audio. The
-            // blank checked-and-none sentinel deletes nothing.
-            t.albumArtPath?.takeUnless { it.isBlank() || trackDao.artUsedByAnotherTrack(it, t.id) }
-                ?.let(fileDeleter::delete)
+            // blank checked-and-none sentinel and "embedded:" addresses (the
+            // audio file's own picture) delete nothing.
+            t.albumArtPath?.takeUnless {
+                it.isBlank() || EmbeddedArtSource.isEmbedded(it) || trackDao.artUsedByAnotherTrack(it, t.id)
+            }?.let(fileDeleter::delete)
             database.withTransaction {
                 playlistDao.deleteAllCrossRefsForTrack(t.id)
                 downloadQueueDao.deleteByTrackId(t.id)
