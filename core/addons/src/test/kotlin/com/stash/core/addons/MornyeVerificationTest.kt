@@ -194,12 +194,15 @@ class MornyeVerificationTest {
     }
 
     @Test fun `an engine that never gives the page is said to have failed and the row is free again`() = runBlocking<Unit> {
-        backend.slowVerifyMs = 1_500
+        backend.slowVerifyMs = 3_000
         val flow = MornyeVerifyFlow(verification(), scope, startWaitMs = 100)
         val said = CopyOnWriteArrayList<MornyeVerifyFlow.Said>()
         val collecting = scope.launch { flow.said.collect { said += it } }
+        val started = System.nanoTime()
         flow.open("jio")
         waitFor { said.isNotEmpty() }
+        // Told at the limit, not when the engine's slow call finally returns.
+        assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(1_000)
         assertThat(said).containsExactly(MornyeVerifyFlow.Said.FAILED)
         assertThat(flow.state.value).isEqualTo(MornyeVerifyFlow.State.Idle)
         collecting.cancel()
@@ -234,13 +237,14 @@ class MornyeVerificationTest {
         waitFor { flow.state.value is MornyeVerifyFlow.State.Page }
         backend.slowCallbackMs = 3_000
         val started = System.nanoTime()
-        assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isFalse()
+        // No answer in time is not a "no": it is null, which the page does not remember.
+        assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isNull()
         assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(1_500)
         flow.release()
         // After release nothing is asked any more: the answer is no even for a callback, and the engine is not called.
         backend.slowCallbackMs = 0
         val asked = backend.count("isCallback")
-        assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isFalse()
+        assertThat(flow.isCallbackNow("spotiflac://session-grant?code=1")).isNull()
         assertThat(backend.count("isCallback")).isEqualTo(asked)
     }
 
