@@ -7,6 +7,7 @@ import com.stash.addons.contract.Resource
 import com.stash.addons.contract.StreamInfo
 import com.stash.addons.contract.StreamRequest
 import com.stash.addons.contract.Tier
+import com.stash.core.addons.AddonDialect
 import com.stash.core.addons.AddonRegistry
 import com.stash.core.addons.InstalledAddon
 import com.stash.core.addons.Trust
@@ -133,6 +134,9 @@ class AddonStreamRung internal constructor(
     /** Added by the user. Where it is asked is the play order's call (`PlayOrder`). */
     val userAdded: Boolean get() = addon.userAdded
 
+    /** A Mornye extension: it downloads the song to play it, so a look-ahead on a metered network leaves it out. */
+    val isMornye: Boolean get() = addon.dialect == AddonDialect.MORNYE
+
     /** A metered add-on (its manifest lists `quota`): a look-ahead never spends its allowance. */
     val spendsQuota: Boolean get() = addon.offers(Resource.QUOTA)
 
@@ -157,9 +161,10 @@ class AddonStreamRung internal constructor(
         // (15 s to find a song, 15 s for its stream) would let one slow server hold every song for
         // half a minute, and a slow answer never opens its breaker. Past the budget the play moves
         // on, and the overrun counts against the add-on like a timeout.
+        val budget = if (addon.dialect == AddonDialect.MORNYE) MORNYE_PLAY_BUDGET_MS else UNOFFICIAL_PLAY_BUDGET_MS
         val answer = if (addon.trust == Trust.UNOFFICIAL) {
-            withTimeoutOrNull(UNOFFICIAL_PLAY_BUDGET_MS) { refs.stream(addon, q, pass, request) } ?: run {
-                Log.i(TAG, "$name took over ${UNOFFICIAL_PLAY_BUDGET_MS / 1000} s; the play moves on")
+            withTimeoutOrNull(budget) { refs.stream(addon, q, pass, request) } ?: run {
+                Log.i(TAG, "$name took over ${budget / 1000} s; the play moves on")
                 refs.tooSlow(addon)
                 return null
             }
@@ -198,6 +203,13 @@ class AddonStreamRung internal constructor(
          * next source while the listener is still waiting for it.
          */
         const val UNOFFICIAL_PLAY_BUDGET_MS = 6_000L
+
+        /**
+         * The same for a Mornye extension: finding the song has the usual 6 s, then it downloads the song until it can be
+         * read (up to 20 s, and less when the play's resolve deadline is nearer: [com.stash.core.addons.ResolveDeadline]), and
+         * only then answers, so JioSaavn and YouTube always get their turn inside the 45 s deadline.
+         */
+        const val MORNYE_PLAY_BUDGET_MS = 28_000L
 
         /** SPEC.md 5.3: with no `expiresAt`, a stream is good for 30 minutes. */
         private const val DEFAULT_TTL_MS = 30 * 60_000L

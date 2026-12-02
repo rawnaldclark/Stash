@@ -8,6 +8,7 @@ import com.stash.addons.contract.Resource
 import com.stash.addons.contract.StreamInfo
 import com.stash.addons.contract.StreamRequest
 import com.stash.addons.contract.Tier
+import com.stash.core.addons.AddonDialect
 import com.stash.core.addons.AddonRegistry
 import com.stash.core.addons.HttpAddonClient
 import com.stash.core.addons.InstalledAddon
@@ -70,6 +71,8 @@ class AddonDownloadSources @Inject constructor(
          * a play already matched there.
          */
         fun canDownloadLossless(addon: InstalledAddon): Boolean {
+            // A Mornye extension's song is a file in the engine, not a URL to fetch: keeping one comes with its own step.
+            if (addon.dialect == AddonDialect.MORNYE) return false
             val m = addon.manifest
             if (!m.offers(Resource.RESOLVE) && !m.offers(Resource.SEARCH)) return false
             if (!m.offers(Resource.DOWNLOAD) && !m.offers(Resource.STREAM)) return false

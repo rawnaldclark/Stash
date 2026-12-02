@@ -53,6 +53,8 @@ class MornyeEngine(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(PARALLEL_CALLS),
     private val controlDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(CONTROL_CALLS),
     private val waitDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(WAIT_CALLS),
+    /** Searches have a pool of their own, so a search that hangs cannot hold up installs, reads of the state or other searches' neighbours. */
+    private val searchDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(SEARCH_CALLS),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val openLock = Mutex()
@@ -277,7 +279,10 @@ class MornyeEngine(
 
     /** Asks the extension [key] for songs matching [query]. */
     suspend fun search(key: String, query: String, limit: Int = 20): List<MornyeSong> {
-        val reply = call("search", buildJsonObject { put("key", key); put("query", query); put("limit", limit) })
+        open()
+        val reply = withContext(searchDispatcher) {
+            parse(backend.call("search", buildJsonObject { put("key", key); put("query", query); put("limit", limit) }.toString()))
+        }.orFail()
         return shaped { reply.objects("tracks").map { it.toSong() } }
     }
 
@@ -296,7 +301,9 @@ class MornyeEngine(
         passFfmpegOn()
         // The native start is not interrupted: a cancelled caller would otherwise leave a job nobody holds the token of.
         val started = withContext(NonCancellable) {
-            val reply = call(
+            // The start returns at once (a song waits its turn in the engine), so it uses the quick pool: it never queues behind
+            // a search or an install that blocks.
+            val reply = control(
                 "startDownload",
                 buildJsonObject {
                     put("key", key)
@@ -390,7 +397,10 @@ class MornyeEngine(
             throw IOException("The buffer cannot hold that read")
         }
         if (length == 0) return 0
-        return backend.readAt(token, offset, buffer, bufferOffset, length, waitMs.coerceIn(0, MAX_READ_WAIT_MS))
+        val read = backend.readAt(token, offset, buffer, bufferOffset, length, waitMs.coerceIn(0, MAX_READ_WAIT_MS))
+        // 0 is the end of the song and [READ_TRY_AGAIN] is "not yet"; any other negative is not an answer to read as an end.
+        if (read < 0 && read != READ_TRY_AGAIN) throw IOException("The Mornye song could not be read")
+        return read
     }
 
     /** Stops every download and closes the engine (it opens again on the next call). */
@@ -421,6 +431,9 @@ class MornyeEngine(
 
         /** Waits for a download (`awaitReady`): a pool of their own, so they are never stuck behind searches. */
         private const val WAIT_CALLS = 2
+
+        /** Searches that may run at once. */
+        private const val SEARCH_CALLS = 2
 
         /** How long one wait for a download lasts: short, so cancelling the caller stops it quickly. */
         private const val SLICE_MS = 500L

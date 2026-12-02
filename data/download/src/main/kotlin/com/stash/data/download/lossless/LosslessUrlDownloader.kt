@@ -157,13 +157,15 @@ class LosslessUrlDownloader @Inject constructor(
         onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
     ): Result<File> {
         val maxBytes = source.maxBytes
-        val requestBuilder = Request.Builder().url(source.downloadUrl).get()
-        for ((name, value) in source.downloadHeaders) {
-            requestBuilder.header(name, value)
-        }
-        val request = requestBuilder.build()
 
         return try {
+            // Built inside the try: an address OkHttp refuses (or a header it cannot carry) is a failed fetch, so the
+            // next source is tried, not an exception that skips the fallback.
+            val requestBuilder = Request.Builder().url(source.downloadUrl).get()
+            for ((name, value) in source.downloadHeaders) {
+                requestBuilder.header(name, value)
+            }
+            val request = requestBuilder.build()
             val call = clientFor(source).newCall(request)
             coroutineScope {
                 // A blocking response-body read does not observe coroutine

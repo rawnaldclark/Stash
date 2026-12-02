@@ -4,11 +4,15 @@ import android.content.Context
 import com.stash.app.BuildConfig
 import com.stash.core.mornye.MornyeEngine
 import com.stash.core.mornye.MornyeEngines
+import com.stash.core.mornye.MornyePlays
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import javax.inject.Singleton
 
 /**
@@ -20,6 +24,12 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object MornyeModule {
+
+    /** What each stream URL of an extension's song names, and the engine jobs behind them (see [MornyePlays]). */
+    @Provides
+    @Singleton
+    fun provideMornyePlays(engine: MornyeEngine): MornyePlays =
+        MornyePlays(engine, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     @Provides
     @Singleton

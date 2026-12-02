@@ -224,7 +224,9 @@ class AddonRefs @Inject constructor(
                         // and the lossy stamp would close that for 14 days (review-882 J5).
                         val unlabelled = pass == Pass.LOSSY && addon.dialect == AddonDialect.ECLIPSE &&
                             f.held?.info?.let(AddonEclipse::tierIsDefault) == true
-                        if (!unlabelled) stampMiss(rid, key, pass)
+                        // A Mornye extension that has the song but not at this setting's quality (a CD play, a hi-res-only
+                        // extension) does not lack the song: a miss means "doesn't have it", so none is stamped for it.
+                        if (!unlabelled && addon.dialect != AddonDialect.MORNYE) stampMiss(rid, key, pass)
                         if (pass == Pass.LOSSLESS) f.held?.let { held.put(rid, key, it.info, ref, nowMs()) }
                         Streamed.Miss
                     }

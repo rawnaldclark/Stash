@@ -353,6 +353,8 @@ enum class AddonSees {
          */
         fun keeps(m: Manifest, allowsDownloads: Boolean = true): Boolean {
             if (!allowsDownloads) return false
+            // A Mornye extension (its id says so; HTTP add-ons cannot have one like it) is not asked to keep a song yet.
+            if (MornyeAddons.isMornyeId(m.id)) return false
             if (!m.offers(Resource.RESOLVE) && !m.offers(Resource.SEARCH)) return false
             if (!m.offers(Resource.DOWNLOAD) && !m.offers(Resource.STREAM)) return false
             val caps = m.stream ?: return false

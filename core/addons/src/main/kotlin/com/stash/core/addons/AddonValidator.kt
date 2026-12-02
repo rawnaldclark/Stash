@@ -619,7 +619,8 @@ object AddonValidator {
 
     // ---------------------------------------------------------------------------------------------- manifest
 
-    private val MANIFEST_ID = Regex("^[a-z0-9][a-z0-9.-]{0,63}$")
+    // `mornye.` ids are Mornye extensions' (core:addons MornyeAddons): a manifest read over HTTP cannot take one.
+    private val MANIFEST_ID = Regex("^(?!mornye\\.)[a-z0-9][a-z0-9.-]{0,63}$")
     private val RESOURCE_NAME = Regex("^[a-z][a-z0-9._-]{0,31}$")
     private val LIST_VALUE = Regex("^[a-z][a-z0-9_-]{0,15}$")
     private val SETTING_KEY = Regex("^[A-Za-z][A-Za-z0-9_]{0,31}$")
