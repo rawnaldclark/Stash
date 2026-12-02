@@ -133,6 +133,7 @@ fun MornyeExtensionsScreen(
         onEditForm = viewModel::editForm,
         onSubmitForm = viewModel::submitForm,
         onSignOut = viewModel::signOut,
+        onResetSeen = viewModel::resetNoticeSeen,
         modifier = modifier,
     )
 }
@@ -161,40 +162,16 @@ internal fun MornyeExtensionsContent(
     onEditForm: (field: String, value: Any?) -> Unit,
     onSubmitForm: () -> Unit,
     onSignOut: (key: String) -> Unit,
+    /** "OK" on the sign-ins-were-reset notice. */
+    onResetSeen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
-    var resetSeen by rememberSaveable { mutableStateOf(false) }
     SettingsScaffold(title = stringResource(R.string.settings_mornye_title), onBack = onBack, modifier = modifier) {
         if (!ui.available) {
             NoteCard(stringResource(R.string.settings_mornye_unavailable))
             return@SettingsScaffold
         }
-        if (keyWasReplaced && !resetSeen) {
-            SettingsGroupCard(
-                rows = listOf {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.settings_mornye_reset_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            stringResource(R.string.settings_mornye_reset_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(onClick = { resetSeen = true }, modifier = Modifier.testTag("mornye_reset_ok")) {
-                            Text(stringResource(R.string.settings_mornye_reset_ok))
-                        }
-                    }
-                },
-            )
-        }
-
         // ---- installed
         SettingsSectionLabel(stringResource(R.string.settings_mornye_installed))
         if (!ui.loaded) {
@@ -318,6 +295,19 @@ internal fun MornyeExtensionsContent(
             },
         )
         PageEndSpace()
+    }
+
+    if (keyWasReplaced) {
+        AlertDialog(
+            onDismissRequest = onResetSeen,
+            title = { Text(stringResource(R.string.settings_mornye_reset_title)) },
+            text = { Text(stringResource(R.string.settings_mornye_reset_body)) },
+            confirmButton = {
+                TextButton(onClick = onResetSeen, modifier = Modifier.testTag("mornye_reset_ok")) {
+                    Text(stringResource(R.string.settings_mornye_reset_ok))
+                }
+            },
+        )
     }
 
     val toRemove = removing?.let { key -> ui.installed.firstOrNull { it.key == key } }
@@ -605,13 +595,14 @@ private fun PanelContent(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        // Keeps songs only when it has a lossless quality: a lossy one only plays them.
-        val lossless = com.stash.core.addons.MornyeAddons.isLossless(extension.qualityOptions)
-        Text(
-            stringResource(if (lossless) R.string.settings_mornye_keeps_yes else R.string.settings_mornye_keeps_no),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        // Keeps songs only when it has a lossless quality; a lossy one only plays them, and says nothing here.
+        if (com.stash.core.addons.MornyeAddons.isLossless(extension.qualityOptions)) {
+            Text(
+                stringResource(R.string.settings_mornye_keeps_yes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         panel.fields.forEach { field ->
             FieldView(field, panel, onEdit, onAction)

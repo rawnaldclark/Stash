@@ -365,14 +365,14 @@ class AddonOverviewRowsTest {
         assertThat(state.keys).contains("addon:mornye.jio")
     }
 
-    @Test fun `an extension that waits for its verification has a button's row, not a switch, and no place to be played from yet`() {
+    @Test fun `an extension that waits for its verification has a button's row and still its switch, and no place to be played from yet`() {
         val verifying = com.stash.core.addons.ExtraListing(
             "mornye.qobuz", "Qobuz", "2.0", key = "qobuz", needs = com.stash.core.addons.ExtraNeeds.VERIFYING,
         )
         val row = build(extras = listOf(verifying)).row("addon:mornye.qobuz")!!
         assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_VERIFYING)
         assertThat(row.extensionKey).isEqualTo("qobuz")
-        assertThat(row.canSwitch).isFalse()
+        assertThat(row.canSwitch).isTrue()
         assertThat(row.canRemove).isFalse()
 
         val signIn = verifying.copy(needs = com.stash.core.addons.ExtraNeeds.SIGN_IN)
@@ -390,7 +390,7 @@ class AddonOverviewRowsTest {
         val row = build(extras = listOf(ready), unauthorized = setOf("mornye.qobuz")).row("addon:mornye.qobuz")!!
         assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_VERIFYING)
         assertThat(row.extensionKey).isEqualTo("qobuz") // the button that opens its page
-        assertThat(row.canSwitch).isFalse()
+        assertThat(row.canSwitch).isTrue()
         // Once the page is passed the pause ends (forgive), and it is a plain working row again.
         val again = build(extras = listOf(ready)).row("addon:mornye.qobuz")!!
         assertThat(again.status).isEqualTo(AddonOverview.Status.WORKING)
@@ -417,10 +417,10 @@ class AddonOverviewRowsTest {
         assertThat(flac.uses).containsExactly(AddonLinks.Use.PLAYS_SONGS, AddonLinks.Use.LOSSLESS, AddonLinks.Use.DOWNLOADS).inOrder()
     }
 
-    @Test fun `an extension that needs a setting says so, with a button's row`() {
+    @Test fun `an extension that needs a setting says so, with a button's row and its switch`() {
         val x = com.stash.core.addons.ExtraListing("mornye.c", "C", "1", key = "c", needs = com.stash.core.addons.ExtraNeeds.SETTINGS)
         val row = build(extras = listOf(x)).row("addon:mornye.c")!!
         assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_SETTINGS)
-        assertThat(row.canSwitch).isFalse()
+        assertThat(row.canSwitch).isTrue()
     }
 }

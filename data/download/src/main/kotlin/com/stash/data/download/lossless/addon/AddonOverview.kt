@@ -343,7 +343,8 @@ class AddonOverview @Inject constructor(
                 val key = PlayOrder.addonKey(x.id)
                 // One switch: the engine's, with the play order's following it; either one off is off.
                 val off = !x.enabled || key in named.off
-                // One that waits for its verification, sign-in or a setting is no source yet: no switch, a button instead.
+                // One that waits for its verification, sign-in or a setting is no source yet: a button for it, and the switch stays
+                // (it can still be switched off).
                 val waiting = when (x.needs) {
                     com.stash.core.addons.ExtraNeeds.VERIFYING -> Status.NEEDS_VERIFYING
                     com.stash.core.addons.ExtraNeeds.SIGN_IN -> Status.NEEDS_SIGN_IN
@@ -355,7 +356,7 @@ class AddonOverview @Inject constructor(
                 Row(
                     key = key, kind = Kind.ADDON, name = x.name, host = null, mark = Mark.NOT_MADE_BY_STASH,
                     status = if (off) Status.OFF else waiting ?: Status.WORKING, on = !off,
-                    canSwitch = !(waiting != null && !off), canRemove = false, playsSongs = true, version = x.version,
+                    canSwitch = true, canRemove = false, playsSongs = true, version = x.version,
                     // It plays songs on the phone; only a lossless one also keeps them (a lossy one is not a download source).
                     uses = buildList {
                         add(AddonLinks.Use.PLAYS_SONGS)

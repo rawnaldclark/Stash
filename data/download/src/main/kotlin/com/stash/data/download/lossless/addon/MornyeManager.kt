@@ -41,6 +41,15 @@ class MornyeManager @Inject constructor(
     /** The key that seals extension sign-ins was made again (a backup restore, a new phone): they were reset. */
     val keyWasReplaced: StateFlow<Boolean> get() = engine.keyWasReplaced
 
+    private val resetAcknowledged = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** The person has seen the "sign-ins were reset" notice in this run: it is not shown again until the app restarts. */
+    val resetSeen: StateFlow<Boolean> get() = resetAcknowledged
+
+    fun acknowledgeReset() {
+        resetAcknowledged.value = true
+    }
+
     sealed interface Result<out T> {
         data class Ok<T>(val value: T) : Result<T>
 

@@ -440,18 +440,13 @@ private fun AddonRow(
                 Text(text = problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
-        if (row.canSwitch) {
-            StashSwitch(
-                checked = row.on,
-                onCheckedChange = onSwitched,
-                modifier = Modifier.semantics { contentDescription = switchDesc },
-            )
-        } else if (row.extensionKey != null &&
+        // An extension that waits for a page or a setting gets its button, and keeps its switch (it can still be switched off).
+        val waitsForAction = row.extensionKey != null &&
             (
                 row.status == AddonOverview.Status.NEEDS_VERIFYING || row.status == AddonOverview.Status.NEEDS_SIGN_IN ||
                     row.status == AddonOverview.Status.NEEDS_SETTINGS
                 )
-        ) {
+        if (waitsForAction) {
             TextButton(onClick = onVerify, enabled = verifyingKey == null, modifier = Modifier.testTag("mornye_verify")) {
                 if (verifyingKey != null && verifyingKey == row.extensionKey) {
                     val opening = stringResource(R.string.settings_addons_verify_opening)
@@ -469,7 +464,14 @@ private fun AddonRow(
                     ),
                 )
             }
-        } else if (row.status == AddonOverview.Status.TURNED_OFF_BY_STASH && row.canRemove) {
+        }
+        if (row.canSwitch) {
+            StashSwitch(
+                checked = row.on,
+                onCheckedChange = onSwitched,
+                modifier = Modifier.semantics { contentDescription = switchDesc },
+            )
+        } else if (!waitsForAction && row.status == AddonOverview.Status.TURNED_OFF_BY_STASH && row.canRemove) {
             TextButton(
                 onClick = onRemove,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),

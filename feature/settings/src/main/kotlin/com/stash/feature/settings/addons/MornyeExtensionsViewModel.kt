@@ -23,7 +23,9 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -78,7 +80,11 @@ class MornyeExtensionsViewModel @Inject constructor(
     val panel: StateFlow<Panel?> = panelState.asStateFlow()
 
     /** Extension sign-ins were reset (the key that seals them was made again). */
-    val keyWasReplaced: StateFlow<Boolean> get() = manager.keyWasReplaced
+    val keyWasReplaced: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(manager.keyWasReplaced, manager.resetSeen) { replaced, seen -> replaced && !seen }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** "OK" on the notice: it is not shown again in this run. */
+    fun resetNoticeSeen() = manager.acknowledgeReset()
 
     /** The verification page, in the screen of its own the Add-ons list uses. */
     val verify = MornyeVerifyFlow(verification, viewModelScope)
@@ -276,6 +282,9 @@ class MornyeExtensionsViewModel @Inject constructor(
         viewModelScope.launch {
             when (val r = manager.logout(key)) {
                 is MornyeManager.Result.Ok -> {
+                    // What the page left (its cookies and storage) goes with it: the page's own profile only, never the app's
+                    // other sign-ins.
+                    MornyeVerifyProfile.wipe(context)
                     apply(r)
                     panelState.update { now -> if (now?.key != key) now else now.copy(said = context.getString(com.stash.feature.settings.R.string.settings_mornye_signed_out)) }
                     loadPanel(key)

@@ -1560,7 +1560,6 @@
     <string name="settings_mornye_sign_out">Sign out</string>
     <string name="settings_mornye_quality_note">Stash chooses the quality from your Audio and Quality settings and the Lossless switches, so the extension’s own quality choice is not used.</string>
     <string name="settings_mornye_keeps_yes">Plays songs, and keeps them when you download.</string>
-    <string name="settings_mornye_keeps_no">Plays songs. It has no lossless quality, so it does not keep them when you download.</string>
     <string name="settings_mornye_save">Save</string>
     <string name="settings_mornye_saved">Saved.</string>
     <string name="settings_mornye_saved_type">Saved. Type to change</string>

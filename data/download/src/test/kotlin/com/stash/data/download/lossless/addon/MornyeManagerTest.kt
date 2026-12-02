@@ -57,6 +57,13 @@ class MornyeManagerTest {
         assertThat(written.single().off).isTrue()
     }
 
+    @Test fun `the reset notice is said once per run`() {
+        val m = manager(Backend(), mutableListOf())
+        assertThat(m.resetSeen.value).isFalse()
+        m.acknowledgeReset()
+        assertThat(m.resetSeen.value).isTrue()
+    }
+
     @Test fun `a switch the engine refused leaves the play order alone and says why`() = runBlocking<Unit> {
         val backend = Backend().apply {
             replies["setEnabled"] = { """{"failure":"Mornye could not do that","trouble":"failed"}""" }
