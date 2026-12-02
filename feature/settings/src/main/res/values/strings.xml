@@ -1162,6 +1162,12 @@
     <!-- Settings > Library & Storage > Your Stash: the link's page, which also gathers supporter status, cloud and backups -->
     <string name="settings_your_stash_title">Your Stash</string>
     <string name="settings_your_stash_nav_subtitle">Link the web player, see your devices, supporter status, cloud and backups</string>
+    <!-- The first row of Settings (owner 12-02: signing in was buried in Library &amp; Storage). -->
+    <string name="settings_hub_stash_sign_in_title">Sign in to Stash</string>
+    <string name="settings_hub_stash_sign_in_subtitle">Your likes, playlists and history on every device</string>
+    <string name="settings_hub_stash_signed_in_subtitle">Your Stash · devices, listening and sign-in</string>
+    <string name="settings_hub_stash_member_subtitle">Sign in again to keep syncing</string>
+    <string name="settings_hub_stash_unreadable_subtitle">Your Stash can\'t be reached just now</string>
     <string name="settings_your_stash_posture">Your Stash is your devices. An account is optional; with none, nothing changes. What your phone and browsers share with each other is encrypted before it leaves them.</string>
     <string name="settings_your_stash_section_devices">Devices</string>
     <string name="settings_your_stash_no_browser_yet">No browser linked yet</string>
