@@ -1824,23 +1824,29 @@ interface TrackDao {
     // ── Downloaded-art backfill (#928) ─────────────────────────────────
 
     /**
-     * Downloaded rows that have never been given a durable cover copy:
-     * [com.stash.data.download.backfill.DownloadedArtBackfillWorker] drains
-     * them with `OFFSET` always 0 — each processed row leaves the result set
-     * via [setAlbumArtPath] (a saved path, or the `""` checked-and-none
-     * sentinel). Mirrors [getTracksNeedingEmbed]'s self-draining shape.
+     * Downloaded rows that still need a cover address under the storage
+     * mode in force: [com.stash.data.download.backfill.DownloadedArtBackfillWorker]
+     * drains them with `OFFSET` always 0 — each processed row leaves the
+     * result set via [setAlbumArtPath] (a cover address, or the `""`
+     * checked-and-none sentinel). Mirrors [getTracksNeedingEmbed]'s
+     * self-draining shape.
+     *
+     * [includeEmbedded] also selects rows already carrying an
+     * `embedded:` address ([com.stash.core.model.EmbeddedArtSource]): a
+     * switch to a copy-writing storage mode asks for them to be re-derived.
      */
     @Query(
         """
         SELECT * FROM tracks
         WHERE is_downloaded = 1
           AND file_path IS NOT NULL
-          AND album_art_path IS NULL
+          AND (album_art_path IS NULL
+               OR (:includeEmbedded AND album_art_path LIKE 'embedded:%'))
         ORDER BY id ASC
         LIMIT :limit OFFSET :offset
         """
     )
-    suspend fun getTracksNeedingDownloadedArt(limit: Int, offset: Int): List<TrackEntity>
+    suspend fun getTracksNeedingDownloadedArt(limit: Int, offset: Int, includeEmbedded: Boolean): List<TrackEntity>
 
     // ── Lyrics fetch (v0.9.36) ──────────────────────────────────────────
 

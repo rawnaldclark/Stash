@@ -20,6 +20,7 @@ import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_I
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_IS_STREAMABLE
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_YOUTUBE_ID
 import com.stash.core.media.streaming.stashResolveUri
+import com.stash.core.model.EmbeddedArtSource
 import com.stash.core.model.PlaylistType
 
 /**
@@ -157,8 +158,10 @@ internal fun TrackEntity.toAutoMediaItem(
                 .setArtworkUri(
                     (if (tileArt) autoTileArtUri(albumArtUrl) else albumArtUrl?.toUri())
                         // Blank album_art_path is the downloaded-art backfill's
-                        // "" sentinel (#928), not an address.
-                        ?: albumArtPath?.takeIf { it.isNotBlank() }?.toUri(),
+                        // "" sentinel (#928), not an address; an "embedded:" one
+                        // is a picture inside the row's own audio file, which the
+                        // system's loader cannot read either.
+                        ?: albumArtPath?.takeIf { it.isNotBlank() && !EmbeddedArtSource.isEmbedded(it) }?.toUri(),
                 )
                 .setIsPlayable(true)
                 .setIsBrowsable(false)

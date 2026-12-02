@@ -138,6 +138,7 @@ class SettingsViewModel @Inject constructor(
     private val trackDao: TrackDao,
     private val albumCoverStoragePreference: AlbumCoverStoragePreference,
     private val coverCleanupManager: DownloadedCoverCleanupManager,
+    private val downloadedArtBackfillScheduler: com.stash.data.download.backfill.DownloadedArtBackfillScheduler,
     private val settingsDeepLinkController: com.stash.core.data.navigation.SettingsDeepLinkController,
     private val crashFileStore: CrashFileStore,
     private val streamingPreference: com.stash.core.data.prefs.StreamingPreference,
@@ -1828,6 +1829,11 @@ class SettingsViewModel @Inject constructor(
     fun onAlbumCoverStorageModeChanged(mode: com.stash.core.model.AlbumCoverStorageMode) {
         viewModelScope.launch {
             albumCoverStoragePreference.setMode(mode)
+            // Rows stamped under the old rule are re-derived under the new
+            // one: the sweep re-checks every row without a durable copy
+            // whenever the mode asks for copies, and only the null ones
+            // otherwise. Idempotent and self-draining.
+            downloadedArtBackfillScheduler.requestBackfillNow()
         }
     }
 

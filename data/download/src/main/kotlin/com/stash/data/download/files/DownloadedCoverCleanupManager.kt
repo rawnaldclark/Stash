@@ -49,6 +49,7 @@ class DownloadedCoverCleanupManager @Inject constructor(
     private val trackDao: TrackDao,
     private val coverStore: DownloadedCoverStore,
     private val preference: AlbumCoverStoragePreference,
+    private val backfillScheduler: com.stash.data.download.backfill.DownloadedArtBackfillScheduler,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -119,6 +120,12 @@ class DownloadedCoverCleanupManager @Inject constructor(
                 _state.value = CoverCleanupState.Running(processed, files.size)
             }
             _state.value = CoverCleanupState.Done(deleted, freed)
+            // The cleared rows are re-derived under the mode in force
+            // (read-from-audio-files: each file's own picture). Idempotent
+            // and self-draining, so a failed enqueue only delays it to the
+            // next version's sweep.
+            runCatching { backfillScheduler.requestBackfillNow() }
+                .onFailure { e -> Log.w(TAG, "re-enqueuing the cover backfill after cleanup failed: ${e.message}") }
         } catch (e: CancellationException) {
             _state.value = CoverCleanupState.Idle
             throw e

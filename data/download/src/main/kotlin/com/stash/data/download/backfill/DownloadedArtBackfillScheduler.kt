@@ -31,6 +31,24 @@ class DownloadedArtBackfillScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val versionTracker: BackfillVersionTracker,
 ) {
+    /**
+     * Re-runs the sweep right away: a storage-mode change (or Cleanup
+     * clearing the stored copies) wants the rows re-derived under the new
+     * rule. REPLACE, not KEEP — the once-per-version gate's work has
+     * usually already run and finished, and KEEP would leave that finished
+     * run in place. The worker is idempotent and self-draining, so an
+     * overlap is only wasted work, never wrong rows.
+     */
+    fun requestBackfillNow() {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            DownloadedArtBackfillWorker.UNIQUE_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<DownloadedArtBackfillWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build(),
+        )
+    }
+
     suspend fun scheduleIfNeeded() {
         if (!versionTracker.shouldRunForCurrentVersion(DOWNLOADED_ART_BACKFILL_KEY)) return
         WorkManager.getInstance(context).enqueueUniqueWork(

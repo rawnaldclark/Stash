@@ -33,12 +33,13 @@ class DownloadedCoverCleanupManagerTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val trackDao = mockk<TrackDao>(relaxed = true)
+    private val backfillScheduler = mockk<com.stash.data.download.backfill.DownloadedArtBackfillScheduler>(relaxed = true)
     private val storeDir = File(tmp.root, "downloaded_art")
 
     private fun manager(mode: AlbumCoverStorageMode = AlbumCoverStorageMode.ORIGINAL): DownloadedCoverCleanupManager {
         val preference = mockk<AlbumCoverStoragePreference>()
         coEvery { preference.current() } returns mode
-        return DownloadedCoverCleanupManager(trackDao, DownloadedCoverStore(storeDir), preference)
+        return DownloadedCoverCleanupManager(trackDao, DownloadedCoverStore(storeDir), preference, backfillScheduler)
     }
 
     private fun cover(name: String, bytes: Int = 100): File {

@@ -40,6 +40,7 @@ import com.stash.core.model.RepeatMode
 import com.stash.core.model.isScannedSong
 import com.stash.core.model.isScannedTrackId
 import com.stash.core.model.scannedFileExtension
+import com.stash.core.model.EmbeddedArtSource
 import com.stash.core.model.Track
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_STREAM_BIT_DEPTH
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_STREAM_BITRATE
@@ -3629,9 +3630,11 @@ class PlayerRepositoryImpl @Inject constructor(
                             .setAlbumTitle(track.album)
                             .setArtworkUri(
                                 // A blank album_art_path is the downloaded-art
-                                // backfill's "" sentinel (#928), not an address:
-                                // fall through to the URL, as a null would.
-                                (track.albumArtPath?.takeIf { it.isNotBlank() } ?: track.albumArtUrl)?.let { Uri.parse(it) }
+                                // backfill's "" sentinel (#928), not an address, and an
+                                // "embedded:" one is a picture inside the row's own audio
+                                // file, which the system's loader cannot read: fall
+                                // through to the URL, as a null would.
+                                (track.albumArtPath?.takeIf { it.isNotBlank() && !EmbeddedArtSource.isEmbedded(it) } ?: track.albumArtUrl)?.let { Uri.parse(it) }
                             )
                             .setExtras(Bundle().apply {
                                 putLong(EXTRA_TRACK_ID, track.id)
@@ -3715,9 +3718,10 @@ class PlayerRepositoryImpl @Inject constructor(
             betterArt
         } else {
             // Blank album_art_path is the downloaded-art backfill's ""
-            // sentinel (#928), not an address: the URL is the art then,
-            // or null if there is none.
-            track.albumArtPath?.takeIf { it.isNotBlank() } ?: currentArt
+            // sentinel (#928), not an address, and an "embedded:" one is a
+            // picture inside the row's own audio file, which the system's
+            // loader cannot read: the URL is the art then, or null.
+            track.albumArtPath?.takeIf { it.isNotBlank() && !EmbeddedArtSource.isEmbedded(it) } ?: currentArt
         }
 
         return StreamRoutingResult.Item(
