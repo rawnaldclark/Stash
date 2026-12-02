@@ -355,6 +355,14 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var storagePreference: com.stash.core.data.prefs.StoragePreference
 
+    /** The one Mornye engine of the app (see MornyeModule); only the debug check uses it so far. Lazy: it is not made in a build that does not run it. */
+    @Inject
+    lateinit var mornyeEngine: dagger.Lazy<com.stash.core.mornye.MornyeEngine>
+
+    /** The Mornye extensions that are ready, as sources for the play order; started only when this build has Mornye on. */
+    @Inject
+    lateinit var mornyeAddons: dagger.Lazy<com.stash.core.addons.MornyeAddons>
+
     /** Forgets other Spotify accounts' sign-ins whose account is gone (a restore, a removal cut short). */
     @Inject
     lateinit var spotifyExtraSignInCleanup: com.stash.core.data.sync.SpotifyExtraSignInCleanup
@@ -430,6 +438,8 @@ class StashApplication : Application(), Configuration.Provider {
         // Begin capturing the logcat tail as early as possible so the most
         // recent logs are available to attach when the user shares a report.
         logcatCapture.start()
+        // Mornye PR 1 spike: prove the Rust engine runs on this phone (debug builds only, logcat tag MornyeSelfTest).
+        if (BuildConfig.MORNYE_ENABLED && BuildConfig.DEBUG) MornyeSelfTest.runInBackground(this, mornyeEngine.get())
         // Install the app-wide Coil ImageLoader synchronously so it is ready
         // for the first Compose frame (and any AsyncImage composed before any
         // async startup work completes).
@@ -502,6 +512,8 @@ class StashApplication : Application(), Configuration.Provider {
         startLosslessConfig()
         addonIndexFetcher.start(applicationScope, losslessConfigFetcher)
         addonRegistry.start(applicationScope, losslessConfigFetcher.refreshedAt)
+        // Mornye extensions: sources only in a build that has them on (debug until the feature is released).
+        if (BuildConfig.MORNYE_ENABLED) mornyeAddons.get().start(applicationScope)
         // This install's own pass for Stash's Tidal add-on, once the add-on offers its check (anti-leech step 3).
         tidalInstallPass.start(applicationScope, signedDefaultAddons.unpassed, losslessConfigFetcher.refreshedAt)
         losslessQuotaRefresher.start(applicationScope)

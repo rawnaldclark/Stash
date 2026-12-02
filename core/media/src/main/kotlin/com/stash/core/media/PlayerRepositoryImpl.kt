@@ -1661,7 +1661,7 @@ class PlayerRepositoryImpl @Inject constructor(
         // Only a slot holding a resolved stream: a file, a placeholder or a cloud song is already right.
         val scheme = item.localConfiguration?.uri?.scheme
         val queuedPlaceholder = currentQueueTracks.firstOrNull { it.id == nextId }?.toStreamPlaceholderMediaItem()?.localConfiguration?.uri
-        if ((scheme == "https" || scheme == "http") && queuedPlaceholder != null) {
+        if (com.stash.core.media.streaming.AddonPlayback.isAddonScheme(scheme) && queuedPlaceholder != null) {
             val extras = Bundle(item.mediaMetadata.extras ?: Bundle()).apply { streamStampKeys.forEach(::remove) }
             // A URI no source has had and no MIME type: a slot showing a resolve-first source's manifest
             // would otherwise keep that source, resolved under the old setting (review-888 M1).

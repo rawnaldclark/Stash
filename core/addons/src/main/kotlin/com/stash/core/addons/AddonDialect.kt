@@ -14,6 +14,12 @@ enum class AddonDialect {
 
     /** Eclipse, BitChord and LastWave add-ons (no `stash` field), read through [AddonEclipse]. */
     ECLIPSE,
+
+    /**
+     * A Mornye extension (SpotiFLAC-format package), run in this process by the engine of `:core:mornye`. It has no manifest
+     * to read: [MornyeAddons] makes one from what the extension says of itself, and its calls never go over HTTP.
+     */
+    MORNYE,
 }
 
 /**

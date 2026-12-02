@@ -62,7 +62,8 @@ class AddonOverviewRowsTest {
         unauthorized: Set<String> = emptySet(),
         described: (String) -> OfficialEntry? = { null },
         setAside: Map<String, com.stash.data.download.lossless.LosslessSourceHealthGate.SetAside> = emptyMap(),
-    ) = AddonOverview.build(users, entries, reading, named, saved, official, unauthorized, described, setAside)
+        extras: List<com.stash.core.addons.ExtraListing> = emptyList(),
+    ) = AddonOverview.build(users, entries, reading, named, saved, official, unauthorized, described, setAside, extras)
 
     // ------------------------------------------------------------------------------------------ set aside for a wrong file
 
@@ -336,5 +337,90 @@ class AddonOverviewRowsTest {
         assertThat(row.canRemove).isFalse()
         assertThat(row.on).isFalse()
         assertThat(row.userAdded).isFalse()
+    }
+
+    @Test fun `a Mornye extension has a row in the play order that can be switched but not removed here`() {
+        val listing = com.stash.core.addons.ExtraListing("mornye.jio", "JioSaavn", "1.0.10")
+        val on = build(extras = listOf(listing)).row("addon:mornye.jio")!!
+        assertThat(on.name).isEqualTo("JioSaavn")
+        assertThat(on.mark).isEqualTo(AddonOverview.Mark.NOT_MADE_BY_STASH)
+        assertThat(on.status).isEqualTo(AddonOverview.Status.WORKING)
+        assertThat(on.on).isTrue()
+        assertThat(on.canSwitch).isTrue()
+        assertThat(on.canRemove).isFalse()
+        assertThat(on.playsSongs).isTrue()
+        assertThat(on.userAdded).isFalse()
+        assertThat(on.host).isNull()
+
+        // Switched off in the play order, it stays listed (so it can be switched back on).
+        val off = build(
+            extras = listOf(listing),
+            named = both.copy(off = setOf("addon:mornye.jio")),
+        ).row("addon:mornye.jio")!!
+        assertThat(off.status).isEqualTo(AddonOverview.Status.OFF)
+        assertThat(off.on).isFalse()
+
+        // It is in the order after the named rows, and its key is one the order keeps.
+        val state = build(extras = listOf(listing))
+        assertThat(state.keys).contains("addon:mornye.jio")
+    }
+
+    @Test fun `an extension that waits for its verification has a button's row and still its switch, and no place to be played from yet`() {
+        val verifying = com.stash.core.addons.ExtraListing(
+            "mornye.qobuz", "Qobuz", "2.0", key = "qobuz", needs = com.stash.core.addons.ExtraNeeds.VERIFYING,
+        )
+        val row = build(extras = listOf(verifying)).row("addon:mornye.qobuz")!!
+        assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_VERIFYING)
+        assertThat(row.extensionKey).isEqualTo("qobuz")
+        assertThat(row.canSwitch).isTrue()
+        assertThat(row.canRemove).isFalse()
+
+        val signIn = verifying.copy(needs = com.stash.core.addons.ExtraNeeds.SIGN_IN)
+        assertThat(build(extras = listOf(signIn)).row("addon:mornye.qobuz")!!.status).isEqualTo(AddonOverview.Status.NEEDS_SIGN_IN)
+
+        // A ready one has its key too (it opens its settings), and a switch.
+        val ready = com.stash.core.addons.ExtraListing("mornye.jio", "Jio", "1", key = "jio")
+        val jio = build(extras = listOf(ready)).row("addon:mornye.jio")!!
+        assertThat(jio.extensionKey).isEqualTo("jio")
+        assertThat(jio.canSwitch).isTrue()
+    }
+
+    @Test fun `a ready extension whose play came back verify-first says needs verifying, never needs a new link`() {
+        val ready = com.stash.core.addons.ExtraListing("mornye.qobuz", "Qobuz", "2.0", key = "qobuz")
+        val row = build(extras = listOf(ready), unauthorized = setOf("mornye.qobuz")).row("addon:mornye.qobuz")!!
+        assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_VERIFYING)
+        assertThat(row.extensionKey).isEqualTo("qobuz") // the button that opens its page
+        assertThat(row.canSwitch).isTrue()
+        // Once the page is passed the pause ends (forgive), and it is a plain working row again.
+        val again = build(extras = listOf(ready)).row("addon:mornye.qobuz")!!
+        assertThat(again.status).isEqualTo(AddonOverview.Status.WORKING)
+    }
+
+    @Test fun `an extension the engine has off stays in the list, off, with its switch, and one switch decides it`() {
+        val listing = com.stash.core.addons.ExtraListing("mornye.jio", "Jio", "1", key = "jio", enabled = false)
+        val row = build(extras = listOf(listing)).row("addon:mornye.jio")!!
+        assertThat(row.status).isEqualTo(AddonOverview.Status.OFF)
+        assertThat(row.on).isFalse()
+        assertThat(row.canSwitch).isTrue()
+        // The play order's switch off says the same, whatever the engine says.
+        val orderOff = build(
+            extras = listOf(listing.copy(enabled = true)),
+            named = both.copy(off = setOf("addon:mornye.jio")),
+        ).row("addon:mornye.jio")!!
+        assertThat(orderOff.on).isFalse()
+    }
+
+    @Test fun `only a lossless extension says it keeps songs`() {
+        val lossy = build(extras = listOf(com.stash.core.addons.ExtraListing("mornye.jio", "Jio", "1", key = "jio"))).row("addon:mornye.jio")!!
+        assertThat(lossy.uses).containsExactly(AddonLinks.Use.PLAYS_SONGS)
+        val flac = build(extras = listOf(com.stash.core.addons.ExtraListing("mornye.q", "Q", "1", key = "q", lossless = true))).row("addon:mornye.q")!!
+        assertThat(flac.uses).containsExactly(AddonLinks.Use.PLAYS_SONGS, AddonLinks.Use.LOSSLESS, AddonLinks.Use.DOWNLOADS).inOrder()
+    }
+
+    @Test fun `an extension that needs a setting says so, with a button's row and its switch`() {
+        val x = com.stash.core.addons.ExtraListing("mornye.c", "C", "1", key = "c", needs = com.stash.core.addons.ExtraNeeds.SETTINGS)
+        val row = build(extras = listOf(x)).row("addon:mornye.c")!!
+        assertThat(row.status).isEqualTo(AddonOverview.Status.NEEDS_SETTINGS)
+        assertThat(row.canSwitch).isTrue()
     }
 }

@@ -73,7 +73,11 @@ class StreamSourceRegistryAddonsTest {
     /** The rung that has the song; null: every rung misses. */
     private var hitAt: String? = null
 
+    /** What the connection reports, for the Mornye look-ahead rule (not Data saver, which has its own switch). */
+    private var networkMetered = false
+
     private fun reset() {
+        networkMetered = false
         lossless = true; dataSaver = false; preferTidalAac = false; skipQobuz = false; forceQbdlx = false
         forceYouTube = false; ownTidalFirst = false; tidalAacFallback = false; allowanceSpent = false
         tidalUncached = false; hitAt = null
@@ -105,6 +109,7 @@ class StreamSourceRegistryAddonsTest {
     }
     private val policy: StreamQualityPolicy = mockk {
         coEvery { dataSaverApplies() } coAnswers { rec("read dataSaver", this@StreamSourceRegistryAddonsTest.dataSaver) }
+        coEvery { isMetered() } coAnswers { rec("read metered", this@StreamSourceRegistryAddonsTest.networkMetered) }
         coEvery { preferTidalAac() } coAnswers { rec("read preferTidalAac", this@StreamSourceRegistryAddonsTest.preferTidalAac) }
         coEvery { preferCloudCopies() } coAnswers { rec("read preferCloudCopies", false) }
         coEvery { streamingTier() } coAnswers { rec("read tier", LosslessQualityTier.HI_RES) }
@@ -316,6 +321,32 @@ class StreamSourceRegistryAddonsTest {
         assertThat(r).isNull()
         // tidal? = the look-ahead's cache check, made while the chain is built.
         assertThat(asked()).containsExactly("tidal?", "qbdlx", "tidal").inOrder()
+    }
+
+    private fun mornyeAddon() = addon(id = "mornye.x", userAdded = true).let {
+        it.copy(base = "mornye://x", dialect = com.stash.core.addons.AddonDialect.MORNYE)
+    }
+
+    @Test fun `a look-ahead leaves a Mornye extension out on a metered network, a real play and Wi-Fi do not`() = runTest {
+        fun rungs() = AddonStreamRungs(Registry(listOf(mornyeAddon())), refs(addonClient(hit = true)))
+        networkMetered = true
+        registry(rungs()).resolve(track(), allowYouTube = true, allowYtDlp = true, speculative = true)
+        assertThat(asked()).doesNotContain("addon:mornye.x")
+
+        reset(); calls.clear(); networkMetered = true
+        registry(rungs()).resolve(track(), allowYouTube = true, allowYtDlp = true)
+        assertThat(asked()).contains("addon:mornye.x")
+
+        reset(); calls.clear(); networkMetered = false
+        registry(rungs()).resolve(track(), allowYouTube = true, allowYtDlp = true, speculative = true)
+        assertThat(asked()).contains("addon:mornye.x")
+    }
+
+    @Test fun `a Mornye extension is asked after the add-ons read over HTTP when the order is automatic`() = runTest {
+        val rungs = AddonStreamRungs(Registry(listOf(addon(id = "web", userAdded = true), mornyeAddon())), refs(addonClient(hit = false)))
+        registry(rungs).resolve(track(), allowYouTube = false, allowYtDlp = true)
+        val addonCalls = asked().filter { it.startsWith("addon:") }
+        assertThat(addonCalls).containsExactly("addon:web", "addon:mornye.x").inOrder()
     }
 
     @Test fun `background fill never asks an add-on`() = runTest {

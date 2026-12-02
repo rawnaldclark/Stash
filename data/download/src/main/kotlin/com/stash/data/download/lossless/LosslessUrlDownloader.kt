@@ -42,6 +42,7 @@ class LosslessUrlDownloader @Inject constructor(
     httpClient: OkHttpClient,
     private val dashDownloader: DashFlacDownloader,
     private val addons: HttpAddonClient,
+    private val refs: com.stash.data.download.lossless.addon.AddonRefs,
 ) {
     // Whole-file lossless fetches are large (a Hi-Res FLAC runs 70-140 MB). The
     // shared client's 30 s read timeout is an inter-byte stall limit — fine for
@@ -108,7 +109,12 @@ class LosslessUrlDownloader @Inject constructor(
         // the format check after it, which are the phone's own work (round 3, nit 5). Stash's
         // own sources have none.
         val limitMs = source.maxBytes?.takeIf { isAddonSource(source.sourceId) }?.let(timeLimitMs)
-        val fetched = if (source.isDash) {
+        val keep = source.mornyeKeep
+        val fetched = if (keep != null) {
+            // A song from a Mornye extension is made in the engine and MOVED here: no URL is fetched, no request is built. Its
+            // time limit starts when the download does, after the wait for a slot, so the keeper applies it, not this.
+            keepFromEngine(keep, destination, limitMs, source.maxBytes, onProgress)
+        } else if (source.isDash) {
             // A DASH manifest (Tidal) is not the file: fetch its segments and remux.
             dashDownloader.download(
                 client = clientFor(source),
@@ -130,6 +136,42 @@ class LosslessUrlDownloader @Inject constructor(
         }
         fetched.asStated(source)
     }
+
+    /**
+     * Keeps a song through the engine: a failure of the extension is a failed fetch (the next source is tried), never
+     * thrown; a cancelled caller cancels the engine's job (the keeper releases it) and the cancellation is rethrown first.
+     */
+    private suspend fun keepFromEngine(
+        keep: MornyeKeep, destination: File, timeLimitMs: Long?, maxBytes: Long?, onProgress: (Long, Long) -> Unit,
+    ): Result<File> = try {
+        val limits = com.stash.core.addons.KeepLimits(timeLimitMs, maxBytes)
+        when (val kept = addons.keepMornye(keep.addon, keep.remoteId, keep.request, destination, limits, paced = true, onProgress = onProgress)) {
+            is com.stash.core.addons.AddonResult.Ok -> {
+                keep.kept.set(kept.value)
+                Result.success(kept.value.file)
+            }
+            is com.stash.core.addons.AddonResult.Failed -> {
+                runCatching { destination.delete() }
+                // The extension cannot give this song: its match is dropped or its miss stamped, so it is not asked again.
+                refs.keepFailed(keep.addon, keep.query, kept.failure)
+                Result.failure(MornyeKeepFailed())
+            }
+        }
+    } catch (e: CancellationException) {
+        runCatching { destination.delete() }
+        throw e
+    } catch (e: Exception) {
+        runCatching { destination.delete() }
+        // Anything else is still "this keep gave no file": the next source is tried, like any other keep that failed.
+        Result.failure(MornyeKeepFailed())
+    }
+
+    /**
+     * A keep from a Mornye extension that gave no file, for a reason of its own (the extension cannot give the song, a busy
+     * slot, a failed move): this source is left out of the rest of the attempt and the next one is tried. Not a wrong file,
+     * not a preview: the source is not cooled down for it.
+     */
+    class MornyeKeepFailed : Exception("keep failed")
 
     /** Tests: the time an add-on's fetch may take for a ceiling of so many bytes ([timeLimitFor]). */
     internal var timeLimitMs: (Long) -> Long = { timeLimitFor(it) }
@@ -157,13 +199,15 @@ class LosslessUrlDownloader @Inject constructor(
         onProgress: (bytesRead: Long, totalBytes: Long) -> Unit,
     ): Result<File> {
         val maxBytes = source.maxBytes
-        val requestBuilder = Request.Builder().url(source.downloadUrl).get()
-        for ((name, value) in source.downloadHeaders) {
-            requestBuilder.header(name, value)
-        }
-        val request = requestBuilder.build()
 
         return try {
+            // Built inside the try: an address OkHttp refuses (or a header it cannot carry) is a failed fetch, so the
+            // next source is tried, not an exception that skips the fallback.
+            val requestBuilder = Request.Builder().url(source.downloadUrl).get()
+            for ((name, value) in source.downloadHeaders) {
+                requestBuilder.header(name, value)
+            }
+            val request = requestBuilder.build()
             val call = clientFor(source).newCall(request)
             coroutineScope {
                 // A blocking response-body read does not observe coroutine

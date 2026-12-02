@@ -86,6 +86,26 @@ class AddonDownloadSeamTest {
         assertThat(sources.map { it.id }).containsExactly("addon:dl", "addon:search")
     }
 
+    @Test fun `a Mornye extension is a download source only when it is lossless`() {
+        fun extension(tiers: List<String>, id: String) = InstalledAddon(
+            base = "mornye://$id",
+            manifest = Manifest(
+                stash = 1, id = "mornye.$id", name = id, version = "1", kind = AddonKind.PHONE, resources = listOf("search", "stream"),
+                stream = StreamCapabilities(cors = false, manifests = listOf("none"), tiers = tiers),
+            ),
+            userAdded = true,
+            dialect = AddonDialect.MORNYE,
+        )
+        val lossless = extension(listOf("lossless", "hires"), "qobuz")
+        val lossy = extension(listOf("high"), "jio")
+        val sources = AddonDownloadSources(Registry(listOf(lossless, lossy, addon())), mockk(), AggregatorRateLimiter(), prefs).sources()
+        assertThat(sources.map { it.id }).containsExactly("addon:mornye.qobuz", "addon:dl")
+        // And what the user is told an add-on "keeps" says the same.
+        assertThat(com.stash.core.addons.AddonSees.keeps(lossless.manifest)).isTrue()
+        assertThat(com.stash.core.addons.AddonSees.keeps(lossy.manifest)).isFalse()
+        assertThat(com.stash.core.addons.AddonSees.keeps(addon().manifest)).isTrue()
+    }
+
     // ------------------------------------------------------------------------------------------ the source
 
     @Test fun `a source resolves, then downloads at the download quality`() = runTest {

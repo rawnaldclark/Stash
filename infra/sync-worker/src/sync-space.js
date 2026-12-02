@@ -110,6 +110,8 @@ export class SyncSpace {
         // A removed device's live socket goes with its token; a new key is announced to the sockets still open.
         if ((req.op === "removeDevice" && r.status === 204) || (req.op === "accountReset" && r.status === 200)) this.live.sweepMembers();
         if (req.op === "rotate" && r.status === 200) this.live.epochChanged(r.body.epoch);
+        // The log grew: the other devices' open sockets are told, so their mirrors run now.
+        if (req.op === "logAppend" && r.status === 201) this.live.changed(req.caller?.deviceId, r.body.seq);
         // Self-heal: a space whose alarm was lost gets it back when a device opens it.
         if (req.op === "get" && r.status === 200 && (await this.ctx.storage.getAlarm()) === null) {
             await this.ctx.storage.setAlarm(this.now() + RETENTION_EVERY_MS);

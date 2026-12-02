@@ -32,6 +32,8 @@ dependencies {
     implementation(project(":data:download"))
     // Settings › Add-ons: an add-on's trust, what it sees and its allowance are :core:addons' own types.
     implementation(project(":core:addons"))
+    // The Mornye extensions screen shows the engine's own types (extensions, repositories, forms).
+    implementation(project(":core:mornye"))
     // Cloud storage libraries (Dropbox / OneDrive): accounts and cloud folders settings.
     implementation(project(":data:cloud"))
     // YouTube Music profiles (#664): the profile list's model and the profile photos.
@@ -50,12 +52,16 @@ dependencies {
     implementation(libs.zxing.core)
 
     implementation(libs.appcompat)
+    // A WebView profile of its own for a Mornye extension's verification page (cookies kept apart, then deleted).
+    implementation(libs.androidx.webkit)
     // Stash accounts: the phone's screen lock before a new password or "sign out everywhere".
     implementation(libs.biometric)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1")
     testImplementation(libs.truth)
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation(libs.mockk)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)

@@ -236,6 +236,10 @@ android {
             // Stash accounts (plan 2026-11-29 A2): off in release until the owner's go. Off, no account screen can be
             // reached and no account route is ever called.
             buildConfigField("Boolean", "ACCOUNTS_ENABLED", "false")
+            // Mornye extensions (plan 2026-12-01): on in release since PR 7. This is the kill switch: "false" here and the
+            // release starts no Mornye engine and shows no extension screen (release.yml may then go back to
+            // -Pstash.mornye=skip to leave the library out).
+            buildConfigField("Boolean", "MORNYE_ENABLED", "true")
             manifestPlaceholders["webLinkEnabled"] = "true"
             // ARM only in the release APK. x86/x86_64 were ~71 MB of the universal APK (each ABI
             // carries its own ffmpeg + python zips) for CPUs no phone at minSdk 26 has. This filters
@@ -263,6 +267,7 @@ android {
             buildConfigField("String", "SHARE_BASE_URL", "\"$shareDebugBaseUrl\"")
             buildConfigField("Boolean", "WEB_LINK_ENABLED", "true")
             buildConfigField("Boolean", "ACCOUNTS_ENABLED", "true")
+            buildConfigField("Boolean", "MORNYE_ENABLED", "true")
             manifestPlaceholders["webLinkEnabled"] = "true"
             applicationIdSuffix = ".debug"
             isDebuggable = true
@@ -333,6 +338,8 @@ dependencies {
     implementation(project(":core:network"))
     // Stash Add-ons v1 host (registry + client); Hilt needs it on the app's classpath.
     implementation(project(":core:addons"))
+    // Mornye extensions: the Rust engine behind a JNI library (core/mornye/rust); PR 1 is the build and a debug self test.
+    implementation(project(":core:mornye"))
     implementation(project(":feature:home"))
     implementation(project(":feature:library"))
     implementation(project(":feature:nowplaying"))

@@ -124,6 +124,27 @@ class WebRemoteTest {
         assertThat(conn.closed).isTrue()
     }
 
+    @Test fun `changed on the socket runs the mirror at once, every time, and no other frame does`() = runTest {
+        linked()
+        val runs = mutableListOf<String>()
+        val mirror = object : com.stash.core.data.weblink.mirror.MirrorScheduler {
+            override fun changed() { runs += "changed" }
+            override fun followUp(playsOnly: Boolean) { runs += "followUp" }
+            override fun playsChanged() { runs += "plays" }
+            override fun now() { runs += "now" }
+            override fun live() { runs += "live" }
+            override fun periodic(on: Boolean) {}
+        }
+        val r = WebRemote(store, repo, config, connector, backgroundScope, { clock }, { wall }, WebRemote.TICK_MS, mirror)
+        r.start()
+        conn.ch.send(LiveEvent.Frame("""{"t":"ready","me":"x","epoch":1,"peers":[]}"""))
+        conn.ch.send(LiveEvent.Frame("""{"t":"changed","seq":7}"""))
+        conn.ch.send(LiveEvent.Frame("""{"t":"changed","seq":8}"""))
+        runCurrent()
+        assertThat(runs).containsExactly("live", "live")
+        r.stop()
+    }
+
     @Test fun `a verified browser's state becomes the card, a stranger's, a misplaced one and a garbled one are not taken`() = runTest {
         linked()
         val r = remote()
