@@ -1,12 +1,14 @@
 package com.stash.core.mornye
 
 import android.util.Log
+import java.io.IOException
 
 /**
- * The JNI door to the Mornye engine: `libstash_mornye_jni.so`, built from `rust/` (a thin layer over the PC's
- * `stash-mornye` crate). Every call takes strings and returns JSON text; the library never throws into the JVM.
+ * The JNI door to the Mornye engine: `libstash_mornye_jni.so`, built from `core/mornye/rust` (a thin layer over the PC's
+ * `stash-mornye` crate). Four static methods, named as the library exports them (see `rust/src/lib.rs` and
+ * `consumer-rules.pro`); everything else goes through [call]. Nothing here throws except [readAt].
  *
- * The names of the native methods are fixed by the library (see `rust/src/lib.rs` and `consumer-rules.pro`).
+ * Use it through [MornyeBackend] ([JniMornyeBackend]) so tests can stand a fake in its place.
  */
 object MornyeNative {
     private const val TAG = "Mornye"
@@ -26,15 +28,14 @@ object MornyeNative {
     /** Runs a built-in extension end to end in a scratch folder under [dir]; the JSON says what ran and how long it took. */
     @JvmStatic external fun selfTest(dir: String): String
 
-    /** Opens the extension store under [root]; [masterHex] is the 32-byte sealing key as 64 hex digits. */
-    @JvmStatic external fun init(root: String, masterHex: String): String
+    /** One call to the engine: [method] with its JSON [args]; the JSON answer (a failure is `{"failure": ...}`). */
+    @JvmStatic external fun call(method: String, args: String): String
 
-    /** Installs the package file at [path]. */
-    @JvmStatic external fun installFile(path: String): String
-
-    /** The installed extensions. */
-    @JvmStatic external fun list(): String
-
-    /** Asks the extension [key] for songs matching [query]. */
-    @JvmStatic external fun search(key: String, query: String, limit: Int): String
+    /**
+     * Fills [buffer] from [bufferOffset] with up to [length] bytes of the song [token] from [offset], waiting at most
+     * [waitMs] for bytes still coming in. The count, 0 at the end, or -2 when none came in time. Throws on a bad
+     * argument (a negative offset, a null or too small buffer) and when the song cannot be read.
+     */
+    @JvmStatic @Throws(IOException::class)
+    external fun readAt(token: String, offset: Long, buffer: ByteArray, bufferOffset: Int, length: Int, waitMs: Int): Int
 }

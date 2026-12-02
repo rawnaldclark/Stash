@@ -156,6 +156,11 @@ if (!skipRust) {
 }
 
 dependencies {
+    // MornyeEngine's API is JsonElement and StateFlow.
+    api(libs.kotlinx.serialization.json)
+    api(libs.kotlinx.coroutines.android)
+
     testImplementation("junit:junit:4.13.2")
     testImplementation(libs.truth)
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1")
 }
