@@ -77,6 +77,8 @@ fun MornyeExtensionsScreen(
     /** The extension to open at the start (from its row or its page); null for the list alone. */
     openKey: String?,
     modifier: Modifier = Modifier,
+    /** True while a verification page is open: the app hides its bottom chrome over it. */
+    onFullScreen: (Boolean) -> Unit = {},
     viewModel: MornyeExtensionsViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -114,6 +116,7 @@ fun MornyeExtensionsScreen(
             onCaught = viewModel.verify::caught,
             onDismiss = viewModel.verify::closed,
             modifier = modifier,
+            onFullScreen = onFullScreen,
         )
         return
     }

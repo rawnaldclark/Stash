@@ -183,8 +183,14 @@ fun StashScaffold(
     // every exit path (✕ / Back / last-deselect), which fires
     // `onSelectionModeChanged(false)` before it leaves composition. Resetting on
     // route change as well guarantees the mini-player can never stay hidden if a
-    // screen leaves the stack without that signal landing.
-    LaunchedEffect(currentRoute) { selectionActive = false }
+    // screen leaves the stack without that signal landing. Only a real change of route: after a
+    // rotation the route goes from none to the same one, and the screen (a Mornye verify page)
+    // has already asked again for the whole screen.
+    var lastRoute by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentRoute) {
+        if (lastRoute != null && lastRoute != currentRoute) selectionActive = false
+        lastRoute = currentRoute
+    }
 
     // Android 13+ runtime permission for notifications. One-shot per install.
     RequestNotificationPermissionOnce()
