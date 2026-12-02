@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.addons.contract.Quota
+import com.stash.core.addons.MornyeVerification
+import com.stash.core.addons.MornyeVerifyFlow
 import com.stash.core.addons.Trust
 import com.stash.data.download.lossless.addon.AddonLinks
 import com.stash.data.download.lossless.addon.AddonOverview
@@ -33,7 +35,20 @@ class AddonsViewModel @Inject constructor(
     private val links: AddonLinks,
     /** This phone's pass for Stash's Tidal (anti-leech step 3): its quick check, when attestation was refused. */
     private val installPass: TidalInstallPass? = null,
+    /** Passing a Mornye extension's verification page, when Mornye is part of this build. */
+    verification: MornyeVerification? = null,
 ) : ViewModel() {
+
+    /** The verification page of a Mornye extension that needs one: where it is, and what the person is told. */
+    val verify: MornyeVerifyFlow? = verification?.let { MornyeVerifyFlow(it, viewModelScope) }
+
+    /** Mornye extensions are part of this build: their page is offered under Get add-ons. */
+    val extensionsAvailable: Boolean = verification?.available == true
+
+    override fun onCleared() {
+        verify?.release()
+        super.onCleared()
+    }
 
     val state: StateFlow<AddonOverview.State> =
         overview.state.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AddonOverview.State())

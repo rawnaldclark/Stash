@@ -37,7 +37,11 @@ jobs:
       - name: Install NDK and CMake
         run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
 
+      # The autobuild runs Gradle; CodeQL does not analyse Rust, so the Mornye library is not built for it
+      # (the property is read as -Pstash.mornye=skip).
       - uses: github/codeql-action/autobuild@v3
+        env:
+          GRADLE_OPTS: -Dorg.gradle.project.stash.mornye=skip
 
       - uses: github/codeql-action/analyze@v3
 

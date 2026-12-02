@@ -160,6 +160,9 @@ class StashPlaybackService : MediaLibraryService() {
     /** The add-on client: its media client plays `addon:` streams under the base rules (add-ons plan phase 4 §2.6). */
     @Inject lateinit var addonClient: com.stash.core.addons.HttpAddonClient
     @Inject lateinit var addonStreamRungs: com.stash.core.media.streaming.AddonStreamRungs
+
+    /** Reads a Mornye extension's songs for the player ([com.stash.core.media.streaming.MornyeDataSource]). */
+    @Inject lateinit var mornyeDataSources: com.stash.core.media.streaming.MornyeDataSource.Factory
     /** Judges each add-on stream before a sound of it plays; its refusals drop the crossfade spare that holds one. */
     @Inject lateinit var addonStreamCheck: com.stash.core.media.streaming.AddonStreamCheck
     @Inject lateinit var cloudLinkResolver: com.stash.data.cloud.playback.CloudLinkResolver
@@ -820,11 +823,11 @@ class StashPlaybackService : MediaLibraryService() {
             },
             // An add-on's stream plays on the add-on media client: no fetch from the user's own
             // network, whatever the add-on answered (add-ons plan phase 4 §2.6).
-            addonDataSourceFactory = com.stash.core.media.streaming.AddonPlayback.dataSourceFactory(addonClient),
+            addonDataSourceFactory = com.stash.core.media.streaming.AddonPlayback.dataSourceFactory(addonClient, mornyeDataSources.takeIf { it.available }),
             isAddonOrigin = { item ->
                 val scheme = item.localConfiguration?.uri?.scheme?.lowercase()
                 val origin = item.mediaMetadata.extras?.getString(EXTRA_STREAM_ORIGIN)
-                (scheme == "http" || scheme == "https") &&
+                com.stash.core.media.streaming.AddonPlayback.isAddonScheme(scheme) &&
                     com.stash.core.media.streaming.AddonPlayback.isAddonOrigin(origin)
             },
             isDashStream = { item -> item.mediaMetadata.extras?.getBoolean(EXTRA_STREAM_DASH) == true },
@@ -3652,7 +3655,7 @@ internal fun togetherLine(state: com.stash.core.media.listen.ListenTogetherState
  */
 internal fun isResolvedForCrossfade(item: MediaItem, isSetAside: (String?) -> Boolean): Boolean {
     val scheme = item.localConfiguration?.uri?.scheme?.lowercase() ?: return false
-    if (scheme != "http" && scheme != "https") return true
+    if (!com.stash.core.media.streaming.AddonPlayback.isAddonScheme(scheme)) return true
     val origin = item.mediaMetadata.extras?.getString(StashPlaybackService.EXTRA_STREAM_ORIGIN) ?: return false
     return !isSetAside(origin)
 }

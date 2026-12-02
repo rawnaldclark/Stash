@@ -224,7 +224,9 @@ class AddonRefs @Inject constructor(
                         // and the lossy stamp would close that for 14 days (review-882 J5).
                         val unlabelled = pass == Pass.LOSSY && addon.dialect == AddonDialect.ECLIPSE &&
                             f.held?.info?.let(AddonEclipse::tierIsDefault) == true
-                        if (!unlabelled) stampMiss(rid, key, pass)
+                        // A Mornye extension that has the song but not at this setting's quality (a CD play, a hi-res-only
+                        // extension) does not lack the song: a miss means "doesn't have it", so none is stamped for it.
+                        if (!unlabelled && addon.dialect != AddonDialect.MORNYE) stampMiss(rid, key, pass)
                         if (pass == Pass.LOSSLESS) f.held?.let { held.put(rid, key, it.info, ref, nowMs()) }
                         Streamed.Miss
                     }
@@ -472,6 +474,23 @@ class AddonRefs @Inject constructor(
 
     // ---------------------------------------------------------------------------------------------- stamps
 
+    /**
+     * A keep from a Mornye extension that came to nothing about the song ([failure] is the extension's answer, filed as
+     * `not_found` or `quality_unavailable`): the match is dropped, and the lossless pass is stamped a miss for 14 days, as a
+     * play's refusal is by [stream], so a retry sweep does not ask the same extension for the same song again and again.
+     * Any other failure (a busy slot, a move that failed, a network error) says nothing of the song: nothing is done.
+     */
+    suspend fun keepFailed(addon: InstalledAddon, query: TrackQuery, failure: AddonFailure) {
+        val refused = failure as? AddonFailure.Refused ?: return
+        if (refused.code != ErrorCode.NOT_FOUND && refused.code != ErrorCode.QUALITY_UNAVAILABLE) return
+        val key = TidalClient.cacheKey(query)
+        val rid = rowId(addon.id)
+        Log.d(TAG, "keep failed ${addon.id}: ${refused.code.name.lowercase()}")
+        val stamps = read(rid, key)
+        write(rid) { refs.delete(rid, key) }
+        stampMiss(rid, key, Pass.LOSSLESS, AddonRefEntity(rid, key, remoteId = null, resolvedAt = 0L, losslessMissAt = stamps?.losslessMissAt, aacMissAt = stamps?.aacMissAt))
+    }
+
     /** A pass's miss: `lossless_miss_at` for the lossless pass, `aac_miss_at` (the lossy stamp) for the lossy one. */
     private suspend fun stampMiss(addonId: String, key: String, pass: Pass, current: AddonRefEntity? = null) {
         val now = nowMs()
@@ -570,7 +589,9 @@ class AddonRefs @Inject constructor(
          * Whether a lookup for [addon] may match by search (review-882 J3): always for a play; for
          * a download only when Stash vouches for the add-on (a default of the signed config).
          */
-        fun matchesBySearch(addon: InstalledAddon, download: Boolean): Boolean = !download || !addon.userAdded
+        fun matchesBySearch(addon: InstalledAddon, download: Boolean): Boolean =
+            // A Mornye extension has no /resolve: its songs are matched by search, whoever installed it.
+            addon.dialect == com.stash.core.addons.AddonDialect.MORNYE || !download || !addon.userAdded
 
         /** `/resolve` answers the exact recording or nothing (SPEC.md 4.3): as sure as a matched search. */
         const val RESOLVE_CONFIDENCE = 0.9f
