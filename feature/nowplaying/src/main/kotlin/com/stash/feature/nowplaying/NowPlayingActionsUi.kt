@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
@@ -446,9 +448,12 @@ internal fun NowPlayingOptionsSheet(
                     onDone = { editing = false },
                 )
             } else {
+                // It scrolls: with Sessions' rows (Go live, Post to Community) the menu is taller than a phone's
+                // sheet, and the last rows (Download, Flag as Wrong Match) were out of reach (owner's P6, 12-02).
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 24.dp)
                         .padding(bottom = 36.dp),
                 ) {
