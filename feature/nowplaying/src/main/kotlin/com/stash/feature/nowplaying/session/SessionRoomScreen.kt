@@ -135,6 +135,8 @@ internal fun SessionRoom(
     recap: SessionRecapViewModel = hiltViewModel(),
 ) {
     val feed by life.feed.collectAsStateWithLifecycle()
+    val activity by life.activity.collectAsStateWithLifecycle()
+    var showActivity by remember { mutableStateOf(false) }
     val greet by life.greet.collectAsStateWithLifecycle()
     val energy by life.energy.collectAsStateWithLifecycle()
     var showTray by remember { mutableStateOf(false) }
@@ -333,6 +335,8 @@ internal fun SessionRoom(
 
         // ── The feed: who came in, what people say, crowd favourites ───────────────
         FeedLines(feed, ink = muted, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+        // The host keeps everything the room did: a face floats for seconds and the feed keeps four lines (owner 12-02).
+        if (room.isHost) SeeAllActivity(activity, ink = ink, onClick = { showActivity = true }, modifier = Modifier.align(Alignment.Start))
 
         // ── Up next, on one line ──────────────────────────────────────────────────
         UpNextLine(room, ink = ink, muted = muted, onClick = { showUpNext = true }, modifier = Modifier.padding(top = 10.dp))
@@ -417,6 +421,7 @@ internal fun SessionRoom(
         )
     }
     if (showEveryone) EveryoneSheet(room, crowd, dj, onDismiss = { showEveryone = false })
+    if (showActivity && room.isHost) ActivitySheet(activity, onDismiss = { showActivity = false })
     if (showRequest && !answersRequests(room)) RequestSheet(room, dj, onDismiss = { showRequest = false })
     if (showRequests && answersRequests(room)) RequestsSheet(room, dj, onDismiss = { showRequests = false })
     if (showUpNext) UpNextSheet(room, onDismiss = { showUpNext = false })
