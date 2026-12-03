@@ -73,6 +73,7 @@ fun SettingsPlaybackScreen(
     }
     val autoplayRadioEnabled by viewModel.autoplayRadioEnabled.collectAsStateWithLifecycle()
     val radioEngine by viewModel.radioEngine.collectAsStateWithLifecycle()
+    val radioEngineOptions by viewModel.radioEngineOptions.collectAsStateWithLifecycle()
     var radioEngineSheetOpen by remember { mutableStateOf(false) }
     val crossfadeEnabled by viewModel.crossfadeEnabled.collectAsStateWithLifecycle()
     val crossfadeDurationMs by viewModel.crossfadeDurationMs.collectAsStateWithLifecycle()
@@ -175,14 +176,17 @@ fun SettingsPlaybackScreen(
                     )
                 }
                 // Which engine "Start radio" and autoplay use. Sits with autoplay because it
-                // shapes exactly the stations autoplay builds.
-                add {
-                    SettingsValueRow(
-                        title = stringResource(R.string.settings_radio_engine_title),
-                        subtitle = stringResource(R.string.settings_radio_engine_desc),
-                        value = stringResource(radioEngine.labelRes()),
-                        onClick = { radioEngineSheetOpen = true },
-                    )
+                // shapes exactly the stations autoplay builds; absent when this build has only
+                // one engine, since there would be nothing to choose.
+                if (radioEngineOptions.size > 1) {
+                    add {
+                        SettingsValueRow(
+                            title = stringResource(R.string.settings_radio_engine_title),
+                            subtitle = stringResource(R.string.settings_radio_engine_desc),
+                            value = stringResource(radioEngine.labelRes()),
+                            onClick = { radioEngineSheetOpen = true },
+                        )
+                    }
                 }
                 add {
                     SettingsToggleRow(
@@ -269,11 +273,20 @@ fun SettingsPlaybackScreen(
     if (radioEngineSheetOpen) {
         SettingsChoiceSheet(
             title = stringResource(R.string.settings_radio_engine_title),
-            choices = RadioEngineId.entries.map { id ->
+            // Only the engines this build has: a build without the YouTube Music module has
+            // nothing to offer here. An engine that can't serve yet stays listed but can't be
+            // picked, with the reason on the row — a listener looking for it needs to know why
+            // it isn't there rather than wonder whether they imagined it.
+            choices = radioEngineOptions.map { option ->
                 SettingsChoice(
-                    value = id,
-                    title = stringResource(id.labelRes()),
-                    subtitle = stringResource(id.descriptionRes()),
+                    value = option.id,
+                    title = stringResource(option.id.labelRes()),
+                    subtitle = if (option.available) {
+                        stringResource(option.id.descriptionRes())
+                    } else {
+                        stringResource(R.string.settings_radio_engine_connect_first)
+                    },
+                    enabled = option.available,
                 )
             },
             selected = radioEngine,

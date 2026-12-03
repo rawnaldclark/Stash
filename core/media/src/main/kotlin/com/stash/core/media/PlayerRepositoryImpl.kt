@@ -1814,7 +1814,7 @@ class PlayerRepositoryImpl @Inject constructor(
         // The remote for a computer: the station is found here and plays there (its first batch; it doesn't grow there).
         // "Start radio" on the playing song carries on from where the song is.
         computer?.current()?.let { live ->
-            val (_, found) = radioGenerator.start(seed)
+            val (_, found) = radioEngines.start(seed)
             if (found.isEmpty()) return RadioStartResult.NoStation
             // Library ids, as for a station here: the generator's ids name no row.
             val generated = found.map { it.withQueueIdentity() }
@@ -1833,7 +1833,7 @@ class PlayerRepositoryImpl @Inject constructor(
         val controller = ensureController() ?: return RadioStartResult.PlayerNotReady
         // A station is songs found online: Download mode plays only what is on the phone.
         if (!streamAllowed()) return RadioStartResult.DownloadMode
-        val (station, generated) = radioEngines.active().start(seed)
+        val (station, generated) = radioEngines.start(seed)
         if (generated.isEmpty()) return RadioStartResult.NoStation
         // Library ids before queueing: the generator's ids are videoId hashes with no row, so a
         // saved radio queue resumed into nothing after the app was closed (withQueueIdentity).
@@ -1920,7 +1920,7 @@ class PlayerRepositoryImpl @Inject constructor(
         if (!streamAllowed()) return AutoplayRadioOutcome.DownloadMode
         if (mobileDataBlocksStreams()) return AutoplayRadioOutcome.MobileData
         val (station, generated) = try {
-            radioEngines.active().start(com.stash.core.data.radio.RadioSeed.Song(seed.title, seed.artist, seed.youtubeId))
+            radioEngines.start(com.stash.core.data.radio.RadioSeed.Song(seed.title, seed.artist, seed.youtubeId))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

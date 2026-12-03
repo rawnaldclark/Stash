@@ -105,6 +105,7 @@ class SettingsViewModelTest {
         crossfadePreference = mockk(relaxed = true),
         autoplayRadioPreference = autoplayRadioPreference,
         radioEnginePreference = radioEnginePreference,
+        radioEngines = com.stash.core.data.radio.RadioEngines(emptySet(), radioEnginePreference),
         headphonePreference = mockk(relaxed = true),
         databaseBackupManager = mockk(relaxed = true),
         sleepTimerController = mockk(relaxed = true),

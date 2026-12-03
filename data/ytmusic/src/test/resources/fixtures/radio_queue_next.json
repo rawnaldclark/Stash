@@ -1,0 +1,88 @@
+{
+  "_capture": {
+    "endpoint": "POST https://music.youtube.com/youtubei/v1/next",
+    "request": { "context.client.clientName": "WEB_REMIX", "videoId": "<seed>", "playlistId": "RDAMVM<seed>" },
+    "note": "SYNTHETIC. Shaped from the live WEB_REMIX answer, trimmed to two rows and one continuation, with every personal field, tracking param and real id removed. Replace with a real capture (see RadioQueueParserTest) before merge."
+  },
+  "contents": {
+    "singleColumnMusicWatchNextResultsRenderer": {
+      "tabbedRenderer": {
+        "watchNextTabbedResultsRenderer": {
+          "tabs": [
+            {
+              "tabRenderer": {
+                "content": {
+                  "musicQueueRenderer": {
+                    "content": {
+                      "playlistPanelRenderer": {
+                        "contents": [
+                          {
+                            "playlistPanelVideoRenderer": {
+                              "videoId": "aaaaaaaaaaa",
+                              "title": { "runs": [ { "text": "Dreams - 2004 Remaster" } ] },
+                              "longBylineText": {
+                                "runs": [
+                                  {
+                                    "text": "Fleetwood Mac",
+                                    "navigationEndpoint": { "browseEndpoint": { "browseId": "UCartistaaaaaaaaaaaaa" } }
+                                  },
+                                  { "text": " • " },
+                                  {
+                                    "text": "Rumours",
+                                    "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_albumplaceholder" } }
+                                  },
+                                  { "text": " • " },
+                                  { "text": "4:17" }
+                                ]
+                              },
+                              "lengthText": { "runs": [ { "text": "4:17" } ] },
+                              "thumbnail": {
+                                "thumbnails": [
+                                  { "url": "https://lh3.googleusercontent.com/placeholder-small", "width": 60 },
+                                  { "url": "https://lh3.googleusercontent.com/placeholder-large", "width": 544 }
+                                ]
+                              },
+                              "navigationEndpoint": {
+                                "watchEndpointMusicSupportedConfigs": {
+                                  "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_ATV" }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "playlistPanelVideoWrapperRenderer": {
+                              "primaryRenderer": {
+                                "playlistPanelVideoRenderer": {
+                                  "videoId": "bbbbbbbbbbb",
+                                  "title": { "runs": [ { "text": "The Chain - 2004 Remaster" } ] },
+                                  "longBylineText": {
+                                    "runs": [
+                                      {
+                                        "text": "Fleetwood Mac",
+                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "UCartistaaaaaaaaaaaaa" } }
+                                      },
+                                      { "text": " • " },
+                                      { "text": "4:28" }
+                                    ]
+                                  },
+                                  "lengthText": { "runs": [ { "text": "4:28" } ] }
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "continuations": [
+                          { "nextRadioContinuationData": { "continuation": "placeholder-continuation-token" } }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

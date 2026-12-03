@@ -124,7 +124,7 @@ class DefaultSessionCatalog @Inject constructor(
         youtubeId?.takeIf { YOUTUBE_ID.matches(it) }?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
 
     override suspend fun radioAfter(track: SharedTrack): List<SharedTrack> = try {
-        val (_, batch) = radioEngines.active().start(RadioSeed.Song(track.title, track.artist, track.youtubeId))
+        val (_, batch) = radioEngines.start(RadioSeed.Song(track.title, track.artist, track.youtubeId))
         // Drop the seed itself, matched by title and artist like PlayerRepositoryImpl.startRadio's keepCurrent.
         val seed = trackIdentity(track.title, track.artist)
         batch.filter { trackIdentity(it.title, it.artist) != seed }.map { it.toSharedTrackWithArt() }.take(MAX_STATION)

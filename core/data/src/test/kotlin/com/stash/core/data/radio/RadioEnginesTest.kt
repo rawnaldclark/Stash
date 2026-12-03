@@ -6,32 +6,95 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * [RadioEngines] is the only place that decides which engine builds a station, and
- * both of its rules exist to keep a YouTube Music default safe: a build without the
- * extension, and an install with no account, must both land on the Stash engine
- * rather than on a station that can't start.
+ * [RadioEngines] is the only place that decides which engine builds a station, and its
+ * rules all exist so a second engine can never make a station worse than having none: an
+ * engine that isn't in the build, one that can't serve yet, one whose start throws, and one
+ * that answers with nothing must all land on the Stash engine instead of on "couldn't find
+ * similar songs".
  */
 class RadioEnginesTest {
 
     private fun engine(
         id: RadioEngineId,
         available: Boolean = true,
+        tracks: List<Track> = emptyList(),
+        failure: Exception? = null,
     ): RadioEngine = object : RadioEngine {
         override val id: RadioEngineId = id
         override suspend fun available(): Boolean = available
-        override suspend fun start(seed: RadioSeed): Pair<RadioStation, List<Track>> =
-            object : RadioStation {
+        override suspend fun start(seed: RadioSeed): Pair<RadioStation, List<Track>> {
+            failure?.let { throw it }
+            return object : RadioStation {
                 override suspend fun nextBatch(): List<Track> = emptyList()
-            } to emptyList()
+            } to tracks
+        }
     }
 
     private fun preference(id: RadioEngineId): RadioEnginePreference = object : RadioEnginePreference {
         override val engine = flowOf(id)
         override suspend fun current(): RadioEngineId = id
         override suspend fun setEngine(id: RadioEngineId) = Unit
+    }
+
+    private fun track(videoId: String) = Track(id = 1L, title = videoId, artist = "A", youtubeId = videoId)
+
+    /**
+     * A dead cookie is only discovered by asking: `available()` said yes, the start came back
+     * empty, and the listener should still get a station.
+     */
+    @Test
+    fun `a chosen engine that answers with nothing falls back to Stash`() = runTest {
+        val stash = engine(RadioEngineId.STASH, tracks = listOf(track("stash1")))
+        val yt = engine(RadioEngineId.YOUTUBE_MUSIC, tracks = emptyList())
+        val engines = RadioEngines(setOf(stash, yt), preference(RadioEngineId.YOUTUBE_MUSIC))
+
+        assertEquals(listOf("stash1"), engines.start(RadioSeed.Song("T", "A")).second.map { it.youtubeId })
+    }
+
+    /** A changed response that throws is the same case as an empty one, from the listener's side. */
+    @Test
+    fun `a chosen engine that throws falls back to Stash`() = runTest {
+        val stash = engine(RadioEngineId.STASH, tracks = listOf(track("stash1")))
+        val yt = engine(RadioEngineId.YOUTUBE_MUSIC, failure = IllegalStateException("YouTube changed shape"))
+        val engines = RadioEngines(setOf(stash, yt), preference(RadioEngineId.YOUTUBE_MUSIC))
+
+        assertEquals(listOf("stash1"), engines.start(RadioSeed.Song("T", "A")).second.map { it.youtubeId })
+    }
+
+    /** The Stash engine has no second graph to ask, so its own miss is the answer. */
+    @Test
+    fun `a Stash miss is not retried`() = runTest {
+        var stashCalls = 0
+        val stash = object : RadioEngine {
+            override val id = RadioEngineId.STASH
+            override suspend fun start(seed: RadioSeed): Pair<RadioStation, List<Track>> {
+                stashCalls++
+                return object : RadioStation {
+                    override suspend fun nextBatch(): List<Track> = emptyList()
+                } to emptyList()
+            }
+        }
+        val engines = RadioEngines(setOf(stash), preference(RadioEngineId.STASH))
+
+        assertTrue(engines.start(RadioSeed.Song("T", "A")).second.isEmpty())
+        assertEquals(1, stashCalls)
+    }
+
+    /**
+     * Cancellation is not a miss. A station abandoned because the listener started something
+     * else must end, not quietly become a Stash station.
+     */
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun `a cancelled start is not swallowed`() = runTest {
+        val stash = engine(RadioEngineId.STASH, tracks = listOf(track("stash1")))
+        val yt = engine(RadioEngineId.YOUTUBE_MUSIC, failure = kotlinx.coroutines.CancellationException("gone"))
+        val engines = RadioEngines(setOf(stash, yt), preference(RadioEngineId.YOUTUBE_MUSIC))
+
+        engines.start(RadioSeed.Song("T", "A"))
     }
 
     /** The default is YouTube Music, but a build without the extension has only the Stash engine. */

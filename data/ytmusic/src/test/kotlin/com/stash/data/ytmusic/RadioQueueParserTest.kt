@@ -8,17 +8,49 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The station queue panel, against hand-built answers shaped like InnerTube WEB_REMIX's.
+ * The station queue panel, against `fixtures/radio_queue_next.json` plus hand-built edge cases.
  *
- * These are NOT captured fixtures: a real `/next` radio answer needs the listener's own
- * cookie, so it can only be recorded on a signed-in device (see the plan's verification
- * step). Every path and key here is the one the live player uses and the one Metrolist's
- * `YouTubeRadioParser` reads; once a captured `radio_queue_next.json` exists it should
- * replace these, because that is what proves YouTube still answers in this shape.
+ * **The fixture is synthetic, and should be replaced.** It mirrors a live WEB_REMIX answer —
+ * the real paths, the real renderer names, a seed row whose title carries a remaster suffix, a
+ * row wrapped in `playlistPanelVideoWrapperRenderer`, and a `nextRadioContinuationData`
+ * continuation — but it carries no real ids and was not captured from an account. A capture
+ * with the personal parts stripped is what proves YouTube still answers in this shape; drop it
+ * in over this file and these assertions should still pass unchanged.
+ *
+ * The edge cases below (no queue panel, a row with no endpoint, a token only in a row's
+ * `continuationCommand`) stay hand-built: they are shapes a real answer only produces when
+ * something has gone wrong, which is exactly when a test needs them.
  */
 class RadioQueueParserTest {
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text) as JsonObject
+
+    private fun fixture(name: String): JsonObject =
+        Json.parseToJsonElement(
+            this::class.java.classLoader!!.getResourceAsStream("fixtures/$name")!!.bufferedReader().use { it.readText() },
+        ) as JsonObject
+
+    /** The captured-shaped answer this parser exists for. */
+    @Test
+    fun `it reads the captured queue panel`() {
+        val page = RadioQueueParser.page(fixture("radio_queue_next.json"))
+
+        assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb"), page.tracks.map { it.videoId })
+        assertEquals("placeholder-continuation-token", page.continuation)
+
+        val seed = page.tracks.first()
+        assertEquals("Dreams - 2004 Remaster", seed.title)
+        assertEquals("Fleetwood Mac", seed.artist)
+        assertEquals("Rumours", seed.album)
+        assertEquals(257.0, seed.durationSeconds, 0.001)
+        assertEquals("ATV", seed.musicVideoType)
+        // The largest thumbnail, so a station card gets the square cover and not a 60px one.
+        // ArtUrlUpgrader appends its own size to a googleusercontent URL, so this is a prefix.
+        assertTrue(
+            "expected the 544px cover, got ${seed.thumbnailUrl}",
+            seed.thumbnailUrl!!.startsWith("https://lh3.googleusercontent.com/placeholder-large"),
+        )
+    }
 
     private val firstPage = json(
         """

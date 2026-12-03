@@ -1,18 +1,20 @@
 package com.stash.core.data.radio
 
 import com.stash.core.data.prefs.RadioEnginePreference
+import com.stash.core.model.Track
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Picks the engine a station comes from, and is the only place that decides.
  *
- * Two rules make the YouTube Music default safe. First, a chosen engine that is
- * not bound (a build without the extension) is simply absent, so the Stash engine
- * takes over — that keeps P1 behaviour-neutral on its own. Second, a chosen engine
- * that is bound but can't serve right now ([RadioEngine.available]: no linked
- * account, dead cookie) falls back the same way, so a fresh install plays stations
- * instead of showing "couldn't start radio".
+ * Two rules keep a second engine from ever being worse than none. A chosen engine that
+ * isn't bound (a build without the extension) is simply absent, so the Stash engine takes
+ * over. And a chosen engine that is bound but can't serve — no linked account, a cookie
+ * that has since died, a response YouTube changed shape under us — falls back the same
+ * way, because the alternative is the listener seeing "couldn't find similar songs" for a
+ * station the app can still build perfectly well on its own.
  */
 @Singleton
 class RadioEngines @Inject constructor(
@@ -24,15 +26,61 @@ class RadioEngines @Inject constructor(
 
     fun of(id: RadioEngineId): RadioEngine? = byId[id]
 
-    /** Every engine this build has, in preference order for a settings list. */
+    /** Every engine this build has, in a stable order for a settings list. */
     fun all(): List<RadioEngine> = RadioEngineId.entries.mapNotNull(byId::get)
 
-    /** The engine to build a station with: the chosen one when it can serve, else the Stash engine. */
-    suspend fun active(): RadioEngine {
+    /** The engine a station will be built with right now: the chosen one when it can serve, else Stash's. */
+    suspend fun active(): RadioEngine = engineToServe() ?: error(NO_ENGINE)
+
+    /**
+     * A station's first batch, with the fallback applied to the *attempt* rather than to the
+     * choice: the chosen engine is tried, and the Stash engine builds the station only if
+     * that came back empty or threw.
+     *
+     * This is the difference that matters in the field. `available()` can only answer what is
+     * knowable before the call — an account is linked — and a linked account whose cookie has
+     * since expired, or a `/next` answer that no longer parses, is only discovered by asking.
+     * Without this, both of those read to the listener as "this song has nothing similar",
+     * which is a lie the app has no way to walk back.
+     */
+    suspend fun start(seed: RadioSeed): Pair<RadioStation, List<Track>> {
+        val primary = engineToServe()
+        if (primary == null) {
+            // Nothing bound at all: the Stash engine is meant to always be there, so say so.
+            error(NO_ENGINE)
+        }
+        val attempted = attempt { primary.start(seed) }
+        if (attempted != null && attempted.second.isNotEmpty()) return attempted
+
+        // Its own miss is the answer: there is no second graph to ask.
+        if (primary.id == RadioEngineId.STASH) return attempted ?: (emptyStation() to emptyList())
+
+        val fallback = of(RadioEngineId.STASH) ?: return attempted ?: (emptyStation() to emptyList())
+        return attempt { fallback.start(seed) } ?: (emptyStation() to emptyList())
+    }
+
+    /** The engine that should build a station now, or null when nothing is bound. */
+    private suspend fun engineToServe(): RadioEngine? {
         val chosen = of(preference.current())
-        if (chosen != null && chosen.available()) return chosen
+        if (chosen != null && attempt { chosen.available() } == true) return chosen
         return of(RadioEngineId.STASH) ?: chosen
-            ?: error("No radio engine is bound: the Stash engine must always be in the graph")
+    }
+
+    /**
+     * [block], with a failure read as "no answer" — except cancellation, which must never be
+     * swallowed: a station being abandoned (the listener started something else) is not a
+     * reason to build one anyway.
+     */
+    private suspend inline fun <T> attempt(block: () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun emptyStation(): RadioStation = object : RadioStation {
+        override suspend fun nextBatch(): List<Track> = emptyList()
     }
 
     companion object {
@@ -42,5 +90,7 @@ class RadioEngines @Inject constructor(
          */
         fun single(engine: RadioEngine): RadioEngines =
             RadioEngines(setOf(engine), RadioEnginePreference.Stash)
+
+        private const val NO_ENGINE = "No radio engine is bound: the Stash engine must always be in the graph"
     }
 }

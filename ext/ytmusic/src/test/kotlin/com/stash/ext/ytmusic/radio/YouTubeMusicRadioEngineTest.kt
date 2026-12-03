@@ -189,6 +189,50 @@ class YouTubeMusicRadioEngineTest {
         assertEquals(null, track.albumArtUrl)
     }
 
+    /**
+     * YouTube titles the seed row its own way, so it must be relabelled: the player finds the
+     * seed by title and artist to splice the station around what is already playing, and an
+     * unrecognised seed is what makes a station repeat the song and shift the queue by one.
+     */
+    @Test
+    fun `the seed row carries the seed's own title and artist`() = runTest {
+        coEvery { yt.startRadio("seedVid", "RDAMVMseedVid", null) } returns RadioQueuePage(
+            listOf(
+                summary("seedVid", title = "Dreams - 2004 Remaster", artist = "Fleetwood Mac"),
+                summary("other", title = "The Chain", artist = "Fleetwood Mac"),
+            ),
+            "TOKEN",
+        )
+
+        val tracks = engine().start(RadioSeed.Song("Dreams", "Fleetwood Mac", ytVideoId = "seedVid")).second
+
+        assertEquals("Dreams", tracks[0].title)
+        assertEquals("Fleetwood Mac", tracks[0].artist)
+        // Only the seed row: the rest of the station keeps what YouTube called it.
+        assertEquals("The Chain", tracks[1].title)
+    }
+
+    /** A seeded-but-absent row changes nothing, and a station's other rows are never renamed. */
+    @Test
+    fun `a station that does not list its seed is left alone`() = runTest {
+        coEvery { yt.startRadio("seedVid", "RDAMVMseedVid", null) } returns RadioQueuePage(
+            listOf(summary("other", title = "The Chain", artist = "Fleetwood Mac")),
+            "TOKEN",
+        )
+
+        val tracks = engine().start(RadioSeed.Song("Dreams", "Fleetwood Mac", ytVideoId = "seedVid")).second
+
+        assertEquals("The Chain", tracks.single().title)
+    }
+
+    /** Cancellation must end the station, not be read as "no more songs". */
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun `a cancelled start is not swallowed`() = runTest {
+        coEvery { yt.startRadio(any(), any(), any()) } throws kotlinx.coroutines.CancellationException("gone")
+
+        engine().start(RadioSeed.Song("Title", "Artist", ytVideoId = "seedVid"))
+    }
+
     /** A page that doesn't parse, or a client that throws, ends the station rather than crashing the player. */
     @Test
     fun `a failing continuation ends the station quietly`() = runTest {
