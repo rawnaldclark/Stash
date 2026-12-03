@@ -32,6 +32,14 @@ class SessionLifeViewModel @Inject constructor(
     private val _feed = MutableStateFlow(Feed())
     internal val feed: StateFlow<Feed> = _feed.asStateFlow()
 
+    private val _activity = MutableStateFlow(ActivityLog())
+
+    /** Everything the room did this session, newest first ([ActivityLog]): the host's See all. */
+    internal val activity: StateFlow<ActivityLog> = _activity.asStateFlow()
+
+    /** Requests already in [activity], so a list that comes again adds nothing. */
+    private val requestsSeen = HashSet<String>()
+
     private val _greet = MutableStateFlow(false)
 
     /** True for a listener's first [GREET_MS] in a session: "Hi all" is lit in the tray. */
@@ -64,6 +72,8 @@ class SessionLifeViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .collectLatest { entered ->
                     _feed.value = Feed()
+                    _activity.value = ActivityLog()
+                    requestsSeen.clear()
                     energyAt.clear()
                     countEnergy()
                     favouriteSaid = -1
@@ -81,12 +91,14 @@ class SessionLifeViewModel @Inject constructor(
                 if (said.from != room.myId) energised()
                 if (said.phrase !in RoomProtocol.PHRASES) return@collect // a newer app's: nothing to show
                 add(FeedLine.Said(nameOf(room, said.from), said.phrase))
+                note(RoomActivity.Kind.PHRASE, said.from, nameOf(room, said.from), said.phrase)
             }
         }
         viewModelScope.launch {
             controller.reactions.collect { reaction ->
                 val room = session() ?: return@collect
                 if (reaction.from != room.myId) energised()
+                if (faceText(reaction.emoji) != null) note(RoomActivity.Kind.FACE, reaction.from, nameOf(room, reaction.from), reaction.emoji)
             }
         }
         viewModelScope.launch {
@@ -102,12 +114,18 @@ class SessionLifeViewModel @Inject constructor(
                     // A regular is greeted as one: the room marks them in its members.
                     val regular = room.members.firstOrNull { it.id == event.memberId }?.regular == true
                     add(if (regular) FeedLine.Back(event.name) else FeedLine.Joined(event.name))
+                    note(RoomActivity.Kind.JOIN, event.memberId, event.name?.takeIf(String::isNotBlank), "")
                 }
             }
         }
         viewModelScope.launch {
             controller.state.collect { state ->
                 val room = (state as? ListenTogetherState.InRoom)?.takeIf { it.session != null } ?: return@collect
+                // Each request once, as it arrives (the host and co-hosts see everyone's; a listener, their own).
+                for (r in room.requests) {
+                    if (!requestsSeen.add(r.id)) continue
+                    note(RoomActivity.Kind.REQUEST, r.from, nameOf(room, r.from), "${r.track.title} · ${r.track.artist}")
+                }
                 // "Last song", once each time the host calls it.
                 val last = room.session?.lastSong == true
                 if (last && !lastSongSaid) add(FeedLine.LastSong)
@@ -148,6 +166,9 @@ class SessionLifeViewModel @Inject constructor(
         (room.members.firstOrNull { it.id == id }?.name ?: room.names[id])?.takeIf(String::isNotBlank)
 
     private fun add(line: FeedLine) = _feed.update { it.add(line, clock()) }
+
+    private fun note(kind: RoomActivity.Kind, who: String, name: String?, what: String) =
+        _activity.update { it.add(kind, who, name, what, clock()) }
 
     /** Says a phrase. The first one a newcomer says puts "Hi all"'s light out. */
     fun say(phrase: String) {

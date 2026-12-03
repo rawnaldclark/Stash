@@ -8,6 +8,7 @@ import com.stash.core.media.listen.SessionEvent
 import com.stash.core.media.listen.SessionRole
 import com.stash.core.model.listen.RoomMember
 import com.stash.core.model.listen.RoomProtocol
+import com.stash.core.model.listen.RoomRequest
 import com.stash.core.model.listen.ServerMessage
 import com.stash.core.model.listen.SessionInfo
 import com.stash.core.model.listen.SongStats
@@ -253,6 +254,59 @@ class SessionLifeTest {
         state.value = room(host = true)
         val vm = SessionLifeViewModel(controller); runCurrent()
         assertThat(vm.greet.value).isFalse()
+    }
+
+    // ── what the room did, kept for the session (the host's See all) ──────
+
+    @Test fun `the activity log keeps the newest first and stops at its cap`() {
+        var log = ActivityLog()
+        log = log.add(RoomActivity.Kind.JOIN, "b", "Ben", "", 1)
+        log = log.add(RoomActivity.Kind.FACE, "b", "Ben", "k:cool", 2)
+        assertThat(log.items.map { it.kind }).containsExactly(RoomActivity.Kind.FACE, RoomActivity.Kind.JOIN).inOrder()
+        repeat(ActivityLog.MAX + 20) { log = log.add(RoomActivity.Kind.PHRASE, "b", "Ben", "tune", 10L + it) }
+        assertThat(log.items).hasSize(ActivityLog.MAX)
+        assertThat(log.items.first().at).isEqualTo(10L + ActivityLog.MAX + 19)
+        assertThat(log.items.map { it.id }.toSet()).hasSize(ActivityLog.MAX)
+    }
+
+    @Test fun `minutes ago, never below none`() {
+        assertThat(minutesAgo(0, 59_000)).isEqualTo(0)
+        assertThat(minutesAgo(0, 3 * 60_000)).isEqualTo(3)
+        assertThat(minutesAgo(0, 65 * 60_000)).isEqualTo(65)
+        assertThat(minutesAgo(10_000, 0)).isEqualTo(0)
+    }
+
+    @Test fun `faces, phrases, arrivals and each request go into the session's activity, newest first`() = runTest(dispatcher) {
+        val request = RoomRequest("r1", "b", SharedTrack("Dreams", "The Cranberries"))
+        state.value = room(host = true)
+        val vm = SessionLifeViewModel(controller); runCurrent()
+        events.tryEmit(SessionEvent(SessionEvent.Kind.JOINED, "x", "Jo")); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:cool")); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "🔥")); runCurrent() // not a face: nothing to show
+        said.tryEmit(ServerMessage.Said("gone", "chills")); runCurrent()
+        state.value = room(host = true).copy(requests = listOf(request)); runCurrent()
+        // The same list again (another state change) adds nothing.
+        state.value = room(host = true).copy(requests = listOf(request), onAir = true); runCurrent()
+        assertThat(vm.activity.value.items.map { Triple(it.kind, it.name, it.what) }).containsExactly(
+            Triple(RoomActivity.Kind.REQUEST, "Ben", "Dreams · The Cranberries"),
+            Triple(RoomActivity.Kind.PHRASE, "Sam", "chills"),
+            Triple(RoomActivity.Kind.FACE, "Ben", "k:cool"),
+            Triple(RoomActivity.Kind.JOIN, "Jo", ""),
+        ).inOrder()
+        // The feed under the crowd is as it was: it never shows faces.
+        assertThat(lines(vm)).containsExactly(FeedLine.Joined("Jo"), FeedLine.Said("Sam", "chills")).inOrder()
+    }
+
+    @Test fun `a new session starts with no activity, and a private room keeps none`() = runTest(dispatcher) {
+        state.value = room(host = true)
+        val vm = SessionLifeViewModel(controller); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:cool")); runCurrent()
+        assertThat(vm.activity.value.items).hasSize(1)
+        state.value = room(host = true, code = "NEWROOM1"); runCurrent()
+        assertThat(vm.activity.value.items).isEmpty()
+        state.value = room(host = true, code = "NEWROOM1", session = null); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:cool")); runCurrent()
+        assertThat(vm.activity.value.items).isEmpty()
     }
 
     @Test fun `a save is told to the room`() = runTest(dispatcher) {
