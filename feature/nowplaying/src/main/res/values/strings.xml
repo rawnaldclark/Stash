@@ -254,6 +254,24 @@
     </plurals>
     <!-- A regular arriving. %1$s: their name -->
     <string name="life_back">%1$s is back</string>
+    <!-- The host's room: everything the room did this session (owner 12-02). %1$d: how many things -->
+    <string name="activity_see_all">See all %1$d</string>
+    <!-- The sheet's title. %1$d: how many things -->
+    <string name="activity_title">Everything so far · %1$d</string>
+    <!-- One line of it, after the person's name: they sent a face -->
+    <string name="activity_reacted">reacted</string>
+    <!-- …they said one of the room's phrases -->
+    <string name="activity_said">said</string>
+    <!-- …they arrived -->
+    <string name="activity_joined">tuned in</string>
+    <!-- …they asked for a song -->
+    <string name="activity_asked">asked for</string>
+    <!-- When: under a minute ago -->
+    <string name="activity_now">now</string>
+    <!-- %1$d: minutes ago -->
+    <string name="activity_minutes">%1$d min</string>
+    <!-- %1$d: hours; %2$s: minutes, two digits ("1 h 05") -->
+    <string name="activity_hours">%1$d h %2$s</string>
     <!-- The host is ending the session after the song that\'s playing -->
     <string name="life_last_song">Last song</string>
     <plurals name="life_saved">
