@@ -28,6 +28,9 @@ class StreamErrorCascadeGuard(
 
     private var consecutiveErrors: Int = 0
 
+    /** The errors counted since playback last started: what a halt at the end of the queue reports. */
+    val consecutiveErrorCount: Int get() = consecutiveErrors
+
     /**
      * The item that has already spent its one same-track retry. Kept across
      * [onPlaybackStarted] on purpose: a track that reaches READY and then errors

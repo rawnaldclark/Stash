@@ -4089,7 +4089,13 @@ class PlayerRepositoryImpl @Inject constructor(
                 note("REMOTE → $verdict")
                 Log.w(TAG, "onPlayerError: '$failingTitle' failed on the browser — verdict=$verdict")
                 when (val v = verdict) {
-                    StreamErrorCascadeGuard.Verdict.RetrySameItem, StreamErrorCascadeGuard.Verdict.Recover -> controller?.recoverOrStop(resume)
+                    StreamErrorCascadeGuard.Verdict.RetrySameItem, StreamErrorCascadeGuard.Verdict.Recover ->
+                        if (controller?.recoverOrStop(resume) == true) {
+                            // The last song failed: stopped, and said why.
+                            _streamingHaltedEvents.tryEmit(
+                                StreamingHaltedEvent(failingTitle = failingTitle, consecutiveErrorCount = cascadeGuard.consecutiveErrorCount),
+                            )
+                        }
                     is StreamErrorCascadeGuard.Verdict.Halt -> {
                         controller?.pause()
                         _streamingHaltedEvents.tryEmit(StreamingHaltedEvent(failingTitle = failingTitle, consecutiveErrorCount = v.consecutiveErrors))
@@ -4197,7 +4203,11 @@ class PlayerRepositoryImpl @Inject constructor(
                     // the queue. `origin` is logged so a diagnostics capture reveals
                     // which source (kennyy/squid/youtube) served the bad URL.
                     val verdict = cascadeGuard.onError(current?.mediaId)
-                    note("STREAMING_CASCADE → $verdict")
+                    // A speaker that failed the song (it couldn't fetch or play it, or the phone couldn't get it
+                    // ready for it) is counted like a failed stream, but the diagnostics and the halt notice say
+                    // it was the speaker: "streaming is failing" sent #918's reporter the wrong way.
+                    val onSpeaker = com.stash.core.media.cast.CastSessionPlayer.isCastError(error) && !playsOnBrowser
+                    note("STREAMING_CASCADE${if (onSpeaker) " (speaker)" else ""} → $verdict")
                     Log.w(
                         TAG,
                         "onPlayerError: '$failingTitle' code=${error.errorCode} " +
@@ -4243,13 +4253,25 @@ class PlayerRepositoryImpl @Inject constructor(
                                 ?.let { streamUrlCache.invalidate(it) }
                             controller?.retryCurrentItem(resume)
                         }
-                        StreamErrorCascadeGuard.Verdict.Recover -> controller?.recoverOrStop(resume)
+                        StreamErrorCascadeGuard.Verdict.Recover -> if (controller?.recoverOrStop(resume) == true) {
+                            // The last song in the queue failed: nothing to skip to, so playback stopped. Without
+                            // the notice the listener saw only a play button and couldn't tell a failure from the
+                            // queue's end, and play just failed the same song again (#918's test run).
+                            _streamingHaltedEvents.tryEmit(
+                                StreamingHaltedEvent(
+                                    failingTitle = failingTitle,
+                                    consecutiveErrorCount = cascadeGuard.consecutiveErrorCount,
+                                    onSpeaker = onSpeaker,
+                                ),
+                            )
+                        }
                         is StreamErrorCascadeGuard.Verdict.Halt -> {
                             controller?.pause()
                             _streamingHaltedEvents.tryEmit(
                                 StreamingHaltedEvent(
                                     failingTitle = failingTitle,
                                     consecutiveErrorCount = v.consecutiveErrors,
+                                    onSpeaker = onSpeaker,
                                 ),
                             )
                         }
@@ -4369,17 +4391,19 @@ class PlayerRepositoryImpl @Inject constructor(
      * Skips a failed song: the next one is prepared, and plays only when the failed one was playing ([resume]). A song that
      * failed while paused leaves the next one ready and paused: an error never starts playback by itself.
      */
-    private fun MediaController.recoverOrStop(resume: Boolean) {
-        if (listenTogetherOwnsQueue) return
+    /** Skips to the next song, or stops at the end of the queue. True when it stopped: the caller says why. */
+    private fun MediaController.recoverOrStop(resume: Boolean): Boolean {
+        if (listenTogetherOwnsQueue) return false
         if (hasNextMediaItem()) {
             seekToNextMediaItem()
             prepare()
             if (resume) play()
-        } else {
-            // End of queue — let the player stop cleanly rather than
-            // looping on the same broken item.
-            stop()
+            return false
         }
+        // End of queue — let the player stop cleanly rather than
+        // looping on the same broken item.
+        stop()
+        return true
     }
 
     /**

@@ -293,7 +293,11 @@ class MainActivity : AppCompatActivity() {
                     merge(
                         playerRepository.userMessages,
                         halts.drop(halts.replayCache.size)
-                            .map { "Streaming is failing — try a downloaded track or check your connection" },
+                            .map { halt ->
+                                // A speaker's failures are its own (#918): this phone's streaming may be fine.
+                                if (halt.onSpeaker) context.getString(R.string.cast_speaker_failing)
+                                else "Streaming is failing — try a downloaded track or check your connection"
+                            },
                         // A service stopped taking this phone's sign-in: the likes wait, and Settings says so under
                         // the switch; this says it once, now, so a background heart's failure doesn't go unseen.
                         likeCoordinator.mirrorFailures.map { context.getString(R.string.like_mirror_signed_out, it.serviceName) },

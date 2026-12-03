@@ -406,4 +406,32 @@ class CastMediaServerTest {
         assertThat(sniff(0x1A, 0x45, 0xDF, 0xA3)).isEqualTo("audio/webm")
         assertThat(sniff(1, 2, 3, 4)).isNull()
     }
+
+    @Test fun `a manifest where a song should be is refused, not sent as audio (#918)`() {
+        val events = mutableListOf<String>()
+        val mpd = "<?xml version=\"1.0\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\"></MPD>".toByteArray()
+        val manifests = CastMediaServer(
+            audioSource = { ByteArrayDataSource(mpd) },
+            artworkSource = { ByteArrayDataSource(song) },
+            bindAddress = { InetAddress.getLoopbackAddress() },
+            onEvent = { events += it },
+        )
+        try {
+            manifests.start()
+            val url = manifests.audioUrl(Uri.parse("https://cdn.test/dash/td/1.mpd"), payload = null)!!
+
+            assertThat(request(url, range = "bytes=0-").status).isEqualTo(502)
+            assertThat(events).contains("server: a song's source is a manifest or playlist, not audio")
+        } finally {
+            manifests.stop()
+        }
+    }
+
+    @Test fun `manifests and playlists are told from audio`() {
+        fun manifest(text: String) = text.toByteArray().let { CastMediaServer.isManifest(it, it.size) }
+        assertThat(manifest("<?xml version=\"1.0\"?><MPD/>")).isTrue()
+        assertThat(manifest("﻿  <MPD type=\"static\"/>")).isTrue() // a byte-order mark first
+        assertThat(manifest("#EXTM3U\n#EXT-X-VERSION:3")).isTrue()
+        assertThat(CastMediaServer.isManifest(song, song.size)).isFalse()
+    }
 }
