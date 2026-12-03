@@ -96,22 +96,32 @@ class DefaultSessionCatalog @Inject constructor(
         val rawId = item.mediaId.toLongOrNull() ?: extras?.getLong(EXTRA_TRACK_ID, 0L) ?: 0L
         if (isScannedTrackId(rawId)) return@withContext null
         val id = item.mediaId.toLongOrNull()?.takeIf { it > 0 } ?: extras?.getLong(EXTRA_TRACK_ID, -1L)?.takeIf { it > 0 }
+        // The cover the player shows (a search or radio row's thumbnail), when the row has none of its own to send.
+        val shown = item.mediaMetadata.artworkUri?.toString()?.takeIf(ShareConfig::isAllowedCover)
         id?.let { trackDao.getById(it) }?.let { row ->
             val shared = row.toDomain().toSharedTrackWithArt()
             own[shared.copy(artUrl = null)] = row.id
-            return@withContext shared
+            return@withContext shared.copy(artUrl = shared.artUrl ?: shown ?: youtubeCover(shared.youtubeId))
         }
         // Radio and search rows can carry synthetic ids with no Room row: fall back to the metadata.
         val title = item.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() } ?: return@withContext null
         val artist = item.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() } ?: return@withContext null
+        val youtubeId = extras?.getString(EXTRA_TRACK_YOUTUBE_ID)
         SharedTrack(
             title = title,
             artist = artist,
             durationMs = extras?.getLong(EXTRA_TRACK_DURATION_MS, 0L)?.takeIf { it > 0 },
-            youtubeId = extras?.getString(EXTRA_TRACK_YOUTUBE_ID),
-            artUrl = item.mediaMetadata.artworkUri?.toString()?.takeIf(ShareConfig::isAllowedCover),
+            youtubeId = youtubeId,
+            artUrl = shown ?: youtubeCover(youtubeId),
         )
     }
+
+    /**
+     * A song with no cover link but a YouTube id: its video's thumbnail, as the room itself gives such a song (share Worker
+     * room.js `withCover`), so the listeners and Live now never show a blank square.
+     */
+    private fun youtubeCover(youtubeId: String?): String? =
+        youtubeId?.takeIf { YOUTUBE_ID.matches(it) }?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
 
     override suspend fun radioAfter(track: SharedTrack): List<SharedTrack> = try {
         val (_, batch) = radioGenerator.start(RadioSeed.Song(track.title, track.artist, track.youtubeId))
@@ -128,6 +138,7 @@ class DefaultSessionCatalog @Inject constructor(
     private companion object {
         const val TAG = "ListenTogether"
         const val MAX_STATION = 200
+        val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{11}")
         const val MAX_LENGTH_GAP_MS = 2_000L
     }
 }

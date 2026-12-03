@@ -129,6 +129,19 @@ class DefaultSessionCatalogTest {
         assertThat(catalog.sharedTrackFor(MediaItem.Builder().setMediaId("4").build())!!.artUrl).isNull()
     }
 
+    @Test fun `a row with no cover sends the one the player shows, else its video's thumbnail`() = runTest {
+        val shown = "https://lh3.googleusercontent.com/abc=w544-h544"
+        coEvery { trackDao.getById(5) } returns TrackEntity(id = 5, title = "Zombie", artist = "The Cranberries", youtubeId = "6Ejga4kJUts")
+        val withArt = MediaItem.Builder().setMediaId("5")
+            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setArtworkUri(android.net.Uri.parse(shown)).build()).build()
+        assertThat(catalog.sharedTrackFor(withArt)!!.artUrl).isEqualTo(shown)
+        assertThat(catalog.sharedTrackFor(MediaItem.Builder().setMediaId("5").build())!!.artUrl)
+            .isEqualTo("https://i.ytimg.com/vi/6Ejga4kJUts/hqdefault.jpg")
+        // ...and the song still plays its own row when it comes back from the room.
+        val made = catalog.sharedTrackFor(withArt)!!
+        assertThat(catalog.mediaItemFor(made)!!.mediaId).isEqualTo("5")
+    }
+
     @Test fun `our own song, echoed back with an adder and its cover, still plays its row`() = runTest {
         coEvery { trackDao.getById(3) } returns TrackEntity(id = 3, title = "Home Row", artist = "Me", albumArtUrl = "https://i.scdn.co/image/aa")
         val made = catalog.sharedTrackFor(MediaItem.Builder().setMediaId("3").build())!!
