@@ -80,17 +80,21 @@ fun RecapDoorCard(
     offer: RecapOffer,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    title: String = offer.title,
-    eyebrow: String? = "Recap",
+    title: String = androidx.compose.ui.res.stringResource(
+        if (offer.soFar) com.stash.feature.listening.R.string.recap_door_title_so_far else com.stash.feature.listening.R.string.recap_door_title,
+        offer.period.name(),
+    ),
+    eyebrow: String? = androidx.compose.ui.res.stringResource(com.stash.feature.listening.R.string.recap_door_eyebrow),
 ) {
     val colors = StashTheme.extendedColors
     val roles = rememberCoverRoles(offer.art, Ground.DARK)
     val accent by animateColorAsState(roles.accent, tween(600), label = "accent")
+    val description = androidx.compose.ui.res.stringResource(com.stash.feature.listening.R.string.recap_door_cd, title, offer.subtitle)
     Surface(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .semantics(mergeDescendants = true) { contentDescription = "$title, ${offer.subtitle}. Opens your recap." },
+            .semantics(mergeDescendants = true) { contentDescription = description },
         shape = MaterialTheme.shapes.large,
         color = Color.Transparent,
     ) {

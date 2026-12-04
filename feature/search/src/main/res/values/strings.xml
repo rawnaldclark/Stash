@@ -37,4 +37,11 @@
     <string name="mood_offline">Offline plays only your downloads. Switch to Online to browse moods and genres.</string>
     <!-- TalkBack for a song card on a genre's page. %1$s is its title, %2$s its artist. -->
     <string name="mood_song_card">%1$s by %2$s</string>
+
+    <!-- The search field's hint, before anything is typed. -->
+    <string name="search_hint">Songs, artists, albums…</string>
+    <!-- Headers over the kinds of search results (also "Albums" on an artist's page). -->
+    <string name="search_section_songs">Songs</string>
+    <string name="search_section_artists">Artists</string>
+    <string name="search_section_albums">Albums</string>
 </resources>

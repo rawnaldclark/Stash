@@ -1,5 +1,7 @@
 package com.stash.feature.library
 
+import androidx.annotation.StringRes
+
 /**
  * The on-screen name of an active Songs source filter ("FLAC ×" above the list, "No FLAC
  * songs…" when it empties it); null for [SourceFilter.ALL], which filters nothing.
@@ -60,8 +62,8 @@ internal fun noMatchMessage(noun: String, query: String, filter: SourceFilter = 
  * @property connectFirst True: the main button opens Settings › Accounts. False: the Sync tab.
  */
 internal data class EmptyLibraryPrompt(
-    val body: String,
-    val primaryLabel: String,
+    @StringRes val body: Int,
+    @StringRes val primaryLabel: Int,
     val connectFirst: Boolean,
 )
 
@@ -69,16 +71,14 @@ internal fun emptyLibraryPrompt(anyServiceConnected: Boolean): EmptyLibraryPromp
     if (anyServiceConnected) {
         EmptyLibraryPrompt(
             // Not "songs you download": in Stream only this tab lists every synced song.
-            body = "Songs from the playlists you sync show up here. You can also find songs " +
-                "in Search, or import audio files from this phone.",
-            primaryLabel = "Sync your playlists",
+            body = R.string.library_empty_body_connected,
+            primaryLabel = R.string.library_empty_sync,
             connectFirst = false,
         )
     } else {
         EmptyLibraryPrompt(
-            body = "Connect Spotify or YouTube Music and your playlists' songs show up here. " +
-                "You can also find songs in Search, or import audio files from this phone.",
-            primaryLabel = "Connect a music service",
+            body = R.string.library_empty_body_not_connected,
+            primaryLabel = R.string.library_empty_connect,
             connectFirst = true,
         )
     }

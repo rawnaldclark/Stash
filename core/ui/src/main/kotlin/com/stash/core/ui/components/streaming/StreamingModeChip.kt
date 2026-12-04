@@ -74,7 +74,9 @@ fun StreamingModeChip(
             modifier = Modifier.size(14.dp),
         )
         Text(
-            text = if (streamingEnabled) "Online" else "Offline",
+            text = androidx.compose.ui.res.stringResource(
+                if (streamingEnabled) com.stash.core.ui.R.string.mode_online else com.stash.core.ui.R.string.mode_offline,
+            ),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
         )

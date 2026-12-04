@@ -20,4 +20,26 @@
     <string name="library_playlist_deleted_on_all_devices">It\'s deleted on all your devices.</string>
     <!-- Remove a playlist from the library, signed in to a Stash account: it goes on every device too. Under the dialog's text. -->
     <string name="library_playlist_removed_on_all_devices">It\'s removed on all your devices.</string>
+
+    <!-- Library's tab chips, in a row at the top: Songs / Liked / Playlists / Artists / Albums. Short. -->
+    <string name="library_tab_songs">Songs</string>
+    <string name="library_tab_liked">Liked</string>
+    <string name="library_tab_playlists">Playlists</string>
+    <string name="library_tab_artists">Artists</string>
+    <string name="library_tab_albums">Albums</string>
+
+    <!-- Library with no songs at all: the title, then a line saying how songs arrive, then three buttons. -->
+    <string name="library_empty_title">No songs yet</string>
+    <!-- The line, once Spotify or YouTube Music is connected. -->
+    <string name="library_empty_body_connected">Songs from the playlists you sync show up here. You can also find songs in Search, or import audio files from this phone.</string>
+    <!-- The line, with no music service connected yet. -->
+    <string name="library_empty_body_not_connected">Connect Spotify or YouTube Music and your playlists\' songs show up here. You can also find songs in Search, or import audio files from this phone.</string>
+    <!-- Main button with a service connected: opens the Sync tab. -->
+    <string name="library_empty_sync">Sync your playlists</string>
+    <!-- Main button with no service connected: opens the accounts page. -->
+    <string name="library_empty_connect">Connect a music service</string>
+    <!-- Second button: opens the Search tab. -->
+    <string name="library_empty_search">Find songs in Search</string>
+    <!-- Third button: imports audio files already on the phone. -->
+    <string name="library_empty_import">Import from this phone</string>
 </resources>

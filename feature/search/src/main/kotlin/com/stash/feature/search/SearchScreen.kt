@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -330,7 +331,7 @@ private fun SearchBar(
             .onFocusChanged { onFocusChanged(it.isFocused) },
         placeholder = {
             Text(
-                text = "Songs, artists, albums…",
+                text = stringResource(R.string.search_hint),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
@@ -592,7 +593,7 @@ private fun SectionedResultsList(
                     }
                 }
                 is SearchResultSection.Songs -> {
-                    item(key = "songs_header") { SectionHeader("Songs") }
+                    item(key = "songs_header") { SectionHeader(stringResource(R.string.search_section_songs)) }
                     items(section.tracks, key = { "song_" + it.videoId }) { t ->
                         val item = t.toSearchResultItem()
                         // Warm the lossless URL cache for each song row as it
@@ -623,7 +624,7 @@ private fun SectionedResultsList(
                     }
                 }
                 is SearchResultSection.Artists -> {
-                    item(key = "artists_header") { SectionHeader("Artists") }
+                    item(key = "artists_header") { SectionHeader(stringResource(R.string.search_section_artists)) }
                     item(key = "artists_row") {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -640,7 +641,7 @@ private fun SectionedResultsList(
                     }
                 }
                 is SearchResultSection.Albums -> {
-                    item(key = "albums_header") { SectionHeader("Albums") }
+                    item(key = "albums_header") { SectionHeader(stringResource(R.string.search_section_albums)) }
                     item(key = "albums_row") {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -1,17 +1,18 @@
 package com.stash.app.navigation
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import com.stash.core.ui.icons.StashNavIcons
 import kotlinx.serialization.Serializable
 
-enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon: ImageVector, val label: String, val route: Any) {
+enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon: ImageVector, @StringRes val label: Int, val route: Any) {
     // One Iconsax "Broken" glyph per tab for both states, as in Namida; the bar tints it.
-    HOME(StashNavIcons.Home, StashNavIcons.Home, "Home", HomeRoute),
-    LIBRARY(StashNavIcons.Library, StashNavIcons.Library, "Library", LibraryRoute),
-    SEARCH(StashNavIcons.Search, StashNavIcons.Search, "Search", SearchRoute),
-    SYNC(StashNavIcons.Sync, StashNavIcons.Sync, "Sync", SyncRoute),
-    SETTINGS(StashNavIcons.Settings, StashNavIcons.Settings, "Settings", SettingsRoute),
+    HOME(StashNavIcons.Home, StashNavIcons.Home, com.stash.app.R.string.nav_home, HomeRoute),
+    LIBRARY(StashNavIcons.Library, StashNavIcons.Library, com.stash.app.R.string.nav_library, LibraryRoute),
+    SEARCH(StashNavIcons.Search, StashNavIcons.Search, com.stash.app.R.string.nav_search, SearchRoute),
+    SYNC(StashNavIcons.Sync, StashNavIcons.Sync, com.stash.app.R.string.nav_sync, SyncRoute),
+    SETTINGS(StashNavIcons.Settings, StashNavIcons.Settings, com.stash.app.R.string.nav_settings, SettingsRoute),
 }
 
 @Serializable data object HomeRoute

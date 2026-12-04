@@ -164,7 +164,7 @@ fun ListeningStatsScreen(
                 item(key = "recap") {
                     RecapDoorCard(
                         offer = offer,
-                        eyebrow = "Watch your recap",
+                        eyebrow = androidx.compose.ui.res.stringResource(com.stash.feature.listening.R.string.recap_door_eyebrow_watch),
                         onClick = { onOpenRecap(offer.period.kind, offer.period.year, offer.period.monthArg) },
                         modifier = Modifier.padding(start = Gutter, end = Gutter, top = 16.dp),
                     )
