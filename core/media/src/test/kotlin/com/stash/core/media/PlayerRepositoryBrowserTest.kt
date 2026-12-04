@@ -173,7 +173,62 @@ class PlayerRepositoryBrowserTest {
         assertThat(repo.streamingHaltedEvents.replayCache.single().consecutiveErrorCount).isEqualTo(3)
     }
 
+    @Test
+    fun `a browser that fails the last song stops and says why`() = runTest {
+        val repo = repo()
+        onBrowser()
+        every { controller.currentMediaItem } returns downloaded(42L)
+        every { controller.hasNextMediaItem() } returns false
+
+        repo.playerListener.onPlayerError(remoteError)
+
+        verify { controller.stop() }
+        val halt = repo.streamingHaltedEvents.replayCache.single()
+        assertThat(halt.consecutiveErrorCount).isEqualTo(1)
+        assertThat(halt.onSpeaker).isFalse()
+    }
+
+    // ── A song a speaker couldn't play (#918) ─────────────────────────
+
+    @Test
+    fun `a speaker that fails the last song in the queue stops and says it was the speaker`() = runTest {
+        val repo = repo()
+        every { controller.currentMediaItem } returns placeholder(42L)
+        every { controller.hasNextMediaItem() } returns false
+
+        repo.playerListener.onPlayerError(speakerError) // retried in place: no notice yet
+        assertThat(repo.streamingHaltedEvents.replayCache).isEmpty()
+        repo.playerListener.onPlayerError(speakerError) // failed again, and there is no next song
+
+        verify { controller.stop() }
+        verify(exactly = 0) { controller.seekToNextMediaItem() }
+        val halt = repo.streamingHaltedEvents.replayCache.single()
+        assertThat(halt.onSpeaker).isTrue()
+        assertThat(halt.consecutiveErrorCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `a speaker that fails a song with more after it skips it, with no notice`() = runTest {
+        val repo = repo()
+        every { controller.currentMediaItem } returns placeholder(42L)
+        every { controller.hasNextMediaItem() } returns true
+
+        repeat(2) { repo.playerListener.onPlayerError(speakerError) }
+
+        verify(exactly = 1) { controller.seekToNextMediaItem() }
+        verify(exactly = 0) { controller.stop() }
+        assertThat(repo.streamingHaltedEvents.replayCache).isEmpty()
+    }
+
     private val remoteError = PlaybackException("The browser couldn't play it", null, PlaybackException.ERROR_CODE_REMOTE_ERROR)
+
+    /** As CastSessionPlayer reports a song its speaker couldn't play. */
+    private val speakerError = PlaybackException(
+        "The speaker couldn't play it",
+        null,
+        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        android.os.Bundle().apply { putBoolean(com.stash.core.media.cast.CastSessionPlayer.EXTRA_CAST_ERROR, true) },
+    )
 
     private fun placeholder(id: Long) = MediaItem.Builder()
         .setMediaId(id.toString())

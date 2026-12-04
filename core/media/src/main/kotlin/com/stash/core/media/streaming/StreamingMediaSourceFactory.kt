@@ -105,18 +105,26 @@ class StreamingMediaSourceFactory @Inject constructor(
      * the fLaC box's zero sample rate that made FragmentedMp4Extractor fail.
      */
     fun createDashMediaSource(mediaItem: MediaItem, mpdUrl: String, http: DataSource.Factory? = null): MediaSource {
-        // [http]: an add-on's DASH (its MPD and every segment) on the add-on media client, which
-        // refuses the user's own network (add-ons plan phase 4 §2.6).
+        val item = mediaItem.buildUpon()
+            .setUri(mpdUrl)
+            .setMimeType(MimeTypes.APPLICATION_MPD)
+            .build()
+        return DashMediaSource.Factory(dashDataSourceFactory(http)).createMediaSource(item)
+    }
+
+    /**
+     * What a DASH stream's manifest and segments are read on: [http] when given (an add-on's DASH, on
+     * the add-on media client, which refuses the user's own network: add-ons plan phase 4 §2.6), else
+     * plain HTTP. Gated by Download mode. The cast path reads a DASH song the same way when it
+     * flattens it for a speaker ([com.stash.core.media.cast.DashFlattener]).
+     */
+    fun dashDataSourceFactory(http: DataSource.Factory? = null): DataSource.Factory {
         val httpFactory = http ?: DefaultHttpDataSource.Factory()
             .setUserAgent("Stash/0.9.26")
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(30_000)
             .setAllowCrossProtocolRedirects(false)
-        val item = mediaItem.buildUpon()
-            .setUri(mpdUrl)
-            .setMimeType(MimeTypes.APPLICATION_MPD)
-            .build()
-        return DashMediaSource.Factory(DownloadModeGate.gate(httpFactory, { streamAllowed() })).createMediaSource(item)
+        return DownloadModeGate.gate(httpFactory, { streamAllowed() })
     }
 
     fun createHlsMediaSource(mediaItem: MediaItem, stream: StreamUrl): MediaSource {

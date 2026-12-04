@@ -312,6 +312,53 @@ class StashMediaSourceFactory(
         return localDataSourceFactory
     }
 
+    /** A DASH stream as a cast speaker gets it: the manifest, and the source its manifest and segments are read on. */
+    class CastDash(val mpdUrl: String, val http: DataSource.Factory)
+
+    /**
+     * The DASH stream [mediaItem] plays from, for a cast speaker (issue #918), or null when it plays from a
+     * file or a progressive stream, which [dataSourceFactoryFor] reads as is. The byte source can't read a
+     * manifest: the speaker would get the manifest's text and fail, or a placeholder's open would throw.
+     *
+     * A placeholder is resolved as [createMediaSource] would resolve it: a downloaded file first (null
+     * then), else its cached link or a fresh resolve, which lands in the cache for the byte source to open
+     * when it isn't DASH. Throws an [java.io.IOException] when the resolve finds nothing. Runs on
+     * [resolveScope]'s dispatcher; call from a coroutine.
+     */
+    suspend fun castDashFor(mediaItem: MediaItem): CastDash? {
+        val uri = mediaItem.localConfiguration?.uri ?: return null
+        if (uri.isRefusedStream()) return null
+        when (uri.scheme?.lowercase()) {
+            STASH_RESOLVE_SCHEME -> {
+                // Listen Together's override items play the host's recording, never a cached link: left to
+                // the byte source, as before.
+                if (isRowOverride(uri) || !streamAllowed()) return null
+                val trackId = uri.lastPathSegment?.toLongOrNull() ?: return null
+                val resolved = kotlinx.coroutines.withContext(resolveScope.coroutineContext) { resolveForSource(trackId, uri) }
+                if (resolved == null) {
+                    // A downloaded file plays as itself. Otherwise nothing answered.
+                    if (trackDao.getById(trackId)?.usableDownload(context) != null) return null
+                    throw java.io.IOException("stream resolve failed for track $trackId")
+                }
+                if (!resolved.isDash) return null
+                return CastDash(resolved.url, dashHttpFor(AddonPlayback.isAddonOrigin(resolved.origin)))
+            }
+            "http", "https" -> {
+                val isManifest = uri.path?.endsWith(".mpd") == true || isDashStream(mediaItem)
+                if (!isManifest) return null
+                return CastDash(uri.toString(), dashHttpFor(isAddonOrigin(mediaItem)))
+            }
+            else -> return null
+        }
+    }
+
+    /** An add-on's DASH on the add-on media client (or refused), any other on plain HTTP, as [createMediaSource] reads them. */
+    private fun dashHttpFor(addon: Boolean): DataSource.Factory = if (addon) {
+        addonSourceFactory?.let { streamingFactory.dashDataSourceFactory(it) } ?: unwiredAddonDataSourceFactory
+    } else {
+        streamingFactory.dashDataSourceFactory(null)
+    }
+
     /**
      * True for a stream in Download mode. A placeholder isn't refused here: it may be a
      * downloaded song queued before its file landed, and [LazyResolvingDataSource] refuses

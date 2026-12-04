@@ -490,6 +490,7 @@ class PlayerRepositoryGhostQueueTest {
         // Before the pause Weird Fishes failed three times: a retry in place, then two skips. One more
         // failure in a row would halt streaming.
         every { controller.currentMediaItem } returns item(4L)
+        every { controller.hasNextMediaItem() } returns true // songs follow it: skips, not a stop at the end
         repeat(3) { repo.playerListener.onPlayerError(streamError) }
         every { controller.currentMediaItem } answers { timelineItems.getOrNull(timelineCurrent) }
 

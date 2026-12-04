@@ -228,9 +228,9 @@ class CastSessionPlayer(
         if (media == null) {
             if (ready && feed.skipsUnsendable) return skipUnsendable(target)
             error = if (ready) {
-                PlaybackException("This song can't be sent to the speaker", null, PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
+                castError("This song can't be sent to the speaker", PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
             } else {
-                PlaybackException("This song couldn't be loaded for the speaker", null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+                castError("This song couldn't be loaded for the speaker", PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
             }
         } else {
             // wantPlay as it is now: a pause may have arrived while the song was prepared.
@@ -421,11 +421,7 @@ class CastSessionPlayer(
                         return
                     }
                     CastStatus.IdleReason.ERROR -> if (error == null) {
-                        error = PlaybackException(
-                            "The speaker couldn't play this song",
-                            null,
-                            PlaybackException.ERROR_CODE_REMOTE_ERROR,
-                        )
+                        error = castError("The speaker couldn't play this song", PlaybackException.ERROR_CODE_REMOTE_ERROR)
                     }
                     else -> Unit
                 }
@@ -714,6 +710,19 @@ class CastSessionPlayer(
 
     companion object {
         const val MAX_VOLUME = 20
+
+        /**
+         * Set (true) in the extras of every error this player raises: the receiver, not this phone's
+         * stream, failed the song. The player's error handling says so instead of "streaming is failing"
+         * (#918). The extras survive the trip from the session to the app's controller.
+         */
+        const val EXTRA_CAST_ERROR = "stash_cast_error"
+
+        /** True when [error] came from a cast receiver (a speaker or a browser), see [EXTRA_CAST_ERROR]. */
+        fun isCastError(error: PlaybackException): Boolean = error.extras.getBoolean(EXTRA_CAST_ERROR, false)
+
+        private fun castError(message: String, code: Int) =
+            PlaybackException(message, null, code, android.os.Bundle().apply { putBoolean(EXTRA_CAST_ERROR, true) })
         private const val TAG = "CastSessionPlayer"
         private const val ECHO_GRACE_MS = 2_000L
         private val DONE: ListenableFuture<*> = Futures.immediateVoidFuture()

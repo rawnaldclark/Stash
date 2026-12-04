@@ -323,11 +323,16 @@ class CastMediaServer(
             // folder access is gone: the speaker gets a load error, not a crash.
             runCatching { source.close() }
             Log.w(TAG, "open failed for ${entry.uri.scheme}: ${e.message}")
-            if (e !is IOException) onEvent("server: can't read a ${entry.uri.scheme} file (${e.javaClass.simpleName})")
             // 416 for a seek past the end; anything else the speaker sees as a load error.
             val status = if (start > 0 && e is androidx.media3.datasource.DataSourceException &&
                 e.reason == androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE
             ) 416 else 502
+            // Noted for the diagnostics: the speaker only reports that it couldn't play the song, not why.
+            if (e !is IOException) {
+                onEvent("server: can't read a ${entry.uri.scheme} file (${e.javaClass.simpleName})")
+            } else if (status == 502 && !entry.isArtwork) {
+                onEvent("server: couldn't open a ${entry.uri.scheme} song (${e.javaClass.simpleName})")
+            }
             return respondEmpty(out, status, if (status == 416) "Range Not Satisfiable" else "Bad Gateway")
         }
         try {
@@ -353,6 +358,14 @@ class CastMediaServer(
             // `bytes=0-0` is too short to sniff, and storing its null relabelled every
             // later range `audio/mpeg` and turned off the HEAD shortcut.
             if (start == 0L && headLength > 0) sniff(head, headLength, entry.isArtwork)?.let { entry.sniffedType = it }
+            // A manifest or playlist (DASH, HLS) where a song's bytes should be: labelled audio, the speaker
+            // only fails on it, and the phone learns nothing but "the speaker couldn't play this song"
+            // (#918). Refused here, and said so in the diagnostics.
+            if (!entry.isArtwork && start == 0L && entry.sniffedType == null && isManifest(head, headLength)) {
+                Log.w(TAG, "a song's source is a manifest, not audio — refusing it")
+                onEvent("server: a song's source is a manifest or playlist, not audio")
+                return respondEmpty(out, 502, "Bad Gateway")
+            }
             val type = entry.sniffedType ?: if (entry.isArtwork) "image/jpeg" else "audio/mpeg"
 
             writeHeaders(out, partial = range != null && total >= 0, start = start, end = end, total = total, type = type)
@@ -456,6 +469,14 @@ class CastMediaServer(
             val end = match.groupValues[2].takeIf { it.isNotEmpty() }?.toLongOrNull()
             if (end != null && end < start) return null
             return start to end
+        }
+
+        /** True when [bytes] start like a DASH manifest or an HLS playlist (after any byte-order mark and blank space). */
+        fun isManifest(bytes: ByteArray, length: Int): Boolean {
+            val text = String(bytes, 0, minOf(length, 512), Charsets.ISO_8859_1)
+                .removePrefix("ï»¿") // UTF-8 BOM, read as Latin-1
+                .trimStart()
+            return text.startsWith("<?xml") || text.startsWith("<MPD") || text.startsWith("#EXTM3U")
         }
 
         fun sniff(bytes: ByteArray, length: Int, isArtwork: Boolean): String? {
