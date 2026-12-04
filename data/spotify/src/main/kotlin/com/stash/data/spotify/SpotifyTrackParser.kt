@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 
 private const val TAG = "StashSync"
@@ -187,6 +188,21 @@ internal fun parseLibraryAddedAt(wrapper: JsonObject): String? {
 }
 
 /**
+ * A Liked Songs add date as an instant: an ISO-8601 instant ("2024-05-03T12:00:00Z"), an ISO date-time with an
+ * offset ("2024-05-03T14:00:00+02:00"), or a number of epoch milliseconds or seconds. Null when it is none of these.
+ */
+fun libraryAddedInstant(raw: String): Instant? {
+    val text = raw.trim()
+    text.toLongOrNull()?.let { n -> return if (n >= EPOCH_MILLIS_FLOOR) Instant.ofEpochMilli(n) else Instant.ofEpochSecond(n) }
+    try { return Instant.parse(text) } catch (_: DateTimeParseException) { }
+    try { return OffsetDateTime.parse(text).toInstant() } catch (_: DateTimeParseException) { }
+    return null
+}
+
+/** A number at least this big is epoch milliseconds (from 1973 on); a smaller one, epoch seconds. */
+private const val EPOCH_MILLIS_FLOOR = 100_000_000_000L
+
+/**
  * Orders Liked Songs newest-saved first, the way Spotify itself presents them.
  *
  * The sync stores list index as playlist position, so this ordering is what
@@ -195,30 +211,41 @@ internal fun parseLibraryAddedAt(wrapper: JsonObject): String? {
  * (issue #410) — sorting on the reported add date makes the result independent
  * of it.
  *
- * Items with no parseable add date keep their original relative order at the
- * end of the list (the sort is stable), and a page with no add dates at all is
- * returned untouched, so an endpoint that stops reporting them degrades to
- * today's behaviour instead of scrambling.
+ * Where the add date can't decide — songs saved in the same second, or songs with no readable date — the
+ * response's order decided, and it can differ on every sync: the list came back reshuffled each time (#920). Those
+ * now keep the order of the last sync, [previousOrder] (the Spotify URIs as stored, top first), and a song that
+ * wasn't there then (liked since) goes above them. Songs with no readable date stay below the dated ones. With no
+ * dates and no earlier order at all (the first sync), the list is returned untouched.
  */
-fun sortLikedSongsByAddedAtDesc(items: List<SpotifyTrackItem>): List<SpotifyTrackItem> {
-    val stamped = items.map { item ->
-        item to item.addedAt?.let { raw ->
-            try {
-                Instant.parse(raw)
-            } catch (e: DateTimeParseException) {
-                Log.w(TAG, "sortLikedSongsByAddedAtDesc: unparseable addedAt '$raw'", e)
-                null
-            }
-        }
+fun sortLikedSongsByAddedAtDesc(
+    items: List<SpotifyTrackItem>,
+    previousOrder: List<String> = emptyList(),
+): List<SpotifyTrackItem> {
+    val before = HashMap<String, Int>(previousOrder.size * 2)
+    previousOrder.forEachIndexed { i, uri -> before.putIfAbsent(uri, i) }
+    var unreadable = 0
+    val keyed = items.mapIndexed { index, item ->
+        val at = item.addedAt?.let { raw -> libraryAddedInstant(raw).also { if (it == null) unreadable++ } }
+        LikedOrderKey(item, at, item.track?.uri?.let(before::get), index)
     }
-    if (stamped.none { (_, instant) -> instant != null }) return items
-    return stamped
-        // nullsFirst, not nullsLast: compareByDescending flips the comparator's
-        // arguments, so the nulls-are-smallest ordering is what leaves undated
-        // items at the END of the descending result.
-        .sortedWith(compareByDescending(nullsFirst()) { (_, instant) -> instant })
-        .map { (item, _) -> item }
+    if (unreadable > 0) Log.w(TAG, "sortLikedSongsByAddedAtDesc: $unreadable of ${items.size} add dates unreadable, e.g. '${items.firstNotNullOfOrNull { it.addedAt?.takeIf { raw -> libraryAddedInstant(raw) == null } }}'")
+    if (keyed.none { it.at != null || it.before != null }) return items
+    return keyed
+        .sortedWith(
+            compareBy<LikedOrderKey> { it.at == null }
+                .thenComparator { a, b -> compareValues(b.at, a.at) }
+                // Liked since the last sync (no earlier place) first, in the response's order; then the earlier order.
+                .thenBy { it.before != null }
+                .thenBy { it.before ?: it.index },
+        )
+        .map { it.item }
 }
+
+private class LikedOrderKey(val item: SpotifyTrackItem, val at: Instant?, val before: Int?, val index: Int)
+
+/** How many of [items] carry an add date [libraryAddedInstant] can read: the sync's diagnostics note it (#920). */
+fun countLikedSongsDated(items: List<SpotifyTrackItem>): Int =
+    items.count { item -> item.addedAt?.let(::libraryAddedInstant) != null }
 
 /**
  * Parses a `fetchLibraryTracks` GraphQL response (Liked Songs) into [SpotifyTrackItem]s.
