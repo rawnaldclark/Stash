@@ -250,7 +250,10 @@ class RadioStationGenerator @Inject constructor(
         // A new or regional release often has no similar songs on Last.fm even under its lead act ("Tu Mil Jaaye":
         // none), and the station was the seed's own act and nothing else (#977). YouTube Music relates songs from
         // what is played on it, so its related songs fill in.
-        val related = if (similar.size < SONG_SIMILAR_MIN) relatedSongs(seed, lead) else emptyList()
+        val related = (if (similar.size < SONG_SIMILAR_MIN) relatedSongs(seed, lead) else emptyList())
+            // The seed's act has its share from its top songs. Its songs among the related ones would join that
+            // group, whose weight puts it in every other slot, so the station would keep alternating with it.
+            .filterNot { seedTop.isNotEmpty() && it.artist.primaryArtist().equals(lead, ignoreCase = true) }
         val relatedWeights = related.indices.map { i -> (1f - i.toFloat() / related.size).coerceAtLeast(0.05f) }
 
         val neighborWeightSum = similar.sumOf { it.match.coerceAtLeast(0.05f).toDouble() }.toFloat() + relatedWeights.sum()

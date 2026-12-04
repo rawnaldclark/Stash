@@ -109,7 +109,9 @@ class RadioStationGeneratorSongTest {
             LastFmTopTrack("Arijit Singh", "Tum Hi Ho", 90),
             LastFmTopTrack("Arijit Singh", "Channa Mereya", 80)))
         resolveEverySearch()
-        coEvery { yt.getRelatedSongs("BPZkZpGMpXA") } returns related(15)
+        // YouTube relates his own songs too: his share comes from his top songs, so these stay out.
+        coEvery { yt.getRelatedSongs("BPZkZpGMpXA") } returns
+            listOf(TrackSummary("a0000000001", "Zaalima", "Arijit Singh, Harshdeep Kaur", null, 200.0, null)) + related(15)
 
         val (_, batch) = gen().start(RadioSeed.Song("Tu Mil Jaaye", "Arijit Singh, Madhubanti Bagchi, Sachin-Jigar, Kumaar", "BPZkZpGMpXA"))
 
@@ -117,6 +119,7 @@ class RadioStationGeneratorSongTest {
         assertTrue("the lead act's songs", batch.any { it.title == "Tum Hi Ho" && it.artist == "Arijit Singh" })
         assertTrue("YouTube's related songs, with their own ids", batch.any { it.youtubeId == "r0000000001" })
         assertTrue("other acts make most of it", batch.count { it.artist.startsWith("Related Artist") } >= batch.size / 2)
+        assertTrue("his songs among the related ones stay out", batch.none { it.title == "Zaalima" })
         coVerify(exactly = 0) { lastFm.getSimilarTracks(match { it.contains(",") }, any(), any()) }
         coVerify(exactly = 0) { lastFm.getArtistTopTracks(match { it.contains(",") }, any()) }
     }
