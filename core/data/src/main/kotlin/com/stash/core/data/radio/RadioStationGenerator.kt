@@ -1,5 +1,6 @@
 package com.stash.core.data.radio
 
+import com.stash.core.common.primaryArtist
 import com.stash.core.data.lastfm.LastFmApiClient
 import com.stash.core.data.lastfm.LastFmSimilarArtist
 import com.stash.core.model.MusicSource
@@ -8,6 +9,7 @@ import com.stash.core.model.YouTubeVideoId
 import com.stash.data.ytmusic.CanonicalMatch
 import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.model.TrackSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -178,7 +180,7 @@ class RadioStationGenerator @Inject constructor(
         if (!session.neighborsLoaded) {
             val seedArtistName = when (val s = session.seed) {
                 is RadioSeed.Artist -> s.name
-                is RadioSeed.Song -> s.artist
+                is RadioSeed.Song -> s.artist.primaryArtist() // as in startSong: Last.fm knows acts, not credits
             }
             session.remainingNeighbors.addAll(
                 lastFm.getSimilarArtists(seedArtistName, limit = NEIGHBOR_MAX).getOrDefault(emptyList()),
@@ -237,27 +239,57 @@ class RadioStationGenerator @Inject constructor(
         videoId.takeIf(YouTubeVideoId::isValid)?.let { "https://i.ytimg.com/vi/$it/maxresdefault.jpg" }
 
     private suspend fun startSong(seed: RadioSeed.Song): Pair<RadioSession, List<Track>> {
-        val similar = lastFm.getSimilarTracks(seed.artist, seed.title, limit = NEIGHBOR_LIMIT)
+        // Last.fm knows acts, not credits: "Arijit Singh, Madhubanti Bagchi, Sachin-Jigar, Kumaar" found no similar
+        // songs and one top song (the seed itself), so autoplay after it ended in silence (#959).
+        val lead = seed.artist.primaryArtist()
+        val similar = lastFm.getSimilarTracks(lead, seed.title, limit = NEIGHBOR_LIMIT)
             .getOrDefault(emptyList())
             .take(SONG_SIMILAR_POOL)
-        val seedTop = lastFm.getArtistTopTracks(seed.artist, limit = TRACKS_PER_ARTIST)
+        val seedTop = lastFm.getArtistTopTracks(lead, limit = TRACKS_PER_ARTIST)
             .getOrDefault(emptyList())
+        // A new or regional release often has no similar songs on Last.fm even under its lead act ("Tu Mil Jaaye":
+        // none), and the station was the seed's own act and nothing else (#977). YouTube Music relates songs from
+        // what is played on it, so its related songs fill in.
+        val related = (if (similar.size < SONG_SIMILAR_MIN) relatedSongs(seed, lead) else emptyList())
+            // The seed's act has its share from its top songs. Its songs among the related ones would join that
+            // group, whose weight puts it in every other slot, so the station would keep alternating with it.
+            .filterNot { seedTop.isNotEmpty() && it.artist.primaryArtist().equals(lead, ignoreCase = true) }
+        val relatedWeights = related.indices.map { i -> (1f - i.toFloat() / related.size).coerceAtLeast(0.05f) }
 
-        val similarWeightSum = similar.sumOf { it.match.coerceAtLeast(0.05f).toDouble() }.toFloat()
-        val seedWeight = if (similarWeightSum <= 0f) 1f
-            else (SEED_SHARE / (1f - SEED_SHARE)) * similarWeightSum
+        val neighborWeightSum = similar.sumOf { it.match.coerceAtLeast(0.05f).toDouble() }.toFloat() + relatedWeights.sum()
+        val seedWeight = if (neighborWeightSum <= 0f) 1f
+            else (SEED_SHARE / (1f - SEED_SHARE)) * neighborWeightSum
 
         val pool = ArrayList<RadioCandidate>()
         // Seed share: the seeded track first, then the seed artist's top tracks.
         pool += RadioCandidate(seed.artist, seed.title, seed.ytVideoId, seedWeight)
         seedTop.filterNot { it.title.equals(seed.title, ignoreCase = true) }
-            .forEach { pool += RadioCandidate(seed.artist, it.title, null, seedWeight) }
+            .forEach { pool += RadioCandidate(lead, it.title, null, seedWeight) }
         // Neighbors: each similar track, weighted by match; artist keyed for interleave.
         for (s in similar) {
             pool += RadioCandidate(s.artist, s.title, null, s.match.coerceAtLeast(0.05f))
         }
+        // Related songs, weighted by their place in YouTube's list (first = closest), with their own videoIds.
+        related.forEachIndexed { i, r ->
+            pool += RadioCandidate(r.artist, r.title, r.videoId, relatedWeights[i], r.thumbnailUrl)
+        }
         val session = RadioSession(seed, RadioInterleaver.order(pool).toMutableList(), mutableSetOf())
         return session to drainBatch(session, FIRST_BATCH)
+    }
+
+    /**
+     * YouTube Music's related songs for [seed] ([YTMusicApiClient.getRelatedSongs]), found by its videoId, or by a
+     * search when the seed has none (a song from the library). Empty when YouTube doesn't answer: the station is then
+     * what Last.fm found, as before.
+     */
+    private suspend fun relatedSongs(seed: RadioSeed.Song, lead: String): List<TrackSummary> = try {
+        val videoId = seed.ytVideoId?.takeIf { it.isNotBlank() }
+            ?: yt.searchCanonicalMatch(lead, seed.title)?.videoId
+        videoId?.let { yt.getRelatedSongs(it) }.orEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
     }
 
     companion object {
@@ -270,6 +302,9 @@ class RadioStationGenerator @Inject constructor(
         const val GROW_BATCH = 12
         const val WIDEN_THRESHOLD = 6
         const val SONG_SIMILAR_POOL = 40
+
+        /** Fewer similar songs than this on Last.fm, and YouTube Music's related songs join a song station. */
+        const val SONG_SIMILAR_MIN = 10
 
         /** Extra candidates resolved ahead of a batch, to cover typical misses. */
         const val RESOLVE_SLACK = 3
