@@ -68,7 +68,7 @@ class LikedSongsDetailViewModelTest {
             on { getPlaylistsByType(any()) } doReturn flowOf(listOf(playlist))
             on { getTracksByPlaylist(playlist.id) } doReturn flowOf(listOf(track))
             on { getShownTracksByPlaylist(playlist.id) } doReturn flowOf(listOf(track))
-            on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+            on { getPickablePlaylists() } doReturn flowOf(emptyList())
         }
         val playerRepo = mock<PlayerRepository> {
             MutableStateFlow(PlayerState()).let { s -> on { playerState } doReturn s; on { shownState } doReturn s }
@@ -253,7 +253,7 @@ class LikedSongsDetailViewModelTest {
 
     private fun musicRepoMock(): MusicRepository = mock {
         on { getPlaylistsByType(any()) } doReturn flowOf(emptyList())
-        on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+        on { getPickablePlaylists() } doReturn flowOf(emptyList())
         onBlocking { queueDownload(any()) } doReturn true
         onBlocking { deleteTrack(any()) } doReturn true
     }
@@ -271,7 +271,7 @@ class LikedSongsDetailViewModelTest {
         },
         musicRepository: MusicRepository = mock {
             on { getPlaylistsByType(any()) } doReturn flowOf(emptyList())
-            on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+            on { getPickablePlaylists() } doReturn flowOf(emptyList())
         },
         streamingPreference: StreamingPreference = mock {
             onBlocking { current() } doReturn true

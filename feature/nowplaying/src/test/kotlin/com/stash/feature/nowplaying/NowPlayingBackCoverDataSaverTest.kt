@@ -53,7 +53,7 @@ class NowPlayingBackCoverDataSaverTest {
     private val playerState = MutableStateFlow(PlayerState(currentTrack = track))
     private val musicRepository: MusicRepository = mockk(relaxed = true) {
         every { observeTrackById(42L) } returns flowOf(track)
-        every { getUserCreatedPlaylists() } returns flowOf(emptyList())
+        every { getPickablePlaylists() } returns flowOf(emptyList())
     }
 
     /** Counts look-ups; nothing is ever found (no image to fetch), and [observe] never completes, like Room. */

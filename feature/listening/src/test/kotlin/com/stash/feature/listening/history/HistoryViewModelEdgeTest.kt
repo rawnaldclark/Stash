@@ -46,7 +46,7 @@ class HistoryViewModelEdgeTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         return HistoryViewModel(
             handle, history, preference, player,
-            mockk(relaxed = true) { every { getUserCreatedPlaylists() } returns flowOf(emptyList()) },
+            mockk(relaxed = true) { every { getPickablePlaylists() } returns flowOf(emptyList()) },
             connectivity, { ZoneOffset.UTC },
         )
     }

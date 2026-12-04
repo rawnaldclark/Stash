@@ -82,7 +82,7 @@ class LibraryViewModelMixTest {
             on { getAllPlaylists() } doReturn flowOf(emptyList())
             on { getAllArtists() } doReturn flowOf(emptyList())
             on { getLibraryAlbums() } doReturn flowOf(emptyList())
-            on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+            on { getPickablePlaylists() } doReturn flowOf(emptyList())
             on { getRecentlyAdded(any()) } doReturn flowOf(emptyList())
             on { getTracksByPlaylist(77L) } doReturn flowOf(tracks)
             on { getShownTracksByPlaylist(77L) } doReturn flowOf(tracks)
@@ -120,7 +120,7 @@ class LibraryViewModelMixTest {
         on { getAllPlaylists() } doReturn flowOf(playlists)
         on { getAllArtists() } doReturn flowOf(emptyList())
         on { getLibraryAlbums() } doReturn flowOf(emptyList())
-        on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+        on { getPickablePlaylists() } doReturn flowOf(emptyList())
         on { getRecentlyAdded(any()) } doReturn flowOf(emptyList())
     }
 

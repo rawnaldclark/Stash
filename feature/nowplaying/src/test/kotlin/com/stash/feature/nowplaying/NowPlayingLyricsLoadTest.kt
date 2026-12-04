@@ -74,7 +74,7 @@ class NowPlayingLyricsLoadTest {
     private val musicRepository: MusicRepository = mockk(relaxed = true) {
         every { observeTrackById(any()) } answers { rowsById[firstArg()] ?: flowOf(null) }
         every { observeTrackByYoutubeId(any()) } returns byYoutubeId
-        every { getUserCreatedPlaylists() } returns flowOf(emptyList())
+        every { getPickablePlaylists() } returns flowOf(emptyList())
     }
     private val lyricsRepository: LyricsRepository = mockk(relaxed = true) {
         every { cached(any()) } returns null

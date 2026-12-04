@@ -48,7 +48,7 @@ class NowPlayingPinsViewModelTest {
         },
         musicRepository = mockk<MusicRepository>(relaxed = true) {
             every { observeTrackById(any()) } returns flowOf(null)
-            every { getUserCreatedPlaylists() } returns flowOf(emptyList())
+            every { getPickablePlaylists() } returns flowOf(emptyList())
         },
         likeCoordinator = mockk<LikeCoordinator>(relaxed = true) {
             every { mirrorFailures } returns MutableSharedFlow()

@@ -292,7 +292,7 @@ class LikedSongsDetailViewModel @Inject constructor(
     val userMessages: kotlinx.coroutines.flow.SharedFlow<String> =
         _userMessages.asSharedFlow()
 
-    val userPlaylists = musicRepository.getUserCreatedPlaylists()
+    val userPlaylists = musicRepository.getPickablePlaylists()
 
     fun saveTrackToPlaylist(trackId: Long, playlistId: Long) {
         viewModelScope.launch { musicRepository.addTrackToPlaylist(trackId, playlistId) }

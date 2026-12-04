@@ -100,7 +100,7 @@ class LibraryViewModelLikedOrderTest {
             on { getAllPlaylists() } doReturn flowOf(emptyList())
             on { getAllArtists() } doReturn flowOf(emptyList())
             on { getLibraryAlbums() } doReturn flowOf(emptyList())
-            on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+            on { getPickablePlaylists() } doReturn flowOf(emptyList())
             on { getRecentlyAdded(any()) } doReturn flowOf(emptyList())
             on { getPlaylistsByType(eq(PlaylistType.STASH_LIKED)) } doReturn flowOf(listOf(stashLiked))
             on { getPlaylistsByType(eq(PlaylistType.LIKED_SONGS)) } doReturn flowOf(listOf(spotifyLiked))

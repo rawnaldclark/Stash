@@ -116,7 +116,7 @@ class RecordSongActions internal constructor(
         addToPlaylist = music::addTrackToPlaylist,
         createPlaylist = music::createPlaylist,
         deletePlaylist = playlistDao::deleteById,
-        playlists = music.getUserCreatedPlaylists(),
+        playlists = music.getPickablePlaylists(),
         isBlocked = { title, artist, uri -> blocklist.isBlocked(artist = artist, title = title, spotifyUri = uri, youtubeId = null) },
         inListenTogether = { listenTogether.active.value },
         toast = { line -> Toast.makeText(context, line.text(context.resources), Toast.LENGTH_SHORT).show() },

@@ -91,7 +91,7 @@ class NowPlayingDownloadRingTest {
     private val musicRepository: MusicRepository = mockk(relaxed = true) {
         every { observeTrackById(any()) } returns row
         every { observeDownloadStatus(42L) } returns status
-        every { getUserCreatedPlaylists() } returns flowOf(emptyList())
+        every { getPickablePlaylists() } returns flowOf(emptyList())
         coEvery { ensureTrackPersisted(any()) } returns 42L
         coEvery { requestDownload(42L) } returns DownloadRequestResult.QUEUED
     }

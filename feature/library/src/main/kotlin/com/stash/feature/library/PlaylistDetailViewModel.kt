@@ -744,7 +744,7 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     /** User-created playlists for the Save to Playlist picker. */
-    val userPlaylists = musicRepository.getUserCreatedPlaylists()
+    val userPlaylists = musicRepository.getPickablePlaylists()
 
     /** Save a track to an existing playlist. */
     fun saveTrackToPlaylist(trackId: Long, playlistId: Long) {

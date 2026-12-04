@@ -208,7 +208,7 @@ class ArtistDetailViewModelTest {
             playerRepository = playerRepo,
             musicRepository = mock {
                 on { getTracksByArtist(any()) } doReturn flowOf(artistSongs)
-                on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+                on { getPickablePlaylists() } doReturn flowOf(emptyList())
             },
             connectivityMonitor = mock { on { isConnected() } doReturn online },
         )
@@ -259,7 +259,7 @@ class ArtistDetailViewModelTest {
             playerRepository = playerRepo,
             musicRepository = mock {
                 on { getTracksByArtist(any()) } doReturn flowOf(listOf(track(2L), track(4L)))
-                on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+                on { getPickablePlaylists() } doReturn flowOf(emptyList())
             },
             connectivityMonitor = mock { on { isConnected() } doReturn false },
         )
@@ -296,7 +296,7 @@ class ArtistDetailViewModelTest {
 
     private fun musicRepoMock(): MusicRepository = mock {
         on { getTracksByArtist(any()) } doReturn flowOf(emptyList())
-        on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+        on { getPickablePlaylists() } doReturn flowOf(emptyList())
         onBlocking { queueDownload(any()) } doReturn true
     }
 
@@ -311,7 +311,7 @@ class ArtistDetailViewModelTest {
         },
         musicRepository: MusicRepository = mock {
             on { getTracksByArtist(any()) } doReturn flowOf(emptyList())
-            on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+            on { getPickablePlaylists() } doReturn flowOf(emptyList())
         },
         artistImageDao: ArtistImageDao = mock {
             on { observeByName(any()) } doReturn flowOf(null)
