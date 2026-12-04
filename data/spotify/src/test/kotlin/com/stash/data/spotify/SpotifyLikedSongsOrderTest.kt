@@ -112,4 +112,73 @@ class SpotifyLikedSongsOrderTest {
             ordered.names,
         )
     }
+
+    // ── #920: the order holds from one sync to the next ──────────────────
+
+    private fun uris(vararg names: String) = names.map { "spotify:track:${it.lowercase()}" }
+
+    @Test
+    fun `with no add dates the last sync's order holds and songs liked since go on top`() {
+        // Spotify handed the same library back in another order: without dates it used to be stored as handed back.
+        val fetched = listOf(item("C", null), item("New", null), item("A", null), item("B", null))
+
+        val ordered = sortLikedSongsByAddedAtDesc(fetched, previousOrder = uris("A", "B", "C"))
+
+        assertEquals(listOf("New", "A", "B", "C"), ordered.names)
+    }
+
+    @Test
+    fun `the same library handed back in two orders comes out in one`() {
+        val before = uris("A", "B", "C", "D")
+        val one = listOf(item("D", null), item("B", null), item("A", null), item("C", null))
+        val two = listOf(item("B", null), item("C", null), item("D", null), item("A", null))
+
+        assertEquals(
+            sortLikedSongsByAddedAtDesc(one, before).names,
+            sortLikedSongsByAddedAtDesc(two, before).names,
+        )
+        assertEquals(listOf("A", "B", "C", "D"), sortLikedSongsByAddedAtDesc(two, before).names)
+    }
+
+    @Test
+    fun `songs saved in the same second keep the last sync's order, below newer and above older ones`() {
+        val same = "2025-01-10T08:00:00Z"
+        val fetched = listOf(
+            item("Old", "2020-01-01T00:00:00Z"),
+            item("Y", same),
+            item("Newest", "2026-01-01T00:00:00Z"),
+            item("X", same),
+            item("Z", same),
+        )
+
+        val ordered = sortLikedSongsByAddedAtDesc(fetched, previousOrder = uris("Newest", "Z", "X", "Y", "Old"))
+
+        assertEquals(listOf("Newest", "Z", "X", "Y", "Old"), ordered.names)
+    }
+
+    @Test
+    fun `dates still decide over the last sync's order`() {
+        val fetched = listOf(item("Was Top", "2021-01-01T00:00:00Z"), item("Liked Today", "2026-12-04T10:00:00Z"))
+
+        val ordered = sortLikedSongsByAddedAtDesc(fetched, previousOrder = uris("Was Top", "Liked Today"))
+
+        assertEquals(listOf("Liked Today", "Was Top"), ordered.names)
+    }
+
+    @Test
+    fun `reads an add date with an offset or as epoch milliseconds or seconds`() {
+        val at = java.time.Instant.parse("2024-05-03T12:00:00Z")
+        assertEquals(at, libraryAddedInstant("2024-05-03T12:00:00Z"))
+        assertEquals(at, libraryAddedInstant("2024-05-03T14:00:00+02:00"))
+        assertEquals(at, libraryAddedInstant(at.toEpochMilli().toString()))
+        assertEquals(at, libraryAddedInstant(at.epochSecond.toString()))
+        assertNull(libraryAddedInstant("last tuesday"))
+    }
+
+    @Test
+    fun `counts the songs whose add date can be read`() {
+        val fetched = listOf(item("A", "2024-05-03T12:00:00Z"), item("B", null), item("C", "last tuesday"), item("D", "1714737600000"))
+
+        assertEquals(2, countLikedSongsDated(fetched))
+    }
 }

@@ -668,6 +668,23 @@ interface PlaylistDao {
     )
     suspend fun isInSpotifyLikedSongs(trackId: Long, spotifyUri: String?): Boolean
 
+    /**
+     * A Spotify account's Liked Songs as the last sync stored them: the songs' Spotify URIs, top first ([sourceId] is
+     * that account's row, [com.stash.core.data.sync.SpotifyPlaylistIds]). The next sync keeps this order wherever
+     * Spotify's add dates can't decide it (#920).
+     */
+    @Query(
+        """
+        SELECT t.spotify_uri FROM playlist_tracks pt
+        INNER JOIN playlists p ON p.id = pt.playlist_id
+        INNER JOIN tracks t ON t.id = pt.track_id
+        WHERE p.type = 'LIKED_SONGS' AND p.source = 'SPOTIFY' AND p.source_id = :sourceId
+          AND pt.removed_at IS NULL AND t.spotify_uri IS NOT NULL
+        ORDER BY pt.position ASC, pt.added_at ASC, t.id ASC
+        """
+    )
+    suspend fun spotifyLikedSongsStoredOrder(sourceId: String): List<String>
+
     // ── Snapshot queries ─────────────────────────────────────────────────
 
     /** Retrieve the snapshot ID for a playlist, used for change detection. */

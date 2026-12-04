@@ -44,6 +44,7 @@ import com.stash.core.model.SyncTrigger
 import com.stash.data.spotify.SpotifyLibrary
 import com.stash.data.spotify.SpotifyApiException
 import com.stash.data.spotify.SpotifyLibraryPage
+import com.stash.data.spotify.countLikedSongsDated
 import com.stash.data.spotify.sortLikedSongsByAddedAtDesc
 import com.stash.data.ytmusic.InnerTubeClient
 import com.stash.data.ytmusic.YTMusicApiClient
@@ -1206,12 +1207,28 @@ class PlaylistFetchWorker @AssistedInject constructor(
             // #410: position IS the Liked Songs order the user sees, and it was
             // just the index the endpoint happened to hand back — fetchLibraryTracks
             // is called without an `order` variable, so that index is not ours to
-            // trust. Order by the add date Spotify reports instead; pages that
-            // carry no add date come back untouched.
-            val orderedLikedSongs = sortLikedSongsByAddedAtDesc(allLikedSongs)
+            // trust. Order by the add date Spotify reports instead. Where the dates
+            // can't decide (a tie, or no date), the last sync's order holds, so the
+            // list isn't reshuffled every sync (#920).
+            val storedLikedOrder = try {
+                playlistDao.spotifyLikedSongsStoredOrder(pass.likedSongsId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "fetchSpotifyPlaylists: stored Liked Songs order unreadable, ordering without it", e)
+                emptyList()
+            }
+            val orderedLikedSongs = sortLikedSongsByAddedAtDesc(allLikedSongs, storedLikedOrder)
+            val likedDated = countLikedSongsDated(allLikedSongs)
+            Log.i(TAG, "fetchSpotifyPlaylists: liked songs: $likedDated of ${allLikedSongs.size} carry Spotify's add date")
 
             if (orderedLikedSongs.isNotEmpty()) {
-                diagnostics.add(SyncStepResult("SPOTIFY", "getLikedSongs", StepStatus.SUCCESS, orderedLikedSongs.size, account = pass.label))
+                diagnostics.add(
+                    SyncStepResult(
+                        "SPOTIFY", "getLikedSongs", StepStatus.SUCCESS, orderedLikedSongs.size, account = pass.label,
+                        note = "$likedDated of ${orderedLikedSongs.size} with Spotify's add date",
+                    ),
+                )
                 Log.d(TAG, "fetchSpotifyPlaylists: found ${orderedLikedSongs.size} liked songs total")
 
                 val likedPlaylistId = remoteSnapshotDao.insertPlaylistSnapshot(
