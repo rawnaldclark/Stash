@@ -80,6 +80,13 @@ class SaveToPlaylistSheetTest {
     }
 
     @Test
+    fun noPlaylistsAtAll_offersCreateWithoutAFalseNoMatch() {
+        show(emptyList())
+        rule.onNodeWithText("Create New Playlist").assertIsDisplayed()
+        assertThat(rule.onAllNodesByTextCount("No playlists match \"\".")).isEqualTo(0) // #450
+    }
+
+    @Test
     fun pickingAFilteredPlaylistSavesToThatOne() {
         show(many)
         rule.onNode(hasSetTextAction()).performTextInput("work")

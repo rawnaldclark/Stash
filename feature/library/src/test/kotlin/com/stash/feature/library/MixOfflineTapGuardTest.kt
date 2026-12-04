@@ -294,7 +294,7 @@ class MixOfflineTapGuardTest {
             on { getShownTracksByPlaylist(playlistId) } doReturn flowOf(tracks)
             on { observePlaylist(any()) } doReturn flowOf(null)
             onBlocking { getPlaylistWithTracks(playlistId) } doReturn playlist
-            on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+            on { getPickablePlaylists() } doReturn flowOf(emptyList())
         }
         val savedStateHandle = SavedStateHandle(mapOf("playlistId" to playlistId))
         return PlaylistDetailViewModel(

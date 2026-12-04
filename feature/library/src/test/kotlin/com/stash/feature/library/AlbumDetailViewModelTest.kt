@@ -304,13 +304,13 @@ class AlbumDetailViewModelTest {
 
     private fun musicRepoMock(): MusicRepository = mock {
         on { getTracksByAlbum(any(), any()) } doReturn flowOf(emptyList())
-        on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+        on { getPickablePlaylists() } doReturn flowOf(emptyList())
         onBlocking { queueDownload(any()) } doReturn true
     }
 
     private fun musicRepoMockWithTracks(tracks: List<Track>): MusicRepository = mock {
         on { getTracksByAlbum(any(), any()) } doReturn flowOf(tracks)
-        on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+        on { getPickablePlaylists() } doReturn flowOf(emptyList())
         onBlocking { queueDownload(any()) } doReturn true
     }
 
@@ -326,7 +326,7 @@ class AlbumDetailViewModelTest {
         },
         musicRepository: MusicRepository = mock {
             on { getTracksByAlbum(any(), any()) } doReturn flowOf(emptyList())
-            on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+            on { getPickablePlaylists() } doReturn flowOf(emptyList())
         },
         savedStateHandle: SavedStateHandle = SavedStateHandle(
             mapOf("albumName" to "Album", "artistName" to "Artist"),

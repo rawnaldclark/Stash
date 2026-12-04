@@ -706,7 +706,7 @@ class TrackActionsDelegate @Inject constructor(
 
     /** User-created playlists for the picker. */
     val userPlaylists: kotlinx.coroutines.flow.Flow<List<com.stash.core.model.Playlist>> =
-        musicRepository.getUserCreatedPlaylists()
+        musicRepository.getPickablePlaylists()
 
     /**
      * Maps a search-surface [TrackItem] to a domain [Track] for the queue.

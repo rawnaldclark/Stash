@@ -54,7 +54,7 @@ class LibraryStartRadioTest {
         savedStateHandle = SavedStateHandle(mapOf("artistName" to "Slowdive")),
         musicRepository = mock<MusicRepository> {
             on { getTracksByArtist(any()) } doReturn flowOf(emptyList())
-            on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+            on { getPickablePlaylists() } doReturn flowOf(emptyList())
         },
         playerRepository = mock<PlayerRepository> { MutableStateFlow(PlayerState()).let { s -> on { playerState } doReturn s; on { shownState } doReturn s } },
         artistImageDao = mock<ArtistImageDao> { on { observeByName(any()) } doReturn flowOf(null) },

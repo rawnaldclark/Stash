@@ -506,7 +506,7 @@ class LibraryViewModelTest {
         on { getAllPlaylists() } doReturn flowOf(emptyList())
         on { getAllArtists() } doReturn flowOf(emptyList())
         on { getLibraryAlbums() } doReturn flowOf(emptyList())
-        on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+        on { getPickablePlaylists() } doReturn flowOf(emptyList())
         onBlocking { queueDownload(any()) } doReturn true
         onBlocking { deleteTrack(any()) } doReturn true
     }

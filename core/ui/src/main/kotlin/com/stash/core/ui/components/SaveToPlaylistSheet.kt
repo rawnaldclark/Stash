@@ -147,7 +147,9 @@ fun SaveToPlaylistSheet(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
 
-            if (visiblePlaylists.isEmpty()) {
+            // Only a search can match nothing. With no playlists at all, Create New Playlist above is
+            // the whole sheet: it used to read `No playlists match "".` there (#450).
+            if (visiblePlaylists.isEmpty() && query.isNotBlank() && playlists.isNotEmpty()) {
                 item(key = "no-matches") {
                     Text(
                         text = "No playlists match \"${query.trim()}\".",

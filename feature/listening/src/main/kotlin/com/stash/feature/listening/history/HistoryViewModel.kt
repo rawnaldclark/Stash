@@ -168,7 +168,7 @@ class HistoryViewModel @VisibleForTesting internal constructor(
     val scrollToDay: SharedFlow<Long> = _scrollToDay.asSharedFlow()
 
     /** The user's playlists, for Save to Playlist. */
-    val userPlaylists = musicRepository.getUserCreatedPlaylists()
+    val userPlaylists = musicRepository.getPickablePlaylists()
 
     private val savedState = savedStateHandle
 

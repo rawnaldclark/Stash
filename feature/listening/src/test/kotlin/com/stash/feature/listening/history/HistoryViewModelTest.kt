@@ -56,7 +56,7 @@ class HistoryViewModelTest {
         val handle = SavedStateHandle(if (day != null) mapOf(HistoryViewModel.ARG_DAY to day) else emptyMap())
         return HistoryViewModel(
             handle, history, preference, player,
-            mockk(relaxed = true) { every { getUserCreatedPlaylists() } returns flowOf(emptyList()) },
+            mockk(relaxed = true) { every { getPickablePlaylists() } returns flowOf(emptyList()) },
             connectivity, { ZoneOffset.UTC },
         )
     }
@@ -76,7 +76,7 @@ class HistoryViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val vm = HistoryViewModel(
             SavedStateHandle(), FakeHistory().repository(), preference, player,
-            mockk(relaxed = true) { every { getUserCreatedPlaylists() } returns flowOf(emptyList()) },
+            mockk(relaxed = true) { every { getPickablePlaylists() } returns flowOf(emptyList()) },
             connectivity, { ZoneOffset.UTC }, linkStore = store,
         )
         val seen = mutableListOf<Map<String, String>>()
@@ -101,7 +101,7 @@ class HistoryViewModelTest {
         val fake = FakeHistory().apply { fill(days = 2, perDay = 3) }
         val vm = HistoryViewModel(
             SavedStateHandle(), fake.repository(), preference, player,
-            mockk(relaxed = true) { every { getUserCreatedPlaylists() } returns flowOf(emptyList()) },
+            mockk(relaxed = true) { every { getPickablePlaylists() } returns flowOf(emptyList()) },
             connectivity, { ZoneOffset.UTC }, linkStore = store,
         )
         val watching = launch { vm.deviceNames.collect { } }

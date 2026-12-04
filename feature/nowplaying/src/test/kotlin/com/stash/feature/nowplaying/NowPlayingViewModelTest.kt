@@ -234,7 +234,7 @@ class NowPlayingViewModelFindInFlacTest {
     }
     private val musicRepository: MusicRepository = mockk(relaxed = true) {
         every { observeTrackById(any()) } returns flowOf(null)
-        every { getUserCreatedPlaylists() } returns flowOf(emptyList())
+        every { getPickablePlaylists() } returns flowOf(emptyList())
     }
     private val likeCoordinator: LikeCoordinator = mockk(relaxed = true) {
         every { mirrorFailures } returns MutableSharedFlow()
@@ -421,7 +421,7 @@ class NowPlayingViewModelLikeRoutingTest {
     }
     private val musicRepository: MusicRepository = mockk(relaxed = true) {
         every { observeTrackById(any()) } returns flowOf(null)
-        every { getUserCreatedPlaylists() } returns flowOf(emptyList())
+        every { getPickablePlaylists() } returns flowOf(emptyList())
     }
     private val likeCoordinator: LikeCoordinator = mockk(relaxed = true) {
         every { mirrorFailures } returns MutableSharedFlow()
@@ -496,7 +496,7 @@ class NowPlayingViewModelTrackTapTest {
     }
     private val musicRepository: MusicRepository = mockk(relaxed = true) {
         every { observeTrackById(any()) } returns flowOf(null)
-        every { getUserCreatedPlaylists() } returns flowOf(emptyList())
+        every { getPickablePlaylists() } returns flowOf(emptyList())
     }
     private val likeCoordinator: LikeCoordinator = mockk(relaxed = true) {
         every { mirrorFailures } returns MutableSharedFlow()
@@ -655,7 +655,7 @@ class NowPlayingViewModelRadioTest {
     private val musicRepository: MusicRepository = mockk(relaxed = true) {
         every { observeTrackById(any()) } returns flowOf(null)
         every { observeTrackByYoutubeId(any()) } returns flowOf(null)
-        every { getUserCreatedPlaylists() } returns flowOf(emptyList())
+        every { getPickablePlaylists() } returns flowOf(emptyList())
     }
     private val likeCoordinator: LikeCoordinator = mockk(relaxed = true) {
         every { mirrorFailures } returns MutableSharedFlow()

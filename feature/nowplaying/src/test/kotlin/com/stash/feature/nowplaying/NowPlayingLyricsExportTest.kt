@@ -47,7 +47,7 @@ class NowPlayingLyricsExportTest {
     }
     private val musicRepository: MusicRepository = mockk(relaxed = true) {
         every { observeTrackById(any()) } returns flowOf(null)
-        every { getUserCreatedPlaylists() } returns flowOf(emptyList())
+        every { getPickablePlaylists() } returns flowOf(emptyList())
     }
     private val lyricsRepository: LyricsRepository = mockk(relaxed = true)
     private val lyricsSidecarWriter: LyricsSidecarWriter = mockk()

@@ -916,7 +916,7 @@ class LibraryViewModel @Inject constructor(
 
     /** User-created playlists for the batch Save to Playlist picker. */
     val userPlaylists: kotlinx.coroutines.flow.Flow<List<Playlist>> =
-        musicRepository.getUserCreatedPlaylists()
+        musicRepository.getPickablePlaylists()
 
     // ── Playlist actions ────────────────────────────────────────────────
 

@@ -761,7 +761,7 @@ class PlaylistDetailViewModelTest {
         on { getSongsByPlaylist(any()) } doReturn flowOf(emptyList())
         on { getShownTracksByPlaylist(any()) } doReturn flowOf(emptyList())
         on { observePlaylist(any()) } doReturn flowOf(null)
-        on { getUserCreatedPlaylists() } doReturn flowOf(emptyList())
+        on { getPickablePlaylists() } doReturn flowOf(emptyList())
         onBlocking { queueDownload(any()) } doReturn true
         onBlocking { requestDownload(any()) } doReturn DownloadRequestResult.QUEUED
         onBlocking {
