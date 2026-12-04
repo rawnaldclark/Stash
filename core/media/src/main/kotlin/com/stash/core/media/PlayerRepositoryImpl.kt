@@ -777,6 +777,7 @@ class PlayerRepositoryImpl @Inject constructor(
         cascadeGuard.onUserTransport()
         val controller = ensureController() ?: return
         if (inListenTogether) { controller.seekToNext(); return }
+        if (skipOnGhost(offset = 1)) return
         // Full timeline: ExoPlayer sees the whole queue, so the native seek is
         // always correct (shuffle order, repeat-all wraparound included).
         // hasNextMediaItem() is false only at the true end with repeat off —
@@ -806,6 +807,11 @@ class PlayerRepositoryImpl @Inject constructor(
         cascadeGuard.onUserTransport()
         val controller = ensureController() ?: return
         if (inListenTogether) { controller.seekToPrevious(); return }
+        // The button restarts a song past the threshold, and under shuffle, where a ghost has nothing
+        // played before it to go back to (as below); a swipe always goes to the song above.
+        val restartGhost = restartPastThreshold &&
+            (_playerState.value.positionMs > RESTART_THRESHOLD_MS || _playerState.value.isShuffleEnabled)
+        if (skipOnGhost(offset = if (restartGhost) 0 else -1)) return
         if (restartPastThreshold && controller.currentPosition > RESTART_THRESHOLD_MS) {
             controller.seekTo(0)
             return
@@ -3278,6 +3284,36 @@ class PlayerRepositoryImpl @Inject constructor(
         if (!ghostQueueActive()) return
         withContext(NonCancellable) {
             restoreMutex.withLock { if (ghostQueueActive()) loadGhost(tappedId = null, tappedCopy = 0, play = false) }
+        }
+    }
+
+    /**
+     * Next and Previous (the buttons and a swipe on the art) on the ghost (#1001): the player holds
+     * nothing, so they asked an empty timeline for a next song and did nothing until Play was pressed.
+     * They load the ghost's session straight at the song [offset] rows from the paused one (0: the
+     * paused song again, from its start), paused, as a tap on that row would but without playing.
+     * Not load-then-skip: the service takes a new queue asynchronously, and on the phone a skip sent
+     * right after the load reached it before the songs did and was lost (the first press after a
+     * cold start loaded the queue and stayed put). Past either end it wraps only with repeat all,
+     * as Media3's own skips do; otherwise there is nothing to go to, as on a live queue. False when
+     * no ghost is showing, so the caller skips on the live queue.
+     */
+    private suspend fun skipOnGhost(offset: Int): Boolean {
+        if (!ghostQueueActive()) return false
+        return withContext(NonCancellable) {
+            restoreMutex.withLock {
+                if (!ghostQueueActive()) return@withLock false
+                val ghost = _playerState.value
+                val ids = ghost.queue.map { it.id }
+                var target = ghost.currentIndex + offset
+                if (target !in ids.indices) {
+                    if (ghost.repeatMode != RepeatMode.ALL || ids.isEmpty()) return@withLock true
+                    target = Math.floorMod(target, ids.size)
+                }
+                val id = ids[target]
+                loadGhost(tappedId = id, tappedCopy = ids.subList(0, target).count { it == id }, play = false)
+                true
+            }
         }
     }
 

@@ -257,6 +257,7 @@ class PlayerRepositoryGhostQueueTest {
         current: Long = 2L,
         shuffled: Boolean = false,
         together: ListenTogetherController? = null,
+        repeat: RepeatMode = RepeatMode.ALL,
     ): PlayerRepositoryImpl {
         stored = SavedPlaybackState(
             trackId = current,
@@ -264,7 +265,7 @@ class PlayerRepositoryGhostQueueTest {
             queueIndex = ids.indexOf(current),
             queueTrackIds = ids,
             isShuffled = shuffled,
-            repeatMode = RepeatMode.ALL,
+            repeatMode = repeat,
             source = source,
         )
         livePlayer() // the new service's player: empty
@@ -396,6 +397,67 @@ class PlayerRepositoryGhostQueueTest {
         repo.skipToQueueIndex(3) // 15 Step again: the copy just before Weird Fishes
 
         verify { controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 1L, 4L) }, 3, 0L) }
+    }
+
+    // ---- Next and Previous (#1001) ----
+    // They load the saved queue straight at the song they go to: on the phone, a skip sent after
+    // the load reached the service before its songs did and was lost.
+
+    @Test
+    fun `Next on the cold-start ghost loads the saved queue paused at the next song`() = runTest {
+        val repo = coldStartGhost() // paused 44 s into Bodysnatchers (2)
+
+        repo.skipNext()
+
+        verifyOrder {
+            controller.shuffleModeEnabled = false
+            controller.repeatMode = Player.REPEAT_MODE_ALL
+            controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, 2, 0L) // Nude
+        }
+        verify(exactly = 0) { controller.seekToNextMediaItem() }
+        verify(exactly = 0) { controller.play() } // a skip while paused stays paused
+    }
+
+    @Test
+    fun `a swipe back on the cold-start ghost loads the saved queue paused at the song before`() = runTest {
+        val repo = coldStartGhost()
+
+        repo.skipToPreviousSong()
+
+        verify { controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, 0, 0L) } // 15 Step
+        verify(exactly = 0) { controller.seekToDefaultPosition(any()) }
+        verify(exactly = 0) { controller.play() }
+    }
+
+    @Test
+    fun `Back on the cold-start ghost past the threshold restarts the saved song, as on a live queue`() = runTest {
+        val repo = coldStartGhost() // 44 s in
+
+        repo.skipPrevious()
+
+        verify { controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, 1, 0L) }
+        verify(exactly = 0) { controller.seekTo(any<Long>()) }
+        verify(exactly = 0) { controller.play() }
+    }
+
+    @Test
+    fun `Next on the ghost's last song wraps to the first with repeat all`() = runTest {
+        val repo = coldStartGhost(current = 4L)
+
+        repo.skipNext()
+
+        verify { controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, 0, 0L) }
+    }
+
+    @Test
+    fun `Next on the ghost's last song with repeat off does nothing, as on a live queue`() = runTest {
+        val repo = coldStartGhost(current = 4L, repeat = RepeatMode.OFF)
+
+        repo.skipNext()
+
+        verify(exactly = 0) { controller.setMediaItems(any<List<MediaItem>>(), any<Int>(), any<Long>()) }
+        verify(exactly = 0) { controller.seekToNextMediaItem() }
+        assertThat(repo.playerState.value.currentTrack?.id).isEqualTo(4L) // still the ghost
     }
 
     @Test
