@@ -57,4 +57,15 @@
     <string name="listening_history_last_played">Last played %1$s</string>
     <!-- TalkBack: "History, 22 plays today." -->
     <string name="listening_door_history_spoken">History, %1$s.</string>
+
+    <!-- The Recap card (Home's Your listening, the Stats page): the story of a month or a year. %1$s is the month ("October") or the year ("2026"). -->
+    <string name="recap_door_title">Your %1$s</string>
+    <!-- The same while the month or the year is still running. -->
+    <string name="recap_door_title_so_far">Your %1$s so far</string>
+    <!-- Small word above the card's title. -->
+    <string name="recap_door_eyebrow">Recap</string>
+    <!-- Small line above the card's title on the Stats page. -->
+    <string name="recap_door_eyebrow_watch">Watch your recap</string>
+    <!-- What a screen reader says for the Recap card. %1$s is its title ("Your October"), %2$s its line ("11 h · #1 Garden"). -->
+    <string name="recap_door_cd">%1$s, %2$s. Opens your recap.</string>
 </resources>

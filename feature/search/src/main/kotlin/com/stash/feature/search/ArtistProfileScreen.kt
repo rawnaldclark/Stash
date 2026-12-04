@@ -385,7 +385,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.contentSections(
         item(key = "latest") { LatestReleasesRow(releases = state.latest, onClick = onNavigateToAlbum) }
     }
     if (state.albums.isNotEmpty()) {
-        item(key = "albums_header") { SectionHeader(title = "Albums") }
+        item(key = "albums_header") { SectionHeader(title = stringResource(R.string.search_section_albums)) }
         item(key = "albums") {
             AlbumsRow(
                 albums = state.albums,

@@ -65,18 +65,25 @@ class LibraryEmptyCopyTest {
     @Test fun `with a service connected the empty library leads with Sync`() {
         val prompt = emptyLibraryPrompt(anyServiceConnected = true)
         assertEquals(false, prompt.connectFirst)
-        assertEquals("Sync your playlists", prompt.primaryLabel)
+        assertEquals(R.string.library_empty_sync, prompt.primaryLabel)
     }
 
     @Test fun `with nothing connected it leads with connecting a service`() {
         val prompt = emptyLibraryPrompt(anyServiceConnected = false)
         assertEquals(true, prompt.connectFirst)
-        assertEquals("Connect a music service", prompt.primaryLabel)
+        assertEquals(R.string.library_empty_connect, prompt.primaryLabel)
     }
 
     @Test fun `either way it names Search and importing from the phone`() {
+        // The words are resources now: read them from the module's strings.xml (tests run in the module's folder).
+        val xml = java.io.File("src/main/res/values/strings.xml").readText()
+        val names = mapOf(
+            R.string.library_empty_body_connected to "library_empty_body_connected",
+            R.string.library_empty_body_not_connected to "library_empty_body_not_connected",
+        )
         for (connected in listOf(true, false)) {
-            val body = emptyLibraryPrompt(connected).body
+            val name = names.getValue(emptyLibraryPrompt(connected).body)
+            val body = Regex("<string name=\"$name\">(.*?)</string>").find(xml)!!.groupValues[1]
             assertEquals(true, "Search" in body)
             assertEquals(true, "import audio files from this phone" in body)
         }

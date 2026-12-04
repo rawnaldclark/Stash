@@ -861,11 +861,11 @@ private fun LibraryContent(
         // -- Category chips (pinned): Songs / Playlists / Artists / Albums. None is lit while On
         // this device (the header's disk icon) is open; a chip tap goes back to the library.
         val chipTabs = listOf(
-            "Songs" to LibraryTab.TRACKS,
-            "Liked" to LibraryTab.LIKED,
-            "Playlists" to LibraryTab.PLAYLISTS,
-            "Artists" to LibraryTab.ARTISTS,
-            "Albums" to LibraryTab.ALBUMS,
+            stringResource(R.string.library_tab_songs) to LibraryTab.TRACKS,
+            stringResource(R.string.library_tab_liked) to LibraryTab.LIKED,
+            stringResource(R.string.library_tab_playlists) to LibraryTab.PLAYLISTS,
+            stringResource(R.string.library_tab_artists) to LibraryTab.ARTISTS,
+            stringResource(R.string.library_tab_albums) to LibraryTab.ALBUMS,
         )
         com.stash.core.ui.components.CrispChipRow(
             chips = chipTabs.map { it.first },
@@ -2918,7 +2918,7 @@ private fun LibraryEmptyState(
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "No songs yet",
+            text = stringResource(R.string.library_empty_title),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onBackground,
@@ -2927,7 +2927,7 @@ private fun LibraryEmptyState(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = prompt.body,
+            text = stringResource(prompt.body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -2940,7 +2940,7 @@ private fun LibraryEmptyState(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(prompt.primaryLabel)
+            Text(stringResource(prompt.primaryLabel))
         }
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedButton(onClick = onOpenSearch) {
@@ -2950,11 +2950,11 @@ private fun LibraryEmptyState(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Find songs in Search")
+            Text(stringResource(R.string.library_empty_search))
         }
         Spacer(modifier = Modifier.height(4.dp))
         TextButton(onClick = onImport) {
-            Text("Import from this phone")
+            Text(stringResource(R.string.library_empty_import))
         }
     }
 }

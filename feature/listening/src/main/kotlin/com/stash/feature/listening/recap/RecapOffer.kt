@@ -11,8 +11,8 @@ import java.util.Locale
  */
 data class RecapOffer(
     val period: RecapPeriod,
-    /** "Your October so far". */
-    val title: String,
+    /** Whether the door says "Your October so far" rather than "Your October" ([RecapPeriod.soFar]). */
+    val soFar: Boolean,
     /** "11 h · #1 Garden". */
     val subtitle: String,
     val art: ArtModel?,
@@ -44,7 +44,7 @@ internal suspend fun readRecapOffer(
         shortTime(listenedMs).takeIf { listenedMs > 0 }?.let { if (estimated) "about $it" else it } ?: "$plays plays",
         top?.let { "#1 ${it.displayTitle}" },
     ).joinToString(" · ")
-    return RecapOffer(period, period.title(today), subtitle, top?.art())
+    return RecapOffer(period, period.soFar(today), subtitle, top?.art())
 }
 
 /** A door-sized time: "47 min", "11 h" (whole hours, never more than the screens' exact time says). */

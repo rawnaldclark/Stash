@@ -73,7 +73,7 @@ fun OnlineOfflinePicker(
     ) {
         ModeTile(
             icon = Icons.Default.CloudQueue,
-            label = "Online",
+            label = stringResource(R.string.mode_online),
             caption = stringResource(R.string.mode_online_caption),
             selected = streamingEnabled,
             onClick = { onSelect(true) },
@@ -83,7 +83,7 @@ fun OnlineOfflinePicker(
         )
         ModeTile(
             icon = Icons.Default.OfflinePin,
-            label = "Offline",
+            label = stringResource(R.string.mode_offline),
             caption = stringResource(R.string.mode_offline_caption),
             selected = !streamingEnabled,
             onClick = { onSelect(false) },

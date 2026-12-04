@@ -66,10 +66,12 @@ sealed class RecapPeriod {
      * The story's title: "Your October", "Your October so far", "Your 2026". The year in December
      * is "Your 2026" (its featured month); earlier it's "so far".
      */
-    fun title(today: Long, locale: Locale = Locale.getDefault()): String {
-        val soFar = inProgress(today) && !(this is YearOf && LocalDate.ofEpochDay(today).monthValue == 12)
-        return "Your ${name(locale)}" + if (soFar) " so far" else ""
-    }
+    fun title(today: Long, locale: Locale = Locale.getDefault()): String =
+        "Your ${name(locale)}" + if (soFar(today)) " so far" else ""
+
+    /** Whether [title] says "so far": the period runs on, and isn't a year in its December. */
+    fun soFar(today: Long): Boolean =
+        inProgress(today) && !(this is YearOf && LocalDate.ofEpochDay(today).monthValue == 12)
 
     companion object {
         const val KIND_MONTH = "month"

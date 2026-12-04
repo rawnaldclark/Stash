@@ -187,7 +187,7 @@ private fun RowScope.StashNavItem(
         // The label: only the selected tab's, fading in under the icon as it rises. Always laid out
         // (alpha 0 when unselected), so TalkBack reads every tab's name.
         Text(
-            text = dest.label,
+            text = androidx.compose.ui.res.stringResource(dest.label),
             style = MaterialTheme.typography.labelMedium,
             color = ink,
             maxLines = 1,
