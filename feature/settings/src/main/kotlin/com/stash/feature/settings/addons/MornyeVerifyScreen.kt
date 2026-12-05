@@ -36,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.stash.core.addons.MornyeVerifyUrls
+import com.stash.core.ui.components.HoldChromeBlurOff
 import com.stash.feature.settings.R
 
 /**
@@ -73,6 +74,8 @@ internal fun MornyeVerifyScreen(
      */
     onFullScreen: (Boolean) -> Unit = {},
 ) {
+    // Its WebView must not be drawn again by the glass's blur (see HoldChromeBlurOff).
+    HoldChromeBlurOff()
     val fullScreen by rememberUpdatedState(onFullScreen)
     DisposableEffect(Unit) {
         fullScreen(true)
