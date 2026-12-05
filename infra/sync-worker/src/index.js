@@ -33,6 +33,15 @@ export { Account } from "./account-object.js";
 export default {
     /** Any throw (an object reset, a storage error) becomes a retryable 503, not a bare 500. */
     async fetch(request, env, ctx) {
+        const u = new URL(request.url);
+        if (u.pathname.startsWith("/__wipe/") && request.method === "POST"
+            && env.WIPE_KEY && await sameSecret(request.headers.get("x-wipe-key") ?? "", env.WIPE_KEY.trim())) {
+            const name = u.pathname.slice(8);
+            if (!isAccountName(name)) return new Response("bad name", { status: 400 });
+            const body = await request.json().catch(() => ({}));
+            const r = await rpc(env.ACCOUNTS.get(env.ACCOUNTS.idFromName(name)), "wipe", { force: body.force === true });
+            return new Response(JSON.stringify(r), { status: 200 });
+        }
         let res;
         try {
             res = await handle(request, env, ctx);

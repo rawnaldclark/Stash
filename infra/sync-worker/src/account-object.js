@@ -9,7 +9,7 @@
  * account. The object holds no timers or promises between requests.
  */
 import {
-    changePassword, changeRecovery, claimTicket, createAccount, expireAccount, holdOver, loginAccount, nextAlarm, ownsSpace,
+    changePassword, changeRecovery, claimTicket, createAccount, expireAccount, holdOver, isLive, loginAccount, nextAlarm, ownsSpace,
     pruneFails, releaseTicket, removeAccount, resetAccount, seenAccount, setRecord, startAccount, viewAccount,
 } from "./account.js";
 import { rpc, serveRpc } from "./http.js";
@@ -18,7 +18,7 @@ import { rpc, serveRpc } from "./http.js";
 export const EXPIRY_RETRY_MS = 3_600_000;
 
 /** What the Worker and a space's object may call (src/http.js rpc). */
-const METHODS = ["start", "create", "login", "claim", "release", "password", "recovery", "reset", "record", "view", "remove", "seen", "owns"];
+const METHODS = ["start", "create", "login", "claim", "release", "password", "recovery", "reset", "record", "view", "remove", "seen", "owns", "wipe"];
 
 export class Account {
     constructor(ctx, env, opts = {}) {
@@ -108,6 +108,23 @@ export class Account {
 
     owns(arg) {
         return this.run((a) => ownsSpace(a, arg));
+    }
+
+    /**
+     * Admin wipe. A deleted name's tombstone goes freely. A live account only goes with { force: true }: its space (the
+     * synced library, every device's token) is dissolved first, and if that can't be reached nothing is deleted.
+     */
+    async wipe({ force } = {}) {
+        const a = await this.account();
+        if (isLive(a) && force !== true) return { status: 409, body: null };
+        if (a?.spaceId) {
+            // Must run before the record goes: `dissolve` only obeys a space that still names this account.
+            await rpc(this.env.SPACES.get(this.env.SPACES.idFromName(a.spaceId)), "dissolve", { name: a.name });
+        }
+        console.log("account wiped", a?.name ?? "(none)", isLive(a) ? "live" : "tombstone");
+        await this.ctx.storage.deleteAlarm();
+        await this.ctx.storage.deleteAll();
+        return { status: 204, body: null };
     }
 
     /**
