@@ -3295,6 +3295,8 @@ class StashPlaybackService : MediaLibraryService() {
             // controllers that legitimately drive it: this app and its notification, the system
             // and apps the user trusted with media control or notification access (SystemUI, the
             // Wear companion), and Android Auto / Automotive. See [grantedCustomActions].
+            // isTrusted is false for any app Stash can't see: the <queries> in this module's
+            // manifest makes notification-access apps (island apps, #919) visible to it.
             val privileged = controller.isTrusted ||
                 session.isMediaNotificationController(controller) ||
                 session.isAutoCompanionController(controller) ||
