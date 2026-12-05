@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import com.stash.core.ui.components.HoldChromeBlurOff
 import com.stash.feature.settings.R
 
 /**
@@ -149,6 +150,8 @@ fun DiscordLoginWebView(
     onManualFallback: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Its WebView must not be drawn again by the glass's blur (see HoldChromeBlurOff).
+    HoldChromeBlurOff()
     var isLoading by remember { mutableStateOf(true) }
     var tokenFound by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }

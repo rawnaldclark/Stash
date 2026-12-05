@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.stash.core.ui.components.HoldChromeBlurOff
 import com.stash.data.download.lossless.tidal.CheckFailure
 import com.stash.data.download.lossless.tidal.TidalInstallPass
 import com.stash.feature.settings.R
@@ -116,6 +117,8 @@ internal fun TidalCheckScreen(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Its WebView must not be drawn again by the glass's blur (see HoldChromeBlurOff).
+    HoldChromeBlurOff()
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var solved by remember { mutableStateOf(false) }

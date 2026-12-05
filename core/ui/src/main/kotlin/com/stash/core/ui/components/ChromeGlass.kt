@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -46,6 +48,28 @@ val LocalChromeHazeState = staticCompositionLocalOf<HazeState?> { null }
  * over the unblurred page (not Haze's near-opaque fallback, which would flash).
  */
 val LocalChromeBlurEnabled = staticCompositionLocalOf<() -> Boolean> { { true } }
+
+/**
+ * How many screens hold the glass's blur off right now ([HoldChromeBlurOff]); the scaffold blurs only at 0.
+ * Null outside the scaffold (previews), where there is no blur to hold.
+ */
+val LocalChromeBlurHolds = staticCompositionLocalOf<MutableIntState?> { null }
+
+/**
+ * Keeps the chrome glass's blur off while the calling screen is up. Call it from any screen that shows a
+ * WebView inside the app's pages. The blur draws the page a second time, from an offscreen layer, and
+ * WebView can't be drawn from a layer it doesn't own: on Android's Vulkan renderer (a Pixel 6 on Android
+ * 16) the app died in WebView's draw the moment a sign-in page appeared. With the blur off the glass
+ * keeps its tint, as it does while the player sheet moves.
+ */
+@Composable
+fun HoldChromeBlurOff() {
+    val holds = LocalChromeBlurHolds.current ?: return
+    DisposableEffect(holds) {
+        holds.intValue += 1
+        onDispose { holds.intValue -= 1 }
+    }
+}
 
 /**
  * How much of the screen's bottom edge the floating chrome covers (mini player, tab bar, banners

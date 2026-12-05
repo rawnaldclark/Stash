@@ -61,6 +61,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stash.core.ui.components.HoldChromeBlurOff
 import com.stash.core.ui.components.LocalBottomChromeInset
 import com.stash.core.ui.theme.LocalIsDarkTheme
 import com.stash.core.ui.theme.StashBackground
@@ -156,6 +157,8 @@ fun RecordScreen(
         val shown = remember { mutableStateOf(switches) }
         switches?.let { shown.value = it }
         val onRecord = tab == RecordTab.RECORD
+        // The record's WebView must not be drawn again by the glass's blur (see HoldChromeBlurOff).
+        if (onRecord) HoldChromeBlurOff()
         Column(Modifier.fillMaxSize()) {
             // The status bar is the tabs' now, not the page's
             RecordTabsBar(

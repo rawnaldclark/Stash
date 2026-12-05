@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import com.stash.core.ui.components.LocalChromeBlurEnabled
+import com.stash.core.ui.components.LocalChromeBlurHolds
 import com.stash.data.ytmusic.model.AlbumSource
 import com.stash.feature.community.CommunityPostingHost
 import com.stash.feature.settings.cloud.CloudSaveHost
@@ -54,6 +55,7 @@ import com.stash.feature.nowplaying.sheet.rememberPlayerSheetState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -138,8 +140,13 @@ fun StashScaffold(
     // Playing destination) and resumes as the player closes.
     val pageLifecycleOwner = rememberCoveredPageLifecycleOwner(covered = playerCovering)
 
-    // The glass blurs only while the player is still (a page moving under it costs a blur a frame).
-    val chromeBlurEnabled: () -> Boolean = remember(playerSheet) { { PlayerSheetMath.blurEnabled(playerSheet.progress) } }
+    // The glass blurs only while the player is still (a page moving under it costs a blur a frame), and
+    // never while a screen with a WebView holds it off (HoldChromeBlurOff: the blur's second draw of the
+    // page crashed WebView on Vulkan).
+    val chromeBlurHolds = remember { mutableIntStateOf(0) }
+    val chromeBlurEnabled: () -> Boolean = remember(playerSheet) {
+        { chromeBlurHolds.intValue == 0 && PlayerSheetMath.blurEnabled(playerSheet.progress) }
+    }
 
     // Anywhere the app navigates while the player is open (an artist from Now Playing, a link,
     // a tab switch from the snackbar), the player steps aside (owner decision 1); see
@@ -374,6 +381,7 @@ fun StashScaffold(
         LocalChromeHazeState provides hazeState,
         LocalPlayerSheet provides playerSheet,
         LocalChromeBlurEnabled provides chromeBlurEnabled,
+        LocalChromeBlurHolds provides chromeBlurHolds,
     ) {
     // The bottom chrome's height (Scaffold's bottom padding), for the snackbar's place.
     var bottomChromeHeight by remember { mutableStateOf(0.dp) }
