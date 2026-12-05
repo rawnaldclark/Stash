@@ -7,6 +7,21 @@
     <!-- Hi-res USB output: AudioManager.setPreferredMixerAttributes (Android 14+). A normal, install-time permission. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <!--
+      Island and media-control apps (#919: Essentials, MT Capsule) drive the session through
+      notification access, without ever binding this service. Since Android 11 Stash can't see
+      such an app, and the platform's trust check (MediaSessionManager.isTrustedForMediaControl,
+      which decides ControllerInfo.isTrusted) refuses every package Stash can't see, even one
+      the user gave notification access. So the like, which onConnect keeps to trusted
+      controllers, never reached Stash. Seeing apps that have a notification listener lets that
+      check run: it still trusts only an app whose listener the user turned on.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.service.notification.NotificationListenerService" />
+        </intent>
+    </queries>
+
     <application>
         <meta-data
             android:name="com.google.android.gms.car.application"
