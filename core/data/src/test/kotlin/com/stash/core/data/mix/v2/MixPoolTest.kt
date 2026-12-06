@@ -1,6 +1,7 @@
 package com.stash.core.data.mix.v2
 
 import com.stash.core.data.lastfm.LastFmApiClient
+import com.stash.core.data.lastfm.LastFmSimilarTrack
 import com.stash.core.data.lastfm.LastFmTag
 import com.stash.core.data.lastfm.LastFmTopArtist
 import com.stash.core.data.lastfm.LastFmTopTrack
@@ -177,6 +178,38 @@ class MixPoolTest {
         val built = pool.build(MixPicks(genres = listOf("indie pop"), years = 1980..1989))
 
         assertEquals(listOf("Rip It Up"), built.songs.map { it.title })
+    }
+
+    @Test
+    fun `a mix that sounds like some songs is the songs played alongside them, nearest to most first`() = runTest {
+        nothingElse()
+        coEvery { lastFm.getSimilarTracks("Mazzy Star", "Fade Into You", any()) } returns Result.success(
+            listOf(LastFmSimilarTrack("Slowdive", "Alison", 0.9f), LastFmSimilarTrack("Low", "Words", 0.5f), LastFmSimilarTrack("Beach House", "Zebra", 0.4f)),
+        )
+        coEvery { lastFm.getSimilarTracks("Beach House", "Zebra", any()) } returns Result.success(
+            listOf(LastFmSimilarTrack("Low", "Words", 0.8f), LastFmSimilarTrack("Grouper", "Heavy Water", 0.3f)),
+        )
+
+        val built = pool.build(MixPicks(seeds = listOf(Seed("Mazzy Star", "Fade Into You"), Seed("Beach House", "Zebra"))))
+
+        // Words is beside both (0.25 + 0.4); Alison beside one (0.45); a seed is never its own neighbour.
+        assertEquals(listOf("Words", "Alison", "Heavy Water"), built.songs.map { it.title })
+    }
+
+    @Test
+    fun `songs beside a seed still have to be the genre`() = runTest {
+        nothingElse()
+        coEvery { lastFm.getSimilarTracks("Mazzy Star", "Fade Into You", any()) } returns Result.success(
+            listOf(LastFmSimilarTrack("Slowdive", "Alison", 0.9f), LastFmSimilarTrack("Low", "Words", 0.8f)),
+        )
+        coEvery { lastFm.getTrackTopTags("Slowdive", "Alison") } returns
+            Result.success(tags("shoegaze" to 1f, "dream pop" to 0.8f, "indie" to 0.3f))
+        coEvery { lastFm.getTrackTopTags("Low", "Words") } returns
+            Result.success(tags("slowcore" to 1f, "indie" to 0.6f, "sad" to 0.3f))
+
+        val built = pool.build(MixPicks(genres = listOf("shoegaze"), seeds = listOf(Seed("Mazzy Star", "Fade Into You"))))
+
+        assertEquals(listOf("Alison"), built.songs.map { it.title })
     }
 
     @Test

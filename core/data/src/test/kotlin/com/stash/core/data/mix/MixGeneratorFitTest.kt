@@ -90,6 +90,14 @@ class MixGeneratorFitTest {
         assertEquals(listOf(2L), result.map { it.id })
     }
 
+    @Test fun `a mix that only sounds like some songs takes those artists' library songs`() = runTest {
+        val result = generator.generate(
+            recipe(genres = "").copy(seedTracksJson = """[{"artist":"Artist 3","title":"Elsewhere"},{"artist":"artist 5","title":"x"}]"""),
+        )
+
+        assertEquals(setOf(3L, 5L), result.map { it.id }.toSet())
+    }
+
     private fun own(id: Long, vararg t: Pair<String, Float>) =
         t.map { TrackTagEntity(trackId = id, tag = it.first, weight = it.second, source = TrackTagEntity.SOURCE_TRACK, fetchedAt = 0L) }
 

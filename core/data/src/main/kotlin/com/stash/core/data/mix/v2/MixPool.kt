@@ -49,7 +49,7 @@ class MixPool @Inject constructor(
     private val mb: MusicBrainzClient,
 ) {
     /** [own]: read by the song's own tags. A song nobody tagged is read by its artist's, and ranks after those. */
-    data class Song(val artist: String, val title: String, val fit: Float, val year: Int? = null, val own: Boolean = true, val plays: Int = 0, val mood: Float = 0f)
+    data class Song(val artist: String, val title: String, val fit: Float, val year: Int? = null, val own: Boolean = true, val plays: Int = 0, val mood: Float = 0f, val near: Float = 0f)
 
     /** [songs] best first, every one fitting; [looked] is how many songs were read to find them. */
     data class Built(val songs: List<Song>, val looked: Int) {
@@ -87,7 +87,7 @@ class MixPool @Inject constructor(
 
     private suspend fun one(picks: MixPicks, want: Int): Built {
         val words = picks.words
-        if (words.isEmpty()) return Built(emptyList(), 0)
+        if (words.isEmpty() && picks.seeds.isEmpty()) return Built(emptyList(), 0)
         val genres = words.filter { !it.isMood }
         val moods = words.filter { it.isMood }
 
@@ -149,6 +149,25 @@ class MixPool @Inject constructor(
         val cands = LinkedHashMap<String, Cand>()
         fun add(artist: String, title: String, plays: Int = 0) { cands.putIfAbsent(SongKey.of(artist, title), Cand(artist, title, plays)) }
 
+        // "Sounds like these songs": the songs Last.fm's listeners play alongside each one. A song near more of
+        // them, and nearer, comes first; they are read before anything else, and still have to be the genres.
+        val nearOf = HashMap<String, Float>()
+        if (picks.seeds.isNotEmpty()) {
+            val theirs = picks.seeds.mapTo(HashSet()) { SongKey.of(it.artist, it.title) }
+            val beside = picks.seeds.each { s -> ask { lastFm.getSimilarTracks(s.artist, s.title, NEIGHBOURS) }.orEmpty() }
+            beside.forEach { l ->
+                l.forEach { n ->
+                    val k = SongKey.of(n.artist, n.title)
+                    if (k !in theirs) nearOf.merge(k, n.match / picks.seeds.size, Float::plus)
+                }
+            }
+            beside.flatten().distinctBy { SongKey.of(it.artist, it.title) }
+                .filter { SongKey.of(it.artist, it.title) in nearOf }
+                .sortedByDescending { nearOf[SongKey.of(it.artist, it.title)] }
+                .forEach { add(it.artist, it.title) }
+            trace("  beside the ${picks.seeds.size} songs: ${nearOf.size}")
+        }
+
         val span = picks.years
         if (span == null) {
             val listed = turns(topSongs.map { l -> l.map { it.artist to it.title } })
@@ -182,7 +201,11 @@ class MixPool @Inject constructor(
         // A mood ranks the songs that are the genres; it only decides who is in when the mix has no genre.
         val gates = genres.ifEmpty { words }
         val ranks = if (genres.isEmpty()) emptyList() else moods
-        for (chunk in cands.values.take(TRACKS).chunked(CHUNK)) {
+        // Only "sounds like" songs were asked for: there is nothing to read a song's tags against.
+        if (gates.isEmpty()) {
+            cands.values.mapTo(fits) { Song(it.artist, it.title, 1f, near = nearOf[SongKey.of(it.artist, it.title)] ?: 0f) }
+        }
+        for (chunk in if (gates.isEmpty()) emptyList() else cands.values.take(TRACKS).chunked(CHUNK)) {
             val enough = fits.count { it.own } >= want && (ranks.isEmpty() || fits.count { it.mood >= 0.5f } >= MOOD_WANT)
             if (enough || (ranks.isNotEmpty() && looked >= MOOD_TRACKS && fits.count { it.own } >= want)) break
             looked += chunk.size
@@ -198,9 +221,13 @@ class MixPool @Inject constructor(
                     MixFit.carry(read, m).takeIf { it > 0f }?.let { 0.5f + 0.5f * it }
                         ?: if (MixFit.carry(artistTags[ArtistKey.of(c.artist)].orEmpty(), m, minWeight = 0f) > 0f) ARTIST_MOOD else 0f
                 }?.takeIf { it > 0f } ?: if (ranks.isEmpty()) 0f else NEAR_MOOD * near(read)
-                Song(c.artist, c.title, MixFit.fit(read, gates), own = own.size >= MixFit.OWN_TAGS, plays = c.plays, mood = mood)
-                // A song nobody tagged counts only when its artist's listeners plainly play it.
-            }.filterNotNull().filterTo(fits) { it.fit > 0f && (it.own || it.plays >= KNOWN_PLAYS) }
+                Song(
+                    c.artist, c.title, MixFit.fit(read, gates), own = own.size >= MixFit.OWN_TAGS, plays = c.plays, mood = mood,
+                    near = nearOf[SongKey.of(c.artist, c.title)] ?: 0f,
+                )
+                // A song nobody tagged counts only when its artist's listeners plainly play it, or it is played
+                // alongside a song the mix was asked to sound like.
+            }.filterNotNull().filterTo(fits) { it.fit > 0f && (it.own || it.plays >= KNOWN_PLAYS || it.near > 0f) }
         }
 
         // Best first; the day decides between songs that fit about as well, so tomorrow's mix opens differently.
@@ -208,7 +235,7 @@ class MixPool @Inject constructor(
         val ranked = fits.sortedWith(
             compareByDescending<Song> { it.own }.thenByDescending {
                 // A song people play ranks a little ahead of one nobody does, among songs that fit about as well.
-                it.fit + MOOD_RANK * it.mood + KNOWN * (log10(it.plays + 1.0) / 6.0).coerceAtMost(1.0).toFloat() +
+                it.fit + MOOD_RANK * it.mood + NEAR_RANK * it.near + KNOWN * (log10(it.plays + 1.0) / 6.0).coerceAtMost(1.0).toFloat() +
                     JITTER * Random(seed xor SongKey.of(it.artist, it.title).hashCode().toLong()).nextFloat()
             },
         )
@@ -351,6 +378,8 @@ class MixPool @Inject constructor(
         const val MOOD_TRACKS = 200
         const val MOOD_WANT = 40
         const val MOOD_RANK = 0.6f
+        const val NEAR_RANK = 1.0f
+        const val NEIGHBOURS = 100
         const val ARTIST_MOOD = 0.3f
         const val KNOWN_PLAYS = 50_000
         const val NEAR_MOOD = 0.4f

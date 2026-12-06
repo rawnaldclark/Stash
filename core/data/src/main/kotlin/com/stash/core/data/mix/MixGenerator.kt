@@ -4,6 +4,7 @@ import com.stash.core.data.db.entity.TrackTagEntity
 import com.stash.core.data.lastfm.LastFmTag
 import com.stash.core.data.mix.v2.MixFit
 import com.stash.core.data.mix.v2.MixPicks
+import com.stash.core.data.recs.ArtistKey
 import com.stash.core.data.mix.v2.Word
 import android.util.Log
 import com.stash.core.data.db.dao.DiscoveryQueueDao
@@ -552,7 +553,12 @@ class MixGenerator @Inject constructor(
         val picks = MixPicks.of(recipe)
         val genres = picks.words.filter { !it.isMood }
         val moods = picks.words.filter { it.isMood }
-        if (genres.isEmpty() && moods.isEmpty()) return pool.associate { it.id to 0f }
+        if (genres.isEmpty() && moods.isEmpty()) {
+            // Only "sounds like these songs": from the library, the songs of those songs' artists.
+            if (picks.seeds.isEmpty()) return pool.associate { it.id to 0f }
+            val theirs = picks.seeds.mapTo(HashSet()) { ArtistKey.of(it.artist) }
+            return pool.filter { ArtistKey.of(it.artist) in theirs }.associate { it.id to 0.5f }
+        }
         val rows = trackTagDao.getByTracks(pool.map { it.id }).groupBy { it.trackId }
         val out = HashMap<Long, Float>()
         for (track in pool) {

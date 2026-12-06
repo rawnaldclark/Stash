@@ -3,6 +3,15 @@ package com.stash.core.data.mix.v2
 import com.stash.core.data.db.entity.StashMixRecipeEntity
 import com.stash.core.data.lastfm.LastFmTag
 import com.stash.core.data.mix.MoodTagMap
+import com.stash.core.data.recs.SongKey
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import kotlin.math.pow
 
 /**
@@ -11,12 +20,16 @@ import kotlin.math.pow
  */
 data class Word(val label: String, val says: List<String>, val isMood: Boolean = false)
 
-/** What a v2 mix was asked for. With [blend], two genres take turns; without, a song has to be every genre at once. */
+/** One of the listener's songs a mix should sound like. */
+data class Seed(val artist: String, val title: String)
+
+/** What a v2 mix was asked for. [seeds]: the mix also draws on the songs played alongside these. With [blend], two genres take turns; without, a song has to be every genre at once. */
 data class MixPicks(
     val genres: List<String> = emptyList(),
     val moods: List<String> = emptyList(),
     val years: IntRange? = null,
     val blend: Boolean = false,
+    val seeds: List<Seed> = emptyList(),
 ) {
     val words: List<Word>
         get() = genres.map { Word(it, MixFit.spellings(it)) } +
@@ -24,10 +37,27 @@ data class MixPicks(
 
     /** Names the recipe for the daily shuffle: the same picks give the same key in any order. */
     val key: String
-        get() = (genres.sorted() + moods.sorted().map { "~$it" } + listOfNotNull(years?.let { "${it.first}-${it.last}" }))
-            .joinToString("+") + if (blend) "/blend" else ""
+        get() = (
+            genres.sorted() + moods.sorted().map { "~$it" } + listOfNotNull(years?.let { "${it.first}-${it.last}" }) +
+                seeds.map { "=" + SongKey.of(it.artist, it.title) }.sorted()
+            ).joinToString("+") + if (blend) "/blend" else ""
 
     companion object {
+        /** A recipe's "sounds like" songs, stored as a JSON list of {artist, title}; none when it can't be read. */
+        fun seedsOf(json: String): List<Seed> = runCatching {
+            Json.parseToJsonElement(json).jsonArray.mapNotNull { e ->
+                val o = e.jsonObject
+                val artist = o["artist"]?.jsonPrimitive?.content.orEmpty()
+                val title = o["title"]?.jsonPrimitive?.content.orEmpty()
+                if (artist.isBlank() || title.isBlank()) null else Seed(artist, title)
+            }
+        }.getOrDefault(emptyList())
+
+        /** [seeds] as a recipe stores them. */
+        fun seedsJson(seeds: List<Seed>): String = if (seeds.isEmpty()) "" else buildJsonArray {
+            seeds.forEach { s -> add(buildJsonObject { put("artist", s.artist); put("title", s.title) }) }
+        }.toString()
+
         /** What a stored recipe asks for. */
         fun of(recipe: StashMixRecipeEntity): MixPicks {
             fun list(csv: String) = csv.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
@@ -37,6 +67,7 @@ data class MixPicks(
                 moods = list(recipe.moodKeysCsv),
                 years = from?.let { it..(recipe.eraEndYear ?: it) },
                 blend = recipe.blend,
+                seeds = seedsOf(recipe.seedTracksJson),
             )
         }
     }

@@ -5,12 +5,15 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.db.dao.StashMixRecipeDao
+import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.mix.GenreCatalog
 import com.stash.core.data.mix.MixGenerator
 import com.stash.core.data.mix.MixRecipeForm
 import com.stash.core.data.mix.MoodTagMap
 import com.stash.core.data.mix.v2.SayIt
+import com.stash.core.data.mix.v2.Seed
+import com.stash.core.data.recs.SongKey
 import com.stash.core.data.prefs.DownloadNetworkPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.sync.workers.StashDiscoveryWorker
@@ -24,17 +27,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** A genre the library has songs of: its picture tile. [covers] are art paths or URLs of a few of those songs. */
 data class GenreTile(val tag: String, val songs: Int, val covers: List<String>)
 
-/** A library song the recipe would take, as the dock shows it. */
-data class FirstUp(val title: String, val artist: String, val cover: String?)
+/** Where the songs offered under "Sounds like these songs" come from. */
+enum class SeedTab(val label: String) { MostPlayed("Most played"), Recent("Recent"), Liked("Liked") }
+
+/** One of the listener's songs offered as a "sounds like" pick. */
+data class SeedSong(val artist: String, val title: String, val cover: String?) {
+    val seed: Seed get() = Seed(artist, title)
+}
 
 /** What the library has for the recipe so far: counted on the phone as the recipe changes. */
-data class LibraryFit(val count: Int, val covers: List<String>, val first: List<FirstUp>)
+data class LibraryFit(val count: Int, val covers: List<String>)
 
 data class MixBuilderUiState(
     val form: MixRecipeForm = MixRecipeForm(),
@@ -50,6 +59,9 @@ data class MixBuilderUiState(
     val fit: LibraryFit? = null,
     /** True when the recipe was made by the first engine (the "Classic" switch is offered). */
     val wasClassic: Boolean = false,
+    val seedTab: SeedTab = SeedTab.MostPlayed,
+    /** The songs offered on each tab, once read. */
+    val seedSongs: Map<SeedTab, List<SeedSong>> = emptyMap(),
 ) { val canSave: Boolean get() = form.isValid }
 
 @HiltViewModel
@@ -59,6 +71,7 @@ class MixBuilderViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val downloadNetworkPreference: DownloadNetworkPreference,
     private val mixGenerator: MixGenerator,
+    private val trackDao: TrackDao,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
@@ -77,6 +90,45 @@ class MixBuilderViewModel @Inject constructor(
     init {
         recipeId?.let { loadExisting(it) }
         loadTiles()
+        loadSeedSongs(SeedTab.MostPlayed)
+    }
+
+    /** Reads the songs a "sounds like" tab offers, the first time the tab is shown. */
+    private fun loadSeedSongs(tab: SeedTab) {
+        if (tab in _uiState.value.seedSongs) return
+        viewModelScope.launch {
+            val tracks = runCatching {
+                when (tab) {
+                    SeedTab.MostPlayed -> trackDao.getMostPlayed(SEED_CHOICES).first()
+                    SeedTab.Recent -> trackDao.getRecentlyPlayed(SEED_CHOICES)
+                    SeedTab.Liked -> {
+                        val ids = trackDao.recentlyLikedIds(SEED_CHOICES)
+                        val byId = trackDao.getByIds(ids).associateBy { it.id }
+                        ids.mapNotNull { byId[it] }
+                    }
+                }
+            }.getOrNull() ?: return@launch
+            val songs = tracks.filter { it.artist.isNotBlank() && it.title.isNotBlank() }
+                .map { SeedSong(it.artist, it.title, it.cover()) }
+                .distinctBy { SongKey.of(it.artist, it.title) }
+            _uiState.value = _uiState.value.copy(seedSongs = _uiState.value.seedSongs + (tab to songs))
+        }
+    }
+
+    fun setSeedTab(tab: SeedTab) {
+        _uiState.value = _uiState.value.copy(seedTab = tab)
+        loadSeedSongs(tab)
+    }
+
+    /** Adds one of the listener's songs to "sounds like", or takes it out. At most [MixRecipeForm.MAX_SEEDS]. */
+    fun toggleSeed(seed: Seed) = update { form ->
+        val key = SongKey.of(seed.artist, seed.title)
+        val without = form.seeds.filterNot { SongKey.of(it.artist, it.title) == key }
+        when {
+            without.size < form.seeds.size -> form.copy(seeds = without)
+            form.seeds.size >= MixRecipeForm.MAX_SEEDS -> form
+            else -> form.copy(seeds = form.seeds + seed)
+        }
     }
 
     private fun loadExisting(id: Long) {
@@ -159,7 +211,6 @@ class MixBuilderViewModel @Inject constructor(
                 fit = LibraryFit(
                     count = songs.size,
                     covers = songs.mapNotNull { it.cover() }.distinct().take(DOCK_COVERS),
-                    first = songs.take(FIRST_UP).map { FirstUp(it.title, it.artist, it.cover()) },
                 ),
             )
         }
@@ -201,7 +252,7 @@ class MixBuilderViewModel @Inject constructor(
         const val TILES = 8
         const val TILE_COVERS = 4
         const val DOCK_COVERS = 5
-        const val FIRST_UP = 3
         const val COUNT_AFTER_MS = 250L
+        const val SEED_CHOICES = 9
     }
 }

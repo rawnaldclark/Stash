@@ -288,7 +288,65 @@ fun MixBuilderScreen(
                 }
             }
 
-            // ── 5) Yours or new ────────────────────────────────────────────
+            // ── 5) Sounds like these songs ─────────────────────────────────
+            if (!form.classic) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    EyebrowLabel("Sounds like these songs", Modifier.weight(1f))
+                    Text(
+                        text = "Up to five of yours",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StashTheme.extendedColors.textTertiary,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+                if (form.seeds.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    ) {
+                        form.seeds.forEach { seed ->
+                            PickChip(kind = "Song", label = seed.title, onRemove = { viewModel.toggleSeed(seed) })
+                        }
+                    }
+                }
+                Segments(
+                    labels = SeedTab.entries.map { it.label },
+                    selected = state.seedTab.ordinal,
+                    onSelect = { viewModel.setSeedTab(SeedTab.entries[it]) },
+                )
+                val offered = state.seedSongs[state.seedTab]
+                when {
+                    offered == null -> Spacer(Modifier.height(12.dp))
+                    offered.isEmpty() -> Text(
+                        text = "Nothing here yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StashTheme.extendedColors.textTertiary,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    else -> Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(top = 12.dp),
+                    ) {
+                        val picked = form.seeds.mapTo(HashSet()) { it.artist to it.title }
+                        offered.chunked(3).forEach { three ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                three.forEach { song ->
+                                    SeedSongCard(
+                                        song = song,
+                                        selected = (song.artist to song.title) in picked,
+                                        onClick = { viewModel.toggleSeed(song.seed) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                repeat(3 - three.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── 6) Yours or new ────────────────────────────────────────────
             EyebrowLabel("Yours or new")
             Segments(
                 labels = SHARES.map { it.first },
@@ -296,7 +354,7 @@ fun MixBuilderScreen(
                 onSelect = { viewModel.setDiscoveryRatio(SHARES[it].second) },
             )
 
-            // ── 6) Name, and the first engine for a mix that was made with it ──
+            // ── 7) Name, and the first engine for a mix that was made with it ──
             EyebrowLabel("Name")
             TextField(
                 value = form.name,
@@ -354,7 +412,7 @@ private fun Dock(
     val fit = state.fit
     val bothAtOnce = form.genreTags.size == 2 && !form.blend && !form.classic
     val (title, sub) = when {
-        !form.isValid -> "Nothing picked yet" to "Say it, or pick a genre or a feel."
+        !form.isValid -> "Nothing picked yet" to "Say it, or pick a genre, a feel or a few songs."
         form.classic -> form.displayName to "A classic mix. New songs are found when you save it."
         fit == null -> form.displayName to "Counting your songs…"
         fit.count == 0 && bothAtOnce -> "None of your songs are both" to "Few songs are two genres at once."
@@ -561,6 +619,77 @@ private fun GenreTileCard(
                 color = Color.White.copy(alpha = 0.75f),
             )
         }
+    }
+}
+
+/** One of the listener's songs, offered as a "sounds like" pick. */
+@Composable
+private fun SeedSongCard(
+    song: SeedSong,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .semantics { this.selected = selected }
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) primary else Color.White.copy(alpha = 0.08f),
+                    shape = shape,
+                ),
+        ) {
+            AsyncImage(
+                model = song.cover,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (selected) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(primary),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        Text(
+            text = song.title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Text(
+            text = song.artist,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
