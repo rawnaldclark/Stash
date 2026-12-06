@@ -63,7 +63,7 @@ class StashMixRefreshWorkerSeedFilterTest {
             recipeDao, playlistDao, discoveryQueueDao, listeningEventDao,
             trackDao, mixGenerator, seedGenerator, lastFmApiClient,
             lastFmCredentials, sessionPreference, blocklistGuard,
-            trackSkipEventDao, tagPoolBuilder, trackMatcher, downloadNetworkPreference,
+            trackSkipEventDao, tagPoolBuilder, trackMatcher, downloadNetworkPreference, io.mockk.mockk(relaxed = true),
         )
     }
 

@@ -98,6 +98,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
     private val tagPoolBuilder: TagPoolBuilder,
     private val trackMatcher: TrackMatcher,
     private val downloadNetworkPreference: DownloadNetworkPreference,
+    private val mixPool: com.stash.core.data.mix.v2.MixPool,
     /**
      * Your record's taste (feature:record works it out from the imported history): read once per run. None (no import, or "Use
      * your record in mixes" off) and every mix is made exactly as before.
@@ -897,7 +898,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
         // not the user's global top tags — the custom-mix + retuned-Deep-Cuts path.
         // Other strategies keep the persona-seeded path below, unchanged.
         if (strategy == MixSeedStrategy.TAG_GRAPH) {
-            queueTagSeededDiscovery(recipe, taste)
+            if (recipe.algo >= 2) queueFittingDiscovery(recipe, taste) else queueTagSeededDiscovery(recipe, taste)
             return
         }
 
@@ -1055,6 +1056,28 @@ class StashMixRefreshWorker @AssistedInject constructor(
         // Counts only: logs can go out with shared diagnostics, and artist names say what someone listens to
         Log.i(TAG, "'${recipe.name}': ${seeds.size} seeds from $from: $ownKept of ${own.size} own, ${blend.size - ownKept} from your record")
         return seeds
+    }
+
+    /**
+     * A v2 mix's new songs ([com.stash.core.data.mix.v2.MixPool]): only songs whose own tags carry every pick, and
+     * inside the years when the mix has them. Nothing is relaxed when few fit: the mix is shorter, never padded
+     * with songs that don't fit.
+     */
+    private suspend fun queueFittingDiscovery(recipe: StashMixRecipeEntity, taste: MixTaste? = null) {
+        val built = mixPool.build(com.stash.core.data.mix.v2.MixPicks.of(recipe))
+        val libraryKeys = trackDao.getLibraryCanonicalKeys().toHashSet()
+        val skipBannedKeys = trackSkipEventDao.getEarlySkipBannedCanonicalKeys(
+            minSkips = DISCOVERY_SKIP_BAN_MIN_COUNT,
+            sinceMs = System.currentTimeMillis() - DISCOVERY_SKIP_BAN_WINDOW_MS,
+            maxPositionMs = DISCOVERY_SKIP_BAN_MAX_POSITION_MS,
+        ).toHashSet()
+        // Best first, and no artist crowding the queue: a few songs each across the days the pool lasts.
+        val pool = com.stash.core.data.mix.v2.MixFit
+            .spread(built.songs, { com.stash.core.data.recs.ArtistKey.of(it.artist) }, built.songs.size, perArtist = 4)
+            .filter { val key = canonicalKey(it.artist, it.title); key !in libraryKeys && key !in skipBannedKeys }
+            .map { MixGenerator.DiscoveryCandidate(it.artist, it.title, "mix:v2") }
+        Log.i(TAG, "'${recipe.name}': ${built.fitting} songs fit of ${built.looked} read, ${built.withMood} with the mood; queueing ${pool.size}")
+        mixGenerator.queueDiscoveryCandidates(recipe, pool, taste)
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.stash.core.data.mix.v2
 
+import com.stash.core.data.db.entity.StashMixRecipeEntity
 import com.stash.core.data.lastfm.LastFmTag
 import com.stash.core.data.mix.MoodTagMap
 import kotlin.math.pow
@@ -25,6 +26,20 @@ data class MixPicks(
     val key: String
         get() = (genres.sorted() + moods.sorted().map { "~$it" } + listOfNotNull(years?.let { "${it.first}-${it.last}" }))
             .joinToString("+") + if (blend) "/blend" else ""
+
+    companion object {
+        /** What a stored recipe asks for. */
+        fun of(recipe: StashMixRecipeEntity): MixPicks {
+            fun list(csv: String) = csv.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            val from = recipe.eraStartYear ?: recipe.eraEndYear
+            return MixPicks(
+                genres = list(recipe.includeTagsCsv),
+                moods = list(recipe.moodKeysCsv),
+                years = from?.let { it..(recipe.eraEndYear ?: it) },
+                blend = recipe.blend,
+            )
+        }
+    }
 }
 
 /**

@@ -85,7 +85,7 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
             recipeDao, playlistDao, discoveryQueueDao, listeningEventDao,
             trackDao, generator, seedGenerator, lastFmApiClient,
             lastFmCredentials, sessionPreference, blocklistGuard,
-            trackSkipEventDao, tagPoolBuilder, trackMatcher, downloadNetworkPreference,
+            trackSkipEventDao, tagPoolBuilder, trackMatcher, downloadNetworkPreference, io.mockk.mockk(relaxed = true),
         )
     }
 
@@ -251,7 +251,7 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
             recipeDao, playlistDao, discoveryQueueDao, listeningEventDao,
             trackDao, mixGenerator, seedGenerator, lastFmApiClient,
             lastFmCredentials, sessionPreference, blocklistGuard,
-            trackSkipEventDao, tagPoolBuilder, trackMatcher, downloadNetworkPreference,
+            trackSkipEventDao, tagPoolBuilder, trackMatcher, downloadNetworkPreference, io.mockk.mockk(relaxed = true),
         )
     }
 

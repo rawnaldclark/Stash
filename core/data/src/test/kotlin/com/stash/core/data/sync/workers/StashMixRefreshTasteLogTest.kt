@@ -72,7 +72,7 @@ class StashMixRefreshTasteLogTest {
             trackDao, generator, seedGenerator, lastFm, mockk<LastFmCredentials> { coEvery { isConfigured } returns true },
             mockk<LastFmSessionPreference> { coEvery { session } returns flowOf(null) }, mockk(relaxed = true), mockk(relaxed = true),
             TagPoolBuilder(lastFm), mockk(relaxed = true) { coEvery { canonicalArtist(any()) } answers { firstArg() }; coEvery { canonicalTitle(any()) } answers { firstArg() } },
-            mockk(relaxed = true),
+            mockk(relaxed = true), mockk<com.stash.core.data.mix.v2.MixPool>(relaxed = true),
             object : RecordMixTaste {
                 override suspend fun current() = taste
             },
