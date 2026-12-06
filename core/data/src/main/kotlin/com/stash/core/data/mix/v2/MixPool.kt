@@ -56,7 +56,7 @@ class MixPool @Inject constructor(
         val fitting: Int get() = songs.size
 
         /** How many of them carry the mood that was asked for (the rest are the genres' songs nearest to it). */
-        val withMood: Int get() = songs.count { it.mood > 0f }
+        val withMood: Int get() = songs.count { it.mood >= 0.5f }
 
         /** A mix of [length] from the pool: at most 2 songs an artist, an artist never within 5. */
         fun mix(length: Int): List<Song> = MixFit.spread(songs, { ArtistKey.of(it.artist) }, length)
@@ -105,6 +105,27 @@ class MixPool @Inject constructor(
         val artistTags = HashMap<String, List<LastFmTag>>()
         asked.each { ask { lastFm.getArtistTopTags(it) }.orEmpty() }.forEachIndexed { i, t -> artistTags[ArtistKey.of(asked[i])] = t }
 
+        // What the mood sounds like, from data: the tags its most-tagged artists carry besides the mood itself.
+        // Hardly any song is tagged with a mood, so within the genres this is what ranks the rest toward it.
+        val profile = HashMap<String, Float>()
+        if (genres.isNotEmpty() && moods.isNotEmpty()) {
+            val those = turns(moodArtists.map { l -> l.map { it.name } }).distinctBy { ArtistKey.of(it) }.take(PROFILE_ARTISTS)
+            those.each { a -> artistTags[ArtistKey.of(a)] ?: ask { lastFm.getArtistTopTags(a) }.orEmpty() }.forEach { tags ->
+                tags.sortedByDescending { it.weight }.take(MixFit.LEADING)
+                    .filter { t -> moods.none { m -> m.says.any { MixFit.says(t.name, it) } } }
+                    .forEach { profile.merge(MixFit.spoken(it.name), it.weight, Float::plus) }
+            }
+            val top = profile.entries.sortedByDescending { it.value }.take(PROFILE_TAGS)
+            val most = top.firstOrNull()?.value ?: 1f
+            profile.clear()
+            top.forEach { profile[it.key] = it.value / most }
+            trace("  the mood, by its artists: " + top.take(12).joinToString { "${it.key} ${it.value / most}" })
+        }
+        // How near a tag list is to the mood's profile, 0 to 1.
+        fun near(tags: List<LastFmTag>): Float =
+            (tags.sortedByDescending { it.weight }.take(MixFit.LEADING)
+                .sumOf { (it.weight * (profile[MixFit.spoken(it.name)] ?: 0f)).toDouble() } / PROFILE_FULL).coerceAtMost(1.0).toFloat()
+
         // How much an artist is every genre at once (any of its tags counts here; the song is judged strictly later),
         // leaning to the artists whose own tags also say the mood.
         fun lean(artist: String): Float {
@@ -116,7 +137,7 @@ class MixPool @Inject constructor(
                 product *= c
             }
             val genre = if (genres.isEmpty()) 1.0 else product.pow(1.0 / genres.size)
-            val mood = moods.sumOf { MixFit.carry(tags, it, minWeight = 0f).toDouble() }
+            val mood = moods.sumOf { MixFit.carry(tags, it, minWeight = 0f).toDouble() } + near(tags)
             // Last.fm's top lists for a small genre are led by artists hardly anyone plays, whose one tag is the
             // genre. An artist many people tagged has a long tag list: the known ones go first.
             val known = KNOWN_FLOOR + (1 - KNOWN_FLOOR) * (tags.size.toDouble() / KNOWN_TAGS).coerceAtMost(1.0)
@@ -156,7 +177,7 @@ class MixPool @Inject constructor(
         val gates = genres.ifEmpty { words }
         val ranks = if (genres.isEmpty()) emptyList() else moods
         for (chunk in cands.values.take(TRACKS).chunked(CHUNK)) {
-            val enough = fits.count { it.own } >= want && (ranks.isEmpty() || fits.count { it.mood > 0f } >= MOOD_WANT)
+            val enough = fits.count { it.own } >= want && (ranks.isEmpty() || fits.count { it.mood >= 0.5f } >= MOOD_WANT)
             if (enough || (ranks.isNotEmpty() && looked >= MOOD_TRACKS && fits.count { it.own } >= want)) break
             looked += chunk.size
             chunk.each { c ->
@@ -170,7 +191,7 @@ class MixPool @Inject constructor(
                 val mood = ranks.maxOfOrNull { m ->
                     MixFit.carry(read, m).takeIf { it > 0f }?.let { 0.5f + 0.5f * it }
                         ?: if (MixFit.carry(artistTags[ArtistKey.of(c.artist)].orEmpty(), m, minWeight = 0f) > 0f) ARTIST_MOOD else 0f
-                } ?: 0f
+                }?.takeIf { it > 0f } ?: if (ranks.isEmpty()) 0f else NEAR_MOOD * near(read)
                 Song(c.artist, c.title, MixFit.fit(read, gates), own = own.size >= MixFit.OWN_TAGS, plays = c.plays, mood = mood)
                 // A song nobody tagged counts only when its artist's listeners plainly play it.
             }.filterNotNull().filterTo(fits) { it.fit > 0f && (it.own || it.plays >= KNOWN_PLAYS) }
@@ -221,7 +242,7 @@ class MixPool @Inject constructor(
         val key = SongKey.of(artist, title)
         years[key]?.let { return it.takeIf { y -> y > 0 } }
         val q = "recording:\"${escapeLucene(title)}\" AND artist:\"${escapeLucene(artist)}\""
-        val answer = mb.searchRecordings(q, 10) ?: return null // not an answer: ask again next time
+        val answer = mb.searchRecordings(q, 25) ?: return null // not an answer: ask again next time
         val year = recordings(answer)
             .filter { (runCatching { it["score"]?.jsonPrimitive?.int }.getOrNull() ?: 0) >= SURE }
             .mapNotNull { it["first-release-date"]?.jsonPrimitive?.content?.take(4)?.toIntOrNull() }
@@ -282,7 +303,11 @@ class MixPool @Inject constructor(
         const val MOOD_WANT = 40
         const val MOOD_RANK = 0.6f
         const val ARTIST_MOOD = 0.3f
-        const val KNOWN_PLAYS = 10_000
+        const val KNOWN_PLAYS = 50_000
+        const val NEAR_MOOD = 0.4f
+        const val PROFILE_ARTISTS = 80
+        const val PROFILE_TAGS = 30
+        const val PROFILE_FULL = 1.2
         const val KNOWN_TAGS = 25
         const val KNOWN_FLOOR = 0.2
         const val TRACED = 36
