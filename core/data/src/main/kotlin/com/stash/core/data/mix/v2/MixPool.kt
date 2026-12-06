@@ -29,6 +29,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -48,11 +49,14 @@ class MixPool @Inject constructor(
     private val mb: MusicBrainzClient,
 ) {
     /** [own]: read by the song's own tags. A song nobody tagged is read by its artist's, and ranks after those. */
-    data class Song(val artist: String, val title: String, val fit: Float, val year: Int? = null, val own: Boolean = true, val plays: Int = 0)
+    data class Song(val artist: String, val title: String, val fit: Float, val year: Int? = null, val own: Boolean = true, val plays: Int = 0, val mood: Float = 0f)
 
     /** [songs] best first, every one fitting; [looked] is how many songs were read to find them. */
     data class Built(val songs: List<Song>, val looked: Int) {
         val fitting: Int get() = songs.size
+
+        /** How many of them carry the mood that was asked for (the rest are the genres' songs nearest to it). */
+        val withMood: Int get() = songs.count { it.mood > 0f }
 
         /** A mix of [length] from the pool: at most 2 songs an artist, an artist never within 5. */
         fun mix(length: Int): List<Song> = MixFit.spread(songs, { ArtistKey.of(it.artist) }, length)
@@ -113,7 +117,10 @@ class MixPool @Inject constructor(
             }
             val genre = if (genres.isEmpty()) 1.0 else product.pow(1.0 / genres.size)
             val mood = moods.sumOf { MixFit.carry(tags, it, minWeight = 0f).toDouble() }
-            return (genre * (if (moods.isEmpty()) 1.0 else MOOD_FLOOR + mood)).toFloat()
+            // Last.fm's top lists for a small genre are led by artists hardly anyone plays, whose one tag is the
+            // genre. An artist many people tagged has a long tag list: the known ones go first.
+            val known = KNOWN_FLOOR + (1 - KNOWN_FLOOR) * (tags.size.toDouble() / KNOWN_TAGS).coerceAtMost(1.0)
+            return (sqrt(genre) * known * (if (moods.isEmpty()) 1.0 else MOOD_FLOOR + mood)).toFloat()
         }
         val prime = asked.filter { lean(it) > 0f }.sortedByDescending { lean(it) }
         trace("${picks.key}: asked ${asked.size} artists, ${prime.size} are every genre: " + prime.take(15).joinToString { "$it ${lean(it)}" })
@@ -131,13 +138,13 @@ class MixPool @Inject constructor(
         } else {
             // Years: only songs MusicBrainz dates inside them, of the artists who are the genre.
             for (artist in prime.take(ERA_ARTISTS)) {
+                if (cands.size >= want * 2) break
                 val inSpan = titlesIn(artist, span)
                 trace("  $artist: ${inSpan.size} titles in the years")
                 if (inSpan.isEmpty()) continue
                 ask { lastFm.getArtistTopTracks(artist, LIST) }.orEmpty()
                     .filter { TrackCanonical.title(it.title) in inSpan }.take(PER_ARTIST)
                     .forEach { add(artist, it.title, it.playcount) }
-                if (cands.size >= want * 3) break
             }
         }
 
@@ -145,8 +152,12 @@ class MixPool @Inject constructor(
         val fits = ArrayList<Song>()
         var looked = 0
         trace("  ${cands.size} songs to read")
-        for (chunk in cands.values.take(if (moods.isEmpty()) TRACKS else MOOD_TRACKS).chunked(CHUNK)) {
-            if (fits.count { it.own } >= want) break
+        // A mood ranks the songs that are the genres; it only decides who is in when the mix has no genre.
+        val gates = genres.ifEmpty { words }
+        val ranks = if (genres.isEmpty()) emptyList() else moods
+        for (chunk in cands.values.take(TRACKS).chunked(CHUNK)) {
+            val enough = fits.count { it.own } >= want && (ranks.isEmpty() || fits.count { it.mood > 0f } >= MOOD_WANT)
+            if (enough || (ranks.isNotEmpty() && looked >= MOOD_TRACKS && fits.count { it.own } >= want)) break
             looked += chunk.size
             chunk.each { c ->
                 // No answer is not "no tags": a song Last.fm didn't answer for is not judged this time.
@@ -154,8 +165,15 @@ class MixPool @Inject constructor(
                 val artist = if (own.size >= MixFit.OWN_TAGS) emptyList() else artistTags[ArtistKey.of(c.artist)]
                     ?: ask { lastFm.getArtistTopTags(c.artist) }.orEmpty()
                 if (looked <= TRACED) trace("  ${c.artist} - ${c.title}: " + own.take(8).joinToString("|") { "${it.name}=${it.weight}" })
-                Song(c.artist, c.title, MixFit.fit(MixFit.tagsOf(own, artist), words), own = own.size >= MixFit.OWN_TAGS, plays = c.plays)
-            }.filterNotNull().filterTo(fits) { it.fit > 0f }
+                val read = MixFit.tagsOf(own, artist)
+                // The mood, by the song's own tags; failing that by its artist's, which says less.
+                val mood = ranks.maxOfOrNull { m ->
+                    MixFit.carry(read, m).takeIf { it > 0f }?.let { 0.5f + 0.5f * it }
+                        ?: if (MixFit.carry(artistTags[ArtistKey.of(c.artist)].orEmpty(), m, minWeight = 0f) > 0f) ARTIST_MOOD else 0f
+                } ?: 0f
+                Song(c.artist, c.title, MixFit.fit(read, gates), own = own.size >= MixFit.OWN_TAGS, plays = c.plays, mood = mood)
+                // A song nobody tagged counts only when its artist's listeners plainly play it.
+            }.filterNotNull().filterTo(fits) { it.fit > 0f && (it.own || it.plays >= KNOWN_PLAYS) }
         }
 
         // Best first; the day decides between songs that fit about as well, so tomorrow's mix opens differently.
@@ -163,7 +181,7 @@ class MixPool @Inject constructor(
         val ranked = fits.sortedWith(
             compareByDescending<Song> { it.own }.thenByDescending {
                 // A song people play ranks a little ahead of one nobody does, among songs that fit about as well.
-                it.fit + KNOWN * (log10(it.plays + 1.0) / 6.0).coerceAtMost(1.0).toFloat() +
+                it.fit + MOOD_RANK * it.mood + KNOWN * (log10(it.plays + 1.0) / 6.0).coerceAtMost(1.0).toFloat() +
                     JITTER * Random(seed xor SongKey.of(it.artist, it.title).hashCode().toLong()).nextFloat()
             },
         )
@@ -260,7 +278,13 @@ class MixPool @Inject constructor(
         const val DEEP = 50
         const val PER_ARTIST = 12
         const val TRACKS = 300
-        const val MOOD_TRACKS = 450
+        const val MOOD_TRACKS = 200
+        const val MOOD_WANT = 40
+        const val MOOD_RANK = 0.6f
+        const val ARTIST_MOOD = 0.3f
+        const val KNOWN_PLAYS = 10_000
+        const val KNOWN_TAGS = 25
+        const val KNOWN_FLOOR = 0.2
         const val TRACED = 36
         const val CHUNK = 12
         const val PARALLEL = 2
@@ -270,7 +294,7 @@ class MixPool @Inject constructor(
         const val MOOD_FLOOR = 0.3
         const val JITTER = 0.15f
         const val KNOWN = 0.15f
-        const val ERA_ARTISTS = 80
+        const val ERA_ARTISTS = 150
         const val ERA_PER_ARTIST = 3
         const val VERIFY = 150
         const val SURE = 90
