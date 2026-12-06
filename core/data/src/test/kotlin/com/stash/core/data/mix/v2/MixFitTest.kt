@@ -18,6 +18,10 @@ class MixFitTest {
         assertTrue(MixFit.says("indie rock", "rock"))
         assertTrue(MixFit.says("lofi hip hop", "hip-hop"))
         assertTrue(MixFit.says("R&B", "r&b"))
+        assertTrue(MixFit.says("rnb", "r&b"))
+        assertTrue(MixFit.says("r'n'b", "r&b"))
+        assertTrue(MixFit.says("liquid dnb", "drum and bass"))
+        assertTrue(MixFit.says("drum n bass", "drum and bass"))
     }
 
     @Test

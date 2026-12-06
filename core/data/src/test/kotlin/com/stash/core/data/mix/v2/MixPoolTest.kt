@@ -162,6 +162,24 @@ class MixPoolTest {
     }
 
     @Test
+    fun `a busy MusicBrainz is asked again instead of read as nothing found`() = runTest {
+        nothingElse()
+        val pop = tags("indie pop" to 1f, "indie" to 0.6f, "jangle pop" to 0.3f)
+        coEvery { lastFm.getArtistTopTags("Orange Juice") } returns Result.success(pop)
+        coEvery { lastFm.getArtistTopTracks("Orange Juice", any()) } returns Result.success(listOf(song("Orange Juice", "Rip It Up")))
+        coEvery { lastFm.getTrackTopTags("Orange Juice", any()) } returns Result.success(pop)
+        val answer = recordings(Triple("Orange Juice", "Rip It Up", "1982-11-01"))
+        coEvery { mb.searchRecordings(match { it.contains("firstreleasedate") }, any()) } returns answer
+        coEvery { mb.searchRecordings(match { it.startsWith("tag:") }, any()) } returnsMany listOf(null, answer)
+        coEvery { mb.searchRecordings(match { it.contains("recording:\"Rip It Up\"") }, any()) } returnsMany listOf(null, null, answer)
+        coEvery { mb.searchRecordings(match { it.contains("1000 TO 1979") }, any()) } returns recordings()
+
+        val built = pool.build(MixPicks(genres = listOf("indie pop"), years = 1980..1989))
+
+        assertEquals(listOf("Rip It Up"), built.songs.map { it.title })
+    }
+
+    @Test
     fun `a song with the mood that is not the genre stays out`() = runTest {
         nothingElse()
         coEvery { lastFm.getTagTopTracks("sad", any()) } returns Result.success(listOf(song("Radiohead", "No Surprises")))

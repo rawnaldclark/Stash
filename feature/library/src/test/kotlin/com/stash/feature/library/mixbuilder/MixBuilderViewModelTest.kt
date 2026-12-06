@@ -141,6 +141,7 @@ class MixBuilderViewModelTest {
         recipeDao = recipeDao,
         musicRepository = musicRepository,
         downloadNetworkPreference = downloadNetworkPreference,
+        mixGenerator = mock(),
         context = context,
     )
 }

@@ -11,6 +11,10 @@ data class MixRecipeForm(
     val eraEndYear: Int? = null,
     val discoveryRatio: Float = 0.85f,
     val targetLength: Int = 40,
+    /** Two genres: true = a blend that takes turns; false = songs that are both. */
+    val blend: Boolean = false,
+    /** True keeps the mix on the first engine (a mix made before v2 stays as it was until this is switched off). */
+    val classic: Boolean = false,
 ) {
     /**
      * A mix is saveable as soon as it has at least one genre or mood. The name
@@ -41,6 +45,8 @@ data class MixRecipeForm(
         seedStrategy = "TAG_GRAPH",
         isBuiltin = false,
         isActive = true,
+        algo = if (classic) 1 else 2,
+        blend = blend && genreTags.size > 1,
     )
 
     companion object {
@@ -51,6 +57,7 @@ data class MixRecipeForm(
             moodKeys = r.moodKeysCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
             eraStartYear = r.eraStartYear, eraEndYear = r.eraEndYear,
             discoveryRatio = r.discoveryRatio, targetLength = r.targetLength,
+            blend = r.blend, classic = r.algo < 2,
         )
     }
 }

@@ -19,7 +19,7 @@ data class MixPicks(
     val blend: Boolean = false,
 ) {
     val words: List<Word>
-        get() = genres.map { Word(it, listOf(it)) } +
+        get() = genres.map { Word(it, MixFit.spellings(it)) } +
             moods.mapNotNull { m -> MoodTagMap.MAP[m]?.let { Word(m, it, isMood = true) } }
 
     /** Names the recipe for the daily shuffle: the same picks give the same key in any order. */
@@ -70,9 +70,26 @@ object MixFit {
     const val ARTIST_SHARE = 0.6f
 
     /** Lower case, "&" as "and", everything else that isn't a letter or a digit as a space. */
-    fun spoken(tag: String): String =
-        tag.lowercase().replace("&", " and ").map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("")
-            .trim().replace(Regex(" +"), " ")
+    fun spoken(tag: String): String {
+        // The same few thousand tags are read over and over (every song against every pick), so answers are kept.
+        if (kept.size > KEEP) kept.clear()
+        return kept.getOrPut(tag) {
+            tag.lowercase().replace("&", " and ").map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("")
+                .trim().split(SPACES)
+                // "rock n roll", "r n b": a lone n is "and". And the two run-together spellings Last.fm mostly uses.
+                .joinToString(" ") { if (it == "n") "and" else SHORT[it] ?: it }
+        }
+    }
+
+    private val kept = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private const val KEEP = 20_000
+    private val SPACES = Regex(" +")
+
+    private val SHORT = mapOf("rnb" to "r and b", "dnb" to "drum and bass")
+
+    /** The tags to ask Last.fm for a genre's lists by: its name, and its run-together spelling when it has one. */
+    fun spellings(genre: String): List<String> =
+        listOf(genre) + SHORT.filterValues { it == spoken(genre) }.keys
 
     /**
      * True when [tag] names [word]: the same words ("hip hop" and "hip-hop", "lofi" and "lo-fi"), or [word] as whole

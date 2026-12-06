@@ -167,8 +167,8 @@ class MixPool @Inject constructor(
             for (artist in turns(listOf(era, prime)).distinctBy { ArtistKey.of(it) }.take(ERA_ARTISTS)) {
                 if (cands.size >= want * 2) break
                 val inSpan = titlesIn(artist, span)
-                trace("  $artist: ${inSpan.size} titles in the years")
-                if (inSpan.isEmpty()) continue
+                trace("  $artist: ${inSpan?.size ?: "no answer for the"} titles in the years")
+                if (inSpan.isNullOrEmpty()) continue
                 ask { lastFm.getArtistTopTracks(artist, LIST) }.orEmpty()
                     .filter { TrackCanonical.title(it.title) in inSpan }.take(PER_ARTIST)
                     .forEach { add(artist, it.title, it.playcount) }
@@ -234,10 +234,11 @@ class MixPool @Inject constructor(
     }
 
     /** The titles (as keys) of [artist]'s recordings that MusicBrainz says first came out in [span]. */
-    private suspend fun titlesIn(artist: String, span: IntRange): Set<String> {
+    private suspend fun titlesIn(artist: String, span: IntRange): Set<String>? {
         val q = "artist:\"${escapeLucene(artist)}\" AND firstreleasedate:[${span.first} TO ${span.last}-12-31]"
         val key = ArtistKey.of(artist)
-        return recordings(mb.searchRecordings(q, 100))
+        val answer = search(q, 100) ?: return null
+        return recordings(answer)
             .filter { r -> credits(r).any { ArtistKey.of(it) == key } }
             .mapNotNull { it["title"]?.jsonPrimitive?.content }
             .mapTo(HashSet()) { TrackCanonical.title(it) }
@@ -248,7 +249,7 @@ class MixPool @Inject constructor(
         val key = SongKey.of(artist, title)
         years[key]?.let { return it.takeIf { y -> y > 0 } }
         val q = "recording:\"${escapeLucene(title)}\" AND artist:\"${escapeLucene(artist)}\""
-        val answer = mb.searchRecordings(q, 25) ?: return null // not an answer: ask again next time
+        val answer = search(q, 25) ?: return null // not an answer: ask again next time
         val year = recordings(answer)
             .filter { (runCatching { it["score"]?.jsonPrimitive?.int }.getOrNull() ?: 0) >= SURE }
             .mapNotNull { it["first-release-date"]?.jsonPrimitive?.content?.take(4)?.toIntOrNull() }
@@ -256,7 +257,7 @@ class MixPool @Inject constructor(
         // A much-recorded song has more recordings than one answer holds, so a year inside the asked years is
         // only believed when MusicBrainz, asked outright, has no surer recording from before them.
         val first = if (year != null && from != null && year >= from) {
-            val older = mb.searchRecordings("$q AND firstreleasedate:[1000 TO ${from - 1}-12-31]", 10) ?: return null
+            val older = search("$q AND firstreleasedate:[1000 TO ${from - 1}-12-31]", 10) ?: return null
             sure(older).minOrNull() ?: year
         } else year
         years[key] = first ?: -1
@@ -269,15 +270,34 @@ class MixPool @Inject constructor(
 
     private val eras = ConcurrentHashMap<String, List<String>>()
 
+    /** The wait before asking a busy MusicBrainz again (times the attempt). Tests set it to 0. */
+    internal var mbWaitMs: Long = MB_WAIT_MS
+
     /** The artists MusicBrainz files under every one of [genres] with a recording first out in [span], most first. */
     private suspend fun eraArtists(genres: List<Word>, span: IntRange): List<String> {
         val key = genres.joinToString("+") { it.label } + "|$span"
         eras[key]?.let { return it }
+        var answered = true
         val lists = genres.flatMap { it.says }.distinct().take(ERA_TAGS).map { tag ->
             val q = "tag:\"${escapeLucene(tag)}\" AND firstreleasedate:[${span.first} TO ${span.last}-12-31]"
-            recordings(mb.searchRecordings(q, 100)).mapNotNull { credits(it).firstOrNull() }.distinctBy { ArtistKey.of(it) }
+            val answer = search(q, 100)
+            if (answer == null) answered = false
+            recordings(answer).mapNotNull { credits(it).firstOrNull() }.distinctBy { ArtistKey.of(it) }
         }
-        return turns(lists).distinctBy { ArtistKey.of(it) }.also { eras[key] = it }
+        // Kept only when MusicBrainz answered: a busy moment is not "no artists".
+        return turns(lists).distinctBy { ArtistKey.of(it) }.also { if (answered) eras[key] = it }
+    }
+
+    /**
+     * One MusicBrainz search. MusicBrainz often answers "busy"; it is asked again a few times, further apart,
+     * before the engine goes on without an answer (null: not the same as nothing found).
+     */
+    private suspend fun search(query: String, limit: Int): JsonObject? {
+        repeat(MB_TRIES) { attempt ->
+            mb.searchRecordings(query, limit)?.let { return it }
+            if (attempt < MB_TRIES - 1) delay(mbWaitMs * (attempt + 1))
+        }
+        return null
     }
 
     private fun recordings(answer: JsonObject?): List<JsonObject> =
@@ -350,6 +370,8 @@ class MixPool @Inject constructor(
         const val KNOWN = 0.15f
         const val ERA_ARTISTS = 150
         const val ERA_SEEDS = 80
+        const val MB_TRIES = 3
+        const val MB_WAIT_MS = 4_000L
         const val ERA_TAGS = 4
         const val ERA_PER_ARTIST = 3
         const val VERIFY = 150
