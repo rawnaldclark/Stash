@@ -1826,6 +1826,7 @@ class PlayerRepositoryImpl @Inject constructor(
             val generated = found.map { it.withQueueIdentity() }
             val label = when (seed) {
                 is com.stash.core.data.radio.RadioSeed.Artist -> seed.name
+                is com.stash.core.data.radio.RadioSeed.Many -> seed.label
                 is com.stash.core.data.radio.RadioSeed.Song -> seed.title
             }
             val songSeed = seed as? com.stash.core.data.radio.RadioSeed.Song
@@ -1895,6 +1896,7 @@ class PlayerRepositoryImpl @Inject constructor(
         }
         val seedLabel = when (seed) {
             is com.stash.core.data.radio.RadioSeed.Artist -> seed.name
+            is com.stash.core.data.radio.RadioSeed.Many -> seed.label
             is com.stash.core.data.radio.RadioSeed.Song -> seed.title
         }
         _radioSeedLabel.value = seedLabel

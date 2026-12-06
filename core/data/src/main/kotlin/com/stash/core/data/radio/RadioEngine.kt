@@ -21,8 +21,14 @@ interface RadioStation {
  * never be renamed: an unknown stored key falls back to the default engine.
  */
 enum class RadioEngineId(val key: String) {
-    /** Stash's own generator: a Last.fm similarity graph turned into YouTube tracks. */
+    /**
+     * Stash's own radio: since recommendations v2, [com.stash.core.data.radio.v2.StashRadioEngine]. The key is
+     * the one "Stash" always had, so anyone who picked Stash gets Stash's current radio.
+     */
     STASH("stash"),
+
+    /** Stash Classic: the v1 generator ([LastFmRadioEngine]), kept as it was for anyone who prefers it. */
+    CLASSIC("stash_classic"),
 
     /** YouTube Music's own station algorithm (`/next` with an `RD…` playlist id). */
     YOUTUBE_MUSIC("youtube_music");
