@@ -1,0 +1,110 @@
+package com.stash.core.data.mix.v2
+
+import com.stash.core.data.lastfm.LastFmTag
+import com.stash.core.data.mix.MoodTagMap
+import kotlin.math.pow
+
+/**
+ * One thing a mix was asked for. [says] are the Last.fm tags that say it: a genre says itself; a mood says the tags
+ * its menu entry lists ([MoodTagMap]).
+ */
+data class Word(val label: String, val says: List<String>, val isMood: Boolean = false)
+
+/** What a v2 mix was asked for. With [blend], two genres take turns; without, a song has to be every genre at once. */
+data class MixPicks(
+    val genres: List<String> = emptyList(),
+    val moods: List<String> = emptyList(),
+    val years: IntRange? = null,
+    val blend: Boolean = false,
+) {
+    val words: List<Word>
+        get() = genres.map { Word(it, listOf(it)) } +
+            moods.mapNotNull { m -> MoodTagMap.MAP[m]?.let { Word(m, it, isMood = true) } }
+
+    /** Names the recipe for the daily shuffle: the same picks give the same key in any order. */
+    val key: String
+        get() = (genres.sorted() + moods.sorted().map { "~$it" } + listOfNotNull(years?.let { "${it.first}-${it.last}" }))
+            .joinToString("+") + if (blend) "/blend" else ""
+}
+
+/**
+ * Whether a song is what a mix asked for, read from the song's own Last.fm tags.
+ *
+ * v1 never asked: a song was in a mix because it was on one pick's top list, so a mix of two things played one and
+ * then the other. Here every pick has to be carried by the song itself, and a song strong in one pick and missing
+ * another scores nothing.
+ */
+object MixFit {
+
+    /** Only a song's leading tags count: far down the list is where the stray ones are. */
+    const val LEADING = 10
+
+    /** A leading tag still has to be used this much, against the song's most used tag, to count. */
+    const val MIN_WEIGHT = 0.1f
+
+    /** A song with fewer tags of its own than this is also read by its artist's tags. */
+    const val OWN_TAGS = 3
+
+    /** An artist's tag says less about one song than the song's own tag does. */
+    const val ARTIST_SHARE = 0.6f
+
+    /** Lower case, "&" as "and", everything else that isn't a letter or a digit as a space. */
+    fun spoken(tag: String): String =
+        tag.lowercase().replace("&", " and ").map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("")
+            .trim().replace(Regex(" +"), " ")
+
+    /**
+     * True when [tag] names [word]: the same words ("hip hop" and "hip-hop", "lofi" and "lo-fi"), or [word] as whole
+     * words inside it ("indie rock" says "rock"; "dubstep" does not say "dub").
+     */
+    fun says(tag: String, word: String): Boolean {
+        val t = spoken(tag)
+        val w = spoken(word)
+        if (w.isEmpty() || t.isEmpty()) return false
+        if (t.replace(" ", "") == w.replace(" ", "")) return true
+        return " $t ".contains(" $w ")
+    }
+
+    /** The tags a song is read by: its own, and its artist's (counting for less) when it has too few of its own. */
+    fun tagsOf(own: List<LastFmTag>, artist: List<LastFmTag>): List<LastFmTag> {
+        val mine = own.sortedByDescending { it.weight }.take(LEADING)
+        if (mine.size >= OWN_TAGS) return mine
+        val theirs = artist.sortedByDescending { it.weight }.take(LEADING).map { it.copy(weight = it.weight * ARTIST_SHARE) }
+        return mine + theirs
+    }
+
+    /** How strongly [tags] carry [word], 0 to 1; 0 when no tag that counts says it. */
+    fun carry(tags: List<LastFmTag>, word: Word, minWeight: Float = MIN_WEIGHT): Float =
+        tags.filter { it.weight >= minWeight && word.says.any { w -> says(it.name, w) } }.maxOfOrNull { it.weight } ?: 0f
+
+    /** How well [tags] fit every word at once: the geometric mean of what each carries, so one missing pick is 0. */
+    fun fit(tags: List<LastFmTag>, words: List<Word>): Float {
+        if (words.isEmpty()) return 0f
+        var product = 1.0
+        for (w in words) {
+            val c = carry(tags, w)
+            if (c <= 0f) return 0f
+            product *= c
+        }
+        return product.pow(1.0 / words.size).toFloat()
+    }
+
+    /**
+     * The order a mix plays in: best first, at most [perArtist] songs an artist, and an artist never again within
+     * [gap] songs. A song that can't be placed yet waits for a later place; one that never can is left out.
+     */
+    fun <T> spread(ranked: List<T>, artistOf: (T) -> String, limit: Int, perArtist: Int = 2, gap: Int = 5): List<T> {
+        val left = ranked.toMutableList()
+        val out = ArrayList<T>()
+        val count = HashMap<String, Int>()
+        while (out.size < limit && left.isNotEmpty()) {
+            val recent = out.takeLast(gap).map(artistOf).toSet()
+            val i = left.indexOfFirst { artistOf(it) !in recent && (count[artistOf(it)] ?: 0) < perArtist }
+            if (i < 0) break
+            val next = left.removeAt(i)
+            count.merge(artistOf(next), 1, Int::plus)
+            out += next
+        }
+        return out
+    }
+}
