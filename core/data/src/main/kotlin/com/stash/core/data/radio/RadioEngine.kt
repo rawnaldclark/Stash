@@ -59,3 +59,20 @@ interface RadioEngine {
     /** The station, and a first batch already resolved — the player queues that batch before it grows. */
     suspend fun start(seed: RadioSeed): Pair<RadioStation, List<Track>>
 }
+
+/**
+ * What a station will open with, shown before it starts (the Start a radio sheet). [leans] are the artists it draws
+ * on most; [firstUp] are its first songs after the seed's own.
+ */
+data class RadioPreview(val leans: List<String>, val firstUp: List<RadioPreviewSong>)
+
+/** One song of a [RadioPreview], with the seeds it sits near ("Near Mazzy Star and Slowdive"). */
+data class RadioPreviewSong(val track: Track, val near: List<String>)
+
+/**
+ * An engine that can show a station before it plays. The station shown is the one [RadioEngine.start] then returns
+ * for the same seed, so what the listener saw is what they hear.
+ */
+interface RadioPreviewer {
+    suspend fun preview(seed: RadioSeed): RadioPreview
+}

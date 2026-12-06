@@ -698,7 +698,7 @@ fun NowPlayingScreen(
                 NowPlayingAction.RADIO -> when {
                     radioTuning -> Unit
                     radioLabel != null -> viewModel.stopRadio()
-                    else -> viewModel.startRadioFromCurrent()
+                    else -> viewModel.openRadioSheet()
                 }
                 NowPlayingAction.LYRICS -> viewModel.onToggleLyrics()
                 NowPlayingAction.QUEUE -> showQueue = true

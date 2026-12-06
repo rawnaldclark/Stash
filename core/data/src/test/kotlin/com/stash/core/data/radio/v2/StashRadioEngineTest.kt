@@ -177,4 +177,37 @@ class StashRadioEngineTest {
         assertEquals("Song 1", songs.first().title)
         assertTrue(songs.count { it.title.startsWith("Song ") } >= 4)
     }
+
+    @Test fun `the preview shows the songs after the seed's own, and start plays that same station`() = runTest {
+        val engine = engine()
+        val seed = RadioSeed.Song("Doomsday", "MF DOOM")
+        val preview = engine.preview(seed)
+        assertEquals(StashRadioEngine.PREVIEW_SONGS, preview.firstUp.size)
+        assertTrue(preview.firstUp.none { it.track.artist == "MF DOOM" })
+        assertTrue(preview.firstUp.all { it.near == listOf("MF DOOM") })
+        assertEquals(StashRadioEngine.LEANS, preview.leans.size)
+        assertTrue(preview.leans.none { it in doomAliases })
+
+        val (_, opening) = engine.start(seed)
+        assertEquals("Doomsday", opening.first().title)
+        val afterSeed = opening.filterNot { it.artist == "MF DOOM" }.take(StashRadioEngine.PREVIEW_SONGS)
+        assertEquals(preview.firstUp.map { it.track.youtubeId }, afterSeed.map { it.youtubeId })
+        // Built once for the preview and reused by start: one similar-artists lookup, not two.
+        io.mockk.coVerify(exactly = 1) { lastFm.getSimilarArtists("MF DOOM", any()) }
+    }
+
+    @Test fun `a preview is not played for another seed or another depth`() = runTest {
+        coEvery { lastFm.getSimilarArtists("Slowdive", any()) } returns similar((1..60).map { "Shoegazer $it" })
+        val engine = engine()
+        engine.preview(RadioSeed.Artist("MF DOOM"))
+        val (_, other) = engine.start(RadioSeed.Artist("Slowdive"))
+        assertEquals("Slowdive", other.first().artist)
+        assertTrue(other.none { it.artist.startsWith("Artist ") })
+
+        engine.preview(RadioSeed.Artist("MF DOOM"))
+        depth = RadioDepth.FAR
+        engine.start(RadioSeed.Artist("MF DOOM"))
+        // Mixed for the preview, then Far out for the start: the station was built again.
+        io.mockk.coVerify(exactly = 3) { lastFm.getSimilarArtists("MF DOOM", any()) }
+    }
 }

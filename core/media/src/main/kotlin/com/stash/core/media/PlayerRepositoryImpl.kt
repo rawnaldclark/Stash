@@ -142,6 +142,8 @@ class PlayerRepositoryImpl @Inject constructor(
     // This phone as the remote for Stash on a linked computer, which keeps its own queue: while one is attached, the
     // transport and queue calls go there instead of this phone's player. Null in hand-built tests (never a computer).
     private val computer: com.stash.core.media.computer.ComputerRemote? = null,
+    // The Start a radio sheet's request holder. Null in hand-built tests (a request goes nowhere).
+    private val radioSheet: com.stash.core.media.radio.RadioSheet? = null,
 ) : PlayerRepository {
 
     /**
@@ -1829,7 +1831,9 @@ class PlayerRepositoryImpl @Inject constructor(
                 is com.stash.core.data.radio.RadioSeed.Many -> seed.label
                 is com.stash.core.data.radio.RadioSeed.Song -> seed.title
             }
+            // A station from several things led by the playing song keeps it playing too (the Start a radio sheet).
             val songSeed = seed as? com.stash.core.data.radio.RadioSeed.Song
+                ?: (seed as? com.stash.core.data.radio.RadioSeed.Many)?.songs?.firstOrNull()
             val seedKey = songSeed?.let { trackIdentity(it.title, it.artist) }
             val seedTrack = if (keepCurrent && seedKey != null) generated.firstOrNull { trackIdentity(it.title, it.artist) == seedKey } else null
             val station = listOfNotNull(seedTrack) + generated.filter { it !== seedTrack }
@@ -1870,7 +1874,9 @@ class PlayerRepositoryImpl @Inject constructor(
         // Identify the seed inside firstBatch by normalized title|artist (the seed
         // Song carries both), drop that one, and splice the discoveries around the
         // still-playing current item instead of tearing the player down.
+        // A station from several things led by the playing song keeps it playing too (the Start a radio sheet).
         val songSeed = seed as? com.stash.core.data.radio.RadioSeed.Song
+            ?: (seed as? com.stash.core.data.radio.RadioSeed.Many)?.songs?.firstOrNull()
         if (keepCurrent && songSeed != null && controller.currentMediaItem != null &&
             controller.mediaItemCount > 0
         ) {
@@ -1902,6 +1908,10 @@ class PlayerRepositoryImpl @Inject constructor(
         _radioSeedLabel.value = seedLabel
         currentSource = com.stash.core.model.PlaybackSource.Radio(seedLabel)
         return RadioStartResult.Started
+    }
+
+    override fun requestRadio(from: com.stash.core.media.radio.RadioPick, keepCurrent: Boolean) {
+        radioSheet?.open(from, keepCurrent)
     }
 
     override fun stopRadio() {

@@ -63,6 +63,16 @@ class RadioEngines @Inject constructor(
         return attempted ?: (emptyStation() to emptyList())
     }
 
+    /**
+     * The station [seed] would start, for the Start a radio sheet; null when the engine in use can't show one
+     * (Stash Classic, YouTube Music) or the lookup failed. [start] with the same seed then plays that station.
+     */
+    suspend fun preview(seed: RadioSeed): RadioPreview? =
+        (engineToServe() as? RadioPreviewer)?.let { engine -> attempt { engine.preview(seed) } }
+
+    /** Whether the engine in use can preview a station and reach near or far (the sheet's tiles and First up). */
+    suspend fun canPreview(): Boolean = engineToServe() is RadioPreviewer
+
     /** The engine that should build a station now, or null when nothing is bound. */
     private suspend fun engineToServe(): RadioEngine? {
         val chosen = of(preference.current())

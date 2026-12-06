@@ -413,6 +413,23 @@ class NowPlayingViewModel @Inject constructor(
     private val _radioTuning = MutableStateFlow(false)
     val radioTuning: StateFlow<Boolean> = _radioTuning.asStateFlow()
 
+    /**
+     * The radio button: opens the Start a radio sheet on the playing song. The station starts from the sheet, and
+     * because the seed is the song that is playing, it carries on from where the song is.
+     */
+    fun openRadioSheet() {
+        val track = _uiState.value.currentTrack ?: return
+        playerRepository.requestRadio(
+            com.stash.core.media.radio.RadioPick.Song(
+                title = track.title,
+                artist = track.artist,
+                ytVideoId = track.youtubeId,
+                artUrl = track.albumArtPath ?: track.albumArtUrl,
+            ),
+            keepCurrent = true,
+        )
+    }
+
     /** Start a song radio seeded from the currently-playing track. Streaming-only;
      *  each [RadioStartResult] failure surfaces its own hint, not a dead tap. */
     fun startRadioFromCurrent() {

@@ -9,6 +9,9 @@ import com.stash.core.data.lastfm.LastFmTopTrack
 import com.stash.core.data.prefs.RadioDepthPreference
 import com.stash.core.data.radio.RadioEngine
 import com.stash.core.data.radio.RadioEngineId
+import com.stash.core.data.radio.RadioPreview
+import com.stash.core.data.radio.RadioPreviewSong
+import com.stash.core.data.radio.RadioPreviewer
 import com.stash.core.data.radio.RadioSeed
 import com.stash.core.data.radio.RadioStation
 import com.stash.core.data.recs.ArtistFamilies
@@ -25,7 +28,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import java.time.LocalDate
 import javax.inject.Inject
@@ -53,7 +58,7 @@ class StashRadioEngine @Inject constructor(
     private val skips: TrackSkipEventDao,
     private val blocklist: TrackBlocklistDao,
     private val depthPreference: RadioDepthPreference,
-) : RadioEngine {
+) : RadioEngine, RadioPreviewer {
 
     override val id: RadioEngineId = RadioEngineId.STASH
 
@@ -61,10 +66,46 @@ class StashRadioEngine @Inject constructor(
     internal var now: () -> Long = System::currentTimeMillis
     internal var today: () -> LocalDate = { LocalDate.now() }
 
-    override suspend fun start(seed: RadioSeed): Pair<RadioStation, List<Track>> {
-        val station = Station(SeedSet.of(seed), depthPreference.depth())
+    /** A station built for the Start a radio sheet and not started yet. */
+    private class Prepared(
+        val seed: RadioSeed, val depth: RadioDepth, val day: LocalDate, val at: Long,
+        val station: Station, val first: List<Track>,
+    )
+
+    private val preparedLock = Mutex()
+    private var prepared: Prepared? = null
+
+    private fun Prepared.serves(seed: RadioSeed, depth: RadioDepth) =
+        this.seed == seed && this.depth == depth && day == today() && now() - at < PREVIEW_KEPT_MS
+
+    private suspend fun build(seed: RadioSeed, depth: RadioDepth): Prepared {
+        val station = Station(SeedSet.of(seed), depth)
         station.prepare()
-        return station to station.next(FIRST_BATCH)
+        return Prepared(seed, depth, today(), now(), station, station.next(FIRST_BATCH))
+    }
+
+    /**
+     * The station the sheet previewed, when it was for this seed and depth: the listener hears what they were shown,
+     * and it starts at once. A station is used once, so the next start builds its own.
+     */
+    override suspend fun start(seed: RadioSeed): Pair<RadioStation, List<Track>> {
+        val depth = depthPreference.depth()
+        val ready = preparedLock.withLock { prepared.also { prepared = null } }?.takeIf { it.serves(seed, depth) }
+            ?: build(seed, depth)
+        return ready.station to ready.first
+    }
+
+    /** Builds the station and keeps it for [start]. The lock is held while it builds, so a start waits for it. */
+    override suspend fun preview(seed: RadioSeed): RadioPreview {
+        val depth = depthPreference.depth()
+        val ready = preparedLock.withLock {
+            prepared?.takeIf { it.serves(seed, depth) } ?: build(seed, depth).also { prepared = it }
+        }
+        return RadioPreview(
+            leans = ready.station.leans(),
+            firstUp = ready.first.filterNot(ready.station::fromSeed).take(PREVIEW_SONGS)
+                .map { RadioPreviewSong(it, ready.station.nearOf(it)) },
+        )
     }
 
     /** What a station starts from, whatever was tapped. */
@@ -123,6 +164,7 @@ class StashRadioEngine @Inject constructor(
         private val recentFamilies = ArrayDeque<ArtistFamily>()
         private val topTracks = HashMap<String, List<LastFmTopTrack>>()
         private val seedQueue = ArrayDeque<Pick>()
+        private val seedVideos = HashSet<String>() // the videos that played from a seed's own place
         private var seedArtistTurn = 0
         private var position = 0
 
@@ -203,6 +245,18 @@ class StashRadioEngine @Inject constructor(
         }
 
         private fun isSeedFamily(name: String) = seedFamilies.any { name in it }
+
+        /** The artists the station draws on most, for "Leans on ...". */
+        fun leans(): List<String> = ranked.take(LEANS).map { it.name }
+
+        /** Whether [track] is one of the seeds' own songs. */
+        fun fromSeed(track: Track): Boolean = track.youtubeId in seedVideos
+
+        /** The seeds [track]'s artist sits near; empty for a seed's own song. */
+        fun nearOf(track: Track): List<String> {
+            val key = ArtistKey.of(track.artist)
+            return ranked.firstOrNull { it.key == key }?.near?.toList().orEmpty()
+        }
 
         private fun rerank() {
             ranked = StationPlan.rank(neighbourLists, ::isSeedFamily, depth, shuffleSeed, widenedBy) { key ->
@@ -310,11 +364,12 @@ class StashRadioEngine @Inject constructor(
                     note(pick)
                 }
                 if (picks.isEmpty()) break
-                for (track in resolveAll(picks)) {
+                for ((i, track) in resolveAll(picks).withIndex()) {
                     if (track == null || out.size >= size) continue
                     val vid = "vid:${track.youtubeId}"
                     if (vid in emitted || track.youtubeId in blockedVideos) continue // two titles, one video
                     emitted += vid
+                    if (picks[i].fromSeed) track.youtubeId?.let(seedVideos::add)
                     out += track
                     position++
                 }
@@ -375,5 +430,8 @@ class StashRadioEngine @Inject constructor(
         const val MAX_WIDEN = 60
         const val BAN_SKIPS = 3
         const val BAN_WINDOW_MS = 90L * 24 * 60 * 60 * 1000
+        const val PREVIEW_SONGS = 3
+        const val LEANS = 4
+        const val PREVIEW_KEPT_MS = 10L * 60 * 1000
     }
 }
