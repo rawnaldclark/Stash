@@ -1322,13 +1322,11 @@ class NowPlayingViewModel @Inject constructor(
 
     /** Start a song radio seeded from [track] (a queue row, not the current track). */
     fun startRadioForTrack(track: Track) {
-        viewModelScope.launch {
-            val result = playerRepository.startRadio(
-                com.stash.core.data.radio.RadioSeed.Song(
-                    title = track.title, artist = track.artist, ytVideoId = track.youtubeId,
-                ),
+        run {
+            // The Start a radio sheet opens on the row's song; the station starts from there.
+            playerRepository.requestRadio(
+                com.stash.core.media.radio.RadioPick.Song(track.title, track.artist, track.youtubeId, track.albumArtPath ?: track.albumArtUrl),
             )
-            radioFailureMessage(result)?.let { _userMessages.tryEmit(it) }
         }
     }
 
