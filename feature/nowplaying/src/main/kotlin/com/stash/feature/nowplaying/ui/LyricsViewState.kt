@@ -11,7 +11,7 @@ import com.stash.data.lyrics.source.LyricsCredits
 import com.stash.data.lyrics.source.SpicyLyricsSource
 
 /** Who a lyrics body is credited to, shown as a footer. Null where the source needs no credit. */
-data class LyricsAttribution(val provider: String, val credits: LyricsCredits?)
+data class LyricsAttribution(val provider: String?, val credits: LyricsCredits?)
 
 /**
  * v0.9.36 Task 12 — Now Playing lyrics view state.
@@ -73,7 +73,7 @@ internal fun lyricsViewStateFor(track: Track, row: LyricsEntity?): LyricsViewSta
         val synced = row.syncedLrc!!
         val lines = LrcParser.parse(synced)
         val plain = row.plainText
-        val attribution = attributionFor(row.source, row.credits())
+        val attribution = attributionFor(row.source, row.creditProvider, row.credits())
         when {
             lines.isNotEmpty() -> LyricsViewState.Synced(lines, plain.orEmpty(), row.ttml?.let(TtmlParser::parse), attribution)
             !plain.isNullOrBlank() -> LyricsViewState.Plain(plain, attribution)
@@ -81,7 +81,7 @@ internal fun lyricsViewStateFor(track: Track, row: LyricsEntity?): LyricsViewSta
         }
     }
     row != null && !row.plainText.isNullOrBlank() ->
-        LyricsViewState.Plain(row.plainText!!, attributionFor(row.source, row.credits()))
+        LyricsViewState.Plain(row.plainText!!, attributionFor(row.source, row.creditProvider, row.credits()))
     else -> LyricsViewState.None
 }
 
@@ -101,7 +101,7 @@ internal fun lyricsViewStateForResult(result: LyricsResult?): LyricsViewState = 
         val synced = result.syncedLrc!!
         val lines = LrcParser.parse(synced)
         val plain = result.plainText
-        val attribution = attributionFor(result.sourceId, result.credits)
+        val attribution = attributionFor(result.sourceId, result.provider, result.credits)
         when {
             lines.isNotEmpty() -> LyricsViewState.Synced(lines, plain.orEmpty(), result.ttml?.let(TtmlParser::parse), attribution)
             !plain.isNullOrBlank() -> LyricsViewState.Plain(plain, attribution)
@@ -109,16 +109,13 @@ internal fun lyricsViewStateForResult(result: LyricsResult?): LyricsViewState = 
         }
     }
     !result.plainText.isNullOrBlank() ->
-        LyricsViewState.Plain(result.plainText!!, attributionFor(result.sourceId, result.credits))
+        LyricsViewState.Plain(result.plainText!!, attributionFor(result.sourceId, result.provider, result.credits))
     else -> LyricsViewState.None
 }
 
-/**
- * Spicy Lyrics' terms: always show the provider; uploader/maker only when its own catalogue answered.
- * The provider is the source's own name, not translated (it is a name).
- */
-private fun attributionFor(sourceId: String?, credits: LyricsCredits?): LyricsAttribution? =
-    if (sourceId == SpicyLyricsSource.SOURCE_ID) LyricsAttribution(SpicyLyricsSource.DISPLAY_NAME, credits) else null
+/** Spicy Lyrics' terms (§6): always name the provider that answered, or say it's unknown; uploader/maker only from its own catalogue. */
+private fun attributionFor(sourceId: String?, provider: String?, credits: LyricsCredits?): LyricsAttribution? =
+    if (sourceId == SpicyLyricsSource.SOURCE_ID) LyricsAttribution(provider, credits) else null
 
 private fun LyricsEntity.credits(): LyricsCredits? =
     if (creditUploaderName == null && creditMakerName == null) null

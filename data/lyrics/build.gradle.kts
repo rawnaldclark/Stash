@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("stash.android.library")
     alias(libs.plugins.hilt)
@@ -5,8 +7,20 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+fun spicyAppToken(): String =
+    System.getenv("SPICY_APP_TOKEN")
+        ?: Properties().also { p ->
+            rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(p::load)
+        }.getProperty("spicy.appToken")
+        ?: ""
+
 android {
     namespace = "com.stash.data.lyrics"
+
+    buildFeatures { buildConfig = true }
+    defaultConfig {
+        buildConfigField("String", "SPICY_APP_TOKEN", "\"${spicyAppToken()}\"")
+    }
 
     testOptions {
         unitTests {

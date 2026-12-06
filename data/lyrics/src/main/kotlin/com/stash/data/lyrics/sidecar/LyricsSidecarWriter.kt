@@ -11,6 +11,7 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.prefs.LibraryLayout
 import com.stash.core.data.prefs.StoragePreference
 import com.stash.data.download.files.LibraryLayoutResolver
+import com.stash.data.lyrics.source.SpicyLyricsSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -54,6 +55,7 @@ class LyricsSidecarWriter @Inject constructor(
      * [TrackEntity.filePath] (a stream: expected, and logged quietly by the repository).
      */
     suspend fun write(trackId: Long, lyrics: LyricsEntity): Unit = withContext(Dispatchers.IO) {
+        refuseSpicy(trackId, lyrics)
         val ttml = lyrics.ttml?.takeUnless(String::isBlank)
         val hasLrcBody = !(lyrics.syncedLrc.isNullOrBlank() && lyrics.plainText.isNullOrBlank())
         if (ttml == null && !hasLrcBody) fail("No lyrics body for track $trackId")
@@ -79,6 +81,7 @@ class LyricsSidecarWriter @Inject constructor(
      * `.ttml` also exists or whether this is a new/existing track.
      */
     suspend fun writeLrcSidecar(trackId: Long, lyrics: LyricsEntity): Unit = withContext(Dispatchers.IO) {
+        refuseSpicy(trackId, lyrics)
         if (lyrics.syncedLrc.isNullOrBlank() && lyrics.plainText.isNullOrBlank()) {
             fail("No lyrics body for track $trackId")
         }
@@ -95,14 +98,52 @@ class LyricsSidecarWriter @Inject constructor(
             .onFailure { e -> Log.w(TAG, "Couldn't delete .ttml sidecar for track $trackId", e) }
     }
 
+    /** Deletes the `.ttml` and the `.lrc` Stash wrote beside the song. An `.lrc` goes only when it carries Stash's own `[by:Stash]` line. */
+    suspend fun deleteSidecars(trackId: Long): Unit = withContext(Dispatchers.IO) {
+        val track = trackDao.getById(trackId) ?: return@withContext
+        val path = track.filePath ?: return@withContext
+        runCatching { deleteSidecarFile(track, path, "ttml") }
+            .onFailure { e -> Log.w(TAG, "Couldn't delete .ttml sidecar for track $trackId", e) }
+        runCatching { deleteSidecarFile(track, path, "lrc", onlyIfStash = true) }
+            .onFailure { e -> Log.w(TAG, "Couldn't delete .lrc sidecar for track $trackId", e) }
+    }
+
     private suspend fun writeSidecarFile(track: TrackEntity, path: String, body: String, ext: String, mime: String) {
         if (path.startsWith("content://")) writeSafSidecar(track, body, ext, mime)
         else writeFilesystemSidecar(path, body, ext)
     }
 
-    private suspend fun deleteSidecarFile(track: TrackEntity, path: String, ext: String) {
-        if (path.startsWith("content://")) deleteSafSidecar(track, ext)
-        else deleteFilesystemSidecar(path, ext)
+    private suspend fun deleteSidecarFile(track: TrackEntity, path: String, ext: String, onlyIfStash: Boolean = false) {
+        if (path.startsWith("content://")) deleteSafSidecar(track, ext, onlyIfStash)
+        else deleteFilesystemSidecar(path, ext, onlyIfStash)
+    }
+
+    private fun deleteFilesystemSidecar(audioPath: String, ext: String, onlyIfStash: Boolean = false) {
+        val audio = File(audioPath)
+        val parent = audio.parentFile ?: return
+        val file = File(parent, "${audio.nameWithoutExtension}.$ext").takeIf { it.exists() } ?: return
+        if (onlyIfStash && !file.readText(Charsets.UTF_8).contains(STASH_LRC_MARK)) return
+        file.delete()
+    }
+
+    private suspend fun deleteSafSidecar(track: TrackEntity, ext: String, onlyIfStash: Boolean = false) {
+        val (tree, segments, baseName) = resolveSafLocation(track) ?: return
+        var cursor = tree
+        for (segment in segments) {
+            cursor = cursor.findFile(segment)?.takeIf { it.isDirectory } ?: return
+        }
+        val doc = cursor.findFile("$baseName.$ext") ?: return
+        if (onlyIfStash) {
+            val text = context.contentResolver.openInputStream(doc.uri)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (!text.contains(STASH_LRC_MARK)) return
+        }
+        doc.delete()
+    }
+
+    /** Spicy Lyrics data is never written as a file (its Terms §5): every file write passes through here. */
+    private fun refuseSpicy(trackId: Long, lyrics: LyricsEntity) {
+        if (lyrics.source == SpicyLyricsSource.SOURCE_ID) fail("Spicy Lyrics data is never written as a file (track $trackId)")
     }
 
     private fun writeFilesystemSidecar(audioPath: String, body: String, ext: String) {
@@ -112,12 +153,6 @@ class LyricsSidecarWriter @Inject constructor(
             throw IOException("Cannot resolve parent directory for $audioPath")
         }
         File(parent, "${audio.nameWithoutExtension}.$ext").writeText(body, Charsets.UTF_8)
-    }
-
-    private fun deleteFilesystemSidecar(audioPath: String, ext: String) {
-        val audio = File(audioPath)
-        val parent = audio.parentFile ?: return
-        File(parent, "${audio.nameWithoutExtension}.$ext").takeIf { it.exists() }?.delete()
     }
 
     private suspend fun writeSafSidecar(track: TrackEntity, body: String, ext: String, mime: String) {
@@ -136,15 +171,6 @@ class LyricsSidecarWriter @Inject constructor(
         context.contentResolver.openOutputStream(target.uri, "wt")?.use { out ->
             out.write(body.toByteArray(Charsets.UTF_8))
         } ?: fail("Could not open SAF output stream for sidecar ${target.uri}")
-    }
-
-    private suspend fun deleteSafSidecar(track: TrackEntity, ext: String) {
-        val (tree, segments, baseName) = resolveSafLocation(track) ?: return
-        var cursor = tree
-        for (segment in segments) {
-            cursor = cursor.findFile(segment)?.takeIf { it.isDirectory } ?: return
-        }
-        cursor.findFile("$baseName.$ext")?.delete()
     }
 
     private suspend fun resolveSafLocation(track: TrackEntity): Triple<DocumentFile, List<String>, String>? {
@@ -200,7 +226,7 @@ class LyricsSidecarWriter @Inject constructor(
             val sec = (track.durationMs / 1000).toInt()
             appendLine("[length:${sec / 60}:%02d]".format(sec % 60))
         }
-        appendLine("[by:Stash]")
+        appendLine(STASH_LRC_MARK)
         append(lyrics.syncedLrc?.takeUnless(String::isBlank) ?: lyrics.plainText.orEmpty())
     }
 
@@ -210,5 +236,6 @@ class LyricsSidecarWriter @Inject constructor(
         private const val TAG = "LyricsSidecarWriter"
         private const val LRC_MIME = "application/x-lrc"
         private const val TTML_MIME = "application/x-ttml"
+        private const val STASH_LRC_MARK = "[by:Stash]"
     }
 }

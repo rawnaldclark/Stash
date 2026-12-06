@@ -74,4 +74,8 @@ interface LyricsDao {
 
     @Query("UPDATE lyrics SET sync_offset_ms = :offsetMs WHERE track_id = :trackId")
     suspend fun setSyncOffsetMs(trackId: Long, offsetMs: Long)
+
+    /** Spicy Lyrics rows stored at or before [cutoff] (epoch ms): the Terms §7 30-day cap. */
+    @Query("SELECT track_id FROM lyrics WHERE source = 'spicy-lyrics' AND fetched_at <= :cutoff")
+    suspend fun spicyTrackIdsFetchedBefore(cutoff: Long): List<Long>
 }

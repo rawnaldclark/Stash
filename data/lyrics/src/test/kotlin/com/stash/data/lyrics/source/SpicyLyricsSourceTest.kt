@@ -109,11 +109,52 @@ class SpicyLyricsSourceTest {
         assertTrue(source().onDemandOnly)
     }
 
+    @Test fun `without a Spotify id the track's own ISRC is asked, normalised`() = runTest {
+        serve(syllable)
+        source().resolve(query(spotifyTrackId = null, isrc = "us-aaa-00-00001"))
+        assertEquals("/spicy/v1/lyrics/USAAA0000001", server.takeRequest().requestUrl!!.encodedPath)
+    }
+
+    @Test fun `the Spotify id wins over the ISRC`() = runTest {
+        serve(syllable)
+        source().resolve(query(isrc = "USAAA0000001"))
+        assertEquals("/spicy/v1/lyrics/$TRACK_ID", server.takeRequest().requestUrl!!.encodedPath)
+    }
+
+    @Test fun `with no Spotify id or ISRC, the Apple Music id from iTunes is asked`() = runTest {
+        val itunes = MockWebServer()
+        itunes.enqueue(MockResponse().setBody("""{"results":[{"trackId":42,"trackName":"Song","artistName":"Artist","trackTimeMillis":200000}]}"""))
+        itunes.start()
+        try {
+            serve(syllable)
+            val ids = AppleMusicIdResolver(client, "test", itunes.url("/").toString(), Dns.SYSTEM, clock)
+            val spicy = SpicyLyricsSource(
+                client, "test", baseUrl = server.url("/spicy").toString(), clock = clock,
+                appleMusicIds = ids, lyricsDns = Dns.SYSTEM,
+            )
+            assertNotNull(spicy.resolve(query(spotifyTrackId = null, searchForIds = true)))
+            assertEquals("/spicy/v1/lyrics/42", server.takeRequest().requestUrl!!.encodedPath)
+        } finally {
+            itunes.shutdown()
+        }
+    }
+
+    @Test fun `the provider that answered is named, not assumed to be Spicy`() = runTest {
+        serve(syllable.replace("\"source\":\"spicy_lyrics\"", "\"source\":\"apple_music\""))
+        assertEquals("Apple Music", source().resolve(query())!!.provider)
+    }
+
+    @Test fun `a response that names no source leaves the provider unknown`() = runTest {
+        serve(syllable.replace("\"source\":\"spicy_lyrics\",", ""))
+        assertNull(source().resolve(query())!!.provider)
+    }
+
     @Test fun `Syllable becomes word-synced TTML the parser reads, escaped, with duets and background vocals`() = runTest {
         serve(syllable)
         val result = source().resolve(query())!!
 
         assertEquals(SpicyLyricsSource.SOURCE_ID, result.sourceId)
+        assertEquals("Spicy Lyrics", result.provider)
         assertEquals("sl-42", result.sourceLyricsId)
         val ttml = result.ttml!!
         assertTrue("word-timed, as the upgrade paths require", IsrcTtmlLyricsSource.isWordTimed(ttml))
@@ -207,18 +248,6 @@ class SpicyLyricsSourceTest {
 
     @Test fun `a 429 pauses the source too, and is thrown so an upgrade pass hears about it`() = runTest {
         assertPausesFor(rateLimited = true) { serve("slow down", code = 429) }
-    }
-
-    @Test fun `without a Spotify id the track's own ISRC is asked, normalised`() = runTest {
-        serve(syllable)
-        source().resolve(query(spotifyTrackId = null, isrc = "us-aaa-00-00001"))
-        assertEquals("/spicy/v1/lyrics/USAAA0000001", server.takeRequest().requestUrl!!.encodedPath)
-    }
-
-    @Test fun `the Spotify id wins over the ISRC`() = runTest {
-        serve(syllable)
-        source().resolve(query(isrc = "USAAA0000001"))
-        assertEquals("/spicy/v1/lyrics/$TRACK_ID", server.takeRequest().requestUrl!!.encodedPath)
     }
 
     @Test fun `a 400 for an id the proxy doesn't take is a miss without the skip window`() = runTest {
@@ -341,7 +370,6 @@ class SpicyLyricsSourceTest {
         val spicy = source()
         fail()
         if (rateLimited) {
-            // A 429 is thrown, so an upgrade pass reports RATE_LIMITED instead of reading it as "no word sync".
             assertThrows(AppleTtmlLyricsSource.HttpStatusException::class.java) { runBlocking { spicy.resolve(query()) } }
         } else {
             assertNull(spicy.resolve(query()))
@@ -351,7 +379,6 @@ class SpicyLyricsSourceTest {
         timeOut = false
         serve(syllable)
         now += SpicyLyricsSource.SKIP_WINDOW_MS - 1
-        // The request isn't sent and the source says so: a walk reads it as a miss, an upgrade pass as PAUSED.
         assertThrows("still inside the window", SpicyLyricsSource.SkippedException::class.java) {
             runBlocking { spicy.resolve(query()) }
         }

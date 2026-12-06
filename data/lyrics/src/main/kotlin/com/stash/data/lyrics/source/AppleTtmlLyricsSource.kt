@@ -104,8 +104,9 @@ class AppleTtmlLyricsSource(
         )
     }
 
-    /** The iTunes lookup lives in [AppleMusicIdResolver]; a failed request still throws from here, as before. */
-    private fun findSongId(query: LyricsQuery): String? = appleIds.find(query)
+    /** An Apple Music id handed in (from Spicy's response) is used as is; otherwise the iTunes lookup in [AppleMusicIdResolver]. */
+    private fun findSongId(query: LyricsQuery): String? =
+        query.appleMusicId?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: appleIds.find(query)
 
     /**
      * `apple-music/cache/{id}`: 200 + raw TTML XML on a hit. A miss is HTTP 404 with a JSON body
