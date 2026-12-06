@@ -115,6 +115,53 @@ class MixPoolTest {
     }
 
     @Test
+    fun `a much-recorded song is dated by an older recording MusicBrainz has when asked outright`() = runTest {
+        nothingElse()
+        val jazz = tags("jazz" to 1f, "vocal jazz" to 0.6f, "swing" to 0.3f)
+        coEvery { lastFm.getTagTopArtists("jazz", any()) } returns Result.success(listOf(LastFmTopArtist("Ella Fitzgerald", 0)))
+        coEvery { lastFm.getArtistTopTags("Ella Fitzgerald") } returns Result.success(jazz)
+        coEvery { lastFm.getArtistTopTracks("Ella Fitzgerald", any()) } returns
+            Result.success(listOf(song("Ella Fitzgerald", "Summertime"), song("Ella Fitzgerald", "Misty")))
+        coEvery { lastFm.getTrackTopTags("Ella Fitzgerald", any()) } returns Result.success(jazz)
+        coEvery { mb.searchRecordings(match { it.contains("firstreleasedate") }, any()) } returns
+            recordings(Triple("Ella Fitzgerald", "Summertime", "1964-01-01"), Triple("Ella Fitzgerald", "Misty", "1960-01-01"))
+        // The first answer for each song holds only 1960s recordings...
+        coEvery { mb.searchRecordings(match { it.contains("recording:\"Summertime\"") }, any()) } returns
+            recordings(Triple("Ella Fitzgerald", "Summertime", "1964-01-01"))
+        coEvery { mb.searchRecordings(match { it.contains("recording:\"Misty\"") }, any()) } returns
+            recordings(Triple("Ella Fitzgerald", "Misty", "1960-01-01"))
+        // ...but asked for anything before 1960, MusicBrainz has Summertime from 1957 and nothing for Misty.
+        coEvery { mb.searchRecordings(match { it.contains("recording:\"Summertime\"") && it.contains("1000 TO 1959") }, any()) } returns
+            recordings(Triple("Ella Fitzgerald", "Summertime", "1957-08-01"))
+        coEvery { mb.searchRecordings(match { it.contains("recording:\"Misty\"") && it.contains("1000 TO 1959") }, any()) } returns
+            recordings()
+
+        val built = pool.build(MixPicks(genres = listOf("jazz"), years = 1960..1969))
+
+        assertEquals(listOf("Misty"), built.songs.map { it.title })
+    }
+
+    @Test
+    fun `a mix with years asks the artists MusicBrainz files under the genre in those years`() = runTest {
+        nothingElse()
+        val pop = tags("indie pop" to 1f, "indie" to 0.6f, "jangle pop" to 0.3f)
+        coEvery { lastFm.getTagTopArtists("indie pop", any()) } returns Result.success(emptyList())
+        coEvery { lastFm.getArtistTopTags("Orange Juice") } returns Result.success(pop)
+        coEvery { lastFm.getArtistTopTracks("Orange Juice", any()) } returns Result.success(listOf(song("Orange Juice", "Rip It Up")))
+        coEvery { lastFm.getTrackTopTags("Orange Juice", any()) } returns Result.success(pop)
+        coEvery { mb.searchRecordings(match { it.contains("firstreleasedate") }, any()) } returns
+            recordings(Triple("Orange Juice", "Rip It Up", "1982-11-01"))
+        coEvery { mb.searchRecordings(match { it.contains("recording:\"Rip It Up\"") }, any()) } returns
+            recordings(Triple("Orange Juice", "Rip It Up", "1982-11-01"))
+        coEvery { mb.searchRecordings(match { it.contains("1000 TO 1979") }, any()) } returns recordings()
+
+        val built = pool.build(MixPicks(genres = listOf("indie pop"), years = 1980..1989))
+
+        assertEquals(listOf("Rip It Up"), built.songs.map { it.title })
+        coVerify { mb.searchRecordings(match { it.startsWith("tag:\"indie pop\"") }, any()) }
+    }
+
+    @Test
     fun `a song with the mood that is not the genre stays out`() = runTest {
         nothingElse()
         coEvery { lastFm.getTagTopTracks("sad", any()) } returns Result.success(listOf(song("Radiohead", "No Surprises")))

@@ -157,8 +157,14 @@ class MixPool @Inject constructor(
             turns(deep).forEach { add(it.artist, it.title, it.playcount) }
             listed.forEach { add(it.first, it.second) }
         } else {
-            // Years: only songs MusicBrainz dates inside them, of the artists who are the genre.
-            for (artist in prime.take(ERA_ARTISTS)) {
+            // Years: only songs MusicBrainz dates inside them, of the artists who are the genre. Last.fm's top
+            // artists of a genre are mostly today's, so the artists MusicBrainz files under the genre in those
+            // years are asked first; Last.fm's tags still decide whether each of them is the genre.
+            val then = eraArtists(genres, span).filter { ArtistKey.of(it) !in artistTags }.take(ERA_SEEDS)
+            then.each { ask { lastFm.getArtistTopTags(it) }.orEmpty() }.forEachIndexed { i, t -> artistTags[ArtistKey.of(then[i])] = t }
+            val era = eraArtists(genres, span).filter { lean(it) > 0f }
+            trace("  of those years, by MusicBrainz: ${era.size} artists: " + era.take(15).joinToString())
+            for (artist in turns(listOf(era, prime)).distinctBy { ArtistKey.of(it) }.take(ERA_ARTISTS)) {
                 if (cands.size >= want * 2) break
                 val inSpan = titlesIn(artist, span)
                 trace("  $artist: ${inSpan.size} titles in the years")
@@ -218,7 +224,7 @@ class MixPool @Inject constructor(
             val a = ArtistKey.of(s.artist)
             if ((perArtist[a] ?: 0) >= ERA_PER_ARTIST) continue
             checks++
-            val y = firstYear(s.artist, s.title) ?: continue
+            val y = firstYear(s.artist, s.title, span.first) ?: continue
             if (y in span) {
                 dated += s.copy(year = y)
                 perArtist.merge(a, 1, Int::plus)
@@ -238,7 +244,7 @@ class MixPool @Inject constructor(
     }
 
     /** The year a song first came out, by MusicBrainz: the earliest among the recordings it is sure are this song. */
-    internal suspend fun firstYear(artist: String, title: String): Int? {
+    internal suspend fun firstYear(artist: String, title: String, from: Int? = null): Int? {
         val key = SongKey.of(artist, title)
         years[key]?.let { return it.takeIf { y -> y > 0 } }
         val q = "recording:\"${escapeLucene(title)}\" AND artist:\"${escapeLucene(artist)}\""
@@ -247,8 +253,31 @@ class MixPool @Inject constructor(
             .filter { (runCatching { it["score"]?.jsonPrimitive?.int }.getOrNull() ?: 0) >= SURE }
             .mapNotNull { it["first-release-date"]?.jsonPrimitive?.content?.take(4)?.toIntOrNull() }
             .minOrNull()
-        years[key] = year ?: -1
-        return year
+        // A much-recorded song has more recordings than one answer holds, so a year inside the asked years is
+        // only believed when MusicBrainz, asked outright, has no surer recording from before them.
+        val first = if (year != null && from != null && year >= from) {
+            val older = mb.searchRecordings("$q AND firstreleasedate:[1000 TO ${from - 1}-12-31]", 10) ?: return null
+            sure(older).minOrNull() ?: year
+        } else year
+        years[key] = first ?: -1
+        return first
+    }
+
+    private fun sure(answer: JsonObject?): List<Int> = recordings(answer)
+        .filter { (runCatching { it["score"]?.jsonPrimitive?.int }.getOrNull() ?: 0) >= SURE }
+        .mapNotNull { it["first-release-date"]?.jsonPrimitive?.content?.take(4)?.toIntOrNull() }
+
+    private val eras = ConcurrentHashMap<String, List<String>>()
+
+    /** The artists MusicBrainz files under every one of [genres] with a recording first out in [span], most first. */
+    private suspend fun eraArtists(genres: List<Word>, span: IntRange): List<String> {
+        val key = genres.joinToString("+") { it.label } + "|$span"
+        eras[key]?.let { return it }
+        val lists = genres.flatMap { it.says }.distinct().take(ERA_TAGS).map { tag ->
+            val q = "tag:\"${escapeLucene(tag)}\" AND firstreleasedate:[${span.first} TO ${span.last}-12-31]"
+            recordings(mb.searchRecordings(q, 100)).mapNotNull { credits(it).firstOrNull() }.distinctBy { ArtistKey.of(it) }
+        }
+        return turns(lists).distinctBy { ArtistKey.of(it) }.also { eras[key] = it }
     }
 
     private fun recordings(answer: JsonObject?): List<JsonObject> =
@@ -320,6 +349,8 @@ class MixPool @Inject constructor(
         const val JITTER = 0.15f
         const val KNOWN = 0.15f
         const val ERA_ARTISTS = 150
+        const val ERA_SEEDS = 80
+        const val ERA_TAGS = 4
         const val ERA_PER_ARTIST = 3
         const val VERIFY = 150
         const val SURE = 90
