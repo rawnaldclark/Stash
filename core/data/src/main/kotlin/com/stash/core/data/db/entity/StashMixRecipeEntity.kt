@@ -123,4 +123,23 @@ data class StashMixRecipeEntity(
      */
     @ColumnInfo(name = "tag_sample_depth", defaultValue = "0")
     val tagSampleDepth: Int = 0,
+
+    /**
+     * Recommendations v2 (DB 82): which builder makes this mix. 1 = the classic one; 2 = v2. A recipe made
+     * before v2 stays 1 until it is edited, so a mix someone liked doesn't change under them.
+     */
+    @ColumnInfo(name = "algo", defaultValue = "1")
+    val algo: Int = 1,
+
+    /** v2, two genres: true = a blend that takes turns; false = songs that are both (the default). */
+    @ColumnInfo(name = "blend", defaultValue = "0")
+    val blend: Boolean = false,
+
+    /** v2: the "sounds like these songs" picks, a JSON list of {artist, title}; empty when none. */
+    @ColumnInfo(name = "seed_tracks_json", defaultValue = "")
+    val seedTracksJson: String = "",
+
+    /** v2: which sense each word was read as (word to sense), as JSON, so an edit keeps the reading; empty = none. */
+    @ColumnInfo(name = "senses_json", defaultValue = "")
+    val sensesJson: String = "",
 )

@@ -128,8 +128,9 @@ import kotlinx.serialization.json.Json
         com.stash.core.data.db.entity.TrackMergeLogEntity::class,
         com.stash.core.data.db.entity.DuplicateDismissalEntity::class,
         com.stash.core.data.db.entity.SpotifyAccountEntity::class,
+        com.stash.core.data.db.entity.ArtistFamilyEntity::class,
     ],
-    version = 81,
+    version = 82,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -208,6 +209,10 @@ abstract class StashDatabase : RoomDatabase() {
     abstract fun duplicateDao(): com.stash.core.data.db.dao.DuplicateDao
 
     abstract fun spotifyAccountDao(): com.stash.core.data.db.dao.SpotifyAccountDao
+
+    abstract fun artistFamilyDao(): com.stash.core.data.db.dao.ArtistFamilyDao
+
+    abstract fun recsHistoryDao(): com.stash.core.data.db.dao.RecsHistoryDao
 
     companion object {
         const val DATABASE_NAME = "stash.db"
@@ -2091,6 +2096,24 @@ abstract class StashDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v81 -> v82, recommendations v2 (design 2026-12-04): the `artist_family` cache, and four columns on
+         * `stash_mix_recipes`. Every existing recipe becomes `algo` 1 (the classic builder), so no mix changes
+         * until it is edited. Nothing else is touched.
+         */
+        val MIGRATION_81_82 = object : Migration(81, 82) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `artist_family` (`artist_key` TEXT NOT NULL, `members_json` TEXT NOT NULL, " +
+                        "`found` INTEGER NOT NULL, `fetched_at` INTEGER NOT NULL, PRIMARY KEY(`artist_key`))",
+                )
+                db.execSQL("ALTER TABLE stash_mix_recipes ADD COLUMN `algo` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE stash_mix_recipes ADD COLUMN `blend` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE stash_mix_recipes ADD COLUMN `seed_tracks_json` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stash_mix_recipes ADD COLUMN `senses_json` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /** Edit order tables start empty, so existing playlists retain their native order. */
         val MIGRATION_73_74 = object : Migration(73, 74) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -2262,6 +2285,7 @@ abstract class StashDatabase : RoomDatabase() {
                 MIGRATION_78_79,
                 MIGRATION_79_80,
                 MIGRATION_80_81,
+                MIGRATION_81_82,
             )
         }
     }
