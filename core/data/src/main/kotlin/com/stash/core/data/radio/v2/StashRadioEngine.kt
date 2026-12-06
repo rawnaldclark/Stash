@@ -36,7 +36,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import java.text.Normalizer
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
@@ -79,6 +81,28 @@ class StashRadioEngine @Inject constructor(
         val seed: RadioSeed, val depth: RadioDepth, val day: LocalDate, val at: Long,
         val station: Station, val first: List<Track>,
     )
+
+    /**
+     * What YouTube Music's radio played after a video, kept for the day: its radio answers differently each time it is
+     * asked, and a station must open the same all day (measured 12-06: the 3 stations grown from it did not).
+     */
+    private val radioKept = ConcurrentHashMap<String, Pair<LocalDate, List<TrackSummary>>>()
+
+    private suspend fun radioOf(video: String): List<TrackSummary> {
+        val day = today()
+        radioKept[video]?.takeIf { it.first == day }?.let { return it.second }
+        val songs = quietly { yt.startRadio(video)?.tracks }.orEmpty().filter { it.videoId != video }
+        if (songs.isNotEmpty()) {
+            radioKept.entries.removeIf { it.value.first != day }
+            radioKept[video] = day to songs
+        }
+        return songs
+    }
+
+    /** [key] without its accents: a search for "UgurOzturk" finds the songs credited to "Uğur Öztürk". */
+    private fun plain(key: String): String =
+        Normalizer.normalize(key, Normalizer.Form.NFD).filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+            .replace('ı', 'i')
 
     private val preparedLock = Mutex()
     private var prepared: Prepared? = null
@@ -247,7 +271,8 @@ class StashRadioEngine @Inject constructor(
             val related = quietly { yt.resolveArtist(name)?.id?.let { yt.getArtistPage(it).related } }.orEmpty()
             related.forEachIndexed { i, a -> add(a.name, (0.9f - i * 0.03f).coerceAtLeast(0.3f)) }
             if (have.size + out.size < MIN_NEIGHBOURS) {
-                for (song in radioAfter(videosOf(name)).filter { ArtistKey.of(it.artist) != ArtistKey.of(name) }) {
+                val own = plain(ArtistKey.of(name))
+                for (song in radioAfter(videosOf(name)).filter { plain(ArtistKey.of(it.artist)) != own }) {
                     add(song.artist, song.match)
                     songs += song
                 }
@@ -270,7 +295,7 @@ class StashRadioEngine @Inject constructor(
          * A search result under another name is not used: a search for a small artist returns strangers.
          */
         private suspend fun videosOf(name: String): List<String> {
-            val key = ArtistKey.of(name)
+            val key = plain(ArtistKey.of(name))
             val own = quietly { tracks.youtubeIdsByArtist(name, RADIO_SOURCES) }.orEmpty().filter(YouTubeVideoId::isValid)
             if (own.isNotEmpty()) return own
             val sections = quietly { yt.searchAll(name).sections }.orEmpty()
@@ -280,7 +305,7 @@ class StashRadioEngine @Inject constructor(
                     is SearchResultSection.Songs -> it.tracks
                     else -> emptyList()
                 }
-            }.filter { key in ArtistKey.creditKeys(it.artist) }.map { it.videoId }.distinct()
+            }.filter { t -> ArtistKey.creditKeys(t.artist).any { plain(it) == key } }.map { it.videoId }.distinct()
             if (found.isNotEmpty()) return found.take(RADIO_SOURCES)
             return lastFm.getArtistTopTracks(name, RADIO_SOURCES).getOrDefault(emptyList())
                 .mapNotNull { quietly { yt.searchCanonicalMatch(name, it.title)?.videoId } }
@@ -291,7 +316,7 @@ class StashRadioEngine @Inject constructor(
          * a station, the nearer the song. Songs keep their video, so the station plays them without a search.
          */
         private suspend fun radioAfter(videos: List<String>): List<SimilarSong> {
-            val stations = videos.map { v -> quietly { yt.startRadio(v)?.tracks }.orEmpty().filter { it.videoId != v } }
+            val stations = videos.map { radioOf(it) }
             val out = ArrayList<SimilarSong>()
             for (i in 0 until (stations.maxOfOrNull { it.size } ?: 0)) for (s in stations) s.getOrNull(i)?.let { out += it.near(i) }
             return out.distinctBy { it.videoId }

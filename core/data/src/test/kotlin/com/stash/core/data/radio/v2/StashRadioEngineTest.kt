@@ -21,6 +21,7 @@ import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.model.ArtistProfile
 import com.stash.data.ytmusic.model.ArtistSummary
 import com.stash.data.ytmusic.model.SearchAllResults
+import com.stash.data.ytmusic.model.SearchResultSection
 import com.stash.data.ytmusic.model.TrackSummary
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -172,6 +173,40 @@ class StashRadioEngineTest {
         // The radio named each song's video: those play as they are, with no search (an artist's later songs are its top ones).
         assertTrue(songs.count { it.artist.startsWith("Grunge band ") } >= 28)
         assertTrue(songs.count { it.youtubeId!!.startsWith("radiovid") } >= 20)
+    }
+
+    @Test fun `a station grown from YouTube's radio opens the same all day, though the radio answers differently`() = runTest {
+        coEvery { lastFm.getSimilarArtists("JotaGrunge", any()) } returns Result.success(emptyList())
+        coEvery { tracks.youtubeIdsByArtist("JotaGrunge", any()) } returns listOf("lEV9XgrdkPg")
+        var asked = 0
+        coEvery { yt.startRadio("lEV9XgrdkPg", any(), any()) } answers {
+            val n = asked++
+            RadioQueuePage((1..30).map { TrackSummary("radio%d_%03d".format(n, it), "Song $n $it", "Band $n $it", null, 0.0, null) }, null)
+        }
+        val one = engine()
+        val a = one.start(RadioSeed.Artist("JotaGrunge")).second.map { it.youtubeId }
+        val b = one.start(RadioSeed.Artist("JotaGrunge")).second.map { it.youtubeId }
+        assertEquals(a, b)
+        assertEquals(1, asked)
+    }
+
+    @Test fun `a name written without its accents finds the songs credited with them`() = runTest {
+        coEvery { lastFm.getSimilarArtists("UgurOzturk", any()) } returns Result.failure(java.io.IOException("unknown artist"))
+        coEvery { lastFm.getArtistTopTracks("UgurOzturk", any()) } returns Result.failure(java.io.IOException("unknown artist"))
+        coEvery { yt.searchAll("UgurOzturk") } returns SearchAllResults(
+            listOf(
+                SearchResultSection.Songs(
+                    listOf(
+                        TrackSummary("stranger001", "HOME PARTY", "Jefe, Tepki", null, 0.0, null),
+                        TrackSummary("ugursong001", "PASA", "Uğur Öztürk", null, 0.0, null),
+                    ),
+                ),
+            ),
+        )
+        coEvery { yt.startRadio("ugursong001", any(), any()) } returns
+            RadioQueuePage((1..30).map { TrackSummary("radiovid%03d".format(it), "Radio song $it", "Rapper $it", null, 0.0, null) }, null)
+        val (_, opening) = engine().start(RadioSeed.Artist("UgurOzturk"))
+        assertTrue(opening.count { it.artist.startsWith("Rapper ") } >= 8)
     }
 
     @Test fun `one artist's lookup failing on a restart changes that place only`() = runTest {
