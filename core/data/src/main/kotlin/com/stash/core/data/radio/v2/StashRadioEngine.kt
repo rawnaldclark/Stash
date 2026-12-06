@@ -99,6 +99,12 @@ class StashRadioEngine @Inject constructor(
         return songs
     }
 
+    /** What a station for an artist the catalogues don't know was grown from: the artist's [own] songs, and the radio's. */
+    private class Grown(val own: List<SimilarSong>, val songs: List<SimilarSong>)
+
+    /** Kept for the day by the artist: the search that finds the artist's songs also answers differently each time. */
+    private val grownKept = ConcurrentHashMap<String, Pair<LocalDate, Grown>>()
+
     /** [key] without its accents: a search for "UgurOzturk" finds the songs credited to "Uğur Öztürk". */
     private fun plain(key: String): String =
         Normalizer.normalize(key, Normalizer.Form.NFD).filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
@@ -157,7 +163,9 @@ class StashRadioEngine @Inject constructor(
     )
 
     /** One seed's neighbours, and the songs that came with them (none when only artists were found). */
-    private class Found(val neighbours: List<Neighbour>, val songs: List<SimilarSong> = emptyList())
+    private class Found(
+        val neighbours: List<Neighbour>, val songs: List<SimilarSong> = emptyList(), val own: List<SimilarSong> = emptyList(),
+    )
 
     /** [block], with a failure read as no answer; cancellation still cancels. */
     private suspend inline fun <T> quietly(block: () -> T): T? = try {
@@ -188,6 +196,7 @@ class StashRadioEngine @Inject constructor(
         private var seedFamilies: List<ArtistFamily> = emptyList()
         private var neighbourLists: List<SeedNeighbours> = emptyList()
         private val nearSongs = HashMap<String, MutableList<SimilarSong>>() // artist key -> its songs found near a seed
+        private val ownSongs = HashMap<String, List<SimilarSong>>() // seed artist key -> its own songs YouTube named
         private val picksOf = HashMap<String, Int>() // artist key -> songs drawn from its top songs so far
         private var ranked: List<StationArtist> = emptyList()
         private var widenedBy = 0
@@ -222,7 +231,7 @@ class StashRadioEngine @Inject constructor(
                     val similar = lastFm.getSimilarArtists(name, NEIGHBOURS).getOrDefault(emptyList())
                     val list = similar.map { Neighbour(it.name, it.match) }
                     val more = if (list.size < MIN_NEIGHBOURS) fallbackNeighbours(name, list) else Found(emptyList())
-                    SeedNeighbours(name, w, list + more.neighbours) to more.songs
+                    SeedNeighbours(name, w, list + more.neighbours) to more
                 }
             }
             val songJobs = seeds.songs.take(MAX_SEED_SONG_LOOKUPS).map { s ->
@@ -241,7 +250,11 @@ class StashRadioEngine @Inject constructor(
                 similar.forEach(::keep)
                 SeedNeighbours(lead, 1.0, similar.distinctBy { ArtistKey.of(it.artist) }.map { Neighbour(it.artist, it.match) })
             }
-            val artistNeighbours = artistJobs.awaitAll().map { (list, songs) -> songs.forEach(::keep); list }
+            val artistNeighbours = artistJobs.awaitAll().map { (list, more) ->
+                more.songs.forEach(::keep)
+                if (more.own.isNotEmpty()) ownSongs[ArtistKey.of(list.seed)] = more.own
+                list
+            }
             neighbourLists = artistNeighbours + songNeighbours
             seedFamilies = familyJobs.awaitAll()
             rerank()
@@ -267,12 +280,14 @@ class StashRadioEngine @Inject constructor(
             val seen = (have.map { ArtistKey.of(it.name) } + ArtistKey.of(name)).toHashSet()
             val out = ArrayList<Neighbour>()
             val songs = ArrayList<SimilarSong>()
+            var own = emptyList<SimilarSong>()
             fun add(artist: String, match: Float) { if (seen.add(ArtistKey.of(artist))) out += Neighbour(artist, match) }
             val related = quietly { yt.resolveArtist(name)?.id?.let { yt.getArtistPage(it).related } }.orEmpty()
             related.forEachIndexed { i, a -> add(a.name, (0.9f - i * 0.03f).coerceAtLeast(0.3f)) }
             if (have.size + out.size < MIN_NEIGHBOURS) {
-                val own = plain(ArtistKey.of(name))
-                for (song in radioAfter(videosOf(name)).filter { plain(ArtistKey.of(it.artist)) != own }) {
+                val grown = grownFrom(name)
+                own = grown.own
+                for (song in grown.songs) {
                     add(song.artist, song.match)
                     songs += song
                 }
@@ -286,18 +301,34 @@ class StashRadioEngine @Inject constructor(
                 // The tags taken in turn, so one doesn't fill the station before the other is heard.
                 for (r in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(r)?.let { add(it.name, 0.25f) }
             }
-            return Found(out, songs)
+            return Found(out, songs, own)
+        }
+
+        /** [name]'s own songs and what YouTube Music's radio plays after them, the same all day. */
+        private suspend fun grownFrom(name: String): Grown {
+            val key = plain(ArtistKey.of(name))
+            val day = today()
+            grownKept[key]?.takeIf { it.first == day }?.let { return it.second }
+            val own = ownOf(name)
+            val songs = radioAfter(own.mapNotNull { it.videoId }.take(RADIO_SOURCES)).filter { plain(ArtistKey.of(it.artist)) != key }
+            val grown = Grown(own, songs)
+            if (songs.isNotEmpty()) {
+                grownKept.entries.removeIf { it.value.first != day }
+                grownKept[key] = day to grown
+            }
+            return grown
         }
 
         /**
-         * A few of [name]'s songs on YouTube, to start its radio from: the listener's own first (they are certainly
-         * that artist's), then YouTube's search results credited to the name, then the songs Last.fm lists, searched.
-         * A search result under another name is not used: a search for a small artist returns strangers.
+         * A few of [name]'s songs on YouTube, to start its radio from and to play as the seed's own: the listener's
+         * first (they are certainly that artist's), then YouTube's search results credited to the name, then the songs
+         * Last.fm lists, searched. A search result under another name is not used: a search for a small artist returns
+         * strangers.
          */
-        private suspend fun videosOf(name: String): List<String> {
+        private suspend fun ownOf(name: String): List<SimilarSong> {
             val key = plain(ArtistKey.of(name))
-            val own = quietly { tracks.youtubeIdsByArtist(name, RADIO_SOURCES) }.orEmpty().filter(YouTubeVideoId::isValid)
-            if (own.isNotEmpty()) return own
+            val mine = quietly { tracks.youtubeVideosByArtist(name, OWN_SONGS) }.orEmpty().filter { YouTubeVideoId.isValid(it.videoId) }
+            if (mine.isNotEmpty()) return mine.map { SimilarSong(name, it.title, 1f, it.videoId) }
             val sections = quietly { yt.searchAll(name).sections }.orEmpty()
             val found = sections.flatMap {
                 when (it) {
@@ -305,10 +336,11 @@ class StashRadioEngine @Inject constructor(
                     is SearchResultSection.Songs -> it.tracks
                     else -> emptyList()
                 }
-            }.filter { t -> ArtistKey.creditKeys(t.artist).any { plain(it) == key } }.map { it.videoId }.distinct()
-            if (found.isNotEmpty()) return found.take(RADIO_SOURCES)
-            return lastFm.getArtistTopTracks(name, RADIO_SOURCES).getOrDefault(emptyList())
-                .mapNotNull { quietly { yt.searchCanonicalMatch(name, it.title)?.videoId } }
+            }.filter { t -> ArtistKey.creditKeys(t.artist).any { plain(it) == key } }.distinctBy { it.videoId }
+            if (found.isNotEmpty()) return found.take(OWN_SONGS).map { SimilarSong(name, it.title, 1f, it.videoId, it.thumbnailUrl) }
+            return lastFm.getArtistTopTracks(name, RADIO_SOURCES).getOrDefault(emptyList()).mapNotNull { t ->
+                quietly { yt.searchCanonicalMatch(name, t.title) }?.let { SimilarSong(name, t.title, 1f, it.videoId, it.thumbnailUrl) }
+            }
         }
 
         /**
@@ -391,7 +423,7 @@ class StashRadioEngine @Inject constructor(
             val names = seedWeights.keys.toList()
             repeat(names.size) {
                 val name = names[seedArtistTurn++ % names.size]
-                songFor(name, near = emptyList())?.let { return it.copy(fromSeed = true) }
+                songFor(name, near = ownSongs[ArtistKey.of(name)].orEmpty())?.let { return it.copy(fromSeed = true) }
             }
             // Nothing new of the seeds is left: the seed song heard longest ago plays rather than none.
             return seeds.songs.filter { songKey(it.artist, it.title) !in emitted }
@@ -549,5 +581,6 @@ class StashRadioEngine @Inject constructor(
         const val LEANS = 4
         const val PREVIEW_KEPT_MS = 10L * 60 * 1000
         const val RADIO_SOURCES = 2
+        const val OWN_SONGS = 6
     }
 }

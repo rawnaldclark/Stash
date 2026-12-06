@@ -1,5 +1,6 @@
 package com.stash.core.data.radio.v2
 
+import com.stash.core.data.db.dao.TitledVideo
 import com.stash.core.data.db.dao.TrackBlocklistDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.dao.TrackSkipEventDao
@@ -80,7 +81,7 @@ class StashRadioEngineTest {
         coEvery { yt.getRelatedSongs(any()) } returns null
         coEvery { yt.searchAll(any()) } returns SearchAllResults(emptyList())
         coEvery { yt.startRadio(any(), any(), any()) } returns null
-        coEvery { tracks.youtubeIdsByArtist(any(), any()) } returns emptyList()
+        coEvery { tracks.youtubeVideosByArtist(any(), any()) } returns emptyList()
         coEvery { families.within(any(), any()) } answers { familyOf(firstArg()) }
         coEvery { families.known(any()) } answers { familyOf(firstArg()) }
         coEvery { freshness.heard(any()) } answers { heard }
@@ -163,7 +164,7 @@ class StashRadioEngineTest {
     @Test fun `an uploader's name nobody knows gets the station YouTube plays after its songs`() = runTest {
         // "JotaGrunge" is a channel that uploads other bands' songs: no similar artists, no page, no tags.
         coEvery { lastFm.getSimilarArtists("JotaGrunge", any()) } returns Result.success(emptyList())
-        coEvery { tracks.youtubeIdsByArtist("JotaGrunge", any()) } returns listOf("lEV9XgrdkPg")
+        coEvery { tracks.youtubeVideosByArtist("JotaGrunge", any()) } returns listOf(TitledVideo("Pearl Jam - Garden", "lEV9XgrdkPg"))
         val radio = listOf(TrackSummary("lEV9XgrdkPg", "Garden", "JotaGrunge", null, 0.0, null)) +
             (1..30).map { TrackSummary("radiovid%03d".format(it), "Radio song $it", "Grunge band $it", null, 0.0, null) }
         coEvery { yt.startRadio("lEV9XgrdkPg", any(), any()) } returns RadioQueuePage(radio, null)
@@ -177,7 +178,7 @@ class StashRadioEngineTest {
 
     @Test fun `a station grown from YouTube's radio opens the same all day, though the radio answers differently`() = runTest {
         coEvery { lastFm.getSimilarArtists("JotaGrunge", any()) } returns Result.success(emptyList())
-        coEvery { tracks.youtubeIdsByArtist("JotaGrunge", any()) } returns listOf("lEV9XgrdkPg")
+        coEvery { tracks.youtubeVideosByArtist("JotaGrunge", any()) } returns listOf(TitledVideo("Pearl Jam - Garden", "lEV9XgrdkPg"))
         var asked = 0
         coEvery { yt.startRadio("lEV9XgrdkPg", any(), any()) } answers {
             val n = asked++
@@ -188,6 +189,7 @@ class StashRadioEngineTest {
         val b = one.start(RadioSeed.Artist("JotaGrunge")).second.map { it.youtubeId }
         assertEquals(a, b)
         assertEquals(1, asked)
+        assertEquals("lEV9XgrdkPg", a.first())
     }
 
     @Test fun `a name written without its accents finds the songs credited with them`() = runTest {
@@ -207,6 +209,8 @@ class StashRadioEngineTest {
             RadioQueuePage((1..30).map { TrackSummary("radiovid%03d".format(it), "Radio song $it", "Rapper $it", null, 0.0, null) }, null)
         val (_, opening) = engine().start(RadioSeed.Artist("UgurOzturk"))
         assertTrue(opening.count { it.artist.startsWith("Rapper ") } >= 8)
+        // The artist's own song opens the station, though Last.fm lists none: YouTube named it.
+        assertEquals("ugursong001", opening.first().youtubeId)
     }
 
     @Test fun `one artist's lookup failing on a restart changes that place only`() = runTest {
