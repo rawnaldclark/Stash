@@ -37,10 +37,16 @@ data class MixPicks(
 object MixFit {
 
     /** Only a song's leading tags count: far down the list is where the stray ones are. */
-    const val LEADING = 10
+    const val LEADING = 12
 
     /** A leading tag still has to be used this much, against the song's most used tag, to count. */
     const val MIN_WEIGHT = 0.1f
+
+    /**
+     * A mood is rarely among a song's most used tags (people tag the genre first), so a leading tag that says the
+     * mood counts from far less use than a genre's has to have.
+     */
+    const val MOOD_MIN_WEIGHT = 0.02f
 
     /** A song with fewer tags of its own than this is also read by its artist's tags. */
     const val OWN_TAGS = 3
@@ -74,17 +80,24 @@ object MixFit {
     }
 
     /** How strongly [tags] carry [word], 0 to 1; 0 when no tag that counts says it. */
-    fun carry(tags: List<LastFmTag>, word: Word, minWeight: Float = MIN_WEIGHT): Float =
+    fun carry(
+        tags: List<LastFmTag>,
+        word: Word,
+        minWeight: Float = if (word.isMood) MOOD_MIN_WEIGHT else MIN_WEIGHT,
+    ): Float =
         tags.filter { it.weight >= minWeight && word.says.any { w -> says(it.name, w) } }.maxOfOrNull { it.weight } ?: 0f
 
-    /** How well [tags] fit every word at once: the geometric mean of what each carries, so one missing pick is 0. */
+    /**
+     * How well [tags] fit every word at once: the geometric mean of what each carries, so one missing pick is 0. A
+     * mood the song carries at all counts for at least half: how much it is used says little.
+     */
     fun fit(tags: List<LastFmTag>, words: List<Word>): Float {
         if (words.isEmpty()) return 0f
         var product = 1.0
         for (w in words) {
             val c = carry(tags, w)
             if (c <= 0f) return 0f
-            product *= c
+            product *= if (w.isMood) 0.5 + 0.5 * c else c.toDouble()
         }
         return product.pow(1.0 / words.size).toFloat()
     }

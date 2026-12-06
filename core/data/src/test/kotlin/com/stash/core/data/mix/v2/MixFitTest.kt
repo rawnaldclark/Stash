@@ -42,8 +42,8 @@ class MixFitTest {
     }
 
     @Test
-    fun `a tag beyond the leading ten does not carry a pick`() {
-        val own = (1..10).map { LastFmTag("tag$it", 1f - it * 0.05f) } + LastFmTag("jazz", 0.45f)
+    fun `a tag beyond the leading twelve does not carry a pick`() {
+        val own = (1..12).map { LastFmTag("tag$it", 1f - it * 0.04f) } + LastFmTag("jazz", 0.45f)
         assertEquals(0f, MixFit.carry(MixFit.tagsOf(own, emptyList()), genre("jazz")))
     }
 

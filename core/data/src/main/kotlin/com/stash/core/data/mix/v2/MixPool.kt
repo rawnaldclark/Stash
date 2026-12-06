@@ -41,7 +41,8 @@ class MixPool @Inject constructor(
     private val lastFm: LastFmApiClient,
     private val mb: MusicBrainzClient,
 ) {
-    data class Song(val artist: String, val title: String, val fit: Float, val year: Int? = null)
+    /** [own]: read by the song's own tags. A song nobody tagged is read by its artist's, and ranks after those. */
+    data class Song(val artist: String, val title: String, val fit: Float, val year: Int? = null, val own: Boolean = true)
 
     /** [songs] best first, every one fitting; [looked] is how many songs were read to find them. */
     data class Built(val songs: List<Song>, val looked: Int) {
@@ -52,6 +53,7 @@ class MixPool @Inject constructor(
     }
 
     internal var today: () -> LocalDate = { LocalDate.now() }
+    internal var trace: (String) -> Unit = {}
 
     private val years = ConcurrentHashMap<String, Int>() // song key to first release year; -1 = MusicBrainz has none
     private val gate = Semaphore(PARALLEL)
@@ -102,6 +104,7 @@ class MixPool @Inject constructor(
             return (genre * (if (moods.isEmpty()) 1.0 else MOOD_FLOOR + mood)).toFloat()
         }
         val prime = asked.filter { lean(it) > 0f }.sortedByDescending { lean(it) }
+        trace("${picks.key}: asked ${asked.size} artists, ${prime.size} are every genre: " + prime.take(15).joinToString { "$it ${lean(it)}" })
 
         val cands = LinkedHashMap<String, Cand>()
         fun add(artist: String, title: String) { cands.putIfAbsent(SongKey.of(artist, title), Cand(artist, title)) }
@@ -117,6 +120,7 @@ class MixPool @Inject constructor(
             // Years: only songs MusicBrainz dates inside them, of the artists who are the genre.
             for (artist in prime.take(ERA_ARTISTS)) {
                 val inSpan = titlesIn(artist, span)
+                trace("  $artist: ${inSpan.size} titles in the years")
                 if (inSpan.isEmpty()) continue
                 lastFm.getArtistTopTracks(artist, LIST).getOrNull().orEmpty()
                     .filter { TrackCanonical.title(it.title) in inSpan }.take(PER_ARTIST)
@@ -128,22 +132,26 @@ class MixPool @Inject constructor(
         // Read each song's own tags, a few at a time, until enough fit.
         val fits = ArrayList<Song>()
         var looked = 0
-        for (chunk in cands.values.take(TRACKS).chunked(CHUNK)) {
-            if (fits.size >= want) break
+        trace("  ${cands.size} songs to read")
+        for (chunk in cands.values.take(if (moods.isEmpty()) TRACKS else MOOD_TRACKS).chunked(CHUNK)) {
+            if (fits.count { it.own } >= want) break
             looked += chunk.size
             chunk.each { c ->
                 val own = lastFm.getTrackTopTags(c.artist, c.title).getOrNull().orEmpty()
                 val artist = if (own.size >= MixFit.OWN_TAGS) emptyList() else artistTags[ArtistKey.of(c.artist)]
                     ?: lastFm.getArtistTopTags(c.artist).getOrNull().orEmpty()
-                Song(c.artist, c.title, MixFit.fit(MixFit.tagsOf(own, artist), words))
+                if (looked <= TRACED) trace("  ${c.artist} - ${c.title}: " + own.take(8).joinToString("|") { "${it.name}=${it.weight}" })
+                Song(c.artist, c.title, MixFit.fit(MixFit.tagsOf(own, artist), words), own = own.size >= MixFit.OWN_TAGS)
             }.filterTo(fits) { it.fit > 0f }
         }
 
         // Best first; the day decides between songs that fit about as well, so tomorrow's mix opens differently.
         val seed = DailyShuffle.seed(picks.key, today())
-        val ranked = fits.sortedByDescending {
-            it.fit + JITTER * Random(seed xor SongKey.of(it.artist, it.title).hashCode().toLong()).nextFloat()
-        }
+        val ranked = fits.sortedWith(
+            compareByDescending<Song> { it.own }.thenByDescending {
+                it.fit + JITTER * Random(seed xor SongKey.of(it.artist, it.title).hashCode().toLong()).nextFloat()
+            },
+        )
         if (span == null) return Built(ranked, looked)
 
         // Each song's own first release has the last word on its year (an artist's later recording of an older song
@@ -213,12 +221,14 @@ class MixPool @Inject constructor(
         const val DEEP = 50
         const val PER_ARTIST = 12
         const val TRACKS = 300
+        const val MOOD_TRACKS = 450
+        const val TRACED = 36
         const val CHUNK = 12
         const val PARALLEL = 4
         const val MOOD_FLOOR = 0.3
         const val JITTER = 0.15f
-        const val ERA_ARTISTS = 40
-        const val ERA_PER_ARTIST = 4
+        const val ERA_ARTISTS = 80
+        const val ERA_PER_ARTIST = 3
         const val VERIFY = 150
         const val SURE = 90
 
