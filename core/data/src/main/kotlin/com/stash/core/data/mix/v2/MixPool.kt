@@ -3,6 +3,8 @@ package com.stash.core.data.mix.v2
 import com.stash.core.common.TrackCanonical
 import com.stash.core.data.lastfm.LastFmApiClient
 import com.stash.core.data.lastfm.LastFmTag
+import com.stash.core.data.lastfm.isLastFmRateLimited
+import com.stash.core.data.lastfm.isTransientLastFmFailure
 import com.stash.core.data.musicbrainz.MusicBrainzClient
 import com.stash.core.data.musicbrainz.escapeLucene
 import com.stash.core.data.recs.ArtistKey
@@ -11,7 +13,10 @@ import com.stash.core.data.recs.SongKey
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -22,6 +27,7 @@ import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.random.Random
 
@@ -42,7 +48,7 @@ class MixPool @Inject constructor(
     private val mb: MusicBrainzClient,
 ) {
     /** [own]: read by the song's own tags. A song nobody tagged is read by its artist's, and ranks after those. */
-    data class Song(val artist: String, val title: String, val fit: Float, val year: Int? = null, val own: Boolean = true)
+    data class Song(val artist: String, val title: String, val fit: Float, val year: Int? = null, val own: Boolean = true, val plays: Int = 0)
 
     /** [songs] best first, every one fitting; [looked] is how many songs were read to find them. */
     data class Built(val songs: List<Song>, val looked: Int) {
@@ -57,6 +63,8 @@ class MixPool @Inject constructor(
 
     private val years = ConcurrentHashMap<String, Int>() // song key to first release year; -1 = MusicBrainz has none
     private val gate = Semaphore(PARALLEL)
+    private val pace = Mutex()
+    @Volatile private var lastRead = 0L
 
     suspend fun build(picks: MixPicks, want: Int = WANT): Built {
         if (picks.blend && picks.genres.size > 1) {
@@ -70,7 +78,8 @@ class MixPool @Inject constructor(
         return one(picks, want)
     }
 
-    private class Cand(val artist: String, val title: String)
+    /** [plays]: Last.fm's play count, known only for a song found on its artist's own list; 0 = not known. */
+    private class Cand(val artist: String, val title: String, val plays: Int)
 
     private suspend fun one(picks: MixPicks, want: Int): Built {
         val words = picks.words
@@ -79,15 +88,18 @@ class MixPool @Inject constructor(
         val moods = words.filter { it.isMood }
 
         // Every tag that says a pick: its top songs; and for the genres, their top artists.
-        val topSongs = words.flatMap { it.says }.distinct().each { lastFm.getTagTopTracks(it, LIST).getOrNull().orEmpty() }
-        val topArtists = genres.flatMap { it.says }.distinct().each { lastFm.getTagTopArtists(it, LIST).getOrNull().orEmpty() }
+        val topSongs = words.flatMap { it.says }.distinct().each { ask { lastFm.getTagTopTracks(it, LIST) }.orEmpty() }
+        // The artists most tagged with the mood: the few of them who are also the genres are where its songs are.
+        val moodArtists = moods.flatMap { it.says }.distinct().each { ask { lastFm.getTagTopArtists(it, LIST) }.orEmpty() }
+        val topArtists = genres.flatMap { it.says }.distinct().each { ask { lastFm.getTagTopArtists(it, LIST) }.orEmpty() }
 
         val names = LinkedHashMap<String, String>()
         turns(topArtists.map { l -> l.map { it.name } }).forEach { names.putIfAbsent(ArtistKey.of(it), it) }
+        turns(moodArtists.map { l -> l.map { it.name } }).forEach { names.putIfAbsent(ArtistKey.of(it), it) }
         turns(topSongs.map { l -> l.map { it.artist } }).forEach { names.putIfAbsent(ArtistKey.of(it), it) }
         val asked = names.values.take(ARTISTS)
         val artistTags = HashMap<String, List<LastFmTag>>()
-        asked.each { lastFm.getArtistTopTags(it).getOrNull().orEmpty() }.forEachIndexed { i, t -> artistTags[ArtistKey.of(asked[i])] = t }
+        asked.each { ask { lastFm.getArtistTopTags(it) }.orEmpty() }.forEachIndexed { i, t -> artistTags[ArtistKey.of(asked[i])] = t }
 
         // How much an artist is every genre at once (any of its tags counts here; the song is judged strictly later),
         // leaning to the artists whose own tags also say the mood.
@@ -107,14 +119,14 @@ class MixPool @Inject constructor(
         trace("${picks.key}: asked ${asked.size} artists, ${prime.size} are every genre: " + prime.take(15).joinToString { "$it ${lean(it)}" })
 
         val cands = LinkedHashMap<String, Cand>()
-        fun add(artist: String, title: String) { cands.putIfAbsent(SongKey.of(artist, title), Cand(artist, title)) }
+        fun add(artist: String, title: String, plays: Int = 0) { cands.putIfAbsent(SongKey.of(artist, title), Cand(artist, title, plays)) }
 
         val span = picks.years
         if (span == null) {
             val listed = turns(topSongs.map { l -> l.map { it.artist to it.title } })
             listed.filter { lean(it.first) > 0f }.forEach { add(it.first, it.second) }
-            val deep = prime.take(EXPAND).each { a -> lastFm.getArtistTopTracks(a, DEEP).getOrNull().orEmpty().take(PER_ARTIST) }
-            turns(deep.map { l -> l.map { it.artist to it.title } }).forEach { add(it.first, it.second) }
+            val deep = prime.take(EXPAND).each { a -> ask { lastFm.getArtistTopTracks(a, DEEP) }.orEmpty().take(PER_ARTIST) }
+            turns(deep).forEach { add(it.artist, it.title, it.playcount) }
             listed.forEach { add(it.first, it.second) }
         } else {
             // Years: only songs MusicBrainz dates inside them, of the artists who are the genre.
@@ -122,9 +134,9 @@ class MixPool @Inject constructor(
                 val inSpan = titlesIn(artist, span)
                 trace("  $artist: ${inSpan.size} titles in the years")
                 if (inSpan.isEmpty()) continue
-                lastFm.getArtistTopTracks(artist, LIST).getOrNull().orEmpty()
+                ask { lastFm.getArtistTopTracks(artist, LIST) }.orEmpty()
                     .filter { TrackCanonical.title(it.title) in inSpan }.take(PER_ARTIST)
-                    .forEach { add(artist, it.title) }
+                    .forEach { add(artist, it.title, it.playcount) }
                 if (cands.size >= want * 3) break
             }
         }
@@ -137,19 +149,22 @@ class MixPool @Inject constructor(
             if (fits.count { it.own } >= want) break
             looked += chunk.size
             chunk.each { c ->
-                val own = lastFm.getTrackTopTags(c.artist, c.title).getOrNull().orEmpty()
+                // No answer is not "no tags": a song Last.fm didn't answer for is not judged this time.
+                val own = ask { lastFm.getTrackTopTags(c.artist, c.title) } ?: return@each null
                 val artist = if (own.size >= MixFit.OWN_TAGS) emptyList() else artistTags[ArtistKey.of(c.artist)]
-                    ?: lastFm.getArtistTopTags(c.artist).getOrNull().orEmpty()
+                    ?: ask { lastFm.getArtistTopTags(c.artist) }.orEmpty()
                 if (looked <= TRACED) trace("  ${c.artist} - ${c.title}: " + own.take(8).joinToString("|") { "${it.name}=${it.weight}" })
-                Song(c.artist, c.title, MixFit.fit(MixFit.tagsOf(own, artist), words), own = own.size >= MixFit.OWN_TAGS)
-            }.filterTo(fits) { it.fit > 0f }
+                Song(c.artist, c.title, MixFit.fit(MixFit.tagsOf(own, artist), words), own = own.size >= MixFit.OWN_TAGS, plays = c.plays)
+            }.filterNotNull().filterTo(fits) { it.fit > 0f }
         }
 
         // Best first; the day decides between songs that fit about as well, so tomorrow's mix opens differently.
         val seed = DailyShuffle.seed(picks.key, today())
         val ranked = fits.sortedWith(
             compareByDescending<Song> { it.own }.thenByDescending {
-                it.fit + JITTER * Random(seed xor SongKey.of(it.artist, it.title).hashCode().toLong()).nextFloat()
+                // A song people play ranks a little ahead of one nobody does, among songs that fit about as well.
+                it.fit + KNOWN * (log10(it.plays + 1.0) / 6.0).coerceAtMost(1.0).toFloat() +
+                    JITTER * Random(seed xor SongKey.of(it.artist, it.title).hashCode().toLong()).nextFloat()
             },
         )
         if (span == null) return Built(ranked, looked)
@@ -205,6 +220,30 @@ class MixPool @Inject constructor(
             recording["artist-credit"]?.jsonArray?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.content }
         }.getOrNull().orEmpty()
 
+    /**
+     * One Last.fm read, paced. Stash's Last.fm proxy lets one network ask 120 new things a minute (answers it
+     * already has are free), and a mix asks for hundreds, so new reads are spaced [PACE_MS] apart; an answer that
+     * came back at once was a kept one and costs no wait. A rate limit waits [LIMITED_MS] and asks once more.
+     * Null: no answer (not the same as an empty one, which is "not found").
+     */
+    private suspend fun <T> ask(read: suspend () -> Result<List<T>>): List<T>? {
+        repeat(2) { attempt ->
+            var before = 0L
+            val t0 = pace.withLock {
+                val wait = PACE_MS - (System.currentTimeMillis() - lastRead)
+                if (wait > 0) delay(wait)
+                before = lastRead
+                System.currentTimeMillis().also { lastRead = it }
+            }
+            val answer = read()
+            if (System.currentTimeMillis() - t0 < KEPT_MS && lastRead == t0) lastRead = before
+            answer.getOrNull()?.let { return it }
+            if (!answer.isTransientLastFmFailure()) return emptyList()
+            if (attempt == 0 && answer.isLastFmRateLimited()) delay(LIMITED_MS) else return null
+        }
+        return null
+    }
+
     /** [f] for each, a few at a time, in the same order. */
     private suspend fun <A, B> List<A>.each(f: suspend (A) -> B): List<B> = coroutineScope {
         map { a -> async { gate.withPermit { f(a) } } }.awaitAll()
@@ -224,9 +263,13 @@ class MixPool @Inject constructor(
         const val MOOD_TRACKS = 450
         const val TRACED = 36
         const val CHUNK = 12
-        const val PARALLEL = 4
+        const val PARALLEL = 2
+        const val PACE_MS = 600L
+        const val KEPT_MS = 40L
+        const val LIMITED_MS = 30_000L
         const val MOOD_FLOOR = 0.3
         const val JITTER = 0.15f
+        const val KNOWN = 0.15f
         const val ERA_ARTISTS = 80
         const val ERA_PER_ARTIST = 3
         const val VERIFY = 150

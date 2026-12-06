@@ -1,0 +1,135 @@
+package com.stash.core.data.mix.v2
+
+import com.stash.core.data.lastfm.LastFmApiClient
+import com.stash.core.data.lastfm.LastFmTag
+import com.stash.core.data.lastfm.LastFmTopArtist
+import com.stash.core.data.lastfm.LastFmTopTrack
+import com.stash.core.data.musicbrainz.MusicBrainzClient
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class MixPoolTest {
+
+    private val lastFm = mockk<LastFmApiClient>()
+    private val mb = mockk<MusicBrainzClient>()
+    private val pool = MixPool(lastFm, mb).also { it.today = { LocalDate.of(2026, 12, 6) } }
+
+    private fun tags(vararg t: Pair<String, Float>) = t.map { LastFmTag(it.first, it.second) }
+    private fun song(artist: String, title: String) = LastFmTopTrack(artist, title, 0)
+
+    private fun nothingElse() {
+        coEvery { lastFm.getTagTopTracks(any(), any()) } returns Result.success(emptyList())
+        coEvery { lastFm.getTagTopArtists(any(), any()) } returns Result.success(emptyList())
+        coEvery { lastFm.getArtistTopTracks(any(), any()) } returns Result.success(emptyList())
+        coEvery { lastFm.getArtistTopTags(any()) } returns Result.success(emptyList())
+        coEvery { lastFm.getTrackTopTags(any(), any()) } returns Result.success(emptyList())
+    }
+
+    private fun recordings(vararg r: Triple<String, String, String>): JsonObject =
+        Json.parseToJsonElement(
+            """{"recordings":[""" + r.joinToString(",") { (artist, title, date) ->
+                """{"score":100,"title":"$title","first-release-date":"$date","artist-credit":[{"name":"$artist"}]}"""
+            } + "]}",
+        ).jsonObject
+
+    @Test
+    fun `a mix of two genres keeps only the songs that are both`() = runTest {
+        nothingElse()
+        coEvery { lastFm.getTagTopTracks("shoegaze", any()) } returns
+            Result.success(listOf(song("Slowdive", "Alison"), song("Ride", "Vapour Trail")))
+        coEvery { lastFm.getTagTopTracks("dream pop", any()) } returns
+            Result.success(listOf(song("Beach House", "Space Song"), song("Slowdive", "When the Sun Hits")))
+        coEvery { lastFm.getArtistTopTags("Slowdive") } returns Result.success(tags("shoegaze" to 1f, "dream pop" to 0.7f))
+        coEvery { lastFm.getArtistTopTags("Ride") } returns Result.success(tags("shoegaze" to 1f, "britpop" to 0.4f))
+        coEvery { lastFm.getArtistTopTags("Beach House") } returns Result.success(tags("dream pop" to 1f, "indie" to 0.6f))
+        val both = tags("shoegaze" to 1f, "dream pop" to 0.8f, "90s" to 0.3f)
+        coEvery { lastFm.getTrackTopTags("Slowdive", "Alison") } returns Result.success(both)
+        coEvery { lastFm.getTrackTopTags("Slowdive", "When the Sun Hits") } returns Result.success(both)
+        coEvery { lastFm.getTrackTopTags("Ride", "Vapour Trail") } returns
+            Result.success(tags("shoegaze" to 1f, "britpop" to 0.5f, "90s" to 0.3f))
+        coEvery { lastFm.getTrackTopTags("Beach House", "Space Song") } returns
+            Result.success(tags("dream pop" to 1f, "indie" to 0.5f, "2015" to 0.3f))
+
+        val built = pool.build(MixPicks(genres = listOf("shoegaze", "dream pop")))
+
+        assertEquals(setOf("Alison", "When the Sun Hits"), built.songs.map { it.title }.toSet())
+        assertEquals(2, built.fitting)
+        assertEquals(4, built.looked)
+    }
+
+    @Test
+    fun `a blend takes turns between the genres`() = runTest {
+        nothingElse()
+        val dub = tags("dub" to 1f, "reggae" to 0.2f, "roots" to 0.2f)
+        val jazz = tags("jazz" to 1f, "bebop" to 0.2f, "cool" to 0.2f)
+        coEvery { lastFm.getTagTopTracks("dub", any()) } returns Result.success(listOf(song("King Tubby", "A"), song("Scientist", "B")))
+        coEvery { lastFm.getTagTopTracks("jazz", any()) } returns Result.success(listOf(song("Miles Davis", "C"), song("Bill Evans", "D")))
+        for (a in listOf("King Tubby", "Scientist")) {
+            coEvery { lastFm.getArtistTopTags(a) } returns Result.success(dub)
+            coEvery { lastFm.getTrackTopTags(a, any()) } returns Result.success(dub)
+        }
+        for (a in listOf("Miles Davis", "Bill Evans")) {
+            coEvery { lastFm.getArtistTopTags(a) } returns Result.success(jazz)
+            coEvery { lastFm.getTrackTopTags(a, any()) } returns Result.success(jazz)
+        }
+
+        val built = pool.build(MixPicks(genres = listOf("dub", "jazz"), blend = true))
+
+        assertEquals(4, built.fitting)
+        val isDub = built.songs.map { it.artist in setOf("King Tubby", "Scientist") }
+        assertEquals(listOf(true, false, true, false), isDub)
+    }
+
+    @Test
+    fun `a mix with years keeps only songs first released in them`() = runTest {
+        nothingElse()
+        val punk = tags("punk" to 1f, "punk rock" to 0.6f, "hardcore" to 0.3f)
+        coEvery { lastFm.getTagTopArtists("punk", any()) } returns Result.success(listOf(LastFmTopArtist("Bad Religion", 0)))
+        coEvery { lastFm.getArtistTopTags("Bad Religion") } returns Result.success(punk)
+        coEvery { lastFm.getArtistTopTracks("Bad Religion", any()) } returns
+            Result.success(listOf(song("Bad Religion", "Infected"), song("Bad Religion", "Suffer"), song("Bad Religion", "Sorrow")))
+        coEvery { lastFm.getTrackTopTags("Bad Religion", any()) } returns Result.success(punk)
+        // In the 1990s by the artist's recordings: Infected (1994) and a 1995 live recording of Suffer.
+        coEvery { mb.searchRecordings(match { it.contains("firstreleasedate") }, any()) } returns
+            recordings(Triple("Bad Religion", "Infected", "1994-08-30"), Triple("Bad Religion", "Suffer", "1995-01-01"))
+        coEvery { mb.searchRecordings(match { it.contains("recording:\"Infected\"") }, any()) } returns
+            recordings(Triple("Bad Religion", "Infected", "1994-08-30"))
+        // The song itself first came out in 1988: the live recording does not make it a 1990s song.
+        coEvery { mb.searchRecordings(match { it.contains("recording:\"Suffer\"") }, any()) } returns
+            recordings(Triple("Bad Religion", "Suffer", "1995-01-01"), Triple("Bad Religion", "Suffer", "1988-09-08"))
+
+        val built = pool.build(MixPicks(genres = listOf("punk"), years = 1990..1999))
+
+        assertEquals(listOf("Infected"), built.songs.map { it.title })
+        assertEquals(1994, built.songs.single().year)
+        coVerify(exactly = 0) { lastFm.getTrackTopTags("Bad Religion", "Sorrow") }
+    }
+
+    @Test
+    fun `a song with the mood that is not the genre stays out`() = runTest {
+        nothingElse()
+        coEvery { lastFm.getTagTopTracks("sad", any()) } returns Result.success(listOf(song("Radiohead", "No Surprises")))
+        coEvery { lastFm.getTagTopArtists("hip-hop", any()) } returns Result.success(listOf(LastFmTopArtist("Atmosphere", 0)))
+        coEvery { lastFm.getArtistTopTags("Radiohead") } returns Result.success(tags("alternative" to 1f, "rock" to 0.8f, "sad" to 0.1f))
+        coEvery { lastFm.getArtistTopTags("Atmosphere") } returns Result.success(tags("hip-hop" to 1f, "underground hip-hop" to 0.7f))
+        coEvery { lastFm.getArtistTopTracks("Atmosphere", any()) } returns Result.success(listOf(song("Atmosphere", "Yesterday")))
+        coEvery { lastFm.getTrackTopTags("Atmosphere", "Yesterday") } returns
+            Result.success(tags("hip-hop" to 1f, "sad" to 0.6f, "underground" to 0.3f))
+        coEvery { lastFm.getTrackTopTags("Radiohead", "No Surprises") } returns
+            Result.success(tags("alternative" to 1f, "sad" to 0.6f, "rock" to 0.5f))
+
+        val built = pool.build(MixPicks(genres = listOf("hip-hop"), moods = listOf("melancholy")))
+
+        assertEquals(listOf("Yesterday"), built.songs.map { it.title })
+        assertTrue(built.songs.single().fit > 0.7f)
+    }
+}
