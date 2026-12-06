@@ -1049,6 +1049,19 @@ interface TrackDao {
     )
     suspend fun findByCanonicalIdentity(title: String, artist: String): TrackEntity?
 
+    /**
+     * The YouTube ids of the listener's songs by [artist] as written, the most played first: where a radio starts for
+     * an artist the catalogues don't know (recommendations v2).
+     */
+    @Query(
+        """
+        SELECT youtube_id FROM tracks
+        WHERE artist = :artist COLLATE NOCASE AND youtube_id IS NOT NULL AND youtube_id != ''
+        ORDER BY play_count DESC, id ASC LIMIT :limit
+        """
+    )
+    suspend fun youtubeIdsByArtist(artist: String, limit: Int): List<String>
+
     /** Every row with these canonical words, oldest first (the mirror skips one that already stands for another song). */
     @Query("SELECT * FROM tracks WHERE canonical_title = :title AND canonical_artist = :artist ORDER BY id ASC")
     suspend fun findAllByCanonicalIdentity(title: String, artist: String): List<TrackEntity>

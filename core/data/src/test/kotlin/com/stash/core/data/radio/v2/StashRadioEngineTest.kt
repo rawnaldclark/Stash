@@ -1,6 +1,7 @@
 package com.stash.core.data.radio.v2
 
 import com.stash.core.data.db.dao.TrackBlocklistDao
+import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.dao.TrackSkipEventDao
 import com.stash.core.data.lastfm.LastFmApiClient
 import com.stash.core.data.lastfm.LastFmSimilarArtist
@@ -15,9 +16,12 @@ import com.stash.core.data.recs.Freshness
 import com.stash.core.data.recs.SongKey
 import com.stash.core.model.Track
 import com.stash.data.ytmusic.CanonicalMatch
+import com.stash.data.ytmusic.RadioQueuePage
 import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.model.ArtistProfile
 import com.stash.data.ytmusic.model.ArtistSummary
+import com.stash.data.ytmusic.model.SearchAllResults
+import com.stash.data.ytmusic.model.TrackSummary
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -40,6 +44,7 @@ class StashRadioEngineTest {
     private val freshness = mockk<Freshness>()
     private val skips = mockk<TrackSkipEventDao>()
     private val blocklist = mockk<TrackBlocklistDao>()
+    private val tracks = mockk<TrackDao>()
     private var depth = RadioDepth.MIXED
     private val depthPreference = object : RadioDepthPreference {
         override suspend fun depth(): RadioDepth = depth
@@ -72,6 +77,9 @@ class StashRadioEngineTest {
         }
         coEvery { yt.resolveArtist(any()) } returns null
         coEvery { yt.getRelatedSongs(any()) } returns null
+        coEvery { yt.searchAll(any()) } returns SearchAllResults(emptyList())
+        coEvery { yt.startRadio(any(), any(), any()) } returns null
+        coEvery { tracks.youtubeIdsByArtist(any(), any()) } returns emptyList()
         coEvery { families.within(any(), any()) } answers { familyOf(firstArg()) }
         coEvery { families.known(any()) } answers { familyOf(firstArg()) }
         coEvery { freshness.heard(any()) } answers { heard }
@@ -84,7 +92,7 @@ class StashRadioEngineTest {
     private fun familyOf(name: String): ArtistFamily = if (name in doomFamily) doomFamily else ArtistFamily.byName(name)
 
     private fun engine(day: LocalDate = LocalDate.of(2026, 12, 5)) =
-        StashRadioEngine(lastFm, yt, families, freshness, skips, blocklist, depthPreference).also { it.today = { day } }
+        StashRadioEngine(lastFm, yt, families, freshness, skips, blocklist, depthPreference, tracks).also { it.today = { day } }
 
     private suspend fun first36(seed: RadioSeed, day: LocalDate = LocalDate.of(2026, 12, 5)): List<Track> {
         val (station, first) = engine(day).start(seed)
@@ -149,6 +157,34 @@ class StashRadioEngineTest {
         val (_, opening) = engine().start(RadioSeed.Artist("Nobody Knows"))
         assertEquals(StashRadioEngine.FIRST_BATCH, opening.size)
         assertTrue(opening.count { it.artist.startsWith("Related ") } >= 8)
+    }
+
+    @Test fun `an uploader's name nobody knows gets the station YouTube plays after its songs`() = runTest {
+        // "JotaGrunge" is a channel that uploads other bands' songs: no similar artists, no page, no tags.
+        coEvery { lastFm.getSimilarArtists("JotaGrunge", any()) } returns Result.success(emptyList())
+        coEvery { tracks.youtubeIdsByArtist("JotaGrunge", any()) } returns listOf("lEV9XgrdkPg")
+        val radio = listOf(TrackSummary("lEV9XgrdkPg", "Garden", "JotaGrunge", null, 0.0, null)) +
+            (1..30).map { TrackSummary("radiovid%03d".format(it), "Radio song $it", "Grunge band $it", null, 0.0, null) }
+        coEvery { yt.startRadio("lEV9XgrdkPg", any(), any()) } returns RadioQueuePage(radio, null)
+        val songs = first36(RadioSeed.Artist("JotaGrunge"))
+        assertEquals(36, songs.size)
+        assertTrue(songs.take(12).map { it.artist }.toSet().size >= 8)
+        // The radio named each song's video: those play as they are, with no search (an artist's later songs are its top ones).
+        assertTrue(songs.count { it.artist.startsWith("Grunge band ") } >= 28)
+        assertTrue(songs.count { it.youtubeId!!.startsWith("radiovid") } >= 20)
+    }
+
+    @Test fun `one artist's lookup failing on a restart changes that place only`() = runTest {
+        val seed = RadioSeed.Artist("MF DOOM")
+        val whole = engine().start(seed).second
+        val lost = whole.first { it.artist != "MF DOOM" }.artist
+        coEvery { lastFm.getArtistTopTracks(lost, any()) } returns Result.failure(java.io.IOException("no answer"))
+        val again = engine().start(seed).second
+        assertTrue(again.none { it.artist == lost })
+        // Every other artist plays the song it played before.
+        val before = whole.filter { it.artist != lost && it.artist != "MF DOOM" }.associate { it.artist to it.title }
+        again.filter { it.artist in before }.forEach { assertEquals(before[it.artist], it.title) }
+        assertTrue(again.count { it.artist in before } >= whole.size - 3)
     }
 
     @Test fun `a station from several songs leads with artists near all of them`() = runTest {
