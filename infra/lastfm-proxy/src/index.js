@@ -68,7 +68,7 @@ export const FORBIDDEN_PARAMS = new Set(["api_key", "api_sig", "sk", "user", "us
  * install. The upstream URL and the cache key are both rebuilt from this list.
  */
 export const METHOD_PARAMS = {
-    "tag.gettoptracks": ["tag", "limit"],
+    "tag.gettoptracks": ["tag", "limit", "page"],
     "tag.gettopartists": ["tag", "limit"],
     "artist.getinfo": ["artist", "autocorrect"],
     "artist.getsimilar": ["artist", "autocorrect", "limit"],
@@ -81,6 +81,13 @@ export const METHOD_PARAMS = {
 
 /** The largest page the app asks for (RadioStationGenerator.NEIGHBOR_MAX); bigger `limit`s are clamped to it. */
 export const MAX_LIMIT = 100;
+
+/**
+ * How deep a tag's top songs can be read (mixes v2: a genre's songs that also carry a mood are found by reading
+ * both lists past their first hundred). Each page is its own cached lookup, so the cap bounds how many upstream
+ * calls one tag can ever cost.
+ */
+export const MAX_PAGE = 10;
 
 export default {
     async fetch(request, env, ctx) {
@@ -207,7 +214,7 @@ async function handleLastFmRead(request, url, env, ctx) {
 /**
  * The canonical lookup for an allowed method: `method` lowercased, then only
  * [METHOD_PARAMS] for it, with `limit` clamped to 1..[MAX_LIMIT] (dropped if it
- * isn't a number) and `autocorrect` kept only as "1". Unknown params are
+ * isn't a number), `page` kept only where the method takes one and clamped to 2..[MAX_PAGE] and `autocorrect` kept only as "1". Unknown params are
  * dropped rather than refused, so an older app that adds one still works; they
  * just can't reach Last.fm or vary the cache key. Pure + exported for tests.
  */
@@ -220,6 +227,10 @@ export function canonicalParams(params) {
         if (name === "limit") {
             const n = parseInt(v, 10);
             if (Number.isFinite(n)) out.set(name, String(Math.min(MAX_LIMIT, Math.max(1, n))));
+        } else if (name === "page") {
+            // Page 1 is the lookup without a page: one cache entry for both.
+            const n = parseInt(v, 10);
+            if (Number.isFinite(n) && n > 1) out.set(name, String(Math.min(MAX_PAGE, n)));
         } else if (name === "autocorrect") {
             if (v === "1") out.set(name, "1");
         } else {
