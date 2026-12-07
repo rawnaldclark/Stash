@@ -115,7 +115,7 @@ class MixPool @Inject constructor(
      * confirmed within seconds, and then goes through the whole first pass. At most [QUICK_DATED] songs of each
      * are asked about, so this ends within a minute or so.
      */
-    suspend fun firstFew(picks: MixPicks, each: suspend (Built) -> Unit) {
+    suspend fun firstFew(picks: MixPicks, note: (String) -> Unit = {}, each: suspend (Built) -> Unit) {
         val span = picks.years
         if (span == null) {
             val first = quick(picks)
@@ -124,11 +124,15 @@ class MixPool @Inject constructor(
         }
         val asked = HashSet<String>()
         for (early in listOf(true, false)) {
+            val began = now()
             val songs = quick(picks, early = early).songs.filter { SongKey.of(it.artist, it.title) !in asked }
+            note("${if (early) "small" else "whole"} first pass: ${songs.size} songs to ask MusicBrainz about, after ${(now() - began) / 1000}s")
             val byArtist = songs.groupBy { ArtistKey.of(it.artist) }.values.toList()
             for (group in turns(byArtist).take(QUICK_DATED).chunked(QUICK_GROUP)) {
                 group.forEach { asked += SongKey.of(it.artist, it.title) }
+                val asking = now()
                 val found = firstYears(group, span)
+                note("MusicBrainz confirmed ${found.size} of ${group.size} in ${(now() - asking) / 1000}s")
                 val sure = group.mapNotNull { s -> found[SongKey.of(s.artist, s.title)]?.let { s.copy(year = it) } }
                 if (sure.isNotEmpty()) each(Built(sure, group.size))
             }
@@ -150,6 +154,7 @@ class MixPool @Inject constructor(
         fun add(artist: String, title: String) { cands.putIfAbsent(SongKey.of(artist, title), Cand(artist, title, 0)) }
 
         val nearOf = HashMap<String, Float>()
+        val filed = HashSet<String>() // the artists MusicBrainz files under the genre in the years
         if (picks.seeds.isNotEmpty()) {
             val theirs = picks.seeds.mapTo(HashSet()) { SongKey.of(it.artist, it.title) }
             val beside = picks.seeds.each { s -> askNow { lastFm.getSimilarTracks(s.artist, s.title, NEIGHBOURS) }.orEmpty() }
@@ -192,6 +197,7 @@ class MixPool @Inject constructor(
             inOrder.filter { SongKey.of(it.first, it.second) in ofDecade }.forEach { add(it.first, it.second) }
             inOrder.filter { ArtistKey.of(it.first) in decadeArtists }.forEach { add(it.first, it.second) }
             val era = if (early) emptyList() else withTimeoutOrNull(QUICK_MB_MS) { eraArtists(genres, span) }.orEmpty().take(QUICK_ERA)
+            era.mapTo(filed) { ArtistKey.of(it) }
             val theirs = era.each { a -> askNow { lastFm.getArtistTopTracks(a, LIST) }.orEmpty().take(QUICK_PER_ARTIST) }
             era.indices.filter { theirs[it].isNotEmpty() }.sortedByDescending { n -> theirs[n].maxOf { it.playcount } }
                 .forEach { n -> theirs[n].forEach { add(era[n], it.title) } }
@@ -211,10 +217,12 @@ class MixPool @Inject constructor(
             chunk.each { c ->
                 val key = SongKey.of(c.artist, c.title)
                 val own = askNow { lastFm.getTrackTopTags(c.artist, c.title) } ?: return@each null
-                // A song with too few tags of its own is left to the full build, unless it was asked for by a seed.
+                // A song with too few tags of its own is left to the full build, unless it was asked for by a seed
+                // or is by an artist MusicBrainz files under the genre in the years (Last.fm has no tags at all
+                // for many older songs, well-known ones too): those are read by their artist's tags.
                 val artist = when {
                     own.size >= MixFit.OWN_TAGS -> emptyList()
-                    key in nearOf -> askNow { lastFm.getArtistTopTags(c.artist) }.orEmpty()
+                    key in nearOf || ArtistKey.of(c.artist) in filed -> askNow { lastFm.getArtistTopTags(c.artist) }.orEmpty()
                     else -> return@each null
                 }
                 // Years: a song whose own tags name other years is not asked about; one whose tags name these goes first.
@@ -446,7 +454,7 @@ class MixPool @Inject constructor(
      * The years [songs] first came out, for those that first came out in [span]: several songs to one MusicBrainz
      * question, because one song a question is a song a second. It asks for their recordings from inside the
      * years, then for any from before them; a song has a year here only with one inside and none before. When
-     * the earlier recordings are more than one answer holds, the songs are asked about one at a time instead.
+     * an answer cannot hold every recording, the songs are asked about again in smaller groups.
      */
     internal suspend fun firstYears(songs: List<Song>, span: IntRange): Map<String, Int> {
         val out = HashMap<String, Int>()
@@ -456,18 +464,22 @@ class MixPool @Inject constructor(
             known == null
         }
         if (ask.isEmpty()) return out
-        val any = ask.joinToString(" OR ") { "(recording:\"${escapeLucene(it.title)}\" AND artist:\"${escapeLucene(it.artist)}\")" }
-        val inside = search("($any) AND firstreleasedate:[${span.first} TO ${span.last}-12-31]", 100) ?: return out
-        val found = earliest(inside, ask)
-        if (found.isEmpty()) return out
-        val before = search("($any) AND firstreleasedate:[1000 TO ${span.first - 1}-12-31]", 100)
-        val total = runCatching { before?.get("count")?.jsonPrimitive?.int }.getOrNull() ?: 0
-        if (before == null || total > recordings(before).size) {
-            ask.filter { SongKey.of(it.artist, it.title) in found }.forEach { s ->
-                firstYear(s.artist, s.title, span.first)?.takeIf { it in span }?.let { out[SongKey.of(s.artist, s.title)] = it }
-            }
+        if (ask.size == 1) {
+            val s = ask.single()
+            firstYear(s.artist, s.title, span.first)?.takeIf { it in span }?.let { out[SongKey.of(s.artist, s.title)] = it }
             return out
         }
+        // An answer holds a hundred recordings. When there are more, a much-recorded song has crowded the others
+        // out, so the songs are asked about again in two halves (down to one at a time).
+        suspend fun halves(them: List<Song>) = them.chunked((them.size + 1) / 2).forEach { out += firstYears(it, span) }
+        fun cut(answer: JsonObject) = (runCatching { answer["count"]?.jsonPrimitive?.int }.getOrNull() ?: 0) > recordings(answer).size
+        val any = ask.joinToString(" OR ") { "(recording:\"${escapeLucene(it.title)}\" AND artist:\"${escapeLucene(it.artist)}\")" }
+        val inside = search("($any) AND firstreleasedate:[${span.first} TO ${span.last}-12-31]", 100) ?: return out
+        if (cut(inside)) return out.also { halves(ask) }
+        val found = earliest(inside, ask)
+        if (found.isEmpty()) return out
+        val before = search("($any) AND firstreleasedate:[1000 TO ${span.first - 1}-12-31]", 100) ?: return out
+        if (cut(before)) return out.also { halves(ask.filter { SongKey.of(it.artist, it.title) in found }) }
         val older = earliest(before, ask)
         found.forEach { (key, year) ->
             years[key] = older[key] ?: year
@@ -611,7 +623,7 @@ class MixPool @Inject constructor(
         const val QUICK_ERA = 24
         const val QUICK_DATED = 64
         const val QUICK_GROUP = 8
-        const val QUICK_MB_MS = 6_000L
+        const val QUICK_MB_MS = 20_000L
         const val QUICK_PER_ARTIST = 3
         const val KEPT_MS = 40L
         const val LIMITED_MS = 30_000L

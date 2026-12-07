@@ -1097,9 +1097,10 @@ class StashMixRefreshWorker @AssistedInject constructor(
         }
         // The first songs in seconds, and found at once (nobody watches a mix build for minutes); then the full
         // build, whose songs the drain at the end of the refresh picks up.
-        mixPool.firstFew(picks) { few ->
+        // Only for a mix made or refreshed by hand ([after]): a background refresh of every mix has nobody waiting.
+        if (after != null) mixPool.firstFew(picks, note = { Log.i(TAG, "'${recipe.name}' $it") }) { few ->
             queue(few, "first songs")
-            after?.await()
+            after.await()
             runCatching {
                 StashDiscoveryWorker.enqueueOneTime(applicationContext, downloadNetworkPreference.current(), expedited = true)
             }
