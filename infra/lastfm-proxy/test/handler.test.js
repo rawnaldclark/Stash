@@ -101,3 +101,13 @@ test("limitKey keeps IPv4 whole and folds IPv6 to its /48", () => {
     assert.equal(limitKey("2001:DB8:aa:bb:cc::1"), "2001:db8:aa::/48");
     assert.equal(limitKey("::1"), "0:0:0::/48");
 });
+
+test("canonicalParams keeps a page only for a tag's top songs, clamped, and page 1 is no page", () => {
+    const page = (q) => canonicalParams(new URLSearchParams(q)).get("page");
+    assert.equal(page("method=tag.gettoptracks&tag=x&limit=100&page=3"), "3");
+    assert.equal(page("method=tag.gettoptracks&tag=x&page=999"), "10");
+    assert.equal(page("method=tag.gettoptracks&tag=x&page=1"), null);
+    assert.equal(page("method=tag.gettoptracks&tag=x&page=0"), null);
+    assert.equal(page("method=tag.gettoptracks&tag=x&page=abc"), null);
+    assert.equal(page("method=artist.getsimilar&artist=A&page=3"), null);
+});
