@@ -33,6 +33,7 @@ class MixGeneratorFitTest {
             mockk<DiscoveryQueueDao>(relaxed = true),
             mockk<BlocklistGuard>(relaxed = true),
             mockk<TrackSkipEventDao>(relaxed = true),
+            com.stash.core.data.mix.streamSwitch(),
         )
         coEvery { listeningEventDao.getPlayCountsSinceWithLatest(any()) } returns emptyList()
         coEvery { listeningEventDao.getTrackIdsPlayedSince(any()) } returns emptyList()
@@ -96,6 +97,20 @@ class MixGeneratorFitTest {
         )
 
         assertEquals(setOf(3L, 5L), result.map { it.id }.toSet())
+    }
+
+    @Test fun `in Stream only the listener's songs are the library's, downloaded or not`() = runTest {
+        val streaming = MixGenerator(
+            trackDao, trackTagDao, listeningEventDao,
+            mockk<DiscoveryQueueDao>(relaxed = true), mockk<BlocklistGuard>(relaxed = true), mockk<TrackSkipEventDao>(relaxed = true),
+            streamSwitch(streamOnly = true),
+        )
+        // Nothing is downloaded; the library lists songs 2 and 3.
+        coEvery { trackDao.getAllDownloaded() } returns emptyList()
+        coEvery { trackDao.getStreamLibrary() } returns listOf(track(2), track(3))
+
+        assertEquals(listOf(2L), streaming.fitsInLibrary(recipe(genres = "shoegaze")).map { it.id })
+        assertEquals(emptyList<Long>(), generator.fitsInLibrary(recipe(genres = "shoegaze")).map { it.id })
     }
 
     private fun own(id: Long, vararg t: Pair<String, Float>) =

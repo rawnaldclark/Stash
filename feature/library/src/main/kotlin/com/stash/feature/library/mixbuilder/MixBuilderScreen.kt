@@ -290,7 +290,15 @@ fun MixBuilderScreen(
             )
 
             // ── 4) Feel ────────────────────────────────────────────────────
-            EyebrowLabel("Feel")
+            Row(verticalAlignment = Alignment.Bottom) {
+                EyebrowLabel("Feel", Modifier.weight(1f))
+                Text(
+                    text = "The mix leans this way",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StashTheme.extendedColors.textTertiary,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

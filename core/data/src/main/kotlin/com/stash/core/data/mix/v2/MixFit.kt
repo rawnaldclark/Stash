@@ -134,6 +134,26 @@ object MixFit {
         return " $t ".contains(" $w ")
     }
 
+    private val YEAR = Regex("(19|20)[0-9][0-9]")
+    private val DECADE = Regex("((19|20)?[0-9]0)'?s")
+
+    /**
+     * True when [tag] names a year inside [span], or a decade that lies wholly inside it ("1994", "90s", "1990s",
+     * "00s"). A two-digit decade from the 30s on is the 1900s'; "00s", "10s" and "20s" are the 2000s'.
+     */
+    fun saysYears(tag: String, span: IntRange): Boolean {
+        val t = tag.trim().lowercase()
+        if (YEAR.matches(t)) return t.toInt() in span
+        val m = DECADE.matchEntire(t) ?: return false
+        val digits = m.groupValues[1]
+        val start = if (digits.length == 4) digits.toInt() else digits.toInt().let { if (it >= 30) 1900 + it else 2000 + it }
+        return start >= span.first && start + 9 <= span.last
+    }
+
+    /** The decade tags Last.fm lists songs under for the decades wholly inside [span]: "90s" for 1990 to 1999. */
+    fun decadesIn(span: IntRange): List<String> =
+        ((span.first + 9) / 10 * 10..span.last - 9 step 10).map { (it % 100).toString().padStart(2, '0') + "s" }
+
     /** The tags a song is read by: its own, and its artist's (counting for less) when it has too few of its own. */
     fun tagsOf(own: List<LastFmTag>, artist: List<LastFmTag>): List<LastFmTag> {
         val mine = own.sortedByDescending { it.weight }.take(LEADING)

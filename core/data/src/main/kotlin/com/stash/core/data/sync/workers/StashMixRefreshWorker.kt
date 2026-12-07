@@ -1064,7 +1064,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
      * with songs that don't fit.
      */
     private suspend fun queueFittingDiscovery(recipe: StashMixRecipeEntity, taste: MixTaste? = null) {
-        val built = mixPool.build(com.stash.core.data.mix.v2.MixPicks.of(recipe))
+        val picks = com.stash.core.data.mix.v2.MixPicks.of(recipe)
         val libraryKeys = trackDao.getLibraryCanonicalKeys().toHashSet()
         val skipBannedKeys = trackSkipEventDao.getEarlySkipBannedCanonicalKeys(
             minSkips = DISCOVERY_SKIP_BAN_MIN_COUNT,
@@ -1072,12 +1072,24 @@ class StashMixRefreshWorker @AssistedInject constructor(
             maxPositionMs = DISCOVERY_SKIP_BAN_MAX_POSITION_MS,
         ).toHashSet()
         // Best first, and no artist crowding the queue: a few songs each across the days the pool lasts.
-        val pool = com.stash.core.data.mix.v2.MixFit
-            .spread(built.songs, { com.stash.core.data.recs.ArtistKey.of(it.artist) }, built.songs.size, perArtist = 4)
-            .filter { val key = canonicalKey(it.artist, it.title); key !in libraryKeys && key !in skipBannedKeys }
-            .map { MixGenerator.DiscoveryCandidate(it.artist, it.title, "mix:v2") }
-        Log.i(TAG, "'${recipe.name}': ${built.fitting} songs fit of ${built.looked} read, ${built.withMood} with the mood; queueing ${pool.size}")
-        mixGenerator.queueDiscoveryCandidates(recipe, pool, taste)
+        suspend fun queue(built: com.stash.core.data.mix.v2.MixPool.Built, pass: String) {
+            val pool = com.stash.core.data.mix.v2.MixFit
+                .spread(built.songs, { com.stash.core.data.recs.ArtistKey.of(it.artist) }, built.songs.size, perArtist = 4)
+                .filter { val key = canonicalKey(it.artist, it.title); key !in libraryKeys && key !in skipBannedKeys }
+                .map { MixGenerator.DiscoveryCandidate(it.artist, it.title, "mix:v2") }
+            Log.i(TAG, "'${recipe.name}' $pass: ${built.fitting} songs fit of ${built.looked} read, ${built.withMood} with the mood; queueing ${pool.size}")
+            mixGenerator.queueDiscoveryCandidates(recipe, pool, taste)
+        }
+        // The first songs in seconds, and found at once (nobody watches a mix build for minutes); then the full
+        // build, whose songs the drain at the end of the refresh picks up.
+        val first = mixPool.quick(picks)
+        queue(first, "first songs")
+        if (first.songs.isNotEmpty()) {
+            runCatching {
+                StashDiscoveryWorker.enqueueOneTime(applicationContext, downloadNetworkPreference.current(), expedited = true)
+            }
+        }
+        queue(mixPool.build(picks), "full build")
     }
 
     /**

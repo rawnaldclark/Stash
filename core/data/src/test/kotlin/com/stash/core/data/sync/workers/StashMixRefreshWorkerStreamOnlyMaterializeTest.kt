@@ -312,6 +312,7 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
         return MixGenerator(
             trackDao, mockk(relaxed = true), listeningEventDao, discoveryQueueDao,
             blocklistGuard, trackSkipEventDao,
+            com.stash.core.data.mix.streamSwitch(),
         )
     }
 

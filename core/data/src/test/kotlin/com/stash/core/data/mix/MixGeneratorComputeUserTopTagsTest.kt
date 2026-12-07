@@ -38,6 +38,7 @@ class MixGeneratorComputeUserTopTagsTest {
         discoveryQueueDao,
         blocklistGuard,
         trackSkipEventDao,
+            com.stash.core.data.mix.streamSwitch(),
     )
 
     // Helper: set up affinity-vector inputs to produce a non-empty vector.

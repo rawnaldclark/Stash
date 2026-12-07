@@ -80,4 +80,24 @@ class MixFitTest {
             MixPicks(genres = listOf("reggae", "dub"), moods = listOf("chill")).key,
         )
     }
+
+    @Test
+    fun `a tag names the years when it is a year or a whole decade inside them`() {
+        val nineties = 1990..1999
+        assertTrue(MixFit.saysYears("1994", nineties))
+        assertTrue(MixFit.saysYears("90s", nineties))
+        assertTrue(MixFit.saysYears("1990s", nineties))
+        assertTrue(MixFit.saysYears("90's", nineties))
+        assertFalse(MixFit.saysYears("80s", nineties))
+        assertFalse(MixFit.saysYears("2004", nineties))
+        assertFalse(MixFit.saysYears("90s rock", nineties))
+        // A decade tag says nothing about a few years of it.
+        assertFalse(MixFit.saysYears("90s", 1994..1997))
+        assertTrue(MixFit.saysYears("1995", 1994..1997))
+        assertTrue(MixFit.saysYears("00s", 2000..2009))
+        assertTrue(MixFit.saysYears("10s", 2000..2029))
+        assertEquals(listOf("90s"), MixFit.decadesIn(nineties))
+        assertEquals(listOf("00s", "10s"), MixFit.decadesIn(1995..2019))
+        assertEquals(emptyList<String>(), MixFit.decadesIn(1994..1997))
+    }
 }

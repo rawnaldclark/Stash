@@ -49,7 +49,7 @@ class StashMixRefreshTasteLogTest {
     private val seedGenerator: MixSeedGenerator = mockk()
     private val playlistDao: PlaylistDao = mockk(relaxed = true)
     private val recipe = StashMixRecipeEntity(id = 1L, name = "Daily Discover", discoveryRatio = 0.85f, targetLength = 40, seedStrategy = "ARTIST_SIMILAR", isBuiltin = true)
-    private val generator = MixGenerator(trackDao, trackTagDao, listeningEventDao, mockk<DiscoveryQueueDao>(relaxed = true), mockk<BlocklistGuard>(relaxed = true), mockk<TrackSkipEventDao>(relaxed = true))
+    private val generator = MixGenerator(trackDao, trackTagDao, listeningEventDao, mockk<DiscoveryQueueDao>(relaxed = true), mockk<BlocklistGuard>(relaxed = true), mockk<TrackSkipEventDao>(relaxed = true), com.stash.core.data.mix.streamSwitch())
 
     @Before fun setUp() {
         ShadowLog.clear()

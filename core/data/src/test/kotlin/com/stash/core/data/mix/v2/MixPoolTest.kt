@@ -28,7 +28,7 @@ class MixPoolTest {
     private fun song(artist: String, title: String) = LastFmTopTrack(artist, title, 0)
 
     private fun nothingElse() {
-        coEvery { lastFm.getTagTopTracks(any(), any()) } returns Result.success(emptyList())
+        coEvery { lastFm.getTagTopTracks(any(), any(), any()) } returns Result.success(emptyList())
         coEvery { lastFm.getTagTopArtists(any(), any()) } returns Result.success(emptyList())
         coEvery { lastFm.getArtistTopTracks(any(), any()) } returns Result.success(emptyList())
         coEvery { lastFm.getArtistTopTags(any()) } returns Result.success(emptyList())
@@ -229,5 +229,58 @@ class MixPoolTest {
 
         assertEquals(listOf("Yesterday"), built.songs.map { it.title })
         assertTrue(built.songs.single().fit > 0.7f)
+    }
+
+    @Test
+    fun `the first songs come from the genre's own list, without reading any artist`() = runTest {
+        nothingElse()
+        coEvery { lastFm.getTagTopTracks("shoegaze", any()) } returns
+            Result.success(listOf(song("Slowdive", "Alison"), song("Oasis", "Wonderwall"), song("Ride", "Vapour Trail")))
+        val shoegaze = tags("shoegaze" to 1f, "dream pop" to 0.5f, "90s" to 0.3f)
+        coEvery { lastFm.getTrackTopTags("Slowdive", "Alison") } returns Result.success(shoegaze)
+        coEvery { lastFm.getTrackTopTags("Ride", "Vapour Trail") } returns Result.success(shoegaze)
+        coEvery { lastFm.getTrackTopTags("Oasis", "Wonderwall") } returns Result.success(tags("britpop" to 1f, "rock" to 0.8f, "90s" to 0.5f))
+
+        val first = pool.quick(MixPicks(genres = listOf("shoegaze")))
+
+        assertEquals(setOf("Alison", "Vapour Trail"), first.songs.map { it.title }.toSet())
+        coVerify(exactly = 0) { lastFm.getArtistTopTags(any()) }
+        coVerify(exactly = 0) { lastFm.getTagTopArtists(any(), any()) }
+    }
+
+    @Test
+    fun `the first songs of a years mix are the genre's songs whose own tags name the years`() = runTest {
+        nothingElse()
+        coEvery { mb.searchRecordings(any(), any()) } returns recordings()
+        coEvery { lastFm.getTagTopTracks("punk", any()) } returns
+            Result.success(listOf(song("Green Day", "Basket Case"), song("Ramones", "Blitzkrieg Bop"), song("Rancid", "Ruby Soho"), song("Blink-182", "Dammit")))
+        coEvery { lastFm.getTrackTopTags("Green Day", "Basket Case") } returns Result.success(tags("punk" to 1f, "90s" to 0.6f, "rock" to 0.4f))
+        coEvery { lastFm.getTrackTopTags("Ramones", "Blitzkrieg Bop") } returns Result.success(tags("punk" to 1f, "70s" to 0.6f, "rock" to 0.4f))
+        coEvery { lastFm.getTrackTopTags("Rancid", "Ruby Soho") } returns Result.success(tags("punk" to 1f, "1995" to 0.3f, "ska punk" to 0.4f))
+        // Nothing in its tags says when: left to the full build, which asks MusicBrainz.
+        coEvery { lastFm.getTrackTopTags("Blink-182", "Dammit") } returns Result.success(tags("punk" to 1f, "pop punk" to 0.6f, "rock" to 0.4f))
+
+        val first = pool.quick(MixPicks(genres = listOf("punk"), years = 1990..1999))
+
+        assertEquals(setOf("Basket Case", "Ruby Soho"), first.songs.map { it.title }.toSet())
+    }
+
+    @Test
+    fun `a mix's first songs never wait, and the full build waits once a minute's worth of new reads is spent`() = runTest {
+        nothingElse()
+        var clock = 0L
+        pool.now = { clock }
+        coEvery { lastFm.getTagTopTracks("shoegaze", any()) } returns
+            Result.success((1..MixPool.QUICK_READS).map { song("Artist $it", "Song $it") })
+        // Every read takes a while, so each one counts as new.
+        coEvery { lastFm.getTrackTopTags(any(), any()) } coAnswers { clock += 100; Result.success(tags("shoegaze" to 1f, "a" to 0.5f, "b" to 0.4f)) }
+        val started = testScheduler.currentTime
+
+        pool.quick(MixPicks(genres = listOf("shoegaze")), want = 1000)
+        pool.quick(MixPicks(genres = listOf("shoegaze")), want = 1000)
+
+        assertEquals("two mixes' first songs, one after the other, and no wait", started, testScheduler.currentTime)
+        pool.build(MixPicks(genres = listOf("shoegaze")))
+        assertTrue("the full build had to wait", testScheduler.currentTime > started)
     }
 }

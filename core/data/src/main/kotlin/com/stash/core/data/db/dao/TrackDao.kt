@@ -1944,6 +1944,14 @@ interface TrackDao {
     suspend fun streamableOnlyTracks(): List<TrackEntity>
 
     /**
+     * The songs a mix calls the listener's own in Stream only: the downloaded ones, and the ones the Songs tab
+     * lists ([IN_LIBRARY]) that can be streamed. A song a mix or Daily Discover found is not in the library until
+     * the listener keeps it, so it is not one of these.
+     */
+    @Query("SELECT * FROM tracks t WHERE t.is_downloaded = 1 OR (t.is_streamable = 1 AND " + IN_LIBRARY + ")")
+    suspend fun getStreamLibrary(): List<TrackEntity>
+
+    /**
      * One-shot count of rows that are stream-only — present in the catalog
      * and confirmed streamable by [com.stash.core.data.sync.workers.AvailabilityCheckWorker]
      * but not yet downloaded. Drives the On→Off `StreamingModePrompt` dialog's

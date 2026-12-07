@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -67,8 +68,10 @@ class MixPool @Inject constructor(
 
     private val years = ConcurrentHashMap<String, Int>() // song key to first release year; -1 = MusicBrainz has none
     private val gate = Semaphore(PARALLEL)
+    private val gateNow = Semaphore(PARALLEL_NOW)
     private val pace = Mutex()
-    @Volatile private var lastRead = 0L
+    private val recent = ArrayList<Long>() // the turn of each new read of the last minute
+    internal var now: () -> Long = { System.currentTimeMillis() }
 
     suspend fun build(picks: MixPicks, want: Int = WANT): Built {
         if (picks.blend && picks.genres.size > 1) {
@@ -84,6 +87,121 @@ class MixPool @Inject constructor(
 
     /** [plays]: Last.fm's play count, known only for a song found on its artist's own list; 0 = not known. */
     private class Cand(val artist: String, val title: String, val plays: Int)
+
+    /**
+     * A mix's first songs, in seconds: what someone who has just pressed "Make the mix" waits for. [build] reads
+     * hundreds of artists before its first song and takes minutes; this reads only the songs Last.fm lists under
+     * each pick (for years, the songs whose own tags name a year or decade inside them), a few at once, and stops as
+     * soon as [want] fit. The same rule decides who is in: the song's own tags carry every genre. [build] still
+     * runs afterwards, for the deeper pool the mix's later days draw on.
+     */
+    suspend fun quick(picks: MixPicks, want: Int = QUICK_WANT): Built {
+        if (picks.blend && picks.genres.size > 1) {
+            val parts = picks.genres.map { quickOne(picks.copy(genres = listOf(it), blend = false), want / picks.genres.size + 1) }
+            val seen = HashSet<String>()
+            val turns = (0 until (parts.maxOfOrNull { it.songs.size } ?: 0))
+                .flatMap { i -> parts.mapNotNull { it.songs.getOrNull(i) } }
+                .filter { seen.add(SongKey.of(it.artist, it.title)) }
+            return Built(turns, parts.sumOf { it.looked })
+        }
+        return quickOne(picks, want)
+    }
+
+    private suspend fun quickOne(picks: MixPicks, want: Int): Built {
+        val words = picks.words
+        if (words.isEmpty() && picks.seeds.isEmpty()) return Built(emptyList(), 0)
+        val genres = words.filter { !it.isMood }
+        val gates = genres.ifEmpty { words }
+        val ranks = if (genres.isEmpty()) emptyList() else words.filter { it.isMood }
+        val span = picks.years
+        // Years without a genre: there is no list of the years' songs to start from, so that is left to the full build.
+        if (span != null && genres.isEmpty()) return Built(emptyList(), 0)
+
+        val cands = LinkedHashMap<String, Cand>()
+        fun add(artist: String, title: String) { cands.putIfAbsent(SongKey.of(artist, title), Cand(artist, title, 0)) }
+
+        val nearOf = HashMap<String, Float>()
+        if (picks.seeds.isNotEmpty()) {
+            val theirs = picks.seeds.mapTo(HashSet()) { SongKey.of(it.artist, it.title) }
+            val beside = picks.seeds.each { s -> askNow { lastFm.getSimilarTracks(s.artist, s.title, NEIGHBOURS) }.orEmpty() }
+            beside.forEach { l ->
+                l.forEach { n ->
+                    val k = SongKey.of(n.artist, n.title)
+                    if (k !in theirs) nearOf.merge(k, n.match / picks.seeds.size, Float::plus)
+                }
+            }
+            beside.flatten().distinctBy { SongKey.of(it.artist, it.title) }
+                .filter { SongKey.of(it.artist, it.title) in nearOf }
+                .sortedByDescending { nearOf[SongKey.of(it.artist, it.title)] }
+                .forEach { add(it.artist, it.title) }
+        }
+
+        // Each pick's list, a few pages deep: a genre's first hundred songs are often a handful of artists.
+        val tags = gates.flatMap { it.says }.distinct()
+        val pages = tags.flatMap { t -> (1..QUICK_PAGES).map { t to it } }.each { (t, p) -> askNow { lastFm.getTagTopTracks(t, LIST, p) }.orEmpty() }
+        val lists = tags.indices.map { i -> (0 until QUICK_PAGES).flatMap { pages[i * QUICK_PAGES + it] } }
+        val listed = turns(lists.map { l -> l.map { it.artist to it.title } }).distinctBy { SongKey.of(it.first, it.second) }
+        // A song on more of the lists is likelier to be every pick at once: those are read first. Then in the
+        // lists' own order (the songs most people tagged lead it), an artist's third song and on after everyone's
+        // first two: a mix takes two an artist, so the few reads there are go to songs it can use.
+        val times = lists.flatMap { l -> l.map { SongKey.of(it.artist, it.title) }.distinct() }.groupingBy { it }.eachCount()
+        val nth = HashMap<String, Int>()
+        val inOrder = listed.map { it to nth.merge(ArtistKey.of(it.first), 1, Int::plus)!! }
+            .sortedWith(compareByDescending<Pair<Pair<String, String>, Int>> { times[SongKey.of(it.first.first, it.first.second)] ?: 0 }.thenBy { it.second > PER_ARTIST_FIRST })
+            .map { it.first }
+        if (span == null) {
+            inOrder.forEach { add(it.first, it.second) }
+        } else {
+            // Years, for the first songs: only a song whose own tags name a year or a decade inside them is taken
+            // (MusicBrainz can date about one song a second, and the full build does that for the rest). The
+            // genre's songs most likely to be of the years are read first: the ones Last.fm also lists under the
+            // decade, the ones by an artist it lists there, and the best-known songs of the artists MusicBrainz
+            // files under the genre in those years.
+            val decade = MixFit.decadesIn(span).each { askNow { lastFm.getTagTopTracks(it, LIST) }.orEmpty() }.flatten()
+            val ofDecade = decade.mapTo(HashSet()) { SongKey.of(it.artist, it.title) }
+            val decadeArtists = decade.mapTo(HashSet()) { ArtistKey.of(it.artist) }
+            inOrder.filter { SongKey.of(it.first, it.second) in ofDecade }.forEach { add(it.first, it.second) }
+            inOrder.filter { ArtistKey.of(it.first) in decadeArtists }.forEach { add(it.first, it.second) }
+            val era = withTimeoutOrNull(QUICK_MB_MS) { eraArtists(genres, span) }.orEmpty().take(QUICK_ERA)
+            val theirs = era.each { a -> askNow { lastFm.getArtistTopTracks(a, LIST) }.orEmpty().take(QUICK_PER_ARTIST) }
+            era.indices.filter { theirs[it].isNotEmpty() }.sortedByDescending { n -> theirs[n].maxOf { it.playcount } }
+                .forEach { n -> theirs[n].forEach { add(era[n], it.title) } }
+            inOrder.forEach { add(it.first, it.second) }
+        }
+
+        val fits = ArrayList<Song>()
+        var looked = 0
+        if (gates.isEmpty()) {
+            cands.values.mapTo(fits) { Song(it.artist, it.title, 1f, near = nearOf[SongKey.of(it.artist, it.title)] ?: 0f) }
+        }
+        for (chunk in if (gates.isEmpty()) emptyList() else cands.values.take(QUICK_READS).chunked(QUICK_CHUNK)) {
+            // Enough songs, from enough artists that the two-an-artist rule still leaves a whole mix.
+            if (fits.size >= want && fits.distinctBy { ArtistKey.of(it.artist) }.size >= want / 2) break
+            looked += chunk.size
+            chunk.each { c ->
+                val key = SongKey.of(c.artist, c.title)
+                val own = askNow { lastFm.getTrackTopTags(c.artist, c.title) } ?: return@each null
+                // A song with too few tags of its own is left to the full build, unless it was asked for by a seed.
+                val artist = when {
+                    own.size >= MixFit.OWN_TAGS -> emptyList()
+                    key in nearOf -> askNow { lastFm.getArtistTopTags(c.artist) }.orEmpty()
+                    else -> return@each null
+                }
+                // Years: the song's own tags have to name them.
+                if (span != null && own.none { MixFit.saysYears(it.name, span) }) return@each null
+                val read = MixFit.tagsOf(own, artist)
+                val mood = ranks.maxOfOrNull { m -> MixFit.carry(read, m).takeIf { it > 0f }?.let { 0.5f + 0.5f * it } ?: 0f } ?: 0f
+                Song(c.artist, c.title, MixFit.fit(read, gates), own = own.size >= MixFit.OWN_TAGS, mood = mood, near = nearOf[key] ?: 0f)
+            }.filterNotNull().filterTo(fits) { it.fit > 0f }
+        }
+
+        val seed = DailyShuffle.seed(picks.key, today())
+        val ranked = fits.sortedByDescending {
+            it.fit + MOOD_RANK * it.mood + NEAR_RANK * it.near +
+                JITTER * Random(seed xor SongKey.of(it.artist, it.title).hashCode().toLong()).nextFloat()
+        }
+        return Built(ranked, looked)
+    }
 
     private suspend fun one(picks: MixPicks, want: Int): Built {
         val words = picks.words
@@ -336,22 +454,33 @@ class MixPool @Inject constructor(
         }.getOrNull().orEmpty()
 
     /**
-     * One Last.fm read, paced. Stash's Last.fm proxy lets one network ask 120 new things a minute (answers it
-     * already has are free), and a mix asks for hundreds, so new reads are spaced [PACE_MS] apart; an answer that
-     * came back at once was a kept one and costs no wait. A rate limit waits [LIMITED_MS] and asks once more.
-     * Null: no answer (not the same as an empty one, which is "not found").
+     * One Last.fm read. Stash's Last.fm proxy lets one network ask 120 new things a minute (answers it already has
+     * are free). A mix's first songs ([urgent], at most [QUICK_READS] and a few lists) are never made to wait: that
+     * is what brings them back in seconds. The full build keeps to [PER_MINUTE] new reads in any minute, counting
+     * the urgent ones, so the two together stay inside the proxy's allowance; past that a read waits for the
+     * oldest to be a minute old. An answer that came back at once was a kept one and is not counted. A rate limit
+     * waits [LIMITED_MS] and asks once more. Null: no answer (not the same as an empty one, which is "not found").
      */
-    private suspend fun <T> ask(read: suspend () -> Result<List<T>>): List<T>? {
+    private suspend fun <T> askNow(read: suspend () -> Result<List<T>>): List<T>? = ask(urgent = true, read)
+
+    private suspend fun <T> ask(urgent: Boolean = false, read: suspend () -> Result<List<T>>): List<T>? {
         repeat(2) { attempt ->
-            var before = 0L
-            val t0 = pace.withLock {
-                val wait = PACE_MS - (System.currentTimeMillis() - lastRead)
-                if (wait > 0) delay(wait)
-                before = lastRead
-                System.currentTimeMillis().also { lastRead = it }
+            // The turn is booked under the lock and waited for outside it: a full build waiting its turn must not
+            // hold up a new mix's first songs (it did: they queued behind it for half a minute).
+            var wait = 0L
+            val turn = pace.withLock {
+                val at = now()
+                recent.removeAll { at - it >= MINUTE_MS }
+                if (!urgent && recent.size >= PER_MINUTE) {
+                    // The read that has to be a minute old for there to be room for this one.
+                    wait = (recent.sorted()[recent.size - PER_MINUTE] + MINUTE_MS - at).coerceAtLeast(0)
+                }
+                (at + wait).also { recent += it }
             }
-            val answer = read()
-            if (System.currentTimeMillis() - t0 < KEPT_MS && lastRead == t0) lastRead = before
+            if (wait > 0) delay(wait)
+            val started = now()
+            val answer = (if (urgent) gateNow else gate).withPermit { read() }
+            if (now() - started < KEPT_MS) pace.withLock { recent.remove(turn) }
             answer.getOrNull()?.let { return it }
             if (!answer.isTransientLastFmFailure()) return emptyList()
             if (attempt == 0 && answer.isLastFmRateLimited()) delay(LIMITED_MS) else return null
@@ -359,9 +488,9 @@ class MixPool @Inject constructor(
         return null
     }
 
-    /** [f] for each, a few at a time, in the same order. */
+    /** [f] for each, at once, in the same order: how many reads run at a time is [ask]'s to keep. */
     private suspend fun <A, B> List<A>.each(f: suspend (A) -> B): List<B> = coroutineScope {
-        map { a -> async { gate.withPermit { f(a) } } }.awaitAll()
+        map { a -> async { f(a) } }.awaitAll()
     }
 
     companion object {
@@ -390,8 +519,19 @@ class MixPool @Inject constructor(
         const val KNOWN_FLOOR = 0.2
         const val TRACED = 36
         const val CHUNK = 12
-        const val PARALLEL = 2
-        const val PACE_MS = 600L
+        const val PARALLEL = 3
+        const val PARALLEL_NOW = 6
+        const val PER_MINUTE = 45
+        const val MINUTE_MS = 60_000L
+        const val QUICK_WANT = 45
+        const val QUICK_PAGES = 3
+        const val PER_ARTIST_FIRST = 2
+        const val QUICK_READS = 72
+        const val QUICK_CHUNK = 24
+        const val QUICK_ARTISTS = 12
+        const val QUICK_ERA = 24
+        const val QUICK_MB_MS = 6_000L
+        const val QUICK_PER_ARTIST = 3
         const val KEPT_MS = 40L
         const val LIMITED_MS = 30_000L
         const val MOOD_FLOOR = 0.3

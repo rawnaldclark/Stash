@@ -20,6 +20,7 @@ import javax.inject.Singleton
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.random.Random
+import kotlinx.coroutines.flow.first
 
 /**
  * Pure materializer for a [StashMixRecipeEntity] — given the recipe and
@@ -76,7 +77,17 @@ class MixGenerator @Inject constructor(
     private val discoveryQueueDao: DiscoveryQueueDao,
     private val blocklistGuard: com.stash.core.data.blocklist.BlocklistGuard,
     private val trackSkipEventDao: com.stash.core.data.db.dao.TrackSkipEventDao,
+    private val streamingPreference: com.stash.core.data.prefs.StreamingPreference,
 ) {
+
+    /**
+     * The listener's own songs, which follow the Download switch as the Library tabs do: the downloaded ones in
+     * Download, and in Stream only every library song that can be streamed (nothing is downloaded there, so a
+     * mix had none of the listener's songs whatever its slider said).
+     */
+    private suspend fun library(): List<TrackEntity> =
+        if (streamingPreference.enabled.first()) trackDao.getStreamLibrary() else trackDao.getAllDownloaded()
+
 
     companion object {
         private const val TAG = "StashMixRefresh"
@@ -146,7 +157,7 @@ class MixGenerator @Inject constructor(
         // Step 1: candidate pool — start from every downloaded,
         // non-blacklisted track in the library. v0.9.20: filter through
         // excludeIds first (cheap O(n) set lookup, before any other filtering).
-        val rawPool = trackDao.getAllDownloaded()
+        val rawPool = library()
         val pool00 = if (excludeIds.isEmpty()) rawPool else rawPool.filter { it.id !in excludeIds }
         // Your record's taste: the songs it keeps out (hidden on Spotify, always skipped) never enter the pool
         val pool0 = if (taste == null || taste.avoid.isEmpty()) {
@@ -518,7 +529,7 @@ class MixGenerator @Inject constructor(
      * the recipe is being put together. Reads only what is on the phone.
      */
     suspend fun fitsInLibrary(recipe: StashMixRecipeEntity): List<TrackEntity> {
-        val pool = trackDao.getAllDownloaded()
+        val pool = library()
         val fitOf = fitting(pool, recipe)
         return inYears(pool.filter { it.id in fitOf }, recipe).sortedByDescending { fitOf[it.id] }
     }
@@ -528,7 +539,7 @@ class MixGenerator @Inject constructor(
      * one pass over the library: the mix builder's picture tiles. Genres the library has nothing for are left out.
      */
     suspend fun libraryGenres(genres: Collection<String>): Map<String, List<TrackEntity>> {
-        val pool = trackDao.getAllDownloaded()
+        val pool = library()
         if (pool.isEmpty()) return emptyMap()
         val rows = trackTagDao.getByTracks(pool.map { it.id }).groupBy { it.trackId }
         val words = genres.map { Word(it, listOf(it)) }
