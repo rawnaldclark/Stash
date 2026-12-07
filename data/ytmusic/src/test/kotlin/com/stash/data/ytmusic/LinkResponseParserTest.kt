@@ -39,13 +39,14 @@ class LinkResponseParserTest {
             """{"contents":{"singleColumnMusicWatchNextResultsRenderer":{"tabbedRenderer":{"watchNextTabbedResultsRenderer":{"tabs":[
               {"tabRenderer":{"content":{"musicQueueRenderer":{"content":{"playlistPanelRenderer":{"contents":[
                 {"playlistPanelVideoRenderer":{"videoId":"abcdefghijk","title":{"runs":[{"text":"One More Time"}]},
-                 "longBylineText":{"runs":[{"text":"Daft Punk"},{"text":" • "},
+                 "longBylineText":{"runs":[{"text":"Daft Punk","navigationEndpoint":{"browseEndpoint":{"browseId":"UCdp"}}},{"text":" • "},
                    {"text":"Discovery","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_x"}}},{"text":" • "},{"text":"2001"}]},
                  "lengthText":{"runs":[{"text":"5:21"}]}}}]}}}}}}]}}}}}""",
         ).jsonObject
         val s = LinkResponseParser.song(next)!!
         assertEquals("Daft Punk", s.artist)
         assertEquals("Discovery", s.album)
+        assertEquals(listOf("UCdp" to "Daft Punk"), s.artists)
         assertEquals(321_000L, s.durationMs)
     }
 

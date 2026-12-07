@@ -508,7 +508,19 @@ class NowPlayingViewModel @Inject constructor(
         _resolvingArtist.value = true
         viewModelScope.launch {
             try {
-                val artist = ytMusicApiClient.resolveArtist(name)
+                // The song's own artist first (two artists can share a name), then a search by the name.
+                // A streamed song found for a mix has no video id kept: it is looked up the way playback does.
+                val ofSong = run {
+                    try {
+                        val id = track.youtubeId ?: ytMusicApiClient.searchCanonicalVideoId(name, track.title)
+                        id?.let { ytMusicApiClient.resolveArtistOfSong(it, name) }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (t: Throwable) {
+                        null
+                    }
+                }
+                val artist = ofSong ?: ytMusicApiClient.resolveArtist(name)
                 if (artist != null) {
                     _artistNavEvents.emit(
                         ArtistNavTarget(
