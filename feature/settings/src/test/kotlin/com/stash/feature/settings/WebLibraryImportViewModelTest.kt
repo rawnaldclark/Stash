@@ -45,7 +45,7 @@ class WebLibraryImportViewModelTest {
     @Test fun `the words`() {
         assertThat(WebLibraryImportViewModel.introOf(content, res)).isEqualTo("This file has 1,204 likes, 0 plays and 2 playlists.")
         assertThat(WebLibraryImportViewModel.resultText(WebLibraryImportResult(likesAdded = 40, playlistsAdded = 3, playlistsUpdated = 1, playsAdded = 1), res))
-            .isEqualTo("Added 40 likes, 3 playlists, new songs in 1 playlist you had and 1 play.")
+            .isEqualTo("Added 40 likes, 3 playlists, new songs in 1 playlist you had, and 1 play.")
         assertThat(WebLibraryImportViewModel.resultText(WebLibraryImportResult(likesSkipped = 9), res)).isEqualTo("Nothing new: you already had all of it.")
     }
 }
