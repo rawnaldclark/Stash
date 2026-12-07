@@ -432,7 +432,10 @@ class StashMixRefreshWorker @AssistedInject constructor(
         networkPartWorked = !lastFmConfigured || networkAvailable()
 
         val username = sessionPreference.session.first()?.username
-        val personas = if (lastFmConfigured && !username.isNullOrBlank()) {
+        // The Last.fm profile reads (ten requests, seconds) only feed the queueing of new songs. A re-link queues
+        // none, and a mix just made by hand queues from its own picks ([early]): neither waits for them.
+        val needsProfile = !materializeOnly && early == null
+        val personas = if (needsProfile && lastFmConfigured && !username.isNullOrBlank()) {
             // v0.9.16: Bound the persona fetch — 5 periods × 2 endpoints =
             // 10 sequential HTTP calls. With a slow connection or upstream
             // hiccup, OkHttp's default timeouts could stack into multiple
