@@ -25,6 +25,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -48,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -133,11 +140,18 @@ fun MixBuilderScreen(
             )
         },
     ) { padding ->
+        // While a finger is on the years slider the page does not scroll: a drag along the slider is never
+        // exactly level, and the page was taking it.
+        var onYears by remember { mutableStateOf(false) }
+        val scroll = rememberScrollState()
+        // Picking a year adds a chip at the top, which pushes everything down. While the slider is held the page
+        // is moved by the same amount, so the slider stays under the finger.
+        val sliderY = remember { floatArrayOf(Float.NaN) }
         Column(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll, enabled = !onYears)
                 .padding(horizontal = 16.dp),
         ) {
             // ── 1) Say it ──────────────────────────────────────────────────
@@ -287,6 +301,17 @@ fun MixBuilderScreen(
                 from = form.eraStartYear,
                 to = form.eraEndYear,
                 onChange = viewModel::setEra,
+                onHold = { onYears = it },
+                slider = Modifier.onGloballyPositioned { at ->
+                    val y = at.positionInRoot().y
+                    val was = sliderY[0]
+                    if (onYears && !was.isNaN() && y != was) {
+                        val moved = scroll.dispatchRawDelta(y - was)
+                        sliderY[0] = y - moved
+                    } else {
+                        sliderY[0] = y
+                    }
+                },
             )
 
             // ── 4) Feel ────────────────────────────────────────────────────
@@ -732,6 +757,8 @@ private fun When(
     from: Int?,
     to: Int?,
     onChange: (from: Int?, to: Int?) -> Unit,
+    onHold: (Boolean) -> Unit = {},
+    slider: Modifier = Modifier,
 ) {
     val lo = (from ?: FIRST_YEAR).coerceIn(FIRST_YEAR, LAST_YEAR)
     val hi = (to ?: from ?: LAST_YEAR).coerceIn(lo, LAST_YEAR)
@@ -752,6 +779,20 @@ private fun When(
             if (a <= FIRST_YEAR && b >= LAST_YEAR) onChange(null, null) else onChange(a, b)
         },
         valueRange = FIRST_YEAR.toFloat()..LAST_YEAR.toFloat(),
+        // Watches the touch without taking it, so the slider still gets every move.
+        modifier = slider.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                onHold(true)
+                try {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                    } while (event.changes.any { it.pressed })
+                } finally {
+                    onHold(false)
+                }
+            }
+        },
         colors = SliderDefaults.colors(
             thumbColor = MaterialTheme.colorScheme.primary,
             activeTrackColor = MaterialTheme.colorScheme.primary,
