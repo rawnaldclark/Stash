@@ -213,6 +213,21 @@ fun MixBuilderScreen(
                     modifier = Modifier.padding(bottom = 10.dp),
                 )
             }
+            if (state.tiles.isEmpty() && !allGenres) {
+                // Nothing in the library to picture: one genre of each family, and whatever is picked.
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    (state.families.mapNotNull { it.genres.firstOrNull() } + form.genreTags).distinct().forEach { tag ->
+                        MixChip(
+                            label = genreLabel(tag),
+                            selected = form.genreTags.contains(tag),
+                            onClick = { viewModel.toggleGenre(tag) },
+                        )
+                    }
+                }
+            }
             if (state.tiles.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.tiles.chunked(2).forEach { pair ->
@@ -229,6 +244,8 @@ fun MixBuilderScreen(
                         }
                     }
                 }
+            }
+            run {
                 Text(
                     text = if (allGenres) "Fewer genres" else "All genres",
                     style = MaterialTheme.typography.labelLarge,
@@ -240,7 +257,7 @@ fun MixBuilderScreen(
                         .padding(horizontal = 4.dp, vertical = 12.dp),
                 )
             }
-            if (allGenres || state.tiles.isEmpty()) {
+            if (allGenres) {
                 state.families.forEachIndexed { index, family ->
                     if (index > 0) Spacer(Modifier.height(14.dp))
                     Text(
@@ -415,6 +432,7 @@ private fun Dock(
         !form.isValid -> "Nothing picked yet" to "Say it, or pick a genre, a feel or a few songs."
         form.classic -> form.displayName to "A classic mix. New songs are found when you save it."
         fit == null -> form.displayName to "Counting your songs…"
+        fit.count == 0 && state.noLibrary -> form.displayName to "Its songs are found when you make it."
         fit.count == 0 && bothAtOnce -> "None of your songs are both" to "Few songs are two genres at once."
         fit.count == 0 -> "None of your songs fit" to "New ones are found when you make it."
         fit.count == 1 -> "1 of your songs fits" to "New ones are found when you make it."
@@ -504,7 +522,10 @@ private fun picksOf(state: MixBuilderUiState): List<Pick> {
         listOfNotNull(years)
 }
 
-private fun genreLabel(tag: String): String = tag.replaceFirstChar { it.uppercase() }
+private fun genreLabel(tag: String): String = SPELLED[tag] ?: tag.replaceFirstChar { it.uppercase() }
+
+/** Genre names that are not written as a capital and small letters. */
+private val SPELLED = mapOf("idm" to "IDM", "r&b" to "R&B", "k-pop" to "K-pop")
 
 /** A pick with its kind in small capitals and a button that takes it out. */
 @Composable
@@ -632,9 +653,9 @@ private fun SeedSongCard(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(12.dp)
+    // Not clipped: the round corner would cut the first letter of the artist's line.
     Column(
         modifier = modifier
-            .clip(shape)
             .semantics { this.selected = selected }
             .clickable(role = Role.Button, onClick = onClick),
     ) {

@@ -59,6 +59,8 @@ data class MixBuilderUiState(
     val fit: LibraryFit? = null,
     /** True when the recipe was made by the first engine (the "Classic" switch is offered). */
     val wasClassic: Boolean = false,
+    /** True when the phone has no song Stash can read a genre for (nothing downloaded, or nothing tagged yet). */
+    val noLibrary: Boolean = false,
     val seedTab: SeedTab = SeedTab.MostPlayed,
     /** The songs offered on each tab, once read. */
     val seedSongs: Map<SeedTab, List<SeedSong>> = emptyMap(),
@@ -148,7 +150,7 @@ class MixBuilderViewModel @Inject constructor(
             val tiles = byGenre.entries.sortedByDescending { it.value.size }.take(TILES).map { (tag, songs) ->
                 GenreTile(tag, songs.size, songs.mapNotNull { it.cover() }.distinct().take(TILE_COVERS))
             }
-            _uiState.value = _uiState.value.copy(tiles = tiles)
+            _uiState.value = _uiState.value.copy(tiles = tiles, noLibrary = byGenre.isEmpty())
         }
     }
 
