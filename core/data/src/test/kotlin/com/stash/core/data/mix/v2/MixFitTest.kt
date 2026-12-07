@@ -100,4 +100,13 @@ class MixFitTest {
         assertEquals(listOf("00s", "10s"), MixFit.decadesIn(1995..2019))
         assertEquals(emptyList<String>(), MixFit.decadesIn(1994..1997))
     }
+
+    @Test
+    fun `a song is dated by the date tag it carries most`() {
+        fun t(vararg p: Pair<String, Float>) = p.map { LastFmTag(it.first, it.second) }
+        assertTrue(MixFit.datedIn(t("rock" to 1f, "80s" to 0.6f, "classic rock" to 0.5f), 1980..1989))
+        // Played all through the 80s, and tagged so, but a 70s song first.
+        assertFalse(MixFit.datedIn(t("classic rock" to 1f, "70s" to 0.5f, "80s" to 0.2f), 1980..1989))
+        assertFalse(MixFit.datedIn(t("rock" to 1f, "classic rock" to 0.5f), 1980..1989))
+    }
 }

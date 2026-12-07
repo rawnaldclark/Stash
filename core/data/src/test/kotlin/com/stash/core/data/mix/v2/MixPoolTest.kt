@@ -249,20 +249,22 @@ class MixPoolTest {
     }
 
     @Test
-    fun `the first songs of a years mix are the genre's songs whose own tags name the years`() = runTest {
+    fun `the first songs of a years mix leave out songs tagged with other years, and lead with the ones tagged with these`() = runTest {
         nothingElse()
         coEvery { mb.searchRecordings(any(), any()) } returns recordings()
         coEvery { lastFm.getTagTopTracks("punk", any()) } returns
-            Result.success(listOf(song("Green Day", "Basket Case"), song("Ramones", "Blitzkrieg Bop"), song("Rancid", "Ruby Soho"), song("Blink-182", "Dammit")))
+            Result.success(listOf(song("Blink-182", "Dammit"), song("Ramones", "Blitzkrieg Bop"), song("Rancid", "Ruby Soho"), song("Green Day", "Basket Case")))
         coEvery { lastFm.getTrackTopTags("Green Day", "Basket Case") } returns Result.success(tags("punk" to 1f, "90s" to 0.6f, "rock" to 0.4f))
-        coEvery { lastFm.getTrackTopTags("Ramones", "Blitzkrieg Bop") } returns Result.success(tags("punk" to 1f, "70s" to 0.6f, "rock" to 0.4f))
+        coEvery { lastFm.getTrackTopTags("Ramones", "Blitzkrieg Bop") } returns Result.success(tags("punk" to 1f, "70s" to 0.6f, "90s" to 0.2f))
         coEvery { lastFm.getTrackTopTags("Rancid", "Ruby Soho") } returns Result.success(tags("punk" to 1f, "1995" to 0.3f, "ska punk" to 0.4f))
-        // Nothing in its tags says when: left to the full build, which asks MusicBrainz.
+        // Nothing in its tags says when: MusicBrainz is asked, after the ones whose tags do.
         coEvery { lastFm.getTrackTopTags("Blink-182", "Dammit") } returns Result.success(tags("punk" to 1f, "pop punk" to 0.6f, "rock" to 0.4f))
 
         val first = pool.quick(MixPicks(genres = listOf("punk"), years = 1990..1999))
 
-        assertEquals(setOf("Basket Case", "Ruby Soho"), first.songs.map { it.title }.toSet())
+        assertEquals(setOf("Basket Case", "Ruby Soho"), first.songs.take(2).map { it.title }.toSet())
+        assertEquals("Dammit", first.songs[2].title)
+        assertEquals(3, first.songs.size)
     }
 
     @Test
@@ -282,5 +284,23 @@ class MixPoolTest {
         assertEquals("two mixes' first songs, one after the other, and no wait", started, testScheduler.currentTime)
         pool.build(MixPicks(genres = listOf("shoegaze")))
         assertTrue("the full build had to wait", testScheduler.currentTime > started)
+    }
+
+    @Test
+    fun `a years mix's first songs are handed over only once MusicBrainz confirms the year`() = runTest {
+        nothingElse()
+        coEvery { mb.searchRecordings(any(), any()) } returns recordings()
+        coEvery { lastFm.getTagTopTracks("rock", any()) } returns
+            Result.success(listOf(song("Bon Jovi", "Livin' on a Prayer"), song("The Police", "Roxanne")))
+        coEvery { lastFm.getTrackTopTags(any(), any()) } returns Result.success(tags("rock" to 1f, "80s" to 0.6f, "classic rock" to 0.4f))
+        coEvery { mb.searchRecordings(match { it.startsWith("recording:\"Livin' on a Prayer\"") }, any()) } returns
+            recordings(Triple("Bon Jovi", "Livin' on a Prayer", "1986-08-18"))
+        coEvery { mb.searchRecordings(match { it.startsWith("recording:\"Roxanne\"") }, any()) } returns
+            recordings(Triple("The Police", "Roxanne", "1978-04-07"))
+        val handed = ArrayList<MixPool.Song>()
+
+        pool.firstFew(MixPicks(genres = listOf("rock"), years = 1980..1989)) { handed += it.songs }
+
+        assertEquals(listOf("Livin' on a Prayer" to 1986), handed.map { it.title to it.year })
     }
 }

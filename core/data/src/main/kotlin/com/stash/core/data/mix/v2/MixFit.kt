@@ -150,6 +150,18 @@ object MixFit {
         return start >= span.first && start + 9 <= span.last
     }
 
+    /**
+     * True when the year or decade [tags] name most is inside [span]. People tag loosely (a 1975 song played all
+     * through the 80s carries "80s" too, under its "70s"), so only the most used of a song's date tags is read.
+     */
+    fun datedIn(tags: List<LastFmTag>, span: IntRange): Boolean = dateOf(tags)?.let { saysYears(it.name, span) } == true
+
+    /** True when [tags] name a year or decade and the one they name most is not inside [span]. */
+    fun datedOutside(tags: List<LastFmTag>, span: IntRange): Boolean = dateOf(tags)?.let { !saysYears(it.name, span) } == true
+
+    private fun dateOf(tags: List<LastFmTag>): LastFmTag? =
+        tags.filter { t -> t.name.trim().lowercase().let { YEAR.matches(it) || DECADE.matches(it) } }.maxByOrNull { it.weight }
+
     /** The decade tags Last.fm lists songs under for the decades wholly inside [span]: "90s" for 1990 to 1999. */
     fun decadesIn(span: IntRange): List<String> =
         ((span.first + 9) / 10 * 10..span.last - 9 step 10).map { (it % 100).toString().padStart(2, '0') + "s" }

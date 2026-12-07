@@ -1082,9 +1082,8 @@ class StashMixRefreshWorker @AssistedInject constructor(
         }
         // The first songs in seconds, and found at once (nobody watches a mix build for minutes); then the full
         // build, whose songs the drain at the end of the refresh picks up.
-        val first = mixPool.quick(picks)
-        queue(first, "first songs")
-        if (first.songs.isNotEmpty()) {
+        mixPool.firstFew(picks) { few ->
+            queue(few, "first songs")
             runCatching {
                 StashDiscoveryWorker.enqueueOneTime(applicationContext, downloadNetworkPreference.current(), expedited = true)
             }

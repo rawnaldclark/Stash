@@ -107,6 +107,24 @@ class MixPool @Inject constructor(
         return quickOne(picks, want)
     }
 
+    /**
+     * [quick]'s songs a few at a time, each group as soon as it is ready: at once for a mix without years; for one
+     * with years, as MusicBrainz confirms each song first came out in them (tags alone put a 1975 song in the
+     * 80s too often). At most [QUICK_DATED] songs are asked about, so this ends in a minute or two.
+     */
+    suspend fun firstFew(picks: MixPicks, each: suspend (Built) -> Unit) {
+        val first = quick(picks)
+        val span = picks.years
+        if (span == null) {
+            if (first.songs.isNotEmpty()) each(first)
+            return
+        }
+        for (group in first.songs.take(QUICK_DATED).chunked(QUICK_GROUP)) {
+            val sure = group.mapNotNull { s -> firstYear(s.artist, s.title, span.first)?.takeIf { it in span }?.let { s.copy(year = it) } }
+            if (sure.isNotEmpty()) each(Built(sure, group.size))
+        }
+    }
+
     private suspend fun quickOne(picks: MixPicks, want: Int): Built {
         val words = picks.words
         if (words.isEmpty() && picks.seeds.isEmpty()) return Built(emptyList(), 0)
@@ -152,8 +170,8 @@ class MixPool @Inject constructor(
         if (span == null) {
             inOrder.forEach { add(it.first, it.second) }
         } else {
-            // Years, for the first songs: only a song whose own tags name a year or a decade inside them is taken
-            // (MusicBrainz can date about one song a second, and the full build does that for the rest). The
+            // Years, for the first songs: [firstFew] has MusicBrainz confirm each one, about a song a second, so the
+            // order matters. A song whose own tags name a year or decade inside them goes first. The
             // genre's songs most likely to be of the years are read first: the ones Last.fm also lists under the
             // decade, the ones by an artist it lists there, and the best-known songs of the artists MusicBrainz
             // files under the genre in those years.
@@ -170,6 +188,7 @@ class MixPool @Inject constructor(
         }
 
         val fits = ArrayList<Song>()
+        val tagged = ConcurrentHashMap.newKeySet<String>() // songs whose own tags name the years
         var looked = 0
         if (gates.isEmpty()) {
             cands.values.mapTo(fits) { Song(it.artist, it.title, 1f, near = nearOf[SongKey.of(it.artist, it.title)] ?: 0f) }
@@ -187,8 +206,9 @@ class MixPool @Inject constructor(
                     key in nearOf -> askNow { lastFm.getArtistTopTags(c.artist) }.orEmpty()
                     else -> return@each null
                 }
-                // Years: the song's own tags have to name them.
-                if (span != null && own.none { MixFit.saysYears(it.name, span) }) return@each null
+                // Years: a song whose own tags name other years is not asked about; one whose tags name these goes first.
+                if (span != null && MixFit.datedOutside(own, span)) return@each null
+                if (span != null && MixFit.datedIn(own, span)) tagged += key
                 val read = MixFit.tagsOf(own, artist)
                 val mood = ranks.maxOfOrNull { m -> MixFit.carry(read, m).takeIf { it > 0f }?.let { 0.5f + 0.5f * it } ?: 0f } ?: 0f
                 Song(c.artist, c.title, MixFit.fit(read, gates), own = own.size >= MixFit.OWN_TAGS, mood = mood, near = nearOf[key] ?: 0f)
@@ -196,10 +216,12 @@ class MixPool @Inject constructor(
         }
 
         val seed = DailyShuffle.seed(picks.key, today())
-        val ranked = fits.sortedByDescending {
-            it.fit + MOOD_RANK * it.mood + NEAR_RANK * it.near +
-                JITTER * Random(seed xor SongKey.of(it.artist, it.title).hashCode().toLong()).nextFloat()
-        }
+        val ranked = fits.sortedWith(
+            compareByDescending<Song> { SongKey.of(it.artist, it.title) in tagged }.thenByDescending {
+                it.fit + MOOD_RANK * it.mood + NEAR_RANK * it.near +
+                    JITTER * Random(seed xor SongKey.of(it.artist, it.title).hashCode().toLong()).nextFloat()
+            },
+        )
         return Built(ranked, looked)
     }
 
@@ -530,6 +552,8 @@ class MixPool @Inject constructor(
         const val QUICK_CHUNK = 24
         const val QUICK_ARTISTS = 12
         const val QUICK_ERA = 24
+        const val QUICK_DATED = 48
+        const val QUICK_GROUP = 6
         const val QUICK_MB_MS = 6_000L
         const val QUICK_PER_ARTIST = 3
         const val KEPT_MS = 40L
