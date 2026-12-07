@@ -259,6 +259,24 @@ fun MixBuilderScreen(
                     }
                 }
             }
+            // A typed genre that is not on the menu ("disco") still needs a chip, to see it and to take it out.
+            val listed = buildSet {
+                state.tiles.forEach { add(it.tag) }
+                if (allGenres) state.families.forEach { addAll(it.genres) }
+                if (state.tiles.isEmpty() && !allGenres) addAll(form.genreTags)
+            }
+            val typed = form.genreTags.filter { it !in listed }
+            if (typed.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    typed.forEach { tag ->
+                        MixChip(label = genreLabel(tag), selected = true, onClick = { viewModel.toggleGenre(tag) })
+                    }
+                }
+            }
             run {
                 Text(
                     text = if (allGenres) "Fewer genres" else "All genres",

@@ -1,5 +1,6 @@
 package com.stash.core.data.mix.v2
 
+import com.stash.core.data.genre.GenreNormalizer
 import com.stash.core.data.mix.GenreCatalog
 import com.stash.core.data.mix.MoodTagMap
 import com.stash.core.data.recs.ArtistKey
@@ -41,14 +42,34 @@ object SayIt {
 
     private fun squash(s: String) = MixFit.spoken(s).replace(" ", "")
 
-    private val genres: Map<String, String> = GenreCatalog.allGenres().associateBy { squash(it) }
+    /** The genres on the builder's menu. */
+    private val menu: Map<String, String> = GenreCatalog.allGenres().associateBy { squash(it) }
 
     /** A mood's own name, and the words its menu entry lists, when they aren't also a genre on the menu. */
     private val moods: Map<String, String> =
         MoodTagMap.MAP.flatMap { (key, says) -> (says + key).map { squash(it) to key } }
-            .filter { it.first !in genres }.reversed().toMap() + MoodTagMap.MAP.keys.associateBy { squash(it) } +
+            .filter { it.first !in menu }.reversed().toMap() + MoodTagMap.MAP.keys.associateBy { squash(it) } +
             mapOf("melancholic" to "melancholy", "chilled" to "chill", "relaxed" to "chill", "relaxing" to "chill")
                 .filterValues { it in MoodTagMap.MAP }
+
+    /**
+     * Every genre that can be typed: the menu's, and the wider list Stash already reads Last.fm tags by ("disco",
+     * "grunge", "new wave" and their other spellings), which the menu has no room for. A word that is a mood stays
+     * a mood; a menu genre stays itself ("rap" is not folded into hip-hop here).
+     */
+    private val genres: Map<String, String> = run {
+        val named = GenreNormalizer.genres.associateBy { squash(it) }.filterKeys { it.isNotEmpty() && it !in moods } + menu
+        // Another spelling is only needed when its words are not genres already: "lofi hip hop" stays two picks.
+        fun alreadyRead(words: List<String>): Boolean {
+            if (words.isEmpty()) return true
+            if (words[0] in FILLER) return alreadyRead(words.drop(1))
+            return (1..words.size).any { n -> words.take(n).joinToString("") in named && alreadyRead(words.drop(n)) }
+        }
+        val spelled = GenreNormalizer.SYNONYMS
+            .filterKeys { !alreadyRead(MixFit.spoken(it).split(' ').filter { w -> w.isNotEmpty() }) }
+            .mapKeys { squash(it.key) }.filterKeys { it.isNotEmpty() && it !in moods }
+        spelled + named
+    }
 
     fun read(text: String, artists: Collection<String> = emptyList()): Read {
         val chips = ArrayList<Chip>()

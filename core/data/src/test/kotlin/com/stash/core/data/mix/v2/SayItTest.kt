@@ -7,6 +7,17 @@ import org.junit.Test
 class SayItTest {
 
     @Test
+    fun `genres the menu has no room for are understood too, by their other spellings as well`() {
+        assertEquals(listOf(Chip.Genre("disco"), Chip.Years(1970, 1979)), SayIt.read("disco from the 70s").chips)
+        assertEquals(listOf(Chip.Genre("new wave")), SayIt.read("new wave").chips)
+        assertEquals(listOf(Chip.Genre("drum and bass")), SayIt.read("dnb").chips)
+        assertEquals(listOf(Chip.Genre("trip-hop")), SayIt.read("trip hop").chips)
+        assertEquals(listOf(Chip.Genre("rap")), SayIt.read("rap").chips)
+        assertEquals(listOf(Chip.Mood("chill")), SayIt.read("chillout").chips)
+        assertEquals(emptyList<String>(), SayIt.read("grunge and post-punk and psychedelic rock").unknown)
+    }
+
+    @Test
     fun `a genre and a decade are read`() {
         val read = SayIt.read("shoegaze from the 80s")
         assertEquals(listOf(Chip.Genre("shoegaze"), Chip.Years(1980, 1989)), read.chips)
