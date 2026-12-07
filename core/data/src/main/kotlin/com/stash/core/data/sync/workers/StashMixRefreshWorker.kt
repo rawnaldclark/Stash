@@ -47,6 +47,11 @@ import com.stash.core.model.PlaylistType
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
@@ -414,6 +419,15 @@ class StashMixRefreshWorker @AssistedInject constructor(
         val lastFmConfigured = lastFmCredentials.isConfigured
         val taste = readTaste()
 
+        // A mix the person just made or refreshed: its engine starts now, beside the Last.fm profile reads and the
+        // library part below, because they are watching it. Its first songs are found once the mix's playlist
+        // exists ([linked]).
+        val linked = CompletableDeferred<Unit>()
+        val early = active.singleOrNull()?.takeIf {
+            targetId > 0L && !materializeOnly && lastFmConfigured && it.discoveryRatio > 0f && it.algo >= 2 &&
+                MixSeedStrategy.fromStored(it.seedStrategy) == MixSeedStrategy.TAG_GRAPH
+        }?.let { r -> CoroutineScope(currentCoroutineContext()).async { runCatching { queueFittingDiscovery(r, taste, linked) } } }
+
         // Last.fm set up means this run has a network part (personas, discovery seeds): it must start online to count.
         networkPartWorked = !lastFmConfigured || networkAvailable()
 
@@ -500,6 +514,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
             }
             recipeDao.setPlaylistId(recipe.id, result.playlistId)
             recipeDao.setLastRefreshedAt(recipe.id, now)
+            linked.complete(Unit)
 
             // v0.9.20: accumulate so the next recipe in the ordering doesn't re-pick these.
             excludeIds += tracks.map { it.id }
@@ -509,7 +524,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
             // Skipped in materialize-only mode: the post-drain re-link must not
             // queue MORE candidates (that's the loop's fuel).
             if (recipe.discoveryRatio > 0f && lastFmConfigured && !materializeOnly) {
-                runCatching { queueDiscoveryForRecipe(recipe, personas, taste) }
+                runCatching { if (early != null) early.await().getOrThrow() else queueDiscoveryForRecipe(recipe, personas, taste) }
                     .onFailure {
                         networkPartWorked = false
                         Log.w(TAG, "discovery queueing failed for '${recipe.name}'", it)
@@ -1063,7 +1078,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
      * inside the years when the mix has them. Nothing is relaxed when few fit: the mix is shorter, never padded
      * with songs that don't fit.
      */
-    private suspend fun queueFittingDiscovery(recipe: StashMixRecipeEntity, taste: MixTaste? = null) {
+    private suspend fun queueFittingDiscovery(recipe: StashMixRecipeEntity, taste: MixTaste? = null, after: Deferred<Unit>? = null) {
         val picks = com.stash.core.data.mix.v2.MixPicks.of(recipe)
         val libraryKeys = trackDao.getLibraryCanonicalKeys().toHashSet()
         val skipBannedKeys = trackSkipEventDao.getEarlySkipBannedCanonicalKeys(
@@ -1084,6 +1099,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
         // build, whose songs the drain at the end of the refresh picks up.
         mixPool.firstFew(picks) { few ->
             queue(few, "first songs")
+            after?.await()
             runCatching {
                 StashDiscoveryWorker.enqueueOneTime(applicationContext, downloadNetworkPreference.current(), expedited = true)
             }

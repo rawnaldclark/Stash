@@ -293,14 +293,16 @@ class MixPoolTest {
         coEvery { lastFm.getTagTopTracks("rock", any()) } returns
             Result.success(listOf(song("Bon Jovi", "Livin' on a Prayer"), song("The Police", "Roxanne")))
         coEvery { lastFm.getTrackTopTags(any(), any()) } returns Result.success(tags("rock" to 1f, "80s" to 0.6f, "classic rock" to 0.4f))
-        coEvery { mb.searchRecordings(match { it.startsWith("recording:\"Livin' on a Prayer\"") }, any()) } returns
-            recordings(Triple("Bon Jovi", "Livin' on a Prayer", "1986-08-18"))
-        coEvery { mb.searchRecordings(match { it.startsWith("recording:\"Roxanne\"") }, any()) } returns
+        // One question for both songs' recordings in the years, one for any from before them.
+        coEvery { mb.searchRecordings(match { it.startsWith("((recording:") && it.contains("1980 TO 1989") }, any()) } returns
+            recordings(Triple("Bon Jovi", "Livin' on a Prayer", "1986-08-18"), Triple("The Police", "Roxanne", "1984-01-01"))
+        coEvery { mb.searchRecordings(match { it.startsWith("((recording:") && it.contains("1000 TO 1979") }, any()) } returns
             recordings(Triple("The Police", "Roxanne", "1978-04-07"))
         val handed = ArrayList<MixPool.Song>()
 
         pool.firstFew(MixPicks(genres = listOf("rock"), years = 1980..1989)) { handed += it.songs }
 
         assertEquals(listOf("Livin' on a Prayer" to 1986), handed.map { it.title to it.year })
+        coVerify(exactly = 2) { mb.searchRecordings(match { it.startsWith("((recording:") }, any()) }
     }
 }

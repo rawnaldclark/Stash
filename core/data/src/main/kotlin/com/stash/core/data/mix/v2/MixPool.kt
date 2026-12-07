@@ -95,37 +95,48 @@ class MixPool @Inject constructor(
      * soon as [want] fit. The same rule decides who is in: the song's own tags carry every genre. [build] still
      * runs afterwards, for the deeper pool the mix's later days draw on.
      */
-    suspend fun quick(picks: MixPicks, want: Int = QUICK_WANT): Built {
+    suspend fun quick(picks: MixPicks, want: Int = QUICK_WANT, early: Boolean = false): Built {
         if (picks.blend && picks.genres.size > 1) {
-            val parts = picks.genres.map { quickOne(picks.copy(genres = listOf(it), blend = false), want / picks.genres.size + 1) }
+            val parts = picks.genres.map { quickOne(picks.copy(genres = listOf(it), blend = false), want / picks.genres.size + 1, early) }
             val seen = HashSet<String>()
             val turns = (0 until (parts.maxOfOrNull { it.songs.size } ?: 0))
                 .flatMap { i -> parts.mapNotNull { it.songs.getOrNull(i) } }
                 .filter { seen.add(SongKey.of(it.artist, it.title)) }
             return Built(turns, parts.sumOf { it.looked })
         }
-        return quickOne(picks, want)
+        return quickOne(picks, want, early)
     }
 
     /**
      * [quick]'s songs a few at a time, each group as soon as it is ready: at once for a mix without years; for one
      * with years, as MusicBrainz confirms each song first came out in them (tags alone put a 1975 song in the
-     * 80s too often). At most [QUICK_DATED] songs are asked about, so this ends in a minute or two.
+     * 80s too often). The songs are asked about in turns by artist, so the first ones are not three bands' worth.
+     * It starts with a small read (one group of the songs likeliest to be of the years), so the first songs are
+     * confirmed within seconds, and then goes through the whole first pass. At most [QUICK_DATED] songs of each
+     * are asked about, so this ends within a minute or so.
      */
     suspend fun firstFew(picks: MixPicks, each: suspend (Built) -> Unit) {
-        val first = quick(picks)
         val span = picks.years
         if (span == null) {
+            val first = quick(picks)
             if (first.songs.isNotEmpty()) each(first)
             return
         }
-        for (group in first.songs.take(QUICK_DATED).chunked(QUICK_GROUP)) {
-            val sure = group.mapNotNull { s -> firstYear(s.artist, s.title, span.first)?.takeIf { it in span }?.let { s.copy(year = it) } }
-            if (sure.isNotEmpty()) each(Built(sure, group.size))
+        val asked = HashSet<String>()
+        for (early in listOf(true, false)) {
+            val songs = quick(picks, early = early).songs.filter { SongKey.of(it.artist, it.title) !in asked }
+            val byArtist = songs.groupBy { ArtistKey.of(it.artist) }.values.toList()
+            for (group in turns(byArtist).take(QUICK_DATED).chunked(QUICK_GROUP)) {
+                group.forEach { asked += SongKey.of(it.artist, it.title) }
+                val found = firstYears(group, span)
+                val sure = group.mapNotNull { s -> found[SongKey.of(s.artist, s.title)]?.let { s.copy(year = it) } }
+                if (sure.isNotEmpty()) each(Built(sure, group.size))
+            }
         }
     }
 
-    private suspend fun quickOne(picks: MixPicks, want: Int): Built {
+    /** [early]: for a years mix, only the first group of reads and no MusicBrainz artists, so it answers in seconds. */
+    private suspend fun quickOne(picks: MixPicks, want: Int, early: Boolean = false): Built {
         val words = picks.words
         if (words.isEmpty() && picks.seeds.isEmpty()) return Built(emptyList(), 0)
         val genres = words.filter { !it.isMood }
@@ -180,7 +191,7 @@ class MixPool @Inject constructor(
             val decadeArtists = decade.mapTo(HashSet()) { ArtistKey.of(it.artist) }
             inOrder.filter { SongKey.of(it.first, it.second) in ofDecade }.forEach { add(it.first, it.second) }
             inOrder.filter { ArtistKey.of(it.first) in decadeArtists }.forEach { add(it.first, it.second) }
-            val era = withTimeoutOrNull(QUICK_MB_MS) { eraArtists(genres, span) }.orEmpty().take(QUICK_ERA)
+            val era = if (early) emptyList() else withTimeoutOrNull(QUICK_MB_MS) { eraArtists(genres, span) }.orEmpty().take(QUICK_ERA)
             val theirs = era.each { a -> askNow { lastFm.getArtistTopTracks(a, LIST) }.orEmpty().take(QUICK_PER_ARTIST) }
             era.indices.filter { theirs[it].isNotEmpty() }.sortedByDescending { n -> theirs[n].maxOf { it.playcount } }
                 .forEach { n -> theirs[n].forEach { add(era[n], it.title) } }
@@ -193,7 +204,7 @@ class MixPool @Inject constructor(
         if (gates.isEmpty()) {
             cands.values.mapTo(fits) { Song(it.artist, it.title, 1f, near = nearOf[SongKey.of(it.artist, it.title)] ?: 0f) }
         }
-        for (chunk in if (gates.isEmpty()) emptyList() else cands.values.take(QUICK_READS).chunked(QUICK_CHUNK)) {
+        for (chunk in if (gates.isEmpty()) emptyList() else cands.values.take(if (early) QUICK_CHUNK else QUICK_READS).chunked(QUICK_CHUNK)) {
             // Enough songs, from enough artists that the two-an-artist rule still leaves a whole mix.
             if (fits.size >= want && fits.distinctBy { ArtistKey.of(it.artist) }.size >= want / 2) break
             looked += chunk.size
@@ -431,6 +442,52 @@ class MixPool @Inject constructor(
         return first
     }
 
+    /**
+     * The years [songs] first came out, for those that first came out in [span]: several songs to one MusicBrainz
+     * question, because one song a question is a song a second. It asks for their recordings from inside the
+     * years, then for any from before them; a song has a year here only with one inside and none before. When
+     * the earlier recordings are more than one answer holds, the songs are asked about one at a time instead.
+     */
+    internal suspend fun firstYears(songs: List<Song>, span: IntRange): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        val ask = songs.filter { s ->
+            val known = years[SongKey.of(s.artist, s.title)]
+            if (known != null && known in span) out[SongKey.of(s.artist, s.title)] = known
+            known == null
+        }
+        if (ask.isEmpty()) return out
+        val any = ask.joinToString(" OR ") { "(recording:\"${escapeLucene(it.title)}\" AND artist:\"${escapeLucene(it.artist)}\")" }
+        val inside = search("($any) AND firstreleasedate:[${span.first} TO ${span.last}-12-31]", 100) ?: return out
+        val found = earliest(inside, ask)
+        if (found.isEmpty()) return out
+        val before = search("($any) AND firstreleasedate:[1000 TO ${span.first - 1}-12-31]", 100)
+        val total = runCatching { before?.get("count")?.jsonPrimitive?.int }.getOrNull() ?: 0
+        if (before == null || total > recordings(before).size) {
+            ask.filter { SongKey.of(it.artist, it.title) in found }.forEach { s ->
+                firstYear(s.artist, s.title, span.first)?.takeIf { it in span }?.let { out[SongKey.of(s.artist, s.title)] = it }
+            }
+            return out
+        }
+        val older = earliest(before, ask)
+        found.forEach { (key, year) ->
+            years[key] = older[key] ?: year
+            if (key !in older) out[key] = year
+        }
+        return out
+    }
+
+    /** The earliest year among [answer]'s recordings of each of [songs] (same title, credited to the same artist). */
+    private fun earliest(answer: JsonObject?, songs: List<Song>): Map<String, Int> {
+        val asked = songs.mapTo(HashSet()) { SongKey.of(it.artist, it.title) }
+        val out = HashMap<String, Int>()
+        recordings(answer).forEach { r ->
+            val title = r["title"]?.jsonPrimitive?.content ?: return@forEach
+            val year = r["first-release-date"]?.jsonPrimitive?.content?.take(4)?.toIntOrNull() ?: return@forEach
+            credits(r).map { SongKey.of(it, title) }.filter { it in asked }.forEach { out.merge(it, year, ::minOf) }
+        }
+        return out
+    }
+
     private fun sure(answer: JsonObject?): List<Int> = recordings(answer)
         .filter { (runCatching { it["score"]?.jsonPrimitive?.int }.getOrNull() ?: 0) >= SURE }
         .mapNotNull { it["first-release-date"]?.jsonPrimitive?.content?.take(4)?.toIntOrNull() }
@@ -552,8 +609,8 @@ class MixPool @Inject constructor(
         const val QUICK_CHUNK = 24
         const val QUICK_ARTISTS = 12
         const val QUICK_ERA = 24
-        const val QUICK_DATED = 48
-        const val QUICK_GROUP = 6
+        const val QUICK_DATED = 64
+        const val QUICK_GROUP = 8
         const val QUICK_MB_MS = 6_000L
         const val QUICK_PER_ARTIST = 3
         const val KEPT_MS = 40L
