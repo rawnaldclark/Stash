@@ -70,7 +70,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
@@ -130,7 +130,7 @@ private val CHANGES = listOf("Longer", "More new songs", "Only songs I have", "S
 fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewModel: MadeForYouViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // From the playlist or the making screen, back returns to what was asked before it leaves.
-    val inner = state.stage == Stage.Result || state.stage == Stage.Building
+    val inner = (state.stage == Stage.Result && !state.opened) || state.stage == Stage.Building
     val back = {
         when {
             state.picking -> viewModel.closePicker()
@@ -142,7 +142,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
     BackHandler(enabled = state.picking || state.claim != null || inner, onBack = back)
     LaunchedEffect(state.message) { if (state.message != null) { delay(6_000); viewModel.dismissMessage() } }
 
-    Box(Modifier.fillMaxSize().background(Ink)) {
+    Box(Modifier.fillMaxSize().clipToBounds().background(Ink)) {
         val covers = if (state.stage == Stage.Result) state.version?.picks.orEmpty().mapNotNull { it.art }.distinct().take(2) else state.read?.covers.orEmpty().take(3)
         Backdrop(covers)
         AnimatedContent(
@@ -202,7 +202,8 @@ private fun Blurred(model: String, modifier: Modifier, alpha: Float) {
     val context = LocalContext.current
     // The blur throws the detail away, so a small decode is all it needs.
     val request = remember(context, model) { ImageRequest.Builder(context).data(model).size(160).build() }
-    AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.alpha(alpha).blur(64.dp, BlurredEdgeTreatment.Unbounded))
+    // The image's own alpha, not a layer's: a layer would cut the blur off at the image's edge.
+    AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, alpha = alpha, modifier = modifier.blur(72.dp, BlurredEdgeTreatment.Unbounded))
 }
 
 // ── Not a supporter yet ─────────────────────────────────────────────────────────────────────────
@@ -407,7 +408,7 @@ private fun Stepper(icon: ImageVector, label: String, onStep: () -> Unit) {
         Modifier.size(44.dp).clip(CircleShape).background(paper(0.12f))
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    awaitFirstDown()
+                    awaitFirstDown(requireUnconsumed = false)
                     held[0] = false
                     val repeat = scope.launch { delay(420); while (true) { held[0] = true; step(); delay(70) } }
                     waitForUpOrCancellation()

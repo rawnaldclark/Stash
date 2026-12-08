@@ -77,6 +77,8 @@ data class MadeForYouUiState(
     val draft: String = "",
     /** The shown playlist, as it is on screen, is saved in the library. */
     val saved: Boolean = false,
+    /** The playlist was opened from Home, already saved: back leaves the screen instead of going to the ask. */
+    val opened: Boolean = false,
     /** The saving is under way. */
     val saving: Boolean = false,
     /** Which line of the making screen is showing. */
@@ -171,7 +173,7 @@ class MadeForYouViewModel @Inject constructor(
         _state.update {
             it.copy(
                 stage = Stage.Result, claim = null, message = null, versions = listOf(Version(saved.name, "", picks, null, saved.note)), at = 0,
-                saved = true, count = saved.count, balance = Balance.entries.firstOrNull { b -> b.wire == saved.balance } ?: Balance.Blend,
+                saved = true, opened = true, count = saved.count, balance = Balance.entries.firstOrNull { b -> b.wire == saved.balance } ?: Balance.Blend,
             )
         }
     }
@@ -219,7 +221,7 @@ class MadeForYouViewModel @Inject constructor(
         if (!s.canMake || work?.isActive == true) return
         removed = emptyList()
         playlistId = null
-        _state.update { it.copy(stage = Stage.Building, step = 0, versions = emptyList(), at = 0, saved = false, picking = false, message = null) }
+        _state.update { it.copy(stage = Stage.Building, step = 0, versions = emptyList(), at = 0, saved = false, opened = false, picking = false, message = null) }
         work = viewModelScope.launch {
             // The lines tick over while the answer is on its way; the last one waits for it.
             val ticker = launch { repeat(BUILD_LINES - 1) { delay(STEP_MS); _state.update { it.copy(step = it.step + 1) } } }
