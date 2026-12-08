@@ -22,6 +22,7 @@ Rules:
 - No song twice. At most two songs by one artist unless the request asks for that artist.
 - "Lean on" artists should shape the playlist, with their own songs or ones close to them. Never include a "leave out" artist.
 - "why" is one short line the listener sees, grounded in their listening ("Liked, not played since August", "Close to Slowdive, which you play a lot"). No flattery. Do not start a new song's line with the word New: the app marks new songs itself.
+- aside: empty for most songs. For about one song in six, one short sentence (14 words at most) to the listener on the turn the playlist takes at that song ("Too much haze in a row, so something brighter here."). First person, plain, no flattery. After a change, empty for every song the change does not touch.
 - name: 1 to 4 words, no emoji.
 - note: two short plain sentences to the listener, 45 words at most, in the first person, on what you built and why, naming the one or two things in their listening that led you there ("You've had Mazzy Star on a loop for three weeks, so I started there..."). No flattery, no list of every artist. After a change, the note describes the playlist as it now is.
 - did: empty for a first playlist. After a change, one short plain sentence saying what changed ("Took out 3 live songs, added 3 you like").
@@ -30,10 +31,8 @@ Rules:
 
 export const SCHEMA = {
     type: "object",
+    // Songs first: they are sent to the app one by one as they are written, and the name and note describe them.
     properties: {
-        name: { type: "string" },
-        note: { type: "string" },
-        did: { type: "string" },
         songs: {
             type: "array",
             items: {
@@ -43,13 +42,17 @@ export const SCHEMA = {
                     artist: { type: "string" },
                     from_library: { type: "boolean" },
                     why: { type: "string" },
+                    aside: { type: "string" },
                 },
-                required: ["title", "artist", "from_library", "why"],
+                required: ["title", "artist", "from_library", "why", "aside"],
                 additionalProperties: false,
             },
         },
+        name: { type: "string" },
+        note: { type: "string" },
+        did: { type: "string" },
     },
-    required: ["name", "note", "did", "songs"],
+    required: ["songs", "name", "note", "did"],
     additionalProperties: false,
 };
 
@@ -81,11 +84,15 @@ export function userMessage(body) {
     return parts.join("\n");
 }
 
-/** The Messages API request for [body] on [model]. */
-export function messageRequest(body, model) {
+/**
+ * The Messages API request for [body] on [model]. With [live], a summary of the thinking comes back too, for the
+ * app to show while the playlist is being made (the thinking happens either way and costs the same).
+ */
+export function messageRequest(body, model, live = false) {
     return {
         model,
         max_tokens: 14000,
+        ...(live ? { thinking: { type: "adaptive", display: "summarized" } } : {}),
         system: [
             { type: "text", text: RULES },
             { type: "text", text: `<listening>\n${body.profile}\n</listening>`, cache_control: { type: "ephemeral" } },
@@ -98,10 +105,53 @@ export function messageRequest(body, model) {
 const text = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 /**
- * The playlist in a model answer, tidied: `{ name, did, songs }`, or null when the answer is not one. Repeats are
- * dropped, and no more than MAX_COUNT + 5 songs are kept: a change may have asked for a longer playlist than the
- * request's count, so the count is not the limit.
+ * Songs out of a model answer, tidied, without repeats and never more than MAX_COUNT + 5 (a change may have asked
+ * for a longer playlist than the request's count, so the count is not the limit). `take(raw)` gives the tidied song,
+ * or null when it is not one, is a repeat, or is past the limit.
  */
+export function songSieve() {
+    const seen = new Set();
+    return (s) => {
+        const title = text(s?.title, 200), artist = text(s?.artist, 200);
+        const key = `${title}|${artist}`.toLowerCase();
+        if (!title || !artist || seen.has(key) || seen.size >= MAX_COUNT + 5) return null;
+        seen.add(key);
+        return { title, artist, from_library: s.from_library === true, why: text(s.why, 160), aside: text(s.aside, 140) };
+    };
+}
+
+/**
+ * Reads an answer's JSON as it arrives, piece by piece, and calls [onSong] with each object of its one array the
+ * moment that object is complete. `feed(piece)` takes the next piece of text.
+ */
+export function songReader(onSong) {
+    const open = [];
+    let inString = false, escaped = false, current = null;
+    return (piece) => {
+        for (const ch of piece) {
+            if (current !== null) current += ch;
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (ch === "\\") escaped = true;
+                else if (ch === '"') inString = false;
+                continue;
+            }
+            if (ch === '"') inString = true;
+            else if (ch === "{" || ch === "[") {
+                if (ch === "{" && open.length === 2 && open[1] === "[" && current === null) current = "{";
+                open.push(ch);
+            } else if (ch === "}" || ch === "]") {
+                open.pop();
+                if (ch === "}" && open.length === 2 && current !== null) {
+                    try { onSong(JSON.parse(current)); } catch { /* not a song: the whole answer is read at the end */ }
+                    current = null;
+                }
+            }
+        }
+    };
+}
+
+/** The playlist in a model answer, tidied: `{ name, note, did, songs }`, or null when the answer is not one. */
 export function playlistOf(message) {
     if (!message || message.stop_reason !== "end_turn") return null;
     let parsed;
@@ -111,16 +161,8 @@ export function playlistOf(message) {
         return null;
     }
     if (!parsed || !Array.isArray(parsed.songs)) return null;
-    const seen = new Set();
-    const songs = [];
-    for (const s of parsed.songs) {
-        const title = text(s?.title, 200), artist = text(s?.artist, 200);
-        const key = `${title}|${artist}`.toLowerCase();
-        if (!title || !artist || seen.has(key)) continue;
-        seen.add(key);
-        songs.push({ title, artist, from_library: s.from_library === true, why: text(s.why, 160) });
-        if (songs.length >= MAX_COUNT + 5) break;
-    }
+    const take = songSieve();
+    const songs = parsed.songs.map(take).filter(Boolean);
     if (!songs.length) return null;
     return { name: text(parsed.name, 60) || "Made for you", note: text(parsed.note, 600), did: text(parsed.did, 200), songs };
 }

@@ -5,6 +5,12 @@
  *   GET  /v1/allowance   what this supporter has left this month
  *   POST /v1/playlist    make a playlist, or change one
  *
+ * A playlist asked for with `Accept: text/event-stream` comes back as it is made, as server-sent events:
+ *   thought  { text }        the next piece of a summary of the thinking
+ *   song     { title, ... }  one song, the moment it is written
+ *   done     the whole answer, as the plain call gives it
+ *   error    { error }       it could not be made
+ *
  * Both need the tip jar's supporter token in `X-Stash-Entitlement` (entitlement.js). The AI service's key is the
  * secret ANTHROPIC_API_KEY and never leaves this Worker.
  *
@@ -18,7 +24,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { supporterOf } from "./entitlement.js";
-import { DEFAULT_COUNT, MAX_COUNT, messageRequest, playlistOf } from "./prompt.js";
+import { DEFAULT_COUNT, MAX_COUNT, messageRequest, playlistOf, songReader, songSieve } from "./prompt.js";
 
 const DEFAULT_MODEL = "claude-opus-5-5";
 const DEFAULT_MONTHLY_MICROS = 5_000_000;
@@ -40,6 +46,13 @@ export const hooks = {
     async ask(env, request) {
         const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 90_000 });
         return client.messages.create(request);
+    },
+    /** The same call, with [on] given every event as it arrives; [signal] stops it. Gives the whole message. */
+    async stream(env, request, on, signal) {
+        const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 120_000 });
+        const stream = client.messages.stream(request, { signal });
+        for await (const event of stream) on(event);
+        return stream.finalMessage();
     },
 };
 
@@ -110,7 +123,66 @@ export function cleaned(raw) {
     };
 }
 
-async function playlist(request, env, supporter, nowMs) {
+/**
+ * The playlist as it is made. What it cost is counted when the answer ends; when the app goes away first, the call
+ * is stopped and what it had cost by then is counted (the output by its length, since no count comes for it).
+ */
+function streamed(env, ctx, body, month, supporter, used, nowMs) {
+    const { readable, writable } = new TransformStream();
+    const writer = writable.getWriter();
+    const encoder = new TextEncoder();
+    const stop = new AbortController();
+    let open = true;
+    const gone = () => { open = false; stop.abort(); };
+    const send = (event, data) => {
+        if (open) writer.write(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)).catch(gone);
+    };
+    writer.closed.catch(gone);
+
+    const work = (async () => {
+        let started = null, chars = 0, message = null;
+        const take = songSieve();
+        const read = songReader((raw) => { const s = take(raw); if (s) send("song", s); });
+        send("start", {});
+        try {
+            message = await hooks.stream(env, messageRequest(body, env.AI_MODEL || DEFAULT_MODEL, true), (event) => {
+                if (event.type === "message_start") started = event.message?.usage ?? null;
+                if (event.type !== "content_block_delta") return;
+                if (event.delta?.type === "thinking_delta" && event.delta.thinking) {
+                    chars += event.delta.thinking.length;
+                    send("thought", { text: event.delta.thinking });
+                } else if (event.delta?.type === "text_delta" && event.delta.text) {
+                    chars += event.delta.text.length;
+                    read(event.delta.text);
+                }
+            }, stop.signal);
+        } catch (e) {
+            if (open) console.error(`ai service failed: ${e?.status || e?.name || "error"}`);
+        }
+        const usage = message?.usage ?? (started ? { ...started, output_tokens: Math.ceil(chars / 3) } : null);
+        let now = used;
+        if (usage) {
+            const micros = costMicros(usage);
+            try {
+                await record(env, month, supporter.tid, micros);
+                now = { mine: used.mine + micros, all: used.all + micros };
+            } catch (e) {
+                console.error(`ai_usage not written: ${e?.message || e}`);
+            }
+        }
+        const made = playlistOf(message);
+        if (made) send("done", { ...made, allowance: allowance(env, now, nowMs) });
+        else {
+            if (message) console.error(`ai answer unusable: stop ${message.stop_reason}`);
+            send("error", { error: "ai_failed", allowance: allowance(env, now, nowMs) });
+        }
+        if (open) await writer.close().catch(() => {});
+    })();
+    ctx?.waitUntil?.(work);
+    return new Response(readable, { status: 200, headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
+}
+
+async function playlist(request, env, ctx, supporter, nowMs) {
     const length = Number(request.headers.get("Content-Length") || 0);
     if (length > MAX_BODY_BYTES) return json(413, { error: "too_large" });
     let raw;
@@ -140,6 +212,8 @@ async function playlist(request, env, supporter, nowMs) {
     if (used.mine >= positive(env.AI_MONTHLY_MICROS, DEFAULT_MONTHLY_MICROS)) return json(429, { error: "allowance_used", allowance: allowance(env, used, nowMs) });
     if (used.all >= positive(env.AI_GLOBAL_MONTHLY_MICROS, DEFAULT_GLOBAL_MICROS)) return json(429, { error: "month_full", allowance: allowance(env, used, nowMs) });
 
+    if ((request.headers.get("Accept") || "").includes("text/event-stream")) return streamed(env, ctx, body, month, supporter, used, nowMs);
+
     let message;
     try {
         message = await hooks.ask(env, messageRequest(body, env.AI_MODEL || DEFAULT_MODEL));
@@ -164,7 +238,7 @@ async function playlist(request, env, supporter, nowMs) {
 }
 
 export default {
-    async fetch(request, env) {
+    async fetch(request, env, ctx) {
         const url = new URL(request.url);
         const route = `${request.method} ${url.pathname}`;
         if (route !== "GET /v1/allowance" && route !== "POST /v1/playlist") return json(404, { error: "not_found" });
@@ -180,6 +254,6 @@ export default {
                 return json(503, { error: "unavailable" }, { "Retry-After": "120" });
             }
         }
-        return playlist(request, env, supporter, nowMs);
+        return playlist(request, env, ctx, supporter, nowMs);
     },
 };

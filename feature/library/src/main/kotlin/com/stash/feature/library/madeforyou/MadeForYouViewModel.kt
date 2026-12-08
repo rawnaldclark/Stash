@@ -10,6 +10,7 @@ import com.stash.core.data.madeforyou.Answer
 import com.stash.core.data.madeforyou.AroundList
 import com.stash.core.data.madeforyou.Brief
 import com.stash.core.data.madeforyou.ListeningSummary
+import com.stash.core.data.madeforyou.Live
 import com.stash.core.data.madeforyou.MadeForYou
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.SavedPick
@@ -31,7 +32,6 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +52,24 @@ data class Source(val name: String, val image: String?, val sub: String = "", va
 
 /** Where the supporter claim is: asking for the email, or for the emailed code. */
 data class Claim(val email: String = "", val code: String = "", val sent: Boolean = false, val busy: Boolean = false, val note: String? = null)
+
+/**
+ * The making screen as it stands: what has been thought so far (one thought to a line or a sentence), and the songs
+ * chosen so far, in order.
+ */
+data class Making(val thinking: String = "", val landed: List<Pick> = emptyList(), val refilling: Boolean = false, val count: Int = Brief.DEFAULT_COUNT) {
+    fun after(event: Live): Making = when (event) {
+        is Live.Thought -> copy(thinking = (thinking + event.text).takeLast(MAX_THINKING))
+        is Live.Landed -> copy(landed = landed + event.pick, thinking = if (event.aside.isBlank()) thinking else say(event.aside))
+        Live.Refill -> copy(refilling = true, thinking = say("A few of those didn't hold up. Finding others."))
+    }
+
+    private fun say(line: String) = (thinking.trimEnd() + "\n" + line.trim() + "\n").takeLast(MAX_THINKING)
+
+    private companion object {
+        const val MAX_THINKING = 6_000
+    }
+}
 
 data class MadeForYouUiState(
     val stage: Stage = Stage.Loading,
@@ -81,8 +99,8 @@ data class MadeForYouUiState(
     val opened: Boolean = false,
     /** The saving is under way. */
     val saving: Boolean = false,
-    /** Which line of the making screen is showing. */
-    val step: Int = 0,
+    /** The making screen, while a playlist is being made. */
+    val making: Making = Making(),
     val message: String? = null,
     val claim: Claim? = null,
 ) {
@@ -221,10 +239,15 @@ class MadeForYouViewModel @Inject constructor(
         if (!s.canMake || work?.isActive == true) return
         removed = emptyList()
         playlistId = null
-        _state.update { it.copy(stage = Stage.Building, step = 0, versions = emptyList(), at = 0, saved = false, opened = false, picking = false, message = null) }
+        // What is read is known before anything is asked, so the screen starts by saying it.
+        val reading = "Reading ${"%,d".format(read.liked)} likes and ${"%,d".format(read.plays)} plays.\n"
+        _state.update {
+            it.copy(
+                stage = Stage.Building, making = Making(thinking = reading, count = s.count), versions = emptyList(), at = 0, saved = false, opened = false,
+                picking = false, message = null,
+            )
+        }
         work = viewModelScope.launch {
-            // The lines tick over while the answer is on its way; the last one waits for it.
-            val ticker = launch { repeat(BUILD_LINES - 1) { delay(STEP_MS); _state.update { it.copy(step = it.step + 1) } } }
             val around = if (surprise) emptyList() else s.around
             brief = Brief(
                 ask = if (surprise) "" else s.ask.trim(),
@@ -232,8 +255,7 @@ class MadeForYouViewModel @Inject constructor(
                 count = s.count, balance = s.balance.wire,
                 around = around.mapNotNull { src -> src.playlistId?.let { id -> aroundList(src.name, id) } },
             )
-            val answer = made.make(read.text, brief)
-            ticker.cancel()
+            val answer = made.make(read.text, brief) { event -> _state.update { it.copy(making = it.making.after(event)) } }
             when (answer) {
                 is Answer.Ok -> _state.update { it.copy(stage = Stage.Result, versions = listOf(answer.value), at = 0, allowance = answer.value.allowance ?: it.allowance) }
                 else -> refused(answer, back = Stage.Ask)
@@ -384,9 +406,6 @@ class MadeForYouViewModel @Inject constructor(
     }
 
     companion object {
-        /** Lines on the making screen. */
-        const val BUILD_LINES = 5
-        private const val STEP_MS = 3_500L
         private const val KEY_SEEN = "first_seen"
         private const val MAX_ASK = 600
         private const val MAX_CHANGE = 400

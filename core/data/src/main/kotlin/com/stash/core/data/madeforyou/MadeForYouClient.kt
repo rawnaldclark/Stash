@@ -6,8 +6,10 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -16,6 +18,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSource
 
 /** Where the playlists Worker is (infra/ai-playlists); from the app's BuildConfig, so `core:data` never reads it. */
 data class MadeForYouConfig(val baseUrl: String)
@@ -31,7 +34,18 @@ data class WireSong(
     val artist: String,
     @SerialName("from_library") val fromLibrary: Boolean = false,
     val why: String = "",
+    /** Now and then, a line on the turn the playlist takes at this song. */
+    val aside: String = "",
 )
+
+/** What arrives while a playlist is being made, before the whole answer. */
+sealed interface Wire {
+    /** The next piece of a summary of the thinking. */
+    data class Thought(val text: String) : Wire
+
+    /** One song, the moment it was written. */
+    data class Song(val song: WireSong) : Wire
+}
 
 /** One of the listener's own playlists to build around: its name and some of its songs. */
 @Serializable
@@ -100,11 +114,11 @@ class MadeForYouClient(
     @Inject constructor(sharedClient: OkHttpClient, config: MadeForYouConfig, supporter: SupporterRepository) :
         this(sharedClient, config, supporter::tokenNow)
 
-    /** A playlist takes about 20 seconds to come back, so the read waits far longer than the app's usual calls. */
+    /** A playlist takes up to a minute or two to come back, so the read waits far longer than the app's usual calls. */
     private val http: OkHttpClient = sharedClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
-        .callTimeout(150, TimeUnit.SECONDS)
+        .callTimeout(240, TimeUnit.SECONDS)
         // A debug build pointed at `wrangler dev` on this PC speaks plain http; the app's client is TLS-only.
         .apply { if (config.baseUrl.startsWith("http://")) connectionSpecs(listOf(ConnectionSpec.CLEARTEXT)) }
         .build()
@@ -116,36 +130,83 @@ class MadeForYouClient(
             json.decodeFromString<PlaylistAnswer>(body).allowance
         }
 
-    suspend fun playlist(request: PlaylistRequest): Answer<PlaylistAnswer> =
+    /**
+     * Asks for a playlist. With [live], it is asked for as it is made: [live] is given each piece of the thinking
+     * and each song as it arrives (on a background thread), before the whole answer is returned. A Worker that does
+     * not send it that way answers as before, and [live] is never called.
+     */
+    suspend fun playlist(request: PlaylistRequest, live: ((Wire) -> Unit)? = null): Answer<PlaylistAnswer> =
         call(
             Request.Builder().url("${config.baseUrl}/v1/playlist")
                 .post(json.encodeToString(PlaylistRequest.serializer(), request).toRequestBody(JSON_MEDIA)),
+            events = live?.let { { source -> events(source, it) } },
         ) { body -> json.decodeFromString<PlaylistAnswer>(body).takeIf { it.songs.isNotEmpty() } }
 
-    private suspend fun <T : Any> call(builder: Request.Builder, read: (String) -> T?): Answer<T> = withContext(Dispatchers.IO) {
-        val token = token() ?: return@withContext Answer.NotSupporter
-        val request = builder.header("Accept", "application/json").header(ENTITLEMENT_HEADER, token).build()
-        try {
-            http.newCall(request).execute().use { r ->
-                val body = r.body?.string().orEmpty()
-                val parsed = runCatching { json.decodeFromString<ErrorBody>(body) }.getOrNull()
-                when {
-                    r.isSuccessful -> runCatching { read(body) }.getOrNull()?.let { Answer.Ok(it) } ?: Answer.Failed
-                    r.code == 401 -> Answer.NotSupporter
-                    r.code == 429 && parsed?.error == "allowance_used" -> Answer.AllowanceUsed(parsed.allowance)
-                    r.code == 429 && parsed?.error == "month_full" -> Answer.MonthFull
-                    r.code == 429 -> Answer.SlowDown
-                    else -> {
-                        Log.i(TAG, "playlists HTTP ${r.code} ${parsed?.error.orEmpty()}")
-                        Answer.Failed
+    private suspend fun <T : Any> call(builder: Request.Builder, events: ((BufferedSource) -> Answer<T>)? = null, read: (String) -> T?): Answer<T> = coroutineScope {
+        val token = token() ?: return@coroutineScope Answer.NotSupporter
+        val request = builder.header("Accept", if (events != null) "text/event-stream" else "application/json").header(ENTITLEMENT_HEADER, token).build()
+        val call = http.newCall(request)
+        val work = async(Dispatchers.IO) {
+            try {
+                call.execute().use { r ->
+                    val source = r.body?.source()
+                    if (events != null && source != null && r.isSuccessful && r.header("Content-Type").orEmpty().startsWith("text/event-stream")) {
+                        return@use events(source)
+                    }
+                    val body = r.body?.string().orEmpty()
+                    val parsed = runCatching { json.decodeFromString<ErrorBody>(body) }.getOrNull()
+                    when {
+                        r.isSuccessful -> runCatching { read(body) }.getOrNull()?.let { Answer.Ok(it) } ?: Answer.Failed
+                        r.code == 401 -> Answer.NotSupporter
+                        r.code == 429 && parsed?.error == "allowance_used" -> Answer.AllowanceUsed(parsed.allowance)
+                        r.code == 429 && parsed?.error == "month_full" -> Answer.MonthFull
+                        r.code == 429 -> Answer.SlowDown
+                        else -> {
+                            Log.i(TAG, "playlists HTTP ${r.code} ${parsed?.error.orEmpty()}")
+                            Answer.Failed
+                        }
                     }
                 }
+            } catch (e: IOException) {
+                Log.i(TAG, "playlists unreachable (${e.javaClass.simpleName})")
+                Answer.Unreachable
             }
-        } catch (e: IOException) {
-            Log.i(TAG, "playlists unreachable (${e.javaClass.simpleName})")
-            Answer.Unreachable
+        }
+        try {
+            work.await()
+        } catch (e: CancellationException) {
+            // Leaving the screen ends the call, so the Worker stops the answer and no more of it is paid for.
+            call.cancel()
+            throw e
         }
     }
+
+    /** Reads a playlist sent as it is made (server-sent events), handing each piece to [live]; the whole answer ends it. */
+    private fun events(source: BufferedSource, live: (Wire) -> Unit): Answer<PlaylistAnswer> {
+        var event = ""
+        val data = StringBuilder()
+        while (true) {
+            val line = source.readUtf8Line() ?: return Answer.Failed
+            when {
+                line.startsWith("event:") -> event = line.substring(6).trim()
+                line.startsWith("data:") -> data.append(line.substring(5).trim())
+                line.isEmpty() -> {
+                    val body = data.toString()
+                    data.setLength(0)
+                    when (event) {
+                        "thought" -> runCatching { json.decodeFromString<Thought>(body).text }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { live(Wire.Thought(it)) }
+                        "song" -> runCatching { json.decodeFromString<WireSong>(body) }.getOrNull()?.let { live(Wire.Song(it)) }
+                        "done" -> return runCatching { json.decodeFromString<PlaylistAnswer>(body) }.getOrNull()?.takeIf { it.songs.isNotEmpty() }?.let { Answer.Ok(it) } ?: Answer.Failed
+                        "error" -> return Answer.Failed
+                    }
+                    event = ""
+                }
+            }
+        }
+    }
+
+    @Serializable
+    private data class Thought(val text: String = "")
 
     @Serializable
     private data class ErrorBody(val error: String = "", val allowance: Allowance? = null)

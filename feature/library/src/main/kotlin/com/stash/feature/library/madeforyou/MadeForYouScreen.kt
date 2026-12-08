@@ -3,6 +3,9 @@ package com.stash.feature.library.madeforyou
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -22,10 +25,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,9 +70,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -91,13 +99,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,6 +116,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.Version
 import kotlinx.coroutines.delay
@@ -143,7 +155,12 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
     LaunchedEffect(state.message) { if (state.message != null) { delay(6_000); viewModel.dismissMessage() } }
 
     Box(Modifier.fillMaxSize().clipToBounds().background(Ink)) {
-        val covers = if (state.stage == Stage.Result) state.version?.picks.orEmpty().mapNotNull { it.art }.distinct().take(2) else state.read?.covers.orEmpty().take(3)
+        val covers = when (state.stage) {
+            Stage.Result -> state.version?.picks.orEmpty().mapNotNull { it.art }.distinct().take(2)
+            // While it is made, the colour follows what was just chosen (every few songs, so it does not flicker).
+            Stage.Building -> state.making.landed.let { l -> listOfNotNull(l.getOrNull((l.size - 1) / 5 * 5)?.art).ifEmpty { state.read?.covers.orEmpty().take(1) } }
+            else -> state.read?.covers.orEmpty().take(3)
+        }
         Backdrop(covers)
         AnimatedContent(
             targetState = state.stage, label = "stage", modifier = Modifier.fillMaxSize(),
@@ -163,7 +180,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
             Box(Modifier.fillMaxWidth().height(112.dp).background(Brush.verticalGradient(0f to Ink.copy(alpha = 0.82f), 0.55f to Ink.copy(alpha = 0.5f), 1f to Color.Transparent)))
         }
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 20.dp, top = 6.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = back)
+            if (state.stage == Stage.Building) IconBtn(Icons.Filled.Close, "Stop", onClick = back) else IconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = back)
             Spacer(Modifier.weight(1f))
             state.allowance?.takeIf { state.stage == Stage.Ask || state.stage == Stage.Result }?.let { a ->
                 val words = if (state.stage == Stage.Ask) "${a.left} left this month" else "${a.left} left"
@@ -201,7 +218,7 @@ private fun Backdrop(covers: List<String>) {
 private fun Blurred(model: String, modifier: Modifier, alpha: Float) {
     val context = LocalContext.current
     // The blur throws the detail away, so a small decode is all it needs.
-    val request = remember(context, model) { ImageRequest.Builder(context).data(model).size(160).build() }
+    val request = remember(context, model) { ImageRequest.Builder(context).data(model).size(160).crossfade(900).build() }
     // The image's own alpha, not a layer's: a layer would cut the blur off at the image's edge.
     AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, alpha = alpha, modifier = modifier.blur(72.dp, BlurredEdgeTreatment.Unbounded))
 }
@@ -503,42 +520,173 @@ private fun SourceImage(source: Source, size: Dp, modifier: Modifier = Modifier)
 
 // ── Making it ───────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * The playlist being made, as it happens: what is being thought is written out, each song drops onto the pile the
+ * moment it is chosen and holds up, and a slot fills for it. Round 4 of the 2026-12-08 mockups.
+ */
 @Composable
 private fun Making(state: MadeForYouUiState) {
-    val read = state.read
-    val lines = listOf(
-        "Reading ${count(read?.liked)} likes",
-        "Reading ${count(read?.plays)} plays and what you skipped",
-        "Looking at your playlists",
-        "Finding songs that fit",
-        "Checking each one plays",
-    )
-    val covers = read?.covers.orEmpty().take(5)
-    val turn by rememberInfiniteTransition(label = "pile").animateFloat(0f, 1f, infiniteRepeatable(tween(3_000, easing = LinearEasing), RepeatMode.Restart), label = "t")
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.weight(0.8f))
-        Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
-            val tilts = listOf(-9f, 7f, -4f, 10f, 0f)
-            covers.forEachIndexed { i, cover ->
-                // Each record drops in, rests, and lifts away, one after another.
-                val phase = (turn + 1f - i * 0.2f) % 1f
-                val seen = when { phase < 0.16f -> phase / 0.16f; phase < 0.72f -> 1f; else -> 1f - (phase - 0.72f) / 0.28f }
-                val drop = when { phase < 0.16f -> -70f * (1f - phase / 0.16f); phase < 0.72f -> 0f; else -> 26f * (phase - 0.72f) / 0.28f }
-                Sleeve(cover, 200.dp, Modifier.graphicsLayer { alpha = seen; translationY = drop.dp.toPx(); rotationZ = tilts[i % tilts.size] }, corner = 12.dp)
+    val making = state.making
+    val landed = making.landed
+    val count = making.count
+    // What was thought arrives in bursts; it is written out at a reader's pace, faster when it falls behind.
+    val target by rememberUpdatedState(making.thinking.length)
+    var written by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val behind = target - written
+            written = if (behind > 0) written + (behind / 40).coerceIn(1, 6) else target
+            delay(22)
+        }
+    }
+    val (before, now) = thoughts(making.thinking.take(written.coerceIn(0, making.thinking.length)))
+    val blink by rememberInfiniteTransition(label = "caret").animateFloat(1f, 0f, infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse), label = "blink")
+    val phase = when {
+        making.refilling -> "Swapping a few"
+        landed.isEmpty() -> "Reading your Stash"
+        else -> "Choosing"
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 66.dp)) {
+            Kick(phase, Modifier.semantics { heading() })
+            Text(before, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp), color = paper(0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp).height(20.dp))
+            Text(
+                buildAnnotatedString {
+                    append(now)
+                    withStyle(SpanStyle(color = Paper.copy(alpha = if (blink > 0.5f) 1f else 0f), fontWeight = FontWeight.Light)) { append(" |") }
+                },
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 23.sp, lineHeight = 31.sp, letterSpacing = (-0.3).sp),
+                color = Paper, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp).height(93.dp).fillMaxWidth(),
+            )
+        }
+
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), contentAlignment = Alignment.Center) {
+            val side = minOf(216.dp, maxHeight - 34.dp, maxWidth - 150.dp).coerceAtLeast(120.dp)
+            // What it starts from, until the first song lands.
+            val seeds = state.read?.covers.orEmpty().take(3)
+            val seedAlpha by animateFloatAsState(if (landed.isEmpty()) 1f else 0f, tween(500), label = "seeds")
+            if (seedAlpha > 0f) {
+                val small = side * 0.66f
+                seeds.getOrNull(1)?.let { Seed(it, small, Modifier.offset(x = -small * 0.5f).graphicsLayer { alpha = seedAlpha; rotationZ = -9f }) }
+                seeds.getOrNull(2)?.let { Seed(it, small, Modifier.offset(x = small * 0.5f).graphicsLayer { alpha = seedAlpha; rotationZ = 8f }) }
+                seeds.getOrNull(0)?.let { Seed(it, small, Modifier.offset(y = (-6).dp).graphicsLayer { alpha = seedAlpha }) }
+            }
+            val from = (landed.size - PILE).coerceAtLeast(0)
+            for (i in from until landed.size) {
+                val pick = landed[i]
+                key(pick.key) { Dropped(pick.art, side, i) }
             }
         }
-        Spacer(Modifier.height(36.dp))
-        Kick("Claude Opus 5.5")
-        Text(
-            "Pulling records for you", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontSize = 26.sp), color = Paper,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp).semantics { heading() },
-        )
-        AnimatedContent(targetState = lines[state.step.coerceIn(0, lines.lastIndex)], label = "line", transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }) { line ->
-            Text(line, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = paper(0.78f), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp).fillMaxWidth())
+
+        Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp).height(78.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val last = landed.lastOrNull()
+            if (last == null) {
+                Text("Starting from what you play most", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = paper(0.6f), modifier = Modifier.padding(top = 6.dp))
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(last.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 26.sp), color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (last.isNew) {
+                        Text(
+                            "NEW", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.sp), color = Paper,
+                            modifier = Modifier.padding(start = 8.dp).border(1.dp, paper(0.5f), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                Text(last.artist, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp), color = paper(0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(last.why, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 20.sp), color = paper(0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        Spacer(Modifier.weight(1f))
+
+        Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 26.dp)) {
+            val got = landed.size.coerceAtMost(count)
+            val fresh = landed.take(count).count { it.isNew }
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom) {
+                Text("$got of $count", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Paper)
+                Spacer(Modifier.weight(1f))
+                if (fresh > 0) Text("$fresh new to you", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Soft)
+            }
+            // One slot a song, filled as each is chosen.
+            for (row in 0 until (count + SLOTS_ACROSS - 1) / SLOTS_ACROSS) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    for (col in 0 until SLOTS_ACROSS) {
+                        val i = row * SLOTS_ACROSS + col
+                        Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(5.dp)).background(if (i < count) paper(0.09f) else Color.Transparent)) {
+                            if (i < got) Slot(landed[i].art)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
+
+/** Covers on the pile at once: the ones under these are hidden anyway. */
+private const val PILE = 6
+private const val SLOTS_ACROSS = 11
+private val TILT = listOf(-7f, 6f, -3f, 9f, 0f, -10f, 4f)
+private val NUDGE_X = listOf(-10, 12, 4, -6, 0, 14, -14)
+private val NUDGE_Y = listOf(6, -4, 8, 0, -8, 4, 2)
+
+/** One chosen record, dropping onto the pile from above and settling a little askew. */
+@Composable
+private fun Dropped(model: String?, size: Dp, index: Int) {
+    val fall = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { fall.animateTo(1f, tween(480, easing = FastOutSlowInEasing)) }
+    val tilt = TILT[index % TILT.size]
+    Sleeve(
+        model, size,
+        Modifier.graphicsLayer {
+            val left = 1f - fall.value
+            alpha = fall.value.coerceIn(0f, 1f)
+            translationX = NUDGE_X[index % NUDGE_X.size].dp.toPx()
+            translationY = NUDGE_Y[index % NUDGE_Y.size].dp.toPx() - 110.dp.toPx() * left
+            rotationZ = tilt * (1f + 1.4f * left)
+            scaleX = 1f + 0.1f * left
+            scaleY = 1f + 0.1f * left
+        },
+        corner = 12.dp,
+    )
+}
+
+/** One of the covers the making starts from, dimmed so the chosen ones read as the event. */
+@Composable
+private fun Seed(model: String, size: Dp, modifier: Modifier) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(modifier.shadow(18.dp, shape).size(size).clip(shape).background(Color(0xFF1B1B24))) {
+        AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.5f)))
+    }
+}
+
+/** A slot's cover, popping in. */
+@Composable
+private fun Slot(model: String?) {
+    val context = LocalContext.current
+    val pop = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, tween(300)) }
+    val request = remember(context, model) { ImageRequest.Builder(context).data(model).size(96).build() }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = pop.value; scaleX = 0.5f + 0.5f * pop.value; scaleY = 0.5f + 0.5f * pop.value }.background(Color(0xFF2A2A36))) {
+        if (model != null) AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    }
+}
+
+private val MARKS = Regex("[*#`_>]+")
+private val THOUGHT_ENDS = Regex("(?<=[.!?])\\s+|\\s*\\n+\\s*")
+
+/**
+ * The thought before the current one, and the current one, out of everything thought so far. A thought is a
+ * sentence or a line; one too long for the screen shows its end, since that is where the writing is.
+ */
+internal fun thoughts(text: String): Pair<String, String> {
+    val all = text.takeLast(900).replace(MARKS, "")
+    val parts = all.split(THOUGHT_ENDS).map(String::trim).filter(String::isNotEmpty)
+    val now = parts.lastOrNull().orEmpty()
+    val shown = if (now.length <= LONG_THOUGHT) now else "…" + now.takeLast(LONG_THOUGHT).substringAfter(' ')
+    return parts.getOrNull(parts.size - 2).orEmpty() to shown
+}
+
+private const val LONG_THOUGHT = 110
 
 // ── The playlist ────────────────────────────────────────────────────────────────────────────────
 

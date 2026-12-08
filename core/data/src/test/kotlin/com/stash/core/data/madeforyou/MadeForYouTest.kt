@@ -170,4 +170,44 @@ class MadeForYouTest {
         assertThat(ListeningSummary.clean("x".repeat(71))).isFalse()
         assertThat(ListeningSummary.clean(" ")).isFalse()
     }
+
+    private fun stream(vararg events: Pair<String, String>) = MockResponse().setHeader("Content-Type", "text/event-stream; charset=utf-8")
+        .setBody(events.joinToString("") { (name, data) -> "event: $name\ndata: $data\n\n" })
+
+    @Test fun `made live, each song is told once it holds up, in order, and the playlist is the same`() = runBlocking {
+        val whole = """{"name":"Low Lamps","note":"n","did":"","songs":[${song("Halah", true)},${song("Nope", false)},${song("Alison", false)}],"allowance":{"left":39,"of":40,"resets_at":9}}"""
+        server.enqueue(
+            stream(
+                "start" to "{}",
+                "thought" to """{"text":"Halah is the centre. "}""",
+                "song" to song("Halah", true).replace("}", ""","aside":"Starting where you loop."}"""),
+                "song" to song("Nope", false),
+                "song" to song("Alison", false),
+                "done" to whole,
+            ),
+        )
+        val heard = java.util.Collections.synchronizedList(ArrayList<Live>())
+
+        val v = (made.make("the summary of listening, long enough", brief.copy(count = 2)) { heard += it } as Answer.Ok).value
+
+        assertThat(server.takeRequest(2, TimeUnit.SECONDS)!!.getHeader("Accept")).isEqualTo("text/event-stream")
+        assertThat(v.picks.map { it.title }).containsExactly("Halah", "Alison").inOrder()
+        assertThat(heard.filterIsInstance<Live.Thought>().map { it.text }).containsExactly("Halah is the centre. ")
+        val landed = heard.filterIsInstance<Live.Landed>()
+        assertThat(landed.map { it.pick.title }).containsExactly("Halah", "Alison").inOrder() // the one that is not real never lands
+        assertThat(landed[0].aside).isEqualTo("Starting where you loop.")
+        assertThat(landed[1].pick.art).isEqualTo("https://art/Alison")
+        assertThat(looked).containsExactly("Nope", "Alison") // each looked up once, as it arrived
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    @Test fun `a stream that ends without an answer, or with an error, is a failure`() = runBlocking {
+        server.enqueue(stream("start" to "{}", "song" to song("Halah", true)))
+        assertThat(made.make("the summary of listening, long enough", brief) { }).isEqualTo(Answer.Failed)
+        server.enqueue(stream("start" to "{}", "error" to """{"error":"ai_failed"}"""))
+        assertThat(made.make("the summary of listening, long enough", brief) { }).isEqualTo(Answer.Failed)
+        // A Worker that does not stream answers as before.
+        server.enqueue(answer(song("Halah", true), song("Glue", true), song("Myth", false), song("Alison", false)))
+        assertThat(made.make("the summary of listening, long enough", brief) { }).isInstanceOf(Answer.Ok::class.java)
+    }
 }

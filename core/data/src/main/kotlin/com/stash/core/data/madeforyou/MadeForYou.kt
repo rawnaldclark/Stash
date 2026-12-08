@@ -12,12 +12,15 @@ import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -38,6 +41,18 @@ data class Pick(
 
 /** One version of a playlist: the first answer, or the answer to a change. */
 data class Version(val name: String, val did: String, val picks: List<Pick>, val allowance: Allowance?, val note: String = "")
+
+/** What happens while a playlist is being made, for the making screen. May arrive on any thread. */
+sealed interface Live {
+    /** The next piece of a summary of the thinking. */
+    data class Thought(val text: String) : Live
+
+    /** A song was chosen and holds up against this phone: [pick], with a line on the turn taken there, if any. */
+    data class Landed(val pick: Pick, val aside: String) : Live
+
+    /** Some songs fell out (already theirs, or not real) and others are being asked for. */
+    data object Refill : Live
+}
 
 /** What the listener asked for; it travels with every change so the playlist keeps to it. */
 data class Brief(
@@ -128,9 +143,9 @@ class MadeForYou(
 
     suspend fun allowance(): Answer<Allowance> = client.allowance()
 
-    /** A first playlist for [brief]. */
-    suspend fun make(profile: String, brief: Brief): Answer<Version> =
-        ask(profile, brief, request(profile, brief), known = emptyMap(), removed = emptyList())
+    /** A first playlist for [brief]. With [live], it is told what happens while the playlist is made. */
+    suspend fun make(profile: String, brief: Brief, live: ((Live) -> Unit)? = null): Answer<Version> =
+        ask(profile, brief, request(profile, brief), known = emptyMap(), removed = emptyList(), live = live)
 
     /**
      * [current] after [change]. [removed] is every song the listener took out by hand so far; it never comes back.
@@ -143,27 +158,34 @@ class MadeForYou(
             known = current.picks.associateBy { it.key }, removed = removed,
         )
 
-    private suspend fun ask(profile: String, brief: Brief, request: PlaylistRequest, known: Map<String, Pick>, removed: List<Pick>): Answer<Version> {
-        val first = when (val a = client.playlist(request)) {
+    private suspend fun ask(
+        profile: String, brief: Brief, request: PlaylistRequest, known: Map<String, Pick>, removed: List<Pick>, live: ((Live) -> Unit)? = null,
+    ): Answer<Version> {
+        val gone = removed.mapTo(HashSet()) { it.key }
+        // One set of checks for the whole making: a song looked up as it arrived is not looked up again.
+        val checks = Checks(known)
+        val shown = java.util.Collections.synchronizedSet(HashSet<String>())
+        val first = when (val a = fetch(request, checks, gone, shown, live)) {
             is Answer.Ok -> a.value
             else -> @Suppress("UNCHECKED_CAST") return a as Answer<Version>
         }
-        val gone = removed.mapTo(HashSet()) { it.key }
-        var sorted = sort(first.songs, known, gone)
+        var sorted = sort(first.songs, checks, gone)
         var answer = first
         // A change may ask for another length, so after one the answer's own length is what was asked for.
         val wanted = if (request.change.isBlank()) brief.count else first.songs.size.coerceIn(Brief.MIN_COUNT, Brief.MAX_COUNT)
         // Enough fell out (already theirs, or not real) that the playlist is not what was asked for: one top-up.
         if (sorted.missing.size + sorted.owned.size >= TOP_UP_AT || sorted.picks.size < wanted - SHORT_BY) {
-            val again = client.playlist(
+            live?.invoke(Live.Refill)
+            val again = fetch(
                 request(profile, brief).copy(
                     count = wanted, prior = sorted.picks.map(::wire), removed = removed.map(::wire),
                     owned = sorted.owned, missing = sorted.missing,
                 ),
+                checks, gone, shown, live,
             )
             if (again is Answer.Ok) {
-                val seen = sorted.picks.associateBy { it.key } + known
-                val second = sort(again.value.songs, seen, gone + sorted.missing.map { "${it.title.lowercase()}|${it.artist.lowercase()}" })
+                // The checks remember the first answer: its picks keep their lines, and what was not real stays out.
+                val second = sort(again.value.songs, checks, gone)
                 if (second.picks.size >= sorted.picks.size) {
                     sorted = second
                     // The first answer's words describe what was asked; the top-up's only say it filled in.
@@ -175,38 +197,81 @@ class MadeForYou(
         return Answer.Ok(Version(answer.name.ifBlank { DEFAULT_NAME }, answer.did, sorted.picks.take(wanted + 5), answer.allowance, answer.note))
     }
 
-    internal data class Sorted(val picks: List<Pick>, val owned: List<WireSong>, val missing: List<WireSong>)
-
     /**
-     * [songs] against the phone. [known] are picks already checked (kept as they are, line and cover included);
-     * [gone] are keys that must not appear.
+     * Asks the Worker. With [live], the answer is read as it is made: each song is checked against the phone the
+     * moment it arrives, and [live] hears of it, in the order written, once it holds up ([shown] keeps a song from
+     * being told twice).
      */
-    internal suspend fun sort(songs: List<WireSong>, known: Map<String, Pick>, gone: Set<String>): Sorted = coroutineScope {
-        val gate = Semaphore(CHECKS_AT_ONCE)
-        val owned = java.util.Collections.synchronizedList(ArrayList<WireSong>())
-        val missing = java.util.Collections.synchronizedList(ArrayList<WireSong>())
-        val picks = songs.distinctBy { "${it.title.lowercase()}|${it.artist.lowercase()}" }.map { song ->
-            async {
-                val key = "${song.title.lowercase()}|${song.artist.lowercase()}"
-                if (key in gone) return@async null
-                known[key]?.let { return@async it }
-                val row = library.find(song.title, song.artist)
-                when {
-                    row != null && row.mine -> {
-                        if (!song.fromLibrary) owned += WireSong(song.title, song.artist)
-                        Pick(song.title, song.artist, song.why, isNew = false, trackId = row.trackId, art = row.art)
-                    }
-                    row != null -> Pick(song.title, song.artist, song.why, isNew = true, trackId = row.trackId, art = row.art)
-                    else -> when (val found = gate.withPermit { catalog.look(song.title, song.artist) }) {
-                        is PickCatalog.Found.Yes -> Pick(song.title, song.artist, song.why, isNew = true, art = found.art)
-                        PickCatalog.Found.Unknown -> Pick(song.title, song.artist, song.why, isNew = true)
-                        PickCatalog.Found.No -> { missing += WireSong(song.title, song.artist); null }
-                    }
+    private suspend fun fetch(request: PlaylistRequest, checks: Checks, gone: Set<String>, shown: MutableSet<String>, live: ((Live) -> Unit)?): Answer<PlaylistAnswer> {
+        if (live == null) return client.playlist(request)
+        return coroutineScope {
+            val line = Channel<Pair<WireSong, Deferred<Outcome>>>(Channel.UNLIMITED)
+            val shower = launch {
+                for ((song, outcome) in line) {
+                    val pick = outcome.await().pick ?: continue
+                    if (shown.add(pick.key)) live(Live.Landed(pick, song.aside))
                 }
             }
-        }.awaitAll().filterNotNull()
-        Sorted(picks, owned.toList(), missing.toList())
+            val answer = try {
+                client.playlist(request) { wire ->
+                    when (wire) {
+                        is Wire.Thought -> live(Live.Thought(wire.text))
+                        is Wire.Song -> if (key(wire.song) !in gone) line.trySend(wire.song to async { checks.of(wire.song) })
+                    }
+                }
+            } finally {
+                line.close()
+            }
+            shower.join()
+            answer
+        }
     }
+
+    internal data class Sorted(val picks: List<Pick>, val owned: List<WireSong>, val missing: List<WireSong>)
+
+    /** How one song stands against the phone: a [pick], or none when it is [missing]; [owned] when offered as new but theirs. */
+    internal data class Outcome(val pick: Pick?, val owned: Boolean = false, val missing: Boolean = false)
+
+    /**
+     * Songs against the phone, each looked up once. [known] are picks already checked (kept as they are, line and
+     * cover included).
+     */
+    internal inner class Checks(private val known: Map<String, Pick>) {
+        private val gate = Semaphore(CHECKS_AT_ONCE)
+        private val done = ConcurrentHashMap<String, Outcome>()
+
+        suspend fun of(song: WireSong): Outcome {
+            val key = key(song)
+            done[key]?.let { return it }
+            val outcome = known[key]?.let { Outcome(it) } ?: look(song)
+            return done.putIfAbsent(key, outcome) ?: outcome
+        }
+
+        private suspend fun look(song: WireSong): Outcome {
+            val row = library.find(song.title, song.artist)
+            return when {
+                row != null && row.mine -> Outcome(Pick(song.title, song.artist, song.why, isNew = false, trackId = row.trackId, art = row.art), owned = !song.fromLibrary)
+                row != null -> Outcome(Pick(song.title, song.artist, song.why, isNew = true, trackId = row.trackId, art = row.art))
+                else -> when (val found = gate.withPermit { catalog.look(song.title, song.artist) }) {
+                    is PickCatalog.Found.Yes -> Outcome(Pick(song.title, song.artist, song.why, isNew = true, art = found.art))
+                    PickCatalog.Found.Unknown -> Outcome(Pick(song.title, song.artist, song.why, isNew = true))
+                    PickCatalog.Found.No -> Outcome(null, missing = true)
+                }
+            }
+        }
+    }
+
+    /** [songs] against the phone, in order; [gone] are keys that must not appear. */
+    internal suspend fun sort(songs: List<WireSong>, checks: Checks, gone: Set<String>): Sorted = coroutineScope {
+        val all = songs.distinctBy(::key).filter { key(it) !in gone }.map { song -> song to async { checks.of(song) } }.map { (song, outcome) -> song to outcome.await() }
+        Sorted(
+            picks = all.mapNotNull { it.second.pick },
+            owned = all.filter { it.second.owned }.map { WireSong(it.first.title, it.first.artist) },
+            missing = all.filter { it.second.missing }.map { WireSong(it.first.title, it.first.artist) },
+        )
+    }
+
+    private fun key(song: WireSong) = "${song.title.lowercase()}|${song.artist.lowercase()}"
 
     /** The library ids of [picks], in order; a new song gets a stream-only row. A song that cannot be saved is left out. */
     suspend fun persist(picks: List<Pick>): List<Pair<Pick, Long>> = picks.mapNotNull { pick ->

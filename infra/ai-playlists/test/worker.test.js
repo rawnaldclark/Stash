@@ -173,3 +173,79 @@ test("a change may make the playlist longer than the count first asked for, up t
         hooks.ask = real;
     }
 });
+
+/** The events of a server-sent response, as `[name, data]` pairs. */
+async function events(response) {
+    return (await response.text()).split("\n\n").filter(Boolean).map((block) => {
+        const [first, second] = block.split("\n");
+        return [first.replace("event: ", ""), JSON.parse(second.replace("data: ", ""))];
+    });
+}
+const live = (t, body) => new Request("https://x/v1/playlist", { method: "POST", headers: { "X-Stash-Entitlement": t, Accept: "text/event-stream" }, body: JSON.stringify(body) });
+
+test("asked for as a stream, the thinking and each song come as they are written, then the whole answer", async () => {
+    const db = quotaDb();
+    const t = token(privateKey);
+    const usage = { input_tokens: 1000, output_tokens: 2000 };
+    const songs = [{ ...song("Halah", "Mazzy Star"), aside: "Starting {where} you \"loop\"." }, song("Myth", "Beach House", false), song("Halah", "Mazzy Star")];
+    const message = answer(songs, usage);
+    const text = message.content[1].text;
+    const real = hooks.stream;
+    const asked = [];
+    hooks.stream = async (_env, request, on) => {
+        asked.push(request);
+        on({ type: "message_start", message: { usage: { input_tokens: 1000, output_tokens: 1 } } });
+        on({ type: "content_block_delta", delta: { type: "thinking_delta", thinking: "Mazzy Star is the centre. " } });
+        // The answer arrives in pieces that cut through strings and objects.
+        for (let i = 0; i < text.length; i += 7) on({ type: "content_block_delta", delta: { type: "text_delta", text: text.slice(i, i + 7) } });
+        return message;
+    };
+    try {
+        const pending = [];
+        const r = await worker.fetch(live(t, { ask: "Slow songs", profile: PROFILE }), env(db), { waitUntil: (p) => pending.push(p) });
+        assert.equal(r.status, 200);
+        assert.match(r.headers.get("Content-Type"), /text\/event-stream/);
+        const got = await events(r);
+        await Promise.all(pending);
+        assert.deepEqual(got.map((e) => e[0]), ["start", "thought", "song", "song", "done"], "the repeat is not sent");
+        assert.equal(got[1][1].text, "Mazzy Star is the centre. ");
+        assert.deepEqual(got[2][1], { title: "Halah", artist: "Mazzy Star", from_library: true, why: "Liked", aside: "Starting {where} you \"loop\"." });
+        assert.equal(got[3][1].from_library, false);
+        const done = got[4][1];
+        assert.equal(done.name, "Low Lamps");
+        assert.equal(done.songs.length, 2);
+        assert.equal(done.allowance.left, Math.floor((5_000_000 - costMicros(usage)) / 125_000));
+        assert.equal(db.prepare("SELECT micros FROM ai_usage WHERE subject = 'all'").get().micros, costMicros(usage));
+        assert.deepEqual(asked[0].thinking, { type: "adaptive", display: "summarized" });
+        assert.equal(messageRequest(cleaned({ profile: PROFILE }), "m").thinking, undefined, "the plain call asks for no summary");
+    } finally {
+        hooks.stream = real;
+    }
+});
+
+test("a stream that fails says so, and what it had cost by then is counted", async () => {
+    const db = quotaDb();
+    const real = hooks.stream;
+    const original = console.error;
+    console.error = () => {};
+    try {
+        hooks.stream = async (_env, _request, on) => {
+            on({ type: "message_start", message: { usage: { input_tokens: 1000, output_tokens: 1 } } });
+            on({ type: "content_block_delta", delta: { type: "text_delta", text: "x".repeat(300) } });
+            throw Object.assign(new Error("gone"), { status: 529 });
+        };
+        const pending = [];
+        let got = await events(await worker.fetch(live(token(privateKey), { profile: PROFILE }), env(db), { waitUntil: (p) => pending.push(p) }));
+        await Promise.all(pending);
+        assert.deepEqual(got.map((e) => e[0]), ["start", "error"]);
+        assert.equal(got[1][1].error, "ai_failed");
+        assert.equal(db.prepare("SELECT micros FROM ai_usage WHERE subject = 'all'").get().micros, 1000 * 4 + 100 * 20);
+        // A supporter over their month is still told so plainly, before any stream.
+        const t = token(privateKey);
+        db.prepare("INSERT INTO ai_usage (month, subject, micros, n) VALUES (?, ?, 5000000, 40)").run(new Date().toISOString().slice(0, 7), "t:" + tidOf(t));
+        assert.equal((await worker.fetch(live(t, { profile: PROFILE }), env(db))).status, 429);
+    } finally {
+        hooks.stream = real;
+        console.error = original;
+    }
+});
