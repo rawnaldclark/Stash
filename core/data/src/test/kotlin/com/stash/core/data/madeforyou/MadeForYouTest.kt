@@ -1,0 +1,151 @@
+package com.stash.core.data.madeforyou
+
+import com.google.common.truth.Truth.assertThat
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+
+class MadeForYouTest {
+
+    private val server = MockWebServer()
+    private var token: String? = "tok"
+
+    /** title -> (id, mine) */
+    private val library = mapOf("halah" to (1L to true), "glue" to (2L to true), "myth" to (3L to false))
+    private val unreal = setOf("nope", "nope 2", "nope 3")
+    private val looked = mutableListOf<String>()
+    private val saved = mutableListOf<String>()
+    private lateinit var made: MadeForYou
+
+    @Before fun setUp() {
+        server.start()
+        val client = MadeForYouClient(OkHttpClient(), MadeForYouConfig(server.url("/").toString().trimEnd('/'))) { token }
+        made = MadeForYou(
+            client = client,
+            library = { title, _ -> library[title.lowercase()]?.let { PickLibrary.Owned(it.first, it.second, "art-${it.first}") } },
+            catalog = { title, _ ->
+                looked += title
+                when {
+                    title.lowercase() in unreal -> PickCatalog.Found.No
+                    title == "Offline" -> PickCatalog.Found.Unknown
+                    else -> PickCatalog.Found.Yes("https://art/$title")
+                }
+            },
+            save = { saved += it.title; 100L + saved.size },
+            createPlaylist = { _, ids -> ids.sum() },
+        )
+    }
+
+    @After fun tearDown() = server.shutdown()
+
+    private fun song(title: String, mine: Boolean, why: String = "why $title") =
+        """{"title":"$title","artist":"A","from_library":$mine,"why":"$why"}"""
+
+    private fun answer(vararg songs: String, did: String = "", left: Int = 39) = MockResponse().setHeader("Content-Type", "application/json")
+        .setBody("""{"name":"Low Lamps","did":"$did","songs":[${songs.joinToString(",")}],"allowance":{"left":$left,"of":40,"resets_at":9}}""")
+
+    private val brief = Brief("Slow songs", lean = listOf("Slowdive"), avoid = listOf("Bicep"), count = 4)
+
+    @Test fun `picks are sorted against the phone, and the request carries the summary and the brief`() = runBlocking {
+        server.enqueue(answer(song("Halah", true), song("Glue", false), song("Myth", false), song("Alison", false), song("Offline", false)))
+
+        val v = (made.make("the summary of listening, long enough", brief) as Answer.Ok).value
+
+        assertThat(v.name).isEqualTo("Low Lamps")
+        assertThat(v.allowance?.left).isEqualTo(39)
+        assertThat(v.picks.map { Triple(it.title, it.isNew, it.trackId) }).containsExactly(
+            Triple("Halah", false, 1L),
+            Triple("Glue", false, 2L), // offered as new, but theirs
+            Triple("Myth", true, 3L), // a row an earlier new song left: still new, and not looked up again
+            Triple("Alison", true, null),
+            Triple("Offline", true, null), // the catalog did not answer: kept
+        ).inOrder()
+        assertThat(v.picks[3].art).isEqualTo("https://art/Alison")
+        assertThat(looked).containsExactly("Alison", "Offline")
+        val req = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertThat(req.path).isEqualTo("/v1/playlist")
+        assertThat(req.getHeader("X-Stash-Entitlement")).isEqualTo("tok")
+        val body = req.body.readUtf8()
+        assertThat(body).contains(""""profile":"the summary of listening, long enough"""")
+        assertThat(body).contains(""""ask":"Slow songs"""")
+        assertThat(body).contains(""""lean":["Slowdive"]""")
+        assertThat(body).contains(""""avoid":["Bicep"]""")
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    @Test fun `enough picks that are not real or already theirs get one top-up, told which`() = runBlocking {
+        server.enqueue(answer(song("Halah", true), song("Glue", false), song("Nope", false), song("Nope 2", false), song("Alison", false)))
+        server.enqueue(answer(song("Halah", true), song("Glue", true), song("Alison", false), song("Sugar", false), song("Nope 3", false), did = "Filled it up", left = 38))
+
+        val v = (made.make("the summary of listening, long enough", brief) as Answer.Ok).value
+
+        assertThat(v.picks.map { it.title }).containsExactly("Halah", "Glue", "Alison", "Sugar").inOrder()
+        assertThat(v.did).isEmpty()
+        assertThat(v.allowance?.left).isEqualTo(38)
+        server.takeRequest()
+        val second = server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()
+        assertThat(second).contains(""""owned":[{"title":"Glue","artist":"A"}]""")
+        assertThat(second).contains(""""missing":[{"title":"Nope","artist":"A"},{"title":"Nope 2","artist":"A"}]""")
+        assertThat(second).contains(""""prior":[{"title":"Halah","artist":"A","from_library":true},{"title":"Glue","artist":"A","from_library":true},{"title":"Alison","artist":"A"}]""")
+        // Alison was checked for the first answer and is not looked up again.
+        assertThat(looked.count { it == "Alison" }).isEqualTo(1)
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test fun `a change keeps untouched songs as they were and never brings back a removed one`() = runBlocking {
+        val current = Version("Low Lamps", "", listOf(
+            Pick("Halah", "A", "the first line", isNew = false, trackId = 1, art = "art-1"),
+            Pick("Alison", "A", "kept line", isNew = true, art = "https://art/Alison"),
+        ), null)
+        val removed = listOf(Pick("Sugar", "A", "", isNew = true))
+        server.enqueue(answer(song("Halah", true, "rewritten"), song("Alison", false, "rewritten"), song("Sugar", false), song("Katy Song", false), did = "Added a slower one"))
+
+        val v = (made.change("the summary of listening, long enough", brief, current, "Calmer", removed) as Answer.Ok).value
+
+        assertThat(v.did).isEqualTo("Added a slower one")
+        assertThat(v.picks.map { it.title to it.why }).containsExactly("Halah" to "the first line", "Alison" to "kept line", "Katy Song" to "why Katy Song").inOrder()
+        assertThat(looked).containsExactly("Katy Song")
+        val body = server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()
+        assertThat(body).contains(""""change":"Calmer"""")
+        assertThat(body).contains(""""removed":[{"title":"Sugar","artist":"A"}]""")
+    }
+
+    @Test fun `the worker's refusals are told apart`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"not_supporter"}"""))
+        server.enqueue(MockResponse().setResponseCode(429).setBody("""{"error":"allowance_used","allowance":{"left":0,"of":40,"resets_at":5}}"""))
+        server.enqueue(MockResponse().setResponseCode(429).setBody("""{"error":"month_full"}"""))
+        server.enqueue(MockResponse().setResponseCode(429).setBody("""{"error":"slow_down"}"""))
+        server.enqueue(MockResponse().setResponseCode(502).setBody("""{"error":"ai_failed"}"""))
+        server.enqueue(MockResponse().setBody("""{"allowance":{"left":12,"of":40,"resets_at":5}}"""))
+
+        assertThat(made.make("p", brief)).isEqualTo(Answer.NotSupporter)
+        assertThat(made.make("p", brief)).isEqualTo(Answer.AllowanceUsed(Allowance(0, 40, 5)))
+        assertThat(made.make("p", brief)).isEqualTo(Answer.MonthFull)
+        assertThat(made.make("p", brief)).isEqualTo(Answer.SlowDown)
+        assertThat(made.make("p", brief)).isEqualTo(Answer.Failed)
+        assertThat(made.allowance()).isEqualTo(Answer.Ok(Allowance(12, 40, 5)))
+        token = null
+        assertThat(made.make("p", brief)).isEqualTo(Answer.NotSupporter)
+        assertThat(server.requestCount).isEqualTo(6)
+    }
+
+    @Test fun `keeping saves the new songs and makes a playlist in order`() = runBlocking {
+        val id = made.keep("Low Lamps", listOf(Pick("Halah", "A", "", isNew = false, trackId = 1), Pick("Alison", "A", "", isNew = true), Pick("Myth", "A", "", isNew = true, trackId = 3)))
+
+        assertThat(saved).containsExactly("Alison")
+        assertThat(id).isEqualTo(1L + 101L + 3L)
+    }
+
+    @Test fun `upload-style names are left out of the summary`() {
+        assertThat(ListeningSummary.clean("Fade Into You")).isTrue()
+        assertThat(ListeningSummary.clean("Sigur Rós")).isTrue()
+        assertThat(ListeningSummary.clean("【MV】★ full album ★ 2019 ▶▶ [HD]")).isFalse()
+        assertThat(ListeningSummary.clean("x".repeat(71))).isFalse()
+        assertThat(ListeningSummary.clean(" ")).isFalse()
+    }
+}

@@ -2,6 +2,10 @@ name = "stash-playlists"
 main = "src/index.js"
 compatibility_date = "2026-10-01"
 
+# Where the app reaches it (app/build.gradle.kts, playlistsReleaseBaseUrl). `custom_domain = true` makes
+# `wrangler deploy` create the DNS record and certificate, as for home.stashfm.app (infra/home-relay).
+routes = [{ pattern = "playlists.stashfm.app", custom_domain = true }]
+
 # Secret: ANTHROPIC_API_KEY (`wrangler secret put ANTHROPIC_API_KEY`). NOT committed. Without it every route
 # answers 503 not_configured.
 

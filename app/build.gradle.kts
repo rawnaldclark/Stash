@@ -128,6 +128,14 @@ val syncDebugCleartextHost: String? =
 // 127.0.0.1 and localhost. StashApplication applies it (ShareConfig.apiOverride).
 val shareDebugBaseUrl: String = localProperties.getProperty("share.baseUrl").orEmpty().trim().trimEnd('/')
 
+// "Made for you" (supporter playlists): the playlists Worker (infra/ai-playlists). Debug builds can point at one under
+// `wrangler dev` on this PC: `playlists.baseUrl=http://127.0.0.1:8813` in local.properties (or the environment variable
+// STASH_PLAYLISTS_BASE_URL), reached over `adb reverse tcp:8813 tcp:8813`.
+val playlistsReleaseBaseUrl = "https://playlists.stashfm.app"
+val playlistsDebugBaseUrl: String =
+    (localProperties.getProperty("playlists.baseUrl") ?: System.getenv("STASH_PLAYLISTS_BASE_URL")).orEmpty().trim().trimEnd('/')
+        .ifEmpty { playlistsReleaseBaseUrl }
+
 /**
  * The debug build's network security config: the main one (no cleartext anywhere), plus cleartext for exactly the
  * host of `sync.baseUrl` when that is an http:// address (a Worker under `wrangler dev` on this PC).
@@ -231,6 +239,7 @@ android {
     buildTypes {
         release {
             buildConfigField("String", "SYNC_BASE_URL", "\"$syncReleaseBaseUrl\"")
+            buildConfigField("String", "PLAYLISTS_BASE_URL", "\"$playlistsReleaseBaseUrl\"")
             buildConfigField("String", "SHARE_BASE_URL", "\"\"")
             buildConfigField("Boolean", "WEB_LINK_ENABLED", "true")
             // Stash accounts: on in release (the owner approved the release that ships them).
@@ -263,6 +272,7 @@ android {
         }
         debug {
             buildConfigField("String", "SYNC_BASE_URL", "\"$syncDebugBaseUrl\"")
+            buildConfigField("String", "PLAYLISTS_BASE_URL", "\"$playlistsDebugBaseUrl\"")
             buildConfigField("String", "SHARE_BASE_URL", "\"$shareDebugBaseUrl\"")
             buildConfigField("Boolean", "WEB_LINK_ENABLED", "true")
             buildConfigField("Boolean", "ACCOUNTS_ENABLED", "true")
