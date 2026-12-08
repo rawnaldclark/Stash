@@ -158,7 +158,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
         val covers = when (state.stage) {
             Stage.Result -> state.version?.picks.orEmpty().mapNotNull { it.art }.distinct().take(2)
             // While it is made, the colour follows what was just chosen (every few songs, so it does not flicker).
-            Stage.Building -> state.making.landed.let { l -> listOfNotNull(l.getOrNull((l.size - 1) / 5 * 5)?.art).ifEmpty { state.read?.covers.orEmpty().take(1) } }
+            Stage.Building -> state.making.pile.let { l -> listOfNotNull(l.getOrNull((l.size - 1) / 5 * 5)?.art).ifEmpty { state.read?.covers.orEmpty().take(1) } }
             else -> state.read?.covers.orEmpty().take(3)
         }
         Backdrop(covers)
@@ -527,7 +527,7 @@ private fun SourceImage(source: Source, size: Dp, modifier: Modifier = Modifier)
 @Composable
 private fun Making(state: MadeForYouUiState) {
     val making = state.making
-    val landed = making.landed
+    val landed = making.pile
     val count = making.count
     // What was thought arrives in bursts; it is written out at a reader's pace, faster when it falls behind.
     val target by rememberUpdatedState(making.thinking.length)
@@ -577,6 +577,8 @@ private fun Making(state: MadeForYouUiState) {
                 val pick = landed[i]
                 key(pick.key) { Dropped(pick.art, side, i) }
             }
+            // The next few, unseen, so their covers are loaded by the time they drop.
+            making.next.forEach { pick -> key("next:" + pick.key) { Sleeve(pick.art, side, Modifier.graphicsLayer { alpha = 0f }, corner = 12.dp) } }
         }
 
         Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp).height(78.dp), horizontalAlignment = Alignment.CenterHorizontally) {

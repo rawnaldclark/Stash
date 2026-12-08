@@ -32,6 +32,8 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,9 +57,22 @@ data class Claim(val email: String = "", val code: String = "", val sent: Boolea
 
 /**
  * The making screen as it stands: what has been thought so far (one thought to a line or a sentence), and the songs
- * chosen so far, in order.
+ * chosen so far, in order. Songs arrive faster than they can be looked at, so [shown] of them are on the pile and
+ * the rest wait their turn.
  */
-data class Making(val thinking: String = "", val landed: List<Pick> = emptyList(), val refilling: Boolean = false, val count: Int = Brief.DEFAULT_COUNT) {
+data class Making(
+    val thinking: String = "",
+    val landed: List<Pick> = emptyList(),
+    val shown: Int = 0,
+    val refilling: Boolean = false,
+    val count: Int = Brief.DEFAULT_COUNT,
+) {
+    /** The songs on the pile. */
+    val pile: List<Pick> get() = landed.take(shown)
+
+    /** The next few to drop, so their covers can be loaded before they do. */
+    val next: List<Pick> get() = landed.drop(shown).take(3)
+
     fun after(event: Live): Making = when (event) {
         is Live.Thought -> copy(thinking = (thinking + event.text).takeLast(MAX_THINKING))
         is Live.Landed -> copy(landed = landed + event.pick, thinking = if (event.aside.isBlank()) thinking else say(event.aside))
@@ -255,7 +270,21 @@ class MadeForYouViewModel @Inject constructor(
                 count = s.count, balance = s.balance.wire,
                 around = around.mapNotNull { src -> src.playlistId?.let { id -> aroundList(src.name, id) } },
             )
+            // Songs drop onto the pile one at a time, however fast they arrive; quicker once the answer is whole.
+            var whole = false
+            val pacer = launch {
+                while (true) {
+                    val m = _state.value.making
+                    if (m.shown < m.landed.size) {
+                        _state.update { it.copy(making = it.making.copy(shown = it.making.shown + 1)) }
+                        delay(if (whole) DROP_FAST_MS else DROP_MS)
+                    } else delay(50)
+                }
+            }
             val answer = made.make(read.text, brief) { event -> _state.update { it.copy(making = it.making.after(event)) } }
+            whole = true
+            if (answer is Answer.Ok) withTimeoutOrNull(DRAIN_MS) { while (_state.value.making.let { it.shown < it.landed.size }) delay(50) }
+            pacer.cancel()
             when (answer) {
                 is Answer.Ok -> _state.update { it.copy(stage = Stage.Result, versions = listOf(answer.value), at = 0, allowance = answer.value.allowance ?: it.allowance) }
                 else -> refused(answer, back = Stage.Ask)
@@ -407,6 +436,11 @@ class MadeForYouViewModel @Inject constructor(
 
     companion object {
         private const val KEY_SEEN = "first_seen"
+
+        /** Between two songs dropping onto the pile; once the answer is whole; and how long the rest may take. */
+        private const val DROP_MS = 400L
+        private const val DROP_FAST_MS = 130L
+        private const val DRAIN_MS = 4_000L
         private const val MAX_ASK = 600
         private const val MAX_CHANGE = 400
         private const val MAX_AROUND = 8
