@@ -1,16 +1,23 @@
 package com.stash.feature.library.madeforyou
 
 import android.content.Context
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.db.dao.ArtistImageDao
 import com.stash.core.data.madeforyou.Allowance
 import com.stash.core.data.madeforyou.Answer
+import com.stash.core.data.madeforyou.AroundList
 import com.stash.core.data.madeforyou.Brief
 import com.stash.core.data.madeforyou.ListeningSummary
 import com.stash.core.data.madeforyou.MadeForYou
 import com.stash.core.data.madeforyou.Pick
+import com.stash.core.data.madeforyou.SavedPick
+import com.stash.core.data.madeforyou.SavedPlaylist
+import com.stash.core.data.madeforyou.SavedPlaylists
 import com.stash.core.data.madeforyou.Version
+import com.stash.core.data.madeforyou.WireSong
+import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.supporter.ClaimResult
 import com.stash.core.data.supporter.SupporterRepository
 import com.stash.core.media.PlayerRepository
@@ -32,19 +39,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Which part of "Made for you" is on screen. */
+/** Which part of the screen is showing. */
 enum class Stage { Loading, Offer, First, Ask, Building, Result }
 
-/** A starting point on the ask screen. [words] is what picking it asks for. */
-enum class Tile(val title: String, val words: String) {
-    Forgotten("Forgotten likes", "songs I loved and forgot about"),
-    OnRepeat("On repeat", "more like what I have on repeat"),
-    NewNear("New near you", "new songs close to what I play"),
-    Skips("Your skips", "nothing like what I skip"),
-}
+/** Whose songs the playlist is made of: the listener's own, both, or only ones new to them. */
+enum class Balance(val label: String, val wire: String) { Mine("Mine", "mine"), Blend("Blend", "blend"), New("New", "new") }
 
-/** An artist on the ask screen: 0 untouched, 1 leaned on, 2 left out. */
-data class Face(val name: String, val image: String?, val mode: Int = 0)
+/** Something to build the playlist around: an artist, or one of the listener's playlists ([playlistId] set). */
+data class Source(val name: String, val image: String?, val sub: String = "", val playlistId: Long? = null) {
+    val key: String get() = (if (playlistId != null) "p:$playlistId" else "a:") + name.lowercase()
+}
 
 /** Where the supporter claim is: asking for the email, or for the emailed code. */
 data class Claim(val email: String = "", val code: String = "", val sent: Boolean = false, val busy: Boolean = false, val note: String? = null)
@@ -54,26 +58,46 @@ data class MadeForYouUiState(
     val allowance: Allowance? = null,
     val read: ListeningSummary.Read? = null,
     val ask: String = "",
-    val tiles: Set<Tile> = emptySet(),
-    val faces: List<Face> = emptyList(),
+    /** What was picked to build around. */
+    val around: List<Source> = emptyList(),
+    val artists: List<Source> = emptyList(),
+    val playlists: List<Source> = emptyList(),
+    /** The picker is open. */
+    val picking: Boolean = false,
+    /** The picker's tab: 0 artists, 1 the listener's playlists. */
+    val tab: Int = 0,
+    val query: String = "",
+    val count: Int = Brief.DEFAULT_COUNT,
+    val balance: Balance = Balance.Blend,
     val versions: List<Version> = emptyList(),
     /** The version shown. */
     val at: Int = 0,
     /** A change is being made to the shown version. */
     val changing: Boolean = false,
     val draft: String = "",
-    /** The shown playlist is saved in the library. */
-    val kept: Boolean = false,
-    /** Lines of the building screen already done. */
+    /** The shown playlist, as it is on screen, is saved in the library. */
+    val saved: Boolean = false,
+    /** The saving is under way. */
+    val saving: Boolean = false,
+    /** Which line of the making screen is showing. */
     val step: Int = 0,
     val message: String? = null,
     val claim: Claim? = null,
 ) {
     val version: Version? get() = versions.getOrNull(at)
 
-    /** What the field shows: what was typed, else the picked tiles' words. */
-    val asked: String get() = ask.ifBlank { tiles.joinToString(", ") { it.words }.replaceFirstChar { it.uppercase() } }
-    val canMake: Boolean get() = read?.thin == false && (asked.isNotBlank() || faces.any { it.mode == 1 })
+    /** The picker's rows for its tab and what is typed. */
+    val rows: List<Source>
+        get() = (if (tab == 0) artists else playlists).let { all ->
+            val q = query.trim()
+            if (q.isEmpty()) all.take(60) else all.filter { it.name.contains(q, ignoreCase = true) }.take(60)
+        }
+
+    /** An artist typed that the library does not have: offered as it was typed. */
+    val typed: Source?
+        get() = query.trim().takeIf { tab == 0 && it.length >= 2 && artists.none { a -> a.name.equals(it, ignoreCase = true) } }?.let { Source(it, null, "Not in your Stash yet") }
+
+    val canMake: Boolean get() = read?.thin == false
 }
 
 @HiltViewModel
@@ -82,7 +106,10 @@ class MadeForYouViewModel @Inject constructor(
     private val summary: ListeningSummary,
     private val supporter: SupporterRepository,
     private val artistImages: ArtistImageDao,
+    private val music: MusicRepository,
+    private val savedPlaylists: SavedPlaylists,
     private val player: PlayerRepository,
+    savedState: SavedStateHandle,
     @ApplicationContext context: Context,
 ) : ViewModel() {
 
@@ -90,28 +117,62 @@ class MadeForYouViewModel @Inject constructor(
     private val _state = MutableStateFlow(MadeForYouUiState())
     val state: StateFlow<MadeForYouUiState> = _state.asStateFlow()
 
+    /** A saved playlist to open, from Home. */
+    private val opening: Long? = savedState.get<Long>("playlistId")?.takeIf { it > 0 }
+
     /** Every song taken out by hand since the playlist was made: none of them comes back in a change. */
     private var removed: List<Pick> = emptyList()
     private var work: Job? = null
     private var playlistId: Long? = null
+
+    /** What the shown playlist was made from; a change is asked for against it. */
+    private var brief: Brief = Brief("")
 
     init {
         viewModelScope.launch {
             // Read from this phone only; the offer shows its covers before anyone is a supporter.
             val read = summary.read()
             val images = artistImages.observeAll().first().associate { it.artistName.lowercase() to it.imageUrl }
-            _state.update { s -> s.copy(read = read, faces = read.artistsLately.map { Face(it, images[it.lowercase()]) }) }
+            val lists = attempt { music.getAllPlaylists().first() }.orEmpty()
+                .filter { it.isActive && it.trackCount > 0 && it.sourceId != DOWNLOADS_MIX && !it.sourceId.startsWith(MadeForYou.SOURCE_PREFIX) }
+                .map { Source(it.name, it.artUrl, songs(it.trackCount), it.id) }
+            _state.update { it.copy(read = read, artists = read.artists.map { name -> Source(name, images[name.lowercase()]) }, playlists = lists) }
             if (supporter.tokenNow() == null) _state.update { it.copy(stage = Stage.Offer) } else enter()
         }
     }
 
-    /** A supporter comes in: the first-time note once, then the ask screen. */
+    /** A supporter comes in: the first-time note once, then a saved playlist if one was asked for, else the ask. */
     private suspend fun enter() {
-        _state.update { it.copy(stage = if (prefs.getBoolean(KEY_SEEN, false)) Stage.Ask else Stage.First, claim = null, message = null) }
+        val seen = prefs.getBoolean(KEY_SEEN, false)
+        val saved = opening?.takeIf { seen && _state.value.versions.isEmpty() }?.let { savedPlaylists.get(it) ?: fromLibrary(it) }
+        if (saved != null) show(saved)
+        else _state.update { it.copy(stage = if (seen) Stage.Ask else Stage.First, claim = null, message = null) }
         when (val a = made.allowance()) {
             is Answer.Ok -> _state.update { it.copy(allowance = a.value) }
             Answer.NotSupporter -> _state.update { it.copy(stage = Stage.Offer) }
             else -> Unit
+        }
+    }
+
+    /** A saved playlist whose reasons are gone (a restored backup): its songs, as the library has them. */
+    private suspend fun fromLibrary(id: Long): SavedPlaylist? {
+        val playlist = attempt { music.getPlaylistWithTracks(id) }?.takeIf { it.tracks.isNotEmpty() } ?: return null
+        return SavedPlaylist(
+            playlistId = id, name = playlist.name,
+            picks = playlist.tracks.map { SavedPick(it.title, it.artist, trackId = it.id, art = it.albumArtPath?.takeIf(String::isNotBlank) ?: it.albumArtUrl) },
+        )
+    }
+
+    private fun show(saved: SavedPlaylist) {
+        playlistId = saved.playlistId
+        removed = emptyList()
+        brief = Brief(saved.ask, lean = saved.lean, count = saved.count, balance = saved.balance)
+        val picks = saved.picks.map { Pick(it.title, it.artist, it.why, it.isNew, it.trackId, it.art) }
+        _state.update {
+            it.copy(
+                stage = Stage.Result, claim = null, message = null, versions = listOf(Version(saved.name, "", picks, null, saved.note)), at = 0,
+                saved = true, count = saved.count, balance = Balance.entries.firstOrNull { b -> b.wire == saved.balance } ?: Balance.Blend,
+            )
         }
     }
 
@@ -120,37 +181,70 @@ class MadeForYouViewModel @Inject constructor(
         _state.update { it.copy(stage = Stage.Ask) }
     }
 
-    fun setAsk(text: String) = _state.update { it.copy(ask = text.take(MAX_ASK), tiles = if (text.isBlank()) it.tiles else emptySet()) }
-
-    /** A tile writes its words into an empty field; typing takes the field back ([setAsk]). */
-    fun flip(tile: Tile) = _state.update { it.copy(ask = "", tiles = if (tile in it.tiles) it.tiles - tile else it.tiles + tile) }
-
-    fun cycle(name: String) = _state.update { s -> s.copy(faces = s.faces.map { if (it.name == name) it.copy(mode = (it.mode + 1) % 3) else it }) }
+    fun setAsk(text: String) = _state.update { it.copy(ask = text.take(MAX_ASK)) }
 
     fun setDraft(text: String) = _state.update { it.copy(draft = text.take(MAX_CHANGE)) }
 
     fun dismissMessage() = _state.update { it.copy(message = null) }
 
-    private fun brief(s: MadeForYouUiState) =
-        Brief(ask = s.asked, lean = s.faces.filter { it.mode == 1 }.map { it.name }, avoid = s.faces.filter { it.mode == 2 }.map { it.name })
+    fun fewer() = _state.update { it.copy(count = (it.count - 1).coerceAtLeast(Brief.MIN_COUNT)) }
 
-    fun make() {
+    fun more() = _state.update { it.copy(count = (it.count + 1).coerceAtMost(Brief.MAX_COUNT)) }
+
+    fun setBalance(balance: Balance) = _state.update { it.copy(balance = balance) }
+
+    // ── What to build it around ─────────────────────────────────────────────────────────────────
+
+    fun openPicker() = _state.update { it.copy(picking = true, query = "") }
+
+    fun closePicker() = _state.update { it.copy(picking = false, query = "") }
+
+    fun setTab(tab: Int) = _state.update { it.copy(tab = tab, query = "") }
+
+    fun setQuery(text: String) = _state.update { it.copy(query = text.take(80)) }
+
+    /** Adds [source], or takes it out when it is already in. */
+    fun toggle(source: Source) = _state.update { s ->
+        if (s.around.any { it.key == source.key }) s.copy(around = s.around.filter { it.key != source.key })
+        else if (s.around.size >= MAX_AROUND) s.copy(message = "That's as many as it can build around.")
+        else s.copy(around = s.around + source)
+    }
+
+    // ── Making and changing ─────────────────────────────────────────────────────────────────────
+
+    /** Makes a playlist from what is on the ask screen. With [surprise], what was typed and picked is left out. */
+    fun make(surprise: Boolean = false) {
         val s = _state.value
         val read = s.read ?: return
         if (!s.canMake || work?.isActive == true) return
         removed = emptyList()
         playlistId = null
-        _state.update { it.copy(stage = Stage.Building, step = 0, versions = emptyList(), at = 0, kept = false, message = null) }
+        _state.update { it.copy(stage = Stage.Building, step = 0, versions = emptyList(), at = 0, saved = false, picking = false, message = null) }
         work = viewModelScope.launch {
             // The lines tick over while the answer is on its way; the last one waits for it.
             val ticker = launch { repeat(BUILD_LINES - 1) { delay(STEP_MS); _state.update { it.copy(step = it.step + 1) } } }
-            val answer = made.make(read.text, brief(s))
+            val around = if (surprise) emptyList() else s.around
+            brief = Brief(
+                ask = if (surprise) "" else s.ask.trim(),
+                lean = around.filter { it.playlistId == null }.map { it.name },
+                count = s.count, balance = s.balance.wire,
+                around = around.mapNotNull { src -> src.playlistId?.let { id -> aroundList(src.name, id) } },
+            )
+            val answer = made.make(read.text, brief)
             ticker.cancel()
             when (answer) {
                 is Answer.Ok -> _state.update { it.copy(stage = Stage.Result, versions = listOf(answer.value), at = 0, allowance = answer.value.allowance ?: it.allowance) }
                 else -> refused(answer, back = Stage.Ask)
             }
         }
+    }
+
+    /** Some of a playlist's songs, for the request: enough to show what the playlist is. */
+    private suspend fun aroundList(name: String, id: Long): AroundList? {
+        val tracks = attempt { music.getPlaylistWithTracks(id) }?.tracks.orEmpty()
+        val songs = tracks.filter { ListeningSummary.clean(it.title) && ListeningSummary.clean(it.artist) }.shuffled().take(AROUND_SONGS)
+            .map { WireSong(it.title, it.artist, fromLibrary = true) }
+        return AroundList(name, songs).takeIf { songs.isNotEmpty() }
     }
 
     /** Asks for [text] to be done to the shown version; later versions are dropped, as with an undo history. */
@@ -162,12 +256,13 @@ class MadeForYouViewModel @Inject constructor(
         if (ask.isEmpty() || s.changing) return
         _state.update { it.copy(changing = true, draft = "", message = null) }
         work = viewModelScope.launch {
-            when (val answer = made.change(read.text, brief(s), current, ask, removed)) {
+            when (val answer = made.change(read.text, brief, current, ask, removed)) {
                 is Answer.Ok -> {
                     // The playlist keeps the name it was given first; a change to its songs is not a new playlist.
-                    val v = answer.value.let { it.copy(name = current.name, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase)) }
-                    playlistId = null
-                    _state.update { it.copy(changing = false, versions = it.versions.take(it.at + 1) + v, at = it.at + 1, kept = false, allowance = v.allowance ?: it.allowance) }
+                    val v = answer.value.let {
+                        it.copy(name = current.name, note = it.note.ifBlank { current.note }, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase))
+                    }
+                    _state.update { it.copy(changing = false, versions = it.versions.take(it.at + 1) + v, at = it.at + 1, saved = false, allowance = v.allowance ?: it.allowance) }
                 }
                 else -> refused(answer, back = Stage.Result)
             }
@@ -186,36 +281,48 @@ class MadeForYouViewModel @Inject constructor(
         }
     }
 
-    fun show(version: Int) = _state.update { if (version in it.versions.indices && !it.changing) it.copy(at = version, kept = false) else it }
+    /** Goes back one version (an undo of the last change). */
+    fun undo() = _state.update { if (it.at > 0 && !it.changing) it.copy(at = it.at - 1, saved = false) else it }
 
     /** Takes [pick] out of the shown version. No request is made; the next change is told it is gone. */
     fun drop(pick: Pick) {
         removed = removed + pick
-        playlistId = null
         _state.update { s ->
             val v = s.version ?: return@update s
-            s.copy(versions = s.versions.toMutableList().also { it[s.at] = v.copy(picks = v.picks.filter { p -> p.key != pick.key }) }, kept = false)
+            s.copy(versions = s.versions.toMutableList().also { it[s.at] = v.copy(picks = v.picks.filter { p -> p.key != pick.key }) }, saved = false)
         }
     }
 
-    fun play(from: Pick? = null) {
+    fun play(from: Pick? = null, shuffled: Boolean = false) {
         val v = _state.value.version ?: return
         viewModelScope.launch {
-            val tracks = attempt { made.tracks(v.picks) } ?: return@launch
+            val tracks = attempt { made.tracks(v.picks) }?.let { if (shuffled) it.shuffled() else it } ?: return@launch
             if (tracks.isEmpty()) return@launch
             val start = from?.let { f -> tracks.indexOfFirst { it.title == f.title && it.artist == f.artist } }?.coerceAtLeast(0) ?: 0
-            player.setQueue(tracks, start, playlistId?.let { PlaybackSource.Playlist(it, v.name) } ?: PlaybackSource.Unknown)
+            player.setQueue(tracks, start, playlistId?.takeIf { _state.value.saved }?.let { PlaybackSource.Playlist(it, v.name) } ?: PlaybackSource.Unknown)
         }
     }
 
+    /** Saves the shown playlist to the library: a new playlist the first time, the same one after a change. */
     fun keep() {
         val s = _state.value
         val v = s.version ?: return
-        if (s.kept) return
-        _state.update { it.copy(kept = true) }
+        if (s.saved || s.saving) return
+        _state.update { it.copy(saving = true) }
         viewModelScope.launch {
-            val id = attempt { made.keep(v.name, v.picks) }
-            if (id == null) _state.update { it.copy(kept = false, message = "Couldn't save the playlist.") } else playlistId = id
+            val id = attempt { made.keep(v.name, v.picks, existing = playlistId) }
+            if (id == null) {
+                _state.update { it.copy(saving = false, message = "Couldn't save the playlist.") }
+                return@launch
+            }
+            playlistId = id
+            savedPlaylists.put(
+                SavedPlaylist(
+                    playlistId = id, name = v.name, note = v.note, ask = brief.ask, lean = brief.lean, count = brief.count, balance = brief.balance,
+                    picks = v.picks.map { SavedPick(it.title, it.artist, it.why, it.isNew, it.trackId, it.art) },
+                ),
+            )
+            _state.update { it.copy(saving = false, saved = true) }
         }
     }
 
@@ -275,12 +382,19 @@ class MadeForYouViewModel @Inject constructor(
     }
 
     companion object {
-        /** Lines on the building screen. */
+        /** Lines on the making screen. */
         const val BUILD_LINES = 5
         private const val STEP_MS = 3_500L
         private const val KEY_SEEN = "first_seen"
         private const val MAX_ASK = 600
         private const val MAX_CHANGE = 400
+        private const val MAX_AROUND = 8
+
+        /** Songs of a playlist sent with a request (the Worker takes 60). */
+        private const val AROUND_SONGS = 50
+        private const val DOWNLOADS_MIX = "stash_downloads_mix"
+
+        internal fun songs(n: Int): String = if (n == 1) "1 song" else "%,d songs".format(n)
 
         internal fun resetDay(a: Allowance?): String =
             a?.resetsAt?.takeIf { it > 0 }?.let { DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()).format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())) }

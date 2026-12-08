@@ -18,14 +18,15 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { supporterOf } from "./entitlement.js";
-import { DEFAULT_COUNT, messageRequest, playlistOf } from "./prompt.js";
+import { DEFAULT_COUNT, MAX_COUNT, messageRequest, playlistOf } from "./prompt.js";
 
 const DEFAULT_MODEL = "claude-opus-5-5";
 const DEFAULT_MONTHLY_MICROS = 5_000_000;
 const DEFAULT_GLOBAL_MICROS = 100_000_000;
 /** What one playlist is counted as when the app shows "N left": the first answer plus a top-up, measured 12-08. */
 const PLAYLIST_MICROS = 125_000;
-const MAX_BODY_BYTES = 96 * 1024;
+const MAX_BODY_BYTES = 128 * 1024;
+const BALANCES = ["mine", "blend", "new"];
 const MAX_PROFILE_CHARS = 40_000;
 
 /**
@@ -97,12 +98,15 @@ export function cleaned(raw) {
     if (!raw || typeof raw !== "object") return null;
     const profile = typeof raw.profile === "string" ? raw.profile.trim().slice(0, MAX_PROFILE_CHARS) : "";
     if (profile.length < 40) return null;
-    const count = Number.isInteger(raw.count) ? Math.min(40, Math.max(10, raw.count)) : DEFAULT_COUNT;
+    const count = Number.isInteger(raw.count) ? Math.min(MAX_COUNT, Math.max(10, raw.count)) : DEFAULT_COUNT;
+    const around = (Array.isArray(raw.around) ? raw.around : []).slice(0, 4)
+        .map((l) => ({ name: line(l?.name, 80), songs: songs(l?.songs, 60) })).filter((l) => l.name && l.songs.length);
     return {
-        profile, count,
+        profile, count, around,
+        balance: BALANCES.includes(raw.balance) ? raw.balance : "blend",
         ask: line(raw.ask, 600), change: line(raw.change, 400),
         lean: names(raw.lean, 12), avoid: names(raw.avoid, 24),
-        prior: songs(raw.prior, 45), removed: songs(raw.removed, 60), owned: songs(raw.owned, 60), missing: songs(raw.missing, 60),
+        prior: songs(raw.prior, MAX_COUNT + 5), removed: songs(raw.removed, 60), owned: songs(raw.owned, 60), missing: songs(raw.missing, 60),
     };
 }
 
@@ -151,7 +155,7 @@ async function playlist(request, env, supporter, nowMs) {
     } catch (e) {
         console.error(`ai_usage not written: ${e?.message || e}`);
     }
-    const made = playlistOf(message, body.count);
+    const made = playlistOf(message);
     if (!made) {
         console.error(`ai answer unusable: stop ${message?.stop_reason}`);
         return json(502, { error: "ai_failed", allowance: allowance(env, used, nowMs) });

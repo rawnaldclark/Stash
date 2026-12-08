@@ -37,6 +37,10 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
         val skipped: Tile,
         /** Artists played most in the last 90 days, most played first. */
         val artistsLately: List<String>,
+        /** Every artist the summary knows of, most played first: what the artist search looks through. */
+        val artists: List<String> = emptyList(),
+        /** A few covers of what is played most lately, for the screen's backdrop. */
+        val covers: List<String> = emptyList(),
     ) {
         /** Too little listening to make anything from (a new install). */
         val thin: Boolean get() = plays < MIN_PLAYS && liked < MIN_LIKED
@@ -84,6 +88,8 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
             onRepeat = Tile(repeat.size, covers(repeat)),
             skipped = Tile(skippedSongs.size, covers(skippedSongs)),
             artistsLately = lately.take(FACES).map { it.name },
+            artists = (lately + allTime + likedBy).map { it.name }.distinctBy { it.lowercase() },
+            covers = (covers(repeat) + covers(recent) + covers(forgotten)).distinct().take(6),
         )
     }
 
@@ -129,7 +135,7 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
          * A title or artist worth sending: short, and mostly plain letters. It leaves out the upload-style names a
          * library collects ("Artist - Song [Official Video] HD"), which say little about taste and cost tokens.
          */
-        internal fun clean(s: String): Boolean {
+        fun clean(s: String): Boolean {
             if (s.isBlank() || s.length > 70) return false
             val ok = s.count { (it.code < 128 && (it.isLetterOrDigit() || it in " '&,.-()!?/")) || it.isLetter() }
             return ok >= s.length * 0.85

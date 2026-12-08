@@ -904,12 +904,12 @@ private fun MadeForYouCard(onClick: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                text = "Made for you",
+                text = "Ask Opus instead",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                text = "Say what you want to hear and Stash makes the playlist from your listening. For supporters.",
+                text = "Say what you want to hear and Claude Opus 5.5 curates it from your listening. For supporters.",
                 style = MaterialTheme.typography.bodySmall,
                 color = StashTheme.extendedColors.textTertiary,
                 modifier = Modifier.padding(top = 2.dp),

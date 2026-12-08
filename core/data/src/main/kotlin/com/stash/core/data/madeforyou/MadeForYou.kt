@@ -1,5 +1,6 @@
 package com.stash.core.data.madeforyou
 
+import com.stash.core.data.db.dao.PlaylistDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.lastfm.LastFmApiClient
@@ -12,6 +13,8 @@ import com.stash.core.model.Track
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -34,10 +37,25 @@ data class Pick(
 }
 
 /** One version of a playlist: the first answer, or the answer to a change. */
-data class Version(val name: String, val did: String, val picks: List<Pick>, val allowance: Allowance?)
+data class Version(val name: String, val did: String, val picks: List<Pick>, val allowance: Allowance?, val note: String = "")
 
 /** What the listener asked for; it travels with every change so the playlist keeps to it. */
-data class Brief(val ask: String, val lean: List<String> = emptyList(), val avoid: List<String> = emptyList(), val count: Int = 20)
+data class Brief(
+    val ask: String,
+    val lean: List<String> = emptyList(),
+    val avoid: List<String> = emptyList(),
+    val count: Int = DEFAULT_COUNT,
+    /** "mine", "blend" or "new". */
+    val balance: String = "blend",
+    /** Playlists of the listener's to build around. */
+    val around: List<AroundList> = emptyList(),
+) {
+    companion object {
+        const val DEFAULT_COUNT = 25
+        const val MIN_COUNT = 10
+        const val MAX_COUNT = 50
+    }
+}
 
 /** The listener's library, as far as sorting picks needs it. */
 fun interface PickLibrary {
@@ -73,10 +91,11 @@ class MadeForYou(
     private val library: PickLibrary,
     private val catalog: PickCatalog,
     private val save: suspend (Pick) -> Long,
-    private val createPlaylist: suspend (String, List<Long>) -> Long,
+    /** Saves a playlist (name, song ids in order, cover) and gives its id; with an id, replaces that playlist's songs and cover. */
+    private val savePlaylist: suspend (Long?, String, List<Long>, String?) -> Long,
     private val load: suspend (List<Long>) -> List<Track> = { emptyList() },
 ) {
-    @Inject constructor(client: MadeForYouClient, trackDao: TrackDao, lastFm: LastFmApiClient, music: MusicRepository) : this(
+    @Inject constructor(client: MadeForYouClient, trackDao: TrackDao, playlistDao: PlaylistDao, lastFm: LastFmApiClient, music: MusicRepository) : this(
         client = client,
         library = PickLibrary { title, artist -> owned(trackDao.findSameSongByWords(title, artist, youtubeId = null, spotifyUri = null)) },
         catalog = PickCatalog { title, artist ->
@@ -92,7 +111,18 @@ class MadeForYou(
         save = { pick ->
             music.ensureTrackPersisted(Track(title = pick.title, artist = pick.artist, source = MusicSource.YOUTUBE, albumArtUrl = pick.art?.takeIf { it.startsWith("http") }, isStreamable = true))
         },
-        createPlaylist = { name, ids -> music.createPlaylistWithTracks(name, ids) },
+        savePlaylist = { existing, name, ids, art ->
+            withContext(NonCancellable) {
+                val id = existing?.takeIf { playlistDao.getById(it) != null }
+                    ?: music.ensureCustomPlaylist(name, SOURCE_PREFIX + java.util.UUID.randomUUID(), art)
+                if (existing == id) {
+                    playlistDao.clearPlaylistTracks(id)
+                    playlistDao.updateArtUrl(id, art)
+                }
+                music.addTracksToPlaylist(ids, id)
+                id
+            }
+        },
         load = { ids -> trackDao.getByIds(ids).associateBy { it.id }.let { rows -> ids.mapNotNull { rows[it]?.toDomain() } } },
     )
 
@@ -121,11 +151,13 @@ class MadeForYou(
         val gone = removed.mapTo(HashSet()) { it.key }
         var sorted = sort(first.songs, known, gone)
         var answer = first
+        // A change may ask for another length, so after one the answer's own length is what was asked for.
+        val wanted = if (request.change.isBlank()) brief.count else first.songs.size.coerceIn(Brief.MIN_COUNT, Brief.MAX_COUNT)
         // Enough fell out (already theirs, or not real) that the playlist is not what was asked for: one top-up.
-        if (sorted.missing.size + sorted.owned.size >= TOP_UP_AT || sorted.picks.size < brief.count - SHORT_BY) {
+        if (sorted.missing.size + sorted.owned.size >= TOP_UP_AT || sorted.picks.size < wanted - SHORT_BY) {
             val again = client.playlist(
                 request(profile, brief).copy(
-                    prior = sorted.picks.map(::wire), removed = removed.map(::wire),
+                    count = wanted, prior = sorted.picks.map(::wire), removed = removed.map(::wire),
                     owned = sorted.owned, missing = sorted.missing,
                 ),
             )
@@ -140,7 +172,7 @@ class MadeForYou(
             }
         }
         if (sorted.picks.isEmpty()) return Answer.Failed
-        return Answer.Ok(Version(answer.name.ifBlank { DEFAULT_NAME }, answer.did, sorted.picks.take(brief.count + 5), answer.allowance))
+        return Answer.Ok(Version(answer.name.ifBlank { DEFAULT_NAME }, answer.did, sorted.picks.take(wanted + 5), answer.allowance, answer.note))
     }
 
     internal data class Sorted(val picks: List<Pick>, val owned: List<WireSong>, val missing: List<WireSong>)
@@ -191,11 +223,15 @@ class MadeForYou(
     /** [picks] as playable tracks, in order (saved first, as [persist] does). */
     suspend fun tracks(picks: List<Pick>): List<Track> = load(persist(picks).map { it.second })
 
-    /** Saves [picks] as a playlist named [name]; its id. */
-    suspend fun keep(name: String, picks: List<Pick>): Long = createPlaylist(name, persist(picks).map { it.second })
+    /**
+     * Saves [picks] as a playlist named [name], with a cover made of its first covers; its id. With [existing], that
+     * playlist's songs and cover are replaced, so a change to a saved playlist stays one playlist.
+     */
+    suspend fun keep(name: String, picks: List<Pick>, existing: Long? = null): Long =
+        savePlaylist(existing, name, persist(picks).map { it.second }, cover(picks))
 
     private fun request(profile: String, brief: Brief) =
-        PlaylistRequest(profile = profile, ask = brief.ask, count = brief.count, lean = brief.lean, avoid = brief.avoid)
+        PlaylistRequest(profile = profile, ask = brief.ask, count = brief.count, balance = brief.balance, around = brief.around, lean = brief.lean, avoid = brief.avoid)
 
     private fun wire(pick: Pick) = WireSong(pick.title, pick.artist, fromLibrary = !pick.isNew)
 
@@ -207,6 +243,13 @@ class MadeForYou(
         internal const val SHORT_BY = 3
         private const val CHECKS_AT_ONCE = 4
         private const val DEFAULT_NAME = "Made for you"
+
+        /** A playlist saved from here has a source id starting with this; Home finds them by it. */
+        const val SOURCE_PREFIX = "opus_"
+
+        /** The saved playlist's cover: its first few different covers, as the mosaic reads them. */
+        internal fun cover(picks: List<Pick>): String? =
+            picks.mapNotNull { it.art?.takeIf(String::isNotBlank) }.distinct().take(4).joinToString("|").ifEmpty { null }
 
         /** The listener's own copy among [rows], if any; else a row an earlier new song left. */
         internal fun owned(rows: List<TrackEntity>): PickLibrary.Owned? {

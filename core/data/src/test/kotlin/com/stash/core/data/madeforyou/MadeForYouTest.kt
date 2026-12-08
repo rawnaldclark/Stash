@@ -16,7 +16,7 @@ class MadeForYouTest {
     private var token: String? = "tok"
 
     /** title -> (id, mine) */
-    private val library = mapOf("halah" to (1L to true), "glue" to (2L to true), "myth" to (3L to false))
+    private val library = mutableMapOf("halah" to (1L to true), "glue" to (2L to true), "myth" to (3L to false))
     private val unreal = setOf("nope", "nope 2", "nope 3")
     private val looked = mutableListOf<String>()
     private val saved = mutableListOf<String>()
@@ -37,9 +37,11 @@ class MadeForYouTest {
                 }
             },
             save = { saved += it.title; 100L + saved.size },
-            createPlaylist = { _, ids -> ids.sum() },
+            savePlaylist = { existing, _, ids, art -> kept = Triple(existing, ids, art); ids.sum() },
         )
     }
+
+    private var kept: Triple<Long?, List<Long>, String?>? = null
 
     @After fun tearDown() = server.shutdown()
 
@@ -47,7 +49,7 @@ class MadeForYouTest {
         """{"title":"$title","artist":"A","from_library":$mine,"why":"$why"}"""
 
     private fun answer(vararg songs: String, did: String = "", left: Int = 39) = MockResponse().setHeader("Content-Type", "application/json")
-        .setBody("""{"name":"Low Lamps","did":"$did","songs":[${songs.joinToString(",")}],"allowance":{"left":$left,"of":40,"resets_at":9}}""")
+        .setBody("""{"name":"Low Lamps","note":"Slow ones, because you play them late.","did":"$did","songs":[${songs.joinToString(",")}],"allowance":{"left":$left,"of":40,"resets_at":9}}""")
 
     private val brief = Brief("Slow songs", lean = listOf("Slowdive"), avoid = listOf("Bicep"), count = 4)
 
@@ -139,6 +141,26 @@ class MadeForYouTest {
 
         assertThat(saved).containsExactly("Alison")
         assertThat(id).isEqualTo(1L + 101L + 3L)
+    }
+
+    @Test fun `a saved playlist gets a cover from its songs, and saving again replaces the same playlist`() = runBlocking {
+        val picks = listOf(Pick("Halah", "A", "", isNew = false, trackId = 1, art = "a.jpg"), Pick("Myth", "A", "", isNew = true, trackId = 3, art = "https://art/Myth"), Pick("Blue", "A", "", isNew = false, trackId = 4, art = "a.jpg"))
+
+        made.keep("Low Lamps", picks, existing = 77L)
+
+        assertThat(kept).isEqualTo(Triple(77L, listOf(1L, 3L, 4L), "a.jpg|https://art/Myth"))
+    }
+
+    @Test fun `a change that asks for a longer playlist keeps every song it returns, and the note comes back`() = runBlocking {
+        val current = Version("Low Lamps", "", (1..4).map { Pick("Old $it", "A", "", isNew = false, trackId = it.toLong()) }, null)
+        (1..9).forEach { library["old $it"] = it.toLong() to true }
+        server.enqueue(answer(*(1..9).map { song("Old $it", true) }.toTypedArray(), did = "Made it 9"))
+
+        val made = (made.change("profile", brief, current, "make it 9 songs", emptyList()) as Answer.Ok).value
+
+        assertThat(made.picks).hasSize(9)
+        assertThat(made.note).isEqualTo("Slow ones, because you play them late.")
+        assertThat(server.requestCount).isEqualTo(1)
     }
 
     @Test fun `upload-style names are left out of the summary`() {

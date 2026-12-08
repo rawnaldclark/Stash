@@ -33,11 +33,18 @@ data class WireSong(
     val why: String = "",
 )
 
+/** One of the listener's own playlists to build around: its name and some of its songs. */
+@Serializable
+data class AroundList(val name: String, val songs: List<WireSong>)
+
 @Serializable
 data class PlaylistRequest(
     val profile: String,
     val ask: String = "",
-    val count: Int = 20,
+    val count: Int = 25,
+    /** "mine", "blend" or "new". */
+    val balance: String = "blend",
+    val around: List<AroundList> = emptyList(),
     val lean: List<String> = emptyList(),
     val avoid: List<String> = emptyList(),
     val prior: List<WireSong> = emptyList(),
@@ -50,6 +57,8 @@ data class PlaylistRequest(
 @Serializable
 data class PlaylistAnswer(
     val name: String = "",
+    /** A few sentences on what was built and why. */
+    val note: String = "",
     val did: String = "",
     val songs: List<WireSong> = emptyList(),
     val allowance: Allowance? = null,

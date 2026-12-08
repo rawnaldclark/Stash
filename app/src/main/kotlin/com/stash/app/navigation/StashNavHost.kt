@@ -206,6 +206,7 @@ private fun StashNavGraph(
                 onNavigateToMixBuilder = { recipeId ->
                     navController.navigate(MixBuilderRoute(recipeId))
                 },
+                onOpenOpus = { playlistId -> navController.navigate(MadeForYouRoute(playlistId ?: 0)) },
                 onSeeAllMixes = { rail ->
                     navController.navigate(MixBrowseRoute(rail.name))
                 },
@@ -291,12 +292,15 @@ private fun StashNavGraph(
         }
         composable<MixBuilderRoute> {
             AboveChrome {
-                MixBuilderScreen(onBack = { navController.popBackStack() }, onMadeForYou = { navController.navigate(MadeForYouRoute) })
+                MixBuilderScreen(onBack = { navController.popBackStack() }, onMadeForYou = { navController.navigate(MadeForYouRoute()) })
             }
         }
         composable<MadeForYouRoute> {
             AboveChrome {
-                com.stash.feature.library.madeforyou.MadeForYouScreen(onBack = { navController.popBackStack() })
+                com.stash.feature.library.madeforyou.MadeForYouScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenHome = { navController.popBackStack(HomeRoute, inclusive = false) },
+                )
             }
         }
         composable<LibraryRoute> {

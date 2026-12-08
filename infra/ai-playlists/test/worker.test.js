@@ -28,7 +28,7 @@ function d1(db) {
 const env = (db, over = {}) => ({ ANTHROPIC_API_KEY: "test", ENTITLEMENT_PUBLIC_KEY: publicKey, QUOTA_DB: d1(db), ...over });
 const answer = (songs, usage = { input_tokens: 1000, output_tokens: 2000 }, stop = "end_turn") => ({
     stop_reason: stop, usage,
-    content: [{ type: "thinking", thinking: "" }, { type: "text", text: JSON.stringify({ name: "Low Lamps", did: "", songs }) }],
+    content: [{ type: "thinking", thinking: "" }, { type: "text", text: JSON.stringify({ name: "Low Lamps", note: "You play these late.", did: "", songs }) }],
 });
 const song = (title, artist, mine = true) => ({ title, artist, from_library: mine, why: "Liked" });
 const post = (t, body) => new Request("https://x/v1/playlist", { method: "POST", headers: t ? { "X-Stash-Entitlement": t } : {}, body: JSON.stringify(body) });
@@ -125,7 +125,7 @@ test("bad bodies, missing setup and other routes", async () => {
     const t = token(privateKey);
     assert.equal((await worker.fetch(post(t, { ask: "x" }), env(db))).status, 400);
     assert.equal((await worker.fetch(new Request("https://x/v1/playlist", { method: "POST", headers: { "X-Stash-Entitlement": t }, body: "{" }), env(db))).status, 400);
-    assert.equal((await worker.fetch(post(t, { ask: "x", profile: "p".repeat(100_000) }), env(db))).status, 413);
+    assert.equal((await worker.fetch(post(t, { ask: "x", profile: "p".repeat(200_000) }), env(db))).status, 413);
     assert.equal((await worker.fetch(post(t, { ask: "x", profile: PROFILE }), env(db, { ANTHROPIC_API_KEY: "" }))).status, 503);
     assert.equal((await worker.fetch(new Request("https://x/"), env(db))).status, 404);
 });
@@ -134,14 +134,18 @@ test("the request body is bounded and a change carries the playlist it changes",
     const body = cleaned({
         profile: PROFILE, ask: "a".repeat(5000), count: 500, lean: Array(50).fill("Artist"), change: "No live versions",
         prior: [song("Halah", "Mazzy Star"), song("Myth", "Beach House", false), { title: "", artist: "x" }],
+        around: [{ name: "Late drive", songs: [song("Roygbiv", "Boards of Canada")] }, { name: "", songs: [] }],
         removed: [song("Alison", "Slowdive")], owned: [song("Glue", "Bicep")], missing: [song("Nope", "Nobody")],
     });
     assert.equal(body.ask.length, 600);
-    assert.equal(body.count, 40);
+    assert.equal(body.count, 50);
+    assert.equal(body.balance, "blend");
     assert.equal(body.lean.length, 12);
     assert.equal(body.prior.length, 2);
     const text = userMessage(body);
     assert.match(text, /1\. Halah \| Mazzy Star \| theirs\n2\. Myth \| Beach House \| new/);
+    assert.match(text, /Balance: blend/);
+    assert.match(text, /their playlist "Late drive" \(1 of its songs\):\n- Roygbiv \| Boards of Canada/);
     assert.match(text, /took these out by hand[^\n]*\n- Alison \| Slowdive/);
     assert.match(text, /already has these[^\n]*\n- Glue \| Bicep/);
     assert.match(text, /could not be found[^\n]*\n- Nope \| Nobody/);
@@ -149,4 +153,23 @@ test("the request body is bounded and a change carries the playlist it changes",
     assert.equal(messageRequest(body, "m").output_config.format.type, "json_schema");
     assert.equal(cleaned({ profile: "short" }), null);
     assert.equal(playlistOf({ stop_reason: "end_turn", content: [{ type: "text", text: "not json" }] }, 20), null);
+});
+
+test("a change may make the playlist longer than the count first asked for, up to the limit", async () => {
+    const db = quotaDb();
+    const many = (n) => Array.from({ length: n }, (_, i) => song("Song " + i, "Artist " + i));
+    const real = hooks.ask;
+    try {
+        hooks.ask = async () => answer(many(33));
+        let r = await worker.fetch(post(token(privateKey), { profile: PROFILE, count: 20, change: "make it 33", prior: many(20) }), env(db));
+        let body = await r.json();
+        assert.equal(body.songs.length, 33);
+        assert.equal(body.note, "You play these late.");
+        hooks.ask = async () => answer(many(90));
+        r = await worker.fetch(post(token(privateKey), { profile: PROFILE, count: 50 }), env(db));
+        body = await r.json();
+        assert.equal(body.songs.length, 55);
+    } finally {
+        hooks.ask = real;
+    }
 });
