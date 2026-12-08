@@ -143,9 +143,12 @@ class MadeForYou(
 
     suspend fun allowance(): Answer<Allowance> = client.allowance()
 
-    /** A first playlist for [brief]. With [live], it is told what happens while the playlist is made. */
-    suspend fun make(profile: String, brief: Brief, live: ((Live) -> Unit)? = null): Answer<Version> =
-        ask(profile, brief, request(profile, brief), known = emptyMap(), removed = emptyList(), live = live)
+    /**
+     * A first playlist for [brief]. [used] are songs in playlists made lately: this one is made of others. With
+     * [live], it is told what happens while the playlist is made.
+     */
+    suspend fun make(profile: String, brief: Brief, used: List<WireSong> = emptyList(), live: ((Live) -> Unit)? = null): Answer<Version> =
+        ask(profile, brief, request(profile, brief).copy(used = used), known = emptyMap(), removed = emptyList(), live = live)
 
     /**
      * [current] after [change]. [removed] is every song the listener took out by hand so far; it never comes back.
@@ -179,7 +182,7 @@ class MadeForYou(
             val again = fetch(
                 request(profile, brief).copy(
                     count = wanted, prior = sorted.picks.map(::wire), removed = removed.map(::wire),
-                    owned = sorted.owned, missing = sorted.missing,
+                    owned = sorted.owned, missing = sorted.missing, used = request.used,
                 ),
                 checks, gone, shown, live,
             )

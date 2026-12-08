@@ -48,6 +48,11 @@ class SavedPlaylists(private val dir: File) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    private companion object {
+        const val RECENT_PLAYLISTS = 6
+        const val RECENT_SONGS = 150
+    }
+
     suspend fun put(saved: SavedPlaylist) = withContext(Dispatchers.IO) {
         runCatching {
             dir.mkdirs()
@@ -63,6 +68,19 @@ class SavedPlaylists(private val dir: File) {
 
     suspend fun get(playlistId: Long): SavedPlaylist? = withContext(Dispatchers.IO) {
         runCatching { json.decodeFromString(SavedPlaylist.serializer(), file(playlistId).readText()) }.getOrNull()
+    }
+
+    /**
+     * The songs of the playlists saved most lately, newest playlist first, without [except]: what a new playlist
+     * should not be made of again.
+     */
+    suspend fun recentSongs(except: Long? = null, playlists: Int = RECENT_PLAYLISTS, limit: Int = RECENT_SONGS): List<SavedPick> = withContext(Dispatchers.IO) {
+        runCatching {
+            dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedByDescending { it.lastModified() }
+                .mapNotNull { f -> runCatching { json.decodeFromString(SavedPlaylist.serializer(), f.readText()) }.getOrNull() }
+                .filter { it.playlistId != except }.take(playlists)
+                .flatMap { it.picks }.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.take(limit)
+        }.getOrDefault(emptyList())
     }
 
     private fun file(playlistId: Long) = File(dir, "$playlistId.json")

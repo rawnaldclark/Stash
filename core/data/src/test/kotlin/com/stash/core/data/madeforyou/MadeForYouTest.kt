@@ -215,4 +215,29 @@ class MadeForYouTest {
         // core:ui's MadePlaylistCover keeps a copy of it (MADE_FOR_YOU_PREFIX): change them together.
         assertThat(MadeForYou.SOURCE_PREFIX).isEqualTo("opus_")
     }
+
+    @Test fun `a new playlist is told what the last ones used, in the first ask and in the top-up`() = runBlocking {
+        server.enqueue(answer(song("Halah", true), song("Nope", false), song("Nope 2", false), song("Nope 3", false)))
+        server.enqueue(answer(song("Halah", true), song("Alison", false), song("Myth", false), song("Glue", true)))
+
+        made.make("the summary of listening, long enough", brief, used = listOf(WireSong("Fade Into You", "Mazzy Star", fromLibrary = true)))
+
+        repeat(2) {
+            assertThat(server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()).contains(""""used":[{"title":"Fade Into You","artist":"Mazzy Star","from_library":true}]""")
+        }
+    }
+
+    @Test fun `the songs of the playlists saved last come back newest first, without repeats`() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("mfy").toFile()
+        val store = SavedPlaylists(dir)
+        store.put(SavedPlaylist(1, "Old", picks = listOf(SavedPick("Halah", "Mazzy Star"), SavedPick("Glue", "Bicep"))))
+        java.io.File(dir, "1.json").setLastModified(1_000)
+        store.put(SavedPlaylist(2, "New", picks = listOf(SavedPick("Alison", "Slowdive"), SavedPick("halah", "mazzy star"))))
+
+        assertThat(store.recentSongs().map { it.title }).containsExactly("Alison", "halah", "Glue").inOrder()
+        assertThat(store.recentSongs(except = 2).map { it.title }).containsExactly("Halah", "Glue").inOrder()
+        assertThat(SavedPlaylists(java.io.File(dir, "none")).recentSongs()).isEmpty()
+        dir.deleteRecursively()
+        Unit
+    }
 }

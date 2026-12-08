@@ -54,9 +54,11 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
         val likes = likedBy.associate { it.name.lowercase() to it.n }
         val repeat = dao.songsByPlays(now - 30 * DAY, 2, 40).filter(::clean).take(25)
         val recent = dao.lastPlays(45).filter(::clean).take(30)
-        val forgotten = dao.likedNotPlayedSince(now - 60 * DAY, 100).filter(::clean).take(80)
+        // The most played of them, and a different handful of the rest each time, so two playlists are not made
+        // from the same eighty songs.
+        val forgotten = dao.likedNotPlayedSince(now - 60 * DAY, 400).filter(::clean).let { all -> all.take(30) + all.drop(30).shuffled().take(50) }
         val forgottenCount = dao.countLikedNotPlayedSince(now - 60 * DAY)
-        val never = dao.likedNeverPlayed(150).filter(::clean).take(120)
+        val never = dao.likedNeverPlayed(900).filter(::clean).shuffled().take(120)
         val neverCount = dao.countLikedNeverPlayed()
         val skippedArtists = dao.artistsBySkips(now - 90 * DAY, EARLY_SKIP_MS, 20).filter { clean(it.name) }.take(15)
         val skippedSongs = dao.songsBySkips(now - 90 * DAY, EARLY_SKIP_MS, 40).filter(::clean).take(25)

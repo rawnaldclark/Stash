@@ -66,6 +66,8 @@ data class PlaylistRequest(
     val removed: List<WireSong> = emptyList(),
     val owned: List<WireSong> = emptyList(),
     val missing: List<WireSong> = emptyList(),
+    /** Songs in playlists made lately, so a new one is made of others. */
+    val used: List<WireSong> = emptyList(),
 )
 
 @Serializable

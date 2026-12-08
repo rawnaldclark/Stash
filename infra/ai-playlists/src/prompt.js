@@ -19,6 +19,7 @@ Rules:
 - A new song (from_library false) must be a real, released recording by an artist the listener would plausibly like; prefer artists near the ones they play. Never invent a song. If you are not sure a song exists under that exact title by that artist, pick another.
 - The summary lists only part of the library. For a new song, prefer one that is not the artist's best known when the listener already plays that artist a lot: they most likely have the best known ones.
 - Follow the balance asked for: "mine" is only their own songs, "new" is only songs new to them, "blend" is about two thirds their own. A change may override it.
+- When the request lists songs from playlists made for them lately, make this one different: choose other songs. One song in ten at most may be from that list, and only where nothing else fits; a song the request asks for by name, or one in a playlist they asked to build around, may always be used.
 - No song twice. At most two songs by one artist unless the request asks for that artist.
 - "Lean on" artists should shape the playlist, with their own songs or ones close to them. Never include a "leave out" artist.
 - "why" is one short line the listener sees, grounded in their listening ("Liked, not played since August", "Close to Slowdive, which you play a lot"). No flattery. Do not start a new song's line with the word New: the app marks new songs itself.
@@ -74,6 +75,9 @@ export function userMessage(body) {
     }
     if (body.removed.length) {
         parts.push("", "The listener took these out by hand. Do not bring them back:", ...body.removed.map((s) => `- ${line(s)}`));
+    }
+    if (body.used.length) {
+        parts.push("", "These were in playlists made for them lately. Choose other songs:", ...body.used.map((s) => `- ${line(s)}`));
     }
     if (body.owned.length) {
         parts.push("", "The listener already has these, so they are not new to them. Do not offer them as new:", ...body.owned.map((s) => `- ${line(s)}`));

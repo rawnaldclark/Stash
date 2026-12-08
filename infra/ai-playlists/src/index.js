@@ -120,6 +120,7 @@ export function cleaned(raw) {
         ask: line(raw.ask, 600), change: line(raw.change, 400),
         lean: names(raw.lean, 12), avoid: names(raw.avoid, 24),
         prior: songs(raw.prior, MAX_COUNT + 5), removed: songs(raw.removed, 60), owned: songs(raw.owned, 60), missing: songs(raw.missing, 60),
+        used: songs(raw.used, 160),
     };
 }
 

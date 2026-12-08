@@ -32,7 +32,9 @@ import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -285,12 +287,16 @@ class MadeForYouViewModel @Inject constructor(
                     } else delay(50)
                 }
             }
-            val answer = made.make(read.text, brief) { event -> _state.update { it.copy(making = it.making.after(event)) } }
+            val used = savedPlaylists.recentSongs().map { WireSong(it.title, it.artist, fromLibrary = !it.isNew) }
+            val answer = made.make(read.text, brief, used) { event -> _state.update { it.copy(making = it.making.after(event)) } }
             whole = true
             if (answer is Answer.Ok) withTimeoutOrNull(DRAIN_MS) { while (_state.value.making.let { it.shown < it.landed.size }) delay(50) }
             pacer.cancel()
             when (answer) {
-                is Answer.Ok -> _state.update { it.copy(stage = Stage.Result, versions = listOf(answer.value), at = 0, allowance = answer.value.allowance ?: it.allowance) }
+                is Answer.Ok -> {
+                    _state.update { it.copy(stage = Stage.Result, versions = listOf(answer.value), at = 0, allowance = answer.value.allowance ?: it.allowance) }
+                    keep()
+                }
                 else -> refused(answer, back = Stage.Ask)
             }
         }
@@ -320,6 +326,7 @@ class MadeForYouViewModel @Inject constructor(
                         it.copy(name = current.name, note = it.note.ifBlank { current.note }, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase))
                     }
                     _state.update { it.copy(changing = false, versions = it.versions.take(it.at + 1) + v, at = it.at + 1, saved = false, allowance = v.allowance ?: it.allowance) }
+                    keep()
                 }
                 else -> refused(answer, back = Stage.Result)
             }
@@ -339,7 +346,12 @@ class MadeForYouViewModel @Inject constructor(
     }
 
     /** Goes back one version (an undo of the last change). */
-    fun undo() = _state.update { if (it.at > 0 && !it.changing) it.copy(at = it.at - 1, saved = false) else it }
+    fun undo() {
+        val s = _state.value
+        if (s.at <= 0 || s.changing) return
+        _state.update { it.copy(at = it.at - 1, saved = false) }
+        keep()
+    }
 
     /** Takes [pick] out of the shown version. No request is made; the next change is told it is gone. */
     fun drop(pick: Pick) {
@@ -348,6 +360,7 @@ class MadeForYouViewModel @Inject constructor(
             val v = s.version ?: return@update s
             s.copy(versions = s.versions.toMutableList().also { it[s.at] = v.copy(picks = v.picks.filter { p -> p.key != pick.key }) }, saved = false)
         }
+        keep()
     }
 
     fun play(from: Pick? = null, shuffled: Boolean = false) {
@@ -360,28 +373,45 @@ class MadeForYouViewModel @Inject constructor(
         }
     }
 
-    /** Saves the shown playlist to the library: a new playlist the first time, the same one after a change. */
+    /**
+     * Keeps the shown playlist in the library: a new playlist the first time, the same one after that. It is called
+     * as soon as a playlist is made and after everything that changes it, so nothing made is lost by leaving the
+     * screen; a save asked for while one is running is done right after it, with the playlist as it then is.
+     */
     fun keep() {
-        val s = _state.value
-        val v = s.version ?: return
-        if (s.saved || s.saving) return
+        if (_state.value.version == null) return
+        if (keeping?.isActive == true) {
+            keepAgain = true
+            return
+        }
         _state.update { it.copy(saving = true) }
-        viewModelScope.launch {
-            val id = attempt { made.keep(v.name, v.picks, existing = playlistId) }
-            if (id == null) {
-                _state.update { it.copy(saving = false, message = "Couldn't save the playlist.") }
-                return@launch
-            }
-            playlistId = id
-            savedPlaylists.put(
-                SavedPlaylist(
-                    playlistId = id, name = v.name, note = v.note, ask = brief.ask, lean = brief.lean, count = brief.count, balance = brief.balance,
-                    picks = v.picks.map { SavedPick(it.title, it.artist, it.why, it.isNew, it.trackId, it.art) },
-                ),
-            )
+        keeping = viewModelScope.launch {
+            do {
+                keepAgain = false
+                val v = _state.value.version ?: break
+                // Leaving the screen must not stop a save half way.
+                val id = withContext(NonCancellable) {
+                    attempt { made.keep(v.name, v.picks, existing = playlistId) }?.also { id ->
+                        playlistId = id
+                        savedPlaylists.put(
+                            SavedPlaylist(
+                                playlistId = id, name = v.name, note = v.note, ask = brief.ask, lean = brief.lean, count = brief.count, balance = brief.balance,
+                                picks = v.picks.map { SavedPick(it.title, it.artist, it.why, it.isNew, it.trackId, it.art) },
+                            ),
+                        )
+                    }
+                }
+                if (id == null) {
+                    _state.update { it.copy(saving = false, message = "Couldn't save the playlist.") }
+                    return@launch
+                }
+            } while (keepAgain)
             _state.update { it.copy(saving = false, saved = true) }
         }
     }
+
+    private var keeping: Job? = null
+    private var keepAgain = false
 
     fun backToAsk() {
         work?.cancel()

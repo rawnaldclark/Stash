@@ -779,8 +779,8 @@ private fun Head(state: MadeForYouUiState, version: Version, vm: MadeForYouViewM
                     "Show me", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = Paper,
                     modifier = Modifier.clickable(role = Role.Button, onClick = onOpenHome).padding(vertical = 12.dp),
                 )
-            } else if (version.did.isBlank() && state.at == 0) {
-                Text("Not saved yet", style = MaterialTheme.typography.bodySmall, color = Soft)
+            } else if (state.saving) {
+                Text("Saving to your Library", style = MaterialTheme.typography.bodySmall, color = Soft)
             }
         }
         if (version.did.isNotBlank()) {
