@@ -1,0 +1,50 @@
+# stash-playlists
+
+The Worker behind "Made for you": a supporter's Stash app sends a summary of their listening and what they asked
+for, and gets a playlist back from the Claude API. The API key stays here.
+
+| Route | What it does |
+|---|---|
+| `GET /v1/allowance` | `{ allowance: { left, of, resets_at } }` for the supporter token |
+| `POST /v1/playlist` | makes a playlist, or changes one; answers `{ name, did, songs, allowance }` |
+
+Both need the tip jar's supporter token in `X-Stash-Entitlement`.
+
+`POST /v1/playlist` body (JSON, at most 96 KB):
+
+| Field | |
+|---|---|
+| `profile` | the listening summary (required, at most 40,000 characters) |
+| `ask` | what the listener typed |
+| `count` | songs wanted, 10 to 40 (default 20) |
+| `lean`, `avoid` | artist names to lean on, or to leave out |
+| `prior` | the playlist being changed: `[{ title, artist, from_library }]` |
+| `change` | the change asked for |
+| `removed` | songs the listener took out by hand |
+| `owned` | songs offered as new that the listener already has |
+| `missing` | songs that could not be found to play |
+
+Errors: `401 not_supporter`, `429 allowance_used` (this supporter's month), `429 month_full` (everyone's month),
+`429 slow_down`, `400 bad_request`, `413 too_large`, `502`/`503 ai_failed`, `503 not_configured`, `503 unavailable`.
+
+## What is kept
+
+Per supporter token and month: what its answers cost and how many there were (`ai_usage` in the `stash-quota`
+database, `infra/lossless-quota/migrations/0003_ai_usage.sql`). No request or answer is stored or logged.
+
+## Limits
+
+- One supporter: `AI_MONTHLY_MICROS` a month (5,000,000 = $5).
+- Everyone together: `AI_GLOBAL_MONTHLY_MICROS` a month (100,000,000 = $100).
+- "N left" counts one playlist as 12.5 cents. Measured 2026-12-08 on Claude Opus 5.5: a first answer about 10 cents,
+  a change or a top-up 4 to 5 cents.
+
+## Set up (owner)
+
+1. `npx wrangler d1 migrations apply stash-quota --remote --config ../lossless-quota/wrangler.toml`
+2. `npx wrangler secret put ANTHROPIC_API_KEY`
+3. `npx wrangler deploy`
+
+## Test
+
+`npm test` (Node 22 or later). The tests never call the AI service.

@@ -1,0 +1,152 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import worker, { cleaned, costMicros, hooks } from "../src/index.js";
+import { messageRequest, playlistOf, userMessage } from "../src/prompt.js";
+import { keypair, token, tidOf } from "./entitlement-keys.js";
+
+const { publicKey, privateKey } = keypair();
+const PROFILE = "Library: 100 songs. Top artists: Mazzy Star (54), Slowdive (25), Bicep (25).";
+
+function quotaDb() {
+    const db = new DatabaseSync(":memory:");
+    const dir = new URL("./fixtures/", import.meta.url);
+    for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) db.exec(readFileSync(new URL(file, dir), "utf8"));
+    return db;
+}
+function d1(db) {
+    const statement = (sql) => ({
+        args: [],
+        bind(...args) { this.args = args; return this; },
+        async first() { return db.prepare(sql).get(...this.args) ?? null; },
+        async run() { db.prepare(sql).run(...this.args); return { success: true }; },
+        async all() { return { results: db.prepare(sql).all(...this.args) }; },
+    });
+    return { prepare: statement, async batch(list) { for (const s of list) await s.run(); return list.map(() => ({ success: true })); } };
+}
+const env = (db, over = {}) => ({ ANTHROPIC_API_KEY: "test", ENTITLEMENT_PUBLIC_KEY: publicKey, QUOTA_DB: d1(db), ...over });
+const answer = (songs, usage = { input_tokens: 1000, output_tokens: 2000 }, stop = "end_turn") => ({
+    stop_reason: stop, usage,
+    content: [{ type: "thinking", thinking: "" }, { type: "text", text: JSON.stringify({ name: "Low Lamps", did: "", songs }) }],
+});
+const song = (title, artist, mine = true) => ({ title, artist, from_library: mine, why: "Liked" });
+const post = (t, body) => new Request("https://x/v1/playlist", { method: "POST", headers: t ? { "X-Stash-Entitlement": t } : {}, body: JSON.stringify(body) });
+
+/** Runs [fn] with the AI call replaced; returns the requests it was given. */
+async function withAsk(reply, fn) {
+    const asked = [];
+    const original = hooks.ask;
+    hooks.ask = async (_env, request) => { asked.push(request); if (reply instanceof Error) throw reply; return reply; };
+    try { await fn(asked); } finally { hooks.ask = original; }
+}
+
+test("a request without a valid supporter token is refused before anything is asked", async () => {
+    await withAsk(answer([song("Halah", "Mazzy Star")]), async (asked) => {
+        const db = quotaDb();
+        assert.equal((await worker.fetch(post(null, { ask: "x", profile: PROFILE }), env(db))).status, 401);
+        assert.equal((await worker.fetch(post("junk.junk", { ask: "x", profile: PROFILE }), env(db))).status, 401);
+        const other = keypair();
+        assert.equal((await worker.fetch(post(token(other.privateKey), { ask: "x", profile: PROFILE }), env(db))).status, 401);
+        const revoked = token(privateKey);
+        db.prepare("INSERT INTO revoked_tokens (tid, revoked_at, reason) VALUES (?, 1, 't')").run(tidOf(revoked));
+        assert.equal((await worker.fetch(post(revoked, { ask: "x", profile: PROFILE }), env(db))).status, 401);
+        assert.equal(asked.length, 0);
+    });
+});
+
+test("a playlist is returned, counted against the supporter and the month, and nothing else is stored", async () => {
+    const usage = { input_tokens: 1000, cache_creation_input_tokens: 4000, cache_read_input_tokens: 0, output_tokens: 2500 };
+    await withAsk(answer([song("Halah", "Mazzy Star"), song("Myth", "Beach House", false), song("Halah", "Mazzy Star")], usage), async (asked) => {
+        const db = quotaDb();
+        const t = token(privateKey);
+        const r = await worker.fetch(post(t, { ask: "Slow songs", profile: PROFILE, lean: ["Slowdive"], avoid: ["Bicep"] }), env(db));
+        assert.equal(r.status, 200);
+        const body = await r.json();
+        assert.equal(body.name, "Low Lamps");
+        assert.equal(body.songs.length, 2, "the repeat is dropped");
+        const cost = 1000 * 4 + 4000 * 5 + 2500 * 20;
+        assert.equal(costMicros(usage), cost);
+        assert.deepEqual(db.prepare("SELECT subject, micros, n FROM ai_usage ORDER BY subject").all().map((x) => ({ ...x })),
+            [{ subject: "all", micros: cost, n: 1 }, { subject: "t:" + tidOf(t), micros: cost, n: 1 }]);
+        assert.equal(body.allowance.of, 40);
+        assert.equal(body.allowance.left, Math.floor((5_000_000 - cost) / 125_000));
+        assert.equal(asked[0].model, "claude-opus-5-5");
+        assert.match(asked[0].messages[0].content, /Lean on: Slowdive/);
+        assert.match(asked[0].messages[0].content, /Leave out: Bicep/);
+        assert.equal(asked[0].system[1].cache_control.type, "ephemeral");
+        assert.ok(asked[0].system[1].text.includes(PROFILE));
+        const allowance = await (await worker.fetch(new Request("https://x/v1/allowance", { headers: { "X-Stash-Entitlement": t } }), env(db))).json();
+        assert.equal(allowance.allowance.left, body.allowance.left);
+    });
+});
+
+test("a supporter over their month, or a full month, is told so and nothing is asked", async () => {
+    await withAsk(answer([song("Halah", "Mazzy Star")]), async (asked) => {
+        const db = quotaDb();
+        const t = token(privateKey);
+        const month = new Date().toISOString().slice(0, 7);
+        db.prepare("INSERT INTO ai_usage (month, subject, micros, n) VALUES (?, ?, 5000000, 40)").run(month, "t:" + tidOf(t));
+        const mine = await worker.fetch(post(t, { ask: "x", profile: PROFILE }), env(db));
+        assert.equal(mine.status, 429);
+        assert.deepEqual([(await mine.json()).error], ["allowance_used"]);
+        db.prepare("INSERT INTO ai_usage (month, subject, micros, n) VALUES (?, 'all', 100000000, 900)").run(month);
+        const full = await worker.fetch(post(token(privateKey), { ask: "x", profile: PROFILE }), env(db));
+        assert.equal((await full.json()).error, "month_full");
+        // Last month's spending does not count.
+        db.prepare("UPDATE ai_usage SET month = '2020-01'").run();
+        assert.equal((await worker.fetch(post(t, { ask: "x", profile: PROFILE }), env(db))).status, 200);
+        assert.equal(asked.length, 1);
+    });
+});
+
+test("an answer that is not a playlist is a failure, and is still counted", async () => {
+    await withAsk(answer([], { input_tokens: 10, output_tokens: 10 }, "max_tokens"), async () => {
+        const db = quotaDb();
+        const r = await worker.fetch(post(token(privateKey), { ask: "x", profile: PROFILE }), env(db));
+        assert.equal(r.status, 502);
+        assert.equal(db.prepare("SELECT micros FROM ai_usage WHERE subject = 'all'").get().micros, 240);
+    });
+    await withAsk(Object.assign(new Error("secret request text"), { status: 529 }), async () => {
+        const db = quotaDb();
+        const errors = [];
+        const original = console.error;
+        console.error = (...a) => errors.push(a.join(" "));
+        try {
+            assert.equal((await worker.fetch(post(token(privateKey), { ask: "x", profile: PROFILE }), env(db))).status, 503);
+        } finally { console.error = original; }
+        assert.ok(errors.every((e) => !e.includes("secret request text")));
+        assert.equal(db.prepare("SELECT count(*) AS c FROM ai_usage").get().c, 0);
+    });
+});
+
+test("bad bodies, missing setup and other routes", async () => {
+    const db = quotaDb();
+    const t = token(privateKey);
+    assert.equal((await worker.fetch(post(t, { ask: "x" }), env(db))).status, 400);
+    assert.equal((await worker.fetch(new Request("https://x/v1/playlist", { method: "POST", headers: { "X-Stash-Entitlement": t }, body: "{" }), env(db))).status, 400);
+    assert.equal((await worker.fetch(post(t, { ask: "x", profile: "p".repeat(100_000) }), env(db))).status, 413);
+    assert.equal((await worker.fetch(post(t, { ask: "x", profile: PROFILE }), env(db, { ANTHROPIC_API_KEY: "" }))).status, 503);
+    assert.equal((await worker.fetch(new Request("https://x/"), env(db))).status, 404);
+});
+
+test("the request body is bounded and a change carries the playlist it changes", () => {
+    const body = cleaned({
+        profile: PROFILE, ask: "a".repeat(5000), count: 500, lean: Array(50).fill("Artist"), change: "No live versions",
+        prior: [song("Halah", "Mazzy Star"), song("Myth", "Beach House", false), { title: "", artist: "x" }],
+        removed: [song("Alison", "Slowdive")], owned: [song("Glue", "Bicep")], missing: [song("Nope", "Nobody")],
+    });
+    assert.equal(body.ask.length, 600);
+    assert.equal(body.count, 40);
+    assert.equal(body.lean.length, 12);
+    assert.equal(body.prior.length, 2);
+    const text = userMessage(body);
+    assert.match(text, /1\. Halah \| Mazzy Star \| theirs\n2\. Myth \| Beach House \| new/);
+    assert.match(text, /took these out by hand[^\n]*\n- Alison \| Slowdive/);
+    assert.match(text, /already has these[^\n]*\n- Glue \| Bicep/);
+    assert.match(text, /could not be found[^\n]*\n- Nope \| Nobody/);
+    assert.match(text, /Change asked for: No live versions$/);
+    assert.equal(messageRequest(body, "m").output_config.format.type, "json_schema");
+    assert.equal(cleaned({ profile: "short" }), null);
+    assert.equal(playlistOf({ stop_reason: "end_turn", content: [{ type: "text", text: "not json" }] }, 20), null);
+});

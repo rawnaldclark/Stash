@@ -1,0 +1,29 @@
+name = "stash-playlists"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+# Secret: ANTHROPIC_API_KEY (`wrangler secret put ANTHROPIC_API_KEY`). NOT committed. Without it every route
+# answers 503 not_configured.
+
+[vars]
+# The tip jar's supporter tokens are checked with its production public key (infra/tipjar-worker/README.md,
+# "Supporter claim"); the same value as infra/home-relay/wrangler.toml.
+ENTITLEMENT_PUBLIC_KEY = "IbghbSB8gJcuHbpSEf8tRKfCwzBfB14eBPew3nVkQFQ="
+# The model that makes the playlists. src/index.js prices the allowance for this one (PRICE).
+AI_MODEL = "claude-opus-5-5"
+# Millionths of a dollar a month: one supporter, and everyone together.
+AI_MONTHLY_MICROS = "5000000"
+AI_GLOBAL_MONTHLY_MICROS = "100000000"
+
+# Withdrawn supporter tokens (revoked_tokens) and what each token has spent this month (ai_usage; migration
+# infra/lossless-quota/migrations/0003_ai_usage.sql).
+[[d1_databases]]
+binding = "QUOTA_DB"
+database_name = "stash-quota"
+database_id = "f5c12428-cd59-4181-bbcf-9d368a11c495"
+
+# A burst limit per supporter token: a playlist takes about 20 seconds, so 6 a minute is more than a person makes.
+[[ratelimits]]
+name = "PLAYLIST_RL"
+namespace_id = "4001"
+simple = { limit = 6, period = 60 }
