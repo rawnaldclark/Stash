@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
@@ -100,6 +101,7 @@ private val SHARES: List<Pair<String, Float>> = listOf("Mostly yours" to 0.25f, 
 @Composable
 fun MixBuilderScreen(
     onBack: () -> Unit,
+    onMadeForYou: () -> Unit = {},
     viewModel: MixBuilderViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -154,6 +156,9 @@ fun MixBuilderScreen(
                 .verticalScroll(scroll, enabled = !onYears)
                 .padding(horizontal = 16.dp),
         ) {
+            // Supporter playlists: Stash makes the whole playlist from the listener's own listening.
+            if (!state.isEditing) MadeForYouCard(onClick = onMadeForYou)
+
             // ── 1) Say it ──────────────────────────────────────────────────
             Text(
                 text = "What should it play?",
@@ -879,6 +884,43 @@ private fun Segments(
                 )
             }
         }
+    }
+}
+
+/** The way into "Made for you" (supporter playlists) from the top of a new mix. */
+@Composable
+private fun MadeForYouCard(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .padding(top = 4.dp, bottom = 18.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(Color(0xFF8B5CF6).copy(alpha = 0.30f), Color(0xFF8B5CF6).copy(alpha = 0.08f))))
+            .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)), shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "Made for you",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = "Say what you want to hear and Stash makes the playlist from your listening. For supporters.",
+                style = MaterialTheme.typography.bodySmall,
+                color = StashTheme.extendedColors.textTertiary,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(start = 12.dp).size(20.dp),
+        )
     }
 }
 

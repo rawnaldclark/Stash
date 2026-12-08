@@ -5,6 +5,7 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.lastfm.LastFmApiClient
 import com.stash.core.data.lastfm.LastFmApiException
 import com.stash.core.data.library.findSameSongByWords
+import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
@@ -73,6 +74,7 @@ class MadeForYou(
     private val catalog: PickCatalog,
     private val save: suspend (Pick) -> Long,
     private val createPlaylist: suspend (String, List<Long>) -> Long,
+    private val load: suspend (List<Long>) -> List<Track> = { emptyList() },
 ) {
     @Inject constructor(client: MadeForYouClient, trackDao: TrackDao, lastFm: LastFmApiClient, music: MusicRepository) : this(
         client = client,
@@ -91,6 +93,7 @@ class MadeForYou(
             music.ensureTrackPersisted(Track(title = pick.title, artist = pick.artist, source = MusicSource.YOUTUBE, albumArtUrl = pick.art?.takeIf { it.startsWith("http") }, isStreamable = true))
         },
         createPlaylist = { name, ids -> music.createPlaylistWithTracks(name, ids) },
+        load = { ids -> trackDao.getByIds(ids).associateBy { it.id }.let { rows -> ids.mapNotNull { rows[it]?.toDomain() } } },
     )
 
     suspend fun allowance(): Answer<Allowance> = client.allowance()
@@ -184,6 +187,9 @@ class MadeForYou(
         }
         id?.let { pick to it }
     }
+
+    /** [picks] as playable tracks, in order (saved first, as [persist] does). */
+    suspend fun tracks(picks: List<Pick>): List<Track> = load(persist(picks).map { it.second })
 
     /** Saves [picks] as a playlist named [name]; its id. */
     suspend fun keep(name: String, picks: List<Pick>): Long = createPlaylist(name, persist(picks).map { it.second })
