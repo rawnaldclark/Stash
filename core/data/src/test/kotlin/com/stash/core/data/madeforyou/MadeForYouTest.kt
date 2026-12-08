@@ -210,4 +210,9 @@ class MadeForYouTest {
         server.enqueue(answer(song("Halah", true), song("Glue", true), song("Myth", false), song("Alison", false)))
         assertThat(made.make("the summary of listening, long enough", brief) { }).isInstanceOf(Answer.Ok::class.java)
     }
+
+    @Test fun `the key Home and Library know these playlists by does not change`() {
+        // core:ui's MadePlaylistCover keeps a copy of it (MADE_FOR_YOU_PREFIX): change them together.
+        assertThat(MadeForYou.SOURCE_PREFIX).isEqualTo("opus_")
+    }
 }

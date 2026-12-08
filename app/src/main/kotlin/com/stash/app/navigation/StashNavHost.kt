@@ -308,6 +308,7 @@ private fun StashNavGraph(
                 onNavigateToPlaylist = { playlistId ->
                     navController.navigate(PlaylistDetailRoute(playlistId))
                 },
+                onOpenMadeForYou = { playlistId -> navController.navigate(MadeForYouRoute(playlistId)) },
                 onNavigateToArtist = { artistName ->
                     navController.navigate(ArtistDetailRoute(artistName))
                 },

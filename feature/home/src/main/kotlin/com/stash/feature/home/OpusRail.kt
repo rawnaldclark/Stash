@@ -39,7 +39,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.data.madeforyou.MadeForYou
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.supporter.SupporterRepository
-import com.stash.core.ui.components.BlurredCoverBackdrop
+import com.stash.core.ui.components.MadePlaylistCover
 import com.stash.core.ui.components.CardRail
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.HomeRailCoverShape
@@ -83,11 +83,8 @@ fun OpusRail(onNew: () -> Unit, onOpen: (Long) -> Unit, viewModel: OpusRailViewM
         }
         items(state.tiles, key = { it.id }) { tile ->
             Tile(title = tile.name, sub = if (tile.songs == 1) "1 song" else "${tile.songs} songs", onClick = { onOpen(tile.id) }) {
-                // Its records in a stack on their own blurred colour: the same picture the playlist opens with.
-                BlurredCoverBackdrop(tile.covers.firstOrNull(), Modifier.fillMaxSize())
-                Record(tile.covers.getOrNull(1), 56.dp, Modifier.offset(x = 9.dp, y = 34.dp).rotate(-10f))
-                Record(tile.covers.getOrNull(2), 56.dp, Modifier.offset(x = 55.dp, y = 34.dp).rotate(9f))
-                Record(tile.covers.getOrNull(0), 66.dp, Modifier.offset(x = 27.dp, y = 24.dp))
+                // Its records in a pile on their own blurred colour: the same picture the playlist opens with.
+                MadePlaylistCover(tile.covers, Modifier.fillMaxSize())
             }
         }
     }
@@ -99,13 +96,5 @@ private fun Tile(title: String, sub: String, onClick: () -> Unit, art: @Composab
         Box(Modifier.size(HomeRailCardSize).clip(HomeRailCoverShape)) { art() }
         Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
         Text(sub, style = MaterialTheme.typography.bodySmall, color = StashTheme.extendedColors.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun Record(model: String?, size: Dp, modifier: Modifier) {
-    val shape = RoundedCornerShape(5.dp)
-    Box(modifier.shadow(8.dp, shape).size(size).clip(shape).background(Color(0xFF1B1B24))) {
-        if (model != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
 }

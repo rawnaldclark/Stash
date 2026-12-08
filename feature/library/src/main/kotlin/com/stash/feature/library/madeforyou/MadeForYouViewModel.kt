@@ -172,7 +172,11 @@ class MadeForYouViewModel @Inject constructor(
                 .filter { it.isActive && it.trackCount > 0 && it.sourceId != DOWNLOADS_MIX && !it.sourceId.startsWith(MadeForYou.SOURCE_PREFIX) }
                 .map { Source(it.name, it.artUrl, songs(it.trackCount), it.id) }
             _state.update { it.copy(read = read, artists = read.artists.map { name -> Source(name, images[name.lowercase()]) }, playlists = lists) }
-            if (supporter.tokenNow() == null) _state.update { it.copy(stage = Stage.Offer) } else enter()
+            if (supporter.tokenNow() == null) {
+                // A playlist already saved still opens for someone whose support is no longer on this phone.
+                val saved = opening?.let { savedPlaylists.get(it) ?: fromLibrary(it) }
+                if (saved != null) show(saved) else _state.update { it.copy(stage = Stage.Offer) }
+            } else enter()
         }
     }
 
