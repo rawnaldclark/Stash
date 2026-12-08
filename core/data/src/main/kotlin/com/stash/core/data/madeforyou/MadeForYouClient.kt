@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.ConnectionSpec
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -95,6 +96,8 @@ class MadeForYouClient(
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .callTimeout(150, TimeUnit.SECONDS)
+        // A debug build pointed at `wrangler dev` on this PC speaks plain http; the app's client is TLS-only.
+        .apply { if (config.baseUrl.startsWith("http://")) connectionSpecs(listOf(ConnectionSpec.CLEARTEXT)) }
         .build()
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = false }

@@ -2,7 +2,6 @@ package com.stash.feature.library.madeforyou
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,6 +53,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -215,7 +215,8 @@ private fun CoverWall(read: ListeningSummary.Read?) {
             for (col in 0 until 3) {
                 Column(Modifier.weight(1f).offset(y = if (col == 1) 26.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (row in 0 until 2) {
-                        Cover(covers.getOrNull(col * 2 + row), Modifier.fillMaxWidth().aspectRatio(1f), corner = 18.dp)
+                        // A small library has fewer than six covers: they repeat instead of leaving holes.
+                        Cover(if (covers.isEmpty()) null else covers[(col * 2 + row) % covers.size], Modifier.fillMaxWidth().aspectRatio(1f), corner = 18.dp)
                     }
                 }
             }
@@ -472,9 +473,10 @@ private fun Result(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             items(version.picks, key = { it.key }) { pick -> SongRow(pick, onPlay = { vm.play(pick) }, onDrop = { vm.drop(pick) }) }
         }
         Column(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).border(BorderStroke(1.dp, Hairline), RoundedCornerShape(0.dp))
-                .navigationBarsPadding().padding(top = 10.dp, bottom = 14.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding().padding(bottom = 14.dp),
         ) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+            Spacer(Modifier.height(10.dp))
             Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = state.message ?: version.did.ifBlank { "Made from your likes and plays. Change it below." },
@@ -583,7 +585,9 @@ private fun SongRow(pick: Pick, onPlay: () -> Unit, onDrop: () -> Unit) {
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (pick.isNew) {
                     Text(
-                        "NEW", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), color = Color(0xFFC4B5FD),
+                        "NEW", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+                        // Pale violet on the dark theme, deep violet on the light one: both readable on the tinted pill.
+                        color = if (Paper.luminance() > 0.5f) Color(0xFF6D28D9) else Color(0xFFC4B5FD),
                         modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(8.dp)).background(Violet.copy(alpha = 0.22f)).padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }

@@ -164,7 +164,8 @@ class MadeForYouViewModel @Inject constructor(
         work = viewModelScope.launch {
             when (val answer = made.change(read.text, brief(s), current, ask, removed)) {
                 is Answer.Ok -> {
-                    val v = answer.value.let { it.copy(did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase)) }
+                    // The playlist keeps the name it was given first; a change to its songs is not a new playlist.
+                    val v = answer.value.let { it.copy(name = current.name, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase)) }
                     playlistId = null
                     _state.update { it.copy(changing = false, versions = it.versions.take(it.at + 1) + v, at = it.at + 1, kept = false, allowance = v.allowance ?: it.allowance) }
                 }
