@@ -9,6 +9,10 @@
  *   thought  { text }        the next piece of a summary of the thinking
  *   song     { title, ... }  one song, the moment it is written
  *   done     the whole answer, as the plain call gives it
+ *
+ * A playlist may be made in two steps, so that no new song in it is written from memory: with `plan: true` the
+ * answer is `{ idea, artists }`; the app looks up those artists' real songs and asks again with `idea` and
+ * `candidates`, and a new song that is not one of the candidates is left out of the answer.
  *   error    { error }       it could not be made
  *
  * Both need the tip jar's supporter token in `X-Stash-Entitlement` (entitlement.js). The AI service's key is the
@@ -24,16 +28,17 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { supporterOf } from "./entitlement.js";
-import { DEFAULT_COUNT, MAX_COUNT, messageRequest, playlistOf, songReader, songSieve } from "./prompt.js";
+import { DEFAULT_COUNT, MAX_COUNT, messageRequest, planOf, playlistOf, songReader, songSieve } from "./prompt.js";
 
 const DEFAULT_MODEL = "claude-opus-5-5";
 const DEFAULT_MONTHLY_MICROS = 5_000_000;
 const DEFAULT_GLOBAL_MICROS = 100_000_000;
 /** What one playlist is counted as when the app shows "N left": the first answer plus a top-up, measured 12-08. */
 const PLAYLIST_MICROS = 125_000;
-const MAX_BODY_BYTES = 128 * 1024;
+const MAX_BODY_BYTES = 192 * 1024;
 const BALANCES = ["mine", "blend", "new"];
 const MAX_PROFILE_CHARS = 40_000;
+const MAX_CANDIDATES = 500;
 
 /**
  * Millionths of a dollar per token on Claude Opus 5.5: fresh input, cache write (5 minutes), cache read, output.
@@ -121,6 +126,9 @@ export function cleaned(raw) {
         lean: names(raw.lean, 12), avoid: names(raw.avoid, 24),
         prior: songs(raw.prior, MAX_COUNT + 5), removed: songs(raw.removed, 60), owned: songs(raw.owned, 60), missing: songs(raw.missing, 60),
         used: songs(raw.used, 160),
+        // A playlist made in two steps: the plan names artists, the app looks up their real songs, and the
+        // playlist is chosen from those ([candidates]) to the plan's [idea].
+        plan: raw.plan === true, idea: line(raw.idea, 500), candidates: songs(raw.candidates, MAX_CANDIDATES),
         said: (Array.isArray(raw.said) ? raw.said : []).map((s) => line(s, 400)).filter(Boolean).slice(0, 6),
     };
 }
@@ -143,7 +151,7 @@ function streamed(env, ctx, body, month, supporter, used, nowMs) {
 
     const work = (async () => {
         let started = null, chars = 0, message = null;
-        const take = songSieve();
+        const take = songSieve(body.candidates);
         const read = songReader((raw) => { const s = take(raw); if (s) send("song", s); });
         send("start", {});
         try {
@@ -172,7 +180,7 @@ function streamed(env, ctx, body, month, supporter, used, nowMs) {
                 console.error(`ai_usage not written: ${e?.message || e}`);
             }
         }
-        const made = playlistOf(message);
+        const made = body.plan ? planOf(message) : playlistOf(message, body.candidates);
         if (made) send("done", { ...made, allowance: allowance(env, now, nowMs) });
         else {
             if (message) console.error(`ai answer unusable: stop ${message.stop_reason}`);
@@ -231,7 +239,7 @@ async function playlist(request, env, ctx, supporter, nowMs) {
     } catch (e) {
         console.error(`ai_usage not written: ${e?.message || e}`);
     }
-    const made = playlistOf(message);
+    const made = body.plan ? planOf(message) : playlistOf(message, body.candidates);
     if (!made) {
         console.error(`ai answer unusable: stop ${message?.stop_reason}`);
         return json(502, { error: "ai_failed", allowance: allowance(env, used, nowMs) });

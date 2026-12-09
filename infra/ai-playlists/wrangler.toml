@@ -26,8 +26,9 @@ binding = "QUOTA_DB"
 database_name = "stash-quota"
 database_id = "f5c12428-cd59-4181-bbcf-9d368a11c495"
 
-# A burst limit per supporter token: a playlist takes about 20 seconds, so 6 a minute is more than a person makes.
+# A burst limit per supporter token: a playlist is up to three calls (plan, playlist, top-up) and takes about
+# 40 seconds, so 12 a minute is more than a person makes.
 [[ratelimits]]
 name = "PLAYLIST_RL"
 namespace_id = "4001"
-simple = { limit = 6, period = 60 }
+simple = { limit = 12, period = 60 }

@@ -227,6 +227,43 @@ class MadeForYouTest {
         }
     }
 
+    @Test fun `a playlist with new songs is planned first, and chosen from songs looked up for the plan`() = runBlocking {
+        val plan = MockResponse().setHeader("Content-Type", "application/json").setBody("""{"idea":"The quiet end.","artists":["Low","Grouper"]}""")
+        val asked = mutableListOf<List<String>>()
+        fun maker(found: Int) = MadeForYou(
+            client = MadeForYouClient(OkHttpClient(), MadeForYouConfig(server.url("/").toString().trimEnd('/'))) { token },
+            library = { _, _ -> null }, catalog = { _, _ -> PickCatalog.Found.Yes(null) }, save = { 1L }, savePlaylist = { _, _, _, _ -> 1L },
+            candidates = { artists -> asked += artists; List(found) { WireSong("Song $it", "Low") } },
+        )
+        val live = java.util.Collections.synchronizedList(mutableListOf<Live>())
+
+        server.enqueue(plan)
+        server.enqueue(answer(song("Song 1", false), song("Song 2", false)))
+        val v = (maker(MadeForYou.ENOUGH_CANDIDATES).make("the summary of listening, long enough", brief) { live += it } as Answer.Ok).value
+
+        assertThat(v.picks.map { it.title }).containsExactly("Song 1", "Song 2").inOrder()
+        assertThat(asked).containsExactly(listOf("Low", "Grouper"))
+        assertThat(live.filterIsInstance<Live.Looking>().single().artists).containsExactly("Low", "Grouper").inOrder()
+        assertThat(server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()).contains(""""plan":true""")
+        val second = server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()
+        assertThat(second).contains(""""idea":"The quiet end."""")
+        assertThat(second).contains(""""candidates":[{"title":"Song 0","artist":"Low"}""")
+        assertThat(second).doesNotContain(""""plan":true""")
+
+        // Too few found (the lookups failed): asked the old way, held to no list.
+        server.enqueue(plan)
+        server.enqueue(answer(song("Alison", false)))
+        maker(3).make("the summary of listening, long enough", brief)
+        server.takeRequest(2, TimeUnit.SECONDS)
+        assertThat(server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()).doesNotContain("candidates")
+
+        // Only their own songs: nothing new to look up, so no plan.
+        server.enqueue(answer(song("Halah", true)))
+        made.make("the summary of listening, long enough", brief.copy(balance = "mine"))
+        assertThat(server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()).doesNotContain(""""plan":true""")
+        Unit
+    }
+
     @Test fun `the songs of the playlists saved last come back newest first, without repeats`() = runBlocking {
         val dir = java.nio.file.Files.createTempDirectory("mfy").toFile()
         val store = SavedPlaylists(dir)

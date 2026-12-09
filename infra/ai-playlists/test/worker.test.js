@@ -255,3 +255,27 @@ test("a stream that fails says so, and what it had cost by then is counted", asy
         console.error = original;
     }
 });
+
+test("a plan names artists and no songs; the playlist asked for with songs to choose from keeps no other new song", async () => {
+    const db = quotaDb();
+    const t = token(privateKey);
+    const plan = { stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 10 },
+        content: [{ type: "text", text: JSON.stringify({ songs: [], name: "", did: "", note: "The quiet end of it.", artists: ["Low", "low", "", "Grouper"] }) }] };
+    await withAsk(plan, async (asked) => {
+        const r = await worker.fetch(post(t, { profile: PROFILE, plan: true }), env(db));
+        assert.deepEqual([r.status, (({ idea, artists }) => ({ idea, artists }))(await r.json())], [200, { idea: "The quiet end of it.", artists: ["Low", "Grouper"] }]);
+        const said = asked[0].messages[0].content;
+        assert.match(said, /Do not choose songs yet/);
+        assert.equal(asked[0].system[1].text, messageRequest(cleaned({ profile: PROFILE }), "m").system[1].text, "the cached part is the playlist call's");
+    });
+    const made = answer([song("Halah", "Mazzy Star"), song("Lullaby", "Low", false), song("Made Up", "Low", false), song("HEAVY WATER", "grouper", false)]);
+    await withAsk(made, async (asked) => {
+        const r = await worker.fetch(post(t, { profile: PROFILE, idea: "The quiet end of it.", candidates: [song("Lullaby", "Low"), song("Heavy Water", "Grouper")] }), env(db));
+        assert.deepEqual((await r.json()).songs.map((s) => s.title), ["Halah", "Lullaby", "HEAVY WATER"]);
+        const said = asked[0].messages[0].content;
+        assert.match(said, /idea already decided[^\n]*The quiet end of it\./);
+        assert.match(said, /must be one of these, exactly as written:\n- Lullaby \| Low\n- Heavy Water \| Grouper/);
+        assert.doesNotMatch(said, /Do not choose songs yet/);
+    });
+    assert.equal(db.prepare("SELECT n FROM ai_usage WHERE subject = 'all'").get().n, 2, "both calls are counted");
+});

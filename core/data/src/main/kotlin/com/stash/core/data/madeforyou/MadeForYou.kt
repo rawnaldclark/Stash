@@ -18,6 +18,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -49,6 +50,9 @@ sealed interface Live {
 
     /** A song was chosen and holds up against this phone: [pick], with a line on the turn taken there, if any. */
     data class Landed(val pick: Pick, val aside: String) : Live
+
+    /** The playlist is planned: songs by these [artists] are being looked up for it to choose from. */
+    data class Looking(val artists: List<String>) : Live
 
     /** Some songs fell out (already theirs, or not real) and others are being asked for. */
     data object Refill : Live
@@ -94,11 +98,19 @@ fun interface PickCatalog {
     }
 }
 
+/** Real songs by artists a playlist's plan named, none of them the listener's own: what its new songs are chosen from. */
+fun interface PickCandidates {
+    suspend fun of(artists: List<String>): List<WireSong>
+}
+
 /**
  * "Made for you": asks the playlists Worker for a playlist from the listener's summary, then sorts what came back
  * against this phone. A song the answer calls new that is in the library becomes one of theirs; a new song no
  * catalog knows is dropped. When enough picks fall out that way, the Worker is asked once more to put others in
  * their place.
+ *
+ * A first playlist with new songs in it is made in two steps, so that none of them is written from memory: the
+ * Worker plans it (an idea, and artists), their real songs are looked up here, and the playlist is chosen from those.
  */
 @Singleton
 class MadeForYou(
@@ -109,6 +121,7 @@ class MadeForYou(
     /** Saves a playlist (name, song ids in order, cover) and gives its id; with an id, replaces that playlist's songs and cover. */
     private val savePlaylist: suspend (Long?, String, List<Long>, String?) -> Long,
     private val load: suspend (List<Long>) -> List<Track> = { emptyList() },
+    private val candidates: PickCandidates = PickCandidates { emptyList() },
 ) {
     @Inject constructor(client: MadeForYouClient, trackDao: TrackDao, playlistDao: PlaylistDao, lastFm: LastFmApiClient, music: MusicRepository) : this(
         client = client,
@@ -139,6 +152,18 @@ class MadeForYou(
             }
         },
         load = { ids -> trackDao.getByIds(ids).associateBy { it.id }.let { rows -> ids.mapNotNull { rows[it]?.toDomain() } } },
+        candidates = PickCandidates { artists ->
+            coroutineScope {
+                val gate = Semaphore(LOOKUPS_AT_ONCE)
+                artists.map { artist ->
+                    async {
+                        val top = gate.withPermit { lastFm.getArtistTopTracks(artist, TOP_SONGS_READ) }.getOrElse { if (it is CancellationException) throw it else emptyList() }
+                        top.filter { it.title.isNotBlank() && owned(trackDao.findSameSongByWords(it.title, it.artist, youtubeId = null, spotifyUri = null))?.mine != true }
+                            .take(SONGS_AN_ARTIST).map { WireSong(it.title, it.artist) }
+                    }
+                }.awaitAll().flatten().distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.take(MAX_CANDIDATES)
+            }
+        },
     )
 
     suspend fun allowance(): Answer<Allowance> = client.allowance()
@@ -148,7 +173,7 @@ class MadeForYou(
      * [live], it is told what happens while the playlist is made.
      */
     suspend fun make(profile: String, brief: Brief, used: List<WireSong> = emptyList(), said: List<String> = emptyList(), live: ((Live) -> Unit)? = null): Answer<Version> =
-        ask(profile, brief, request(profile, brief).copy(used = used, said = said), known = emptyMap(), removed = emptyList(), live = live)
+        ask(profile, brief, request(profile, brief).copy(used = used, said = said), known = emptyMap(), removed = emptyList(), live = live, listed = brief.balance != "mine")
 
     /**
      * [current] after [change]. [removed] is every song the listener took out by hand so far; it never comes back.
@@ -162,13 +187,29 @@ class MadeForYou(
         )
 
     private suspend fun ask(
-        profile: String, brief: Brief, request: PlaylistRequest, known: Map<String, Pick>, removed: List<Pick>, live: ((Live) -> Unit)? = null,
+        profile: String, brief: Brief, asked: PlaylistRequest, known: Map<String, Pick>, removed: List<Pick>, live: ((Live) -> Unit)? = null,
+        /** New songs are chosen from songs looked up for a plan, not written from memory. */
+        listed: Boolean = false,
     ): Answer<Version> {
         val gone = removed.mapTo(HashSet()) { it.key }
         // One set of checks for the whole making: a song looked up as it arrived is not looked up again.
         val checks = Checks(known)
         val shown = java.util.Collections.synchronizedSet(HashSet<String>())
-        val first = when (val a = fetch(request, checks, gone, shown, live)) {
+        var request = asked
+        var whole: PlaylistAnswer? = null
+        if (listed) {
+            when (val plan = fetch(asked.copy(plan = true), checks, gone, shown, live)) {
+                // A Worker from before plans answers with the playlist itself.
+                is Answer.Ok -> if (plan.value.artists.isEmpty()) whole = plan.value else {
+                    live?.invoke(Live.Looking(plan.value.artists))
+                    val found = candidates.of(plan.value.artists)
+                    // Too few (the lookups failed): the playlist is made the old way, and checked song by song.
+                    if (found.size >= ENOUGH_CANDIDATES) request = asked.copy(idea = plan.value.idea, candidates = found)
+                }
+                else -> @Suppress("UNCHECKED_CAST") return plan as Answer<Version>
+            }
+        }
+        val first = whole ?: when (val a = fetch(request, checks, gone, shown, live)) {
             is Answer.Ok -> a.value
             else -> @Suppress("UNCHECKED_CAST") return a as Answer<Version>
         }
@@ -182,7 +223,7 @@ class MadeForYou(
             val again = fetch(
                 request(profile, brief).copy(
                     count = wanted, prior = sorted.picks.map(::wire), removed = removed.map(::wire),
-                    owned = sorted.owned, missing = sorted.missing, used = request.used, said = request.said,
+                    owned = sorted.owned, missing = sorted.missing, used = request.used, said = request.said, idea = request.idea, candidates = request.candidates,
                 ),
                 checks, gone, shown, live,
             )
@@ -306,6 +347,14 @@ class MadeForYou(
     companion object {
         /** This many picks already owned or not real, and the Worker is asked for others. */
         internal const val TOP_UP_AT = 3
+
+        private const val LOOKUPS_AT_ONCE = 5
+        private const val TOP_SONGS_READ = 14
+        private const val SONGS_AN_ARTIST = 9
+        private const val MAX_CANDIDATES = 400
+
+        /** Fewer songs than this to choose from, and the playlist is not held to them. */
+        internal const val ENOUGH_CANDIDATES = 40
 
         /** Or the playlist came back this many songs short. */
         internal const val SHORT_BY = 3

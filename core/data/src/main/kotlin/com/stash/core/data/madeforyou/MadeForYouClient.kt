@@ -70,6 +70,12 @@ data class PlaylistRequest(
     val used: List<WireSong> = emptyList(),
     /** The notes on playlists made lately, newest first, so a new one is another idea in other words. */
     val said: List<String> = emptyList(),
+    /** Asks for the plan of the playlist (its idea, and the artists to look up for its new songs), not the playlist. */
+    val plan: Boolean = false,
+    /** The plan's idea, sent back with [candidates] so the playlist keeps to it. */
+    val idea: String = "",
+    /** Real songs, looked up a moment ago, that the playlist's new songs must be chosen from. */
+    val candidates: List<WireSong> = emptyList(),
 )
 
 @Serializable
@@ -80,6 +86,9 @@ data class PlaylistAnswer(
     val did: String = "",
     val songs: List<WireSong> = emptyList(),
     val allowance: Allowance? = null,
+    /** A plan's answer: what the playlist will be, and the artists to look up for its new songs. */
+    val idea: String = "",
+    val artists: List<String> = emptyList(),
 )
 
 /** How a call to the playlists Worker ended. */
@@ -144,7 +153,7 @@ class MadeForYouClient(
             Request.Builder().url("${config.baseUrl}/v1/playlist")
                 .post(json.encodeToString(PlaylistRequest.serializer(), request).toRequestBody(JSON_MEDIA)),
             events = live?.let { { source -> events(source, it) } },
-        ) { body -> json.decodeFromString<PlaylistAnswer>(body).takeIf { it.songs.isNotEmpty() } }
+        ) { body -> json.decodeFromString<PlaylistAnswer>(body).takeIf { it.songs.isNotEmpty() || it.artists.isNotEmpty() } }
 
     private suspend fun <T : Any> call(builder: Request.Builder, events: ((BufferedSource) -> Answer<T>)? = null, read: (String) -> T?): Answer<T> = coroutineScope {
         val token = token() ?: return@coroutineScope Answer.NotSupporter
@@ -200,7 +209,7 @@ class MadeForYouClient(
                     when (event) {
                         "thought" -> runCatching { json.decodeFromString<Thought>(body).text }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { live(Wire.Thought(it)) }
                         "song" -> runCatching { json.decodeFromString<WireSong>(body) }.getOrNull()?.let { live(Wire.Song(it)) }
-                        "done" -> return runCatching { json.decodeFromString<PlaylistAnswer>(body) }.getOrNull()?.takeIf { it.songs.isNotEmpty() }?.let { Answer.Ok(it) } ?: Answer.Failed
+                        "done" -> return runCatching { json.decodeFromString<PlaylistAnswer>(body) }.getOrNull()?.takeIf { it.songs.isNotEmpty() || it.artists.isNotEmpty() }?.let { Answer.Ok(it) } ?: Answer.Failed
                         "error" -> return Answer.Failed
                     }
                     event = ""

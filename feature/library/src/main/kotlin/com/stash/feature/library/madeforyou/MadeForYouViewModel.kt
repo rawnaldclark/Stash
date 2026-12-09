@@ -78,7 +78,13 @@ data class Making(
     fun after(event: Live): Making = when (event) {
         is Live.Thought -> copy(thinking = (thinking + event.text).takeLast(MAX_THINKING))
         is Live.Landed -> copy(landed = landed + event.pick, thinking = if (event.aside.isBlank()) thinking else say(event.aside))
+        is Live.Looking -> copy(thinking = say(looking(event.artists)))
         Live.Refill -> copy(refilling = true, thinking = say("A few of those didn't hold up. Finding others."))
+    }
+
+    private fun looking(artists: List<String>): String {
+        val named = artists.take(3).joinToString(", ")
+        return if (artists.size > 3) "Looking up songs by $named and ${artists.size - 3} more." else "Looking up songs by $named."
     }
 
     private fun say(line: String) = (thinking.trimEnd() + "\n" + line.trim() + "\n").takeLast(MAX_THINKING)
