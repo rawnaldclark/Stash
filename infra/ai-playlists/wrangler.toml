@@ -17,7 +17,7 @@ ENTITLEMENT_PUBLIC_KEY = "IbghbSB8gJcuHbpSEf8tRKfCwzBfB14eBPew3nVkQFQ="
 AI_MODEL = "claude-opus-5-5"
 # Listeners who are not supporters: playlists a month each (0 = none), the model that makes them, and what all of
 # them together may cost a month, in millionths of a dollar. src/index.js has the prices (PRICES).
-AI_FREE_PLAYLISTS = "0"
+AI_FREE_PLAYLISTS = "3"
 AI_FREE_MODEL = "claude-haiku-5-5"
 AI_FREE_GLOBAL_MICROS = "10000000"
 # Millionths of a dollar a month: one supporter, and everyone together.
