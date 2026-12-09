@@ -15,11 +15,14 @@
  * `candidates`, and a new song that is not one of the candidates is left out of the answer.
  *   error    { error }       it could not be made
  *
- * Both need the tip jar's supporter token in `X-Stash-Entitlement` (entitlement.js). The AI service's key is the
+ * Both take the tip jar's supporter token in `X-Stash-Entitlement` (entitlement.js). Without one, a listener's
+ * app sends the id it made up at install in `X-Stash-Install` and gets a few free playlists a month from a
+ * smaller model (see INSTALL_HEADER below); a free listener cannot change a playlist. The AI service's key is the
  * secret ANTHROPIC_API_KEY and never leaves this Worker.
  *
- * What is kept: per supporter token and per month, what its answers cost and how many there were (ai_usage in the
- * stash-quota database). Nothing of a request or an answer is stored or logged.
+ * What is kept: per supporter token (or install id) and per month, what its answers cost and how many there were,
+ * and for free listeners how many playlists came from one network address, under a hash of the address that
+ * changes monthly (ai_usage in the stash-quota database). Nothing of a request or an answer is stored or logged.
  *
  * Limits: each supporter has AI_MONTHLY_MICROS a month (default 5,000,000 = $5), everyone together
  * AI_GLOBAL_MONTHLY_MICROS (default 100,000,000 = $100). A request is answered while the supporter and the month are
@@ -41,10 +44,29 @@ const MAX_PROFILE_CHARS = 40_000;
 const MAX_CANDIDATES = 500;
 
 /**
- * Millionths of a dollar per token on Claude Opus 5.5: fresh input, cache write (5 minutes), cache read, output.
- * A different AI_MODEL needs its own prices here, or the allowance is counted wrong.
+ * Millionths of a dollar per token, by model: fresh input, cache write (5 minutes), cache read, output.
+ * A model that is not here is counted at the dearest prices, so an allowance is never counted too low.
  */
-const PRICE = { input: 4, cacheWrite: 5, cacheRead: 0.2, output: 20 };
+const PRICES = {
+    "claude-opus-5-5": { input: 4, cacheWrite: 5, cacheRead: 0.2, output: 20 },
+    "claude-sonnet-5-5": { input: 2, cacheWrite: 2.5, cacheRead: 0.1, output: 10 },
+    "claude-haiku-5-5": { input: 0.1, cacheWrite: 0.125, cacheRead: 0.005, output: 0.5 },
+};
+
+/**
+ * Listeners who are not supporters get AI_FREE_PLAYLISTS playlists a month (0 or unset: none) from AI_FREE_MODEL.
+ * They are told apart by an id their app made up when it was installed (X-Stash-Install); reinstalling gives a
+ * new one, so two more limits hold: playlists a month from one network address, and what all of them together
+ * may cost (AI_FREE_GLOBAL_MICROS). The address is kept only as a hash that changes every month.
+ */
+const INSTALL_HEADER = "X-Stash-Install";
+const INSTALL_ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+const DEFAULT_FREE_MODEL = "claude-haiku-5-5";
+const DEFAULT_FREE_GLOBAL_MICROS = 150_000_000;
+/** The most one free playlist's calls together may cost (a plan, the playlist and a top-up are about 6,000). */
+const FREE_PLAYLIST_MICROS = 15_000;
+/** Free playlists a month from one network address: a household's phones, not a script's. */
+const FREE_PER_ADDRESS = 12;
 
 /** Swapped by tests; the real one calls the AI service. */
 export const hooks = {
@@ -74,35 +96,65 @@ function nextMonthSec(ms) {
     return Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000);
 }
 
-/** What [usage] cost, in millionths of a dollar, rounded up. */
-export function costMicros(usage) {
+/** What [usage] cost on [model], in millionths of a dollar, rounded up. */
+export function costMicros(usage, model = DEFAULT_MODEL) {
     const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+    const price = PRICES[model] || PRICES[DEFAULT_MODEL];
     return Math.ceil(
-        n(usage?.input_tokens) * PRICE.input + n(usage?.cache_creation_input_tokens) * PRICE.cacheWrite +
-        n(usage?.cache_read_input_tokens) * PRICE.cacheRead + n(usage?.output_tokens) * PRICE.output,
+        n(usage?.input_tokens) * price.input + n(usage?.cache_creation_input_tokens) * price.cacheWrite +
+        n(usage?.cache_read_input_tokens) * price.cacheRead + n(usage?.output_tokens) * price.output,
     );
 }
 
-/** `{ mine, all }` spent this month, in millionths of a dollar. Throws when the database cannot be read. */
-async function spent(env, month, tid) {
-    const rows = await env.QUOTA_DB.prepare("SELECT subject, micros FROM ai_usage WHERE month = ?1 AND subject IN (?2, 'all')")
-        .bind(month, "t:" + tid).all();
-    const of = (s) => Number(rows.results?.find((r) => r.subject === s)?.micros ?? 0);
-    return { mine: of("t:" + tid), all: of("all") };
+/**
+ * Who is asking, and what they have used this month: a supporter (counted by what their answers cost) or a free
+ * listener (counted by playlists started). `refusal(starts)` is why a request cannot be answered, or null;
+ * `count(micros, started)` writes down an answer; `allowance()` is what the app shows.
+ */
+async function meterFor(env, who, nowMs) {
+    const month = monthOf(nowMs);
+    const subjects = who.free ? ["f:" + who.id, "fs:" + who.id, "fi:" + who.address, "free"] : ["t:" + who.id, "all"];
+    const rows = await env.QUOTA_DB.prepare(`SELECT subject, micros, n FROM ai_usage WHERE month = ?1 AND subject IN (${subjects.map((_, i) => "?" + (i + 2)).join(", ")})`)
+        .bind(month, ...subjects).all();
+    const at = (s, field) => Number(rows.results?.find((r) => r.subject === s)?.[field] ?? 0);
+    const add = "INSERT INTO ai_usage (month, subject, micros, n) VALUES (?1, ?2, ?3, 1) ON CONFLICT(month, subject) DO UPDATE SET micros = micros + ?3, n = n + 1";
+    const write = (list) => env.QUOTA_DB.batch(list.map(([subject, micros]) => env.QUOTA_DB.prepare(add).bind(month, subject, micros)));
+    const resets_at = nextMonthSec(nowMs);
+
+    if (!who.free) {
+        const cap = positive(env.AI_MONTHLY_MICROS, DEFAULT_MONTHLY_MICROS);
+        let mine = at("t:" + who.id, "micros"), all = at("all", "micros");
+        return {
+            model: env.AI_MODEL || DEFAULT_MODEL,
+            refusal: () => (mine >= cap ? "allowance_used" : all >= positive(env.AI_GLOBAL_MONTHLY_MICROS, DEFAULT_GLOBAL_MICROS) ? "month_full" : null),
+            async count(micros) { await write([["t:" + who.id, micros], ["all", micros]]); mine += micros; all += micros; },
+            allowance: () => ({ left: Math.max(0, Math.floor((cap - mine) / PLAYLIST_MICROS)), of: Math.floor(cap / PLAYLIST_MICROS), resets_at }),
+        };
+    }
+    const playlists = positive(env.AI_FREE_PLAYLISTS, 0);
+    let mine = at("f:" + who.id, "micros"), started = at("fs:" + who.id, "n"), address = at("fi:" + who.address, "n"), all = at("free", "micros");
+    return {
+        free: true,
+        model: env.AI_FREE_MODEL || DEFAULT_FREE_MODEL,
+        refusal: (starts) =>
+            (starts && started >= playlists) || mine >= playlists * FREE_PLAYLIST_MICROS || (starts && address >= FREE_PER_ADDRESS) ? "allowance_used"
+                : all >= positive(env.AI_FREE_GLOBAL_MICROS, DEFAULT_FREE_GLOBAL_MICROS) ? "month_full" : null,
+        async count(micros, starts) {
+            await write([["f:" + who.id, micros], ["free", micros], ...(starts ? [["fs:" + who.id, 0], ["fi:" + who.address, 0]] : [])]);
+            mine += micros; all += micros;
+            if (starts) { started++; address++; }
+        },
+        allowance: () => ({ left: Math.max(0, playlists - started), of: playlists, resets_at, free: true }),
+    };
 }
 
-async function record(env, month, tid, micros) {
-    const sql = "INSERT INTO ai_usage (month, subject, micros, n) VALUES (?1, ?2, ?3, 1) " +
-        "ON CONFLICT(month, subject) DO UPDATE SET micros = micros + ?3, n = n + 1";
-    await env.QUOTA_DB.batch([
-        env.QUOTA_DB.prepare(sql).bind(month, "t:" + tid, micros),
-        env.QUOTA_DB.prepare(sql).bind(month, "all", micros),
-    ]);
-}
+/** A playlist begins with its plan, or with the playlist itself when it is asked for in one call. */
+const startsPlaylist = (body) => body.plan || (!body.idea && !body.candidates.length && !body.prior.length);
 
-function allowance(env, used, nowMs) {
-    const cap = positive(env.AI_MONTHLY_MICROS, DEFAULT_MONTHLY_MICROS);
-    return { left: Math.max(0, Math.floor((cap - used.mine) / PLAYLIST_MICROS)), of: Math.floor(cap / PLAYLIST_MICROS), resets_at: nextMonthSec(nowMs) };
+async function addressKey(request, nowMs) {
+    const text = `${monthOf(nowMs)}|${request.headers.get("CF-Connecting-IP") || "none"}`;
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+    return [...hash.slice(0, 12)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
 const line = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -137,7 +189,7 @@ export function cleaned(raw) {
  * The playlist as it is made. What it cost is counted when the answer ends; when the app goes away first, the call
  * is stopped and what it had cost by then is counted (the output by its length, since no count comes for it).
  */
-function streamed(env, ctx, body, month, supporter, used, nowMs) {
+function streamed(env, ctx, body, meter) {
     const { readable, writable } = new TransformStream();
     const writer = writable.getWriter();
     const encoder = new TextEncoder();
@@ -155,7 +207,7 @@ function streamed(env, ctx, body, month, supporter, used, nowMs) {
         const read = songReader((raw) => { const s = take(raw); if (s) send("song", s); });
         send("start", {});
         try {
-            message = await hooks.stream(env, messageRequest(body, env.AI_MODEL || DEFAULT_MODEL, true), (event) => {
+            message = await hooks.stream(env, messageRequest(body, meter.model, true), (event) => {
                 if (event.type === "message_start") started = event.message?.usage ?? null;
                 if (event.type !== "content_block_delta") return;
                 if (event.delta?.type === "thinking_delta" && event.delta.thinking) {
@@ -170,21 +222,19 @@ function streamed(env, ctx, body, month, supporter, used, nowMs) {
             if (open) console.error(`ai service failed: ${e?.status || e?.name || "error"}`);
         }
         const usage = message?.usage ?? (started ? { ...started, output_tokens: Math.ceil(chars / 3) } : null);
-        let now = used;
+        const made = body.plan ? planOf(message) : playlistOf(message, body.candidates);
         if (usage) {
-            const micros = costMicros(usage);
             try {
-                await record(env, month, supporter.tid, micros);
-                now = { mine: used.mine + micros, all: used.all + micros };
+                // A playlist that could not be made is paid for, and is not one of a free listener's playlists.
+                await meter.count(costMicros(usage, meter.model), !!made && startsPlaylist(body));
             } catch (e) {
                 console.error(`ai_usage not written: ${e?.message || e}`);
             }
         }
-        const made = body.plan ? planOf(message) : playlistOf(message, body.candidates);
-        if (made) send("done", { ...made, allowance: allowance(env, now, nowMs) });
+        if (made) send("done", { ...made, allowance: meter.allowance() });
         else {
             if (message) console.error(`ai answer unusable: stop ${message.stop_reason}`);
-            send("error", { error: "ai_failed", allowance: allowance(env, now, nowMs) });
+            send("error", { error: "ai_failed", allowance: meter.allowance() });
         }
         if (open) await writer.close().catch(() => {});
     })();
@@ -192,7 +242,7 @@ function streamed(env, ctx, body, month, supporter, used, nowMs) {
     return new Response(readable, { status: 200, headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
 }
 
-async function playlist(request, env, ctx, supporter, nowMs) {
+async function playlist(request, env, ctx, who, nowMs) {
     const length = Number(request.headers.get("Content-Length") || 0);
     if (length > MAX_BODY_BYTES) return json(413, { error: "too_large" });
     let raw;
@@ -207,44 +257,43 @@ async function playlist(request, env, ctx, supporter, nowMs) {
     if (!body) return json(400, { error: "bad_request" });
 
     if (env.PLAYLIST_RL) {
-        const { success } = await env.PLAYLIST_RL.limit({ key: "t:" + supporter.tid });
+        const { success } = await env.PLAYLIST_RL.limit({ key: (who.free ? "f:" : "t:") + who.id });
         if (!success) return json(429, { error: "slow_down" }, { "Retry-After": "20" });
     }
-    const month = monthOf(nowMs);
-    let used;
+    // Changing a playlist after it is made is a supporter's.
+    if (who.free && body.change) return json(403, { error: "supporters_only" });
+    let meter;
     try {
-        used = await spent(env, month, supporter.tid);
+        meter = await meterFor(env, who, nowMs);
     } catch (e) {
         // Without the counter there is no limit on what a token can spend, so nothing is asked.
         console.error(`ai_usage unreadable: ${e?.message || e}`);
         return json(503, { error: "unavailable" }, { "Retry-After": "120" });
     }
-    if (used.mine >= positive(env.AI_MONTHLY_MICROS, DEFAULT_MONTHLY_MICROS)) return json(429, { error: "allowance_used", allowance: allowance(env, used, nowMs) });
-    if (used.all >= positive(env.AI_GLOBAL_MONTHLY_MICROS, DEFAULT_GLOBAL_MICROS)) return json(429, { error: "month_full", allowance: allowance(env, used, nowMs) });
+    const refusal = meter.refusal(startsPlaylist(body));
+    if (refusal) return json(429, { error: refusal, allowance: meter.allowance() });
 
-    if ((request.headers.get("Accept") || "").includes("text/event-stream")) return streamed(env, ctx, body, month, supporter, used, nowMs);
+    if ((request.headers.get("Accept") || "").includes("text/event-stream")) return streamed(env, ctx, body, meter);
 
     let message;
     try {
-        message = await hooks.ask(env, messageRequest(body, env.AI_MODEL || DEFAULT_MODEL));
+        message = await hooks.ask(env, messageRequest(body, meter.model));
     } catch (e) {
         // The status only: an error body could repeat part of the request.
         console.error(`ai service failed: ${e?.status || e?.name || "error"}`);
         return json(e?.status === 429 || e?.status === 529 ? 503 : 502, { error: "ai_failed" }, { "Retry-After": "30" });
     }
-    const micros = costMicros(message?.usage);
+    const made = body.plan ? planOf(message) : playlistOf(message, body.candidates);
     try {
-        await record(env, month, supporter.tid, micros);
-        used = { mine: used.mine + micros, all: used.all + micros };
+        await meter.count(costMicros(message?.usage, meter.model), !!made && startsPlaylist(body));
     } catch (e) {
         console.error(`ai_usage not written: ${e?.message || e}`);
     }
-    const made = body.plan ? planOf(message) : playlistOf(message, body.candidates);
     if (!made) {
         console.error(`ai answer unusable: stop ${message?.stop_reason}`);
-        return json(502, { error: "ai_failed", allowance: allowance(env, used, nowMs) });
+        return json(502, { error: "ai_failed", allowance: meter.allowance() });
     }
-    return json(200, { ...made, allowance: allowance(env, used, nowMs) });
+    return json(200, { ...made, allowance: meter.allowance() });
 }
 
 export default {
@@ -253,17 +302,21 @@ export default {
         const route = `${request.method} ${url.pathname}`;
         if (route !== "GET /v1/allowance" && route !== "POST /v1/playlist") return json(404, { error: "not_found" });
         if (!env.ANTHROPIC_API_KEY || !env.QUOTA_DB || !env.ENTITLEMENT_PUBLIC_KEY) return json(503, { error: "not_configured" });
-        const supporter = await supporterOf(request, env);
-        if (!supporter?.tid) return json(401, { error: "not_supporter" });
         const nowMs = Date.now();
+        const supporter = await supporterOf(request, env);
+        const install = (request.headers.get(INSTALL_HEADER) || "").replace(/-/g, "").toLowerCase();
+        let who;
+        if (supporter?.tid) who = { id: supporter.tid };
+        else if (positive(env.AI_FREE_PLAYLISTS, 0) && INSTALL_ID.test(install)) who = { free: true, id: install, address: await addressKey(request, nowMs) };
+        else return json(401, { error: "not_supporter" });
         if (route === "GET /v1/allowance") {
             try {
-                return json(200, { allowance: allowance(env, await spent(env, monthOf(nowMs), supporter.tid), nowMs) });
+                return json(200, { allowance: (await meterFor(env, who, nowMs)).allowance() });
             } catch (e) {
                 console.error(`ai_usage unreadable: ${e?.message || e}`);
                 return json(503, { error: "unavailable" }, { "Retry-After": "120" });
             }
         }
-        return playlist(request, env, ctx, supporter, nowMs);
+        return playlist(request, env, ctx, who, nowMs);
     },
 };

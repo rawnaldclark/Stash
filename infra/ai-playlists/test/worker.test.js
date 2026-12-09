@@ -279,3 +279,56 @@ test("a plan names artists and no songs; the playlist asked for with songs to ch
     });
     assert.equal(db.prepare("SELECT n FROM ai_usage WHERE subject = 'all'").get().n, 2, "both calls are counted");
 });
+
+test("a listener who is not a supporter gets a few playlists a month from the smaller model, and no changes", async () => {
+    const db = quotaDb();
+    const free = { AI_FREE_PLAYLISTS: "2" };
+    const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const ask = (body, install = id, ip = "203.0.113.7") => worker.fetch(new Request("https://x/v1/playlist", {
+        method: "POST", headers: { "X-Stash-Install": install, "CF-Connecting-IP": ip }, body: JSON.stringify({ profile: PROFILE, ...body }),
+    }), env(db, free));
+    const plan = { stop_reason: "end_turn", usage: { input_tokens: 10_000, output_tokens: 1000 },
+        content: [{ type: "text", text: JSON.stringify({ songs: [], name: "", did: "", note: "An idea.", artists: ["Low"] }) }] };
+    const made = answer([song("Halah", "Mazzy Star"), song("Lullaby", "Low", false)], { input_tokens: 10_000, output_tokens: 4000 });
+
+    // Off unless it is set; an id that is not one is nobody.
+    assert.equal((await worker.fetch(new Request("https://x/v1/allowance", { headers: { "X-Stash-Install": id } }), env(db))).status, 401);
+    assert.equal((await ask({}, "me")).status, 401);
+
+    await withAsk(plan, async (asked) => {
+        const r = await ask({ plan: true });
+        const now = new Date();
+        const resets_at = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) / 1000);
+        assert.deepEqual([r.status, (await r.json()).allowance], [200, { left: 1, of: 2, resets_at, free: true }]);
+        assert.equal(asked[0].model, "claude-haiku-5-5");
+        assert.equal((await ask({ change: "Longer", prior: [song("Halah", "Mazzy Star")] })).status, 403);
+        assert.equal(asked.length, 1, "a change is refused before anything is asked");
+    });
+    await withAsk(made, async () => {
+        // The playlist of that plan is not another playlist.
+        const r = await ask({ idea: "An idea.", candidates: [song("Lullaby", "Low")] });
+        assert.equal((await r.json()).allowance.left, 1);
+        // One asked for in a single call is.
+        assert.equal((await (await ask({ balance: "mine" })).json()).allowance.left, 0);
+        const over = await ask({ plan: true });
+        assert.deepEqual([over.status, (await over.json()).error], [429, "allowance_used"]);
+        // Another install on the same address still has its own.
+        assert.equal((await ask({ balance: "mine" }, "1f8fad5bd9cb469fa16570867728950e")).status, 200);
+    });
+    const month = new Date().toISOString().slice(0, 7);
+    const row = (s) => ({ ...db.prepare("SELECT micros, n FROM ai_usage WHERE month = ? AND subject = ?").get(month, s) });
+    const key = id.replace(/-/g, "");
+    assert.deepEqual(row("fs:" + key), { micros: 0, n: 2 });
+    // Haiku's prices: 10,000 in and 1,000 out, then two answers of 10,000 in and 4,000 out.
+    assert.deepEqual(row("f:" + key), { micros: 1500 + 3000 + 3000, n: 3 });
+    assert.equal(row("free").micros, 1500 + 3000 * 3);
+    assert.equal(db.prepare("SELECT COUNT(*) AS c FROM ai_usage WHERE subject = 'all' OR subject LIKE 't:%'").get().c, 0, "nothing of it counts as a supporter's");
+    assert.equal(db.prepare("SELECT n FROM ai_usage WHERE subject LIKE 'fi:%'").get().n, 3, "three playlists from this address");
+
+    // Everyone's free month is full.
+    await withAsk(made, async (asked) => {
+        const r = await worker.fetch(new Request("https://x/v1/playlist", { method: "POST", headers: { "X-Stash-Install": "2f8fad5bd9cb469fa16570867728950e" }, body: JSON.stringify({ profile: PROFILE }) }),
+            env(db, { ...free, AI_FREE_GLOBAL_MICROS: "9000" }));
+        assert.deepEqual([r.status, (await r.json()).error, asked.length], [429, "month_full", 0]);
+    });
+});

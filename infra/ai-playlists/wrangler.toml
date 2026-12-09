@@ -13,8 +13,13 @@ routes = [{ pattern = "playlists.stashfm.app", custom_domain = true }]
 # The tip jar's supporter tokens are checked with its production public key (infra/tipjar-worker/README.md,
 # "Supporter claim"); the same value as infra/home-relay/wrangler.toml.
 ENTITLEMENT_PUBLIC_KEY = "IbghbSB8gJcuHbpSEf8tRKfCwzBfB14eBPew3nVkQFQ="
-# The model that makes the playlists. src/index.js prices the allowance for this one (PRICE).
+# The model that makes supporters' playlists. src/index.js has its prices (PRICES).
 AI_MODEL = "claude-opus-5-5"
+# Listeners who are not supporters: playlists a month each (0 = none), the model that makes them, and what all of
+# them together may cost a month, in millionths of a dollar. src/index.js has the prices (PRICES).
+AI_FREE_PLAYLISTS = "0"
+AI_FREE_MODEL = "claude-haiku-5-5"
+AI_FREE_GLOBAL_MICROS = "150000000"
 # Millionths of a dollar a month: one supporter, and everyone together.
 AI_MONTHLY_MICROS = "5000000"
 AI_GLOBAL_MONTHLY_MICROS = "100000000"
