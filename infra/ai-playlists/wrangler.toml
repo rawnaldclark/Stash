@@ -19,10 +19,10 @@ AI_MODEL = "claude-opus-5-5"
 # them together may cost a month, in millionths of a dollar. src/index.js has the prices (PRICES).
 AI_FREE_PLAYLISTS = "0"
 AI_FREE_MODEL = "claude-haiku-5-5"
-AI_FREE_GLOBAL_MICROS = "150000000"
+AI_FREE_GLOBAL_MICROS = "10000000"
 # Millionths of a dollar a month: one supporter, and everyone together.
 AI_MONTHLY_MICROS = "5000000"
-AI_GLOBAL_MONTHLY_MICROS = "100000000"
+AI_GLOBAL_MONTHLY_MICROS = "90000000"
 
 # Withdrawn supporter tokens (revoked_tokens) and what each token has spent this month (ai_usage; migration
 # infra/lossless-quota/migrations/0003_ai_usage.sql).

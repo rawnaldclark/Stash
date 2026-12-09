@@ -25,7 +25,7 @@
  * changes monthly (ai_usage in the stash-quota database). Nothing of a request or an answer is stored or logged.
  *
  * Limits: each supporter has AI_MONTHLY_MICROS a month (default 5,000,000 = $5), everyone together
- * AI_GLOBAL_MONTHLY_MICROS (default 100,000,000 = $100). A request is answered while the supporter and the month are
+ * AI_GLOBAL_MONTHLY_MICROS (default 90,000,000 = $90). A request is answered while the supporter and the month are
  * under their limits, so the last answer of a month may run a few cents over.
  */
 
@@ -35,7 +35,7 @@ import { DEFAULT_COUNT, MAX_COUNT, messageRequest, planOf, playlistOf, songReade
 
 const DEFAULT_MODEL = "claude-opus-5-5";
 const DEFAULT_MONTHLY_MICROS = 5_000_000;
-const DEFAULT_GLOBAL_MICROS = 100_000_000;
+const DEFAULT_GLOBAL_MICROS = 90_000_000;
 /** What one playlist is counted as when the app shows "N left": the first answer plus a top-up, measured 12-08. */
 const PLAYLIST_MICROS = 125_000;
 const MAX_BODY_BYTES = 192 * 1024;
@@ -62,7 +62,7 @@ const PRICES = {
 const INSTALL_HEADER = "X-Stash-Install";
 const INSTALL_ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 const DEFAULT_FREE_MODEL = "claude-haiku-5-5";
-const DEFAULT_FREE_GLOBAL_MICROS = 150_000_000;
+const DEFAULT_FREE_GLOBAL_MICROS = 10_000_000;
 /** The most one free playlist's calls together may cost (a plan, the playlist and a top-up are about 6,000). */
 const FREE_PLAYLIST_MICROS = 15_000;
 /** Free playlists a month from one network address: a household's phones, not a script's. */
