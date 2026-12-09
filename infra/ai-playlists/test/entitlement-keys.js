@@ -14,6 +14,17 @@ export function keypair() {
 
 export const newTid = () => randomBytes(16).toString("hex");
 
+/**
+ * A signed Opus pass (infra/tipjar-worker/src/entitlement.js, mintOpusPass), good for an hour. Its donor handle is
+ * its tid, so tidOf gives the subject its use is counted under. `over` replaces payload fields.
+ */
+export function pass(privateKey, over = {}) {
+    const tid = newTid();
+    const payload = { tier: "opus", exp: Math.floor(Date.now() / 1000) + 3600, sub: tid, tid, v: 1, ...over };
+    const head = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+    return `${head}.${sign(null, Buffer.from(head, "ascii"), privateKey).toString("base64url")}`;
+}
+
 /** A signed token; `over` replaces payload fields (undefined drops one). */
 export function token(privateKey, over = {}) {
     const payload = { tier: "supporter", iat: Math.floor(Date.now() / 1000) - 60, tid: newTid(), v: 1, ...over };

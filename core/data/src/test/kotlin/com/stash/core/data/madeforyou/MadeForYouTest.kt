@@ -71,7 +71,7 @@ class MadeForYouTest {
         assertThat(looked).containsExactly("Alison", "Offline")
         val req = server.takeRequest(2, TimeUnit.SECONDS)!!
         assertThat(req.path).isEqualTo("/v1/playlist")
-        assertThat(req.getHeader("X-Stash-Entitlement")).isEqualTo("tok")
+        assertThat(req.getHeader("X-Stash-Pass")).isEqualTo("tok")
         val body = req.body.readUtf8()
         assertThat(body).contains(""""profile":"the summary of listening, long enough"""")
         assertThat(body).contains(""""ask":"Slow songs"""")
@@ -271,11 +271,20 @@ class MadeForYouTest {
         assertThat((client.allowance() as Answer.Ok).value).isEqualTo(Allowance(left = 2, of = 3, resetsAt = 9, free = true))
         val req = server.takeRequest(2, TimeUnit.SECONDS)!!
         assertThat(req.getHeader("X-Stash-Install")).isEqualTo("0f8fad5b-d9cb-469f-a165-70867728950e")
-        assertThat(req.getHeader("X-Stash-Entitlement")).isNull()
+        assertThat(req.getHeader("X-Stash-Pass")).isNull()
+        // A pass the Worker says has run out is fetched again, once, and the call is made with the new one.
+        val asked = mutableListOf<Boolean>()
+        val supporter = MadeForYouClient(OkHttpClient(), MadeForYouConfig(server.url("/").toString().trimEnd('/')), install = { "0f8fad5b-d9cb-469f-a165-70867728950e" }) { fresh -> asked += fresh; if (fresh) "new" else "old" }
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"pass_expired"}"""))
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"allowance":{"left":38,"of":40,"resets_at":9}}"""))
+        assertThat((supporter.allowance() as Answer.Ok).value.left).isEqualTo(38)
+        assertThat(asked).containsExactly(false, true).inOrder()
+        assertThat(server.takeRequest(2, TimeUnit.SECONDS)!!.getHeader("X-Stash-Pass")).isEqualTo("old")
+        server.takeRequest(2, TimeUnit.SECONDS)!!.let { assertThat(it.getHeader("X-Stash-Pass")).isEqualTo("new"); assertThat(it.getHeader("X-Stash-Install")).isNull() }
         // With neither, nothing is asked.
         token = null
         assertThat(made.allowance()).isEqualTo(Answer.NotSupporter)
-        assertThat(server.requestCount).isEqualTo(1)
+        assertThat(server.requestCount).isEqualTo(3)
     }
 
     @Test fun `the songs of the playlists saved last come back newest first, without repeats`() = runBlocking {

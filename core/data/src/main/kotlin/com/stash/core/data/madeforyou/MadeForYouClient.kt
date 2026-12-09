@@ -3,6 +3,7 @@ package com.stash.core.data.madeforyou
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import android.util.Log
+import com.stash.core.data.supporter.OpusPass
 import com.stash.core.data.supporter.SupporterRepository
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -117,8 +118,8 @@ sealed interface Answer<out T> {
 }
 
 /**
- * The HTTP side of "Made for you": two calls to the playlists Worker, each with the supporter token in
- * `X-Stash-Entitlement`. A phone without one sends an id it made up for this alone in `X-Stash-Install`, by which
+ * The HTTP side of "Made for you": two calls to the playlists Worker, each with the supporter's pass for the month
+ * in `X-Stash-Pass` (the tip jar gives one while their donation covers). A phone without one sends an id it made up for this alone in `X-Stash-Install`, by which
  * the Worker counts its few free playlists a month. Nothing else identifies the phone, and nothing is logged of a
  * request or an answer.
  */
@@ -128,10 +129,11 @@ class MadeForYouClient(
     private val config: MadeForYouConfig,
     /** This install's id for free playlists, or null to ask only as a supporter. */
     private val install: () -> String? = { null },
-    private val token: suspend () -> String?,
+    /** The supporter's pass, or null when there is none; with `true`, one just fetched (the last was refused). */
+    private val pass: suspend (Boolean) -> String?,
 ) {
     @Inject constructor(sharedClient: OkHttpClient, config: MadeForYouConfig, supporter: SupporterRepository, @ApplicationContext context: Context) :
-        this(sharedClient, config, { installId(context) }, supporter::tokenNow)
+        this(sharedClient, config, { installId(context) }, { fresh -> (supporter.opusPass(fresh) as? OpusPass.Ok)?.pass })
 
     /** A playlist takes up to a minute or two to come back, so the read waits far longer than the app's usual calls. */
     private val http: OkHttpClient = sharedClient.newBuilder()
@@ -161,13 +163,20 @@ class MadeForYouClient(
             events = live?.let { { source -> events(source, it) } },
         ) { body -> json.decodeFromString<PlaylistAnswer>(body).takeIf { it.songs.isNotEmpty() || it.artists.isNotEmpty() } }
 
-    private suspend fun <T : Any> call(builder: Request.Builder, events: ((BufferedSource) -> Answer<T>)? = null, read: (String) -> T?): Answer<T> = coroutineScope {
-        val token = token()
-        val install = if (token == null) install() ?: return@coroutineScope Answer.NotSupporter else null
+    private suspend fun <T : Any> call(builder: Request.Builder, events: ((BufferedSource) -> Answer<T>)? = null, read: (String) -> T?): Answer<T> {
+        // A pass can run out between being fetched and being used: one more go with a new one (or, with none to
+        // be had, as a listener who is not a supporter).
+        return once(builder, pass(false), events, read) ?: once(builder, pass(true), events, read) ?: Answer.NotSupporter
+    }
+
+    /** One call; null when the Worker said the pass had run out. */
+    private suspend fun <T : Any> once(builder: Request.Builder, pass: String?, events: ((BufferedSource) -> Answer<T>)?, read: (String) -> T?): Answer<T>? = coroutineScope {
+        val install = if (pass == null) install() ?: return@coroutineScope Answer.NotSupporter else null
         val request = builder.header("Accept", if (events != null) "text/event-stream" else "application/json")
-            .apply { if (token != null) header(ENTITLEMENT_HEADER, token) else header(INSTALL_HEADER, install!!) }.build()
+            .removeHeader(PASS_HEADER).removeHeader(INSTALL_HEADER)
+            .apply { if (pass != null) header(PASS_HEADER, pass) else header(INSTALL_HEADER, install!!) }.build()
         val call = http.newCall(request)
-        val work = async(Dispatchers.IO) {
+        val work = async<Answer<T>?>(Dispatchers.IO) {
             try {
                 call.execute().use { r ->
                     val source = r.body?.source()
@@ -178,6 +187,7 @@ class MadeForYouClient(
                     val parsed = runCatching { json.decodeFromString<ErrorBody>(body) }.getOrNull()
                     when {
                         r.isSuccessful -> runCatching { read(body) }.getOrNull()?.let { Answer.Ok(it) } ?: Answer.Failed
+                        r.code == 401 && parsed?.error == "pass_expired" && pass != null -> null
                         r.code == 401 -> Answer.NotSupporter
                         r.code == 429 && parsed?.error == "allowance_used" -> Answer.AllowanceUsed(parsed.allowance)
                         r.code == 429 && parsed?.error == "month_full" -> Answer.MonthFull
@@ -234,7 +244,7 @@ class MadeForYouClient(
 
     private companion object {
         const val TAG = "MadeForYou"
-        const val ENTITLEMENT_HEADER = "X-Stash-Entitlement"
+        const val PASS_HEADER = "X-Stash-Pass"
         const val INSTALL_HEADER = "X-Stash-Install"
 
         /** Made up once, kept in this app's own storage, and used for nothing but counting free playlists. */

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker, { cleaned, costMicros, hooks } from "../src/index.js";
 import { messageRequest, playlistOf, userMessage } from "../src/prompt.js";
-import { keypair, token, tidOf } from "./entitlement-keys.js";
+import { keypair, pass, token as supporterToken, tidOf } from "./entitlement-keys.js";
 
 const { publicKey, privateKey } = keypair();
 const PROFILE = "Library: 100 songs. Top artists: Mazzy Star (54), Slowdive (25), Bicep (25).";
@@ -31,7 +31,7 @@ const answer = (songs, usage = { input_tokens: 1000, output_tokens: 2000 }, stop
     content: [{ type: "thinking", thinking: "" }, { type: "text", text: JSON.stringify({ name: "Low Lamps", note: "You play these late.", did: "", songs }) }],
 });
 const song = (title, artist, mine = true) => ({ title, artist, from_library: mine, why: "Liked" });
-const post = (t, body) => new Request("https://x/v1/playlist", { method: "POST", headers: t ? { "X-Stash-Entitlement": t } : {}, body: JSON.stringify(body) });
+const post = (t, body) => new Request("https://x/v1/playlist", { method: "POST", headers: t ? { "X-Stash-Pass": t } : {}, body: JSON.stringify(body) });
 
 /** Runs [fn] with the AI call replaced; returns the requests it was given. */
 async function withAsk(reply, fn) {
@@ -47,8 +47,8 @@ test("a request without a valid supporter token is refused before anything is as
         assert.equal((await worker.fetch(post(null, { ask: "x", profile: PROFILE }), env(db))).status, 401);
         assert.equal((await worker.fetch(post("junk.junk", { ask: "x", profile: PROFILE }), env(db))).status, 401);
         const other = keypair();
-        assert.equal((await worker.fetch(post(token(other.privateKey), { ask: "x", profile: PROFILE }), env(db))).status, 401);
-        const revoked = token(privateKey);
+        assert.equal((await worker.fetch(post(pass(other.privateKey), { ask: "x", profile: PROFILE }), env(db))).status, 401);
+        const revoked = pass(privateKey);
         db.prepare("INSERT INTO revoked_tokens (tid, revoked_at, reason) VALUES (?, 1, 't')").run(tidOf(revoked));
         assert.equal((await worker.fetch(post(revoked, { ask: "x", profile: PROFILE }), env(db))).status, 401);
         assert.equal(asked.length, 0);
@@ -59,7 +59,7 @@ test("a playlist is returned, counted against the supporter and the month, and n
     const usage = { input_tokens: 1000, cache_creation_input_tokens: 4000, cache_read_input_tokens: 0, output_tokens: 2500 };
     await withAsk(answer([song("Halah", "Mazzy Star"), song("Myth", "Beach House", false), song("Halah", "Mazzy Star")], usage), async (asked) => {
         const db = quotaDb();
-        const t = token(privateKey);
+        const t = pass(privateKey);
         const r = await worker.fetch(post(t, { ask: "Slow songs", profile: PROFILE, lean: ["Slowdive"], avoid: ["Bicep"] }), env(db));
         assert.equal(r.status, 200);
         const body = await r.json();
@@ -76,7 +76,7 @@ test("a playlist is returned, counted against the supporter and the month, and n
         assert.match(asked[0].messages[0].content, /Leave out: Bicep/);
         assert.equal(asked[0].system[1].cache_control.type, "ephemeral");
         assert.ok(asked[0].system[1].text.includes(PROFILE));
-        const allowance = await (await worker.fetch(new Request("https://x/v1/allowance", { headers: { "X-Stash-Entitlement": t } }), env(db))).json();
+        const allowance = await (await worker.fetch(new Request("https://x/v1/allowance", { headers: { "X-Stash-Pass": t } }), env(db))).json();
         assert.equal(allowance.allowance.left, body.allowance.left);
     });
 });
@@ -84,14 +84,14 @@ test("a playlist is returned, counted against the supporter and the month, and n
 test("a supporter over their month, or a full month, is told so and nothing is asked", async () => {
     await withAsk(answer([song("Halah", "Mazzy Star")]), async (asked) => {
         const db = quotaDb();
-        const t = token(privateKey);
+        const t = pass(privateKey);
         const month = new Date().toISOString().slice(0, 7);
         db.prepare("INSERT INTO ai_usage (month, subject, micros, n) VALUES (?, ?, 5000000, 40)").run(month, "t:" + tidOf(t));
         const mine = await worker.fetch(post(t, { ask: "x", profile: PROFILE }), env(db));
         assert.equal(mine.status, 429);
         assert.deepEqual([(await mine.json()).error], ["allowance_used"]);
         db.prepare("INSERT INTO ai_usage (month, subject, micros, n) VALUES (?, 'all', 100000000, 900)").run(month);
-        const full = await worker.fetch(post(token(privateKey), { ask: "x", profile: PROFILE }), env(db));
+        const full = await worker.fetch(post(pass(privateKey), { ask: "x", profile: PROFILE }), env(db));
         assert.equal((await full.json()).error, "month_full");
         // Last month's spending does not count.
         db.prepare("UPDATE ai_usage SET month = '2020-01'").run();
@@ -103,7 +103,7 @@ test("a supporter over their month, or a full month, is told so and nothing is a
 test("an answer that is not a playlist is a failure, and is still counted", async () => {
     await withAsk(answer([], { input_tokens: 10, output_tokens: 10 }, "max_tokens"), async () => {
         const db = quotaDb();
-        const r = await worker.fetch(post(token(privateKey), { ask: "x", profile: PROFILE }), env(db));
+        const r = await worker.fetch(post(pass(privateKey), { ask: "x", profile: PROFILE }), env(db));
         assert.equal(r.status, 502);
         assert.equal(db.prepare("SELECT micros FROM ai_usage WHERE subject = 'all'").get().micros, 240);
     });
@@ -113,7 +113,7 @@ test("an answer that is not a playlist is a failure, and is still counted", asyn
         const original = console.error;
         console.error = (...a) => errors.push(a.join(" "));
         try {
-            assert.equal((await worker.fetch(post(token(privateKey), { ask: "x", profile: PROFILE }), env(db))).status, 503);
+            assert.equal((await worker.fetch(post(pass(privateKey), { ask: "x", profile: PROFILE }), env(db))).status, 503);
         } finally { console.error = original; }
         assert.ok(errors.every((e) => !e.includes("secret request text")));
         assert.equal(db.prepare("SELECT count(*) AS c FROM ai_usage").get().c, 0);
@@ -122,9 +122,9 @@ test("an answer that is not a playlist is a failure, and is still counted", asyn
 
 test("bad bodies, missing setup and other routes", async () => {
     const db = quotaDb();
-    const t = token(privateKey);
+    const t = pass(privateKey);
     assert.equal((await worker.fetch(post(t, { ask: "x" }), env(db))).status, 400);
-    assert.equal((await worker.fetch(new Request("https://x/v1/playlist", { method: "POST", headers: { "X-Stash-Entitlement": t }, body: "{" }), env(db))).status, 400);
+    assert.equal((await worker.fetch(new Request("https://x/v1/playlist", { method: "POST", headers: { "X-Stash-Pass": t }, body: "{" }), env(db))).status, 400);
     assert.equal((await worker.fetch(post(t, { ask: "x", profile: "p".repeat(200_000) }), env(db))).status, 413);
     assert.equal((await worker.fetch(post(t, { ask: "x", profile: PROFILE }), env(db, { ANTHROPIC_API_KEY: "" }))).status, 503);
     assert.equal((await worker.fetch(new Request("https://x/"), env(db))).status, 404);
@@ -167,12 +167,12 @@ test("a change may make the playlist longer than the count first asked for, up t
     const real = hooks.ask;
     try {
         hooks.ask = async () => answer(many(33));
-        let r = await worker.fetch(post(token(privateKey), { profile: PROFILE, count: 20, change: "make it 33", prior: many(20) }), env(db));
+        let r = await worker.fetch(post(pass(privateKey), { profile: PROFILE, count: 20, change: "make it 33", prior: many(20) }), env(db));
         let body = await r.json();
         assert.equal(body.songs.length, 33);
         assert.equal(body.note, "You play these late.");
         hooks.ask = async () => answer(many(90));
-        r = await worker.fetch(post(token(privateKey), { profile: PROFILE, count: 50 }), env(db));
+        r = await worker.fetch(post(pass(privateKey), { profile: PROFILE, count: 50 }), env(db));
         body = await r.json();
         assert.equal(body.songs.length, 55);
     } finally {
@@ -187,11 +187,11 @@ async function events(response) {
         return [first.replace("event: ", ""), JSON.parse(second.replace("data: ", ""))];
     });
 }
-const live = (t, body) => new Request("https://x/v1/playlist", { method: "POST", headers: { "X-Stash-Entitlement": t, Accept: "text/event-stream" }, body: JSON.stringify(body) });
+const live = (t, body) => new Request("https://x/v1/playlist", { method: "POST", headers: { "X-Stash-Pass": t, Accept: "text/event-stream" }, body: JSON.stringify(body) });
 
 test("asked for as a stream, the thinking and each song come as they are written, then the whole answer", async () => {
     const db = quotaDb();
-    const t = token(privateKey);
+    const t = pass(privateKey);
     const usage = { input_tokens: 1000, output_tokens: 2000 };
     const songs = [{ ...song("Halah", "Mazzy Star"), aside: "Starting {where} you \"loop\"." }, song("Myth", "Beach House", false), song("Halah", "Mazzy Star")];
     const message = answer(songs, usage);
@@ -241,13 +241,13 @@ test("a stream that fails says so, and what it had cost by then is counted", asy
             throw Object.assign(new Error("gone"), { status: 529 });
         };
         const pending = [];
-        let got = await events(await worker.fetch(live(token(privateKey), { profile: PROFILE }), env(db), { waitUntil: (p) => pending.push(p) }));
+        let got = await events(await worker.fetch(live(pass(privateKey), { profile: PROFILE }), env(db), { waitUntil: (p) => pending.push(p) }));
         await Promise.all(pending);
         assert.deepEqual(got.map((e) => e[0]), ["start", "error"]);
         assert.equal(got[1][1].error, "ai_failed");
         assert.equal(db.prepare("SELECT micros FROM ai_usage WHERE subject = 'all'").get().micros, 1000 * 4 + 100 * 20);
         // A supporter over their month is still told so plainly, before any stream.
-        const t = token(privateKey);
+        const t = pass(privateKey);
         db.prepare("INSERT INTO ai_usage (month, subject, micros, n) VALUES (?, ?, 5000000, 40)").run(new Date().toISOString().slice(0, 7), "t:" + tidOf(t));
         assert.equal((await worker.fetch(live(t, { profile: PROFILE }), env(db))).status, 429);
     } finally {
@@ -258,7 +258,7 @@ test("a stream that fails says so, and what it had cost by then is counted", asy
 
 test("a plan names artists and no songs; the playlist asked for with songs to choose from keeps no other new song", async () => {
     const db = quotaDb();
-    const t = token(privateKey);
+    const t = pass(privateKey);
     const plan = { stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 10 },
         content: [{ type: "text", text: JSON.stringify({ songs: [], name: "", did: "", note: "The quiet end of it.", artists: ["Low", "low", "", "Grouper"] }) }] };
     await withAsk(plan, async (asked) => {
@@ -330,5 +330,30 @@ test("a listener who is not a supporter gets a few playlists a month from the sm
         const r = await worker.fetch(new Request("https://x/v1/playlist", { method: "POST", headers: { "X-Stash-Install": "2f8fad5bd9cb469fa16570867728950e" }, body: JSON.stringify({ profile: PROFILE }) }),
             env(db, { ...free, AI_FREE_GLOBAL_MICROS: "9000" }));
         assert.deepEqual([r.status, (await r.json()).error, asked.length], [429, "month_full", 0]);
+    });
+});
+
+test("only a pass that still holds makes a supporter's playlist: a supporter token alone, an expired pass and a forged one do not", async () => {
+    await withAsk(answer([song("Halah", "Mazzy Star")]), async (asked) => {
+        const db = quotaDb();
+        const ask = (headers) => worker.fetch(new Request("https://x/v1/playlist", { method: "POST", headers, body: JSON.stringify({ profile: PROFILE }) }), env(db));
+        const status = async (headers) => { const r = await ask(headers); return [r.status, (await r.json()).error]; };
+        // The supporter token unlocks lossless for good; the month of playlists is the pass's to say.
+        assert.deepEqual(await status({ "X-Stash-Entitlement": supporterToken(privateKey) }), [401, "not_supporter"]);
+        assert.deepEqual(await status({ "X-Stash-Pass": supporterToken(privateKey) }), [401, "not_supporter"]);
+        assert.deepEqual(await status({ "X-Stash-Pass": pass(privateKey, { exp: Math.floor(Date.now() / 1000) - 5 }) }), [401, "pass_expired"]);
+        assert.deepEqual(await status({ "X-Stash-Pass": pass(privateKey, { sub: "me" }) }), [401, "not_supporter"]);
+        const good = pass(privateKey);
+        const forged = Buffer.from(JSON.stringify({ tier: "opus", exp: 9999999999, sub: "a".repeat(32), tid: "a".repeat(32), v: 1 })).toString("base64url") + "." + good.split(".")[1];
+        assert.deepEqual(await status({ "X-Stash-Pass": forged }), [401, "not_supporter"]);
+        assert.equal(asked.length, 0);
+        // An expired pass is not answered as a free listener either, even with free playlists on.
+        const r = await worker.fetch(new Request("https://x/v1/allowance", { headers: { "X-Stash-Pass": pass(privateKey, { exp: 5 }), "X-Stash-Install": "0f8fad5b-d9cb-469f-a165-70867728950e" } }), env(db, { AI_FREE_PLAYLISTS: "3" }));
+        assert.deepEqual([r.status, (await r.json()).error], [401, "pass_expired"]);
+        // Two phones of one donor share the month.
+        const sub = "b".repeat(32);
+        await ask({ "X-Stash-Pass": pass(privateKey, { sub }) });
+        await ask({ "X-Stash-Pass": pass(privateKey, { sub }) });
+        assert.equal(db.prepare("SELECT n FROM ai_usage WHERE subject = ?").get("t:" + sub).n, 2);
     });
 });

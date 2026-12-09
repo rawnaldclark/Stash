@@ -15,7 +15,10 @@
  * `candidates`, and a new song that is not one of the candidates is left out of the answer.
  *   error    { error }       it could not be made
  *
- * Both take the tip jar's supporter token in `X-Stash-Entitlement` (entitlement.js). Without one, a listener's
+ * Both take a supporter's Opus pass in `X-Stash-Pass` (entitlement.js): the tip jar gives one while the donor's
+ * latest payment still covers the month, so support that has lapsed stops counting here without anything being
+ * withdrawn. A supporter's month is counted by the pass's donor handle, the same on all their phones. Without a
+ * pass, a listener's
  * app sends the id it made up at install in `X-Stash-Install` and gets a few free playlists a month from a
  * smaller model (see INSTALL_HEADER below); a free listener cannot change a playlist. The AI service's key is the
  * secret ANTHROPIC_API_KEY and never leaves this Worker.
@@ -30,7 +33,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
-import { supporterOf } from "./entitlement.js";
+import { passOf } from "./entitlement.js";
 import { DEFAULT_COUNT, MAX_COUNT, messageRequest, planOf, playlistOf, songReader, songSieve } from "./prompt.js";
 
 const DEFAULT_MODEL = "claude-opus-5-5";
@@ -303,10 +306,13 @@ export default {
         if (route !== "GET /v1/allowance" && route !== "POST /v1/playlist") return json(404, { error: "not_found" });
         if (!env.ANTHROPIC_API_KEY || !env.QUOTA_DB || !env.ENTITLEMENT_PUBLIC_KEY) return json(503, { error: "not_configured" });
         const nowMs = Date.now();
-        const supporter = await supporterOf(request, env);
+        const pass = await passOf(request, env, Math.floor(nowMs / 1000));
+        // A pass that ran out is said to be so, and never quietly answered as a free listener: the app gets a new
+        // one from the tip jar, or learns there that the donation no longer covers.
+        if (pass?.expired) return json(401, { error: "pass_expired" });
         const install = (request.headers.get(INSTALL_HEADER) || "").replace(/-/g, "").toLowerCase();
         let who;
-        if (supporter?.tid) who = { id: supporter.tid };
+        if (pass?.sub) who = { id: pass.sub };
         else if (positive(env.AI_FREE_PLAYLISTS, 0) && INSTALL_ID.test(install)) who = { free: true, id: install, address: await addressKey(request, nowMs) };
         else return json(401, { error: "not_supporter" });
         if (route === "GET /v1/allowance") {

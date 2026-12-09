@@ -40,6 +40,15 @@ function publicKey(b64) {
 
 /** The token's tid when its signature and fields check out, else null. */
 export async function verifiedTid(token, publicKeyB64, nowSec = Math.floor(Date.now() / 1000)) {
+    const payload = await signedPayload(token, publicKeyB64);
+    if (!payload || payload.tier !== "supporter" || payload.v !== 1) return null;
+    if (typeof payload.tid !== "string" || !TID.test(payload.tid)) return null;
+    if (!Number.isInteger(payload.iat) || payload.iat > nowSec + IAT_SKEW_S) return null;
+    return payload.tid;
+}
+
+/** The payload of anything the tip jar signed, once its signature checks out, else null. */
+async function signedPayload(token, publicKeyB64) {
     if (!token || !publicKeyB64 || token.length > MAX_TOKEN_CHARS) return null;
     const parts = token.split(".");
     if (parts.length !== 2 || !B64URL.test(parts[0]) || !B64URL.test(parts[1])) return null;
@@ -50,9 +59,7 @@ export async function verifiedTid(token, publicKeyB64, nowSec = Math.floor(Date.
     } catch {
         return null;
     }
-    if (signature.length !== 64 || !payload || payload.tier !== "supporter" || payload.v !== 1) return null;
-    if (typeof payload.tid !== "string" || !TID.test(payload.tid)) return null;
-    if (!Number.isInteger(payload.iat) || payload.iat > nowSec + IAT_SKEW_S) return null;
+    if (signature.length !== 64 || !payload || typeof payload !== "object") return null;
     try {
         const key = await publicKey(publicKeyB64);
         if (!(await crypto.subtle.verify({ name: "Ed25519" }, key, signature, new TextEncoder().encode(parts[0])))) return null;
@@ -60,7 +67,35 @@ export async function verifiedTid(token, publicKeyB64, nowSec = Math.floor(Date.
         console.error(`entitlement check failed: ${e?.message || e}`);
         return null;
     }
-    return payload.tid;
+    return payload;
+}
+
+/**
+ * The Opus pass: what a supporter's app sends in `X-Stash-Pass` for playlists from the larger model. The tip jar
+ * gives it for a supporter token whose donor's latest payment still covers (infra/tipjar-worker/src/claim.js,
+ * "The Opus pass"), signed with the same key:
+ *   {"tier":"opus","exp":<epoch s>,"sub":"<32 hex, one per donor>","tid":"<the supporter token's>","v":1}
+ *
+ * `{ sub, tid }` for a pass that holds; `{ expired: true }` for one past its exp; `{ revoked: true }` when its
+ * supporter token was withdrawn; null for no pass or one that is not a pass. A database that cannot be read lets a
+ * valid pass through, as for supporterOf.
+ */
+export const PASS_HEADER = "X-Stash-Pass";
+
+export async function passOf(request, env, nowSec = Math.floor(Date.now() / 1000)) {
+    const p = await signedPayload(request.headers.get(PASS_HEADER), env.ENTITLEMENT_PUBLIC_KEY);
+    if (!p || p.tier !== "opus" || p.v !== 1 || !Number.isInteger(p.exp)) return null;
+    if (typeof p.sub !== "string" || !TID.test(p.sub) || typeof p.tid !== "string" || !TID.test(p.tid)) return null;
+    if (p.exp <= nowSec) return { expired: true };
+    if (env.QUOTA_DB) {
+        try {
+            const row = await env.QUOTA_DB.prepare("SELECT 1 AS r FROM revoked_tokens WHERE tid = ?1").bind(p.tid).first();
+            if (row) return { revoked: true };
+        } catch (e) {
+            console.error(`revoked_tokens unreadable: ${e?.message || e}`);
+        }
+    }
+    return { sub: p.sub, tid: p.tid };
 }
 
 /**

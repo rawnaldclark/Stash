@@ -20,12 +20,14 @@ import com.stash.core.data.madeforyou.Version
 import com.stash.core.data.madeforyou.WireSong
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.supporter.ClaimResult
+import com.stash.core.data.supporter.OpusPass
 import com.stash.core.data.supporter.SupporterRepository
 import com.stash.core.media.PlayerRepository
 import com.stash.core.model.PlaybackSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -200,13 +202,21 @@ class MadeForYouViewModel @Inject constructor(
      */
     private suspend fun enter() {
         val seen = prefs.getBoolean(KEY_SEEN, false)
-        if (supporter.tokenNow() == null) {
+        val pass = supporter.opusPass()
+        if (pass !is OpusPass.Ok) {
             // A playlist already saved opens whatever the Worker says.
             val saved = opening?.takeIf { _state.value.versions.isEmpty() }?.let { savedPlaylists.get(it) ?: fromLibrary(it) }
             if (saved != null) show(saved)
             val a = made.allowance()
             _state.update {
-                val known = it.copy(free = true, allowance = (a as? Answer.Ok)?.value ?: it.allowance)
+                // A supporter who is not covered right now is told why they have the free ones.
+                val why = when (pass) {
+                    is OpusPass.Lapsed -> "Your last donation covered Opus playlists until ${day(pass.untilSec)}. Until you give again, you have the free ones."
+                    OpusPass.Reclaim -> "To get your supporter playlists back, tap “I already support Stash” and enter your Ko-fi email once more."
+                    OpusPass.Unknown -> "Stash couldn't confirm your support just now, so these are the free ones."
+                    else -> null
+                }
+                val known = it.copy(free = true, allowance = (a as? Answer.Ok)?.value ?: it.allowance, message = why ?: it.message, claim = null)
                 when {
                     saved != null -> known
                     a == Answer.NotSupporter -> known.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = null)
@@ -531,6 +541,9 @@ class MadeForYouViewModel @Inject constructor(
         private const val DOWNLOADS_MIX = "stash_downloads_mix"
 
         internal fun songs(n: Int): String = if (n == 1) "1 song" else "%,d songs".format(n)
+
+        internal fun day(epochSec: Long): String =
+            DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()).format(Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()))
 
         internal fun resetDay(a: Allowance?): String =
             a?.resetsAt?.takeIf { it > 0 }?.let { DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()).format(Instant.ofEpochSecond(it).atZone(ZoneOffset.UTC)) }
