@@ -36,6 +36,8 @@ data class SavedPlaylist(
     val count: Int = Brief.DEFAULT_COUNT,
     val balance: String = "blend",
     val picks: List<SavedPick> = emptyList(),
+    /** One of the free playlists, made by the smaller model. */
+    val free: Boolean = false,
 )
 
 /**

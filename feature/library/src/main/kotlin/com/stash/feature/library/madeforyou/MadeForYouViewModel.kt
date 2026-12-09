@@ -26,7 +26,7 @@ import com.stash.core.model.PlaybackSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
-import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
@@ -45,6 +45,9 @@ import kotlinx.coroutines.launch
 
 /** Which part of the screen is showing. */
 enum class Stage { Loading, Offer, First, Ask, Building, Result }
+
+/** Why supporting is offered: playlists are for supporters only, the month's free ones are used, or a change was asked for. */
+enum class OfferWhy { Gate, Limit, Change }
 
 /** Whose songs the playlist is made of: the listener's own, both, or only ones new to them. */
 enum class Balance(val label: String, val wire: String) { Mine("Mine", "mine"), Blend("Blend", "blend"), New("New", "new") }
@@ -126,6 +129,13 @@ data class MadeForYouUiState(
     val making: Making = Making(),
     val message: String? = null,
     val claim: Claim? = null,
+    /** Not a supporter: a few playlists a month, and no changes to them. */
+    val free: Boolean = false,
+    /** The shown playlist was one of the free ones. */
+    val madeFree: Boolean = false,
+    val offer: OfferWhy = OfferWhy.Gate,
+    /** Where the offer was opened from, and back returns to; null when there is nowhere to return to. */
+    val offerFrom: Stage? = null,
 ) {
     val version: Version? get() = versions.getOrNull(at)
 
@@ -180,26 +190,51 @@ class MadeForYouViewModel @Inject constructor(
                 .filter { it.isActive && it.trackCount > 0 && it.sourceId != DOWNLOADS_MIX && !it.sourceId.startsWith(MadeForYou.SOURCE_PREFIX) }
                 .map { Source(it.name, it.artUrl, songs(it.trackCount), it.id) }
             _state.update { it.copy(read = read, artists = read.artists.map { name -> Source(name, images[name.lowercase()]) }, playlists = lists) }
-            if (supporter.tokenNow() == null) {
-                // A playlist already saved still opens for someone whose support is no longer on this phone.
-                val saved = opening?.let { savedPlaylists.get(it) ?: fromLibrary(it) }
-                if (saved != null) show(saved) else _state.update { it.copy(stage = Stage.Offer) }
-            } else enter()
+            enter()
         }
     }
 
-    /** A supporter comes in: the first-time note once, then a saved playlist if one was asked for, else the ask. */
+    /**
+     * Someone comes in: the first-time note once, then a saved playlist if one was asked for, else the ask. A
+     * listener who is not a supporter gets the ask too when the Worker gives free playlists, else the offer.
+     */
     private suspend fun enter() {
         val seen = prefs.getBoolean(KEY_SEEN, false)
+        if (supporter.tokenNow() == null) {
+            // A playlist already saved opens whatever the Worker says.
+            val saved = opening?.takeIf { _state.value.versions.isEmpty() }?.let { savedPlaylists.get(it) ?: fromLibrary(it) }
+            if (saved != null) show(saved)
+            val a = made.allowance()
+            _state.update {
+                val known = it.copy(free = true, allowance = (a as? Answer.Ok)?.value ?: it.allowance)
+                when {
+                    saved != null -> known
+                    a == Answer.NotSupporter -> known.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = null)
+                    else -> known.copy(stage = if (seen) Stage.Ask else Stage.First)
+                }
+            }
+            return
+        }
         val saved = opening?.takeIf { seen && _state.value.versions.isEmpty() }?.let { savedPlaylists.get(it) ?: fromLibrary(it) }
         if (saved != null) show(saved)
-        else _state.update { it.copy(stage = if (seen) Stage.Ask else Stage.First, claim = null, message = null) }
+        else _state.update {
+            // Someone who became a supporter to change a playlist goes back to it.
+            val stage = if (it.offerFrom == Stage.Result && it.version != null) Stage.Result else if (seen) Stage.Ask else Stage.First
+            it.copy(stage = stage, claim = null, message = null)
+        }
+        _state.update { it.copy(free = false, offer = OfferWhy.Gate, offerFrom = null) }
         when (val a = made.allowance()) {
             is Answer.Ok -> _state.update { it.copy(allowance = a.value) }
             Answer.NotSupporter -> _state.update { it.copy(stage = Stage.Offer) }
             else -> Unit
         }
     }
+
+    /** What supporting adds, opened from the playlist by someone who cannot change it. */
+    fun seeChange() = _state.update { it.copy(stage = Stage.Offer, offer = OfferWhy.Change, offerFrom = Stage.Result, message = null) }
+
+    /** Back from an offer that was opened from somewhere. */
+    fun leaveOffer() = _state.update { it.copy(stage = it.offerFrom ?: it.stage, claim = null) }
 
     /** A saved playlist whose reasons are gone (a restored backup): its songs, as the library has them. */
     private suspend fun fromLibrary(id: Long): SavedPlaylist? {
@@ -217,7 +252,7 @@ class MadeForYouViewModel @Inject constructor(
         val picks = saved.picks.map { Pick(it.title, it.artist, it.why, it.isNew, it.trackId, it.art) }
         _state.update {
             it.copy(
-                stage = Stage.Result, claim = null, message = null, versions = listOf(Version(saved.name, "", picks, null, saved.note)), at = 0,
+                stage = Stage.Result, claim = null, message = null, versions = listOf(Version(saved.name, "", picks, null, saved.note)), at = 0, madeFree = saved.free,
                 saved = true, opened = true, count = saved.count, balance = Balance.entries.firstOrNull { b -> b.wire == saved.balance } ?: Balance.Blend,
             )
         }
@@ -264,13 +299,17 @@ class MadeForYouViewModel @Inject constructor(
         val s = _state.value
         val read = s.read ?: return
         if (!s.canMake || work?.isActive == true) return
+        if (s.free && s.allowance?.let { it.left <= 0 } == true) {
+            _state.update { it.copy(stage = Stage.Offer, offer = OfferWhy.Limit, offerFrom = Stage.Ask, picking = false, message = null) }
+            return
+        }
         removed = emptyList()
         playlistId = null
         // What is read is known before anything is asked, so the screen starts by saying it.
         val reading = "Reading ${"%,d".format(read.liked)} likes and ${"%,d".format(read.plays)} plays.\n"
         _state.update {
             it.copy(
-                stage = Stage.Building, making = Making(thinking = reading, count = s.count), versions = emptyList(), at = 0, saved = false, opened = false,
+                stage = Stage.Building, making = Making(thinking = reading, count = s.count), versions = emptyList(), at = 0, saved = false, opened = false, madeFree = s.free,
                 picking = false, message = null,
             )
         }
@@ -322,7 +361,7 @@ class MadeForYouViewModel @Inject constructor(
         val read = s.read ?: return
         val current = s.version ?: return
         val ask = text.trim()
-        if (ask.isEmpty() || s.changing) return
+        if (ask.isEmpty() || s.changing || s.free) return
         _state.update { it.copy(changing = true, draft = "", message = null) }
         work = viewModelScope.launch {
             when (val answer = made.change(read.text, brief, current, ask, removed)) {
@@ -342,8 +381,10 @@ class MadeForYouViewModel @Inject constructor(
     private fun refused(answer: Answer<*>, back: Stage) = _state.update {
         val base = it.copy(changing = false, stage = back)
         when (answer) {
-            Answer.NotSupporter -> base.copy(stage = Stage.Offer, message = "Stash could not confirm your support on this phone. Enter your Ko-fi email again.")
-            is Answer.AllowanceUsed -> base.copy(allowance = answer.allowance ?: it.allowance, message = "You've used this month's playlists. More on ${resetDay(answer.allowance ?: it.allowance)}.")
+            Answer.NotSupporter -> if (it.free) base.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = null)
+            else base.copy(stage = Stage.Offer, message = "Stash could not confirm your support on this phone. Enter your Ko-fi email again.")
+            is Answer.AllowanceUsed -> if (it.free) base.copy(allowance = answer.allowance ?: it.allowance, stage = Stage.Offer, offer = OfferWhy.Limit, offerFrom = Stage.Ask)
+            else base.copy(allowance = answer.allowance ?: it.allowance, message = "You've used this month's playlists. More on ${resetDay(answer.allowance ?: it.allowance)}.")
             Answer.MonthFull -> base.copy(message = "This month's playlists are used up for everyone. They come back on the 1st.")
             Answer.SlowDown -> base.copy(message = "Give it a moment, then try again.")
             Answer.Unreachable -> base.copy(message = "Can't reach Stash right now. Check your connection and try again.")
@@ -401,7 +442,7 @@ class MadeForYouViewModel @Inject constructor(
                         playlistId = id
                         savedPlaylists.put(
                             SavedPlaylist(
-                                playlistId = id, name = v.name, note = v.note, ask = brief.ask, lean = brief.lean, count = brief.count, balance = brief.balance,
+                                playlistId = id, name = v.name, note = v.note, free = _state.value.madeFree, ask = brief.ask, lean = brief.lean, count = brief.count, balance = brief.balance,
                                 picks = v.picks.map { SavedPick(it.title, it.artist, it.why, it.isNew, it.trackId, it.art) },
                             ),
                         )
@@ -492,7 +533,7 @@ class MadeForYouViewModel @Inject constructor(
         internal fun songs(n: Int): String = if (n == 1) "1 song" else "%,d songs".format(n)
 
         internal fun resetDay(a: Allowance?): String =
-            a?.resetsAt?.takeIf { it > 0 }?.let { DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()).format(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())) }
+            a?.resetsAt?.takeIf { it > 0 }?.let { DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()).format(Instant.ofEpochSecond(it).atZone(ZoneOffset.UTC)) }
                 ?: "the 1st"
     }
 }

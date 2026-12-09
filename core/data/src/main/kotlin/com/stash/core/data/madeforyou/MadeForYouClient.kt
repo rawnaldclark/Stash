@@ -1,5 +1,7 @@
 package com.stash.core.data.madeforyou
 
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import android.util.Log
 import com.stash.core.data.supporter.SupporterRepository
 import java.io.IOException
@@ -23,9 +25,9 @@ import okio.BufferedSource
 /** Where the playlists Worker is (infra/ai-playlists); from the app's BuildConfig, so `core:data` never reads it. */
 data class MadeForYouConfig(val baseUrl: String)
 
-/** What a supporter has left this month, counted in playlists. */
+/** What a listener has left this month, counted in playlists. [free]: not a supporter, so a few, and no changes. */
 @Serializable
-data class Allowance(val left: Int = 0, val of: Int = 0, @SerialName("resets_at") val resetsAt: Long = 0)
+data class Allowance(val left: Int = 0, val of: Int = 0, @SerialName("resets_at") val resetsAt: Long = 0, val free: Boolean = false)
 
 /** One song as it travels: `from_library` is the listener's own song, else a new one. */
 @Serializable
@@ -116,16 +118,20 @@ sealed interface Answer<out T> {
 
 /**
  * The HTTP side of "Made for you": two calls to the playlists Worker, each with the supporter token in
- * `X-Stash-Entitlement`. Nothing else identifies the phone, and nothing is logged of a request or an answer.
+ * `X-Stash-Entitlement`. A phone without one sends an id it made up for this alone in `X-Stash-Install`, by which
+ * the Worker counts its few free playlists a month. Nothing else identifies the phone, and nothing is logged of a
+ * request or an answer.
  */
 @Singleton
 class MadeForYouClient(
     sharedClient: OkHttpClient,
     private val config: MadeForYouConfig,
+    /** This install's id for free playlists, or null to ask only as a supporter. */
+    private val install: () -> String? = { null },
     private val token: suspend () -> String?,
 ) {
-    @Inject constructor(sharedClient: OkHttpClient, config: MadeForYouConfig, supporter: SupporterRepository) :
-        this(sharedClient, config, supporter::tokenNow)
+    @Inject constructor(sharedClient: OkHttpClient, config: MadeForYouConfig, supporter: SupporterRepository, @ApplicationContext context: Context) :
+        this(sharedClient, config, { installId(context) }, supporter::tokenNow)
 
     /** A playlist takes up to a minute or two to come back, so the read waits far longer than the app's usual calls. */
     private val http: OkHttpClient = sharedClient.newBuilder()
@@ -156,8 +162,10 @@ class MadeForYouClient(
         ) { body -> json.decodeFromString<PlaylistAnswer>(body).takeIf { it.songs.isNotEmpty() || it.artists.isNotEmpty() } }
 
     private suspend fun <T : Any> call(builder: Request.Builder, events: ((BufferedSource) -> Answer<T>)? = null, read: (String) -> T?): Answer<T> = coroutineScope {
-        val token = token() ?: return@coroutineScope Answer.NotSupporter
-        val request = builder.header("Accept", if (events != null) "text/event-stream" else "application/json").header(ENTITLEMENT_HEADER, token).build()
+        val token = token()
+        val install = if (token == null) install() ?: return@coroutineScope Answer.NotSupporter else null
+        val request = builder.header("Accept", if (events != null) "text/event-stream" else "application/json")
+            .apply { if (token != null) header(ENTITLEMENT_HEADER, token) else header(INSTALL_HEADER, install!!) }.build()
         val call = http.newCall(request)
         val work = async(Dispatchers.IO) {
             try {
@@ -227,6 +235,13 @@ class MadeForYouClient(
     private companion object {
         const val TAG = "MadeForYou"
         const val ENTITLEMENT_HEADER = "X-Stash-Entitlement"
+        const val INSTALL_HEADER = "X-Stash-Install"
+
+        /** Made up once, kept in this app's own storage, and used for nothing but counting free playlists. */
+        fun installId(context: Context): String {
+            val prefs = context.getSharedPreferences("made_for_you_install", Context.MODE_PRIVATE)
+            return prefs.getString("id", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("id", it).apply() }
+        }
         val JSON_MEDIA = "application/json".toMediaType()
     }
 }

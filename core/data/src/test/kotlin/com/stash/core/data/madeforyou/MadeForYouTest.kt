@@ -264,6 +264,20 @@ class MadeForYouTest {
         Unit
     }
 
+    @Test fun `without a supporter token the phone asks under its install id, and is told what is free`() = runBlocking {
+        val client = MadeForYouClient(OkHttpClient(), MadeForYouConfig(server.url("/").toString().trimEnd('/')), install = { "0f8fad5b-d9cb-469f-a165-70867728950e" }) { null }
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"allowance":{"left":2,"of":3,"resets_at":9,"free":true}}"""))
+
+        assertThat((client.allowance() as Answer.Ok).value).isEqualTo(Allowance(left = 2, of = 3, resetsAt = 9, free = true))
+        val req = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertThat(req.getHeader("X-Stash-Install")).isEqualTo("0f8fad5b-d9cb-469f-a165-70867728950e")
+        assertThat(req.getHeader("X-Stash-Entitlement")).isNull()
+        // With neither, nothing is asked.
+        token = null
+        assertThat(made.allowance()).isEqualTo(Answer.NotSupporter)
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
     @Test fun `the songs of the playlists saved last come back newest first, without repeats`() = runBlocking {
         val dir = java.nio.file.Files.createTempDirectory("mfy").toFile()
         val store = SavedPlaylists(dir)
