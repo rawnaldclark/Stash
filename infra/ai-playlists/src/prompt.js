@@ -14,6 +14,9 @@ export const DEFAULT_COUNT = 25;
 /** The longest playlist, asked for at the start or reached by a change. */
 export const MAX_COUNT = 50;
 
+/** The most one answer may be, thinking included. */
+export const MAX_TOKENS = 20000;
+
 export const RULES = `You make playlists for one listener of Stash, a music app, from a summary of their listening.
 Rules:
 - Make the number of songs asked for, in a running order that flows. When a change asks for another length ("make it 33", "longer"), make that length, never more than 50; "longer" or "shorter" with no number means about a third.
@@ -119,7 +122,9 @@ export function userMessage(body) {
 export function messageRequest(body, model, live = false) {
     return {
         model,
-        max_tokens: 14000,
+        // The thinking counts toward this, and for a 50-song playlist the smaller model has thought for 10,000 tokens
+        // before the first song (measured 2026-12-09: 4,400 to 12,900 in all, and one real answer cut off at 14,000).
+        max_tokens: MAX_TOKENS,
         ...(live ? { thinking: { type: "adaptive", display: "summarized" } } : {}),
         system: [
             { type: "text", text: RULES },
@@ -198,6 +203,15 @@ export function planOf(message) {
     const artists = (Array.isArray(parsed?.artists) ? parsed.artists : []).map((a) => text(a, 120))
         .filter((a) => a && !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase())).slice(0, PLAN_ARTISTS);
     return artists.length ? { idea: text(parsed.note, 500), artists } : null;
+}
+
+/**
+ * The playlist in an answer that ended early (it ran out of room, or the AI service dropped it), from the songs it
+ * had written by then ([songs], already tidied): they are real picks, so they are kept, without the name and note
+ * that would have followed them. The app fills a short playlist up itself. Null when no song was written.
+ */
+export function cutShort(songs) {
+    return songs.length ? { name: "Made for you", note: "", did: "", songs } : null;
 }
 
 /** The playlist in a model answer, tidied: `{ name, note, did, songs }`, or null when the answer is not one. */

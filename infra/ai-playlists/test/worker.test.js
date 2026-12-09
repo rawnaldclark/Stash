@@ -256,6 +256,42 @@ test("a stream that fails says so, and what it had cost by then is counted", asy
     }
 });
 
+test("an answer that runs out of room, or is dropped, keeps the songs it had written; with none it fails", async () => {
+    const db = quotaDb();
+    const real = hooks.stream;
+    const original = console.error;
+    console.error = () => {};
+    const whole = answer([song("Halah", "Mazzy Star"), song("Myth", "Beach House", false), song("Lullaby", "Low", false)]).content[1].text;
+    // Cut inside the third song, before the name and the note.
+    const cut = whole.slice(0, whole.indexOf("Lullaby") + 3);
+    const run = async (body, ending) => {
+        hooks.stream = async (_env, _request, on) => {
+            on({ type: "message_start", message: { usage: { input_tokens: 1000, output_tokens: 1 } } });
+            for (let i = 0; i < cut.length; i += 5) on({ type: "content_block_delta", delta: { type: "text_delta", text: cut.slice(i, i + 5) } });
+            return ending();
+        };
+        const pending = [];
+        const got = await events(await worker.fetch(live(pass(privateKey), { profile: PROFILE, ...body }), env(db), { waitUntil: (p) => pending.push(p) }));
+        await Promise.all(pending);
+        return got;
+    };
+    const outOfRoom = () => ({ stop_reason: "max_tokens", usage: { input_tokens: 1000, output_tokens: 20000 }, content: [{ type: "text", text: cut }] });
+    try {
+        let got = await run({}, outOfRoom);
+        assert.deepEqual(got.map((e) => e[0]), ["start", "song", "song", "done"]);
+        assert.deepEqual([got[3][1].songs.map((s) => s.title), got[3][1].name, got[3][1].note], [["Halah", "Myth"], "Made for you", ""]);
+        got = await run({}, () => { throw Object.assign(new Error("gone"), { status: 529 }); });
+        assert.deepEqual([got.map((e) => e[0]), got[3][1].songs.length], [["start", "song", "song", "done"], 2], "dropped by the AI service");
+        // A plan cut short is no plan.
+        got = await run({ plan: true }, outOfRoom);
+        assert.equal(got.at(-1)[0], "error");
+        assert.equal(messageRequest(cleaned({ profile: PROFILE }), "m").max_tokens, 20000);
+    } finally {
+        hooks.stream = real;
+        console.error = original;
+    }
+});
+
 test("a plan names artists and no songs; the playlist asked for with songs to choose from keeps no other new song", async () => {
     const db = quotaDb();
     const t = pass(privateKey);

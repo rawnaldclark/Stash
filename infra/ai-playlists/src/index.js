@@ -34,7 +34,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { passOf } from "./entitlement.js";
-import { DEFAULT_COUNT, MAX_COUNT, messageRequest, planOf, playlistOf, songReader, songSieve } from "./prompt.js";
+import { cutShort, DEFAULT_COUNT, MAX_COUNT, messageRequest, planOf, playlistOf, songReader, songSieve } from "./prompt.js";
 
 const DEFAULT_MODEL = "claude-opus-5-5";
 const DEFAULT_MONTHLY_MICROS = 5_000_000;
@@ -66,8 +66,11 @@ const INSTALL_HEADER = "X-Stash-Install";
 const INSTALL_ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 const DEFAULT_FREE_MODEL = "claude-haiku-5-5";
 const DEFAULT_FREE_GLOBAL_MICROS = 10_000_000;
-/** The most one free playlist's calls together may cost (a plan, the playlist and a top-up are about 6,000). */
-const FREE_PLAYLIST_MICROS = 15_000;
+/**
+ * The most one free playlist's calls together may cost. A plan is about 1,700 and a 50-song playlist 4,000 to 8,000
+ * (measured 2026-12-09), with a top-up the same again; lower than that and the last of a month's playlists is refused.
+ */
+const FREE_PLAYLIST_MICROS = 30_000;
 /** Free playlists a month from one network address: a household's phones, not a script's. */
 const FREE_PER_ADDRESS = 12;
 
@@ -207,7 +210,8 @@ function streamed(env, ctx, body, meter) {
     const work = (async () => {
         let started = null, chars = 0, message = null;
         const take = songSieve(body.candidates);
-        const read = songReader((raw) => { const s = take(raw); if (s) send("song", s); });
+        const landed = [];
+        const read = songReader((raw) => { const s = take(raw); if (s) { landed.push(s); send("song", s); } });
         send("start", {});
         try {
             message = await hooks.stream(env, messageRequest(body, meter.model, true), (event) => {
@@ -225,7 +229,10 @@ function streamed(env, ctx, body, meter) {
             if (open) console.error(`ai service failed: ${e?.status || e?.name || "error"}`);
         }
         const usage = message?.usage ?? (started ? { ...started, output_tokens: Math.ceil(chars / 3) } : null);
-        const made = body.plan ? planOf(message) : playlistOf(message, body.candidates);
+        // An answer that ended early keeps the songs it got to: the listener watched them arrive.
+        const whole = body.plan ? planOf(message) : playlistOf(message, body.candidates);
+        const made = whole ?? (body.plan || !open ? null : cutShort(landed));
+        if (made && !whole) console.error(`ai answer cut short: stop ${message?.stop_reason ?? "none"}, ${landed.length} songs kept`);
         if (usage) {
             try {
                 // A playlist that could not be made is paid for, and is not one of a free listener's playlists.
