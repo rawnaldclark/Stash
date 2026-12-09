@@ -137,6 +137,7 @@ test("the request body is bounded and a change carries the playlist it changes",
         around: [{ name: "Late drive", songs: [song("Roygbiv", "Boards of Canada")] }, { name: "", songs: [] }],
         removed: [song("Alison", "Slowdive")], owned: [song("Glue", "Bicep")], missing: [song("Nope", "Nobody")],
         used: [song("Fade Into You", "Mazzy Star")],
+        said: ["Soul Left Waiting: a soul shelf you stopped visiting.", 7, ...Array(9).fill("x".repeat(900))],
     });
     assert.equal(body.ask.length, 600);
     assert.equal(body.count, 50);
@@ -151,6 +152,8 @@ test("the request body is bounded and a change carries the playlist it changes",
     assert.match(text, /already has these[^\n]*\n- Glue \| Bicep/);
     assert.match(text, /made for them lately[^\n]*\n- Fade Into You \| Mazzy Star/);
     assert.deepEqual(cleaned({ profile: PROFILE }).used, []);
+    assert.match(text, /Notes written on the playlists made for them before[^\n]*\n- Soul Left Waiting: a soul shelf/);
+    assert.deepEqual([body.said.length, body.said[1].length, cleaned({ profile: PROFILE }).said.length], [6, 400, 0]);
     assert.match(text, /could not be found[^\n]*\n- Nope \| Nobody/);
     assert.match(text, /Change asked for: No live versions$/);
     assert.equal(messageRequest(body, "m").output_config.format.type, "json_schema");

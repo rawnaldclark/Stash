@@ -288,7 +288,7 @@ class MadeForYouViewModel @Inject constructor(
                 }
             }
             val used = savedPlaylists.recentSongs().map { WireSong(it.title, it.artist, fromLibrary = !it.isNew) }
-            val answer = made.make(read.text, brief, used) { event -> _state.update { it.copy(making = it.making.after(event)) } }
+            val answer = made.make(read.text, brief, used, savedPlaylists.recentNotes()) { event -> _state.update { it.copy(making = it.making.after(event)) } }
             whole = true
             if (answer is Answer.Ok) withTimeoutOrNull(DRAIN_MS) { while (_state.value.making.let { it.shown < it.landed.size }) delay(50) }
             pacer.cancel()

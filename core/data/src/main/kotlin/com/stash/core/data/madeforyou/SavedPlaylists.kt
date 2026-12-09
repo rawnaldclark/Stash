@@ -76,12 +76,19 @@ class SavedPlaylists(private val dir: File) {
      */
     suspend fun recentSongs(except: Long? = null, playlists: Int = RECENT_PLAYLISTS, limit: Int = RECENT_SONGS): List<SavedPick> = withContext(Dispatchers.IO) {
         runCatching {
-            dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedByDescending { it.lastModified() }
-                .mapNotNull { f -> runCatching { json.decodeFromString(SavedPlaylist.serializer(), f.readText()) }.getOrNull() }
-                .filter { it.playlistId != except }.take(playlists)
-                .flatMap { it.picks }.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.take(limit)
+            recent(except, playlists).flatMap { it.picks }.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.take(limit)
         }.getOrDefault(emptyList())
     }
+
+    /** The notes on the playlists saved most lately, each after its playlist's name, newest first. */
+    suspend fun recentNotes(playlists: Int = RECENT_PLAYLISTS): List<String> = withContext(Dispatchers.IO) {
+        runCatching { recent(null, playlists).filter { it.note.isNotBlank() }.map { "${it.name}: ${it.note}" } }.getOrDefault(emptyList())
+    }
+
+    private fun recent(except: Long?, playlists: Int): List<SavedPlaylist> =
+        dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedByDescending { it.lastModified() }
+            .mapNotNull { f -> runCatching { json.decodeFromString(SavedPlaylist.serializer(), f.readText()) }.getOrNull() }
+            .filter { it.playlistId != except }.take(playlists)
 
     private fun file(playlistId: Long) = File(dir, "$playlistId.json")
 }

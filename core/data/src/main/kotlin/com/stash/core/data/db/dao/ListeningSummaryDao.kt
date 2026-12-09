@@ -137,6 +137,40 @@ interface ListeningSummaryDao {
     )
     suspend fun songsBySkips(since: Long, withinMs: Long, limit: Int): List<Song>
 
+    /** Songs liked in Stash since [since], newest like first; `last` is when it was liked, `n` its plays. */
+    @Query(
+        """
+        SELECT t.id AS id, t.title AS title, t.artist AS artist,
+               (SELECT COUNT(*) FROM listening_events e WHERE e.track_id = t.id) AS n, t.stash_liked_at AS last_at,
+               t.album_art_path AS art_path, t.album_art_url AS art_url
+        FROM tracks t WHERE t.stash_liked_at >= :since ORDER BY t.stash_liked_at DESC LIMIT :limit
+        """,
+    )
+    suspend fun likedSince(since: Long, limit: Int): List<Song>
+
+    /** Artists with at least [atLeast] plays and none since [before], most played first: ones the listener left. */
+    @Query(
+        """
+        SELECT t.artist AS name, COUNT(*) AS n FROM listening_events e JOIN tracks t ON t.id = e.track_id
+        WHERE t.artist != '' GROUP BY t.artist COLLATE NOCASE HAVING MAX(e.started_at) < :before AND n >= :atLeast
+        ORDER BY n DESC, name LIMIT :limit
+        """,
+    )
+    suspend fun artistsGoneQuiet(before: Long, atLeast: Int, limit: Int): List<Named>
+
+    /** Plays since [since] by the hour of the listener's day they started in (0..23) and artist. */
+    @Query(
+        """
+        SELECT e.local_minute / 60 AS hour, t.artist AS name, COUNT(*) AS n
+        FROM listening_events e JOIN tracks t ON t.id = e.track_id
+        WHERE e.started_at >= :since AND e.local_minute IS NOT NULL AND t.artist != ''
+        GROUP BY hour, t.artist COLLATE NOCASE
+        """,
+    )
+    suspend fun playsByHour(since: Long): List<HourPlays>
+
+    data class HourPlays(@ColumnInfo(name = "hour") val hour: Int, @ColumnInfo(name = "name") val name: String, @ColumnInfo(name = "n") val n: Int)
+
     /** The stored genres line of each of [artists] that has one. */
     @Query("SELECT artist_name AS name, genres AS genres FROM artist_genres WHERE status = 'TAGGED' AND artist_name IN (:artists)")
     suspend fun genresOf(artists: List<String>): List<ArtistGenres>

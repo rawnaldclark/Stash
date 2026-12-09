@@ -63,6 +63,9 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
         val skippedArtists = dao.artistsBySkips(now - 90 * DAY, EARLY_SKIP_MS, 20).filter { clean(it.name) }.take(15)
         val skippedSongs = dao.songsBySkips(now - 90 * DAY, EARLY_SKIP_MS, 40).filter(::clean).take(25)
         val genres = genreLine(allTime.take(30))
+        val likedLately = dao.likedSince(now - 45 * DAY, 40).filter(::clean).take(25)
+        val quiet = dao.artistsGoneQuiet(now - 90 * DAY, 8, 30).filter { clean(it.name) }.take(20)
+        val hours = hoursLines(dao.playsByHour(now - 60 * DAY).filter { clean(it.name) })
         val since = totals.firstPlay?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()) }
 
         val lines = buildList {
@@ -77,6 +80,9 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
             section("Most liked artists (liked songs), beyond the ones above:", likedBy.filter { it.name.lowercase() !in shown }.take(40).joinToString("; ") { "${it.name} (${it.n})" })
             list("On repeat, last 30 days (plays):", repeat) { "${it.title} — ${it.artist} (${it.n})" }
             list("Last plays, newest first:", recent) { "${it.title} — ${it.artist}" }
+            if (hours.isNotEmpty()) { add(""); add("When they listen, last 60 days (plays; the artists played most then):"); addAll(hours) }
+            list("Liked in Stash lately, newest first (days ago; plays since):", likedLately) { "${it.title} — ${it.artist} (${daysAgo(it.last, now)}; ${it.n})" }
+            section("Artists they played and have left alone for 3+ months (plays before):", quiet.joinToString("; ") { "${it.name} (${it.n})" })
             list("Liked but not played in 2+ months (plays before):", forgotten) { "${it.title} — ${it.artist} (${it.n}, last ${daysAgo(it.last, now)} days ago)" }
             list("Liked, never played in Stash (a sample of $neverCount):", never) { "${it.title} — ${it.artist}" }
             section("Artists skipped early most, last 90 days (skips in the first 30 seconds):", skippedArtists.joinToString("; ") { "${it.name} (${it.n})" })
@@ -106,6 +112,15 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
         return weight.entries.sortedByDescending { it.value }.take(12).joinToString(", ") { it.key }
     }
 
+    /** One line a part of the day that has plays: how many, and whose. */
+    private fun hoursLines(rows: List<ListeningSummaryDao.HourPlays>): List<String> = PARTS.mapNotNull { (name, from, until) ->
+        val mine = rows.filter { it.hour in from until until }
+        val plays = mine.sumOf { it.n }
+        if (plays < 5) return@mapNotNull null
+        val artists = mine.groupBy { it.name.lowercase() }.map { (_, of) -> of.first().name to of.sumOf { it.n } }.sortedByDescending { it.second }.take(6)
+        "- $name: $plays; " + artists.joinToString(", ") { "${it.first} (${it.second})" }
+    }
+
     private fun MutableList<String>.section(title: String, body: String) {
         if (body.isNotEmpty()) { add(""); add(title); add(body) }
     }
@@ -118,6 +133,10 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
         private const val DAY = 86_400_000L
         private const val EARLY_SKIP_MS = 30_000L
         private const val FACES = 12
+        private val PARTS = listOf(
+            Triple("Morning (5am to noon)", 5, 12), Triple("Afternoon (noon to 6pm)", 12, 18),
+            Triple("Evening (6pm to midnight)", 18, 24), Triple("Late night (midnight to 5am)", 0, 5),
+        )
         internal const val MIN_PLAYS = 30
         internal const val MIN_LIKED = 20
 

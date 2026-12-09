@@ -68,6 +68,8 @@ data class PlaylistRequest(
     val missing: List<WireSong> = emptyList(),
     /** Songs in playlists made lately, so a new one is made of others. */
     val used: List<WireSong> = emptyList(),
+    /** The notes on playlists made lately, newest first, so a new one is another idea in other words. */
+    val said: List<String> = emptyList(),
 )
 
 @Serializable

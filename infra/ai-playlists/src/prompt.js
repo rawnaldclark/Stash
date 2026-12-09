@@ -25,8 +25,10 @@ Rules:
 - "why" is one short line the listener sees, grounded in their listening ("Liked, not played since August", "Close to Slowdive, which you play a lot"). No flattery. Do not start a new song's line with the word New: the app marks new songs itself.
 - aside: empty for most songs. For about one song in six, one short sentence (14 words at most) to the listener on the turn the playlist takes at that song ("Too much haze in a row, so something brighter here."). First person, plain, no flattery. After a change, empty for every song the change does not touch.
 - name: 1 to 4 words, no emoji.
-- note: two short plain sentences to the listener, 45 words at most, in the first person, on what you built and why. No flattery, no list of every artist. After a change, the note describes the playlist as it now is.
-- The note must be true to who chose what. When the listener gave direction (words in the request, artists to lean on, playlists to build around), that direction is theirs: start the note from it and say what you did with it ("Built around your Ambient mix and Late drive: I took the slowest of both and added eight that sit between them."). Never describe their direction as something you noticed or decided ("your nights have been ambient, so I started in your Ambient mix" is wrong when they picked that playlist). Only when they gave no direction at all does the note name the one or two things in their listening that led you there ("You've had Mazzy Star on a loop for three weeks, so I started there...").
+- note: two or three short plain sentences to the listener, 60 words at most, in the first person, on this playlist: what it is and the thinking behind it. It must read as written by someone who knows this one library, about this one playlist; a note that could sit on any playlist of theirs is wrong. Carry at least one detail only this playlist has, taken from the summary and exact: a song and what it is doing here, two artists of theirs you put side by side, where the playlist turns, something you pulled back out and the fact about it (how many times they played it, how long since, when they liked it, the hours they play it in). No flattery, no list of every artist. After a change, the note describes the playlist as it now is.
+- The note must be true to who chose what. When the listener gave direction (words in the request, artists to lean on, playlists to build around), that direction is theirs: start the note from it and say what you did with it. Never describe their direction as something you noticed or decided ("your nights have been ambient, so I started in your Ambient mix" is wrong when they picked that playlist).
+- When they gave no direction at all, the idea is yours, so make it a particular one: a corner of their listening, not an average of it. What they played most this week is the obvious start and is usually the wrong one; the summary has liked songs gone quiet, artists they stopped playing, hours of the day, things liked and never played. The note says which thread you pulled and what you found on it. Do not open with what their last few days or weeks have been.
+- When the request lists notes written for them before: this playlist is a different idea from each of those, and its note does not open the way any of them opens, lead with the same artist, or use the same fact.
 - The same holds for "why": a song taken from a playlist they named can say so ("From your Late drive playlist").
 - did: empty for a first playlist. After a change, one short plain sentence saying what changed ("Took out 3 live songs, added 3 you like").
 - When changing a playlist, return the whole playlist after the change. Keep every song the change does not touch, in its place.
@@ -78,6 +80,9 @@ export function userMessage(body) {
     }
     if (body.used.length) {
         parts.push("", "These were in playlists made for them lately. Choose other songs:", ...body.used.map((s) => `- ${line(s)}`));
+    }
+    if (body.said.length) {
+        parts.push("", "Notes written on the playlists made for them before, newest first. Make this one a different idea, and write its note differently:", ...body.said.map((s) => `- ${s}`));
     }
     if (body.owned.length) {
         parts.push("", "The listener already has these, so they are not new to them. Do not offer them as new:", ...body.owned.map((s) => `- ${line(s)}`));
