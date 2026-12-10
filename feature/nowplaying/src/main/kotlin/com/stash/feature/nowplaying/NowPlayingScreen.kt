@@ -287,6 +287,10 @@ fun NowPlayingScreen(
     // The options act on the playing song, so a song change while the sheet is open closes it:
     // otherwise Download / Remove download would land on the next song, not the one it was opened for.
     LaunchedEffect(track?.id) { showOptionsSheet = false }
+    // ⋮ › Find a better match, for the same reason: its versions are the playing song's.
+    var showBetterMatch by remember { mutableStateOf(false) }
+    LaunchedEffect(track?.id) { showBetterMatch = false }
+    val betterMatch: BetterMatchViewModel = hiltViewModel()
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     // Signal path (hi-res output): opened by tapping the quality line.
     var showSignalPath by remember { mutableStateOf(false) }
@@ -405,6 +409,47 @@ fun NowPlayingScreen(
     // flag lands in milliseconds.
     LaunchedEffect(Unit) {
         viewModel.matchFixEvents.collect { trackId -> onFixMatch(trackId) }
+    }
+
+    // ⋮ › Find a better match's outcomes. A version that plays closes the sheet and offers Undo on the app's
+    // snackbar (over the player); a refusal is a toast, since the sheet, still open, is its own window above it.
+    val appSnackbar = com.stash.core.ui.components.LocalAppSnackbar.current
+    LaunchedEffect(betterMatch, appSnackbar) {
+        val res = toastContext.resources
+        fun toast(id: Int) = android.widget.Toast.makeText(toastContext, res.getString(id), android.widget.Toast.LENGTH_SHORT).show()
+        betterMatch.events.collect { event ->
+            when (event) {
+                is BetterMatchEvent.Swapped -> {
+                    showBetterMatch = false
+                    val message = res.getString(
+                        if (event.isSong) R.string.better_match_now_song else R.string.better_match_now_video,
+                        com.stash.core.ui.util.formatDuration(event.positionMs),
+                    )
+                    if (appSnackbar != null) {
+                        appSnackbar.show(message, res.getString(R.string.better_match_undo)) { betterMatch.undo() }
+                    } else {
+                        android.widget.Toast.makeText(toastContext, message, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+                BetterMatchEvent.Undone -> appSnackbar?.show(res.getString(R.string.better_match_undone))
+                    ?: toast(R.string.better_match_undone)
+                BetterMatchEvent.UndoFailed -> toast(R.string.better_match_undo_failed)
+                BetterMatchEvent.Restored -> {
+                    showBetterMatch = false
+                    appSnackbar?.show(res.getString(R.string.better_match_restored))
+                        ?: toast(R.string.better_match_restored)
+                }
+                BetterMatchEvent.RestoreFailed -> toast(R.string.better_match_restore_failed)
+                BetterMatchEvent.PreviewFailed -> toast(R.string.better_match_preview_failed)
+                is BetterMatchEvent.NotSwapped -> toast(
+                    when (event.result) {
+                        com.stash.core.media.OtherVersionResult.Offline -> R.string.better_match_offline
+                        com.stash.core.media.OtherVersionResult.CellularRefused -> R.string.better_match_cellular
+                        else -> R.string.better_match_failed
+                    },
+                )
+            }
+        }
     }
 
     // TalkBack: when the player settles open, focus moves to its Dismiss button, so the reader
@@ -889,6 +934,17 @@ fun NowPlayingScreen(
             onOpenSettings = null,
             service = cloudSource ?: com.stash.core.media.streaming.StreamService.displayName(track?.streamOrigin),
             viewModel = signalPathViewModel,
+            // Bluetooth's sample rate is set in Android's Developer options; the sheet offers this only while they're on.
+            onOpenDeveloperOptions = { com.stash.feature.nowplaying.ui.openDeveloperOptions(toastContext) },
+        )
+    }
+
+    // ⋮ › Find a better match: the playing song's other versions (it closes itself once a version plays).
+    if (showBetterMatch) WithAlbumChrome { sheetChrome ->
+        com.stash.feature.nowplaying.ui.BetterMatchSheet(
+            viewModel = betterMatch,
+            accent = sheetChrome.ink,
+            onDismiss = { showBetterMatch = false },
         )
     }
 
@@ -1635,6 +1691,12 @@ fun NowPlayingScreen(
             onResetPins = viewModel::onResetPins,
             onDismiss = { showOptionsSheet = false },
             sheetState = optionsSheetState,
+            // Streaming on this phone's own queue only: a downloaded song keeps Flag as Wrong Match (below) as its fix.
+            onFindBetterMatch = if (canFindBetterMatch(actionCtx, onComputer = playOn.computer != null)) {
+                { showOptionsSheet = false; showBetterMatch = true }
+            } else {
+                null
+            },
         )
     }
 }

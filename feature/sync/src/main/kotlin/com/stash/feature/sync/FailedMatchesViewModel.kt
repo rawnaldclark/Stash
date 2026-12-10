@@ -22,6 +22,11 @@ import com.stash.data.download.files.SwapCoordinator
 import com.stash.data.download.files.SwapOutcome
 import com.stash.data.download.matching.AlbumMatchExecutor
 import com.stash.data.download.matching.HybridSearchExecutor
+import com.stash.data.download.matching.ManualMatch
+import com.stash.data.download.matching.ManualSearch
+import com.stash.data.download.matching.ResyncCandidate
+import com.stash.data.download.matching.manualSearchMatches
+import com.stash.data.download.matching.manualSearchQuery
 import com.stash.data.download.prefs.QualityPreferencesManager
 import com.stash.data.download.prefs.toYtDlpArgs
 import com.stash.data.download.preview.NoFastStreamException
@@ -57,24 +62,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
-
-/**
- * A single resync candidate representing the best YouTube match found
- * for an unmatched track during the resync operation.
- *
- * @property videoId        YouTube video ID.
- * @property title          Video title as reported by YouTube.
- * @property artist         Uploader/channel name.
- * @property thumbnailUrl   URL for the video thumbnail, if available.
- * @property durationSeconds Video duration in seconds.
- */
-data class ResyncCandidate(
-    val videoId: String,
-    val title: String,
-    val artist: String,
-    val thumbnailUrl: String?,
-    val durationSeconds: Double,
-)
 
 /**
  * Lightweight view model for a user-flagged track — the audio downloaded

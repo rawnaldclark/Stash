@@ -1,4 +1,4 @@
-package com.stash.feature.sync
+package com.stash.data.download.matching
 
 import com.stash.core.common.ArtUrlUpgrader
 import com.stash.data.download.ytdlp.YtDlpSearchResult

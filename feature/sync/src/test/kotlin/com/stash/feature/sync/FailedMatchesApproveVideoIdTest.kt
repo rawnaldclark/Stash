@@ -13,6 +13,7 @@ import com.stash.data.download.files.SwapCoordinator
 import com.stash.data.download.files.SwapOutcome
 import com.stash.data.download.matching.AlbumMatchExecutor
 import com.stash.data.download.matching.HybridSearchExecutor
+import com.stash.data.download.matching.ResyncCandidate
 import com.stash.data.download.prefs.QualityPreferencesManager
 import com.stash.data.download.preview.PreviewUrlExtractor
 import com.stash.core.model.QualityTier
