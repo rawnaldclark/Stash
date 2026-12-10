@@ -1,5 +1,7 @@
 package com.stash.feature.settings
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -85,7 +87,7 @@ fun SettingsPlaybackScreen(
             SettingsGroupCard(
                 rows = buildList {
                     add {
-                        Column(modifier = Modifier.padding(10.dp)) {
+                        Column(modifier = Modifier.settingsTarget(SettingsKey.ONLINE_OR_OFFLINE).padding(10.dp)) {
                             SettingsSegmented(
                                 options = listOf(
                                     stringResource(R.string.settings_mode_online),
@@ -112,6 +114,7 @@ fun SettingsPlaybackScreen(
                     add {
                         SettingsToggleRow(
                             title = stringResource(R.string.settings_stream_on_cellular_title),
+                            modifier = Modifier.settingsTarget(SettingsKey.STREAM_ON_CELLULAR),
                             subtitle = stringResource(R.string.settings_stream_on_cellular_desc),
                             checked = streamOnCellular,
                             onCheckedChange = viewModel::onStreamOnCellularToggle,
@@ -170,6 +173,7 @@ fun SettingsPlaybackScreen(
                 add {
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_autoplay_radio_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.AUTOPLAY_RADIO),
                         subtitle = stringResource(R.string.settings_autoplay_radio_desc),
                         checked = autoplayRadioEnabled,
                         onCheckedChange = viewModel::onAutoplayRadioToggle,
@@ -191,6 +195,7 @@ fun SettingsPlaybackScreen(
                 add {
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_crossfade_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.CROSSFADE),
                         subtitle = stringResource(R.string.settings_crossfade_desc),
                         checked = crossfadeEnabled,
                         onCheckedChange = viewModel::onCrossfadeToggle,
@@ -212,6 +217,7 @@ fun SettingsPlaybackScreen(
             rows = listOf {
                 SettingsToggleRow(
                     title = stringResource(R.string.settings_headphone_resume_on_reconnect_title),
+                    modifier = Modifier.settingsTarget(SettingsKey.HEADPHONE_RESUME),
                     subtitle = stringResource(R.string.settings_headphone_resume_on_reconnect_desc),
                     checked = headphoneResumeOnReconnect,
                     onCheckedChange = viewModel::onHeadphoneResumeOnReconnectToggle,
@@ -224,7 +230,7 @@ fun SettingsPlaybackScreen(
         SettingsGroupCard(
             rows = buildList {
                 add {
-                    Column(modifier = Modifier.padding(10.dp)) {
+                    Column(modifier = Modifier.settingsTarget(SettingsKey.LYRICS).padding(10.dp)) {
                         SettingsSegmented(
                             options = listOf(
                                 stringResource(R.string.settings_lyrics_apple_music),
@@ -266,7 +272,7 @@ fun SettingsPlaybackScreen(
             text = stringResource(R.string.settings_battery_saver_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp),
+            modifier = Modifier.settingsTarget(SettingsKey.BATTERY_SAVER).padding(start = 4.dp, end = 4.dp, top = 12.dp),
         )
     }
 

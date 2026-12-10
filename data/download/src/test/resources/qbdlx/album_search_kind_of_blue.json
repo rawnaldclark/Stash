@@ -1,0 +1,180 @@
+{
+ "query": "kind of blue",
+ "albums": {
+  "limit": 10,
+  "offset": 0,
+  "total": 701,
+  "items": [
+   {
+    "id": "5099749522428",
+    "title": "Kind Of Blue",
+    "version": null,
+    "artist": {
+     "name": "Miles Davis"
+    },
+    "image": {
+     "small": "https://static.qobuz.com/images/covers/28/24/5099749522428_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/28/24/5099749522428_50.jpg",
+     "large": "https://static.qobuz.com/images/covers/28/24/5099749522428_600.jpg"
+    },
+    "tracks_count": 5,
+    "maximum_bit_depth": 24,
+    "streamable": true,
+    "release_date_original": "1959-08-17"
+   },
+   {
+    "id": "0888880696069",
+    "title": "Kind Of Blue (Legacy Edition)",
+    "version": null,
+    "artist": {
+     "name": "Miles Davis"
+    },
+    "image": {
+     "small": "https://static.qobuz.com/images/covers/69/60/0888880696069_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/69/60/0888880696069_50.jpg",
+     "large": "https://static.qobuz.com/images/covers/69/60/0888880696069_600.jpg"
+    },
+    "tracks_count": 21,
+    "maximum_bit_depth": 16,
+    "streamable": true,
+    "release_date_original": "1959-08-17"
+   },
+   {
+    "id": "qm8vajeh4xphc",
+    "title": "What Kind of Blue Are You?",
+    "version": null,
+    "artist": {
+     "name": "Winter"
+    },
+    "image": {
+     "small": "https://static.qobuz.com/images/covers/hc/xp/qm8vajeh4xphc_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/hc/xp/qm8vajeh4xphc_50.jpg",
+     "large": "https://static.qobuz.com/images/covers/hc/xp/qm8vajeh4xphc_600.jpg"
+    },
+    "tracks_count": 10,
+    "maximum_bit_depth": 24,
+    "streamable": true,
+    "release_date_original": "2022-10-14"
+   },
+   {
+    "id": "vabb38vo9skyc",
+    "title": "Three Of A Kind",
+    "version": null,
+    "artist": {
+     "name": "The Stylistics"
+    },
+    "image": {
+     "small": "https://static.qobuz.com/images/covers/yc/sk/vabb38vo9skyc_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/yc/sk/vabb38vo9skyc_50.jpg",
+     "large": "https://static.qobuz.com/images/covers/yc/sk/vabb38vo9skyc_600.jpg"
+    },
+    "tracks_count": 15,
+    "maximum_bit_depth": 16,
+    "streamable": true,
+    "release_date_original": "2008-10-01"
+   },
+   {
+    "id": "pjqya1n43t3za",
+    "title": "Some Kind of Blue",
+    "version": null,
+    "artist": {
+     "name": "Noire"
+    },
+    "image": {
+     "small": "https://static.qobuz.com/images/covers/za/t3/pjqya1n43t3za_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/za/t3/pjqya1n43t3za_50.jpg",
+     "large": "https://static.qobuz.com/images/covers/za/t3/pjqya1n43t3za_600.jpg"
+    },
+    "tracks_count": 9,
+    "maximum_bit_depth": 24,
+    "streamable": true,
+    "release_date_original": "2025-01-09"
+   },
+   {
+    "id": "gqq1grrc19m9a",
+    "title": "Kind of Blue",
+    "version": null,
+    "artist": {
+     "name": "Miles Davis"
+    },
+    "image": {
+     "small": "https://static.qobuz.com/images/covers/9a/9m/gqq1grrc19m9a_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/9a/9m/gqq1grrc19m9a_50.jpg",
+     "large": "https://static.qobuz.com/images/covers/9a/9m/gqq1grrc19m9a_600.jpg"
+    },
+    "tracks_count": 5,
+    "maximum_bit_depth": 16,
+    "streamable": true,
+    "release_date_original": "2018-11-23"
+   },
+   {
+    "id": "0191018878641",
+    "title": "Solo Wurlitzer Electric Piano: Miles Davis' Kind of Blue",
+    "version": null,
+    "artist": {
+     "name": "Solo Sounds"
+    },
+    "image": {
+     "small": "https://static.qobuz.com/images/covers/41/86/0191018878641_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/41/86/0191018878641_50.jpg",
+     "large": "https://static.qobuz.com/images/covers/41/86/0191018878641_600.jpg"
+    },
+    "tracks_count": 5,
+    "maximum_bit_depth": 24,
+    "streamable": true,
+    "release_date_original": "2017-03-17"
+   },
+   {
+    "id": "pbg3uran913zb",
+    "title": "My Kind Of Blue",
+    "version": null,
+    "artist": {
+     "name": "Christophe Goze"
+    },
+    "image": {
+     "small": "https://static.qobuz.com/images/covers/zb/13/pbg3uran913zb_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/zb/13/pbg3uran913zb_50.jpg",
+     "large": "https://static.qobuz.com/images/covers/zb/13/pbg3uran913zb_600.jpg"
+    },
+    "tracks_count": 10,
+    "maximum_bit_depth": 24,
+    "streamable": true,
+    "release_date_original": "2024-10-17"
+   },
+   {
+    "id": "muqmttj1quifb",
+    "title": "Sweet Kind of Blue",
+    "version": null,
+    "artist": {
+     "name": "Emily Barker"
+    },
+    "image": {
+     "small": "https://static.qobuz.com/images/covers/fb/ui/muqmttj1quifb_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/fb/ui/muqmttj1quifb_50.jpg",
+     "large": "https://static.qobuz.com/images/covers/fb/ui/muqmttj1quifb_600.jpg"
+    },
+    "tracks_count": 10,
+    "maximum_bit_depth": 24,
+    "streamable": true,
+    "release_date_original": "2017-05-18"
+   },
+   {
+    "id": "lann2t03h87rc",
+    "title": "Sweet Kind of Blue",
+    "version": "Deluxe Edition",
+    "artist": {
+     "name": "Emily Barker"
+    },
+    "image": {
+     "small": "https://static.qobuz.com/images/covers/rc/87/lann2t03h87rc_230.jpg",
+     "thumbnail": "https://static.qobuz.com/images/covers/rc/87/lann2t03h87rc_50.jpg",
+     "large": "https://static.qobuz.com/images/covers/rc/87/lann2t03h87rc_600.jpg"
+    },
+    "tracks_count": 18,
+    "maximum_bit_depth": 24,
+    "streamable": true,
+    "release_date_original": "2017-05-18"
+   }
+  ]
+ }
+}

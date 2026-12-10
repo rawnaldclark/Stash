@@ -449,6 +449,25 @@
     <string name="mini_session_live">%1$s · LIVE</string>
     <string name="mini_session_live_count">%1$s · LIVE · %2$d</string>
 
+    <!-- Copying lyrics from Now Playing's lyrics view: long-press a line to pick lines (tap or drag to extend), or "Copy lyrics" in the lyrics options menu. -->
+    <string name="np_lyrics_select_action">Select lines to copy</string>
+    <string name="np_lyrics_select_extend">Extend selection to this line</string>
+    <string name="np_lyrics_select_copy">Copy</string>
+    <string name="np_lyrics_select_all">Select all</string>
+    <string name="np_lyrics_select_close">Stop selecting lines</string>
+    <plurals name="np_lyrics_selected_count">
+        <item quantity="one">%1$d line</item>
+        <item quantity="other">%1$d lines</item>
+    </plurals>
+    <plurals name="np_lyrics_copy_selected_cd">
+        <item quantity="one">Copy %1$d selected line</item>
+        <item quantity="other">Copy %1$d selected lines</item>
+    </plurals>
+    <string name="np_lyrics_copy_menu">Copy lyrics</string>
+    <string name="np_lyrics_copy_blocked">The lyrics provider doesn\'t allow copying</string>
+    <!-- Shown only on Android 12 and older; newer versions show their own "Copied" message -->
+    <string name="np_lyrics_copied_all">Lyrics copied</string>
+    <string name="np_lyrics_copied_line">Line copied</string>
     <!-- ⋮ › Find a better match: the playing song's other versions on YouTube. Picking one plays it in the song's
          place, from where the song is, for this play only (the library keeps its match). -->
     <string name="better_match_title">Find a better match</string>

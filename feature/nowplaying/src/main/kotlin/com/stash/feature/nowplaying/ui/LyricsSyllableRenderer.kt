@@ -12,8 +12,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,12 +104,14 @@ internal fun LyricsSyllableRenderer(
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
     playbackSpeed: Float = 1f,
+    /** Selecting lines to copy; null where copying isn't offered. */
+    selection: LyricsSelection? = null,
 ) {
     val items = remember(lyrics) { buildItems(lyrics) }
     val clock = rememberSmoothPositionMs(currentPositionMs, isPlaying, playbackSpeed)
     val activeIndex = remember(items) { derivedStateOf { activeItemIndex(items, clock.value) } }
     val listState = rememberLazyListState()
-    FollowLiveLine(listState, activeIndex, items.size)
+    FollowLiveLine(listState, activeIndex, items.size, paused = selection?.active == true)
 
     val measurer = rememberTextMeasurer(cacheSize = 256)
     val ctx = remember(measurer, clock, look) {
@@ -133,7 +133,7 @@ internal fun LyricsSyllableRenderer(
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().lyricsSelectDrag(listState, selection),
         contentPadding = PaddingValues(top = look.anchor, bottom = look.bottomRoom),
     ) {
         itemsIndexed(items, key = { index, _ -> index }) { index, item ->
@@ -144,6 +144,7 @@ internal fun LyricsSyllableRenderer(
                     activeIndex = activeIndex,
                     ctx = ctx,
                     onTap = { onLineTap(item.startMs) },
+                    selection = selection,
                 )
                 is LyricsItem.Interlude -> InterludeItem(item, ctx)
             }
@@ -188,6 +189,14 @@ private fun buildItems(lyrics: TtmlLyrics): List<LyricsItem> {
     return out
 }
 
+/** The rows of word-synced lyrics for copying: one text per list item, in order (an interlude is a blank). */
+internal fun ttmlRows(lyrics: TtmlLyrics): List<String> = buildItems(lyrics).map { item ->
+    when (item) {
+        is LyricsItem.Line -> item.line.lead.text.trim().ifBlank { item.line.background.firstOrNull()?.text.orEmpty().trim() }
+        is LyricsItem.Interlude -> ""
+    }
+}
+
 /** Auto-scroll target: first item running now (if several overlap), else the latest that started. */
 private fun activeItemIndex(items: List<LyricsItem>, pos: Long): Int {
     val running = items.indexOfFirst { pos >= it.startMs && pos < it.endMs }
@@ -225,11 +234,19 @@ private fun LineItem(
     activeIndex: State<Int>,
     ctx: LyricsCtx,
     onTap: () -> Unit,
+    selection: LyricsSelection? = null,
 ) {
     val clock = ctx.clock
     val state by remember(item) { derivedStateOf { phaseOf(clock.value, item.startMs, item.endMs) } }
+    val selecting = selection?.active == true
+    val selected = selection?.isSelected(index) == true
     val alphaAnim = animateFloatAsState(
-        targetValue = when (state) { PHASE_ACTIVE -> 1f; PHASE_SUNG -> SUNG_ALPHA; else -> UPCOMING_ALPHA },
+        targetValue = when {
+            selected -> 1f
+            state == PHASE_ACTIVE -> 1f
+            state == PHASE_SUNG -> SUNG_ALPHA
+            else -> UPCOMING_ALPHA
+        },
         animationSpec = tween(LINE_STATE_MS),
         label = "line-alpha",
     )
@@ -241,7 +258,8 @@ private fun LineItem(
             if (state == PHASE_ACTIVE) 0f else lyricBlurDp(abs(index - activeIndex.value), fontSp)
         }
     }
-    val blur by animateFloatAsState(blurTarget, tween(BLUR_FADE_MS), label = "line-blur")
+    // While selecting nothing blurs: every line has to be readable to be picked.
+    val blur by animateFloatAsState(if (selecting) 0f else blurTarget, tween(BLUR_FADE_MS), label = "line-blur")
 
     val line = item.line
     val description = remember(line) { line.lead.text }
@@ -258,19 +276,20 @@ private fun LineItem(
                 .fillMaxWidth()
                 .graphicsLayer { alpha = alphaAnim.value }
                 .then(if (blur > 0.25f) Modifier.blur(blur.dp, BlurredEdgeTreatment.Rectangle) else Modifier)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClickLabel = LYRIC_LINE_CLICK_LABEL,
-                    onClick = onTap,
-                )
-                .padding(horizontal = ctx.look.sidePadding, vertical = ctx.look.lineGap)
+                .lyricRowTouch(selection, index, description, onTap)
+                .lyricRowFrame(ctx.look, selected)
                 .clearAndSetSemantics { contentDescription = description },
         ) {
             // Full size on every line: [GroupRow] wraps between words when the line is longer than the width.
-            GroupRow(line.lead, ctx, ctx.leadStyle, ctx.bright, ctx.dim, line.oppositeAligned)
+            // A selected line is drawn in full ink, whatever the sweep has reached.
+            val ink = selectedInk(ctx.look)
+            GroupRow(line.lead, ctx, ctx.leadStyle, if (selected) ink else ctx.bright, if (selected) ink else ctx.dim, line.oppositeAligned)
             line.background.forEach { adlib ->
-                GroupRow(adlib, ctx, ctx.bgStyle, ctx.bgBright, ctx.bgDim, line.oppositeAligned, Modifier.padding(top = 4.dp))
+                GroupRow(
+                    adlib, ctx, ctx.bgStyle,
+                    if (selected) ink else ctx.bgBright, if (selected) ink else ctx.bgDim,
+                    line.oppositeAligned, Modifier.padding(top = 4.dp),
+                )
             }
         }
     }

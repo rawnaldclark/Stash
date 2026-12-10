@@ -1640,6 +1640,7 @@ fun NowPlayingScreen(
                                         onSaveToFile = { viewModel.exportLyricsForCurrentTrack() },
                                         gettingWordSynced = upgradingLyricsTrackId != null,           // new
                                         onGetWordSynced = { viewModel.getWordSyncedLyricsForCurrentTrack() }, // new
+                                        copyText = remember(lyricsState) { com.stash.feature.nowplaying.ui.lyricsCopyText(lyricsState) },
                                         ink = headerInk,
                                     )
                                 }

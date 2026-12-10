@@ -45,6 +45,21 @@ interface ArtistGenreDao {
     suspend fun listenedArtistCredits(): List<ArtistCreditPlays>
 
     /**
+     * Every artist credit in the library (the songs the Songs list shows: [IN_LIBRARY]) with its
+     * number of songs, in no particular order. Raw credits, collapsed to artist keys in Kotlin like
+     * [listenedArtistCredits]; this is what lets "Sort by Genre" cover artists never listened to.
+     */
+    @Query(
+        """
+        SELECT t.artist AS credit, COUNT(*) AS plays
+        FROM tracks t
+        WHERE TRIM(t.artist) != '' AND (""" + IN_LIBRARY + """)
+        GROUP BY t.artist
+        """,
+    )
+    suspend fun libraryArtistCredits(): List<ArtistCreditPlays>
+
+    /**
      * Artist keys that need no fetch now: genres, a miss or a failure not yet old enough to ask
      * again. COLLATE NOCASE keys; compare case-insensitively.
      */
@@ -67,10 +82,12 @@ interface ArtistGenreDao {
     suspend fun deleteAll()
 
     /**
-     * Up to [limit] listened artists (as [ArtistGenreKey]s) whose genres should be fetched: no row
-     * yet, or a row past its refresh / retry age. Most-listened first, so the artists that weigh
-     * most in Top genres are covered first; ties by name for a stable order. Credits that collapse
-     * to one key ("Drake", "Drake, Future", "drake") add their listens together.
+     * Up to [limit] artists (as [ArtistGenreKey]s) whose genres should be fetched: no row yet, or a
+     * row past its refresh / retry age. Listened artists come first, most-listened first, so the
+     * artists that weigh most in Top genres are covered first; then the library's other artists
+     * (never listened to), the one with most songs first; ties by name for a stable order. Credits
+     * that collapse to one key ("Drake", "Drake, Future", "drake") add their listens and songs
+     * together.
      *
      * One transaction so the history and the cache are read at the same moment.
      */
@@ -84,22 +101,30 @@ interface ArtistGenreDao {
         ).mapTo(HashSet()) { it.lowercase() }
 
         val byKey = HashMap<String, MissingArtist>()
-        for (row in listenedArtistCredits()) {
-            val key = ArtistGenreKey.of(row.credit)
-            if (key.isEmpty()) continue
-            val lower = key.lowercase()
-            if (lower in settled) continue
-            val entry = byKey.getOrPut(lower) { MissingArtist(spelling = key, spellingPlays = row.plays) }
-            entry.plays += row.plays
-            // The spelling asked of Last.fm: the most-listened credit's, ties to the smaller string,
-            // so the result never depends on SQLite's group order.
-            if (row.plays > entry.spellingPlays || (row.plays == entry.spellingPlays && key < entry.spelling)) {
-                entry.spelling = key
-                entry.spellingPlays = row.plays
+        fun collect(rows: List<ArtistCreditPlays>, listened: Boolean) {
+            for (row in rows) {
+                val key = ArtistGenreKey.of(row.credit)
+                if (key.isEmpty()) continue
+                val lower = key.lowercase()
+                if (lower in settled) continue
+                val entry = byKey.getOrPut(lower) { MissingArtist(spelling = key, spellingPlays = row.plays) }
+                if (listened) entry.plays += row.plays else entry.songs += row.plays
+                // The spelling asked of Last.fm: the most-counted credit's, ties to the smaller
+                // string, so the result never depends on SQLite's group order.
+                if (row.plays > entry.spellingPlays || (row.plays == entry.spellingPlays && key < entry.spelling)) {
+                    entry.spelling = key
+                    entry.spellingPlays = row.plays
+                }
             }
         }
+        collect(listenedArtistCredits(), listened = true)
+        collect(libraryArtistCredits(), listened = false)
         return byKey.values
-            .sortedWith(compareByDescending<MissingArtist> { it.plays }.thenBy { it.spelling.lowercase() })
+            .sortedWith(
+                compareByDescending<MissingArtist> { it.plays }
+                    .thenByDescending { it.songs }
+                    .thenBy { it.spelling.lowercase() },
+            )
             .take(limit)
             .map { it.spelling }
     }
@@ -118,5 +143,10 @@ interface ArtistGenreDao {
 /** One artist credit and how many listens it has (see [ArtistGenreDao.listenedArtistCredits]). */
 data class ArtistCreditPlays(val credit: String, val plays: Long)
 
-/** Accumulator for [ArtistGenreDao.missingArtists]: one artist key, its spelling and listens. */
-private class MissingArtist(var spelling: String, var spellingPlays: Long, var plays: Long = 0L)
+/** Accumulator for [ArtistGenreDao.missingArtists]: one artist key, its spelling, listens and library songs. */
+private class MissingArtist(
+    var spelling: String,
+    var spellingPlays: Long,
+    var plays: Long = 0L,
+    var songs: Long = 0L,
+)

@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.common.perf.PerfLog
+import com.stash.core.data.discovery.QobuzAlbumSearch
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.StreamRoutingResult
@@ -18,8 +19,13 @@ import com.stash.data.ytmusic.model.SearchResultSection
 import com.stash.data.ytmusic.model.TopResultItem
 import com.stash.data.ytmusic.model.TrackSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -36,6 +42,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /**
@@ -70,6 +77,8 @@ class SearchViewModel @Inject constructor(
      * in the field and its results searched again.
      */
     private val savedStateHandle: SavedStateHandle,
+    /** Qobuz's albums for the Albums row, beside YouTube Music's ([runSearch]). */
+    private val qobuzAlbums: QobuzAlbumSearch,
 ) : ViewModel() {
 
     companion object {
@@ -86,6 +95,21 @@ class SearchViewModel @Inject constructor(
 
         /** [SavedStateHandle] key of the typed query. */
         internal const val KEY_QUERY = "search_query"
+
+        /** Qobuz is asked from this many typed letters: shorter, its album search is noise. */
+        internal const val QOBUZ_MIN_QUERY_LENGTH = 3
+
+        /** Qobuz's albums are left out of a search that hasn't had them by then. */
+        internal const val QOBUZ_BUDGET_MS = 3_000L
+
+        /** How long past YouTube's first answer the songs-filtered search is waited for. */
+        internal const val SONGS_SETTLE_MS = 2_500L
+
+        /** Settled answers kept, by query ([resultCache]). */
+        private const val RESULT_CACHE_SIZE = 20
+
+        /** How long a kept answer is shown without asking again. */
+        private const val RESULT_CACHE_TTL_MS = 10 * 60_000L
     }
 
     // Starts from the saved query (empty on a fresh open); see [savedStateHandle].
@@ -270,6 +294,33 @@ class SearchViewModel @Inject constructor(
         retryRequests.tryEmit(Unit)
     }
 
+    /**
+     * Settled answers by query (trimmed, any case), most recent [RESULT_CACHE_SIZE],
+     * each for [RESULT_CACHE_TTL_MS]: going back to a query (a deleted letter, a
+     * recent search) shows it at once. Only an answer every source gave is kept,
+     * so a search that lost Qobuz or the songs to a slow network asks again.
+     * Touched on the main thread only (the search pipeline runs in viewModelScope).
+     */
+    private val resultCache = object {
+        private val entries = object : LinkedHashMap<String, Pair<Long, List<SearchResultSection>>>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<SearchResultSection>>>?) =
+                size > RESULT_CACHE_SIZE
+        }
+
+        fun get(key: String): List<SearchResultSection>? {
+            val (at, sections) = entries[key] ?: return null
+            if (SystemClock.elapsedRealtime() - at > RESULT_CACHE_TTL_MS) {
+                entries.remove(key)
+                return null
+            }
+            return sections
+        }
+
+        fun put(key: String, sections: List<SearchResultSection>) {
+            entries[key] = SystemClock.elapsedRealtime() to sections
+        }
+    }
+
     init {
         // Must happen before any downloadTrack/previewTrack call — the delegate
         // reads `scope()` lazily and throws if invoked before binding.
@@ -287,10 +338,23 @@ class SearchViewModel @Inject constructor(
     }
 
     /**
-     * Builds a cold [kotlinx.coroutines.flow.Flow] that runs one `searchAll`
-     * call and emits the resulting [SearchStatus]. Kept as a cold flow
-     * (not a `suspend` function) so [flatMapLatest] can cancel it cleanly
-     * when the user types another keystroke.
+     * Builds a cold [kotlinx.coroutines.flow.Flow] that runs one search and
+     * emits its [SearchStatus]es. Kept as a cold flow (not a `suspend`
+     * function) so [flatMapLatest] can cancel it cleanly when the user types
+     * another keystroke: the three requests below are its children, and
+     * Qobuz's is cancelled on the wire.
+     *
+     * Three sources answer, in parallel ([SearchMerge] puts them together):
+     *  - YouTube Music's unfiltered search: the top card, artists, albums. Its
+     *    answer is shown the moment it lands, with whatever else is in by then;
+     *  - its songs-filtered search: the Songs rows (catalogue songs, with album
+     *    and length). Waited for [SONGS_SETTLE_MS] past the first answer;
+     *  - Qobuz's album search, from [QOBUZ_MIN_QUERY_LENGTH] letters: dropped
+     *    for this search past [QOBUZ_BUDGET_MS].
+     * Whatever lands after the first answer is merged in once (one settle), so
+     * rows move under the finger at most once. The error screen shows only when
+     * YouTube Music failed and nothing else has a result. A settled answer from
+     * every source is kept per query ([resultCache]) and shown at once next time.
      */
     private fun runSearch(query: String) = flow {
         // Any new keystroke invalidates the previous query's prefetch work.
@@ -303,6 +367,12 @@ class SearchViewModel @Inject constructor(
             emit(SearchStatus.Idle)
             return@flow
         }
+        val cacheKey = query.trim().lowercase()
+        resultCache.get(cacheKey)?.let { cached ->
+            emit(statusOf(cached))
+            onResultsShown(cached)
+            return@flow
+        }
         // Captured BEFORE the skeleton emit so both bookends measure from the
         // same keystroke-cancelled-then-debounced moment. Spec §4.1 latency
         // targets are tap → visible, so wall-clock from flow start is correct.
@@ -310,27 +380,109 @@ class SearchViewModel @Inject constructor(
         emit(SearchStatus.Loading)
         PerfLog.d { "Search skeleton at ${SystemClock.elapsedRealtime() - t0}ms" }
         try {
-            val results = api.searchAll(query)
-            val sections = results.sections
-            if (sections.isEmpty()) {
-                emit(SearchStatus.Empty)
-            } else {
-                emit(SearchStatus.Results(sections))
-                PerfLog.d {
-                    "Search first-results at ${SystemClock.elapsedRealtime() - t0}ms (q=$query)"
-                }
-                prefetchTopN(sections)
-                refreshDownloadedIds(sections)
-            }
+            searchEverywhere(query, cacheKey, t0)
         } catch (t: Throwable) {
             // Null for a cancellation (a newer keystroke): rethrown, never shown.
             val message = searchErrorMessage(t) ?: throw t
             Log.e(TAG, "search failed for '$query'", t)
-            // The error screen (plain words + Retry) is the whole report; the
-            // "Search failed" snackbar that used to fire with it said it twice.
             emit(SearchStatus.Error(message))
         }
     }
+
+    /** [runSearch]'s three sources, asked in parallel and merged as they answer (see there). */
+    private suspend fun FlowCollector<SearchStatus>.searchEverywhere(
+        query: String,
+        cacheKey: String,
+        t0: Long,
+    ) {
+        coroutineScope {
+            val youtube = async { answer { api.searchAll(query) } }
+            val songs = async { answer { api.searchSongs(query) } }
+            val qobuz = if (query.trim().length >= QOBUZ_MIN_QUERY_LENGTH) {
+                async {
+                    withTimeoutOrNull(QOBUZ_BUDGET_MS) { answer { qobuzAlbums.searchAlbums(query) } }
+                        ?: Answer.Missed(null).also { Log.w(TAG, "Qobuz albums took over ${QOBUZ_BUDGET_MS}ms; left out") }
+                }
+            } else {
+                null
+            }
+
+            val yt = youtube.await()
+            var shown: List<SearchResultSection>? = null
+            if (yt is Answer.Got) {
+                val first = SearchMerge.sections(query, yt.value, songs.answered(), qobuz?.answered())
+                // An empty first answer waits for the others rather than flashing "No results".
+                if (first.isNotEmpty() || (songs.isCompleted && qobuz?.isCompleted != false)) {
+                    emit(statusOf(first))
+                    shown = first
+                    PerfLog.d { "Search first-results at ${SystemClock.elapsedRealtime() - t0}ms (q=$query)" }
+                    onResultsShown(first)
+                }
+            }
+            val songsAnswer = if (yt is Answer.Got) {
+                withTimeoutOrNull(SONGS_SETTLE_MS) { songs.await() }
+                    ?: Answer.Missed(null).also { songs.cancel() }
+            } else {
+                // YouTube's main answer failed: the songs are its only answer, worth the whole wait.
+                songs.await()
+            }
+            val qobuzAnswer = qobuz?.await()
+            (songsAnswer as? Answer.Missed)?.error?.let { Log.w(TAG, "songs search failed for '$query'", it) }
+            (qobuzAnswer as? Answer.Missed)?.error?.let { Log.w(TAG, "Qobuz album search failed for '$query'", it) }
+
+            val settled = SearchMerge.sections(query, yt.orNull(), songsAnswer.orNull(), qobuzAnswer?.orNull())
+            val status = when {
+                settled.isNotEmpty() || yt is Answer.Got -> statusOf(settled)
+                else -> {
+                    val failure = (yt as Answer.Missed).error
+                    Log.e(TAG, "search failed for '$query'", failure)
+                    // The error screen (plain words + Retry) is the whole report; the
+                    // "Search failed" snackbar that used to fire with it said it twice.
+                    SearchStatus.Error(failure?.let(::searchErrorMessage) ?: SearchErrorCopy.NO_ANSWER)
+                }
+            }
+            if (settled != shown || status is SearchStatus.Error) {
+                emit(status)
+                if (settled.isNotEmpty()) onResultsShown(settled)
+            }
+            val everyoneAnswered = yt is Answer.Got && songsAnswer is Answer.Got &&
+                (qobuz == null || qobuzAnswer is Answer.Got)
+            if (everyoneAnswered) resultCache.put(cacheKey, settled)
+        }
+    }
+
+    private fun statusOf(sections: List<SearchResultSection>): SearchStatus =
+        if (sections.isEmpty()) SearchStatus.Empty else SearchStatus.Results(sections)
+
+    /** Warms what a results page shows: previews for its first songs, and its downloaded ticks. */
+    private suspend fun onResultsShown(sections: List<SearchResultSection>) {
+        if (sections.isEmpty()) return
+        prefetchTopN(sections)
+        refreshDownloadedIds(sections)
+    }
+
+    /** One source's part of a search: its answer, or why it has none (null for a timeout). */
+    private sealed interface Answer<out T> {
+        data class Got<T>(val value: T) : Answer<T>
+        data class Missed(val error: Throwable?) : Answer<Nothing>
+    }
+
+    private fun <T> Answer<T>.orNull(): T? = (this as? Answer.Got)?.value
+
+    /** The answer when it is already in, else null (the merge leaves its part out for now). */
+    private fun <T> Deferred<Answer<T>>.answered(): T? =
+        if (isCompleted && !isCancelled) getCompleted().orNull() else null
+
+    /** [call]'s answer; a failure is a [Answer.Missed], a cancellation goes on up. */
+    private suspend fun <T> answer(call: suspend () -> T): Answer<T> =
+        try {
+            Answer.Got(call())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Answer.Missed(e)
+        }
+
 
     /** Called whenever the search text field value changes. */
     fun onQueryChanged(query: String) {
