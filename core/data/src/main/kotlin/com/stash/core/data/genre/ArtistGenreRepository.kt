@@ -75,16 +75,22 @@ class ArtistGenreRepository internal constructor(
     internal companion object {
         /** Tagged rows only, decoded; unreadable or empty rows are left out. */
         fun toIndex(rows: List<ArtistGenreEntity>): ArtistGenreIndex =
-            ArtistGenreIndex.fromStoredKeys(
-                buildMap {
+            run {
+                val untaggable = ArrayList<String>()
+                val tagged = buildMap {
                     for (row in rows) {
+                        if (row.status == ArtistGenreEntity.STATUS_UNTAGGABLE) {
+                            untaggable += row.artistName
+                            continue
+                        }
                         if (row.status != ArtistGenreEntity.STATUS_TAGGED) continue
                         // Re-read through today's rules: rows from an older build may hold keys
                         // since folded ("rap" next to "emo rap" became a stray "Rap" bar).
                         val genres = GenreNormalizer.renormalize(WeightedGenreCodec.decode(row.genres))
-                        if (genres.isNotEmpty()) put(row.artistName, genres)
+                        if (genres.isNotEmpty()) put(row.artistName, genres) else untaggable += row.artistName
                     }
-                },
-            )
+                }
+                ArtistGenreIndex.fromStoredKeys(tagged, untaggable)
+            }
     }
 }
