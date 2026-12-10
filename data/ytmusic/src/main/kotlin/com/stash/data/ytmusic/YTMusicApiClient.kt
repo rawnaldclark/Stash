@@ -550,6 +550,43 @@ class YTMusicApiClient @Inject constructor(
             .also { Log.d(TAG, "searchAll('$query'): ${it.sections.size} sections") }
     }
 
+    /**
+     * The Search tab's Songs: the songs-filtered search ([InnerTubeClient.SONGS_FILTER_PARAMS], the
+     * one the matcher trusts), every row in YouTube's order. Signed out, an unfiltered search answers
+     * in its flat layout, where any row with a video id reads as a song (uploads, podcast episodes)
+     * and no row carries its album or length; the filtered search keeps its titled "Songs" shelf,
+     * whose rows are catalogue songs with both. A flat answer is still read, in case YouTube serves one.
+     *
+     * @throws SearchUnavailableException when YouTube Music didn't answer.
+     */
+    suspend fun searchSongs(query: String): List<TrackSummary> {
+        val outcome = innerTubeClient.searchWithStatus(query, InnerTubeClient.SONGS_FILTER_PARAMS)
+        val response = outcome.body ?: throw SearchUnavailableException(outcome.statusCode)
+        return parseSongsSearch(response)
+            .also { Log.d(TAG, "searchSongs('$query'): ${it.size} songs") }
+    }
+
+    /** The songs of a songs-filtered search [response] ([searchSongs]). */
+    private fun parseSongsSearch(response: JsonObject): List<TrackSummary> {
+        val shelves = response.navigatePath(
+            "contents", "tabbedSearchResultsRenderer", "tabs",
+        )?.firstArray()?.firstOrNull()?.asObject()
+            ?.navigatePath("tabRenderer", "content", "sectionListRenderer", "contents")
+            ?.asArray()
+            ?: return emptyList()
+        val shelved = shelves.flatMap { shelf ->
+            val renderer = shelf.asObject()?.get("musicShelfRenderer")?.asObject() ?: return@flatMap emptyList()
+            val title = renderer.navigatePath("title", "runs")?.firstArray()
+                ?.firstOrNull()?.asObject()?.get("text")?.asString()
+            // A filtered answer's one shelf; an untitled one is read as the matcher reads it.
+            if (title == null || title == "Songs") parseSongsShelf(renderer) else emptyList()
+        }
+        if (shelved.isNotEmpty()) return shelved
+        return parseFlatSearchSections(shelves)
+            .filterIsInstance<SearchResultSection.Songs>()
+            .flatMap { it.tracks }
+    }
+
     /** Reads a search response into Search's sections, plus [SearchAllResults.topAlbum]. */
     private fun parseSearchAll(response: JsonObject): SearchAllResults {
         val shelves = response.navigatePath(

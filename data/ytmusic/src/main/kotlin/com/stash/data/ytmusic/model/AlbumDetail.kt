@@ -13,11 +13,11 @@ import kotlinx.serialization.Serializable
  * @property id The album browseId (e.g. `MPREb_…`) — matches the value the caller
  *   passed to `getAlbum`.
  * @property title Album title, or "Unknown album" when the header was malformed.
- * @property artist Primary artist display name, or "Unknown artist" when the
- *   subtitle was missing an artist run.
- * @property artistId Channel browseId (`UC…`) of the primary artist, or null if
- *   the subtitle had no linked artist (rare — usually only for various-artists
- *   compilations).
+ * @property artist The artist as the header writes it ("Various Artists" for a
+ *   compilation, whose name has no link), or [UNKNOWN_ARTIST] when the header
+ *   names none.
+ * @property artistId Channel browseId (`UC…`) of the first linked artist, or null
+ *   if the header links none (a various-artists compilation).
  * @property thumbnailUrl Square cover art at the largest size the fixture ships;
  *   null when the header is missing its thumbnail block.
  * @property year Release year as a 4-digit string, or null when the subtitle
@@ -38,4 +38,9 @@ data class AlbumDetail(
     val year: String?,
     val tracks: List<TrackSummary>,
     val moreByArtist: List<AlbumSummary>,
-)
+) {
+    companion object {
+        /** [artist] when the album's header names no artist at all: the album page shows the card's instead. */
+        const val UNKNOWN_ARTIST = "Unknown artist"
+    }
+}

@@ -42,10 +42,13 @@ class QobuzAlbumFetcherImpl @Inject constructor(
                 TrackSummary(
                     videoId = "",
                     title = t.title,
+                    // Each track's own performer: on a compilation the album's is "Various Artists".
                     artist = t.performer?.name?.ifBlank { artistName } ?: artistName,
                     album = r.title,
                     durationSeconds = t.duration.toDouble(),
                     thumbnailUrl = cover,
+                    // The queue carries it, so Tidal and Qobuz play this recording, not another of its name.
+                    isrc = t.isrc?.takeIf { it.isNotBlank() },
                 )
             },
             moreByArtist = emptyList(),
@@ -70,6 +73,7 @@ class QobuzAlbumFetcherImpl @Inject constructor(
                     album = t.album?.title,
                     durationSeconds = t.duration.toDouble(),
                     thumbnailUrl = t.album?.image?.large ?: cover,
+                    isrc = t.isrc?.takeIf { it.isNotBlank() },
                 )
             },
             moreByArtist = emptyList(),
