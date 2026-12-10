@@ -314,7 +314,8 @@ class AlbumDiscoveryViewModel @Inject constructor(
 
     /**
      * [track] as a row's actions (download, play next, add to a playlist) take it: from an album, with the album's
-     * title and artist; from a YouTube Music playlist, with the song's own album, never the playlist's name.
+     * title, artist and cover (an album's rows carry no art of their own, #971: a song saved without art got its
+     * video's frame); from a YouTube Music playlist, with the song's own album, never the playlist's name.
      */
     fun trackItemFor(track: TrackSummary): TrackItem {
         val hero = _uiState.value.hero
@@ -323,7 +324,7 @@ class AlbumDiscoveryViewModel @Inject constructor(
             title = track.title,
             artist = if (isPlaylist) playlistSongArtist(track) else track.artist,
             durationSeconds = track.durationSeconds,
-            thumbnailUrl = track.thumbnailUrl,
+            thumbnailUrl = track.thumbnailUrl ?: if (isPlaylist) null else hero.thumbnailUrl,
             album = if (isPlaylist) track.album else hero.title,
             albumArtist = if (isPlaylist) null else hero.artist,
         )

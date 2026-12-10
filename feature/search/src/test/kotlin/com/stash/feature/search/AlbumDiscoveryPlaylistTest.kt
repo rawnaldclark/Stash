@@ -132,6 +132,22 @@ class AlbumDiscoveryPlaylistTest {
         assertEquals("HedhexHvLZs", item.videoId)
     }
 
+    /**
+     * An album's rows carry no art of their own (#971): a row's actions take the album's cover, so a song saved from
+     * the album page never gets its music video's frame. A playlist's cover is not its songs' art.
+     */
+    @Test
+    fun `an album row's actions carry the album's cover, a playlist row's never the playlist's`() = runTest {
+        val album = vm(cacheOf(playlist(listOf(nightCall, noArtist)), AlbumSource.YOUTUBE), source = AlbumSource.YOUTUBE)
+        advanceUntilIdle()
+        assertEquals("cover", album.trackItemFor(noArtist).thumbnailUrl)
+        assertEquals("art-2", album.trackItemFor(nightCall).thumbnailUrl)
+
+        val playlist = vm(cacheOf(playlist(listOf(nightCall, noArtist))))
+        advanceUntilIdle()
+        assertNull(playlist.trackItemFor(noArtist).thumbnailUrl)
+    }
+
     @Test
     fun `the queue carries each song's own artist and album, from the row tapped`() = runTest {
         val player = mock<PlayerRepository>()
