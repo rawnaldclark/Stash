@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stash.feature.settings.components.SettingsFocusRequest
 import com.stash.feature.settings.components.SettingsGroupCard
 import com.stash.feature.settings.components.SettingsNavRow
 import com.stash.feature.settings.components.SettingsSearchField
@@ -147,6 +148,8 @@ fun SettingsHubScreen(
     // monolith satisfied this by scrolling a single screen; in hub-and-spoke we
     // navigate to the category that owns the control instead.
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        // Back at the hub: a result's setting that no page showed is not asked for again.
+        SettingsFocusRequest.clear()
         when (viewModel.consumeDeepLinkFocus()) {
             com.stash.core.data.navigation.SettingsFocus.LOSSLESS -> onOpenAudioQuality()
             com.stash.core.data.navigation.SettingsFocus.LASTFM -> onOpenAccounts()
@@ -192,6 +195,8 @@ fun SettingsHubScreen(
                                 leadingIcon = iconOf(result.page),
                                 onClick = {
                                     searchQuery = ""
+                                    // The page opens scrolled to this setting, with a short highlight.
+                                    SettingsFocusRequest.request(result.key)
                                     open(result.page)
                                 },
                             )
