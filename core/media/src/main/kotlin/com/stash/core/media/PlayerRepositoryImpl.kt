@@ -28,6 +28,7 @@ import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrl
 import com.stash.core.media.streaming.StreamUrlCache
 import com.stash.core.media.streaming.YouTubeStreamResolver
+import com.stash.core.media.streaming.busyTimeOverAt
 import com.stash.core.media.streaming.forThisPlayOnly
 import com.stash.core.media.streaming.stashResolveUri
 import com.stash.core.media.streaming.STASH_RESOLVE_SCHEME
@@ -3952,7 +3953,13 @@ class PlayerRepositoryImpl @Inject constructor(
     internal val playerListener = object : Player.Listener { // internal: test seam
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Another song, or this one again: its first load is not a stall (resolveAgainIfBusyFallbackStalls).
+            playedTrackId = null
             val controller = controllerDeferred ?: return
+            // Unless it plays already: a gapless move onto a song read ahead loads nothing first.
+            if (controller.playbackState == Player.STATE_READY) {
+                playedTrackId = controller.currentMediaItem?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L)?.takeIf { it != 0L }
+            }
             noteCurrentItem(controller, reason)
             // The song playing when its add-on left: off it, or repeating it, its slot is put back (review-888 R2-m3).
             if (heldOverTrackId != null) putBackHeldOver(controller, reason)
@@ -4009,7 +4016,10 @@ class PlayerRepositoryImpl @Inject constructor(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            controllerDeferred?.let { updateState(it) }
+            controllerDeferred?.let {
+                updateState(it)
+                resolveAgainIfBusyFallbackStalls(it, playbackState)
+            }
         }
 
         /** The extractor has read the stream: an add-on stream's badge now says what it found ([withPlayedFormat]). */
@@ -4325,7 +4335,8 @@ class PlayerRepositoryImpl @Inject constructor(
      * user's order. It goes on from where it was (a resumed session, a seek into it), as the
      * cascade's retry of a song does (review-888 m5). If the player has moved on since (a tap, a
      * skip, a queue edit), the song it shows now is prepared instead, should the error have left
-     * the player stopped (review-888 m4).
+     * the player stopped (review-888 m4). A busy fallback that stalls is resolved again the same
+     * way ([resolveAgainIfBusyFallbackStalls]).
      */
     internal fun resolveAgainAfterRefusal(controller: MediaController, failedItem: MediaItem, failedIndex: Int, trackId: Long) {
         addonStreamCheck?.takeRefusal(trackId)
@@ -4342,6 +4353,48 @@ class PlayerRepositoryImpl @Inject constructor(
         replaceMediaItemKeepingShuffle(controller, failedIndex, resolvedAgainItem(active, trackId))
         controller.seekTo(failedIndex, position)
         controller.prepare()
+    }
+
+    /**
+     * The song the player has played (reached READY on) since it last moved to a song: buffering on
+     * it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
+     */
+    private var playedTrackId: Long? = null
+
+    /**
+     * #1014: a song served on a lossy fallback only because a lossless source was busy
+     * ([com.stash.core.media.streaming.forThisPlayOnly]) kept that stream to its end, however it
+     * played. When the fallback could not keep up (YouTube delivering slower than the song plays),
+     * the song stalled every few seconds long after the busy time was over, Previous only started
+     * the same stream over, and only closing the app (a fresh resolve) ended it.
+     *
+     * Now a stall on such a stream (buffering after it played, the listener wanting sound), once
+     * the busy time is over, puts the song's slot back and resolves it again from where it is
+     * ([resolveAgainAfterRefusal]): the lossless source is asked again. Busy again, the new
+     * fallback waits out its own busy time; before that nothing is done, as the source would only
+     * answer busy. A fallback that plays without stalling plays to its end, as before
+     * ([com.stash.core.media.streaming.BusyLookAhead]).
+     */
+    internal fun resolveAgainIfBusyFallbackStalls(controller: MediaController, playbackState: Int) {
+        val item = controller.currentMediaItem ?: return
+        val trackId = item.mediaMetadata.extras?.getLong(EXTRA_TRACK_ID, 0L)?.takeIf { it != 0L } ?: return
+        if (playbackState == Player.STATE_READY) {
+            playedTrackId = trackId
+            return
+        }
+        if (playbackState != Player.STATE_BUFFERING || !controller.playWhenReady || playedTrackId != trackId) return
+        if (listenTogetherOwnsQueue || playsOnBrowser) return
+        // A stream the slot plays: a placeholder's source resolved it into the cache, or a tap set
+        // that very link. A downloaded song, or a slot holding another link, is not this stream's.
+        val uri = item.localConfiguration?.uri ?: item.requestMetadata.mediaUri ?: return
+        if (uri.scheme != STASH_RESOLVE_SCHEME && uri.scheme != "https" && uri.scheme != "http") return
+        val stream = streamUrlCache.get(trackId) ?: return
+        if (!stream.busyTimeOverAt(System.currentTimeMillis())) return
+        if (uri.scheme != STASH_RESOLVE_SCHEME && uri.toString() != stream.url) return
+        if (!connectivity.isConnected()) return // the network stalls it: no resolve would land
+        Log.i(TAG, "track $trackId stalls on a fallback served while a lossless source was busy, and that time is over: resolving it again")
+        playedTrackId = null
+        resolveAgainAfterRefusal(controller, item, controller.currentMediaItemIndex, trackId)
     }
 
     /**
