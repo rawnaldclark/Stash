@@ -1,5 +1,7 @@
 package com.stash.feature.settings
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import android.widget.Toast
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -94,12 +96,13 @@ fun SettingsAboutScreen(
         SettingsGroupCard(
             rows = listOf(
                 { SettingsInfoRow(label = stringResource(R.string.settings_version_label), value = installedVersion) },
-                { SettingsInfoRow(label = stringResource(R.string.settings_license_label), value = "GPL-3.0") },
+                { SettingsInfoRow(label = stringResource(R.string.settings_license_label), value = "GPL-3.0", modifier = Modifier.settingsTarget(SettingsKey.LICENSE)) },
                 {
                     // The Support card also has a small "Star" beside Donate again (2026-11-04). This row stays: it
                     // shows the address, and Settings search sends "star / github / source code" here.
                     SettingsNavRow(
                         title = stringResource(R.string.settings_about_star),
+                        modifier = Modifier.settingsTarget(SettingsKey.ABOUT_STAR),
                         subtitle = stringResource(R.string.settings_about_star_detail),
                         onClick = {
                             val open = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(STASH_GITHUB_URL))
@@ -111,6 +114,7 @@ fun SettingsAboutScreen(
                     // The MIT notices of the code Stash ships inside it (Tuning's pitch engine).
                     SettingsNavRow(
                         title = stringResource(R.string.settings_open_source_notices),
+                        modifier = Modifier.settingsTarget(SettingsKey.OPEN_SOURCE_NOTICES),
                         subtitle = stringResource(R.string.settings_open_source_notices_detail),
                         onClick = { showNotices = true },
                     )
@@ -128,6 +132,7 @@ fun SettingsAboutScreen(
                 },
                 {
                     SettingsNavRow(
+                        modifier = Modifier.settingsTarget(SettingsKey.CHECK_UPDATES),
                         title = if (checking) {
                             stringResource(R.string.settings_checking_updates)
                         } else {
@@ -170,6 +175,7 @@ fun SettingsAboutScreen(
                 {
                     SettingsNavRow(
                         title = stringResource(R.string.settings_share_diagnostics),
+                        modifier = Modifier.settingsTarget(SettingsKey.DIAGNOSTICS),
                         subtitle = stringResource(R.string.settings_bundle_recent_logs),
                         onClick = onNavigateToDiagnosticsPreview,
                     )
@@ -177,6 +183,7 @@ fun SettingsAboutScreen(
                 {
                     SettingsNavRow(
                         title = stringResource(R.string.settings_share_latest_crash),
+                        modifier = Modifier.settingsTarget(SettingsKey.LATEST_CRASH),
                         subtitle = if (uiState.hasCrashReport) {
                             stringResource(R.string.settings_attach_most_recent_crash)
                         } else {

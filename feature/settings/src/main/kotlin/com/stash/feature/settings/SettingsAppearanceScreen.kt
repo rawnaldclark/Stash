@@ -1,5 +1,7 @@
 package com.stash.feature.settings
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -101,7 +103,7 @@ fun SettingsAppearanceScreen(
         SettingsSectionLabel(stringResource(R.string.settings_theme_section))
         val theme = mutableListOf<@Composable () -> Unit>()
         theme += {
-            SegmentedRow {
+            SegmentedRow(modifier = Modifier.settingsTarget(SettingsKey.THEME)) {
                 SettingsSegmented(
                     options = listOf(
                         stringResource(R.string.settings_theme_dark),
@@ -118,6 +120,7 @@ fun SettingsAppearanceScreen(
             theme += {
                 SettingsToggleRow(
                     title = stringResource(R.string.settings_amoled_title),
+                    modifier = Modifier.settingsTarget(SettingsKey.AMOLED),
                     subtitle = stringResource(R.string.settings_amoled_subtitle),
                     checked = uiState.amoledDark,
                     onCheckedChange = viewModel::onAmoledDarkChanged,
@@ -129,6 +132,7 @@ fun SettingsAppearanceScreen(
         val albumColoursMode = albumColours
         if (albumColoursMode != null) theme += {
             LabeledSegmented(
+                modifier = Modifier.settingsTarget(SettingsKey.ALBUM_COLOURS),
                 title = stringResource(R.string.settings_album_colours_title),
                 subtitle = stringResource(R.string.settings_album_colours_subtitle),
                 options = listOf(
@@ -165,6 +169,7 @@ fun SettingsAppearanceScreen(
                 {
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_search_browse_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.SEARCH_BROWSE),
                         subtitle = stringResource(R.string.settings_search_browse_subtitle),
                         checked = searchBrowseOn,
                         onCheckedChange = viewModel::onSearchBrowseChanged,
@@ -179,6 +184,7 @@ fun SettingsAppearanceScreen(
                 {
                     SettingsSliderRow(
                         title = stringResource(R.string.settings_ui_scale_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.UI_SCALE),
                         valueLabel = String.format(java.util.Locale.US, "%.2fx", draftScale),
                         subtitle = stringResource(R.string.settings_ui_scale_subtitle),
                         value = draftScale,
@@ -201,6 +207,7 @@ fun SettingsAppearanceScreen(
         nowPlaying += {
             SettingsToggleRow(
                 title = stringResource(R.string.settings_ambient_motion_title),
+                modifier = Modifier.settingsTarget(SettingsKey.AMBIENT_MOTION),
                 subtitle = stringResource(R.string.settings_ambient_motion_subtitle),
                 checked = uiState.ambientAnimationEnabled,
                 onCheckedChange = viewModel::onAmbientAnimationEnabledChanged,
@@ -322,7 +329,7 @@ fun SettingsAppearanceScreen(
         SettingsGroupCard(
             rows = listOf(
                 {
-                    SegmentedRow {
+                    SegmentedRow(modifier = Modifier.settingsTarget(SettingsKey.OPEN_STASH_ON)) {
                         SettingsSegmented(
                             options = listOf(
                                 stringResource(R.string.settings_start_tab_home),
@@ -350,8 +357,9 @@ private fun LabeledSegmented(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV)) {
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV)) {
         Text(
             text = title,
             style = MaterialTheme.typography.bodyMedium,
@@ -388,8 +396,8 @@ private fun titleButtonLabel(button: TitleButton): String = stringResource(
 
 /** A segmented control as a card row, inset like the other rows. */
 @Composable
-private fun SegmentedRow(content: @Composable () -> Unit) {
-    Box(modifier = Modifier.padding(10.dp)) { content() }
+private fun SegmentedRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(modifier = modifier.padding(10.dp)) { content() }
 }
 
 @Composable
@@ -401,6 +409,7 @@ private fun LanguageRow() {
 
     SettingsNavRow(
         title = stringResource(R.string.settings_language_title),
+        modifier = Modifier.settingsTarget(SettingsKey.LANGUAGE),
         subtitle = selected?.let(AppLanguage::nativeName)
             ?: stringResource(R.string.settings_language_system_default),
         onClick = { showDialog = true },
