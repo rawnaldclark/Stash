@@ -1,5 +1,7 @@
 package com.stash.feature.settings.weblink
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -176,7 +178,7 @@ fun YourStashScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        SettingsScaffold(title = stringResource(R.string.settings_your_stash_title), onBack = onBack) {
+        SettingsScaffold(title = stringResource(R.string.settings_your_stash_title), onBack = onBack, pageKey = SettingsKey.YOUR_STASH) {
             if (signedIn != null && onOpenAccount != null) {
                 // Signed in (mockup Account.dc.html): who, the devices, the listening switch, signing in, and the ways out.
                 val linked = ui.devices as? YourStashDevices.Linked
@@ -426,7 +428,7 @@ private fun DevicesSection(
     onScan: () -> Unit,
     pairingPanel: @Composable () -> Unit,
 ) {
-    SettingsSectionLabel(stringResource(R.string.settings_your_stash_section_devices))
+    SettingsSectionLabel(stringResource(R.string.settings_your_stash_section_devices), modifier = Modifier.settingsTarget(SettingsKey.YS_DEVICES))
     val pairingIdle = pairing == PairingState.Idle
     if (!pairingIdle) pairingPanel()
     when (devices) {
@@ -446,6 +448,7 @@ private fun DevicesSection(
                     {
                         SettingsNavRow(
                             title = stringResource(R.string.settings_web_link_nav_title),
+                            modifier = Modifier.settingsTarget(SettingsKey.WEB_LINK),
                             subtitle = linkSubtitle,
                             leadingIcon = Icons.Outlined.QrCodeScanner,
                             onClick = onScan,
@@ -473,6 +476,7 @@ private fun DevicesSection(
             rows += {
                 SettingsNavRow(
                     title = stringResource(R.string.settings_web_link_link_another_browser),
+                    modifier = Modifier.settingsTarget(SettingsKey.WEB_LINK),
                     subtitle = stringResource(R.string.settings_web_link_up_to_four),
                     leadingIcon = Icons.Outlined.QrCodeScanner,
                     onClick = { if (!busy) onScan() },
@@ -514,6 +518,7 @@ private fun LinkFeatures(
         rows = listOf {
             SettingsToggleRow(
                 title = stringResource(R.string.settings_web_link_handoff_title),
+                modifier = Modifier.settingsTarget(SettingsKey.YS_HANDOFF),
                 subtitle = stringResource(R.string.settings_web_link_handoff_subtitle),
                 checked = handoffOn,
                 onCheckedChange = onHandoff,
@@ -526,6 +531,7 @@ private fun LinkFeatures(
         rows = listOf {
             SettingsNavRow(
                 title = stringResource(R.string.settings_web_link_send_library_title),
+                modifier = Modifier.settingsTarget(SettingsKey.YS_SEND_LIBRARY),
                 subtitle = stringResource(R.string.settings_web_link_send_library_subtitle),
                 leadingIcon = Icons.AutoMirrored.Outlined.Send,
                 onClick = { if (!busy && canSend) onSendLibrary() },
@@ -556,7 +562,7 @@ private fun LinkFeatures(
 @Composable
 private fun SupporterSection(row: SupporterRow, onClaim: () -> Unit) {
     if (row == SupporterRow.Hidden) return
-    SettingsSectionLabel(stringResource(R.string.settings_your_stash_section_supporter))
+    SettingsSectionLabel(stringResource(R.string.settings_your_stash_section_supporter), modifier = Modifier.settingsTarget(SettingsKey.YS_SUPPORTER))
     SettingsGroupCard(
         rows = listOf {
             when (row) {
@@ -655,7 +661,7 @@ private fun BackupsSection(backups: List<BackupShortcut>, onBackupShortcut: (Bac
 /** What's coming: D21's later phases, worded as future, no dates, nothing to tap. */
 @Composable
 private fun ComingSection(coming: List<YourStashComing>) {
-    SettingsSectionLabel(stringResource(R.string.settings_your_stash_section_coming))
+    SettingsSectionLabel(stringResource(R.string.settings_your_stash_section_coming), modifier = Modifier.settingsTarget(SettingsKey.YS_COMING))
     SettingsGroupCard(
         rows = coming.map { item ->
             @Composable {
@@ -700,6 +706,7 @@ private fun UnlinkSection(busy: Boolean, onUnlinkAll: () -> Unit) {
             )
             OutlinedButton(
                 onClick = onUnlinkAll,
+                modifier = Modifier.settingsTarget(SettingsKey.YS_UNLINK),
                 enabled = !busy,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text(stringResource(R.string.settings_web_link_action_unlink_everything)) }

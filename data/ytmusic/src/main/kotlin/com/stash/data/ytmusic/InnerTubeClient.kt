@@ -242,6 +242,13 @@ class InnerTubeClient @Inject constructor(
     private val mintScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
+        /** ytmusicapi-derived filter selector that constrains search results to the
+         *  "Songs" shelf only. With this set, the response reverts to the legacy
+         *  `musicShelfRenderer` shape that downstream parsers expect. The matcher
+         *  ([searchCanonicalLookup]) and the Search tab's Songs
+         *  ([YTMusicApiClient.searchSongs]) both send it. */
+        internal const val SONGS_FILTER_PARAMS = "EgWKAQIIAWoKEAoQAxAJEAQQBQ%3D%3D"
+
         private const val TAG = "StashYT"
         /** A play waits this long for its PO tokens; a colder mint keeps going for the next play. */
         private const val MINT_BUDGET_MS = 6_000L
@@ -492,11 +499,6 @@ class InnerTubeClient @Inject constructor(
             }
             executeRequestWithStatus(musicApi("search"), body, cookie = null, variant = variant, sendLogin = false)
         }
-
-    /** ytmusicapi-derived filter selector that constrains search results to the
-     *  "Songs" shelf only. With this set, the response reverts to the legacy
-     *  `musicShelfRenderer` shape that downstream parsers expect. */
-    private val songsFilterParams = "EgWKAQIIAWoKEAoQAxAJEAQQBQ%3D%3D"
 
     /**
      * Calls the InnerTube `player` action to get actual video metadata.
@@ -810,7 +812,7 @@ class InnerTubeClient @Inject constructor(
     ): CanonicalLookup =
         withContext(Dispatchers.IO) {
             val query = "$artist $title"
-            val response = searchWithStatus(query, params = songsFilterParams).body
+            val response = searchWithStatus(query, params = SONGS_FILTER_PARAMS).body
                 ?: return@withContext CanonicalLookup.Failed
             canonicalFromSongsSearch(response, query, explicit)
         }

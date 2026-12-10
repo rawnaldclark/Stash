@@ -62,7 +62,7 @@ internal object AlbumResponseParser {
         for (section in secondarySections) {
             val obj = section.asObject() ?: continue
             obj["musicShelfRenderer"]?.asObject()?.let { shelf ->
-                if (tracks.isEmpty()) tracks = parseTracksFromShelf(shelf, fallbackArtist = artist)
+                if (tracks.isEmpty()) tracks = parseAlbumTracks(shelf, fallbackArtist = artist)
             }
             obj["musicCarouselShelfRenderer"]?.asObject()?.let { carousel ->
                 if (moreByArtist.isEmpty()) moreByArtist = parseAlbumsCarousel(carousel)
@@ -79,7 +79,7 @@ internal object AlbumResponseParser {
             for (section in singleColumnSections) {
                 val obj = section.asObject() ?: continue
                 obj["musicShelfRenderer"]?.asObject()?.let { shelf ->
-                    if (tracks.isEmpty()) tracks = parseTracksFromShelf(shelf, fallbackArtist = artist)
+                    if (tracks.isEmpty()) tracks = parseAlbumTracks(shelf, fallbackArtist = artist)
                 }
                 obj["musicCarouselShelfRenderer"]?.asObject()?.let { carousel ->
                     if (moreByArtist.isEmpty()) moreByArtist = parseAlbumsCarousel(carousel)
@@ -100,19 +100,47 @@ internal object AlbumResponseParser {
     }
 
     /**
+     * The album's songs, each by its album recording: a row that plays the song's music
+     * video takes the album song's id from its credits ([albumRowSongVideoId]), so the
+     * album plays, saves and likes what search finds (#971). The row's video type
+     * described the video and is dropped with it.
+     */
+    private fun parseAlbumTracks(shelf: JsonObject, fallbackArtist: String): List<TrackSummary> =
+        shelf["contents"]?.asArray().orEmpty().mapNotNull { item ->
+            val row = item.asObject()?.get("musicResponsiveListItemRenderer")?.asObject()
+                ?: return@mapNotNull null
+            val track = parseTrackSummaryFromListItem(row, fallbackArtist = fallbackArtist)
+                ?: return@mapNotNull null
+            albumRowSongVideoId(row)?.let { song -> track.copy(videoId = song, musicVideoType = null) } ?: track
+        }
+
+    /**
      * In `musicResponsiveHeaderRenderer`, the artist lives in
      * `straplineTextOne.runs[]`. Each run with a `browseEndpoint.browseId` that
-     * starts with `UC…` or `MPLAUC…` is an artist link; join multiple collab
-     * artists with ", " to match the search-top-card convention.
+     * starts with `UC…` or `MPLAUC…` is an artist link; when every name is one,
+     * multiple collab artists are joined with ", " to match the search-top-card
+     * convention.
+     *
+     * A name without a link is still the artist: a compilation's strapline is a
+     * bare "Various Artists" run, and a soundtrack's can link some of its acts and
+     * not others ("Karsh Kale" unlinked, then "Dub Sharma", "Rishi Rich" and
+     * "DIVINE" linked; live 2026-12-10). Reading links only made the first
+     * "Unknown artist" and dropped Karsh Kale from the second. When any name has no
+     * link, the strapline is taken as written ("Karsh Kale, Dub Sharma, Rishi Rich
+     * & DIVINE", as the search card shows it); the first linked act still gives
+     * [AlbumDetail.artistId].
      */
     private fun parseArtistFromStrapline(header: JsonObject?): Pair<String, String?> {
         val runs = header?.navigatePath("straplineTextOne", "runs")?.asArray()
-            ?: return "Unknown artist" to null
+            ?: return AlbumDetail.UNKNOWN_ARTIST to null
         val names = mutableListOf<String>()
+        val written = StringBuilder()
+        var unlinkedName = false
         var id: String? = null
         for (run in runs) {
             val obj = run.asObject() ?: continue
             val text = obj["text"]?.asString() ?: continue
+            written.append(text)
             val browseId = obj.navigatePath(
                 "navigationEndpoint", "browseEndpoint", "browseId",
             )?.asString()
@@ -121,11 +149,25 @@ internal object AlbumResponseParser {
             ) {
                 names.add(text)
                 if (id == null) id = normalizeArtistBrowseId(browseId)
+            } else if (!isCreditSeparator(text)) {
+                unlinkedName = true
             }
         }
-        val artist = if (names.isEmpty()) "Unknown artist" else names.joinToString(", ")
+        val artist = when {
+            unlinkedName -> written.toString().trim()
+            names.isNotEmpty() -> names.joinToString(", ")
+            else -> ""
+        }.ifBlank { AlbumDetail.UNKNOWN_ARTIST }
         return artist to id
     }
+
+    /** A run between two names (", ", " & ", " • ", " and ", " x "), not a name. */
+    private fun isCreditSeparator(text: String): Boolean {
+        val t = text.trim()
+        return t.none { it.isLetterOrDigit() } || t.lowercase() in SEPARATOR_WORDS
+    }
+
+    private val SEPARATOR_WORDS = setOf("and", "x", "with", "feat.", "feat", "ft.", "ft", "featuring")
 
     /**
      * In `musicResponsiveHeaderRenderer`, year lives in `subtitle.runs[]` — a

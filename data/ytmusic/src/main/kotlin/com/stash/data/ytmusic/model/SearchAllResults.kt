@@ -114,6 +114,11 @@ data class PlaylistSummary(
  * [musicVideoType] is the row's [MusicVideoType] name ("ATV", "OMV", ...) as `tracks.music_video_type`
  * stores it, null when the row doesn't say. A music video's length is the video's, often an
  * edit's: the lossless lookups read the type to know the length is only a hint.
+ *
+ * [isrc] is the recording's ISRC where the catalog lists it (a Qobuz album or playlist page's
+ * tracks), null otherwise (YouTube sends none). It rides into the queue so the lossless sources
+ * match that very recording, which matters most on a compilation. In memory only: the album cache
+ * keeps pages in memory, and the artist page's disk cache never has one to write.
  */
 @Serializable
 data class TrackSummary(
@@ -125,6 +130,7 @@ data class TrackSummary(
     val thumbnailUrl: String?,
     val explicit: Boolean? = null,
     val musicVideoType: String? = null,
+    val isrc: String? = null,
 )
 
 /**

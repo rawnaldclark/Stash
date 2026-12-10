@@ -5,6 +5,7 @@ import com.stash.core.data.sync.TrackMatcher
 import com.stash.data.download.ytdlp.YtDlpSearchResult
 import com.stash.data.ytmusic.ExplicitTwinKey
 import com.stash.data.ytmusic.InnerTubeClient
+import com.stash.data.ytmusic.albumRowSongVideoId
 import com.stash.data.ytmusic.hasExplicitBadge
 import com.stash.data.ytmusic.preferExplicitTwin
 import kotlinx.coroutines.CancellationException
@@ -608,7 +609,9 @@ class AlbumMatchExecutor @Inject constructor(
      * response into an [AlbumTrack].
      *
      * Extracts:
-     * - **videoId** from `playlistItemData.videoId`
+     * - **videoId**: the album recording ([albumRowSongVideoId]) when the row
+     *   plays the song's music video (signed out, every song with a video is
+     *   listed by it, #971), else `playlistItemData.videoId`
      * - **title** from `flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text.runs[0].text`
      * - **duration** from `fixedColumns[0].musicResponsiveListItemFixedColumnRenderer.text.runs[0].text`
      *
@@ -616,9 +619,10 @@ class AlbumMatchExecutor @Inject constructor(
      * @return An [AlbumTrack], or null if essential fields are missing.
      */
     private fun parseAlbumTrack(renderer: JsonObject): AlbumTrack? {
-        val videoId = renderer["playlistItemData"]?.jsonObject
+        val rowVideoId = renderer["playlistItemData"]?.jsonObject
             ?.get("videoId")?.jsonPrimitive?.contentOrNull
             ?: return null
+        val videoId = albumRowSongVideoId(renderer) ?: rowVideoId
 
         val flexColumns = renderer["flexColumns"]?.jsonArray
         val title = flexColumns?.getOrNull(0)?.jsonObject

@@ -1,5 +1,7 @@
 package com.stash.feature.settings.weblink
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -134,7 +136,7 @@ fun MirrorSection(status: MirrorStatus, vm: MirrorViewModel) {
     var picking by remember { mutableStateOf<Kind?>(null) }
     var choosing by remember { mutableStateOf(false) }
     val cfg = status.config
-    SettingsSectionLabel(stringResource(R.string.settings_mirror_section_title))
+    SettingsSectionLabel(stringResource(R.string.settings_mirror_section_title), modifier = Modifier.settingsTarget(SettingsKey.YS_MIRROR))
     Text(
         stringResource(R.string.settings_mirror_section_desc),
         style = MaterialTheme.typography.bodySmall,

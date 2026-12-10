@@ -28,6 +28,7 @@ import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrl
 import com.stash.core.media.streaming.StreamUrlCache
 import com.stash.core.media.streaming.YouTubeStreamResolver
+import com.stash.core.media.streaming.busyTimeOverAt
 import com.stash.core.media.streaming.forThisPlayOnly
 import com.stash.core.media.streaming.stashResolveUri
 import com.stash.core.media.streaming.STASH_RESOLVE_SCHEME
@@ -3669,6 +3670,7 @@ class PlayerRepositoryImpl @Inject constructor(
                             )
                             .setExtras(Bundle().apply {
                                 putLong(EXTRA_TRACK_ID, track.id)
+                                putRemoteArt(track.albumArtPath ?: track.albumArtUrl, track.albumArtUrl)
                             putSoundCloudMetadata(track.toDomain())
                                 track.youtubeId?.let { putString(EXTRA_TRACK_YOUTUBE_ID, it) }
                                 putTrackOrigin(track.source, track.spotifyUri)
@@ -3777,6 +3779,7 @@ class PlayerRepositoryImpl @Inject constructor(
                         )
                         .setExtras(Bundle().apply {
                             putLong(EXTRA_TRACK_ID, track.id)
+                            putRemoteArt(displayArtUrl, currentArt)
                             putSoundCloudMetadata(track.toDomain())
                             track.youtubeId?.let { putString(EXTRA_TRACK_YOUTUBE_ID, it) }
                             putTrackOrigin(track.source, track.spotifyUri)
@@ -3952,7 +3955,13 @@ class PlayerRepositoryImpl @Inject constructor(
     internal val playerListener = object : Player.Listener { // internal: test seam
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Another song, or this one again: its first load is not a stall (resolveAgainIfBusyFallbackStalls).
+            playedTrackId = null
             val controller = controllerDeferred ?: return
+            // Unless it plays already: a gapless move onto a song read ahead loads nothing first.
+            if (controller.playbackState == Player.STATE_READY) {
+                playedTrackId = controller.currentMediaItem?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L)?.takeIf { it != 0L }
+            }
             noteCurrentItem(controller, reason)
             // The song playing when its add-on left: off it, or repeating it, its slot is put back (review-888 R2-m3).
             if (heldOverTrackId != null) putBackHeldOver(controller, reason)
@@ -4009,12 +4018,20 @@ class PlayerRepositoryImpl @Inject constructor(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            controllerDeferred?.let { updateState(it) }
+            controllerDeferred?.let {
+                updateState(it)
+                resolveAgainIfBusyFallbackStalls(it, playbackState)
+            }
         }
 
-        /** The extractor has read the stream: an add-on stream's badge now says what it found ([withPlayedFormat]). */
+        /**
+         * The extractor has read the stream: an add-on stream's badge now says what it found ([withPlayedFormat]),
+         * and a song whose audio this phone can't decode is found here, the only place it shows ([checkUndecodableSoon]).
+         */
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-            controllerDeferred?.let { updateState(it) }
+            val controller = controllerDeferred ?: return
+            updateState(controller)
+            if (controller.playWhenReady && undecodableAudioFormat(tracks) != null) checkUndecodableSoon()
         }
 
         /**
@@ -4040,11 +4057,16 @@ class PlayerRepositoryImpl @Inject constructor(
          * [PlayerState.playWhenReady] stayed true and the play/pause button kept showing Pause.
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            controllerDeferred?.let { updateState(it) }
+            val controller = controllerDeferred ?: return
+            updateState(controller)
+            // Play on a paused song whose audio can't be decoded: it would only "play" in silence.
+            if (playWhenReady && undecodableAudioFormat(controller.currentTracks) != null) checkUndecodableSoon()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) {
+            // A song whose audio can't be decoded "plays" in silence ([undecodableAudioFormat]): nothing was heard,
+            // so it doesn't end a run of songs that couldn't play, or each one would start the count (and its notice) again.
+            if (isPlaying && controllerDeferred?.let { undecodableAudioFormat(it.currentTracks) } == null) {
                 cascadeGuard.onPlaybackStarted()
             }
             controllerDeferred?.let { updateState(it) }
@@ -4205,6 +4227,9 @@ class PlayerRepositoryImpl @Inject constructor(
                     val failedIndex = controller.currentMediaItemIndex
                     val failedId = current.mediaMetadata.extras
                         ?.getLong(EXTRA_TRACK_ID, -1L)
+                    // Read now: the format the error is about is the failed song's, whatever the player shows later.
+                    val formatError = isUnplayableFormatError(error.errorCode)
+                    val codec = if (formatError) codecToBlame(error.errorCode, controller.currentTracks) else null
                     scope.launch {
                         val recovered = recoverLocalFailureAsStream(
                             controller = controller,
@@ -4219,15 +4244,7 @@ class PlayerRepositoryImpl @Inject constructor(
                                 controller.currentMediaItemIndex == failedIndex &&
                                 (failedId == null || activeId == failedId)
                             ) {
-                                if (cascadeGuard.onLocalSkip(controller.mediaItemCount)) {
-                                    // Every song in the queue failed in a row: stop
-                                    // instead of cycling (see onLocalSkip).
-                                    note("LOCAL: every queued file failed, paused")
-                                    controller.pause()
-                                    _userMessages.tryEmit("None of the songs in this queue can play right now.")
-                                } else {
-                                    controller.recoverOrStop(resume)
-                                }
+                                skipUnplayable(controller, resume, failingTitle, formatError, codec, ::note)
                             }
                         }
                     }
@@ -4325,7 +4342,8 @@ class PlayerRepositoryImpl @Inject constructor(
      * user's order. It goes on from where it was (a resumed session, a seek into it), as the
      * cascade's retry of a song does (review-888 m5). If the player has moved on since (a tap, a
      * skip, a queue edit), the song it shows now is prepared instead, should the error have left
-     * the player stopped (review-888 m4).
+     * the player stopped (review-888 m4). A busy fallback that stalls is resolved again the same
+     * way ([resolveAgainIfBusyFallbackStalls]).
      */
     internal fun resolveAgainAfterRefusal(controller: MediaController, failedItem: MediaItem, failedIndex: Int, trackId: Long) {
         addonStreamCheck?.takeRefusal(trackId)
@@ -4342,6 +4360,48 @@ class PlayerRepositoryImpl @Inject constructor(
         replaceMediaItemKeepingShuffle(controller, failedIndex, resolvedAgainItem(active, trackId))
         controller.seekTo(failedIndex, position)
         controller.prepare()
+    }
+
+    /**
+     * The song the player has played (reached READY on) since it last moved to a song: buffering on
+     * it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
+     */
+    private var playedTrackId: Long? = null
+
+    /**
+     * #1014: a song served on a lossy fallback only because a lossless source was busy
+     * ([com.stash.core.media.streaming.forThisPlayOnly]) kept that stream to its end, however it
+     * played. When the fallback could not keep up (YouTube delivering slower than the song plays),
+     * the song stalled every few seconds long after the busy time was over, Previous only started
+     * the same stream over, and only closing the app (a fresh resolve) ended it.
+     *
+     * Now a stall on such a stream (buffering after it played, the listener wanting sound), once
+     * the busy time is over, puts the song's slot back and resolves it again from where it is
+     * ([resolveAgainAfterRefusal]): the lossless source is asked again. Busy again, the new
+     * fallback waits out its own busy time; before that nothing is done, as the source would only
+     * answer busy. A fallback that plays without stalling plays to its end, as before
+     * ([com.stash.core.media.streaming.BusyLookAhead]).
+     */
+    internal fun resolveAgainIfBusyFallbackStalls(controller: MediaController, playbackState: Int) {
+        val item = controller.currentMediaItem ?: return
+        val trackId = item.mediaMetadata.extras?.getLong(EXTRA_TRACK_ID, 0L)?.takeIf { it != 0L } ?: return
+        if (playbackState == Player.STATE_READY) {
+            playedTrackId = trackId
+            return
+        }
+        if (playbackState != Player.STATE_BUFFERING || !controller.playWhenReady || playedTrackId != trackId) return
+        if (listenTogetherOwnsQueue || playsOnBrowser) return
+        // A stream the slot plays: a placeholder's source resolved it into the cache, or a tap set
+        // that very link. A downloaded song, or a slot holding another link, is not this stream's.
+        val uri = item.localConfiguration?.uri ?: item.requestMetadata.mediaUri ?: return
+        if (uri.scheme != STASH_RESOLVE_SCHEME && uri.scheme != "https" && uri.scheme != "http") return
+        val stream = streamUrlCache.get(trackId) ?: return
+        if (!stream.busyTimeOverAt(System.currentTimeMillis())) return
+        if (uri.scheme != STASH_RESOLVE_SCHEME && uri.toString() != stream.url) return
+        if (!connectivity.isConnected()) return // the network stalls it: no resolve would land
+        Log.i(TAG, "track $trackId stalls on a fallback served while a lossless source was busy, and that time is over: resolving it again")
+        playedTrackId = null
+        resolveAgainAfterRefusal(controller, item, controller.currentMediaItemIndex, trackId)
     }
 
     /**
@@ -4422,6 +4482,97 @@ class PlayerRepositoryImpl @Inject constructor(
         controller.prepare()
         if (resume) controller.play()
         return true
+    }
+
+    /**
+     * Moves past a song that couldn't play and won't from anywhere else (a local file with no stream to fall back on, or
+     * audio this phone can't decode), or pauses once [cascadeGuard] says the run of them has gone on long enough: the
+     * whole queue, or [StreamErrorCascadeGuard.LOCAL_SKIP_LIMIT] in a row. Never without a word when the song's format
+     * was the reason ([formatFailure]): the run's first such skip says so, naming [codec] when the phone can't decode
+     * that format at all (#1018). [note] records the stop in the diagnostics bundle.
+     */
+    private fun skipUnplayable(
+        controller: MediaController,
+        resume: Boolean,
+        title: String?,
+        formatFailure: Boolean,
+        codec: String?,
+        note: (String) -> Unit,
+    ) {
+        val queueSize = controller.mediaItemCount
+        if (cascadeGuard.onLocalSkip(queueSize)) {
+            // A run of songs that couldn't play: stop instead of racing through the queue (see onLocalSkip).
+            val run = cascadeGuard.consecutiveLocalSkipCount
+            note("LOCAL: $run in a row failed, paused")
+            controller.pause()
+            _userMessages.tryEmit(UnplayableMessages.stopped(run, queueSize, codec))
+            return
+        }
+        if (formatFailure && cascadeGuard.firstNoticeInRun()) {
+            _userMessages.tryEmit(UnplayableMessages.skipped(codec, title))
+        }
+        controller.recoverOrStop(resume)
+    }
+
+    /** A [checkUndecodable] is posted and hasn't run yet: the events of one update ask for it once. */
+    private var undecodableCheckPending = false
+
+    /**
+     * Runs [checkUndecodable] on the main looper's next turn, once the update that found the song's tracks (or pressed
+     * play) has reached every listener: acting inside it would move the player on while its other callbacks still
+     * describe the song being left.
+     */
+    private fun checkUndecodableSoon() {
+        if (undecodableCheckPending) return
+        undecodableCheckPending = true
+        scope.launch {
+            undecodableCheckPending = false
+            controllerDeferred?.let { checkUndecodable(it) }
+        }
+    }
+
+    /**
+     * The song the player is on, while it should be playing, has audio this phone can't decode ([undecodableAudioFormat]).
+     * Media3 raises no error for it: it would "play" in silence to its end, and then the next such song (#1018). It is
+     * dealt with as a file that failed to decode: a downloaded song streams instead when it may (as
+     * [recoverLocalFailureAsStream] decides), anything else is skipped, with a word, and a run of them stops
+     * ([skipUnplayable]). A paused one waits: it is checked again when play is pressed.
+     */
+    internal fun checkUndecodable(controller: MediaController) {
+        if (listenTogetherOwnsQueue || playsOnBrowser) return
+        if (!controller.playWhenReady) return
+        val format = undecodableAudioFormat(controller.currentTracks) ?: return
+        val current = controller.currentMediaItem ?: return
+        val codec = codecDisplayName(format)
+        val title = current.mediaMetadata.title?.toString()
+        val scheme = current.localConfiguration?.uri?.scheme
+        val trackId = current.mediaMetadata.extras?.getLong(EXTRA_TRACK_ID, 0L)?.takeIf { it != 0L }
+        val origin = current.mediaMetadata.extras?.getString(EXTRA_STREAM_ORIGIN)
+        val local = classifyPlaybackError(scheme) == PlaybackErrorPolicy.LOCAL_SKIP
+        // No exception exists for it: the diagnostics bundle gets the code Media3 gives a format no decoder takes.
+        fun note(branch: String) = diagnosticsLog.recordError(
+            trackId,
+            PlaybackException("No decoder for ${format.sampleMimeType}", null, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED),
+            branch, origin, scheme,
+        )
+        note(if (local) "UNDECODABLE $codec (stream instead, or skip)" else "UNDECODABLE $codec (skip)")
+        Log.w(TAG, "'$title' has audio this phone can't decode (${format.sampleMimeType}); it is not played in silence")
+        if (!local) {
+            skipUnplayable(controller, resume = true, title, formatFailure = true, codec, ::note)
+            return
+        }
+        val index = controller.currentMediaItemIndex
+        scope.launch {
+            if (recoverLocalFailureAsStream(controller, current, index, resume = true)) return@launch
+            // Still on that song, from that file (no tap or skip since, and no stream put in its place by a check
+            // that overlapped this one): it moves on.
+            val active = controller.currentMediaItem
+            if (controller.currentMediaItemIndex == index && active?.mediaId == current.mediaId &&
+                active.localConfiguration?.uri == current.localConfiguration?.uri
+            ) {
+                skipUnplayable(controller, resume = controller.playWhenReady, title, formatFailure = true, codec, ::note)
+            }
+        }
     }
 
     /**
@@ -5119,6 +5270,7 @@ class PlayerRepositoryImpl @Inject constructor(
             )
             .setExtras(Bundle().apply {
                 putLong(EXTRA_TRACK_ID, id)
+                putRemoteArt(albumArtPath ?: albumArtUrl, albumArtUrl)
                 putSoundCloudMetadata(this@toMediaItem)
                 youtubeId?.let { putString(EXTRA_TRACK_YOUTUBE_ID, it) }
                 if (durationMs > 0) putLong(EXTRA_TRACK_DURATION_MS, durationMs)
@@ -5346,6 +5498,19 @@ internal fun rebuiltTrackSource(extras: Bundle?, youtubeId: String?): com.stash.
 
 /** A cloud song's file format, for Now Playing's quality line (its Room row's truth). */
 internal const val EXTRA_CLOUD_FILE_FORMAT = "stash_cloud_file_format"
+
+/**
+ * A song's cover as a web address, when its item's artwork is the cover file kept on the phone
+ * (#928: a downloaded song's cover shows offline from its file). Discord's presence can only show a
+ * web address, so it reads this one ([putRemoteArt]).
+ */
+internal const val EXTRA_REMOTE_ART_URL = "stash_remote_art_url"
+
+/** Puts [url] as [EXTRA_REMOTE_ART_URL] when the item's [artwork] is something else (a file) and [url] is a web address. */
+internal fun Bundle.putRemoteArt(artwork: String?, url: String?) {
+    if (url.isNullOrBlank() || artwork == url) return
+    if (url.startsWith("https://") || url.startsWith("http://")) putString(EXTRA_REMOTE_ART_URL, url)
+}
 
 /**
  * The [com.stash.core.model.Track.id] the queue shows for this item (the repository's rebuilt Track): its [EXTRA_TRACK_ID] when

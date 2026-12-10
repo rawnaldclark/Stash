@@ -1,0 +1,533 @@
+{
+ "contents": {
+  "twoColumnBrowseResultsRenderer": {
+   "tabs": [
+    {
+     "tabRenderer": {
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "musicResponsiveHeaderRenderer": {
+           "title": {
+            "runs": [
+             {
+              "text": "Gully Boy (Original Motion Picture Soundtrack)"
+             }
+            ]
+           },
+           "subtitle": {
+            "runs": [
+             {
+              "text": "Album"
+             },
+             {
+              "text": " • "
+             },
+             {
+              "text": "2019"
+             }
+            ]
+           },
+           "straplineTextOne": {
+            "runs": [
+             {
+              "text": "Karsh Kale"
+             },
+             {
+              "text": ", "
+             },
+             {
+              "text": "Dub Sharma",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCMfxcLBV_F9mBv_dya9navw",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                 }
+                }
+               }
+              }
+             },
+             {
+              "text": ", "
+             },
+             {
+              "text": "Rishi Rich",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCiiAyEIC1rFwgxpu62w6Hvw",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                 }
+                }
+               }
+              }
+             },
+             {
+              "text": " & "
+             },
+             {
+              "text": "DIVINE",
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "UCKmB5zwbEfmx4hqdTjLHDfQ",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                 }
+                }
+               }
+              }
+             }
+            ]
+           },
+           "thumbnail": {
+            "musicThumbnailRenderer": {
+             "thumbnail": {
+              "thumbnails": [
+               {
+                "url": "https://yt3.googleusercontent.com/qyE7JPPcxS4GTFh525HQ66ITr2hzqdwjX5NeMUJYjzslvKb4Rpf8sl18FA_DJWGbVTD4bxZ7Nxj9TaPY=w60-h60-l90-rj",
+                "width": 60,
+                "height": 60
+               },
+               {
+                "url": "https://yt3.googleusercontent.com/qyE7JPPcxS4GTFh525HQ66ITr2hzqdwjX5NeMUJYjzslvKb4Rpf8sl18FA_DJWGbVTD4bxZ7Nxj9TaPY=w120-h120-l90-rj",
+                "width": 120,
+                "height": 120
+               },
+               {
+                "url": "https://yt3.googleusercontent.com/qyE7JPPcxS4GTFh525HQ66ITr2hzqdwjX5NeMUJYjzslvKb4Rpf8sl18FA_DJWGbVTD4bxZ7Nxj9TaPY=w226-h226-l90-rj",
+                "width": 226,
+                "height": 226
+               },
+               {
+                "url": "https://yt3.googleusercontent.com/qyE7JPPcxS4GTFh525HQ66ITr2hzqdwjX5NeMUJYjzslvKb4Rpf8sl18FA_DJWGbVTD4bxZ7Nxj9TaPY=w544-h544-l90-rj",
+                "width": 544,
+                "height": 544
+               }
+              ]
+             },
+             "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+             "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_UNSPECIFIED"
+            }
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "secondaryContents": {
+    "sectionListRenderer": {
+     "contents": [
+      {
+       "musicShelfRenderer": {
+        "contents": [
+         {
+          "musicResponsiveListItemRenderer": {
+           "overlay": {
+            "musicItemThumbnailOverlayRenderer": {
+             "background": {
+              "verticalGradient": {
+               "gradientLayerColors": [
+                "0",
+                "0"
+               ]
+              }
+             },
+             "content": {
+              "musicPlayButtonRenderer": {
+               "playNavigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "56vwetOqYS4",
+                 "playlistId": "OLAK5uy_nFQmWDgNvJuORQM77MT0gKesKI1FvrOrI",
+                 "index": 0,
+                 "playerParams": "ygYQQzVDMzUyQkRCREM4QTI3OQ%3D%3D",
+                 "playlistSetVideoId": "C5C352BDBDC8A279",
+                 "loggingContext": {
+                  "vssLoggingContext": {
+                   "serializedContextData": "GilPTEFLNXV5X25GUW1XRGdOdkp1T1JRTTc3TVQwZ0tlc0tJMUZ2ck9ySQ%3D%3D"
+                  }
+                 },
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                  }
+                 }
+                }
+               },
+               "playIcon": {
+                "iconType": "PLAY_ARROW"
+               },
+               "pauseIcon": {
+                "iconType": "PAUSE"
+               },
+               "iconColor": 4294967295,
+               "backgroundColor": 0,
+               "activeBackgroundColor": 0,
+               "loadingIndicatorColor": 14745645,
+               "playingIcon": {
+                "iconType": "VOLUME_UP"
+               },
+               "iconLoadingColor": 0,
+               "activeScaleFactor": 1,
+               "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+               "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+               "accessibilityPlayData": {},
+               "accessibilityPauseData": {}
+              }
+             },
+             "contentPosition": "MUSIC_ITEM_THUMBNAIL_OVERLAY_CONTENT_POSITION_CENTERED",
+             "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+            }
+           },
+           "flexColumns": [
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "Asli Hip Hop",
+                 "navigationEndpoint": {
+                  "watchEndpoint": {
+                   "videoId": "56vwetOqYS4",
+                   "playlistId": "OLAK5uy_nFQmWDgNvJuORQM77MT0gKesKI1FvrOrI",
+                   "loggingContext": {
+                    "vssLoggingContext": {
+                     "serializedContextData": "GilPTEFLNXV5X25GUW1XRGdOdkp1T1JRTTc3TVQwZ0tlc0tJMUZ2ck9ySQ%3D%3D"
+                    }
+                   },
+                   "watchEndpointMusicSupportedConfigs": {
+                    "watchEndpointMusicConfig": {
+                     "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "displayPriority": "MUSIC_RESPONSIVE_LIST_ITEM_COLUMN_DISPLAY_PRIORITY_HIGH"
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "Ranveer Singh",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCXb6O7nWf6LISjmVEDxuylg",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                    }
+                   }
+                  }
+                 }
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "D-Cypher",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCgJ_aKfjiv5sQQBbN0h5ryA",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                    }
+                   }
+                  }
+                 }
+                },
+                {
+                 "text": " & "
+                },
+                {
+                 "text": "BeatRAW",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCjn_31cN-mys7cLGJWmSQ1A",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                    }
+                   }
+                  }
+                 }
+                }
+               ],
+               "accessibility": {}
+              },
+              "displayPriority": "MUSIC_RESPONSIVE_LIST_ITEM_COLUMN_DISPLAY_PRIORITY_HIGH"
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "2.9M plays"
+                }
+               ],
+               "accessibility": {}
+              },
+              "displayPriority": "MUSIC_RESPONSIVE_LIST_ITEM_COLUMN_DISPLAY_PRIORITY_HIGH"
+             }
+            }
+           ],
+           "fixedColumns": [
+            {
+             "musicResponsiveListItemFixedColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "1:49"
+                }
+               ],
+               "accessibility": {}
+              },
+              "displayPriority": "MUSIC_RESPONSIVE_LIST_ITEM_COLUMN_DISPLAY_PRIORITY_HIGH",
+              "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+             }
+            }
+           ],
+           "playlistItemData": {
+            "playlistSetVideoId": "C5C352BDBDC8A279",
+            "videoId": "56vwetOqYS4"
+           },
+           "itemHeight": "MUSIC_RESPONSIVE_LIST_ITEM_HEIGHT_MEDIUM",
+           "index": {
+            "runs": [
+             {
+              "text": "1"
+             }
+            ]
+           },
+           "multiSelectCheckbox": {
+            "checkboxRenderer": {
+             "onSelectionChangeCommand": {
+              "updateMultiSelectStateCommand": {
+               "multiSelectParams": "CAMSKU9MQUs1dXlfbkZRbVdEZ052SnVPUlFNNzdNVDBnS2VzS0kxRnZyT3JJ",
+               "multiSelectItem": "Ch8KCzU2dndldE9xWVM0EhBDNUMzNTJCREJEQzhBMjc5"
+              }
+             },
+             "checkedState": "CHECKBOX_CHECKED_STATE_UNCHECKED"
+            }
+           }
+          }
+         },
+         {
+          "musicResponsiveListItemRenderer": {
+           "overlay": {
+            "musicItemThumbnailOverlayRenderer": {
+             "background": {
+              "verticalGradient": {
+               "gradientLayerColors": [
+                "0",
+                "0"
+               ]
+              }
+             },
+             "content": {
+              "musicPlayButtonRenderer": {
+               "playNavigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "pGmbUdf6lEM",
+                 "playlistId": "OLAK5uy_nFQmWDgNvJuORQM77MT0gKesKI1FvrOrI",
+                 "index": 1,
+                 "playerParams": "ygYQMjIwNUI5OTE1MUFEMjNEMw%3D%3D",
+                 "playlistSetVideoId": "2205B99151AD23D3",
+                 "loggingContext": {
+                  "vssLoggingContext": {
+                   "serializedContextData": "GilPTEFLNXV5X25GUW1XRGdOdkp1T1JRTTc3TVQwZ0tlc0tJMUZ2ck9ySQ%3D%3D"
+                  }
+                 },
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                  }
+                 }
+                }
+               },
+               "playIcon": {
+                "iconType": "PLAY_ARROW"
+               },
+               "pauseIcon": {
+                "iconType": "PAUSE"
+               },
+               "iconColor": 4294967295,
+               "backgroundColor": 0,
+               "activeBackgroundColor": 0,
+               "loadingIndicatorColor": 14745645,
+               "playingIcon": {
+                "iconType": "VOLUME_UP"
+               },
+               "iconLoadingColor": 0,
+               "activeScaleFactor": 1,
+               "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+               "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF",
+               "accessibilityPlayData": {},
+               "accessibilityPauseData": {}
+              }
+             },
+             "contentPosition": "MUSIC_ITEM_THUMBNAIL_OVERLAY_CONTENT_POSITION_CENTERED",
+             "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+            }
+           },
+           "flexColumns": [
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "Mere Gully Mein",
+                 "navigationEndpoint": {
+                  "watchEndpoint": {
+                   "videoId": "pGmbUdf6lEM",
+                   "playlistId": "OLAK5uy_nFQmWDgNvJuORQM77MT0gKesKI1FvrOrI",
+                   "loggingContext": {
+                    "vssLoggingContext": {
+                     "serializedContextData": "GilPTEFLNXV5X25GUW1XRGdOdkp1T1JRTTc3TVQwZ0tlc0tJMUZ2ck9ySQ%3D%3D"
+                    }
+                   },
+                   "watchEndpointMusicSupportedConfigs": {
+                    "watchEndpointMusicConfig": {
+                     "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "displayPriority": "MUSIC_RESPONSIVE_LIST_ITEM_COLUMN_DISPLAY_PRIORITY_HIGH"
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "Ranveer Singh",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCXb6O7nWf6LISjmVEDxuylg",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                    }
+                   }
+                  }
+                 }
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Naezy",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCUYEl-MviBSX0DcEME-pAuw",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                    }
+                   }
+                  }
+                 }
+                },
+                {
+                 "text": " & "
+                },
+                {
+                 "text": "Sez On The Beat",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UC__S_mXqewC2CM6kgz3GfOA",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                    }
+                   }
+                  }
+                 }
+                }
+               ],
+               "accessibility": {}
+              },
+              "displayPriority": "MUSIC_RESPONSIVE_LIST_ITEM_COLUMN_DISPLAY_PRIORITY_HIGH"
+             }
+            },
+            {
+             "musicResponsiveListItemFlexColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "95M plays"
+                }
+               ],
+               "accessibility": {}
+              },
+              "displayPriority": "MUSIC_RESPONSIVE_LIST_ITEM_COLUMN_DISPLAY_PRIORITY_HIGH"
+             }
+            }
+           ],
+           "fixedColumns": [
+            {
+             "musicResponsiveListItemFixedColumnRenderer": {
+              "text": {
+               "runs": [
+                {
+                 "text": "3:05"
+                }
+               ],
+               "accessibility": {}
+              },
+              "displayPriority": "MUSIC_RESPONSIVE_LIST_ITEM_COLUMN_DISPLAY_PRIORITY_HIGH",
+              "size": "MUSIC_RESPONSIVE_LIST_ITEM_FIXED_COLUMN_SIZE_SMALL"
+             }
+            }
+           ],
+           "playlistItemData": {
+            "playlistSetVideoId": "2205B99151AD23D3",
+            "videoId": "pGmbUdf6lEM"
+           },
+           "itemHeight": "MUSIC_RESPONSIVE_LIST_ITEM_HEIGHT_MEDIUM",
+           "index": {
+            "runs": [
+             {
+              "text": "2"
+             }
+            ]
+           },
+           "multiSelectCheckbox": {
+            "checkboxRenderer": {
+             "onSelectionChangeCommand": {
+              "updateMultiSelectStateCommand": {
+               "multiSelectParams": "CAMSKU9MQUs1dXlfbkZRbVdEZ052SnVPUlFNNzdNVDBnS2VzS0kxRnZyT3JJ",
+               "multiSelectItem": "Ch8KC3BHbWJVZGY2bEVNEhAyMjA1Qjk5MTUxQUQyM0Qz"
+              }
+             },
+             "checkedState": "CHECKBOX_CHECKED_STATE_UNCHECKED"
+            }
+           }
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

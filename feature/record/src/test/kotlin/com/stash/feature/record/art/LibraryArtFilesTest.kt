@@ -111,7 +111,7 @@ class LibraryArtEncodeTest {
 
     @Test fun `only the library's cover folders are read - not the rest of the app's files, nor its database`() = runTest {
         val jpeg = jpegWithExif(300, 300, "x")
-        for (ok in listOf(File(context.cacheDir, "albumart/local_1.jpg"), File(context.filesDir, "scanned_art/scanned_1.jpg"), File(context.filesDir, "cloud_art/c1.jpg"))) {
+        for (ok in listOf(File(context.cacheDir, "albumart/local_1.jpg"), File(context.filesDir, "downloaded_art/art_1.jpg"), File(context.filesDir, "scanned_art/scanned_1.jpg"), File(context.filesDir, "cloud_art/c1.jpg"))) {
             ok.parentFile!!.mkdirs()
             ok.writeBytes(jpeg)
             assertThat(files.forFile(ok.path)).isNotNull()

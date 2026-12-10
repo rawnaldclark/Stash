@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -276,6 +277,90 @@ class QbdlxApiClientTest {
             assertThat(e.status).isEqualTo(404)
         }
         assertThat(server.takeRequest().path).contains("album/get")
+    }
+
+    private fun fixture(name: String): String =
+        javaClass.classLoader!!.getResourceAsStream("qbdlx/$name")!!.reader().use { it.readText() }
+
+    /**
+     * The Search tab's Albums row asks Qobuz too. The fixture is a real answer for "kind of
+     * blue" (catalog/search?type=albums under the web app_id, captured 2026-12-10, trimmed to
+     * the fields read), so the request and the parsing are checked against what Qobuz sends.
+     */
+    @Test fun `searchAlbums asks catalog search for albums, tokenless, and reads the answer`() = runTest {
+        server.enqueue(MockResponse().setBody(fixture("album_search_kind_of_blue.json")))
+        val albums = client.searchAlbums("kind of blue", limit = 10)
+
+        val req = server.takeRequest()
+        assertThat(req.requestUrl!!.encodedPath).endsWith("/api.json/0.2/catalog/search")
+        assertThat(req.requestUrl!!.queryParameter("query")).isEqualTo("kind of blue")
+        assertThat(req.requestUrl!!.queryParameter("type")).isEqualTo("albums")
+        assertThat(req.requestUrl!!.queryParameter("limit")).isEqualTo("10")
+        assertThat(req.requestUrl!!.queryParameter("app_id")).isEqualTo(QbdlxApiClient.WEB_APP_ID)
+        assertThat(req.getHeader("X-User-Auth-Token")).isNull()
+
+        assertThat(albums).hasSize(10)
+        val first = albums.first()
+        assertThat(first.id).isEqualTo("5099749522428")
+        assertThat(first.title).isEqualTo("Kind Of Blue")
+        assertThat(first.artist?.name).isEqualTo("Miles Davis")
+        assertThat(first.tracks_count).isEqualTo(5)
+        assertThat(first.release_date_original).isEqualTo("1959-08-17")
+        assertThat(first.image?.large).endsWith("_600.jpg")
+        assertThat(albums.map { it.id }).contains("qm8vajeh4xphc") // slug ids too, not only UPCs
+    }
+
+    /** Mapped the way Home maps its Qobuz rows: a QOBUZ card with the year and the track count. */
+    @Test fun `QobuzAlbumSearchImpl maps the answer to Qobuz album cards`() = runTest {
+        server.enqueue(MockResponse().setBody(fixture("album_search_kind_of_blue.json")))
+        val cards = QobuzAlbumSearchImpl(client).searchAlbums("kind of blue")
+
+        assertThat(server.takeRequest().requestUrl!!.queryParameter("limit"))
+            .isEqualTo(QobuzAlbumSearchImpl.SEARCH_LIMIT.toString())
+        val first = cards.first()
+        assertThat(first.source).isEqualTo(com.stash.data.ytmusic.model.AlbumSource.QOBUZ)
+        assertThat(first.title).isEqualTo("Kind Of Blue")
+        assertThat(first.artist).isEqualTo("Miles Davis")
+        assertThat(first.year).isEqualTo("1959")
+        assertThat(first.trackCount).isEqualTo(5)
+        assertThat(first.thumbnailUrl).endsWith("_600.jpg")
+        // The edition joins the title, so an album and its deluxe edition read as two albums.
+        assertThat(cards.filter { it.artist == "Emily Barker" }.map { it.title })
+            .containsExactly("Sweet Kind of Blue", "Sweet Kind of Blue (Deluxe Edition)").inOrder()
+    }
+
+    @Test fun `searchAlbums of an unreadable answer is no albums, and an error status throws`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"albums":"nope"}"""))
+        assertThat(client.searchAlbums("x")).isEmpty()
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+        try { client.searchAlbums("x"); org.junit.Assert.fail("expected QbdlxApiException") }
+        catch (e: QbdlxApiException) { assertThat(e.status).isEqualTo(500) }
+    }
+
+    /**
+     * A newer keystroke cancels the search; the request must stop then, not hold an IO thread
+     * until Qobuz answers. The server here takes 10 s to answer: a blocking call would keep the
+     * cancelled coroutine alive that long.
+     */
+    @Test fun `a cancelled searchAlbums stops at once`() = kotlinx.coroutines.runBlocking<Unit> {
+        val received = java.util.concurrent.CountDownLatch(1)
+        val answer = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                received.countDown()
+                answer.await(10, java.util.concurrent.TimeUnit.SECONDS) // Qobuz taking its time
+                return MockResponse().setBody("""{"albums":{"items":[]}}""")
+            }
+        }
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { client.searchAlbums("slow") }
+        assertThat(received.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+        val started = System.nanoTime()
+        job.cancel()
+        job.join()
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        answer.countDown() // let the server finish, so tearDown's shutdown doesn't wait
+        assertThat(tookMs).isLessThan(2_000L)
+        assertThat(job.isCancelled).isTrue()
     }
 
     private companion object {

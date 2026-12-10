@@ -91,12 +91,13 @@ class AlbumDiscoveryViewModelTest {
         musicRepository: MusicRepository = mock(),
         savedAlbums: List<com.stash.core.data.album.SavedAlbum> = emptyList(),
         savedAlbumsFlow: kotlinx.coroutines.flow.Flow<List<com.stash.core.data.album.SavedAlbum>>? = null,
+        cardArtist: String = "John Frusciante",
     ): AlbumDiscoveryViewModel = AlbumDiscoveryViewModel(
         savedStateHandle = SavedStateHandle(
             mapOf(
                 "browseId" to "MPREb_xxx",
                 "title" to "Curtains",
-                "artist" to "John Frusciante",
+                "artist" to cardArtist,
                 "thumbnailUrl" to "url",
                 "year" to "2005",
             ),
@@ -158,6 +159,40 @@ class AlbumDiscoveryViewModelTest {
         tracks = tracks,
         moreByArtist = emptyList(),
     )
+
+    /**
+     * A compilation's header used to come back as "Unknown artist" (its "Various Artists" has no
+     * link): the page said so although the search card said "Various Artists". Whatever header
+     * names no artist, the card's artist stands, and the page's save, play and library backfill
+     * all file the album under it.
+     */
+    @Test
+    fun `a header naming no artist keeps the card's, for the page, the queue and the library`() = runTest {
+        val detail = albumDetail().copy(artist = AlbumDetail.UNKNOWN_ARTIST, artistId = null)
+        val cache = mock<AlbumCache>().also { whenever(it.get(eq("MPREb_xxx"), any())).thenReturn(detail) }
+        val player = mock<PlayerRepository>()
+        val repo = mock<MusicRepository>()
+        val vm = vmWith(cache = cache, playerRepository = player, musicRepository = repo, cardArtist = "Various Artists")
+        advanceUntilIdle()
+
+        assertEquals("Various Artists", vm.uiState.value.hero.artist)
+        verify(repo).backfillAlbumForTracks(listOf("v1", "v2", "v3"), "Curtains", "Various Artists")
+
+        vm.playAlbum(0); advanceUntilIdle()
+        val queued = argumentCaptor<List<Track>>()
+        verify(player).setQueue(queued.capture(), eq(0), any())
+        assertTrue(queued.firstValue.all { it.albumArtist == "Various Artists" })
+        assertTrue("each song keeps its own act", queued.firstValue.all { it.artist == "artist" })
+        assertEquals("Various Artists", vm.trackItemFor(detail.tracks.first()).albumArtist)
+    }
+
+    @Test
+    fun `the header's artist wins when it names one, the placeholder only when nobody does`() {
+        assertEquals("Various Artists", AlbumDiscoveryViewModel.heroArtist("Various Artists", "Some Card"))
+        assertEquals("Various Artists", AlbumDiscoveryViewModel.heroArtist(AlbumDetail.UNKNOWN_ARTIST, "Various Artists"))
+        assertEquals("YouTube Music", AlbumDiscoveryViewModel.heroArtist("", "YouTube Music"))
+        assertEquals(AlbumDetail.UNKNOWN_ARTIST, AlbumDiscoveryViewModel.heroArtist(AlbumDetail.UNKNOWN_ARTIST, ""))
+    }
 
     @Test
     fun `initial state paints hero from nav args before cache emits`() = runTest {

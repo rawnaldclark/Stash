@@ -314,7 +314,8 @@ class AlbumDiscoveryViewModel @Inject constructor(
 
     /**
      * [track] as a row's actions (download, play next, add to a playlist) take it: from an album, with the album's
-     * title and artist; from a YouTube Music playlist, with the song's own album, never the playlist's name.
+     * title, artist and cover (an album's rows carry no art of their own, #971: a song saved without art got its
+     * video's frame); from a YouTube Music playlist, with the song's own album, never the playlist's name.
      */
     fun trackItemFor(track: TrackSummary): TrackItem {
         val hero = _uiState.value.hero
@@ -323,7 +324,7 @@ class AlbumDiscoveryViewModel @Inject constructor(
             title = track.title,
             artist = if (isPlaylist) playlistSongArtist(track) else track.artist,
             durationSeconds = track.durationSeconds,
-            thumbnailUrl = track.thumbnailUrl,
+            thumbnailUrl = track.thumbnailUrl ?: if (isPlaylist) null else hero.thumbnailUrl,
             album = if (isPlaylist) track.album else hero.title,
             albumArtist = if (isPlaylist) null else hero.artist,
         )
@@ -487,11 +488,18 @@ class AlbumDiscoveryViewModel @Inject constructor(
                 // A playlist's "artist" is its maker ("YouTube Music"), never a song's
                 artist = if (playlist) playlistSongArtist(t) else t.artist.ifBlank { albumArtist },
                 album = if (playlist) t.album.orEmpty() else albumTitle,
+                // The album's own artist, as a download from this page files it (trackItemFor): a
+                // compilation's songs stay one album ("Various Artists") in the library and in Your
+                // listening's top albums, not one album per act.
+                albumArtist = if (playlist) "" else albumArtist,
                 durationMs = (t.durationSeconds * 1000L).toLong(),
                 albumArtUrl = t.thumbnailUrl ?: albumArt,
                 youtubeId = if (qobuz) null else t.videoId,
                 source = com.stash.core.model.MusicSource.YOUTUBE,
                 isStreamable = true,
+                // A Qobuz page's track names its recording: Tidal and Qobuz then play that one
+                // (a compilation's track is often a different take than the artist's album's).
+                isrc = t.isrc,
             )
         }
     }
@@ -506,12 +514,13 @@ class AlbumDiscoveryViewModel @Inject constructor(
         try {
             val detail = loadAlbum()
             val totalMs = detail.tracks.sumOf { (it.durationSeconds * 1000).toLong() }
+            // The artist the page, a save, a download and the library's album backfill all use.
+            val albumArtist = heroArtist(detail.artist, _uiState.value.hero.artist)
             _uiState.update {
                 it.copy(
                     hero = AlbumHeroState(
                         title = detail.title,
-                        // A playlist whose header names no maker keeps the card's line ("YouTube Music")
-                        artist = detail.artist.ifBlank { it.hero.artist },
+                        artist = albumArtist,
                         thumbnailUrl = detail.thumbnailUrl ?: it.hero.thumbnailUrl,
                         year = detail.year ?: it.hero.year,
                         trackCount = detail.tracks.size,
@@ -548,7 +557,7 @@ class AlbumDiscoveryViewModel @Inject constructor(
                 // tab can group these tracks correctly without requiring a
                 // re-download.
                 val knownAlbum = detail.title
-                val knownAlbumArtist = detail.artist
+                val knownAlbumArtist = albumArtist
                 if (knownAlbum.isNotBlank() || knownAlbumArtist.isNotBlank()) {
                     viewModelScope.launch {
                         runCatching {
@@ -642,6 +651,17 @@ class AlbumDiscoveryViewModel @Inject constructor(
          * "Unknown Artist" for a song YouTube names no artist for. Never the playlist's maker, never blank.
          */
         internal fun playlistSongArtist(track: TrackSummary): String = track.artist.ifBlank { SCANNED_UNKNOWN_ARTIST }
+
+        /**
+         * The page's artist: the album header's, unless it names none ([AlbumDetail.UNKNOWN_ARTIST], or
+         * blank); then the card's the page was opened from ([cardArtist]: a search card's "Various
+         * Artists", a playlist's "YouTube Music"). A placeholder only when neither names one.
+         */
+        internal fun heroArtist(headerArtist: String, cardArtist: String): String = when {
+            headerArtist.isNotBlank() && headerArtist != AlbumDetail.UNKNOWN_ARTIST -> headerArtist
+            cardArtist.isNotBlank() -> cardArtist
+            else -> headerArtist
+        }
 
         /** A failure Retry can fix. Plain words, whatever the exception said. */
         internal const val LOAD_FAILED = "Check your connection and try again."

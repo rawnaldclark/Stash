@@ -63,6 +63,8 @@ class LocalImportCoordinatorExtensionTest {
         tempDir = tmp.newFolder("downloads")
         every { context.contentResolver } returns contentResolver
         every { context.packageName } returns OWN_PACKAGE
+        // The coordinator keeps covers under the app's files (DownloadedArtStore, #928).
+        every { context.filesDir } returns tmp.newFolder("files")
         every { fileOrganizer.getTempDir() } returns tempDir
         every { fileOrganizer.getAlbumArtDir() } returns tmp.newFolder("albumart")
         // Every parameter has a matcher here and in the verifies below: one left
