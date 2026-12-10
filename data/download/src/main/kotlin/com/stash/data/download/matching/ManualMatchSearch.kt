@@ -1,4 +1,4 @@
-package com.stash.feature.sync
+package com.stash.data.download.matching
 
 import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.common.VersionWords
@@ -8,6 +8,30 @@ import com.stash.data.download.ytdlp.YtDlpSearchResult
 import com.stash.data.ytmusic.model.SearchResultSection
 import com.stash.data.ytmusic.model.TopResultItem
 import com.stash.data.ytmusic.model.TrackSummary
+
+/*
+ * "Find it yourself"'s search (#19), shared by Failed Matches (:feature:sync) and Now Playing's "Find a better
+ * match" (:feature:nowplaying, through [ManualMatchSearcher]). It lives here, with the searches it reads, so neither
+ * feature depends on the other.
+ */
+
+/**
+ * A single resync candidate representing the best YouTube match found
+ * for an unmatched track during the resync operation.
+ *
+ * @property videoId        YouTube video ID.
+ * @property title          Video title as reported by YouTube.
+ * @property artist         Uploader/channel name.
+ * @property thumbnailUrl   URL for the video thumbnail, if available.
+ * @property durationSeconds Video duration in seconds.
+ */
+data class ResyncCandidate(
+    val videoId: String,
+    val title: String,
+    val artist: String,
+    val thumbnailUrl: String?,
+    val durationSeconds: Double,
+)
 
 /**
  * One result of "find it yourself" on Failed Matches (#19): a video the
@@ -51,7 +75,7 @@ data class ManualSearch(
 }
 
 /** What the search box starts with: the song's artist and title, as you'd type them into Search. */
-internal fun manualSearchQuery(artist: String, title: String): String =
+fun manualSearchQuery(artist: String, title: String): String =
     listOf(artist, title).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
 
 /**
@@ -72,7 +96,7 @@ internal fun manualSearchQuery(artist: String, title: String): String =
  * YouTube Music's, and the rows already on screen must not move under the
  * listener's finger.
  */
-internal fun manualSearchMatches(
+fun manualSearchMatches(
     youTubeMusic: List<SearchResultSection>,
     allOfYouTube: List<YtDlpSearchResult>,
     excludeVideoId: String?,

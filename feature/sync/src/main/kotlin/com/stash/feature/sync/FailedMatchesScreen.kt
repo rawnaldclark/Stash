@@ -70,6 +70,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.data.db.dao.UnmatchedTrackView
 import com.stash.core.media.preview.PreviewState
 import com.stash.core.ui.theme.StashTheme
+import com.stash.data.download.matching.ResyncCandidate
 import com.stash.feature.sync.components.ApprovedDownloadsBanner
 import com.stash.feature.sync.components.ManualMatchFinder
 import kotlinx.coroutines.flow.first

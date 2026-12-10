@@ -468,4 +468,66 @@
     <!-- Shown only on Android 12 and older; newer versions show their own "Copied" message -->
     <string name="np_lyrics_copied_all">Lyrics copied</string>
     <string name="np_lyrics_copied_line">Line copied</string>
+    <!-- ⋮ › Find a better match: the playing song's other versions on YouTube. Picking one plays it in the song's
+         place, from where the song is, for this play only (the library keeps its match). -->
+    <string name="better_match_title">Find a better match</string>
+    <!-- The tag on the menu row: it is about the song that streams now -->
+    <string name="better_match_tag">Streaming</string>
+    <!-- Under the sheet's title. %1$s: the song's own length ("4:49") -->
+    <string name="better_match_header">Your song is %1$s long. Pick the version that sounds right: it plays from where you are, and your queue stays as it is.</string>
+    <!-- The same, when the song's length isn't known -->
+    <string name="better_match_header_no_length">Pick the version that sounds right: it plays from where you are, and your queue stays as it is.</string>
+    <string name="better_match_playing_now">Playing now</string>
+    <string name="better_match_other_versions">Other versions</string>
+    <!-- A version from a release (YouTube Music\'s own audio), or a video (a music video, a live cut, an upload) -->
+    <string name="better_match_song">Song</string>
+    <string name="better_match_video">Video</string>
+    <!-- The mark on the version whose length is nearest the song\'s -->
+    <string name="better_match_closest">Closest</string>
+    <!-- In place of the difference, when a version is within 2 seconds of the song\'s length -->
+    <string name="better_match_same_length">Same length</string>
+    <!-- How much longer or shorter than the song a version is. %1$d: seconds -->
+    <string name="better_match_longer">+%1$d s</string>
+    <string name="better_match_shorter">−%1$d s</string>
+    <string name="better_match_preview">Preview</string>
+    <string name="better_match_stop_preview">Stop preview</string>
+    <!-- The search box under the versions -->
+    <string name="better_match_search_hint">Not here? Search YouTube</string>
+    <string name="better_match_clear">Clear search</string>
+    <string name="better_match_searching">Searching…</string>
+    <string name="better_match_searching_youtube">Searching all of YouTube…</string>
+    <string name="better_match_nothing">No other versions found. Try other words.</string>
+    <string name="better_match_search_failed">Couldn\'t search right now. Check your connection, then try again.</string>
+    <string name="better_match_footnote">Only this song changes. The rest of your queue is untouched.</string>
+    <!-- After a pick. %1$s: where it plays from ("1:32") -->
+    <string name="better_match_now_song">Now playing the song from %1$s</string>
+    <string name="better_match_now_video">Now playing this video from %1$s</string>
+    <string name="better_match_undo">Undo</string>
+    <string name="better_match_undone">Back to the version you had</string>
+    <string name="better_match_undo_failed">Couldn\'t go back: the song has changed.</string>
+    <!-- The row at the sheet's top while a version picked here plays: puts back what the song had before the first
+         pick (its Tidal FLAC, say), from where the song is -->
+    <string name="better_match_back_to_original">Back to the original</string>
+    <string name="better_match_back_to_original_detail">What this song played before you picked a version</string>
+    <!-- After that row is tapped -->
+    <string name="better_match_restored">Back to the original version</string>
+    <string name="better_match_restore_failed">Couldn\'t go back to the original: the song has changed.</string>
+    <string name="better_match_failed">Couldn\'t play that version. Your song keeps playing.</string>
+    <string name="better_match_offline">You\'re offline, so that version can\'t play.</string>
+    <string name="better_match_cellular">Streaming on mobile data is off in Settings.</string>
+    <string name="better_match_preview_failed">Couldn\'t load that preview. Try again.</string>
+
+    <!-- Signal path, the line under the Android step while the music goes out over Bluetooth.
+         %1$s: Bluetooth\'s rate ("48 kHz"); %2$s: the song\'s rate ("44.1 kHz") -->
+    <string name="signal_bt_converted">Your Bluetooth runs at %1$s and this song is %2$s, so Android converts it.</string>
+    <!-- After that line, when Developer options offer the song\'s rate. %1$s: that rate ("44.1 kHz") -->
+    <string name="signal_bt_set_rate">Set Bluetooth to %1$s in Developer options to skip this step.</string>
+    <!-- Bluetooth already runs at the song\'s rate. %1$s: the rate ("44.1 kHz") -->
+    <string name="signal_bt_matched">Bluetooth is set to %1$s, the song\'s own rate, so Android leaves it alone.</string>
+    <!-- Under the Bluetooth step: whatever the rate, Bluetooth re-encodes -->
+    <string name="signal_bt_never_bit_perfect">Bluetooth always re-encodes, so this is never bit-perfect.</string>
+    <!-- Opens Android\'s Developer options -->
+    <string name="signal_bt_open_developer_options">Open developer options</string>
+    <!-- In place of that link while Developer options are off -->
+    <string name="signal_bt_turn_on_developer_options">Developer options stay hidden until you turn them on: Settings › About phone › tap Build number seven times.</string>
 </resources>

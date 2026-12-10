@@ -1678,6 +1678,162 @@ class PlayerRepositoryImpl @Inject constructor(
     }
 
     /**
+     * What [playOtherVersion] last replaced, for [undoOtherVersion]: the slot ([index], [mediaId]), the video it put
+     * there ([videoId]), and the item it took out with the position that one had reached. Main thread.
+     */
+    private class OtherVersionSwap(
+        val index: Int,
+        val mediaId: String,
+        val trackId: Long,
+        val videoId: String,
+        val previous: MediaItem,
+        val previousPositionMs: Long,
+    )
+
+    private var otherVersionSwap: OtherVersionSwap? = null
+
+    /**
+     * A song's slot playing a version [playOtherVersion] put there: what the slot held before the first pick
+     * ([original], for "Back to the original" and for the metadata every pick carries), and the item the last pick
+     * built ([playing], with its URI, which the controller's view of an item may lack: what an Undo of a later pick
+     * puts back).
+     */
+    private class OtherVersionSlot(val original: MediaItem, var playing: MediaItem)
+
+    /** [OtherVersionSlot]s by track id, kept through later picks and undos; the last few songs only. Main thread. */
+    private val otherVersionSlots = object : LinkedHashMap<Long, OtherVersionSlot>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, OtherVersionSlot>?): Boolean =
+            size > MAX_ORIGINAL_VERSIONS
+    }
+
+    /** The video a version [playOtherVersion] put in its slot plays ([EXTRA_OTHER_VERSION]); null for any other item. */
+    private fun MediaItem.otherVersionId(): String? = mediaMetadata.extras?.getString(EXTRA_OTHER_VERSION)
+
+    private fun MediaItem.isOtherVersion(): Boolean = otherVersionId() != null
+
+    /** [trackId]'s slot record, when [current] (the item playing) is the version that record's last pick put there. */
+    private fun otherVersionSlotOf(trackId: Long, current: MediaItem): OtherVersionSlot? {
+        val playing = current.otherVersionId() ?: return null
+        return otherVersionSlots[trackId]?.takeIf { it.playing.otherVersionId() == playing }
+    }
+
+    /**
+     * The controller, when the version of the song playing can change here: the music is this phone's own queue and
+     * its playing slot holds song [trackId]. Not in a Listen Together room (it owns the queue), nor on a linked
+     * browser or computer (each plays its own copy), nor on a Cast speaker: the speaker reloads a slot only when its
+     * media id changes, and a swap keeps the id, so it would go on playing the old version under the new one's name.
+     */
+    private fun otherVersionController(trackId: Long): MediaController? {
+        if (listenTogetherOwnsQueue || playsOnBrowser || computer?.current() != null) return null
+        val controller = controllerDeferred ?: return null
+        if (controller.deviceInfo.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE) return null
+        val id = controller.currentMediaItem?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L) ?: 0L
+        return controller.takeIf { id != 0L && id == trackId && !isScannedTrackId(id) }
+    }
+
+    override suspend fun playOtherVersion(videoId: String, trackId: Long, versionDurationMs: Long): OtherVersionResult {
+        if (!com.stash.core.model.YouTubeVideoId.isValid(videoId)) return OtherVersionResult.Failed
+        val picked = withContext(Dispatchers.Main.immediate) { otherVersionController(trackId)?.currentMediaItem }
+            ?: return OtherVersionResult.NotHere
+        // The same gates as a tap on a song that streams (buildMediaItemForTrack).
+        if (!streamAllowed()) return OtherVersionResult.NotHere
+        if (!connectivity.isConnected()) return OtherVersionResult.Offline
+        if (connectivity.isCellular() && !streamingPreference.streamOnCellular.first()) {
+            return OtherVersionResult.CellularRefused
+        }
+        val extras = picked.mediaMetadata.extras
+        // The YouTube rung only, for exactly this video: the chain would ask the lossless sources first, which match
+        // the song, not the version picked. A song with no library row (a search result) resolves from its own words.
+        val entity = (
+            trackDao.getById(trackId) ?: TrackEntity(
+                id = trackId,
+                title = picked.mediaMetadata.title?.toString().orEmpty(),
+                artist = picked.mediaMetadata.artist?.toString().orEmpty(),
+                durationMs = extras?.getLong(EXTRA_TRACK_DURATION_MS, 0L) ?: 0L,
+            )
+            ).copy(youtubeId = videoId)
+        val stream = try {
+            streamResolver.resolveYouTubeRefresh(entity)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "playOtherVersion: $videoId didn't resolve: ${e.message}")
+            null
+        }?.takeUnless { it.isDash || it.isHls } ?: return OtherVersionResult.Failed
+
+        return withContext(Dispatchers.Main.immediate) {
+            // The resolve took seconds: the same song must still play, in the same slot.
+            val controller = otherVersionController(trackId) ?: return@withContext OtherVersionResult.NotHere
+            val current = controller.currentMediaItem ?: return@withContext OtherVersionResult.NotHere
+            if (current.mediaId != picked.mediaId) return@withContext OtherVersionResult.NotHere
+            val index = controller.currentMediaItemIndex
+            val reached = controller.currentPosition.coerceAtLeast(0L)
+            val start = otherVersionStartMs(reached, versionDurationMs)
+            // A later pick on the slot: the original stays what it was before the first, and what this pick takes
+            // out is the item the last one built (with its URI).
+            val slot = otherVersionSlotOf(trackId, current)
+            val original = slot?.original ?: current
+            val swapped = otherVersionItem(current, original, stream, videoId)
+            otherVersionSlots[trackId] = OtherVersionSlot(original, swapped)
+            otherVersionSwap = OtherVersionSwap(index, current.mediaId, trackId, videoId, slot?.playing ?: current, reached)
+            playInPlace(controller, index, swapped, start)
+            Log.d(TAG, "playOtherVersion: track=$trackId plays $videoId from ${start}ms")
+            OtherVersionResult.Playing(start)
+        }
+    }
+
+    override suspend fun undoOtherVersion(): Boolean = withContext(Dispatchers.Main.immediate) {
+        val swap = otherVersionSwap ?: return@withContext false
+        otherVersionSwap = null
+        val controller = otherVersionController(swap.trackId) ?: return@withContext false
+        val current = controller.currentMediaItem ?: return@withContext false
+        val stillSwapped = controller.currentMediaItemIndex == swap.index &&
+            current.mediaId == swap.mediaId &&
+            current.otherVersionId() == swap.videoId
+        if (!stillSwapped) return@withContext false
+        // The item as it was (a picked version: the one built for it, URI and all); an original the controller shows
+        // without its URI is put back as a placeholder that resolves again (its link is cached, so it comes back).
+        val previous = if (swap.previous.localConfiguration != null) swap.previous else resolvedAgainItem(swap.previous, swap.trackId)
+        playInPlace(controller, swap.index, previous, swap.previousPositionMs)
+        // Back to the slot's own item: no original to go back to any more. Else the earlier pick plays again.
+        if (swap.previous.isOtherVersion()) otherVersionSlots[swap.trackId]?.playing = swap.previous
+        else otherVersionSlots.remove(swap.trackId)
+        Log.d(TAG, "undoOtherVersion: track=${swap.trackId} back to its version at ${swap.previousPositionMs}ms")
+        true
+    }
+
+    override suspend fun otherVersionPlaying(trackId: Long): String? = withContext(Dispatchers.Main.immediate) {
+        val current = otherVersionController(trackId)?.currentMediaItem ?: return@withContext null
+        otherVersionSlotOf(trackId, current)?.let { current.otherVersionId() }
+    }
+
+    override suspend fun restoreOriginalVersion(trackId: Long): Boolean = withContext(Dispatchers.Main.immediate) {
+        val controller = otherVersionController(trackId) ?: return@withContext false
+        val current = controller.currentMediaItem ?: return@withContext false
+        val original = otherVersionSlotOf(trackId, current)?.original ?: return@withContext false
+        otherVersionSlots.remove(trackId)
+        // An Undo still on screen would put a picked version back over the original.
+        if (otherVersionSwap?.trackId == trackId) otherVersionSwap = null
+        // As in undoOtherVersion: one the controller shows without its URI resolves again (its link is cached).
+        val item = if (original.localConfiguration != null) original else resolvedAgainItem(original, trackId)
+        val songMs = original.mediaMetadata.extras?.getLong(EXTRA_TRACK_DURATION_MS, 0L) ?: 0L
+        val position = otherVersionStartMs(controller.currentPosition, songMs)
+        playInPlace(controller, controller.currentMediaItemIndex, item, position)
+        Log.d(TAG, "restoreOriginalVersion: track=$trackId back to its original at ${position}ms")
+        true
+    }
+
+    /**
+     * [item] into slot [index], the one playing, going on from [positionMs], as a song resolved again does
+     * ([resolveAgainAfterRefusal]). Play/pause, the shuffle order and the repeat mode are kept.
+     */
+    private fun playInPlace(controller: MediaController, index: Int, item: MediaItem, positionMs: Long) {
+        replaceMediaItemKeepingShuffle(controller, index, item)
+        controller.seekTo(index, positionMs)
+        if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
+    }
+
+    /**
      * Swap the exact [timelineIndex] chosen by Media3 to the freshly-[resolved]
      * stream after verifying it still holds [next]. This avoids refreshing an
      * earlier duplicate of the same track id. The slot is usually a
@@ -5465,6 +5621,41 @@ internal const val EXTRA_TRACK_SOURCE = "stash_track_source"
 
 /** A song's Spotify URI, when it has one: [TrackSourceRule] needs it to keep a Spotify song Spotify's. */
 internal const val EXTRA_TRACK_SPOTIFY_URI = "stash_track_spotify_uri"
+
+/**
+ * On an item "Find a better match" put in a song's slot ([PlayerRepository.playOtherVersion]): the video it plays.
+ * The item the slot held before carries none, which is how "Back to the original" and Undo tell the two apart. The
+ * song's own video id ([EXTRA_TRACK_YOUTUBE_ID]) stays as it was: it is the song's identity, not the stream's.
+ */
+internal const val EXTRA_OTHER_VERSION = "stash_other_version"
+
+/** How many songs' originals "Back to the original" keeps ([PlayerRepository.restoreOriginalVersion]). */
+private const val MAX_ORIGINAL_VERSIONS = 16
+
+/**
+ * The item "Find a better match" puts in a song's slot: the slot's own item ([current]: its media id, and its queue
+ * words in the extras, such as the Play next tag) playing [stream], under exactly the [original] item's metadata (the
+ * one the slot held before its first pick): title, artist, album, artwork, and the song's own YouTube id, which Now
+ * Playing, the Like button and the library look the song up by. It is the same song in another version, so nothing
+ * the listener sees changes but the quality line. Marked with the video it plays ([EXTRA_OTHER_VERSION]), and
+ * stamped with [stream]'s format; the stamps of the stream it replaces go.
+ */
+internal fun otherVersionItem(current: MediaItem, original: MediaItem, stream: StreamUrl, videoId: String): MediaItem {
+    val extras = Bundle(current.mediaMetadata.extras ?: Bundle()).apply {
+        com.stash.core.media.streaming.StreamStamp.KEYS.forEach(::remove)
+        remove(EXTRA_SOUNDCLOUD_PREVIEW) // the replaced stream's word too: a YouTube version is never a preview
+        val songVideo = original.mediaMetadata.extras?.getString(EXTRA_TRACK_YOUTUBE_ID)
+        if (songVideo != null) putString(EXTRA_TRACK_YOUTUBE_ID, songVideo) else remove(EXTRA_TRACK_YOUTUBE_ID)
+        putString(EXTRA_OTHER_VERSION, videoId)
+    }
+    return current.playedFrom(
+        Uri.parse(stream.url),
+        original.mediaMetadata.buildUpon()
+            .setExtras(com.stash.core.media.streaming.StreamStamp.onto(extras, stream))
+            .build(),
+        mimeTypeOf(stream),
+    )
+}
 
 /**
  * Puts a song's origin on its MediaItem extras: its stored [source] and, when it has one, its
