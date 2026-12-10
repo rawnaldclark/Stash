@@ -685,6 +685,22 @@
 
     <!-- Settings > Library & Storage -->
     <string name="settings_storage_section">Storage</string>
+    <!-- Settings > Library & Storage > Song cache (the cache of streamed songs only) -->
+    <string name="settings_cache_stash_total">Stash: %1$s</string>
+    <string name="settings_cache_phone_free">%1$s free</string>
+    <string name="settings_cache_legend_downloads">Downloads</string>
+    <string name="settings_cache_legend_song_cache">Song cache</string>
+    <string name="settings_cache_legend_other">Other apps</string>
+    <string name="settings_cache_limit_title">Song cache limit</string>
+    <string name="settings_cache_limit_desc">The most Stash keeps of songs you streamed. Recent ones replay without data.</string>
+    <string name="settings_cache_using">Using %1$s of %2$s · room for about %3$s songs</string>
+    <string name="settings_cache_empty">Empty · room for about %1$s songs</string>
+    <string name="settings_cache_clear_title">Clear cache</string>
+    <string name="settings_cache_clear_frees">Frees %1$s. Downloads stay.</string>
+    <string name="settings_cache_clear_nothing">Nothing to clear</string>
+    <string name="settings_cache_clear_button">Clear</string>
+    <string name="settings_cache_clear_dialog_title">Clear cache?</string>
+    <string name="settings_cache_clear_dialog_body">Songs you played lately will stream again next time. Downloads and your library stay as they are.</string>
     <string name="settings_downloads_section">Downloads</string>
     <string name="settings_library_section">Library</string>
 
