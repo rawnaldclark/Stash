@@ -47,7 +47,11 @@ data class TopGenres(val items: List<GenreShare>, val coverage: Double) {
  * matching the `artist_genres` primary key's COLLATE NOCASE. Built once per cache change (see
  * [ArtistGenreRepository.genreIndex]) rather than on every top-genres computation.
  */
-class ArtistGenreIndex private constructor(private val byKey: Map<String, List<WeightedGenre>>) {
+class ArtistGenreIndex private constructor(
+    private val byKey: Map<String, List<WeightedGenre>>,
+    /** Lower-case keys of artists Last.fm was asked and has no genre for (not "not asked yet"). */
+    private val untaggableKeys: Set<String> = emptySet(),
+) {
 
     /** Artists with genres. */
     val size: Int get() = byKey.size
@@ -55,8 +59,16 @@ class ArtistGenreIndex private constructor(private val byKey: Map<String, List<W
     /** The genres of the act [credit] is keyed under ("Drake feat. Rihanna" -> Drake's), or null. */
     fun genresFor(credit: String): List<WeightedGenre>? = byKey[ArtistGenreKey.of(credit).lowercase()]
 
-    override fun equals(other: Any?): Boolean = other is ArtistGenreIndex && other.byKey == byKey
-    override fun hashCode(): Int = byKey.hashCode()
+    /**
+     * True when Last.fm was asked about the act [credit] is keyed under and has no genre for it.
+     * False both for an artist with genres and for one not asked yet (or whose request failed and
+     * will be retried): "no genre" is only the truth for the first kind.
+     */
+    fun isUntaggable(credit: String): Boolean = ArtistGenreKey.of(credit).lowercase() in untaggableKeys
+
+    override fun equals(other: Any?): Boolean =
+        other is ArtistGenreIndex && other.byKey == byKey && other.untaggableKeys == untaggableKeys
+    override fun hashCode(): Int = 31 * byKey.hashCode() + untaggableKeys.hashCode()
     override fun toString(): String = "ArtistGenreIndex(${byKey.size} artists)"
 
     companion object {
@@ -70,8 +82,21 @@ class ArtistGenreIndex private constructor(private val byKey: Map<String, List<W
          * From `artist_genres` keys, which already are [ArtistGenreKey]s: lower-cased only, no
          * credit parsing.
          */
-        internal fun fromStoredKeys(genres: Map<String, List<WeightedGenre>>): ArtistGenreIndex =
-            ArtistGenreIndex(genres.entries.associate { (key, list) -> key.lowercase() to list })
+        internal fun fromStoredKeys(
+            genres: Map<String, List<WeightedGenre>>,
+            untaggable: Collection<String> = emptyList(),
+        ): ArtistGenreIndex =
+            ArtistGenreIndex(
+                genres.entries.associate { (key, list) -> key.lowercase() to list },
+                untaggable.mapTo(HashSet()) { it.lowercase() },
+            )
+
+        /** [of] plus artists Last.fm has no genre for, under any names (re-keyed like [of]). */
+        fun of(genres: Map<String, List<WeightedGenre>>, untaggable: Collection<String>): ArtistGenreIndex =
+            ArtistGenreIndex(
+                genres.entries.associate { (name, list) -> ArtistGenreKey.of(name).lowercase() to list },
+                untaggable.mapTo(HashSet()) { ArtistGenreKey.of(it).lowercase() },
+            )
     }
 }
 

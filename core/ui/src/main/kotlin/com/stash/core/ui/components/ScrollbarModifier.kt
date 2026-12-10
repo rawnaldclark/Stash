@@ -42,7 +42,9 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import com.stash.core.ui.theme.StashTheme
@@ -89,6 +91,12 @@ private val GRAB_TOLERANCE = 32.dp
 
 /** The A–Z bubble: big enough to read past the thumb that's dragging the cap. */
 private val BUBBLE_SIZE = 64.dp
+
+/** Side padding of a bubble whose label is wider than the circle. */
+private val BUBBLE_LABEL_PADDING = 20.dp
+
+/** The widest a bubble label may get, as a share of the list's width: longer text is cut with an ellipsis. */
+private const val BUBBLE_LABEL_MAX_WIDTH_SHARE = 0.6f
 
 /** Gap between the bubble's tip and the fader cap. */
 private val BUBBLE_GAP = 12.dp
@@ -180,8 +188,10 @@ private fun DrawScope.drawSectionBubble(
     val thumbHeight = (trackHeight * info.thumbFraction) + thumbHeightOffset
     val thumbCenterY = info.progress * (trackHeight - thumbHeight) + thumbHeight / 2f
     val bubble = BUBBLE_SIZE.toPx()
+    // A letter fits the circle; a longer label (a genre) stretches it into a pill, same height.
+    val bubbleWidth = maxOf(bubble, letter.size.width + 2 * BUBBLE_LABEL_PADDING.toPx())
     val right = size.width - capWidthPx - 3.dp.toPx() - BUBBLE_GAP.toPx()
-    val left = right - bubble
+    val left = right - bubbleWidth
     val top = (thumbCenterY - bubble).coerceIn(0f, (trackHeight - bubble).coerceAtLeast(0f))
     val round = CornerRadius(bubble / 2f, bubble / 2f)
     val tip = CornerRadius(bubble / 10f, bubble / 10f)
@@ -204,7 +214,7 @@ private fun DrawScope.drawSectionBubble(
         letter,
         color = colors.onBubble,
         topLeft = Offset(
-            x = left + (bubble - letter.size.width) / 2f,
+            x = left + (bubbleWidth - letter.size.width) / 2f,
             y = top + (bubble - letter.size.height) / 2f,
         ),
         alpha = alpha,
@@ -371,7 +381,16 @@ private class SectionBubble(
         val a = alpha.value
         if (a <= 0.001f) return
         val letter = label?.invoke(drag.scrubIndex) ?: return
-        val layout = measurer.measure(text = letter, style = style, maxLines = 1)
+        val layout = measurer.measure(
+            text = letter,
+            style = style,
+            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+            maxLines = 1,
+            constraints = Constraints(
+                maxWidth = (scope.size.width * BUBBLE_LABEL_MAX_WIDTH_SHARE).toInt().coerceAtLeast(0),
+            ),
+        )
         scope.drawSectionBubble(info, colors, a, capWidthPx, thumbHeightOffset, layout)
     }
 }
