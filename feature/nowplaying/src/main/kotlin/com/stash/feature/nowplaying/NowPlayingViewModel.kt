@@ -30,6 +30,7 @@ import com.stash.data.lyrics.LyricsRepository
 import com.stash.data.lyrics.sidecar.LyricsSidecarWriter
 import com.stash.data.lyrics.source.LyricsQuery
 import com.stash.data.lyrics.source.SpotifyTrackId
+import com.stash.data.lyrics.source.SpicyLyricsSource
 import com.stash.feature.nowplaying.ui.LyricsOutputOffset
 import com.stash.feature.nowplaying.ui.LyricsViewState
 import com.stash.feature.nowplaying.ui.backCoverRequest
@@ -1560,6 +1561,11 @@ class NowPlayingViewModel @Inject constructor(
                 val message = try {
                     val lyrics = lyricsRepository.get(track.id)
                     when {
+                        lyrics?.source == SpicyLyricsSource.SOURCE_ID -> {
+                            val from = lyricsRepository.writeSidecarFromOtherSources(track.id, interactive = true)
+                            if (from != null) "Saved $from lyrics with the song file"
+                            else "No other lyrics source has this song, so there's nothing to save as a file"
+                        }
                         lyrics != null && !(lyrics.syncedLrc.isNullOrBlank() && lyrics.plainText.isNullOrBlank()) -> {
                             // Explicit save always writes .lrc. The writer hops to Dispatchers.IO itself.
                             lyricsSidecarWriter.writeLrcSidecar(track.id, lyrics)

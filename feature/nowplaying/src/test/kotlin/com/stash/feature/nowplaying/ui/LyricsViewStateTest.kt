@@ -81,6 +81,7 @@ class LyricsViewStateTest {
     @Test fun `Spicy Lyrics' lyrics carry its credit, with the names it stored`() {
         val row = sampleRow(syncedLrc = "[00:01.00]hello", plainText = "hello").copy(
             source = SpicyLyricsSource.SOURCE_ID,
+            creditProvider = "Spicy Lyrics",
             creditUploaderName = "alice",
             creditUploaderUrl = "https://spicylyrics.org/u/alice",
         )
@@ -92,7 +93,10 @@ class LyricsViewStateTest {
     }
 
     @Test fun `Spicy Lyrics with no names still names the provider, other sources carry no credit`() {
-        val spicy = sampleRow(plainText = "words").copy(source = SpicyLyricsSource.SOURCE_ID)
+        val spicy = sampleRow(plainText = "words").copy(
+            source = SpicyLyricsSource.SOURCE_ID,
+            creditProvider = "Spicy Lyrics",
+        )
         assertEquals(
             LyricsViewState.Plain("words", LyricsAttribution("Spicy Lyrics", null)),
             lyricsViewStateFor(track = trackWithStamp(1L), row = spicy),
@@ -101,10 +105,19 @@ class LyricsViewStateTest {
         assertNull((lyricsViewStateFor(track = trackWithStamp(1L), row = lrclib) as LyricsViewState.Synced).attribution)
     }
 
+    @Test fun `a Spicy answer that named no provider leaves it unknown, never assumed`() {
+        val spicy = sampleRow(plainText = "words").copy(source = SpicyLyricsSource.SOURCE_ID)
+        assertEquals(
+            LyricsViewState.Plain("words", LyricsAttribution(null, null)),
+            lyricsViewStateFor(track = trackWithStamp(1L), row = spicy),
+        )
+    }
+
     @Test fun `a streamed song's Spicy answer carries the credit too`() {
         val result = LyricsResult(
             SpicyLyricsSource.SOURCE_ID, "hello", "[00:01.00]hello", false, null, "sl-1",
             credits = LyricsCredits(null, null, "bob", null),
+            provider = "Spicy Lyrics",
         )
         val state = lyricsViewStateForResult(result) as LyricsViewState.Synced
         assertEquals(LyricsAttribution("Spicy Lyrics", LyricsCredits(null, null, "bob", null)), state.attribution)

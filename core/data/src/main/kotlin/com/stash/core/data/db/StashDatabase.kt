@@ -129,7 +129,7 @@ import kotlinx.serialization.json.Json
         com.stash.core.data.db.entity.DuplicateDismissalEntity::class,
         com.stash.core.data.db.entity.SpotifyAccountEntity::class,
     ],
-    version = 81,
+    version = 82,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -2091,6 +2091,14 @@ abstract class StashDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_81_82 = object : Migration(81, 82) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!db.hasColumn("lyrics", "credit_provider")) {
+                    db.execSQL("ALTER TABLE `lyrics` ADD COLUMN `credit_provider` TEXT")
+                }
+            }
+        }
+
         /** Edit order tables start empty, so existing playlists retain their native order. */
         val MIGRATION_73_74 = object : Migration(73, 74) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -2262,6 +2270,7 @@ abstract class StashDatabase : RoomDatabase() {
                 MIGRATION_78_79,
                 MIGRATION_79_80,
                 MIGRATION_80_81,
+                MIGRATION_81_82,
             )
         }
     }

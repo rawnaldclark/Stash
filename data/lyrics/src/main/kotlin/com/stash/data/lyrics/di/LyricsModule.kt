@@ -1,5 +1,6 @@
 package com.stash.data.lyrics.di
 
+import com.stash.data.lyrics.BuildConfig
 import android.content.Context
 import com.stash.core.common.Clock
 import com.stash.core.common.SystemClock
@@ -141,14 +142,19 @@ abstract class LyricsModule {
             clock: Clock,
             isrcResolver: IsrcResolver,
             appleMusicIds: AppleMusicIdResolver,
-        ): SpicyLyricsSource = SpicyLyricsSource(
-            client = okHttpClient,
-            appVersionName = versionName(context),
-            baseUrl = SPICY_PROXY_URL,
-            clock = clock,
-            isrcResolver = isrcResolver,
-            appleMusicIds = appleMusicIds,
-        )
+        ): SpicyLyricsSource {
+            val token = BuildConfig.SPICY_APP_TOKEN
+            return SpicyLyricsSource(
+                client = okHttpClient,
+                appVersionName = versionName(context),
+                // No token (a fork, a build without the CI secret): default URL + blank key keeps the source off.
+                baseUrl = if (token.isBlank()) SpicyLyricsSource.DEFAULT_BASE_URL else SPICY_PROXY_URL,
+                apiKey = token,
+                clock = clock,
+                isrcResolver = isrcResolver,
+                appleMusicIds = appleMusicIds,
+            )
+        }
 
         /** title/artist -> ISRC for the lrc.red/Binimum sources; same DNS, User-Agent and breaker as they use. */
         @Provides

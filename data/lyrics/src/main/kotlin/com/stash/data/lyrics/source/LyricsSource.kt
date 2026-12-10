@@ -43,6 +43,8 @@ data class LyricsQuery(
 
     /** Spotify track id (22 chars), when known. Read by [SpicyLyricsSource], which falls back to [isrc], then to ids it looks up by title/artist. */
     val spotifyTrackId: String? = null,
+    /** Apple Music song id, when known (from a Spicy Lyrics response, never stored). [AppleTtmlLyricsSource] asks by it instead of searching iTunes. */
+    val appleMusicId: String? = null,
     /**
      * True for the word-synced upgrade passes (`LyricsRepository.upgradeToTtml`), which run after a
      * song already has lyrics, so nothing waits on them. Only there may [SpicyLyricsSource] spend a
@@ -63,6 +65,10 @@ data class LyricsResult(
     val ttml: String? = null,
     /** Who made this sync, when the source names them (Spicy Lyrics' own catalogue only). */
     val credits: LyricsCredits? = null,
+    /** The provider that answered ("Apple Music", "Spotify", ...), shown in the credit; null when the response doesn't say. */
+    val provider: String? = null,
+    /** The ids Spicy's response names for the song; used for the moment (a file from another source), never stored. */
+    val ids: LyricsIds? = null,
 )
 
 /** Who made a lyrics sync; only Spicy Lyrics' own catalogue has these. */
@@ -70,3 +76,5 @@ data class LyricsCredits(
     val uploaderName: String?, val uploaderUrl: String?,
     val makerName: String?, val makerUrl: String?,
 )
+
+data class LyricsIds(val spotify: String?, val isrc: String?, val appleMusic: String?)

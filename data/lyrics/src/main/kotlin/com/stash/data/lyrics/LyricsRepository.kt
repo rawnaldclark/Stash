@@ -12,6 +12,7 @@ import com.stash.data.lyrics.source.AppleTtmlLyricsSource
 import com.stash.data.lyrics.source.IsrcLyricsHostBreaker
 import com.stash.data.lyrics.source.IsrcTtmlLyricsSource
 import com.stash.data.lyrics.source.LyricsQuery
+import com.stash.data.lyrics.source.LyricsIds
 import com.stash.data.lyrics.source.LyricsResult
 import com.stash.data.lyrics.source.LyricsSource
 import com.stash.data.lyrics.source.SpicyLyricsSource
@@ -164,6 +165,14 @@ class LyricsRepository @Inject constructor(
         },
     )
 
+    /** Tracks whose file was already tried from the other sources this process, bounded. Guarded by [walkLock]. */
+    private val otherSidecarTried: MutableSet<Long> = java.util.Collections.newSetFromMap(
+        object : LinkedHashMap<Long, Boolean>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Boolean>?): Boolean =
+                size > ON_DEMAND_TRIED_MAX
+        },
+    )
+
     /** The current prefetch: its key and job. Guarded by [walkLock]. */
     private var prefetchKey: String? = null
     private var prefetchJob: Job? = null
@@ -253,16 +262,19 @@ class LyricsRepository @Inject constructor(
         lyricsDao.upsert(entity)
         trackDao.setLyricsFetchedAt(query.trackId, now)
         if (!result.instrumental) {
-            runCatching { sidecarWriter.write(query.trackId, entity) }
-                .onFailure { e ->
-                    // The courtesy .lrc beside the audio: a streamed library track has no file to
-                    // sit beside, which is expected, not a failure worth a stack trace.
-                    if (e is LyricsSidecarWriter.NoDownloadedFileException) {
-                        Log.d(TAG, "No sidecar for trackId=${query.trackId}: not downloaded")
-                    } else {
-                        Log.w(TAG, "Sidecar write failed for trackId=${query.trackId}", e)
+            if (result.sourceId == SpicyLyricsSource.SOURCE_ID) {
+                // Spicy Lyrics data never leaves as a file (its Terms §5): the song's .lrc/.ttml come from the other sources.
+                sidecarFromOtherSourcesLater(query.trackId, result.ids)
+            } else {
+                runCatching { sidecarWriter.write(query.trackId, entity) }
+                    .onFailure { e ->
+                        if (e is LyricsSidecarWriter.NoDownloadedFileException) {
+                            Log.d(TAG, "No sidecar for trackId=${query.trackId}: not downloaded")
+                        } else {
+                            Log.w(TAG, "Sidecar write failed for trackId=${query.trackId}", e)
+                        }
                     }
-                }
+            }
         }
         // Lyrics without word timing, stored for the first time for a played/downloaded track (a
         // row already TTML-checked is left alone: no re-check of the library): the on-demand
@@ -296,6 +308,91 @@ class LyricsRepository @Inject constructor(
                 Log.d(TAG, "On-demand word-sync try for trackId=${query.trackId} failed: ${e.message}")
             }
         }
+    }
+
+    /** Once per track per process, detached: the file for a song whose stored lyrics came from Spicy Lyrics. */
+    private fun sidecarFromOtherSourcesLater(trackId: Long, ids: LyricsIds?) {
+        if (trackId <= 0L) return
+        synchronized(walkLock) { if (!otherSidecarTried.add(trackId)) return }
+        walkScope.launch {
+            try {
+                val from = writeSidecarFromOtherSources(trackId, ids)
+                Log.d(TAG, "Sidecar for trackId=$trackId from other sources: ${from ?: "none"}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d(TAG, "Sidecar from other sources failed for trackId=$trackId: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Spicy Lyrics data is never handed out as a file (its Terms §5), so a downloaded song's `.lrc`/`.ttml` come
+     * from the other sources: the chain without Spicy, in order, and the first hit is written beside the audio.
+     * [ids] are the identifiers Spicy's response named (never stored): they let lrc.red and Binimum (ISRC) and Apple
+     * (Apple Music id) ask for the exact recording. Returns the name of the source the file came from; null when the
+     * song has no file, no other source has it, or the write failed. The stored row is not touched.
+     */
+    suspend fun writeSidecarFromOtherSources(trackId: Long, ids: LyricsIds? = null, interactive: Boolean = false): String? {
+        val track = trackDao.getById(trackId) ?: return null
+        if (track.filePath == null) return null
+        val query = LyricsQuery(
+            trackId = track.id,
+            title = track.title,
+            artist = track.artist,
+            album = track.album.ifBlank { null },
+            albumArtist = track.albumArtist.ifBlank { null },
+            durationMs = track.durationMs.takeIf { it > 0 },
+            youtubeVideoId = track.youtubeId,
+            isrc = track.isrc?.takeIf { it.isNotBlank() } ?: ids?.isrc,
+            appleMusicId = ids?.appleMusic,
+            interactive = interactive,
+            onDemand = true,
+        )
+        for (source in walkSources(query).filterNot { it.id == SpicyLyricsSource.SOURCE_ID }) {
+            val result = try {
+                source.resolve(query)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d(TAG, "Sidecar walk: ${source.id} failed for trackId=$trackId: ${e.message}")
+                null
+            } ?: continue
+            if (result.instrumental) return null
+            val entity = LyricsEntity(
+                trackId = trackId, plainText = result.plainText, syncedLrc = result.syncedLrc, instrumental = false,
+                language = result.language, source = result.sourceId, sourceLyricsId = result.sourceLyricsId,
+                fetchedAt = clock.now(), ttml = result.ttml,
+            )
+            return try {
+                sidecarWriter.write(trackId, entity)
+                source.displayName
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Sidecar from ${source.id} failed for trackId=$trackId", e)
+                null
+            }
+        }
+        return null
+    }
+
+    /**
+     * Deletes Spicy Lyrics rows older than [maxAgeMs] (all of them when null) and clears their fetch stamp, so the
+     * next play fetches again (Terms §7). With [deleteSidecars], the `.lrc`/`.ttml` Stash wrote beside the song go
+     * too (old builds' files). A song's own sync offset is lost with its row. Returns how many rows went.
+     */
+    suspend fun purgeSpicy(maxAgeMs: Long? = SPICY_MAX_AGE_MS, deleteSidecars: Boolean = false): Int {
+        val cutoff = if (maxAgeMs == null) Long.MAX_VALUE else clock.now() - maxAgeMs
+        val ids = lyricsDao.spicyTrackIdsFetchedBefore(cutoff)
+        for (id in ids) {
+            writeLock(id).withLock {
+                if (deleteSidecars) sidecarWriter.deleteSidecars(id)
+                lyricsDao.delete(id)
+                trackDao.setLyricsFetchedAt(id, null)
+            }
+        }
+        return ids.size
     }
 
     /** A lookup for a track with no library row (a stream). Shares the walk and its memory, see [sharedWalk]. */
@@ -567,10 +664,13 @@ class LyricsRepository @Inject constructor(
                     creditUploaderUrl = result.credits?.uploaderUrl,
                     creditMakerName = result.credits?.makerName,
                     creditMakerUrl = result.credits?.makerUrl,
+                    creditProvider = result.provider,
                 )
                 lyricsDao.upsert(entity)
                 trackDao.setLyricsFetchedAt(trackId, now)
-                if (track.filePath != null) {
+                if (result.sourceId == SpicyLyricsSource.SOURCE_ID) {
+                    sidecarFromOtherSourcesLater(trackId, result.ids)
+                } else if (track.filePath != null) {
                     runCatching { sidecarWriter.write(trackId, entity) }
                         .onFailure { e -> Log.w(TAG, "Sidecar rewrite failed for trackId=$trackId", e) }
                 }
@@ -712,6 +812,9 @@ class LyricsRepository @Inject constructor(
          * they had been asked.
          */
         fun memoryKey(query: LyricsQuery): String = songKey(query) + if (query.onDemand) "" else "\u0000pass"
+
+        /** Under the Terms §7 cap of 30 days, with margin for a purge that runs late. */
+        private const val SPICY_MAX_AGE_MS = 25L * 24 * 60 * 60 * 1000
 
         /**
          * One key per song: the YouTube id when there is one (it survives a stream being

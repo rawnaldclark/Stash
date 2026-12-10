@@ -217,7 +217,7 @@ private fun LyricsAttributionFooter(
         buildAnnotatedString {
             // Spicy Lyrics' attribution, which its terms ask for: kept in English, like the
             // Discogs credit ("Data provided by Discogs"), with the provider's own name.
-            append("Lyrics by ${attribution.provider}")
+            append(attribution.provider?.let { "Lyrics from $it" } ?: "Lyrics source unknown")
             attribution.credits?.let {
                 person(uploadedBy, it.uploaderName, it.uploaderUrl, openLink)
                 person(madeBy, it.makerName, it.makerUrl, openLink)
