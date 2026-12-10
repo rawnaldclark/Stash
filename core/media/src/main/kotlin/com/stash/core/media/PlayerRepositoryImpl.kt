@@ -3670,6 +3670,7 @@ class PlayerRepositoryImpl @Inject constructor(
                             )
                             .setExtras(Bundle().apply {
                                 putLong(EXTRA_TRACK_ID, track.id)
+                                putRemoteArt(track.albumArtPath ?: track.albumArtUrl, track.albumArtUrl)
                             putSoundCloudMetadata(track.toDomain())
                                 track.youtubeId?.let { putString(EXTRA_TRACK_YOUTUBE_ID, it) }
                                 putTrackOrigin(track.source, track.spotifyUri)
@@ -3778,6 +3779,7 @@ class PlayerRepositoryImpl @Inject constructor(
                         )
                         .setExtras(Bundle().apply {
                             putLong(EXTRA_TRACK_ID, track.id)
+                            putRemoteArt(displayArtUrl, currentArt)
                             putSoundCloudMetadata(track.toDomain())
                             track.youtubeId?.let { putString(EXTRA_TRACK_YOUTUBE_ID, it) }
                             putTrackOrigin(track.source, track.spotifyUri)
@@ -5268,6 +5270,7 @@ class PlayerRepositoryImpl @Inject constructor(
             )
             .setExtras(Bundle().apply {
                 putLong(EXTRA_TRACK_ID, id)
+                putRemoteArt(albumArtPath ?: albumArtUrl, albumArtUrl)
                 putSoundCloudMetadata(this@toMediaItem)
                 youtubeId?.let { putString(EXTRA_TRACK_YOUTUBE_ID, it) }
                 if (durationMs > 0) putLong(EXTRA_TRACK_DURATION_MS, durationMs)
@@ -5495,6 +5498,19 @@ internal fun rebuiltTrackSource(extras: Bundle?, youtubeId: String?): com.stash.
 
 /** A cloud song's file format, for Now Playing's quality line (its Room row's truth). */
 internal const val EXTRA_CLOUD_FILE_FORMAT = "stash_cloud_file_format"
+
+/**
+ * A song's cover as a web address, when its item's artwork is the cover file kept on the phone
+ * (#928: a downloaded song's cover shows offline from its file). Discord's presence can only show a
+ * web address, so it reads this one ([putRemoteArt]).
+ */
+internal const val EXTRA_REMOTE_ART_URL = "stash_remote_art_url"
+
+/** Puts [url] as [EXTRA_REMOTE_ART_URL] when the item's [artwork] is something else (a file) and [url] is a web address. */
+internal fun Bundle.putRemoteArt(artwork: String?, url: String?) {
+    if (url.isNullOrBlank() || artwork == url) return
+    if (url.startsWith("https://") || url.startsWith("http://")) putString(EXTRA_REMOTE_ART_URL, url)
+}
 
 /**
  * The [com.stash.core.model.Track.id] the queue shows for this item (the repository's rebuilt Track): its [EXTRA_TRACK_ID] when
