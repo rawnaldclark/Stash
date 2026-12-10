@@ -350,6 +350,8 @@ private fun StashNavGraph(
                             thumbnailUrl = album.thumbnailUrl,
                             year = album.year,
                             source = album.source,
+                            // A Qobuz album from the Albums row: #481's YouTube Music copy needs its length.
+                            qobuzTrackCount = album.trackCount,
                         ),
                     )
                 },

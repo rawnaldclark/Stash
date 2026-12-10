@@ -95,6 +95,7 @@ import com.stash.core.ui.components.ArtistAvatarCard
 import com.stash.core.ui.components.SectionHeader
 import com.stash.core.ui.components.ShimmerPlaceholder
 import com.stash.core.ui.theme.StashTheme
+import com.stash.data.ytmusic.model.AlbumSource
 import com.stash.data.ytmusic.model.AlbumSummary
 import com.stash.data.ytmusic.model.ArtistSummary
 import com.stash.data.ytmusic.model.MoodTile
@@ -500,9 +501,9 @@ private fun RecentSearchThumb(entry: RecentSearch) {
 
 /**
  * Renders the four-section Search result body — Top / Songs / Artists /
- * Albums, in that fixed order. Empty sections are simply skipped by the
- * backing [YTMusicApiClient.searchAll] parser, so this composable only
- * needs to pattern-match the kinds it actually receives.
+ * Albums, in that fixed order. Empty sections are simply left out by
+ * [SearchMerge], so this composable only needs to pattern-match the kinds
+ * it actually receives.
  */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 @Composable
@@ -647,12 +648,15 @@ private fun SectionedResultsList(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp),
                         ) {
-                            items(section.albums, key = { it.id }) { a ->
+                            // Keyed by catalog too: the row mixes YouTube Music's albums and Qobuz's.
+                            items(section.albums, key = { "${it.source}:${it.id}" }) { a ->
                                 AlbumSquareCard(
                                     title = a.title,
                                     artist = a.artist,
                                     thumbnailUrl = a.thumbnailUrl,
                                     year = a.year,
+                                    // Qobuz's catalog is lossless: its cards wear Home's FLAC badge.
+                                    isLossless = a.source == AlbumSource.QOBUZ,
                                     onClick = { onAlbumClick(a) },
                                 )
                             }
