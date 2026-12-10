@@ -4022,9 +4022,14 @@ class PlayerRepositoryImpl @Inject constructor(
             }
         }
 
-        /** The extractor has read the stream: an add-on stream's badge now says what it found ([withPlayedFormat]). */
+        /**
+         * The extractor has read the stream: an add-on stream's badge now says what it found ([withPlayedFormat]),
+         * and a song whose audio this phone can't decode is found here, the only place it shows ([checkUndecodableSoon]).
+         */
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-            controllerDeferred?.let { updateState(it) }
+            val controller = controllerDeferred ?: return
+            updateState(controller)
+            if (controller.playWhenReady && undecodableAudioFormat(tracks) != null) checkUndecodableSoon()
         }
 
         /**
@@ -4050,11 +4055,16 @@ class PlayerRepositoryImpl @Inject constructor(
          * [PlayerState.playWhenReady] stayed true and the play/pause button kept showing Pause.
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            controllerDeferred?.let { updateState(it) }
+            val controller = controllerDeferred ?: return
+            updateState(controller)
+            // Play on a paused song whose audio can't be decoded: it would only "play" in silence.
+            if (playWhenReady && undecodableAudioFormat(controller.currentTracks) != null) checkUndecodableSoon()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) {
+            // A song whose audio can't be decoded "plays" in silence ([undecodableAudioFormat]): nothing was heard,
+            // so it doesn't end a run of songs that couldn't play, or each one would start the count (and its notice) again.
+            if (isPlaying && controllerDeferred?.let { undecodableAudioFormat(it.currentTracks) } == null) {
                 cascadeGuard.onPlaybackStarted()
             }
             controllerDeferred?.let { updateState(it) }
@@ -4215,6 +4225,9 @@ class PlayerRepositoryImpl @Inject constructor(
                     val failedIndex = controller.currentMediaItemIndex
                     val failedId = current.mediaMetadata.extras
                         ?.getLong(EXTRA_TRACK_ID, -1L)
+                    // Read now: the format the error is about is the failed song's, whatever the player shows later.
+                    val formatError = isUnplayableFormatError(error.errorCode)
+                    val codec = if (formatError) codecToBlame(error.errorCode, controller.currentTracks) else null
                     scope.launch {
                         val recovered = recoverLocalFailureAsStream(
                             controller = controller,
@@ -4229,15 +4242,7 @@ class PlayerRepositoryImpl @Inject constructor(
                                 controller.currentMediaItemIndex == failedIndex &&
                                 (failedId == null || activeId == failedId)
                             ) {
-                                if (cascadeGuard.onLocalSkip(controller.mediaItemCount)) {
-                                    // Every song in the queue failed in a row: stop
-                                    // instead of cycling (see onLocalSkip).
-                                    note("LOCAL: every queued file failed, paused")
-                                    controller.pause()
-                                    _userMessages.tryEmit("None of the songs in this queue can play right now.")
-                                } else {
-                                    controller.recoverOrStop(resume)
-                                }
+                                skipUnplayable(controller, resume, failingTitle, formatError, codec, ::note)
                             }
                         }
                     }
@@ -4475,6 +4480,97 @@ class PlayerRepositoryImpl @Inject constructor(
         controller.prepare()
         if (resume) controller.play()
         return true
+    }
+
+    /**
+     * Moves past a song that couldn't play and won't from anywhere else (a local file with no stream to fall back on, or
+     * audio this phone can't decode), or pauses once [cascadeGuard] says the run of them has gone on long enough: the
+     * whole queue, or [StreamErrorCascadeGuard.LOCAL_SKIP_LIMIT] in a row. Never without a word when the song's format
+     * was the reason ([formatFailure]): the run's first such skip says so, naming [codec] when the phone can't decode
+     * that format at all (#1018). [note] records the stop in the diagnostics bundle.
+     */
+    private fun skipUnplayable(
+        controller: MediaController,
+        resume: Boolean,
+        title: String?,
+        formatFailure: Boolean,
+        codec: String?,
+        note: (String) -> Unit,
+    ) {
+        val queueSize = controller.mediaItemCount
+        if (cascadeGuard.onLocalSkip(queueSize)) {
+            // A run of songs that couldn't play: stop instead of racing through the queue (see onLocalSkip).
+            val run = cascadeGuard.consecutiveLocalSkipCount
+            note("LOCAL: $run in a row failed, paused")
+            controller.pause()
+            _userMessages.tryEmit(UnplayableMessages.stopped(run, queueSize, codec))
+            return
+        }
+        if (formatFailure && cascadeGuard.firstNoticeInRun()) {
+            _userMessages.tryEmit(UnplayableMessages.skipped(codec, title))
+        }
+        controller.recoverOrStop(resume)
+    }
+
+    /** A [checkUndecodable] is posted and hasn't run yet: the events of one update ask for it once. */
+    private var undecodableCheckPending = false
+
+    /**
+     * Runs [checkUndecodable] on the main looper's next turn, once the update that found the song's tracks (or pressed
+     * play) has reached every listener: acting inside it would move the player on while its other callbacks still
+     * describe the song being left.
+     */
+    private fun checkUndecodableSoon() {
+        if (undecodableCheckPending) return
+        undecodableCheckPending = true
+        scope.launch {
+            undecodableCheckPending = false
+            controllerDeferred?.let { checkUndecodable(it) }
+        }
+    }
+
+    /**
+     * The song the player is on, while it should be playing, has audio this phone can't decode ([undecodableAudioFormat]).
+     * Media3 raises no error for it: it would "play" in silence to its end, and then the next such song (#1018). It is
+     * dealt with as a file that failed to decode: a downloaded song streams instead when it may (as
+     * [recoverLocalFailureAsStream] decides), anything else is skipped, with a word, and a run of them stops
+     * ([skipUnplayable]). A paused one waits: it is checked again when play is pressed.
+     */
+    internal fun checkUndecodable(controller: MediaController) {
+        if (listenTogetherOwnsQueue || playsOnBrowser) return
+        if (!controller.playWhenReady) return
+        val format = undecodableAudioFormat(controller.currentTracks) ?: return
+        val current = controller.currentMediaItem ?: return
+        val codec = codecDisplayName(format)
+        val title = current.mediaMetadata.title?.toString()
+        val scheme = current.localConfiguration?.uri?.scheme
+        val trackId = current.mediaMetadata.extras?.getLong(EXTRA_TRACK_ID, 0L)?.takeIf { it != 0L }
+        val origin = current.mediaMetadata.extras?.getString(EXTRA_STREAM_ORIGIN)
+        val local = classifyPlaybackError(scheme) == PlaybackErrorPolicy.LOCAL_SKIP
+        // No exception exists for it: the diagnostics bundle gets the code Media3 gives a format no decoder takes.
+        fun note(branch: String) = diagnosticsLog.recordError(
+            trackId,
+            PlaybackException("No decoder for ${format.sampleMimeType}", null, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED),
+            branch, origin, scheme,
+        )
+        note(if (local) "UNDECODABLE $codec (stream instead, or skip)" else "UNDECODABLE $codec (skip)")
+        Log.w(TAG, "'$title' has audio this phone can't decode (${format.sampleMimeType}); it is not played in silence")
+        if (!local) {
+            skipUnplayable(controller, resume = true, title, formatFailure = true, codec, ::note)
+            return
+        }
+        val index = controller.currentMediaItemIndex
+        scope.launch {
+            if (recoverLocalFailureAsStream(controller, current, index, resume = true)) return@launch
+            // Still on that song, from that file (no tap or skip since, and no stream put in its place by a check
+            // that overlapped this one): it moves on.
+            val active = controller.currentMediaItem
+            if (controller.currentMediaItemIndex == index && active?.mediaId == current.mediaId &&
+                active.localConfiguration?.uri == current.localConfiguration?.uri
+            ) {
+                skipUnplayable(controller, resume = controller.playWhenReady, title, formatFailure = true, codec, ::note)
+            }
+        }
     }
 
     /**
