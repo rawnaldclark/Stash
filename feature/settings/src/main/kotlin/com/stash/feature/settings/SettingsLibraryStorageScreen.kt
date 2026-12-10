@@ -778,6 +778,12 @@ fun SettingsLibraryStorageScreen(
         }
 
         SettingsGroupCard(rows = storageRows)
+        // The streamed-song cache: its limit, its size, Clear. Downloads are only shown for scale.
+        Spacer(Modifier.height(12.dp))
+        StreamCacheCard(
+            downloadsBytes = uiState.totalStorageBytes,
+            downloadsOnPhone = externalTree == null,
+        )
         if (showLayoutSheet) {
             SettingsChoiceSheet(
                 title = stringResource(R.string.settings_storage_folder_structure_label),

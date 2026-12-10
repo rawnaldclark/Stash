@@ -145,6 +145,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_web_link_action_unlink_everything), SettingsPage.YOUR_STASH, listOf("unlink", "disconnect", "web player")),
         SettingsSearchEntry(s(R.string.settings_cloud_folders_section_title), SettingsPage.LIBRARY, listOf("rescan", "dropbox", "onedrive")),
         SettingsSearchEntry(s(R.string.settings_storage_used_label), SettingsPage.LIBRARY, listOf("space", "size")),
+        SettingsSearchEntry(s(R.string.settings_cache_limit_title), SettingsPage.LIBRARY, listOf("cache", "clear cache", "storage", "data", "offline", "replay", "streamed songs", "space")),
         // Appearance
         SettingsSearchEntry(s(R.string.settings_theme_section), SettingsPage.APPEARANCE, listOf("dark mode", "light mode", "night", "system")),
         SettingsSearchEntry(s(R.string.settings_amoled_title), SettingsPage.APPEARANCE, listOf("oled", "black", "dark")),
