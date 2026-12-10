@@ -1087,7 +1087,8 @@ private fun RecentlyDownloadedRail(
                 com.stash.core.ui.components.AlbumSquareCard(
                     title = track.title,
                     artist = track.artist,
-                    thumbnailUrl = track.albumArtUrl,
+                    // The cover kept on the phone first, as every song row draws it: offline the URL may show nothing (#928).
+                    thumbnailUrl = track.albumArtPath ?: track.albumArtUrl,
                     year = null,
                     isLossless = track.fileFormat.equals("flac", ignoreCase = true),
                     onClick = { onTrackClick(track) },

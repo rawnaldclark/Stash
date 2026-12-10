@@ -71,6 +71,24 @@ data class TrackPathRow(
     @androidx.room.ColumnInfo(name = "file_path") val filePath: String,
 )
 
+/**
+ * A downloaded song's file and its two covers, for the pass that keeps a copy of every downloaded
+ * song's cover on the phone ([TrackDao.downloadedArtAfter]).
+ */
+data class DownloadedArtRow(
+    val id: Long,
+    @androidx.room.ColumnInfo(name = "file_path") val filePath: String,
+    @androidx.room.ColumnInfo(name = "album_art_url") val albumArtUrl: String?,
+    @androidx.room.ColumnInfo(name = "album_art_path") val albumArtPath: String?,
+)
+
+/** One write of [TrackDao.setAlbumArtPaths]: [trackId]'s cover becomes [path] if it is still [checkedPath]. */
+data class AlbumArtPathChange(
+    val trackId: Long,
+    val checkedPath: String?,
+    val path: String?,
+)
+
 /** A downloaded FLAC and the song's known length, for the one-time check for clips ([TrackDao.downloadedFlacsAfter]). */
 data class DownloadedFlacRow(
     val id: Long,
@@ -2635,6 +2653,82 @@ interface TrackDao {
      */
     @Query("SELECT COUNT(*) FROM tracks WHERE file_path = :filePath AND id != :trackId")
     suspend fun countOtherTracksWithFilePath(filePath: String, trackId: Long): Int
+
+    /**
+     * How many OTHER tracks record [path] as their cover file. The songs of one album share one
+     * cover file (cloud songs' and downloaded songs' covers are named by their content), so a
+     * song's cover is deleted only with the last song that shows it (#928).
+     */
+    @Query("SELECT COUNT(*) FROM tracks WHERE album_art_path = :path AND id != :trackId")
+    suspend fun countOtherTracksWithArtPath(path: String, trackId: Long): Int
+
+    /**
+     * Downloaded songs after [afterId] (by id, at most [limit]) with their covers, for
+     * the pass that keeps a copy of each one's cover on the phone (#928). [everyRow] false reads only
+     * the songs with no cover file recorded; true reads every downloaded song, to find covers
+     * that have gone missing or live where Android may delete them.
+     */
+    @Query(
+        """
+        SELECT id, file_path, album_art_url, album_art_path FROM tracks
+        WHERE id > :afterId
+          AND is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND file_path != ''
+          AND (:everyRow OR album_art_path IS NULL OR album_art_path = '')
+        ORDER BY id
+        LIMIT :limit
+        """
+    )
+    suspend fun downloadedArtAfter(afterId: Long, limit: Int, everyRow: Boolean): List<DownloadedArtRow>
+
+    /**
+     * How many downloaded songs record no cover file. It changes when a download of any kind
+     * lands, so the cover pass watches it to run after each one (#928).
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM tracks
+        WHERE is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND file_path != ''
+          AND (album_art_path IS NULL OR album_art_path = '')
+        """
+    )
+    fun observeDownloadedWithoutArtCount(): Flow<Int>
+
+    /**
+     * Records [path] (null: none) as [trackId]'s cover file, but only while the row still
+     * records [checkedPath], the cover the pass looked at: anything else that wrote it meanwhile
+     * wins. Returns the rows written, 0 or 1.
+     */
+    @Query("UPDATE tracks SET album_art_path = :path WHERE id = :trackId AND album_art_path IS :checkedPath")
+    suspend fun setAlbumArtPathIf(trackId: Long, checkedPath: String?, path: String?): Int
+
+    /**
+     * [setAlbumArtPathIf] for each change, in one transaction: the library's lists read the
+     * table again once, not once per song. Returns the rows written.
+     */
+    @Transaction
+    suspend fun setAlbumArtPaths(changes: List<AlbumArtPathChange>): Int {
+        var written = 0
+        for (c in changes) written += setAlbumArtPathIf(c.trackId, c.checkedPath, c.path)
+        return written
+    }
+
+    /**
+     * Every cover file in a folder named [dirName] that a song or a playlist records, for the
+     * sweep that deletes the kept covers nothing records any more (#928): a song deleted by a
+     * sweep that doesn't look at covers leaves its cover behind.
+     */
+    @Query(
+        """
+        SELECT album_art_path FROM tracks WHERE album_art_path LIKE '%/' || :dirName || '/%'
+        UNION
+        SELECT art_url FROM playlists WHERE art_url LIKE '%/' || :dirName || '/%'
+        """
+    )
+    suspend fun artPathsIn(dirName: String): List<String>
 
     @Query("UPDATE tracks SET youtube_id = :youtubeId WHERE id = :trackId")
     suspend fun updateYoutubeId(trackId: Long, youtubeId: String)
