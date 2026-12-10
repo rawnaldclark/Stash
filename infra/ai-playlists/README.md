@@ -35,7 +35,10 @@ database, `infra/lossless-quota/migrations/0003_ai_usage.sql`). No request or an
 ## Limits
 
 - One supporter: `AI_MONTHLY_MICROS` a month (5,000,000 = $5).
-- Everyone together: `AI_GLOBAL_MONTHLY_MICROS` a month (100,000,000 = $100).
+- Everyone together: `AI_GLOBAL_MONTHLY_MICROS` a month (60,000,000 = $60).
+- A listener who is not a supporter: `AI_FREE_PLAYLISTS` playlists a week (3), from `AI_FREE_MODEL`, no changes. Weeks
+  start on Monday, 00:00 UTC. All of them together: `AI_FREE_GLOBAL_MICROS` a month (40,000,000 = $40). Their
+  weekly counts are kept in `ai_usage` under a week key (`2026-12-07w`) in the `month` column.
 - "N left" counts one playlist as 12.5 cents. Measured 2026-12-08 on Claude Opus 5.5: a first answer about 10 cents,
   a change or a top-up 4 to 5 cents.
 

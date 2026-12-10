@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 /** Which part of the screen is showing. */
 enum class Stage { Loading, Offer, First, Ask, Building, Result }
 
-/** Why supporting is offered: playlists are for supporters only, the month's free ones are used, or a change was asked for. */
+/** Why supporting is offered: playlists are for supporters only, the week's free ones are used, or a change was asked for. */
 enum class OfferWhy { Gate, Limit, Change }
 
 /** Whose songs the playlist is made of: the listener's own, both, or only ones new to them. */
@@ -131,7 +131,7 @@ data class MadeForYouUiState(
     val making: Making = Making(),
     val message: String? = null,
     val claim: Claim? = null,
-    /** Not a supporter: a few playlists a month, and no changes to them. */
+    /** Not a supporter: a few playlists a week, and no changes to them. */
     val free: Boolean = false,
     /** The shown playlist was one of the free ones. */
     val madeFree: Boolean = false,

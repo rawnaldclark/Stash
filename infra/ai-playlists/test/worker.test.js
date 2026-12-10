@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import worker, { cleaned, costMicros, hooks } from "../src/index.js";
+import worker, { cleaned, costMicros, hooks, weekOf } from "../src/index.js";
 import { messageRequest, playlistOf, userMessage } from "../src/prompt.js";
 import { keypair, pass, token as supporterToken, tidOf } from "./entitlement-keys.js";
 
@@ -316,7 +316,7 @@ test("a plan names artists and no songs; the playlist asked for with songs to ch
     assert.equal(db.prepare("SELECT n FROM ai_usage WHERE subject = 'all'").get().n, 2, "both calls are counted");
 });
 
-test("a listener who is not a supporter gets a few playlists a month from the smaller model, and no changes", async () => {
+test("a listener who is not a supporter gets a few playlists a week from the smaller model, and no changes", async () => {
     const db = quotaDb();
     const free = { AI_FREE_PLAYLISTS: "2" };
     const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -333,8 +333,9 @@ test("a listener who is not a supporter gets a few playlists a month from the sm
 
     await withAsk(plan, async (asked) => {
         const r = await ask({ plan: true });
+        // The week turns on Monday, 00:00 UTC.
         const now = new Date();
-        const resets_at = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) / 1000);
+        const resets_at = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7) + 7) / 1000);
         assert.deepEqual([r.status, (await r.json()).allowance], [200, { left: 1, of: 2, resets_at, free: true }]);
         assert.equal(asked[0].model, "claude-haiku-5-5");
         assert.equal((await ask({ change: "Longer", prior: [song("Halah", "Mazzy Star")] })).status, 403);
@@ -351,8 +352,9 @@ test("a listener who is not a supporter gets a few playlists a month from the sm
         // Another install on the same address still has its own.
         assert.equal((await ask({ balance: "mine" }, "1f8fad5bd9cb469fa16570867728950e")).status, 200);
     });
-    const month = new Date().toISOString().slice(0, 7);
-    const row = (s) => ({ ...db.prepare("SELECT micros, n FROM ai_usage WHERE month = ? AND subject = ?").get(month, s) });
+    // The listener's own counts are the week's; what everyone costs together is the month's.
+    const month = new Date().toISOString().slice(0, 7), week = weekOf(Date.now());
+    const row = (s) => ({ ...db.prepare("SELECT micros, n FROM ai_usage WHERE month = ? AND subject = ?").get(s === "free" ? month : week, s) });
     const key = id.replace(/-/g, "");
     assert.deepEqual(row("fs:" + key), { micros: 0, n: 2 });
     // Haiku's prices: 10,000 in and 1,000 out, then two answers of 10,000 in and 4,000 out.
@@ -360,6 +362,13 @@ test("a listener who is not a supporter gets a few playlists a month from the sm
     assert.equal(row("free").micros, 1500 + 3000 * 3);
     assert.equal(db.prepare("SELECT COUNT(*) AS c FROM ai_usage WHERE subject = 'all' OR subject LIKE 't:%'").get().c, 0, "nothing of it counts as a supporter's");
     assert.equal(db.prepare("SELECT n FROM ai_usage WHERE subject LIKE 'fi:%'").get().n, 3, "three playlists from this address");
+
+    // Last week's playlists do not count: the listener has this week's again.
+    db.prepare("UPDATE ai_usage SET month = '2020-01-06w' WHERE month = ?").run(week);
+    await withAsk(made, async () => {
+        const r = await ask({ balance: "mine" });
+        assert.deepEqual([r.status, (await r.json()).allowance.left], [200, 1]);
+    });
 
     // Everyone's free month is full.
     await withAsk(made, async (asked) => {
@@ -392,4 +401,12 @@ test("only a pass that still holds makes a supporter's playlist: a supporter tok
         await ask({ "X-Stash-Pass": pass(privateKey, { sub }) });
         assert.equal(db.prepare("SELECT n FROM ai_usage WHERE subject = ?").get("t:" + sub).n, 2);
     });
+});
+
+test("a free listener's week starts on Monday, 00:00 UTC", () => {
+    assert.equal(weekOf(Date.UTC(2026, 11, 7, 0, 0, 0)), "2026-12-07w", "Monday itself");
+    assert.equal(weekOf(Date.UTC(2026, 11, 10, 15, 0, 0)), "2026-12-07w", "a Thursday");
+    assert.equal(weekOf(Date.UTC(2026, 11, 13, 23, 59, 59)), "2026-12-07w", "Sunday night");
+    assert.equal(weekOf(Date.UTC(2026, 11, 14, 0, 0, 0)), "2026-12-14w", "the next Monday");
+    assert.equal(weekOf(Date.UTC(2027, 0, 1, 12, 0, 0)), "2026-12-28w", "a week that crosses the year");
 });

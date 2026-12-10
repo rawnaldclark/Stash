@@ -26,7 +26,7 @@ import okio.BufferedSource
 /** Where the playlists Worker is (infra/ai-playlists); from the app's BuildConfig, so `core:data` never reads it. */
 data class MadeForYouConfig(val baseUrl: String)
 
-/** What a listener has left this month, counted in playlists. [free]: not a supporter, so a few, and no changes. */
+/** What a listener has left, counted in playlists: this month for a supporter, this week when [free] (not a supporter: a few, and no changes). */
 @Serializable
 data class Allowance(val left: Int = 0, val of: Int = 0, @SerialName("resets_at") val resetsAt: Long = 0, val free: Boolean = false)
 

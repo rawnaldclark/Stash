@@ -186,12 +186,12 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
             Spacer(Modifier.weight(1f))
             state.allowance?.takeIf { state.stage == Stage.Ask || state.stage == Stage.Result }?.let { a ->
                 val words = when {
-                    a.free && state.stage == Stage.Ask -> "${a.left} of ${a.of} free this month"
+                    a.free && state.stage == Stage.Ask -> "${a.left} of ${a.of} free this week"
                     a.free -> "${a.left} free left"
                     state.stage == Stage.Ask -> "${a.left} left this month"
                     else -> "${a.left} left"
                 }
-                Text(words, style = MaterialTheme.typography.bodySmall, color = Soft, modifier = Modifier.semantics { contentDescription = "${a.left} ${if (a.free) "free " else ""}playlists left this month" })
+                Text(words, style = MaterialTheme.typography.bodySmall, color = Soft, modifier = Modifier.semantics { contentDescription = "${a.left} ${if (a.free) "free " else ""}playlists left this ${if (a.free) "week" else "month"}" })
             }
         }
         state.message?.let { m ->
@@ -257,8 +257,8 @@ private fun Offer(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             } else {
                 val of = state.allowance?.of?.takeIf { it > 0 } ?: 3
                 val word = listOf("", "one", "two", "three", "four", "five", "six").getOrNull(of) ?: of.toString()
-                Kick("$of of $of made this month")
-                Text("That's this month's $word.", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
+                Kick("$of of $of made this week")
+                Text("That's this week's $word.", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
                 Text(
                     "${word.replaceFirstChar(Char::uppercase)} more on ${MadeForYouViewModel.resetDay(state.allowance)}. The ones you made are in your Library, and they play as often as you like.",
                     style = body, color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
