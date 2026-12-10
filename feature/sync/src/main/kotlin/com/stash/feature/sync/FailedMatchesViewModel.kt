@@ -1132,7 +1132,7 @@ class FailedMatchesViewModel @Inject constructor(
         manualSearchJob = viewModelScope.launch {
             val youTube = async { searchAllOfYouTube(words) }
             val music = searchYouTubeMusic(words)
-            val musicRows = manualSearchMatches(music.orEmpty(), emptyList(), exclude)
+            val musicRows = manualSearchMatches(music.orEmpty(), emptyList(), exclude, words)
             val musicOwned = ownedByOtherTracks(trackId, musicRows)
             updateManualSearch(generation) {
                 it.copy(
@@ -1141,7 +1141,7 @@ class FailedMatchesViewModel @Inject constructor(
                 )
             }
             val videos = youTube.await()
-            val allRows = manualSearchMatches(music.orEmpty(), videos, exclude)
+            val allRows = manualSearchMatches(music.orEmpty(), videos, exclude, words)
             // YouTube Music's rows were checked above; the same answer for them
             // keeps the rows on screen where they are.
             val owned = musicOwned + ownedByOtherTracks(trackId, allRows.drop(musicRows.size))

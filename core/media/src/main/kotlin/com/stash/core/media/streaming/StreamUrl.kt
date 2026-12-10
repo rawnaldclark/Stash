@@ -82,3 +82,11 @@ data class StreamUrl(
  * played this time, never picked up from [StreamUrlCache] by a later play.
  */
 val StreamUrl.forThisPlayOnly: Boolean get() = losslessBusyUntilMs != null
+
+/**
+ * A busy fallback ([forThisPlayOnly]) whose busy time is over at [nowMs] (the wall clock
+ * [StreamUrl.losslessBusyUntilMs] is in): the lossless source may be asked again, past the relay's
+ * own time by [BusyLookAhead.GRACE_MS], as the look-ahead asks it. False for every other stream.
+ */
+fun StreamUrl.busyTimeOverAt(nowMs: Long): Boolean =
+    losslessBusyUntilMs?.let { nowMs >= it + BusyLookAhead.GRACE_MS } ?: false

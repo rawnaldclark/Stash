@@ -1,6 +1,8 @@
 package com.stash.data.download.matching
 
 import com.stash.core.common.ArtUrlUpgrader
+import com.stash.core.common.VersionWords
+import com.stash.core.common.YouTubeSongTitle
 import com.stash.core.model.YouTubeVideoId
 import com.stash.data.download.ytdlp.YtDlpSearchResult
 import com.stash.data.ytmusic.model.SearchResultSection
@@ -85,6 +87,11 @@ fun manualSearchQuery(artist: String, title: String): String =
  * is wrong), rows without a YouTube video id or a title, podcast episodes, and
  * all-of-YouTube rows without a length ([YtDlpSearchResult.toManualMatch]).
  *
+ * Within each search's rows, a version the [query] doesn't ask for ("Slowed +
+ * Reverb", "Sped Up", "Live", "Remix": [VersionWords]) goes after the rest
+ * (#971: slowed and reverb uploads, often released as songs themselves, came
+ * before the original recording). Nothing is left out for it.
+ *
  * All of YouTube only ever adds rows below: its answer comes seconds after
  * YouTube Music's, and the rows already on screen must not move under the
  * listener's finger.
@@ -93,14 +100,17 @@ fun manualSearchMatches(
     youTubeMusic: List<SearchResultSection>,
     allOfYouTube: List<YtDlpSearchResult>,
     excludeVideoId: String?,
+    query: String = "",
 ): List<ManualMatch> {
     val listed = HashSet<String>()
     fun ManualMatch.isNew(): Boolean =
         candidate.videoId != excludeVideoId && listed.add(candidate.videoId)
 
+    // Read from all the words typed, so "get lucky slowed" asks for the slowed one.
+    val asked = VersionWords.of(query)
     val music = youTubeMusic.tracks().mapNotNull { it.toManualMatch()?.takeIf { match -> match.isNew() } }
     val youTube = allOfYouTube.mapNotNull { it.toManualMatch()?.takeIf { match -> match.isNew() } }
-    return music.songsFirst() + youTube.songsFirst()
+    return music.inScanOrder(asked) + youTube.inScanOrder(asked)
 }
 
 /** YouTube Music's name for a song from a release ([TrackSummary.musicVideoType]). */
@@ -120,10 +130,20 @@ private fun List<SearchResultSection>.tracks(): List<TrackSummary> = flatMap { s
     }
 }
 
-private fun List<ManualMatch>.songsFirst(): List<ManualMatch> {
-    val (songs, videos) = partition { it.isSong }
-    return songs + videos
-}
+/**
+ * Songs before videos, and both before the rows that name a version [asked]
+ * doesn't (songs first among those too). Otherwise in the search's own order.
+ */
+private fun List<ManualMatch>.inScanOrder(asked: Set<String>): List<ManualMatch> =
+    sortedWith(compareBy<ManualMatch> { it.namesVersionNotAsked(asked) }.thenBy { !it.isSong })
+
+/**
+ * Whether the row's title names a performance word ([VersionWords]) that [asked]
+ * doesn't. The title is read as YouTube writes them ([YouTubeSongTitle]), so the
+ * "Artist - " of "Oasis - Live Forever" is the artist, not a "Live" version.
+ */
+private fun ManualMatch.namesVersionNotAsked(asked: Set<String>): Boolean =
+    (VersionWords.of(YouTubeSongTitle.parse(candidate.title, candidate.artist).version) - asked).isNotEmpty()
 
 /**
  * A YouTube Music row as a candidate. A row without a type counts as a song:

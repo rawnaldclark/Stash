@@ -62,7 +62,7 @@ internal object AlbumResponseParser {
         for (section in secondarySections) {
             val obj = section.asObject() ?: continue
             obj["musicShelfRenderer"]?.asObject()?.let { shelf ->
-                if (tracks.isEmpty()) tracks = parseTracksFromShelf(shelf, fallbackArtist = artist)
+                if (tracks.isEmpty()) tracks = parseAlbumTracks(shelf, fallbackArtist = artist)
             }
             obj["musicCarouselShelfRenderer"]?.asObject()?.let { carousel ->
                 if (moreByArtist.isEmpty()) moreByArtist = parseAlbumsCarousel(carousel)
@@ -79,7 +79,7 @@ internal object AlbumResponseParser {
             for (section in singleColumnSections) {
                 val obj = section.asObject() ?: continue
                 obj["musicShelfRenderer"]?.asObject()?.let { shelf ->
-                    if (tracks.isEmpty()) tracks = parseTracksFromShelf(shelf, fallbackArtist = artist)
+                    if (tracks.isEmpty()) tracks = parseAlbumTracks(shelf, fallbackArtist = artist)
                 }
                 obj["musicCarouselShelfRenderer"]?.asObject()?.let { carousel ->
                     if (moreByArtist.isEmpty()) moreByArtist = parseAlbumsCarousel(carousel)
@@ -98,6 +98,21 @@ internal object AlbumResponseParser {
             moreByArtist = moreByArtist,
         )
     }
+
+    /**
+     * The album's songs, each by its album recording: a row that plays the song's music
+     * video takes the album song's id from its credits ([albumRowSongVideoId]), so the
+     * album plays, saves and likes what search finds (#971). The row's video type
+     * described the video and is dropped with it.
+     */
+    private fun parseAlbumTracks(shelf: JsonObject, fallbackArtist: String): List<TrackSummary> =
+        shelf["contents"]?.asArray().orEmpty().mapNotNull { item ->
+            val row = item.asObject()?.get("musicResponsiveListItemRenderer")?.asObject()
+                ?: return@mapNotNull null
+            val track = parseTrackSummaryFromListItem(row, fallbackArtist = fallbackArtist)
+                ?: return@mapNotNull null
+            albumRowSongVideoId(row)?.let { song -> track.copy(videoId = song, musicVideoType = null) } ?: track
+        }
 
     /**
      * In `musicResponsiveHeaderRenderer`, the artist lives in

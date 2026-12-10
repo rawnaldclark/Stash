@@ -23,8 +23,13 @@ package com.stash.core.media
  */
 class StreamErrorCascadeGuard(
     private val threshold: Int = 3,
+    /** The most local skips in a row before playback stops, however long the queue: see [onLocalSkip]. */
+    private val localSkipLimit: Int = LOCAL_SKIP_LIMIT,
 ) {
-    init { require(threshold >= 1) { "threshold must be >= 1, got $threshold" } }
+    init {
+        require(threshold >= 1) { "threshold must be >= 1, got $threshold" }
+        require(localSkipLimit >= 1) { "localSkipLimit must be >= 1, got $localSkipLimit" }
+    }
 
     private var consecutiveErrors: Int = 0
 
@@ -41,6 +46,12 @@ class StreamErrorCascadeGuard(
 
     /** Local-file skips since anything last played; see [onLocalSkip]. */
     private var consecutiveLocalSkips: Int = 0
+
+    /** The local skips counted since anything last played: what a stop after a run of them reports. */
+    val consecutiveLocalSkipCount: Int get() = consecutiveLocalSkips
+
+    /** This run of skips has already said why a song couldn't play; see [firstNoticeInRun]. */
+    private var noticeGiven: Boolean = false
 
     sealed class Verdict {
         /** Re-prepare the CURRENT item in place before considering a skip. */
@@ -75,22 +86,49 @@ class StreamErrorCascadeGuard(
      * prepare several times a second forever: hasNextMediaItem() is always
      * true there, and playWhenReady never dropped, so the idle stop never
      * armed either.
+     *
+     * A long queue stops sooner, after [localSkipLimit] in a row: a library
+     * of thousands whose files this phone can't decode (#1018: ALAC) would
+     * otherwise race through every one of them. A stream whose audio the
+     * phone can't decode is counted here too: that is the song's format, not
+     * a failing source, so it is no business of the streaming cascade.
      */
     fun onLocalSkip(queueSize: Int): Boolean {
         consecutiveLocalSkips += 1
-        return consecutiveLocalSkips >= queueSize.coerceAtLeast(1)
+        return consecutiveLocalSkips >= queueSize.coerceIn(1, localSkipLimit)
+    }
+
+    /**
+     * True the first time it is asked in a run of skips (nothing played since): the one time that
+     * run says why a song couldn't play. A run of skipped songs is one notice, not one per song.
+     */
+    fun firstNoticeInRun(): Boolean {
+        if (noticeGiven) return false
+        noticeGiven = true
+        return true
     }
 
     /** A track actually started playing — backend is alive; reset the skip count. */
     fun onPlaybackStarted() {
         consecutiveErrors = 0
         consecutiveLocalSkips = 0
+        noticeGiven = false
     }
 
     /** User did something deliberate (next/prev/seek/play) — rearm everything. */
     fun onUserTransport() {
         consecutiveErrors = 0
         consecutiveLocalSkips = 0
+        noticeGiven = false
         retriedItemKey = null
+    }
+
+    companion object {
+        /**
+         * Local skips in a row that stop playback even when the queue is longer. Enough that a
+         * mixed library (some songs this phone can't play) rarely stops, few enough that a queue
+         * where nothing can play stops within seconds.
+         */
+        const val LOCAL_SKIP_LIMIT = 10
     }
 }

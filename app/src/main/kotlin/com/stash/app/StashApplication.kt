@@ -256,6 +256,10 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var losslessQuotaRefresher: com.stash.data.download.lossless.quota.LosslessQuotaRefresher
 
+    /** Keeps a copy of every downloaded song's cover on the phone, so covers show offline (#928). */
+    @Inject
+    lateinit var downloadedArtKeeper: com.stash.data.download.files.DownloadedArtKeeper
+
     /**
      * The add-ons the signed config turns on (`default_addons`) and the user's own: their kept
      * manifests at once (an offline cold start keeps the Tidal add-on), then a read whenever
@@ -506,6 +510,7 @@ class StashApplication : Application(), Configuration.Provider {
         // This install's own pass for Stash's Tidal add-on, once the add-on offers its check (anti-leech step 3).
         tidalInstallPass.start(applicationScope, signedDefaultAddons.unpassed, losslessConfigFetcher.refreshedAt)
         losslessQuotaRefresher.start(applicationScope)
+        downloadedArtKeeper.start(applicationScope)
         // A restore whose user picked a different library folder than the
         // backup's: it could not be written before the restart (the live
         // DataStore still held pre-restore values), so apply it now, through
