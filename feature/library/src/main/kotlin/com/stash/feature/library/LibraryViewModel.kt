@@ -1186,7 +1186,12 @@ class LibraryViewModel @Inject constructor(
             playerRepository.setQueue(
                 tracks,
                 startIndex = 0,
-                source = com.stash.core.model.PlaybackSource.Album(album.name, album.artist),
+                // The saved album's row: Home's "Your listening" plays it again from there.
+                source = com.stash.core.model.PlaybackSource.Album(
+                    album.name,
+                    album.artist,
+                    com.stash.core.model.PlaybackSource.savedAlbumId(album.playlistId),
+                ),
             )
         }
     }

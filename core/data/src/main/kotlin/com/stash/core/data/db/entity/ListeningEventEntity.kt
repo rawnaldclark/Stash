@@ -123,4 +123,32 @@ data class ListeningEventEntity(
      */
     @ColumnInfo(name = "listened_ms")
     val listenedMs: Long? = null,
+
+    /**
+     * v83: what the listen was played from, as the queue's "Playing from" named it when the song started
+     * ([com.stash.core.data.listening.PlayedFrom]): `album`, `playlist`, `mix`, `liked`, `artist`, `radio`,
+     * `search`, or `none` for anything else (a queue started from History, a single song, another app's queue).
+     * NULL on a row from before v83 and on a play from another device: those show as songs.
+     *
+     * This and the three columns after it stay on this phone: the mirror, the web library and every export
+     * read their own columns and never these, so no wire format changes.
+     */
+    @ColumnInfo(name = "played_from_kind")
+    val playedFromKind: String? = null,
+
+    /**
+     * v83: which one, to find it and play it again: a playlist's or mix's `playlists.id`; the Liked list's filter
+     * ("ALL"); an album streamed from its page, its catalog and browse id ("YOUTUBE:MPREb_…"). NULL for a
+     * library album (its [playedFromName] and [playedFromArtist] find it) and for the other kinds.
+     */
+    @ColumnInfo(name = "played_from_id")
+    val playedFromId: String? = null,
+
+    /** v83: its name when the song played: the album's or playlist's title, the artist, the radio station's label. */
+    @ColumnInfo(name = "played_from_name")
+    val playedFromName: String? = null,
+
+    /** v83: an album's artist (with [playedFromName], the album); NULL for every other kind. */
+    @ColumnInfo(name = "played_from_artist")
+    val playedFromArtist: String? = null,
 )

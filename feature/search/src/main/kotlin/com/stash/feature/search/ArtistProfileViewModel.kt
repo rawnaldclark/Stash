@@ -15,6 +15,7 @@ import com.stash.core.media.PlayerRepository
 import com.stash.core.media.actions.TrackActionsDelegate
 import com.stash.core.media.preview.LosslessUrlPrefetcher
 import com.stash.core.model.MusicSource
+import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Playlist
 import com.stash.core.model.RadioStartResult
 import com.stash.core.model.Track
@@ -296,7 +297,8 @@ class ArtistProfileViewModel @Inject constructor(
 
             var appended = popularTracks.size
             if (popularTracks.isNotEmpty()) {
-                playerRepository.setQueue(popularTracks, startIndex = 0)
+                // Play Artist plays from the artist: Home's "Your listening" shows its songs one by one.
+                playerRepository.setQueue(popularTracks, startIndex = 0, source = PlaybackSource.Artist(artistName))
             }
 
             val catalog = state.albums + state.singles
@@ -326,7 +328,7 @@ class ArtistProfileViewModel @Inject constructor(
                 }
 
                 if (appended == 0) {
-                    playerRepository.setQueue(albumTracks, startIndex = 0)
+                    playerRepository.setQueue(albumTracks, startIndex = 0, source = PlaybackSource.Artist(artistName))
                 } else {
                     playerRepository.addToQueue(albumTracks)
                 }

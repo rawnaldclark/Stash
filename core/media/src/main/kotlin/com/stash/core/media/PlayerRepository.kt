@@ -156,6 +156,14 @@ interface PlayerRepository {
     )
 
     /**
+     * What the song [trackId] is played from, for its listen ("Your listening" shows an album or a playlist as one
+     * card): the queue's source when the song came with it, [com.stash.core.model.PlaybackSource.Unknown] when it
+     * didn't (a song added to an album's queue with Play next, a queue another app such as Android Auto put in the
+     * player, a Listen Together session). The default trusts the queue's source; the real player checks.
+     */
+    fun playedFrom(trackId: Long): com.stash.core.model.PlaybackSource = playerState.value.source
+
+    /**
      * Covers learnt after the queue was set (Your record's songs come with their words only, their covers found as they play):
      * each queued track [arts] names by id that has no cover yet takes its URL, on the queue's rows and on the player's items,
      * the playing one and the media session's included. A track's own cover is never replaced. Nothing for tracks not queued.

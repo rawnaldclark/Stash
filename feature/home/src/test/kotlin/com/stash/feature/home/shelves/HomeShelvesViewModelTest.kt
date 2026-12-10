@@ -301,7 +301,7 @@ class HomeShelvesViewModelTest {
         vm.playAlbum(album)
         runCurrent()
         val queue = argumentCaptor<List<Track>>()
-        verifyBlocking(player) { setQueue(queue.capture(), eq(0), eq(PlaybackSource.Album("Bring Your Love", "Sabrina Carpenter"))) }
+        verifyBlocking(player) { setQueue(queue.capture(), eq(0), eq(PlaybackSource.Album("Bring Your Love", "Sabrina Carpenter", "YOUTUBE:MPREb_1"))) }
         assertThat(queue.firstValue.map { it.youtubeId }).isEqualTo(albumOrder)
         assertThat(queue.firstValue.all { it.source == MusicSource.YOUTUBE && it.isStreamable && it.album == "Bring Your Love" }).isTrue()
         // A row with no artist or cover takes the album's
@@ -317,7 +317,7 @@ class HomeShelvesViewModelTest {
         vm.playAlbum(album, shuffle = true)
         runCurrent()
         val queue = argumentCaptor<List<Track>>()
-        verifyBlocking(player) { setQueue(queue.capture(), eq(0), eq(PlaybackSource.Album("Bring Your Love", "Sabrina Carpenter"))) }
+        verifyBlocking(player) { setQueue(queue.capture(), eq(0), eq(PlaybackSource.Album("Bring Your Love", "Sabrina Carpenter", "YOUTUBE:MPREb_1"))) }
         assertThat(queue.firstValue.map { it.youtubeId }).containsExactlyElementsIn(albumOrder)
     }
 

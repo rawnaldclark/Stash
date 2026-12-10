@@ -683,6 +683,31 @@ class PlayerRepositoryImpl @Inject constructor(
     private var currentSource: com.stash.core.model.PlaybackSource =
         com.stash.core.model.PlaybackSource.Unknown
 
+    /**
+     * The songs (their queue ids) handed over with [currentSource]: a song among them was played from it
+     * ([playedFrom]). Set wherever [currentSource] is; empty where the source names no songs of its own.
+     */
+    @Volatile
+    private var sourceTrackIds: Set<Long> = emptySet()
+
+    /**
+     * [currentSource] when [trackId] came with it ([sourceTrackIds]), and for a source that isn't an album, a
+     * playlist or the Liked list, when it is in the queue at all (a radio grows, Play Artist adds albums after
+     * its first songs). Unknown for a song added to an album's or a playlist's queue from elsewhere, for a queue
+     * another controller put in the player (Android Auto, a media button's resumption: [currentQueueTracks] is
+     * still ours), and while Listen Together holds the player.
+     */
+    override fun playedFrom(trackId: Long): com.stash.core.model.PlaybackSource {
+        if (listenTogetherOwnsQueue) return com.stash.core.model.PlaybackSource.Unknown
+        val source = currentSource
+        if (trackId in sourceTrackIds) return source
+        val container = source is com.stash.core.model.PlaybackSource.Album ||
+            source is com.stash.core.model.PlaybackSource.Playlist ||
+            source is com.stash.core.model.PlaybackSource.Liked
+        if (!container && currentQueueTracks.any { it.id == trackId }) return source
+        return com.stash.core.model.PlaybackSource.Unknown
+    }
+
     private val _userMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(
         extraBufferCapacity = 4,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
@@ -992,6 +1017,8 @@ class PlayerRepositoryImpl @Inject constructor(
         // A new queue has a new end: its last song may seed a station even if it did before (an album played again).
         autoplayTriedTrackId = null
         currentSource = source
+        // The ids as asked; the build below swaps stream ids for library ids, and names those once it has them.
+        sourceTrackIds = requested.mapTo(HashSet()) { it.id }
         val generation = setQueueGeneration.incrementAndGet()
 
         val controller = ensureController() ?: return
@@ -1013,13 +1040,13 @@ class PlayerRepositoryImpl @Inject constructor(
         // 72,593-song library out of memory, and the player then sent them all to the session
         // and SystemUI. Everything here runs on IO: the identity check, the playability pass
         // (no disk access but the selected song's) and the items.
-        val built = withContext(Dispatchers.IO) {
+        val (queuedIds, built) = withContext(Dispatchers.IO) {
             // Synthetic stream ids (an artist page's or a YouTube album's songs) become library ids,
             // so the saved queue resumes after the app is closed (withQueueIdentity). A real id is a
             // pure check, no DB. Id 0 is left as it was: those callers persist their own tracks.
             val tracks = requested.map { if (it.id == 0L) it else it.withQueueIdentity() }
             val safeStart = startIndex.coerceIn(0, tracks.size - 1)
-            buildInitialQueue(tracks, safeStart, streamOk, shuffleOn)
+            tracks.mapTo(HashSet()) { it.id } to buildInitialQueue(tracks, safeStart, streamOk, shuffleOn)
         }
         // A later setQueue started while this one built (two quick taps, each its own
         // viewModelScope.launch): the first tap's selected-item SAF probe can be the slow one,
@@ -1028,6 +1055,8 @@ class PlayerRepositoryImpl @Inject constructor(
             Log.i(TAG, "setQueue: superseded by a later one while building, dropped")
             return
         }
+        // The songs as the player will name them (library ids), the ids as asked kept too.
+        sourceTrackIds = sourceTrackIds + queuedIds
         val items = built.items
         if (built.playableCount == 0) {
             _userMessages.tryEmit(if (streamOk) "Nothing in this queue is playable right now." else DOWNLOAD_MODE_MESSAGE)
@@ -1907,6 +1936,8 @@ class PlayerRepositoryImpl @Inject constructor(
         }
         _radioSeedLabel.value = seedLabel
         currentSource = com.stash.core.model.PlaybackSource.Radio(seedLabel)
+        // A station grows: its songs are the ones in the queue ([playedFrom]).
+        sourceTrackIds = emptySet()
         return RadioStartResult.Started
     }
 
@@ -1919,6 +1950,7 @@ class PlayerRepositoryImpl @Inject constructor(
         radioStation = null
         _radioSeedLabel.value = null
         currentSource = com.stash.core.model.PlaybackSource.Unknown
+        sourceTrackIds = emptySet()
     }
 
     /**
@@ -1973,6 +2005,8 @@ class PlayerRepositoryImpl @Inject constructor(
         librarySnapshot = emptyList()
         _radioSeedLabel.value = seed.title
         currentSource = com.stash.core.model.PlaybackSource.Radio(seed.title)
+        // The seed's own listen began under the queue before (the recorder reads it as the song starts).
+        sourceTrackIds = emptySet()
         return AutoplayRadioOutcome.Started
     }
 
@@ -3502,6 +3536,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // queue display whenever this track happens to be in it.
             currentQueueTracks = listOf(track)
             currentSource = com.stash.core.model.PlaybackSource.Unknown
+            sourceTrackIds = emptySet()
             playSingleMediaItem(result.mediaItem)
         }
         return result
@@ -3620,6 +3655,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // queue display falls back to the (one-item) timeline.
             currentQueueTracks = emptyList()
             currentSource = com.stash.core.model.PlaybackSource.Search
+            sourceTrackIds = setOf(trackId)
             playSingleMediaItem(result.mediaItem)
         }
         return result
