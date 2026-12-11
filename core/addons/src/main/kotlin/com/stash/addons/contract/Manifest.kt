@@ -1,4 +1,6 @@
 // Vendored from stash-addon-spec types/kotlin at 6de2370 (Stash Add-ons v1; these files last changed there in 43a5acc). Edit the spec, then copy it here again.
+// LOCAL EXTENSION of spec 6de2370, pending a spec update: the `album` and `track` routes (Resource.TRACK, Album.volumeCount/trackCount/complete,
+// Track.trackNumber/volumeNumber). Copy the spec again only after it carries these, or these edits are lost.
 package com.stash.addons.contract
 
 import kotlinx.serialization.SerialName
@@ -14,6 +16,7 @@ public enum class Resource(public val wire: String) {
     @SerialName("download") DOWNLOAD("download"),
     @SerialName("lyrics") LYRICS("lyrics"),
     @SerialName("album") ALBUM("album"),
+    @SerialName("track") TRACK("track"),
     @SerialName("artist") ARTIST("artist"),
     @SerialName("catalog") CATALOG("catalog"),
     @SerialName("quota") QUOTA("quota"),

@@ -38,6 +38,10 @@ data class AlbumDetail(
     val year: String?,
     val tracks: List<TrackSummary>,
     val moreByArtist: List<AlbumSummary>,
+    /** Discs the album has; the page puts a "Disc n" header before each when this is above 1. */
+    val discCount: Int = 1,
+    /** False when the source listed only the first part of a longer album (a Tidal album past 200 songs). */
+    val complete: Boolean = true,
 ) {
     companion object {
         /** [artist] when the album's header names no artist at all: the album page shows the card's instead. */

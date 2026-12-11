@@ -331,7 +331,7 @@ private fun StashNavGraph(
                 // as if tapped), and Accounts the way Sync's Re-authenticate opens it.
                 onNavigateToSync = { onNavigateToTab(TopLevelDestination.SYNC) },
                 onNavigateToSearch = { onNavigateToTab(TopLevelDestination.SEARCH) },
-                onOpenLink = { navController.navigate(LinkImportRoute(it)) },
+                onOpenLink = { navController.openMusicLink(it) },
                 onOpenPlaylistFile = { navController.navigate(PlaylistFileRoute(it)) },
                 onNavigateToAccounts = {
                     navController.navigate(SettingsRoute) {
@@ -345,7 +345,7 @@ private fun StashNavGraph(
         }
         composable<SearchRoute> { searchEntry ->
             SearchScreen(
-                onOpenLink = { navController.navigate(LinkImportRoute(it)) },
+                onOpenLink = { navController.openMusicLink(it) },
                 // Only from Search itself: two quick taps on two tiles open one page
                 onOpenMood = { tile ->
                     if (navController.currentBackStackEntry === searchEntry) navController.navigate(MoodRoute(tile.title, tile.params))

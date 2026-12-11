@@ -168,6 +168,8 @@ data class SearchAlbumRoute(
     // rows, the artist page's Qobuz albums). Qobuz sends no release type, so this
     // tells a single from an album. Defaulted like [source].
     val qobuzTrackCount: Int? = null,
+    // A Tidal link that named a song: its id, to scroll to (with a blank [browseId], the album is found from it).
+    val highlightTrack: String? = null,
 )
 
 /** "See all" Qobuz-playlist browse, filtered by the [genre] chip label ("All" = none). */
