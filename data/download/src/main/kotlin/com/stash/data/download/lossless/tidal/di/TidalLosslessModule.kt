@@ -1,6 +1,8 @@
 package com.stash.data.download.lossless.tidal.di
 
+import com.stash.core.data.discography.TidalAlbumFetcher
 import com.stash.data.download.lossless.LosslessSource
+import com.stash.data.download.lossless.tidal.TidalAlbumFetcherImpl
 import com.stash.data.download.lossless.tidal.TidalLosslessSource
 import dagger.Binds
 import dagger.Module
@@ -18,4 +20,8 @@ abstract class TidalLosslessModule {
     @Binds
     @IntoSet
     abstract fun bindTidalAsLosslessSource(impl: TidalLosslessSource): LosslessSource
+
+    /** The album page's Tidal albums (a pasted or shared Tidal link). */
+    @Binds
+    abstract fun bindTidalAlbumFetcher(impl: TidalAlbumFetcherImpl): TidalAlbumFetcher
 }

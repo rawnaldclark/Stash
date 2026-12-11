@@ -330,6 +330,8 @@ object AddonValidator {
             explicit = optBool(o, "explicit", path),
             artwork = artworkList(o, path, options),
             maxTier = optEnumString(o, "maxTier", path)?.let { enumOf(it, child(path, "maxTier"), Tier::fromWire) },
+            trackNumber = optInt(o, "trackNumber", path, 0, 10_000),
+            volumeNumber = optInt(o, "volumeNumber", path, 0, 1_000),
         )
     }
 
@@ -539,6 +541,9 @@ object AddonValidator {
             year = optInt(o, "year", "", 1000, 3000),
             artwork = artworkList(o, "", options),
             tracks = tracks(o["tracks"], "/tracks", options),
+            volumeCount = optInt(o, "volumeCount", "", 0, 1_000),
+            trackCount = optInt(o, "trackCount", "", 0, 100_000),
+            complete = optBool(o, "complete", ""),
         )
     }
 

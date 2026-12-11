@@ -39,7 +39,7 @@ class AlbumCacheTest {
     fun `miss fetches and caches`() = runTest {
         val api = mock<YTMusicApiClient>()
         whenever(api.getAlbum(eq("X"))).thenReturn(detail("X"))
-        val cache = AlbumCache(api, noFetcher)
+        val cache = AlbumCache(api, noFetcher, mock())
 
         val result = cache.get("X")
 
@@ -52,7 +52,7 @@ class AlbumCacheTest {
     fun `hit within TTL returns cached without second network call`() = runTest {
         val api = mock<YTMusicApiClient>()
         whenever(api.getAlbum(eq("X"))).thenReturn(detail("X"))
-        val cache = AlbumCache(api, noFetcher)
+        val cache = AlbumCache(api, noFetcher, mock())
 
         val first = cache.get("X")
         val second = cache.get("X")
@@ -71,7 +71,7 @@ class AlbumCacheTest {
 
         // Inject a clock we can advance.
         var fakeNow = 0L
-        val cache = object : AlbumCache(api, noFetcher) { override fun now() = fakeNow }
+        val cache = object : AlbumCache(api, noFetcher, mock()) { override fun now() = fakeNow }
 
         val got1 = cache.get("X")
         fakeNow = AlbumCache.TTL_MS + 1
@@ -88,7 +88,7 @@ class AlbumCacheTest {
         val a = detail("X")
         val b = a.copy(title = "T2")
         whenever(api.getAlbum(eq("X"))).thenReturn(a, b)
-        val cache = AlbumCache(api, noFetcher)
+        val cache = AlbumCache(api, noFetcher, mock())
 
         cache.get("X")
         cache.invalidate("X")
@@ -103,7 +103,7 @@ class AlbumCacheTest {
         val hang = CompletableDeferred<AlbumDetail>()
         // getAlbum is suspend — use doSuspendableAnswer (NOT thenAnswer, which can't call .await).
         whenever(api.getAlbum(eq("X"))).doSuspendableAnswer { hang.await() }
-        val cache = AlbumCache(api, noFetcher)
+        val cache = AlbumCache(api, noFetcher, mock())
 
         val j1 = async { cache.get("X") }
         val j2 = async { cache.get("X") }
@@ -125,7 +125,7 @@ class AlbumCacheTest {
         val nothing = detail("X").copy(title = "")
         val album = detail("X").copy(tracks = listOf(TrackSummary("v1", "Song", "A", "T", 200.0, null)))
         whenever(api.getAlbum(eq("X"))).thenReturn(nothing, album)
-        val cache = AlbumCache(api, noFetcher)
+        val cache = AlbumCache(api, noFetcher, mock())
 
         val failure = runCatching { cache.get("X") }.exceptionOrNull()
         assertTrue("got $failure", failure is IOException)
@@ -139,7 +139,7 @@ class AlbumCacheTest {
     fun `the least recently used album is evicted past the bound`() = runTest {
         val api = mock<YTMusicApiClient>()
         whenever(api.getAlbum(org.mockito.kotlin.any())).thenAnswer { detail(it.getArgument(0)) }
-        val cache = AlbumCache(api, noFetcher)
+        val cache = AlbumCache(api, noFetcher, mock())
 
         cache.get("first")
         cache.get("kept")
