@@ -19,6 +19,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,9 +106,13 @@ fun AlbumDiscoveryScreen(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     // A Tidal link that named a song: scroll to it once the album is there (the hero is the list's first item).
+    // Once per opened link: coming back to the page (a tab switch, a rotation) keeps the place the listener left it at.
+    var linkScrolled by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(state.highlightIndex, rows) {
+        if (linkScrolled) return@LaunchedEffect
         val at = state.highlightIndex?.let { rowPositionOfSong(rows, it) } ?: return@LaunchedEffect
         listState.scrollToItem(at + 1)
+        linkScrolled = true
     }
 
     Scaffold(
@@ -196,7 +202,9 @@ fun AlbumDiscoveryScreen(
                                     text = "Disc ${row.number}",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+                                    modifier = Modifier
+                                        .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
+                                        .semantics { heading() },
                                 )
                                 return@items
                             }

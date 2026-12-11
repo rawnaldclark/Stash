@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -155,7 +157,7 @@ fun SongRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.width(26.dp),
+                modifier = Modifier.widthIn(min = 26.dp),
             )
             Spacer(modifier = Modifier.width(6.dp))
         }
@@ -250,6 +252,8 @@ fun SongRow(
                     text = FROM_YOUR_LINK,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary,
+                    // The row already announces it as its state: said once, not twice.
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
             }
         }

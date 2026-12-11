@@ -79,6 +79,12 @@ class TidalLinksTest {
         assertNull(parse("https://nottidal.com/album/58990523"))
         assertNull(parse("https://tidal.com.evil.example/album/58990523"))
         assertNull(parse("ftp://tidal.com/album/58990523"))
+        assertNull(parse("https://user@tidal.com/album/58990523"))        // userinfo
+        assertNull(parse("https://user:pw@tidal.com/album/58990523"))
+        assertNull(parse("https://tidal.com:8443/album/58990523"))        // a port
+        assertNull(parse("https://tidal.com./album/58990523"))            // a trailing-dot host
+        assertNull(parse("https://tidal.com/album/\u0661\u0662\u0663")) // Arabic-Indic digits are not digits here
+        assertNull(parse("https://tidal.com/album/\uFF11\uFF12\uFF13")) // full-width digits
     }
 
     @Test

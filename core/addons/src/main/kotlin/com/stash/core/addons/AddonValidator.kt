@@ -284,6 +284,13 @@ object AddonValidator {
     private fun <E : Enum<E>> enumOf(value: String?, path: String, wire: (String) -> E?): E =
         value?.let(wire) ?: fail(path, "unknown value")
 
+    /** [read]'s value, or null when the field is malformed: for optional fields that must never cost the whole answer. */
+    private inline fun <T> lenient(read: () -> T?): T? = try {
+        read()
+    } catch (e: AddonContractException) {
+        null
+    }
+
     private fun optEnumString(o: JsonObject, key: String, path: String): String? =
         if (o.given(key)) string(o, key, path) else null
 
@@ -330,8 +337,9 @@ object AddonValidator {
             explicit = optBool(o, "explicit", path),
             artwork = artworkList(o, path, options),
             maxTier = optEnumString(o, "maxTier", path)?.let { enumOf(it, child(path, "maxTier"), Tier::fromWire) },
-            trackNumber = optInt(o, "trackNumber", path, 0, 10_000),
-            volumeNumber = optInt(o, "volumeNumber", path, 0, 1_000),
+            // Optional extras no v1 add-on had to send right before: a malformed one is dropped, never the song.
+            trackNumber = lenient { optInt(o, "trackNumber", path, 0, 10_000) },
+            volumeNumber = lenient { optInt(o, "volumeNumber", path, 0, 1_000) },
         )
     }
 
@@ -541,9 +549,9 @@ object AddonValidator {
             year = optInt(o, "year", "", 1000, 3000),
             artwork = artworkList(o, "", options),
             tracks = tracks(o["tracks"], "/tracks", options),
-            volumeCount = optInt(o, "volumeCount", "", 0, 1_000),
-            trackCount = optInt(o, "trackCount", "", 0, 100_000),
-            complete = optBool(o, "complete", ""),
+            volumeCount = lenient { optInt(o, "volumeCount", "", 0, 1_000) },
+            trackCount = lenient { optInt(o, "trackCount", "", 0, 100_000) },
+            complete = lenient { optBool(o, "complete", "") },
         )
     }
 

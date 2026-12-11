@@ -16,7 +16,7 @@ import com.stash.data.ytmusic.model.TrackSummary
  * The Tidal add-on's album ([Album], `GET album/td:<n>`) as the album page shows one, and the failures a call can come
  * to as the reasons the page words. Pure, so it is tested off-device.
  */
-internal object TidalAlbumMapper {
+object TidalAlbumMapper {
 
     /** The Tidal id without the add-on's `td:` prefix (`td:58990523` -> `58990523`). */
     fun bare(id: String): String = id.removePrefix("td:")
@@ -86,6 +86,15 @@ internal object TidalAlbumMapper {
             confidence = 1f,
             resolvedAt = nowMs,
         )
+    }
+
+    /**
+     * Of [rows] (the album's songs as cache rows), those to write: a row whose song [known] already holds under the same
+     * `td:` id is left alone (its miss stamps say what Tidal has); any other, new or under another id, is written.
+     */
+    fun rowsToWrite(rows: List<AddonRefEntity>, known: List<AddonRefEntity>): List<AddonRefEntity> {
+        val have = known.associate { it.songKey to it.remoteId }
+        return rows.filter { have[it.songKey] != it.remoteId }
     }
 
     /** Why a call to the add-on came to [failure], in the reasons the page words. */

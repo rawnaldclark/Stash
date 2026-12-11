@@ -55,6 +55,8 @@ object MusicLinks {
         SPOTIFY_URI.matchEntire(url.trim())?.let { m -> return spotify(m.groupValues[1], m.groupValues[2]) }
         val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
         if (uri.scheme?.lowercase() in setOf("http", "https") && uri.host?.lowercase() in TIDAL_HOSTS) {
+            // A name@ or :port in front of the path is not a link Tidal gives out.
+            if (uri.userInfo != null || uri.port != -1) return null
             return tidal(uri.rawPath.orEmpty().split('/').filter { it.isNotEmpty() })
         }
         val host = uri.host?.lowercase()?.removePrefix("www.")?.removePrefix("m.") ?: return null
@@ -76,7 +78,7 @@ object MusicLinks {
     /**
      * A Tidal link's path ([segments], the query and fragment already gone with the URI's own path): a trailing `/u`, a
      * leading locale (`en`, `pt-br`) and a leading `/browse` are set aside, then `album/<id>` (or `album/<slug>/<id>`, the
-     * id the first all-digit segment), `album/<id>/track/<id>` and `track/<id>`. Playlists, artists, mixes and videos are
+     * id the last all-digit segment before any `track`), `album/<id>/track/<id>` and `track/<id>`. Playlists, artists, mixes and videos are
      * [MusicLink.TidalUnsupported]. An id is 1 to 10 digits with no leading zero; anything else is no link at all.
      */
     private fun tidal(segments: List<String>): MusicLink? {

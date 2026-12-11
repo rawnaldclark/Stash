@@ -660,6 +660,8 @@ class TrackActionsDelegate @Inject constructor(
                 durationMs = (item.durationSeconds * 1000).toLong(),
                 source = com.stash.core.model.MusicSource.YOUTUBE,
                 albumArtUrl = item.thumbnailUrl,
+                isrc = item.isrc,
+                explicit = item.explicit,
             )
         )
     }
@@ -726,6 +728,8 @@ class TrackActionsDelegate @Inject constructor(
             youtubeId = videoId,
             source = com.stash.core.model.MusicSource.YOUTUBE,
             isStreamable = true,
+            isrc = isrc,
+            explicit = explicit,
         )
 
     /**

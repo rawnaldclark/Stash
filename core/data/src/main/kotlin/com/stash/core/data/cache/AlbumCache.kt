@@ -77,7 +77,7 @@ open class AlbumCache @Inject constructor(
                 AlbumSource.QOBUZ_PLAYLIST -> qobuzFetcher.getPlaylist(id)
                 // Throws a TidalAlbumException that names why; an album with no songs is a failed load too
                 AlbumSource.TIDAL -> tidalFetcher.getAlbum(id).also {
-                    if (it.tracks.isEmpty()) throw TidalAlbumException(TidalAlbumException.Reason.FAILED)
+                    if (it.tracks.isEmpty()) throw TidalAlbumException(TidalAlbumException.Reason.EMPTY)
                 }
                 // A playlist that didn't answer, or answered without songs, is a failed load like an album's below
                 AlbumSource.YOUTUBE_PLAYLIST -> api.getPlaylistAlbum(id).also {

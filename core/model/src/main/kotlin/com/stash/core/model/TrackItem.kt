@@ -46,4 +46,6 @@ data class TrackItem(
     val musicVideoType: String? = null,
     /** True when YouTube Music badges the result explicit; null otherwise (it marks only explicit). */
     val explicit: Boolean? = null,
+    /** The recording's ISRC where the page knows it (a Tidal album's songs), so the queue plays that recording. */
+    val isrc: String? = null,
 )

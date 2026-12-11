@@ -3,6 +3,8 @@ package com.stash.feature.search
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import com.stash.core.data.link.MusicLink
 import com.stash.core.data.link.MusicLinks
 import androidx.compose.animation.AnimatedVisibility
@@ -201,7 +203,8 @@ fun SearchScreen(
             // A pasted link isn't a search: offer what it points to instead of results for its words.
             val link = remember(state.query) { MusicLinks.findUrl(state.query) }
             if (link != null) {
-                OpenLinkCard(kind = openLinkKind(link), onClick = { onOpenLink(link) })
+                val kind = openLinkKind(link)
+                OpenLinkCard(kind = kind, title = openLinkTitle(link, kind), onClick = { onOpenLink(link) })
                 return@Column
             }
 
@@ -280,41 +283,53 @@ fun SearchScreen(
     }
 }
 
-/** In place of results when the field holds a Spotify or YouTube link: opens its preview. */
-/** What the pasted-link row says. */
-internal enum class OpenLinkKind(val title: String, val subtitle: String) {
+/** What the pasted-link row says, and whether tapping it opens anything. */
+internal enum class OpenLinkKind(val title: String, val subtitle: String, val opens: Boolean = true) {
     OTHER("Open this link", "Add the playlist, album or song to your library"),
-    TIDAL_ALBUM("Tidal album link \u00b7 Open", "See the full album and play it"),
-    TIDAL_TRACK("Tidal song link \u00b7 Open", "See the full album, at this song"),
+    TIDAL_ALBUM("Tidal album link · Open", "See the full album and play it"),
+    TIDAL_TRACK("Tidal song link · Open", "See the full album, at this song"),
+    /** A Tidal playlist, artist, mix or video: said at once, nothing to tap. */
+    TIDAL_UNSUPPORTED("Tidal link not supported yet", "Stash opens Tidal albums and songs", opens = false),
 }
 
 internal fun openLinkKind(url: String): OpenLinkKind = when (MusicLinks.find(url)) {
     is MusicLink.TidalAlbum -> OpenLinkKind.TIDAL_ALBUM
     is MusicLink.TidalTrack -> OpenLinkKind.TIDAL_TRACK
+    is MusicLink.TidalUnsupported -> OpenLinkKind.TIDAL_UNSUPPORTED
     else -> OpenLinkKind.OTHER
 }
 
+/** The row's heading: a Tidal kind we cannot open names it ("Tidal playlist links aren't supported yet."). */
+internal fun openLinkTitle(url: String, kind: OpenLinkKind): String =
+    (MusicLinks.find(url) as? MusicLink.TidalUnsupported)?.let { com.stash.core.data.link.LinkImporter.tidalUnsupported(it.kind) }
+        ?: kind.title
+
 /**
  * The Tidal album or song link in [query] to open when the keyboard's Search is pressed, else null (plain text, Spotify,
- * YouTube, an unsupported Tidal kind: Search does what it always did). Typing or pausing never opens it: the card is shown
+ * YouTube, an unsupported Tidal kind: Search does what it always did). Typing or pausing never opens it: the row is shown
  * and waits for a tap.
  */
 internal fun tidalLinkToOpen(query: String): String? =
-    MusicLinks.findUrl(query)?.takeIf { openLinkKind(it) != OpenLinkKind.OTHER }
+    MusicLinks.findUrl(query)?.takeIf { openLinkKind(it).let { k -> k != OpenLinkKind.OTHER && k.opens } }
 
+/** In place of results when the field holds a music link: opens its preview (a Tidal one, its album page). */
 @Composable
-private fun OpenLinkCard(kind: OpenLinkKind, onClick: () -> Unit) {
+private fun OpenLinkCard(kind: OpenLinkKind, title: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
+        enabled = kind.opens,
         shape = RoundedCornerShape(16.dp),
         color = StashTheme.extendedColors.glassBackground,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .semantics { if (kind.opens) role = androidx.compose.ui.semantics.Role.Button },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(16.dp)) {
             Icon(Icons.Default.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text(kind.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     kind.subtitle,
                     style = MaterialTheme.typography.bodySmall,

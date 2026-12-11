@@ -36,6 +36,15 @@ class TidalAlbumException(val reason: Reason, cause: Throwable? = null) : Runtim
         /** A busy add-on (429/503) or one album it can't read right now (502): later may work. */
         BUSY(true, "Tidal is busy right now. Try again in a moment."),
 
+        /** The add-on is not loaded yet (a cold start, before the signed config applied): moments later it is. */
+        LOADING(true, "Tidal is still starting up. Try again in a moment."),
+
+        /** The add-on's stored manifest does not list this route yet and a fresh read did not change that. */
+        UPDATING(true, "Tidal is updating. Try again in a moment."),
+
+        /** The album came back with no songs. */
+        EMPTY(false, "This album has no songs Tidal can play here."),
+
         /** Download mode: fully offline, nothing streams. Retry works once streaming is on. */
         OFFLINE(true, "Tidal albums need streaming. Switch to Stream mode to open this album."),
 

@@ -201,4 +201,29 @@ class AlbumDiscoveryViewModelTidalTest {
         advanceUntilIdle()
         assertEquals(2, vm.uiState.value.discCount)
     }
+
+    @Test fun `the row menu carries the song's ISRC and twin like a tap on the row`() = runTest {
+        val cache = mock<AlbumCache>()
+        whenever(cache.get(any(), any())).thenReturn(detail())
+        val vm = vm(cache)
+        advanceUntilIdle()
+
+        val item = vm.trackItemFor(song(2))
+        assertEquals("USAAA24002", item.isrc)
+        assertEquals(true, item.explicit)
+        assertEquals("The Album", item.album)
+        assertEquals(false, vm.trackItemFor(song(1)).explicit)
+    }
+
+    @Test fun `an album with no songs is its own plain message, with no Retry`() = runTest {
+        val cache = mock<AlbumCache>()
+        whenever(cache.get(eq("58990523"), eq(AlbumSource.TIDAL)))
+            .thenThrow(TidalAlbumException(TidalAlbumException.Reason.EMPTY))
+        val vm = vm(cache)
+        advanceUntilIdle()
+        assertEquals(
+            AlbumDiscoveryStatus.Error("This album has no songs Tidal can play here.", canRetry = false),
+            vm.uiState.value.status,
+        )
+    }
 }

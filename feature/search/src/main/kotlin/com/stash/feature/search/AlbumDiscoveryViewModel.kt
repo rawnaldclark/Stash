@@ -339,6 +339,9 @@ class AlbumDiscoveryViewModel @Inject constructor(
             thumbnailUrl = track.thumbnailUrl ?: if (isPlaylist) null else hero.thumbnailUrl,
             album = if (isPlaylist) track.album else hero.title,
             albumArtist = if (isPlaylist) null else hero.artist,
+            // A Tidal page's song plays its own recording and twin from the row's menu too, as from a tap on the row.
+            explicit = if (isTidal) track.explicit else null,
+            isrc = if (isTidal) track.isrc else null,
         )
     }
 
@@ -393,11 +396,6 @@ class AlbumDiscoveryViewModel @Inject constructor(
     }
 
     /**
-     * Append this album's tracks to the end of the current playback queue
-     * without interrupting playback. Sibling to [playAlbum]; both share
-     * [synthesizeDomainTracks] for track synthesis.
-     */
-    /**
      * #304: keep this album in the library WITHOUT downloading it — a custom
      * playlist named after the album, wearing its art, holding its tracks.
      * Tracks are persisted by identity, so one already in the library is
@@ -446,6 +444,11 @@ class AlbumDiscoveryViewModel @Inject constructor(
         if (announce) _userMessages.emit("Saved to your library")
     }
 
+    /**
+     * Append this album's tracks to the end of the current playback queue
+     * without interrupting playback. Sibling to [playAlbum]; both share
+     * [synthesizeDomainTracks] for track synthesis.
+     */
     fun addAlbumToQueue() {
         viewModelScope.launch {
             val tracks = buildQueueTracks()
@@ -694,16 +697,16 @@ class AlbumDiscoveryViewModel @Inject constructor(
     companion object {
         private const val TAG = "AlbumDiscoveryVM"
 
-        /**
-         * A playlist song's artist, as it goes to the queue, the history and a download: its own, or the app's
-         * "Unknown Artist" for a song YouTube names no artist for. Never the playlist's maker, never blank.
-         */
         private val TIDAL_DIGITS = Regex("[1-9][0-9]{0,9}")
 
         /** Where the song a Tidal link named sits in [tracks], or null: no such link, or not on this album. */
         internal fun highlightIndexOf(tracks: List<TrackSummary>, trackId: String?): Int? =
             trackId?.let { id -> tracks.indexOfFirst { it.remoteId == "td:$id" }.takeIf { it >= 0 } }
 
+        /**
+         * A playlist song's artist, as it goes to the queue, the history and a download: its own, or the app's
+         * "Unknown Artist" for a song YouTube names no artist for. Never the playlist's maker, never blank.
+         */
         internal fun playlistSongArtist(track: TrackSummary): String = track.artist.ifBlank { SCANNED_UNKNOWN_ARTIST }
 
         /**
