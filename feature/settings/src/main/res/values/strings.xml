@@ -1085,6 +1085,29 @@
     <string name="settings_duplicates_not_merged">Couldn\'t merge these two.</string>
     <string name="settings_duplicates_kept_file_missing">The copy you\'re keeping isn\'t on your phone any more. Keep the other one.</string>
     <string name="settings_duplicates_dismissed">Won\'t be shown again.</string>
+    <string name="settings_duplicates_merge_all">Merge all (%1$d)</string>
+    <string name="settings_duplicates_merge_all_title">Merge all pairs?</string>
+    <plurals name="settings_duplicates_merge_all_text">
+        <item quantity="one">This merges %1$d pair, keeping the row ticked in it. It can\'t be undone.</item>
+        <item quantity="other">This merges %1$d pairs, keeping the row ticked in each. It can\'t be undone.</item>
+    </plurals>
+    <plurals name="settings_duplicates_merge_all_files">
+        <item quantity="one">The extra file is deleted from your phone in %1$d of them.</item>
+        <item quantity="other">The extra file is deleted from your phone in %1$d of them.</item>
+    </plurals>
+    <plurals name="settings_duplicates_merge_all_left_out">
+        <item quantity="one">%1$d pair with different version words is left out: only you can tell those apart.</item>
+        <item quantity="other">%1$d pairs with different version words are left out: only you can tell those apart.</item>
+    </plurals>
+    <string name="settings_duplicates_merge_all_yes">Merge all</string>
+    <string name="settings_duplicates_merge_all_progress">Merging %1$d of %2$d</string>
+    <string name="settings_duplicates_merge_all_stop">Stop</string>
+    <plurals name="settings_duplicates_merge_all_done">
+        <item quantity="one">Merged %1$d pair.</item>
+        <item quantity="other">Merged %1$d pairs.</item>
+    </plurals>
+    <string name="settings_duplicates_merge_all_done_some_failed">Merged %1$d. %2$d couldn\'t be merged.</string>
+    <string name="settings_duplicates_merge_all_stopped">Stopped. Merged %1$d.</string>
     <string name="settings_library_health_section_lyrics">Lyrics</string>
     <string name="settings_library_health_fetch_lyrics_title">Fetch lyrics</string>
     <string name="settings_library_health_fetch_lyrics_queued_desc">Queued, waiting for a suitable connection. Tap to start now on any network.</string>
