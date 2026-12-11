@@ -29,13 +29,14 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Stash's radio glyph, "Signal": a solid dot (the seed a station grows from) with two open arcs to
- * its right, the signal going out. It replaces Material's transistor radio on every Start radio
+ * Stash's radio glyph, "Signal": a solid dot (the seed a station grows from) with two open arcs on
+ * each side, mirrored, the signal going out both ways: "((.))", the broadcast mark YouTube Music uses
+ * for Start radio (Material's "sensors"). It replaces the old one-sided mark on every Start radio
  * entry point. Drawn on the tab icons' grid (24 units, 1.5 stroke, round caps), so it sits with them.
  *
  *  - [Icon]: the still glyph, for menu rows and anywhere an [ImageVector] is wanted.
  *  - [RadioSignalGlyph]: the live one. Still in the caller's ink when no station is on; in the album
- *    accent while one is; and while it plays, the arcs breathe outward one after the other (2.4 s a
+ *    accent while one is; and while it plays, the arcs breathe outward one after the other, both sides together (2.4 s a
  *    cycle), each brightening with a soft glow as it passes.
  */
 object RadioSignal {
@@ -62,22 +63,25 @@ object RadioSignal {
         }.build()
     }
 
-    // The geometry, in grid units. The arcs are centred on the dot and open ±45° to the right; the
-    // whole mark is optically centred in the 24-unit box (x 5.25..18.25, y 4.9..19.1).
+    // The geometry, in grid units. The arcs are centred on the dot and open ±45° to its left and
+    // right; the dot sits at the centre of the 24-unit box (x 3.9..20.1 with the stroke).
     internal const val GRID = 24f
     internal const val STROKE = 1.5f
-    internal const val DOT_X = 7.5f
+    internal const val DOT_X = 12f
     internal const val DOT_Y = 12f
     internal const val DOT_R = 2.25f
-    internal val ARC_RADII = floatArrayOf(5.5f, 10f)
+    internal val ARC_RADII = floatArrayOf(5.25f, 9f)
     internal const val ARC_HALF_SWEEP = 45f
 
-    private const val DOT_PATH = "M7.5,12m-2.25,0a2.25,2.25 0 1,0 4.5,0a2.25,2.25 0 1,0 -4.5,0"
+    private const val DOT_PATH = "M12,12m-2.25,0a2.25,2.25 0 1,0 4.5,0a2.25,2.25 0 1,0 -4.5,0"
 
-    // cos 45° x r from the dot: r 5.5 → 3.889, r 10 → 7.071.
+    // cos 45° x r from the dot: r 5.25 → 3.712, r 9 → 6.364. Right arcs sweep clockwise, left
+    // arcs counter-clockwise, so the two sides mirror.
     private val ARC_PATHS = listOf(
-        "M11.389,8.111A5.5,5.5 0 0,1 11.389,15.889",
-        "M14.571,4.929A10,10 0 0,1 14.571,19.071",
+        "M15.712,8.288A5.25,5.25 0 0,1 15.712,15.712",
+        "M8.288,8.288A5.25,5.25 0 0,0 8.288,15.712",
+        "M18.364,5.636A9,9 0 0,1 18.364,18.364",
+        "M5.636,5.636A9,9 0 0,0 5.636,18.364",
     )
 }
 
@@ -182,26 +186,29 @@ private fun DrawScope.drawSignal(tint: Color, phase: Float?) {
         val alpha = if (breath == null) 1f else 0.45f + 0.55f * breath
         val topLeft = Offset(center.x - radius, center.y - radius)
         val arcSize = Size(radius * 2, radius * 2)
-        if (breath != null && breath > 0f) {
+        // Right side opens around 0°, left side around 180°.
+        listOf(-RadioSignal.ARC_HALF_SWEEP, 180f - RadioSignal.ARC_HALF_SWEEP).forEach { start ->
+            if (breath != null && breath > 0f) {
+                drawArc(
+                    color = tint.copy(alpha = tint.alpha * 0.22f * breath),
+                    startAngle = start,
+                    sweepAngle = RadioSignal.ARC_HALF_SWEEP * 2,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = stroke * 3f, cap = StrokeCap.Round),
+                )
+            }
             drawArc(
-                color = tint.copy(alpha = tint.alpha * 0.22f * breath),
-                startAngle = -RadioSignal.ARC_HALF_SWEEP,
+                color = tint.copy(alpha = tint.alpha * alpha),
+                startAngle = start,
                 sweepAngle = RadioSignal.ARC_HALF_SWEEP * 2,
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = stroke * 3f, cap = StrokeCap.Round),
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
         }
-        drawArc(
-            color = tint.copy(alpha = tint.alpha * alpha),
-            startAngle = -RadioSignal.ARC_HALF_SWEEP,
-            sweepAngle = RadioSignal.ARC_HALF_SWEEP * 2,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
     }
 }
 
