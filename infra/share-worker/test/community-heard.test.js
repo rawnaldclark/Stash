@@ -41,7 +41,7 @@ test("heard on a missing, removed, expired or hidden post is 404 gone, and store
     const now = Date.now();
     await seed(e, { id: "REMOVED0", removed: now });
     await seed(e, { id: "TAKENDWN", removed: now, removedBy: "poster" });
-    await seed(e, { id: "EXPIRED0", created: now - 31 * DAY });
+    await seed(e, { id: "EXPIRED0", created: now - 91 * DAY });
     await seed(e, { id: "HIDDEN00", down: 3 });
     for (const id of ["MISSING0", "REMOVED0", "TAKENDWN", "EXPIRED0", "HIDDEN00"]) {
         const r = await heard(e, id, KEY_B);
@@ -180,7 +180,7 @@ test("enforcement on: the other refusals come first (gone, own post, blocked)", 
 test("the daily cleanup deletes heard marks with their posts and keeps the rest", async () => {
     const e = env();
     const now = Date.now();
-    await seed(e, { id: "EXPIRED0", created: now - 31 * DAY });
+    await seed(e, { id: "EXPIRED0", created: now - 91 * DAY });
     await seed(e, { id: "OLDREMOV", created: now - 3 * DAY, removed: now - 2 * DAY });
     await seed(e, { id: "RESTORAB", created: now - 3 * DAY, removed: now - 2 * HOUR });
     await seed(e, { id: "LIVEPOST", created: now - 3 * DAY });

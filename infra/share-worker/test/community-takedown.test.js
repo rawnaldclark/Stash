@@ -13,6 +13,7 @@ test("the poster takes a post down: it's gone everywhere, and still counts towar
     assert.equal((await (await call(e, "GET", "/v1/community/mine", { key: KEY_A })).json()).posts.length, 0);
     assert.equal((await call(e, "DELETE", `/v1/community/posts/${id}`, { key: KEY_A })).status, 404);
     assert.equal((await call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() })).status, 201);
+    for (let i = 0; i < 1; i++) assert.equal((await call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() })).status, 201);
     assert.equal((await call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() })).status, 429);
 });
 
