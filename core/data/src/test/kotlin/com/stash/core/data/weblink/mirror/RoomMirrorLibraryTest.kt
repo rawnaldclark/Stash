@@ -497,6 +497,44 @@ class RoomMirrorLibraryTest {
         assertThat(byId.getValue(mine).ro).isFalse()
     }
 
+    // -- Playlist covers: the phone's own cover file is the tile's art_url (sync-v1 §12), a service's picture is not carried ---
+
+    private fun jpegBytes(tag: Int) =
+        byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 0xc0.toByte(), 0, 8, 8, 2, 0, 2, 0, 0) + ByteArray(30) { tag.toByte() }
+
+    @Test fun `a cover set by the mirror is the playlist's art url, read back as the same picture, and a removal clears only an own cover`() = runTest {
+        val dir = java.io.File(context.cacheDir, "covers-${System.nanoTime()}")
+        val lib = RoomMirrorLibrary(
+            db, HandoffSongMatcher(db.trackDao(), music, db), StashLikedPlaylistRepository(db.playlistDao(), db.trackDao(), music),
+            MemoryAliasStore(), coverDir = dir,
+        )
+        val own = db.playlistDao().insert(PlaylistEntity(name = "Own", source = MusicSource.SPOTIFY, sourceId = "cover_Own", type = PlaylistType.CUSTOM))
+        val service = db.playlistDao().insert(PlaylistEntity(name = "Service", source = MusicSource.SPOTIFY, sourceId = "cover_Service", type = PlaylistType.CUSTOM, artUrl = "https://i.scdn.co/image/x"))
+        val none = db.playlistDao().insert(PlaylistEntity(name = "None", source = MusicSource.SPOTIFY, sourceId = "cover_None", type = PlaylistType.CUSTOM))
+
+        assertThat(lib.cover(none)).isEqualTo(LocalCover.None)
+        assertThat(lib.cover(service)).isEqualTo(LocalCover.Other) // never uploaded, never a removal
+        assertThat(lib.cover(9_999L)).isNull() // the playlist is gone
+
+        val a = jpegBytes(1)
+        lib.setCover(own, a)
+        assertThat(db.playlistDao().getById(own)!!.artUrl).startsWith("file:")
+        val c = lib.cover(own) as LocalCover.Jpeg
+        assertThat(c.size).isEqualTo(a.size)
+        assertThat(c.w).isEqualTo(512) // the frame header above: 8 high, 512 wide
+        assertThat(lib.coverBytes(own)).isEqualTo(a)
+        // Changed: the cache follows the art url.
+        lib.setCover(own, jpegBytes(2))
+        assertThat((lib.cover(own) as LocalCover.Jpeg).sha).isNotEqualTo(c.sha)
+
+        lib.setCover(service, null) // a service's picture stays
+        assertThat(db.playlistDao().getById(service)!!.artUrl).isEqualTo("https://i.scdn.co/image/x")
+        lib.setCover(own, null)
+        assertThat(db.playlistDao().getById(own)!!.artUrl).isNull()
+        assertThat(lib.cover(own)).isEqualTo(LocalCover.None)
+        assertThat(lib.coverBytes(own)).isNull()
+    }
+
     private companion object {
         const val NOW = 1_800_000_000_000L
         const val MINUTE = 60_000L

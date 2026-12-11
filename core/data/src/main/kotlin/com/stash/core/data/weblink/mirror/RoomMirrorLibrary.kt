@@ -10,6 +10,8 @@ import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.listening.ListeningDay
 import com.stash.core.data.social.stash.StashLikedPlaylistRepository
+import com.stash.core.data.weblink.Base64Url
+import com.stash.core.data.weblink.SyncCrypto
 import com.stash.core.data.weblink.WebSongs
 import com.stash.core.data.weblink.handoff.HandoffSongMatcher
 import com.stash.core.data.weblink.handoff.MirrorIdentities
@@ -49,6 +51,12 @@ class RoomMirrorLibrary internal constructor(
      * part size is: a playlist past the cap needs 10,000 rows otherwise.
      */
     private val cap: Int = MirrorWire.MAX_PL_ITEMS,
+    /**
+     * Where this phone's playlist covers live: `playlist_covers/<playlist id>.jpg`, as the cover picker writes them
+     * (`PlaylistImageHelper`), with `art_url` = `file://<path>?v=<time>`. Null: no covers (a test that has none).
+     */
+    private val coverDir: java.io.File? = null,
+    /** Last, so a test can pass the clock as a trailing lambda. */
     private val now: () -> Long = System::currentTimeMillis,
 ) : MirrorLibrary {
     @Inject constructor(
@@ -61,6 +69,7 @@ class RoomMirrorLibrary internal constructor(
         database, matcher, liked,
         PrefsAliasStore(context.getSharedPreferences(FileMirrorStore.MAP_PREFS, android.content.Context.MODE_PRIVATE)),
         onward,
+        coverDir = java.io.File(context.filesDir, COVER_DIR),
     )
 
     /** Tests: the aliases in memory. */
@@ -289,6 +298,78 @@ class RoomMirrorLibrary internal constructor(
             dao.clearPlaylist(localId)
             database.playlistDao().deleteById(localId)
         }
+        // Its cover picture goes with it (the space keeps the record for 30 days: a playlist that comes back takes it again).
+        coverDir?.let { runCatching { coverFile(it, localId).delete() } }
+        coverCache.remove(localId)
+        Unit
+    }
+
+    // -------------------------------------------------------------------------------------------- covers (sync-v1 §12)
+
+    /** The hash read from each playlist's cover file, once per `art_url` (it carries the time it was written). */
+    private val coverCache = java.util.concurrent.ConcurrentHashMap<Long, Pair<String, LocalCover>>()
+
+    private fun coverFile(dir: java.io.File, id: Long) = java.io.File(dir, "$id.jpg")
+
+    /** [url] is the `art_url` of this phone's own cover file for playlist [id]. */
+    private fun isOwnCover(dir: java.io.File, id: Long, url: String?): Boolean =
+        url != null && url.startsWith("file://") && url.substringBefore('?').removePrefix("file://") == coverFile(dir, id).absolutePath
+
+    override suspend fun cover(localId: Long): LocalCover? = io {
+        val p = database.playlistDao().getById(localId)?.takeIf { it.isActive } ?: return@io null
+        val url = p.artUrl
+        if (url.isNullOrBlank()) return@io LocalCover.None
+        coverCache[localId]?.takeIf { it.first == url }?.let { return@io it.second }
+        val v = readCover(localId, url)
+        if (coverCache.size >= CACHE_MAX) coverCache.clear()
+        coverCache[localId] = url to v
+        v
+    }
+
+    /** Only this phone's own cover file counts (a service's picture is [LocalCover.Other]); a file that can't be read counts as one too. */
+    private fun readCover(id: Long, url: String): LocalCover {
+        val dir = coverDir ?: return LocalCover.Other
+        if (!isOwnCover(dir, id, url)) return LocalCover.Other
+        val bytes = try {
+            coverFile(dir, id).takeIf { it.isFile && it.length() <= MirrorCovers.MAX_COVER_BYTES }?.readBytes()
+        } catch (e: java.io.IOException) {
+            null
+        } ?: return LocalCover.Other
+        val size = MirrorCovers.jpegSize(bytes) ?: return LocalCover.Other
+        return LocalCover.Jpeg(Base64Url.encode(SyncCrypto.sha256(bytes)), size.w, size.h, bytes.size)
+    }
+
+    override suspend fun coverBytes(localId: Long): ByteArray? = io {
+        val dir = coverDir ?: return@io null
+        val url = database.playlistDao().getById(localId)?.artUrl
+        if (!isOwnCover(dir, localId, url)) return@io null
+        try {
+            coverFile(dir, localId).takeIf { it.isFile && it.length() <= MirrorCovers.MAX_COVER_BYTES }?.readBytes()
+        } catch (e: java.io.IOException) {
+            null
+        }
+    }
+
+    override suspend fun setCover(localId: Long, jpeg: ByteArray?) = io {
+        val dir = coverDir ?: return@io
+        val playlists = database.playlistDao()
+        val p = playlists.getById(localId) ?: return@io
+        if (jpeg == null) {
+            // Only a cover of this phone's own making goes: a service's picture stays whatever the space says.
+            if (isOwnCover(dir, localId, p.artUrl)) {
+                playlists.updateArtUrl(localId, null)
+                runCatching { coverFile(dir, localId).delete() }
+            }
+        } else {
+            dir.mkdirs()
+            val file = coverFile(dir, localId)
+            val tmp = java.io.File(dir, "$localId.jpg.tmp")
+            tmp.writeBytes(jpeg)
+            java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            playlists.updateArtUrl(localId, "file://${file.absolutePath}?v=${now()}")
+        }
+        coverCache.remove(localId)
+        Unit
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
@@ -302,6 +383,11 @@ class RoomMirrorLibrary internal constructor(
 
         /** A playlist made from the mirror (spec §4.3); Library shows every `custom_%` playlist. */
         const val SOURCE_PREFIX = "custom_sync_"
+
+        /** Under `filesDir`: where the cover picker keeps a playlist's cover (`PlaylistImageHelper`). */
+        const val COVER_DIR = "playlist_covers"
+
+        private const val CACHE_MAX = 2_000
 
         /** Service-synced playlists mirror phone → web only and are read-only on the web (spec §2.4). */
         fun isSynced(p: PlaylistEntity): Boolean =
