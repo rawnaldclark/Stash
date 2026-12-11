@@ -89,6 +89,8 @@ object MirrorView {
                     if ((cur?.ro == true || op.ro) && !fromPhone) continue
                     playlists[op.id] = ViewPl(op.name, op.items, FollowRec.of(op.follow), op.ro, op.at, hashOf(op), seq)
                 }
+                // Covers are not part of the view: [MirrorCovers] keeps their records beside it (sync-v1 §12.4).
+                is MirrorOp.PlCover -> Unit
             }
         }
         if (newPlays.isNotEmpty()) plays = plays + newPlays

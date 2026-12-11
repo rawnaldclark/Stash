@@ -82,6 +82,10 @@ object SyncErrorCode {
     const val DAILY_LIMIT = "daily_limit"
     const val UNAVAILABLE = "unavailable"
 
+    /** Playlist covers (sync-v1 §12.7): the space holds as many as it may, or has no room for this one. */
+    const val COVERS_FULL = "covers_full"
+    const val TOO_LARGE = "too_large"
+
     // Accounts (README "Accounts").
     /** A wrong name or password, a used or stale ticket: one answer for all of them. */
     const val DENIED = "denied"
@@ -238,6 +242,22 @@ data class InboxList(val sends: List<InboxListing> = emptyList())
 @Serializable
 data class InboxPart(val sendId: String, val part: Int, val count: Int, val from: String = "", val serverAt: Long = 0, val env: SyncEnvelope)
 
+/** One stored cover in `GET …/covers` (sync-v1 §12.7): its id, the bytes of its envelope, and when it was stored. */
+@Serializable
+data class CoverListing(val cid: String, val size: Long = 0, val uploadedAt: Long = 0)
+
+/** `GET …/covers`: the space's covers and its totals (what a device looks at to see whether there is room). */
+@Serializable
+data class CoverList(val covers: List<CoverListing> = emptyList(), val count: Int = 0, val bytes: Long = 0, val serverTime: Long = 0)
+
+/** `PUT …/covers/{cid}`: `201` for a new cover, `200` for the same envelope again. */
+@Serializable
+data class CoverStored(val cid: String, val size: Long = 0, val uploadedAt: Long = 0)
+
+/** `GET …/covers/{cid}`: the sealed picture. */
+@Serializable
+data class CoverGot(val cid: String, val uploadedAt: Long = 0, val env: SyncEnvelope)
+
 /**
  * The stash-sync routes the phone uses for pairing and device management (spec §6.2, sync-v1 §3.4–3.6). Every id is in the
  * path. A long-poll answers `Ok(null)` while nothing has arrived yet (204).
@@ -297,6 +317,25 @@ interface SyncApi {
 
     /** Deletes a send (the receiver, done with it; or the sender, taking it back). */
     suspend fun deleteInbox(auth: DeviceAuth, spaceId: String, sendId: String): SyncResult<Unit>
+
+    // -------------------------------------------------------------------------------------------- playlist covers (sync-v1 §12.7)
+    // Defaults answer as a service without these routes does (`404`), so a fake that never heard of covers needs nothing.
+
+    /** The space's covers and totals. */
+    suspend fun coverList(auth: DeviceAuth, spaceId: String): SyncResult<CoverList> = SyncResult.Error(404, SyncErrorCode.NOT_FOUND)
+
+    /**
+     * Stores a sealed cover under [cid]. `409 exists`: another envelope is stored under it; `413 covers_full` / `too_large`;
+     * any other `4xx` (a `404` from a service without the routes, a `429`) is a refusal too.
+     */
+    suspend fun putCover(auth: DeviceAuth, spaceId: String, cid: String, env: SyncEnvelope): SyncResult<CoverStored> =
+        SyncResult.Error(404, SyncErrorCode.NOT_FOUND)
+
+    /** A stored cover; `404 not_found` when it isn't there. */
+    suspend fun getCover(auth: DeviceAuth, spaceId: String, cid: String): SyncResult<CoverGot> = SyncResult.Error(404, SyncErrorCode.NOT_FOUND)
+
+    /** Deletes a cover: `204`, also when it wasn't there. */
+    suspend fun deleteCover(auth: DeviceAuth, spaceId: String, cid: String): SyncResult<Unit> = SyncResult.Error(404, SyncErrorCode.NOT_FOUND)
 
     // -------------------------------------------------------------------------------------------- accounts (README "Accounts")
     // A member's routes name the caller's space in `X-Stash-Space`; the space checks the device and names its account.
