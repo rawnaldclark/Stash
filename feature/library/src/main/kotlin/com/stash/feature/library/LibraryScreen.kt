@@ -2991,7 +2991,7 @@ private fun MadePlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClic
         Column(modifier = Modifier.align(Alignment.BottomStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(text = playlist.name, style = MaterialTheme.typography.bodyMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = "Made for you", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(13.dp))
+                Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = "Stash Bot", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(13.dp))
                 Text(text = pluralize(playlist.trackCount, "track"), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
             }
         }

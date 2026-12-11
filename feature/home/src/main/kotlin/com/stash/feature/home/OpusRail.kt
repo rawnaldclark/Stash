@@ -73,7 +73,7 @@ class OpusRailViewModel @Inject constructor(music: MusicRepository, supporter: S
 fun OpusRail(onNew: () -> Unit, onOpen: (Long) -> Unit, viewModel: OpusRailViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     if (!state.show) return
-    CardRail(title = "Picked by Opus") {
+    CardRail(title = "Stash Bot") {
         item(key = "opus_new") {
             Tile(title = "New playlist", sub = "Ask, or let it choose", onClick = onNew) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)).border(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.16f), HomeRailCoverShape), contentAlignment = Alignment.Center) {

@@ -479,6 +479,11 @@ class MadeForYouViewModel @Inject constructor(
 
     fun openClaim() = _state.update { it.copy(claim = Claim(), message = null) }
 
+    /** From the first screen: a supporter whose phone doesn't know it yet goes straight to the email box, and Back returns here. */
+    fun signInAsSupporter() = _state.update {
+        it.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = Stage.Ask, claim = Claim(), picking = false, message = null)
+    }
+
     fun closeClaim() = _state.update { it.copy(claim = null) }
 
     fun setEmail(text: String) = _state.update { it.copy(claim = it.claim?.copy(email = text.take(254), note = null)) }

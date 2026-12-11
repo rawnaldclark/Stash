@@ -239,7 +239,7 @@ private fun Offer(state: MadeForYouUiState, vm: MadeForYouViewModel) {
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 76.dp)) {
         val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)
         if (state.offer == OfferWhy.Gate) {
-            Kick("For supporters · Claude Opus 5.5")
+            Kick("Stash Bot · for supporters")
             Text("Playlists made from how you listen", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             Text(
                 "Say what you want to hear, or let it choose. Opus reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.",
@@ -350,7 +350,7 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 76.dp)) {
             // A free playlist is not Opus's, so nothing on a free listener's screens says it is.
-            Kick(if (state.free) "From your Stash" else "Claude Opus 5.5 · your Stash")
+            Kick(if (state.free) "Stash Bot" else "Stash Bot · Claude Opus 5.5")
             Text("What do you want to hear?", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             val style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
             BasicTextField(
@@ -367,6 +367,11 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             )
             Spacer(Modifier.height(18.dp))
             Surprise(state.read?.covers.orEmpty(), enabled = state.canMake) { vm.make(surprise = true) }
+            // A supporter this phone doesn't know yet: the way to say so is here, not only at the weekly limit.
+            if (state.free) {
+                Spacer(Modifier.height(6.dp))
+                TextLink("I already support Stash", onClick = vm::signInAsSupporter)
+            }
             if (state.read?.thin == true) {
                 Text("Play and like a little more first: there isn't enough listening yet to make one from.", style = MaterialTheme.typography.bodyMedium, color = paper(0.9f), modifier = Modifier.padding(top = 14.dp))
             }
@@ -777,7 +782,7 @@ private fun Playlist(state: MadeForYouUiState, vm: MadeForYouViewModel, onOpenHo
                     value = state.draft, onValueChange = vm::setDraft, singleLine = true, enabled = !state.changing, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { vm.change(state.draft) }),
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "Ask Opus for a change" },
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "Ask Stash Bot for a change" },
                     decorationBox = { inner ->
                         Box {
                             if (state.draft.isEmpty()) Text(if (state.changing) "Changing it…" else "Ask Opus for a change", style = style, color = paper(0.62f))
