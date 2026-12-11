@@ -13,6 +13,8 @@ class PlaybackSourceTest {
             PlaybackSource.Playlist(42L, "Chill Vibes"),
             PlaybackSource.Artist("Portishead"),
             PlaybackSource.Album("Dummy", "Portishead"),
+            PlaybackSource.Album("Dummy", "Portishead", PlaybackSource.streamedAlbumId("YOUTUBE", "MPREb_abc")),
+            PlaybackSource.Album("Dummy", "Portishead", PlaybackSource.savedAlbumId(42L)),
             PlaybackSource.Radio("Glory Box"),
             PlaybackSource.Search,
             PlaybackSource.AllSongs,
@@ -24,6 +26,11 @@ class PlaybackSourceTest {
         for (source in sources) {
             assertEquals(source, PlaybackSource.deserialize(source.serialize()))
         }
+    }
+
+    @Test fun `an album saved before streamed albums had an id reads back as a library album`() {
+        assertEquals(PlaybackSource.Album("Dummy", "Portishead"), PlaybackSource.deserialize("ALBUM|Dummy|Portishead"))
+        assertEquals("ALBUM|Dummy|Portishead|QOBUZ:123", PlaybackSource.Album("Dummy", "Portishead", "QOBUZ:123").serialize())
     }
 
     @Test fun `a listening label keeps a pipe inside it`() {

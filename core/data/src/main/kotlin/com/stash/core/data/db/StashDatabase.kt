@@ -130,7 +130,7 @@ import kotlinx.serialization.json.Json
         com.stash.core.data.db.entity.SpotifyAccountEntity::class,
         com.stash.core.data.db.entity.ArtistFamilyEntity::class,
     ],
-    version = 82,
+    version = 83,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -2116,6 +2116,21 @@ abstract class StashDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v82 -> v83, Home's "Your listening" with albums and playlists (owner's option A, 2026-12-10): four
+         * nullable columns on `listening_events` saying what each listen was played from (its kind, id, name and
+         * an album's artist). Every existing listen keeps NULL, which shows as a song as before. Local only:
+         * nothing that syncs or exports listens reads them.
+         */
+        val MIGRATION_82_83 = object : Migration(82, 83) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `listening_events` ADD COLUMN `played_from_kind` TEXT")
+                db.execSQL("ALTER TABLE `listening_events` ADD COLUMN `played_from_id` TEXT")
+                db.execSQL("ALTER TABLE `listening_events` ADD COLUMN `played_from_name` TEXT")
+                db.execSQL("ALTER TABLE `listening_events` ADD COLUMN `played_from_artist` TEXT")
+            }
+        }
+
         /** Edit order tables start empty, so existing playlists retain their native order. */
         val MIGRATION_73_74 = object : Migration(73, 74) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -2288,6 +2303,7 @@ abstract class StashDatabase : RoomDatabase() {
                 MIGRATION_79_80,
                 MIGRATION_80_81,
                 MIGRATION_81_82,
+                MIGRATION_82_83,
             )
         }
     }

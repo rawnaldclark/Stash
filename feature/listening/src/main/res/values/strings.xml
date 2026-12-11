@@ -4,6 +4,24 @@
     <string name="listening_title">Your listening</string>
     <string name="listening_open">Open Your listening</string>
 
+    <!-- The rail under the title: the albums, playlists and songs heard last, in one row. The line under an album's name: "Album · Billie Eilish". -->
+    <string name="listening_recent_album">Album · %1$s</string>
+    <!-- The line under a playlist's name (a mix's, Liked Songs' too): "Playlist · 111 songs". -->
+    <plurals name="listening_recent_playlist">
+        <item quantity="one">Playlist · %d song</item>
+        <item quantity="other">Playlist · %d songs</item>
+    </plurals>
+    <!-- The line under a playlist only streamed from its page (not in the library), with its maker: "Playlist · YouTube Music". -->
+    <string name="listening_recent_stream_playlist">Playlist · %1$s</string>
+    <!-- The same, when its page names no maker. -->
+    <string name="listening_recent_stream_playlist_plain">Playlist</string>
+    <!-- The line under a song's title: "Song · Billie Eilish". -->
+    <string name="listening_recent_song">Song · %1$s</string>
+    <!-- The card of the Liked list (every service's likes together), as Home and Library name it. -->
+    <string name="listening_recent_liked">Liked Songs</string>
+    <!-- On the cover of the card that plays now. -->
+    <string name="listening_recent_playing">Playing</string>
+
     <!-- The week card: "Last 7 days", the time, then plays / songs / streak as a number over its word. -->
     <string name="listening_week_eyebrow">Last 7 days</string>
     <!-- Before an estimated time: "about 4 h 12 min". -->

@@ -636,7 +636,10 @@ class HomeViewModel @Inject constructor(
     fun playMix(playlistId: Long) {
         viewModelScope.launch {
             val tracks = musicRepository.getTracksByPlaylist(playlistId).first()
-            if (tracks.isNotEmpty()) playerRepository.setQueue(tracks, startIndex = 0)
+            if (tracks.isEmpty()) return@launch
+            // Played from the mix: Now Playing names it, Home's "Your listening" shows it as one card.
+            val name = playlistDao.getById(playlistId)?.name.orEmpty()
+            playerRepository.setQueue(tracks, startIndex = 0, source = com.stash.core.model.PlaybackSource.Playlist(playlistId, name))
         }
     }
 
