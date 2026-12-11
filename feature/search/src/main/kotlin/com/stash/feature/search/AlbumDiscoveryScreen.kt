@@ -141,6 +141,7 @@ fun AlbumDiscoveryScreen(
                     onStreamingClick = { showStreamingSheet = true },
                     downloadSupported = vm.downloadSupported,
                     actionsEnabled = state.tracks.isNotEmpty(),
+                    failed = state.status is AlbumDiscoveryStatus.Error,
                 )
             }
 

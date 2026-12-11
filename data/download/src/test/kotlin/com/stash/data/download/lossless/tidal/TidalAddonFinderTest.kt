@@ -64,6 +64,17 @@ class TidalAddonFinderTest {
         assertThat(r).isEqualTo(Reason.NO_ADDON)
     }
 
+    @Test fun `still reading counts as not settled, so the add-on that lands in the gap is found`() = runBlocking<Unit> {
+        val flow = MutableStateFlow<List<InstalledAddon>>(emptyList())
+        val reading = java.util.concurrent.atomic.AtomicBoolean(true)
+        val f = TidalAddonFinder(flow, { false }, { !reading.get() }, {}, waitMs = 5_000)
+        val found = async { f.find(Resource.ALBUM) }
+        delay(30)
+        flow.value = listOf(full)
+        reading.set(false)
+        assertThat(found.await()).isEqualTo(full)
+    }
+
     @Test fun `a third-party add-on called tidal is not Stash's`() {
         val r = reasonOf { finder(MutableStateFlow(listOf(tidal("album", firstParty = false)))).find(Resource.ALBUM) }
         assertThat(r).isEqualTo(Reason.NO_ADDON)

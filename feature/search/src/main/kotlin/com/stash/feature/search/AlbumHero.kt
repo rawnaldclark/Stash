@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -105,8 +106,66 @@ fun AlbumHero(
     // False while there are no tracks (still loading, or the album couldn't be
     // loaded): Play, Queue, Save and Download all would do nothing, so they say so.
     actionsEnabled: Boolean = true,
+    /**
+     * The album could not be loaded: the hero shrinks to Back (and the mode chip) over the title, with no artwork and no
+     * Play, Queue or Save, so the reason the page shows next is on screen at once on a small phone.
+     */
+    failed: Boolean = false,
 ) {
     val extendedColors = StashTheme.extendedColors
+
+    if (failed) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(color = extendedColors.glassBackground, shape = CircleShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                if (com.stash.core.common.constants.StashConstants.STREAMING_ENGINE_ENABLED) {
+                    com.stash.core.ui.components.streaming.StreamingModeChip(
+                        streamingEnabled = streamingEnabled,
+                        onClick = onStreamingClick,
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Text(
+                    text = hero.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (hero.artist.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = hero.artist,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        return
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         // -- Square artwork with back button + bottom scrim --

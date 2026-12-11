@@ -6,6 +6,7 @@ import com.stash.core.addons.AddonFailure
 import com.stash.core.addons.AddonResult
 import com.stash.core.addons.HttpAddonClient
 import com.stash.core.addons.InTreeAddonRegistry
+import com.stash.core.addons.NamedRungAddons
 import com.stash.core.data.db.dao.AddonRefDao
 import com.stash.core.data.discography.TidalAlbumException
 import com.stash.core.data.discography.TidalAlbumException.Reason
@@ -38,8 +39,10 @@ class TidalAlbumFetcherImpl @Inject constructor(
     private val finder = TidalAddonFinder(
         addons = registry.addons,
         switchedOff = wires::switchedOff,
-        settled = wires::offSettled,
-        refresh = { registry.refresh(force = true) },
+        // Not settled while the registry is still reading either: the config is applied a moment before its add-on is published.
+        settled = { wires.offSettled() && !registry.reading.value },
+        // Only Stash's own Tidal manifest, and the registry's retry schedule is left alone.
+        refresh = { registry.refreshFirstParty(NamedRungAddons.TIDAL) },
     )
 
     private val seeding = CoroutineScope(SupervisorJob() + Dispatchers.IO)
