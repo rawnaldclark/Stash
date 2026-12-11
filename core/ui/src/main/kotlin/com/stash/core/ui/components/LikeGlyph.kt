@@ -77,6 +77,18 @@ internal object LikeGlyphSpec {
  */
 internal fun likeGlyphShouldAnimate(reducedMotion: Boolean): Boolean = !reducedMotion
 
+/**
+ * The plus's two arms as line segments (x0, y0, x1, y1) in pixels for a [unit] pixels per view-box
+ * unit (`M12 7.6v8.8M7.6 12h8.8`). The glyph strokes them as ONE path: stroked as two translucent
+ * lines the crossing was composited twice and showed as a brighter square in the middle.
+ */
+internal fun plusArms(unit: Float): List<FloatArray> {
+    val a = LikeGlyphSpec.PLUS_NEAR * unit
+    val b = LikeGlyphSpec.PLUS_FAR * unit
+    val c = LikeGlyphSpec.CENTER * unit
+    return listOf(floatArrayOf(c, a, c, b), floatArrayOf(a, c, b, c))
+}
+
 /** How much of the check (0..1 of its own length) is drawn at [progress] (0..1 of the dash). */
 internal fun checkVisibleFraction(progress: Float, checkLength: Float): Float {
     if (checkLength <= 0f) return 0f
@@ -164,12 +176,15 @@ internal fun LikeGlyph(
 
             if (plusAlpha > 0f) {
                 rotate(LikeGlyphSpec.PLUS_TURN_DEG * plusTurn, pivot = c) {
-                    val a = LikeGlyphSpec.PLUS_NEAR * u
-                    val b = LikeGlyphSpec.PLUS_FAR * u
                     val col = outline.copy(alpha = outline.alpha * plusAlpha)
-                    val st = round(LikeGlyphSpec.MARK_STROKE)
-                    drawLine(col, Offset(c.x, a), Offset(c.x, b), st.width, StrokeCap.Round)
-                    drawLine(col, Offset(a, c.y), Offset(b, c.y), st.width, StrokeCap.Round)
+                    // One path, stroked once: no double-blended crossing at the centre.
+                    val plus = Path().apply {
+                        plusArms(u).forEach { (x0, y0, x1, y1) ->
+                            moveTo(x0, y0)
+                            lineTo(x1, y1)
+                        }
+                    }
+                    drawPath(plus, col, style = round(LikeGlyphSpec.MARK_STROKE))
                 }
             }
 
