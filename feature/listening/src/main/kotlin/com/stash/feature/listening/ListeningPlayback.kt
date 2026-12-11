@@ -29,6 +29,12 @@ internal const val DAY_NEEDS_CONNECTION = "None of this day's songs are download
 internal const val TOP_NEEDS_CONNECTION = "None of these songs are downloaded. Connect to play them."
 
 /**
+ * A "Your listening" album or playlist card tapped online with nothing to play: its songs are gone from the
+ * library, or a streamed album's catalog didn't answer.
+ */
+internal const val CARD_NOTHING_LEFT = "Its songs aren't available anymore."
+
+/**
  * A top songs list as a queue: Play starts at #1 ([tapped] false: offline, at the first
  * downloaded song), a tapped song plays the list from there. Same connection rule as [planPlay].
  */

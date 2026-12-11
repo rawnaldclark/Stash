@@ -11,5 +11,6 @@ object StashMotion {
     const val SECTION_STAGGER_MS = 40
     // Material standard curves.
     val EaseEnter: Easing = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f)  // FastOutSlowIn (decelerate)
+    val EaseStandard: Easing = CubicBezierEasing(0.4f, 0.0f, 0.2f, 1.0f) // desktop --ease-standard (FastOutSlowIn)
     val EaseExit: Easing = CubicBezierEasing(0.4f, 0.0f, 1.0f, 1.0f)   // FastOutLinearIn (accelerate)
 }

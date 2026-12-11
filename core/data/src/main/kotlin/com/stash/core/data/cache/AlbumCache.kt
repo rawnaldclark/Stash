@@ -1,6 +1,8 @@
 package com.stash.core.data.cache
 
 import com.stash.core.data.discography.QobuzAlbumFetcher
+import com.stash.core.data.discography.TidalAlbumException
+import com.stash.core.data.discography.TidalAlbumFetcher
 import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.model.AlbumDetail
 import com.stash.data.ytmusic.model.AlbumSource
@@ -20,13 +22,15 @@ import javax.inject.Singleton
  * Routes by [AlbumSource]: [AlbumSource.YOUTUBE] albums load from
  * [YTMusicApiClient.getAlbum] (browseId), [AlbumSource.QOBUZ] albums from
  * [QobuzAlbumFetcher] (Qobuz album id), [AlbumSource.YOUTUBE_PLAYLIST]
- * playlists from [YTMusicApiClient.getPlaylistAlbum] (`VL…`). Entries are keyed by `"$source:$id"`
+ * playlists from [YTMusicApiClient.getPlaylistAlbum] (`VL…`), [AlbumSource.TIDAL] albums from
+ * [TidalAlbumFetcher] (the Tidal add-on's album id, digits). Entries are keyed by `"$source:$id"`
  * so a numeric Qobuz album id can never collide with a YT browseId.
  */
 @Singleton
 open class AlbumCache @Inject constructor(
     private val api: YTMusicApiClient,
     private val qobuzFetcher: QobuzAlbumFetcher,
+    private val tidalFetcher: TidalAlbumFetcher,
 ) {
     private data class Entry(val detail: AlbumDetail, val fetchedAt: Long)
 
@@ -71,6 +75,10 @@ open class AlbumCache @Inject constructor(
             val fresh = when (source) {
                 AlbumSource.QOBUZ -> qobuzFetcher.getAlbum(id)
                 AlbumSource.QOBUZ_PLAYLIST -> qobuzFetcher.getPlaylist(id)
+                // Throws a TidalAlbumException that names why; an album with no songs is a failed load too
+                AlbumSource.TIDAL -> tidalFetcher.getAlbum(id).also {
+                    if (it.tracks.isEmpty()) throw TidalAlbumException(TidalAlbumException.Reason.EMPTY)
+                }
                 // A playlist that didn't answer, or answered without songs, is a failed load like an album's below
                 AlbumSource.YOUTUBE_PLAYLIST -> api.getPlaylistAlbum(id).also {
                     if (it.tracks.isEmpty()) throw IOException("YouTube Music didn't return playlist $id")
@@ -87,6 +95,9 @@ open class AlbumCache @Inject constructor(
             synchronized(entries) { entries[key] = Entry(fresh, now()) }
             fresh
         }
+
+    /** The Tidal album the song [trackId] (digits) is on, for a `tidal.com/track/<id>` link. Throws [TidalAlbumException]. */
+    open suspend fun tidalAlbumIdOfTrack(trackId: String): String = tidalFetcher.albumIdOfTrack(trackId)
 
     fun invalidate(id: String, source: AlbumSource = AlbumSource.YOUTUBE) {
         synchronized(entries) { entries.remove(cacheKey(id, source)) }

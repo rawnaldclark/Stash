@@ -10,12 +10,15 @@ import com.stash.core.data.db.dao.HourCount
 import com.stash.core.data.db.dao.ListeningHistoryDao
 import com.stash.core.data.db.dao.ListeningTotals
 import com.stash.core.data.db.dao.ObsessionRow
+import com.stash.core.data.db.dao.RecentPlayRow
 import com.stash.core.data.db.dao.TopAlbumRow
 import com.stash.core.data.db.dao.TopArtistRow
 import com.stash.core.data.db.dao.TopTrackRow
 import com.stash.core.data.home.BecauseYouLikeRepository
 import com.stash.core.data.home.HomeShelfStore
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.mapLatest
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -117,6 +120,27 @@ class ListeningHistoryRepository @VisibleForTesting internal constructor(
     fun observeRecentTracks(limit: Int = RECENT_LIMIT): Flow<List<TopTrackRow>> =
         dao.observeRecentTracks(limit, RECENT_WINDOW)
 
+    /**
+     * Home's "Your listening" rail (v83): the albums, playlists, the Liked list and songs heard most recently,
+     * newest first, each once ([RecentPlay]), at most [limit]. A playlist card comes with its first covers, the
+     * Liked card with the liked songs' count and newest covers (read once per emission, only when on the rail).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeRecentPlays(limit: Int = RECENT_PLAY_CANDIDATES): Flow<List<RecentPlay>> =
+        dao.observeRecentPlays(limit, RECENT_PLAY_WINDOW).mapLatest { found ->
+            // Newest first, as the query orders them; ordered again here because an old SQLite (3.8.7, Robolectric's)
+            // returned the joined rows out of order (see ListeningHistorySql.RECENT_PLAYS). At most [limit] rows.
+            val rows = found.sortedWith(compareByDescending<RecentPlayRow> { it.lastPlayedAt }.thenBy { it.track.id })
+            var liked: Pair<Int, List<String>>? = null
+            rows.map { row ->
+                RecentPlay.of(
+                    row,
+                    playlistCovers = { dao.playlistCovers(it, RecentPlay.MOSAIC) },
+                    liked = { liked ?: (dao.likedCount() to dao.likedCovers(RecentPlay.MOSAIC)).also { liked = it } },
+                )
+            }
+        }
+
     // ── Live aggregates ──────────────────────────────────────────────
 
     fun observeDayCounts(range: DayRange): Flow<List<DayCount>> = dao.observeDayCounts(range.fromDay, range.toDay)
@@ -187,6 +211,18 @@ class ListeningHistoryRepository @VisibleForTesting internal constructor(
 
         /** How many of the newest listens "Recently played" looks through for its songs. */
         const val RECENT_WINDOW = 300
+
+        /**
+         * Cards [observeRecentPlays] reads by default: twice the rail's [RECENT_LIMIT], so the rail still fills
+         * once library duplicates of one song are shown once (decided above the data layer).
+         */
+        const val RECENT_PLAY_CANDIDATES = 24
+
+        /**
+         * How many of the newest listens [observeRecentPlays] looks through. More than [RECENT_WINDOW]: a whole
+         * playlist played through is one card, so the window must reach past it to the things heard before.
+         */
+        const val RECENT_PLAY_WINDOW = 1_000
 
         /** Library rows of one song looked up at once (far under SQLite's bind limit). */
         private const val MAX_BIND_IDS = 50

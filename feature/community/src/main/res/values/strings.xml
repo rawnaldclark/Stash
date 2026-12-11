@@ -47,7 +47,7 @@
         <item quantity="other">%d days ago</item>
     </plurals>
 
-    <!-- Your posts: a post leaves Community 30 days after it went up -->
+    <!-- Your posts: a post leaves Community 90 days after it went up -->
     <plurals name="community_leaves_in">
         <item quantity="one">Leaves in %d day</item>
         <item quantity="other">Leaves in %d days</item>
@@ -73,7 +73,7 @@
     <string name="community_empty_action">Be the first</string>
     <string name="community_new_empty_title">Nothing new yet</string>
     <string name="community_mine_empty_title">You have no posts up</string>
-    <string name="community_mine_empty_body">A post stays up for 30 days.</string>
+    <string name="community_mine_empty_body">A post stays up for 90 days.</string>
     <string name="community_mine_empty_action">Share something</string>
     <string name="community_error_title">Couldn\'t load Community</string>
     <string name="community_error_body">Check your connection and try again.</string>

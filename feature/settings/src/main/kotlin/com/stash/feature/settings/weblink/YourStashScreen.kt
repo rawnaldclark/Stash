@@ -228,7 +228,7 @@ fun YourStashScreen(
                         sends = sends,
                         onSendLibrary = exportVm::openPicker,
                         onOpenSend = { openSend = it },
-                        mirror = { },
+                        mirror = { AccountLikesSection(mirror, mirrorVm) },
                     )
                 }
                 SupporterSection(ui.supporter, onClaim = { claimOpen = true })
@@ -272,7 +272,10 @@ fun YourStashScreen(
                         onSendLibrary = exportVm::openPicker,
                         onOpenSend = { openSend = it },
                         // In an account's space (this phone was added by a code) everything mirrors: nothing to choose.
-                        mirror = { if (!heldByAccount) MirrorSection(mirror, mirrorVm) },
+                        mirror = {
+                            if (!heldByAccount) MirrorSection(mirror, mirrorVm)
+                            else if (accountState is AccountState.Member) AccountLikesSection(mirror, mirrorVm)
+                        },
                     )
                 }
                 SupporterSection(ui.supporter, onClaim = { claimOpen = true })

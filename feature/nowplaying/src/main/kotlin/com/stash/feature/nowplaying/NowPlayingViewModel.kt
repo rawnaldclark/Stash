@@ -413,6 +413,23 @@ class NowPlayingViewModel @Inject constructor(
     private val _radioTuning = MutableStateFlow(false)
     val radioTuning: StateFlow<Boolean> = _radioTuning.asStateFlow()
 
+    /**
+     * The radio button: opens the Start a radio sheet on the playing song. The station starts from the sheet, and
+     * because the seed is the song that is playing, it carries on from where the song is.
+     */
+    fun openRadioSheet() {
+        val track = _uiState.value.currentTrack ?: return
+        playerRepository.requestRadio(
+            com.stash.core.media.radio.RadioPick.Song(
+                title = track.title,
+                artist = track.artist,
+                ytVideoId = track.youtubeId,
+                artUrl = track.albumArtPath ?: track.albumArtUrl,
+            ),
+            keepCurrent = true,
+        )
+    }
+
     /** Start a song radio seeded from the currently-playing track. Streaming-only;
      *  each [RadioStartResult] failure surfaces its own hint, not a dead tap. */
     fun startRadioFromCurrent() {
@@ -491,7 +508,19 @@ class NowPlayingViewModel @Inject constructor(
         _resolvingArtist.value = true
         viewModelScope.launch {
             try {
-                val artist = ytMusicApiClient.resolveArtist(name)
+                // The song's own artist first (two artists can share a name), then a search by the name.
+                // A streamed song found for a mix has no video id kept: it is looked up the way playback does.
+                val ofSong = run {
+                    try {
+                        val id = track.youtubeId ?: ytMusicApiClient.searchCanonicalVideoId(name, track.title)
+                        id?.let { ytMusicApiClient.resolveArtistOfSong(it, name) }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (t: Throwable) {
+                        null
+                    }
+                }
+                val artist = ofSong ?: ytMusicApiClient.resolveArtist(name)
                 if (artist != null) {
                     _artistNavEvents.emit(
                         ArtistNavTarget(
@@ -1305,13 +1334,11 @@ class NowPlayingViewModel @Inject constructor(
 
     /** Start a song radio seeded from [track] (a queue row, not the current track). */
     fun startRadioForTrack(track: Track) {
-        viewModelScope.launch {
-            val result = playerRepository.startRadio(
-                com.stash.core.data.radio.RadioSeed.Song(
-                    title = track.title, artist = track.artist, ytVideoId = track.youtubeId,
-                ),
+        run {
+            // The Start a radio sheet opens on the row's song; the station starts from there.
+            playerRepository.requestRadio(
+                com.stash.core.media.radio.RadioPick.Song(track.title, track.artist, track.youtubeId, track.albumArtPath ?: track.albumArtUrl),
             )
-            radioFailureMessage(result)?.let { _userMessages.tryEmit(it) }
         }
     }
 

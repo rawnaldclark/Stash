@@ -32,6 +32,11 @@ class FakeAddonRefDao : AddonRefDao {
 
     override suspend fun upsert(entity: AddonRefEntity) { rows[entity.songKey] = entity }
 
+    override suspend fun upsertAll(entities: List<AddonRefEntity>) { entities.forEach { upsert(it) } }
+
+    override suspend fun getAll(addonId: String, songKeys: List<String>): List<AddonRefEntity> =
+        songKeys.mapNotNull { k -> rows[k]?.takeIf { it.addonId == addonId } }
+
     override suspend fun deleteOlderThan(addonId: String, before: Long): Int = 0
 
     override suspend fun delete(addonId: String, songKey: String): Int =

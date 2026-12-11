@@ -206,6 +206,7 @@ private fun StashNavGraph(
                 onNavigateToMixBuilder = { recipeId ->
                     navController.navigate(MixBuilderRoute(recipeId))
                 },
+                onOpenOpus = { playlistId -> navController.navigate(MadeForYouRoute(playlistId ?: 0)) },
                 onSeeAllMixes = { rail ->
                     navController.navigate(MixBrowseRoute(rail.name))
                 },
@@ -231,6 +232,8 @@ private fun StashNavGraph(
                     // A double tap opens one story, not two (the second's cleanup would end the first's music).
                     navController.navigate(RecapRoute(kind, year, month)) { launchSingleTop = true }
                 },
+                        // The card that plays now: a tap opens Now Playing rather than starting it over.
+                        onOpenNowPlaying = { playerSheet?.expand() },
                     )
                 },
                 yourRecordSection = {
@@ -291,7 +294,15 @@ private fun StashNavGraph(
         }
         composable<MixBuilderRoute> {
             AboveChrome {
-                MixBuilderScreen(onBack = { navController.popBackStack() })
+                MixBuilderScreen(onBack = { navController.popBackStack() }, onMadeForYou = { navController.navigate(MadeForYouRoute()) })
+            }
+        }
+        composable<MadeForYouRoute> {
+            AboveChrome {
+                com.stash.feature.library.madeforyou.MadeForYouScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenHome = { navController.popBackStack(HomeRoute, inclusive = false) },
+                )
             }
         }
         composable<LibraryRoute> {
@@ -299,6 +310,7 @@ private fun StashNavGraph(
                 onNavigateToPlaylist = { playlistId ->
                     navController.navigate(PlaylistDetailRoute(playlistId))
                 },
+                onOpenMadeForYou = { playlistId -> navController.navigate(MadeForYouRoute(playlistId)) },
                 onNavigateToArtist = { artistName ->
                     navController.navigate(ArtistDetailRoute(artistName))
                 },
@@ -319,7 +331,7 @@ private fun StashNavGraph(
                 // as if tapped), and Accounts the way Sync's Re-authenticate opens it.
                 onNavigateToSync = { onNavigateToTab(TopLevelDestination.SYNC) },
                 onNavigateToSearch = { onNavigateToTab(TopLevelDestination.SEARCH) },
-                onOpenLink = { navController.navigate(LinkImportRoute(it)) },
+                onOpenLink = { navController.openMusicLink(it) },
                 onOpenPlaylistFile = { navController.navigate(PlaylistFileRoute(it)) },
                 onNavigateToAccounts = {
                     navController.navigate(SettingsRoute) {
@@ -333,7 +345,7 @@ private fun StashNavGraph(
         }
         composable<SearchRoute> { searchEntry ->
             SearchScreen(
-                onOpenLink = { navController.navigate(LinkImportRoute(it)) },
+                onOpenLink = { navController.openMusicLink(it) },
                 // Only from Search itself: two quick taps on two tiles open one page
                 onOpenMood = { tile ->
                     if (navController.currentBackStackEntry === searchEntry) navController.navigate(MoodRoute(tile.title, tile.params))

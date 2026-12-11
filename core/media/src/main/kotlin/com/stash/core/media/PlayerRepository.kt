@@ -190,6 +190,14 @@ interface PlayerRepository {
     )
 
     /**
+     * What the song [trackId] is played from, for its listen ("Your listening" shows an album or a playlist as one
+     * card): the queue's source when the song came with it, [com.stash.core.model.PlaybackSource.Unknown] when it
+     * didn't (a song added to an album's queue with Play next, a queue another app such as Android Auto put in the
+     * player, a Listen Together session). The default trusts the queue's source; the real player checks.
+     */
+    fun playedFrom(trackId: Long): com.stash.core.model.PlaybackSource = playerState.value.source
+
+    /**
      * Covers learnt after the queue was set (Your record's songs come with their words only, their covers found as they play):
      * each queued track [arts] names by id that has no cover yet takes its URL, on the queue's rows and on the player's items,
      * the playing one and the media session's included. A track's own cover is never replaced. Nothing for tracks not queued.
@@ -276,6 +284,13 @@ interface PlayerRepository {
         seed: com.stash.core.data.radio.RadioSeed,
         keepCurrent: Boolean = false,
     ): com.stash.core.model.RadioStartResult
+
+    /**
+     * Opens the Start a radio sheet on [from] (recommendations v2): the listener can add more to start from and
+     * choose how far the station reaches, and it starts from there. [keepCurrent]: [from] is the song playing now.
+     * Nothing where there is no sheet (hand-built players in tests).
+     */
+    fun requestRadio(from: com.stash.core.media.radio.RadioPick, keepCurrent: Boolean = false) {}
 
     /** Stop the active station (queued tracks remain; no more auto-grow). */
     fun stopRadio()

@@ -105,6 +105,9 @@ class SearchViewModel @Inject constructor(
         /** How long past YouTube's first answer the songs-filtered search is waited for. */
         internal const val SONGS_SETTLE_MS = 2_500L
 
+        /** How long past YouTube's first answer the albums-filtered search is waited for. */
+        internal const val ALBUMS_SETTLE_MS = 2_500L
+
         /** Settled answers kept, by query ([resultCache]). */
         private const val RESULT_CACHE_SIZE = 20
 
@@ -344,11 +347,13 @@ class SearchViewModel @Inject constructor(
      * another keystroke: the three requests below are its children, and
      * Qobuz's is cancelled on the wire.
      *
-     * Three sources answer, in parallel ([SearchMerge] puts them together):
+     * Four sources answer, in parallel ([SearchMerge] puts them together):
      *  - YouTube Music's unfiltered search: the top card, artists, albums. Its
      *    answer is shown the moment it lands, with whatever else is in by then;
      *  - its songs-filtered search: the Songs rows (catalogue songs, with album
      *    and length). Waited for [SONGS_SETTLE_MS] past the first answer;
+     *  - its albums-filtered search: the albums the unfiltered shelf leaves out. Waited for
+     *    [ALBUMS_SETTLE_MS] past the first answer;
      *  - Qobuz's album search, from [QOBUZ_MIN_QUERY_LENGTH] letters: dropped
      *    for this search past [QOBUZ_BUDGET_MS].
      * Whatever lands after the first answer is merged in once (one settle), so
@@ -389,7 +394,7 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    /** [runSearch]'s three sources, asked in parallel and merged as they answer (see there). */
+    /** [runSearch]'s four sources, asked in parallel and merged as they answer (see there). */
     private suspend fun FlowCollector<SearchStatus>.searchEverywhere(
         query: String,
         cacheKey: String,
@@ -398,6 +403,7 @@ class SearchViewModel @Inject constructor(
         coroutineScope {
             val youtube = async { answer { api.searchAll(query) } }
             val songs = async { answer { api.searchSongs(query) } }
+            val albums = async { answer { api.searchAlbums(query) } }
             val qobuz = if (query.trim().length >= QOBUZ_MIN_QUERY_LENGTH) {
                 async {
                     withTimeoutOrNull(QOBUZ_BUDGET_MS) { answer { qobuzAlbums.searchAlbums(query) } }
@@ -410,9 +416,9 @@ class SearchViewModel @Inject constructor(
             val yt = youtube.await()
             var shown: List<SearchResultSection>? = null
             if (yt is Answer.Got) {
-                val first = SearchMerge.sections(query, yt.value, songs.answered(), qobuz?.answered())
+                val first = SearchMerge.sections(query, yt.value, songs.answered(), qobuz?.answered(), albums.answered())
                 // An empty first answer waits for the others rather than flashing "No results".
-                if (first.isNotEmpty() || (songs.isCompleted && qobuz?.isCompleted != false)) {
+                if (first.isNotEmpty() || (songs.isCompleted && albums.isCompleted && qobuz?.isCompleted != false)) {
                     emit(statusOf(first))
                     shown = first
                     PerfLog.d { "Search first-results at ${SystemClock.elapsedRealtime() - t0}ms (q=$query)" }
@@ -426,11 +432,14 @@ class SearchViewModel @Inject constructor(
                 // YouTube's main answer failed: the songs are its only answer, worth the whole wait.
                 songs.await()
             }
+            val albumsAnswer = withTimeoutOrNull(ALBUMS_SETTLE_MS) { albums.await() }
+                ?: Answer.Missed(null).also { albums.cancel() }
             val qobuzAnswer = qobuz?.await()
             (songsAnswer as? Answer.Missed)?.error?.let { Log.w(TAG, "songs search failed for '$query'", it) }
+            (albumsAnswer as? Answer.Missed)?.error?.let { Log.w(TAG, "albums search failed for '$query'", it) }
             (qobuzAnswer as? Answer.Missed)?.error?.let { Log.w(TAG, "Qobuz album search failed for '$query'", it) }
 
-            val settled = SearchMerge.sections(query, yt.orNull(), songsAnswer.orNull(), qobuzAnswer?.orNull())
+            val settled = SearchMerge.sections(query, yt.orNull(), songsAnswer.orNull(), qobuzAnswer?.orNull(), albumsAnswer.orNull())
             val status = when {
                 settled.isNotEmpty() || yt is Answer.Got -> statusOf(settled)
                 else -> {
@@ -445,7 +454,7 @@ class SearchViewModel @Inject constructor(
                 emit(status)
                 if (settled.isNotEmpty()) onResultsShown(settled)
             }
-            val everyoneAnswered = yt is Answer.Got && songsAnswer is Answer.Got &&
+            val everyoneAnswered = yt is Answer.Got && songsAnswer is Answer.Got && albumsAnswer is Answer.Got &&
                 (qobuz == null || qobuzAnswer is Answer.Got)
             if (everyoneAnswered) resultCache.put(cacheKey, settled)
         }

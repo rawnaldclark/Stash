@@ -288,7 +288,7 @@ fun StashScaffold(
                     // (its ViewModel read the id when it was made), and Tune in there would join the wrong one.
                     navController.navigate(StationRoute(id)) { popUpTo<StationRoute> { inclusive = true } }
                 } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_MUSIC_LINK_PREFIX)) {
-                    navController.navigate(LinkImportRoute(pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_MUSIC_LINK_PREFIX)))
+                    navController.openMusicLink(pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_MUSIC_LINK_PREFIX))
                 } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_ADDON_LINK_PREFIX)) {
                     // An add-on's link shared to Stash: Add from a link, at its preview. Nothing is added by this.
                     val link = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_ADDON_LINK_PREFIX)
@@ -326,6 +326,9 @@ fun StashScaffold(
 
     // Inside the album colours, so Update now wears the song's colour as the Support card's Donate does.
     com.stash.feature.settings.update.UpdateSheetHost(updateViewModel)
+
+    // The Start a radio sheet (recommendations v2): one for the whole app, opened by any radio button.
+    com.stash.feature.nowplaying.radio.StartRadioHost()
 
     // The one-time duplicate cleanup merged songs that were in the library twice: say so once, on
     // any screen. Marked shown after the snackbar goes, so a closed app shows it at the next open.

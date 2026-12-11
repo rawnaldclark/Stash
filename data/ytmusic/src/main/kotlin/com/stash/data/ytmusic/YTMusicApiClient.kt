@@ -587,6 +587,44 @@ class YTMusicApiClient @Inject constructor(
             .flatMap { it.tracks }
     }
 
+    /**
+     * The Search tab's extra Albums: the albums-filtered search ([InnerTubeClient.ALBUMS_FILTER_PARAMS]),
+     * every row in YouTube's order. The unfiltered search lists only a few albums, and leaves out
+     * some that match the words exactly (a various-artists box set); the filtered one lists them.
+     * Its rows are list items, read like the flat search's album rows ([parseAlbumFromListItem]); a
+     * shelf of cards is read like the unfiltered Albums shelf, and a flat answer is still read.
+     *
+     * @throws SearchUnavailableException when YouTube Music didn't answer.
+     */
+    suspend fun searchAlbums(query: String): List<AlbumSummary> {
+        val outcome = innerTubeClient.searchWithStatus(query, InnerTubeClient.ALBUMS_FILTER_PARAMS)
+        val response = outcome.body ?: throw SearchUnavailableException(outcome.statusCode)
+        return parseAlbumsSearch(response)
+            .also { Log.d(TAG, "searchAlbums('$query'): ${it.size} albums") }
+    }
+
+    /** The albums of an albums-filtered search [response] ([searchAlbums]). */
+    private fun parseAlbumsSearch(response: JsonObject): List<AlbumSummary> {
+        val shelves = response.navigatePath(
+            "contents", "tabbedSearchResultsRenderer", "tabs",
+        )?.firstArray()?.firstOrNull()?.asObject()
+            ?.navigatePath("tabRenderer", "content", "sectionListRenderer", "contents")
+            ?.asArray()
+            ?: return emptyList()
+        val shelved = shelves.flatMap { shelf ->
+            val renderer = shelf.asObject()?.get("musicShelfRenderer")?.asObject() ?: return@flatMap emptyList()
+            renderer["contents"]?.asArray().orEmpty().mapNotNull { item ->
+                val row = item.asObject() ?: return@mapNotNull null
+                row["musicResponsiveListItemRenderer"]?.asObject()?.let(::parseAlbumFromListItem)
+                    ?: row["musicTwoRowItemRenderer"]?.asObject()?.let(::parseAlbumShelfCard)
+            }
+        }
+        if (shelved.isNotEmpty()) return shelved
+        return parseFlatSearchSections(shelves)
+            .filterIsInstance<SearchResultSection.Albums>()
+            .flatMap { it.albums }
+    }
+
     /** Reads a search response into Search's sections, plus [SearchAllResults.topAlbum]. */
     private fun parseSearchAll(response: JsonObject): SearchAllResults {
         val shelves = response.navigatePath(
@@ -745,6 +783,19 @@ class YTMusicApiClient @Inject constructor(
         if (name.isBlank()) return null
         val response = innerTubeClient.search(name, params = ARTISTS_FILTER) ?: return null
         return selectArtist(artistsOnShelf(response), name)
+    }
+
+    /**
+     * The artist named [name] that the song [videoId] is credited to: the page YouTube Music itself opens from
+     * that song. Two artists can share a name (a 1969 band and a 2024 one), and a search by name alone opens
+     * whichever YouTube lists first; the song knows which one made it. Null when the song credits no artist page
+     * of that name (a plain upload, a mismatched video): the caller then searches by name.
+     */
+    suspend fun resolveArtistOfSong(videoId: String, name: String): ArtistSummary? {
+        if (videoId.isBlank() || name.isBlank()) return null
+        val response = innerTubeClient.next(videoId) ?: return null
+        val song = LinkResponseParser.song(response)?.takeIf { it.videoId == videoId } ?: return null
+        return exactArtist(song.artists.map { (id, credited) -> ArtistSummary(id, credited, null) }, name)
     }
 
     /**

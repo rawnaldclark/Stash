@@ -2401,9 +2401,9 @@ class StashPlaybackService : MediaLibraryService() {
     @OptIn(UnstableApi::class)
     private fun buildLikeButton(isLiked: Boolean): CommandButton {
         val iconRes = if (isLiked) {
-            R.drawable.ic_notification_heart_filled
+            R.drawable.ic_like_added
         } else {
-            R.drawable.ic_notification_heart_outlined
+            R.drawable.ic_like_add
         }
         val displayNameRes = if (isLiked) {
             R.string.notification_action_unlike

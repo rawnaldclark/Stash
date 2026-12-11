@@ -17,7 +17,7 @@
  */
 import { answer, base64url, fail, hmacSha256, json, limitKey, parseDeviceAuth, PLAYER_HEADER, randomId, randomKey, rpc, sameSecret, sameText, tokenHashOf } from "./http.js";
 import {
-    cleanBox, cleanDevice, cleanKdf, cleanNewDevice, cleanRecordChoice, cleanVault, isAccountName, isDeviceId, isKey32, isNewSpaceId, isPairId, isPub,
+    cleanBox, cleanDevice, cleanKdf, cleanNewDevice, cleanRecordChoice, cleanVault, isAccountName, isCoverId, isDeviceId, isKey32, isNewSpaceId, isPairId, isPub,
     isSendId, isSpaceId, LIMITS, pathInt, RESERVED_NAMES,
 } from "./validate.js";
 import { spaceIpKind } from "./quota.js";
@@ -78,6 +78,8 @@ const SPACE_ROUTES = [
     ["inbox/:sendId", { DELETE: "inboxDelete" }],
     ["inbox/:sendId/:part", { GET: "inboxGet" }],
     ["inbox/:to/:sendId/:part/:count", { PUT: "inboxPut" }],
+    ["covers", { GET: "coverList" }],
+    ["covers/:cid", { GET: "coverGet", PUT: "coverPut", DELETE: "coverDelete" }],
 ].map(([p, methods]) => [p ? p.split("/") : [], methods]);
 
 const PARAMS = {
@@ -86,7 +88,8 @@ const PARAMS = {
     did: (s) => (isDeviceId(s) ? s : null),
     to: (s) => (isDeviceId(s) ? s : null),
     sendId: (s) => (isSendId(s) ? s : null),
-    epoch: (s) => pathInt(s, 2 ** 31),
+    cid: (s) => (isCoverId(s) ? s : null),
+    epoch:(s) => pathInt(s, 2 ** 31),
     seq: (s) => pathInt(s),
     upto: (s) => pathInt(s),
     part: (s) => pathInt(s, LIMITS.parts - 1),
@@ -101,7 +104,14 @@ const PARAMS = {
 const SAFETY = new Set(["removeDevice", "deleteSpace", "rotate"]);
 const OPENS = new Set(["get", "key"]);
 
-const WITH_BODY = new Set(["join", "label", "rotate", "logAppend", "snapshotPut", "configPut", "nowPut", "queuePut", "inboxPut"]);
+const WITH_BODY = new Set(["join", "label", "rotate", "logAppend", "snapshotPut", "configPut", "nowPut", "queuePut", "inboxPut", "coverPut"]);
+
+/**
+ * Playlist covers (sync-v1 "Playlist covers"): an upload is read only up to its own cap, and answers say `private` as well as
+ * `no-store`, so no shared cache (the zone's, a proxy's) ever keeps a cover, even sealed. Clients keep covers themselves, by id.
+ */
+const COVER_OPS = new Set(["coverList", "coverGet", "coverPut", "coverDelete"]);
+const PRIVATE = { "Cache-Control": "private, no-store" };
 
 /** `{ op, params }`, `{ allow }` (the path exists, the method doesn't), or null. */
 export function spaceRoute(segments, method) {
@@ -344,13 +354,15 @@ export async function handle(request, env, ctx) {
             if (own) return own;
         }
         let body;
+        const cover = COVER_OPS.has(route.op);
         if (WITH_BODY.has(route.op)) {
-            const r = await readJson(request);
+            const r = await readJson(request, route.op === "coverPut" ? LIMITS.coverBody : LIMITS.body);
             if ("response" in r) return r.response;
             body = r.value;
         }
         const ifMatch = route.op === "configPut" ? request.headers.get("if-match") : undefined;
-        return answer(await rpc(env.SPACES.get(env.SPACES.idFromName(spaceId)), "call", { op: route.op, caller, params: route.params, body, ifMatch, player }));
+        const r = await rpc(env.SPACES.get(env.SPACES.idFromName(spaceId)), "call", { op: route.op, caller, params: route.params, body, ifMatch, player });
+        return cover ? answer(r, PRIVATE) : answer(r);
     }
     return notFound();
 }

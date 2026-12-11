@@ -122,6 +122,21 @@ class AddonRegistryTest {
         assertThat(server.requestCount).isEqualTo(0)
     }
 
+    @Test fun `refreshing the first-party add-on reads that manifest only`() = runBlocking<Unit> {
+        serve("t", manifestJson("tidal", resources = "\"search\""))
+        serve("b", manifestJson("other"))
+        val registry = registry(Defaults(listOf(DefaultAddonEntry(url("t"), firstParty = true), DefaultAddonEntry(url("b")))))
+        registry.refresh(force = false)
+        assertThat(registry.firstParty("tidal")!!.offers(Resource.ALBUM)).isFalse()
+
+        // The add-on grew a route; only its manifest is asked for again.
+        serve("t", manifestJson("tidal", resources = "\"search\",\"album\""))
+        asked.clear()
+        registry.refreshFirstParty("tidal")
+        assertThat(asked.toList()).containsExactly("t")
+        assertThat(registry.firstParty("tidal")!!.offers(Resource.ALBUM)).isTrue()
+    }
+
     @Test fun `defaults are read from their manifests, in order`() = runBlocking<Unit> {
         serve("a", manifestJson("one"))
         serve("b", manifestJson("two"))

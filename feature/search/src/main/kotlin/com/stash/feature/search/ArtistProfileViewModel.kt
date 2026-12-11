@@ -15,6 +15,7 @@ import com.stash.core.media.PlayerRepository
 import com.stash.core.media.actions.TrackActionsDelegate
 import com.stash.core.media.preview.LosslessUrlPrefetcher
 import com.stash.core.model.MusicSource
+import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Playlist
 import com.stash.core.model.RadioStartResult
 import com.stash.core.model.Track
@@ -269,13 +270,11 @@ class ArtistProfileViewModel @Inject constructor(
      * a one-shot hint instead of a dead tap.
      */
     fun startRadio() {
-        viewModelScope.launch {
-            val name = _uiState.value.hero.name.ifBlank { initialName }
-            val started = playerRepository.startRadio(
-                com.stash.core.data.radio.RadioSeed.Artist(name, ytBrowseId = artistId),
-            ) is RadioStartResult.Started
-            if (!started) _userMessages.emit("Couldn't start a radio from this artist — try again in a moment.")
-        }
+        val hero = _uiState.value.hero
+        // The Start a radio sheet opens on this artist; the station starts from there.
+        playerRepository.requestRadio(
+            com.stash.core.media.radio.RadioPick.Artist(hero.name.ifBlank { initialName }, ytBrowseId = artistId, artUrl = hero.avatarUrl),
+        )
     }
 
     fun playArtist() {
@@ -298,7 +297,8 @@ class ArtistProfileViewModel @Inject constructor(
 
             var appended = popularTracks.size
             if (popularTracks.isNotEmpty()) {
-                playerRepository.setQueue(popularTracks, startIndex = 0)
+                // Play Artist plays from the artist: Home's "Your listening" shows its songs one by one.
+                playerRepository.setQueue(popularTracks, startIndex = 0, source = PlaybackSource.Artist(artistName))
             }
 
             val catalog = state.albums + state.singles
@@ -328,7 +328,7 @@ class ArtistProfileViewModel @Inject constructor(
                 }
 
                 if (appended == 0) {
-                    playerRepository.setQueue(albumTracks, startIndex = 0)
+                    playerRepository.setQueue(albumTracks, startIndex = 0, source = PlaybackSource.Artist(artistName))
                 } else {
                     playerRepository.addToQueue(albumTracks)
                 }

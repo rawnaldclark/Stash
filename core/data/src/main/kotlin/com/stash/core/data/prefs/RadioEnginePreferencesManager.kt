@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.stash.core.data.radio.RadioEngineId
+import com.stash.core.data.radio.v2.RadioDepth
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -35,9 +36,20 @@ internal val Context.radioEngineDataStore: DataStore<Preferences> by preferences
 @Singleton
 class RadioEnginePreferencesManager @Inject constructor(
     @ApplicationContext private val context: Context,
-) : RadioEnginePreference {
+) : RadioEnginePreference, RadioDepthPreference {
 
     private val engineKey = stringPreferencesKey("radio_engine")
+    private val depthKey = stringPreferencesKey("radio_depth")
+
+    /** An unknown or unreadable value is the default depth, for the same reason as the engine's. */
+    override suspend fun depth(): RadioDepth = context.radioEngineDataStore.data
+        .map { RadioDepth.fromKey(it[depthKey]) }
+        .catch { emit(RadioDepth.DEFAULT) }
+        .first()
+
+    override suspend fun setDepth(depth: RadioDepth) {
+        context.radioEngineDataStore.edit { it[depthKey] = depth.key }
+    }
 
     override val engine: Flow<RadioEngineId> = context.radioEngineDataStore.data.map { prefs ->
         RadioEngineId.fromKey(prefs[engineKey]) ?: DEFAULT

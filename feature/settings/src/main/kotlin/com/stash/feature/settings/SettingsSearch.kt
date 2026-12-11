@@ -142,6 +142,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_your_stash_section_devices), SettingsPage.YOUR_STASH, listOf("linked devices", "rename", "remove", "last used", "this phone"), key = SettingsKey.YS_DEVICES),
         SettingsSearchEntry(s(R.string.settings_web_link_handoff_title), SettingsPage.YOUR_STASH, listOf("handoff", "continue", "web player"), key = SettingsKey.YS_HANDOFF),
         SettingsSearchEntry(s(R.string.settings_mirror_section_title), SettingsPage.YOUR_STASH, listOf("mirror", "web player", "likes", "playlists"), key = SettingsKey.YS_MIRROR),
+        SettingsSearchEntry(s(R.string.settings_account_likes_external_title), SettingsPage.YOUR_STASH, listOf("likes", "spotify", "youtube", "account", "liked songs", "mirror"), key = SettingsKey.YS_ACCOUNT_LIKES),
         SettingsSearchEntry(s(R.string.settings_web_link_send_library_title), SettingsPage.YOUR_STASH, listOf("web player", "export"), key = SettingsKey.YS_SEND_LIBRARY),
         SettingsSearchEntry(s(R.string.settings_your_stash_section_supporter), SettingsPage.YOUR_STASH, listOf("ko fi", "kofi", "unlock", "donate"), key = SettingsKey.YS_SUPPORTER),
         SettingsSearchEntry(s(R.string.settings_your_stash_section_coming), SettingsPage.YOUR_STASH, listOf("passkey", "recovery", "nightly backup", "new phone", "restore"), key = SettingsKey.YS_COMING),

@@ -1067,6 +1067,19 @@ interface TrackDao {
     )
     suspend fun findByCanonicalIdentity(title: String, artist: String): TrackEntity?
 
+    /**
+     * The listener's songs by [artist] as written that YouTube has, the most played first: where a radio starts for
+     * an artist the catalogues don't know (recommendations v2).
+     */
+    @Query(
+        """
+        SELECT title, youtube_id AS videoId FROM tracks
+        WHERE artist = :artist COLLATE NOCASE AND youtube_id IS NOT NULL AND youtube_id != ''
+        ORDER BY play_count DESC, id ASC LIMIT :limit
+        """
+    )
+    suspend fun youtubeVideosByArtist(artist: String, limit: Int): List<TitledVideo>
+
     /** Every row with these canonical words, oldest first (the mirror skips one that already stands for another song). */
     @Query("SELECT * FROM tracks WHERE canonical_title = :title AND canonical_artist = :artist ORDER BY id ASC")
     suspend fun findAllByCanonicalIdentity(title: String, artist: String): List<TrackEntity>
@@ -1947,6 +1960,14 @@ interface TrackDao {
      */
     @Query("SELECT * FROM tracks WHERE is_downloaded = 0 AND is_streamable = 1")
     suspend fun streamableOnlyTracks(): List<TrackEntity>
+
+    /**
+     * The songs a mix calls the listener's own in Stream only: the downloaded ones, and the ones the Songs tab
+     * lists ([IN_LIBRARY]) that can be streamed. A song a mix or Daily Discover found is not in the library until
+     * the listener keeps it, so it is not one of these.
+     */
+    @Query("SELECT * FROM tracks t WHERE t.is_downloaded = 1 OR (t.is_streamable = 1 AND " + IN_LIBRARY + ")")
+    suspend fun getStreamLibrary(): List<TrackEntity>
 
     /**
      * One-shot count of rows that are stream-only — present in the catalog

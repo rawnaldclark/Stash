@@ -17,9 +17,9 @@ export { HIDE_AT, MAX_REQUEST_BYTES, VOTES_PER_NETWORK, VOTE_ROWS_PER_NETWORK, h
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-export const POST_TTL_MS = 30 * DAY;
-export const DAILY_POSTS = 2;
-export const LIVE_POSTS = 5;
+export const POST_TTL_MS = 90 * DAY;
+export const DAILY_POSTS = 3;
+export const LIVE_POSTS = 20;
 export const NETWORK_DAILY_POSTS = 10;
 /**
  * 3.6 h per net vote: 10 more votes keep a post above a newer one for 36 h (spec §2 Ordering).

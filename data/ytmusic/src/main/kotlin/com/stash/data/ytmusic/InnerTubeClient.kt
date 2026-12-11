@@ -249,6 +249,11 @@ class InnerTubeClient @Inject constructor(
          *  ([YTMusicApiClient.searchSongs]) both send it. */
         internal const val SONGS_FILTER_PARAMS = "EgWKAQIIAWoKEAoQAxAJEAQQBQ%3D%3D"
 
+        /** The "Albums" filter selector, as the desktop app sends it (no padding, so nothing to
+         *  encode). Checked against YouTube Music on 2026-12-10: one shelf titled "Albums", of list items. The Search tab's
+         *  extra Albums ([YTMusicApiClient.searchAlbums]) send it. */
+        internal const val ALBUMS_FILTER_PARAMS = "EgWKAQIYAWoSEAUQCRADEAQQEBAKEBUQDhAR"
+
         private const val TAG = "StashYT"
         /** A play waits this long for its PO tokens; a colder mint keeps going for the next play. */
         private const val MINT_BUDGET_MS = 6_000L

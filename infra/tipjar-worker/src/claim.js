@@ -51,8 +51,8 @@
  * "Supporter claim", for the contract and the copy.
  */
 import { ENTRY_USD_CENTS, hashEmail, KEYS, kofiTotalCents, normalizeEmail, sameSecret } from "./access.js";
-import { consumeClaim, countWithin, dropExhausted, putClaim, takeTry } from "./claim-store.js";
-import { mintSupporterToken } from "./entitlement.js";
+import { consumeClaim, countWithin, dropExhausted, putClaim, putToken, takeTry, tokenOwner } from "./claim-store.js";
+import { mintOpusPass, mintSupporterToken, ownTokenTid, randomHex } from "./entitlement.js";
 
 export const CLAIM_TTL_S = 10 * 60;
 export const MAX_TRIES = 5;
@@ -415,9 +415,10 @@ export async function handleClaimVerify(request, env, ctx) {
     }
 
     let token;
+    const tid = randomHex(16);
     try {
         // Minted before the claim is consumed, so a malformed key leaves the claim for a retry once it's fixed.
-        token = await mintSupporterToken(env.ENTITLEMENT_PRIVATE_KEY, nowMs);
+        token = await mintSupporterToken(env.ENTITLEMENT_PRIVATE_KEY, nowMs, tid);
     } catch (err) {
         console.error(`claim: token not minted (ENTITLEMENT_PRIVATE_KEY unreadable?): ${String(err?.name ?? "error")}`);
         return json(503, { error: "not_configured" });
@@ -430,6 +431,101 @@ export async function handleClaimVerify(request, env, ctx) {
         return storeDown(err);
     }
     if (!consumed) return badCode();
+    try {
+        // Whose token it is, for the Opus pass. Without it the token still unlocks lossless; the pass asks for a new claim.
+        await putToken(db, tid, hash, nowS);
+    } catch (err) {
+        console.error(`claim: token owner not stored: ${String(err?.message ?? err).slice(0, 120)}`);
+    }
     console.log("claim: supporter token issued");
     return json(200, { token });
+}
+
+// ── The Opus pass ───────────────────────────────────────────────────────────────────────────────
+//
+//   POST /claim/pass  {"token"}  -> 200 {"pass","exp"}
+//                                   401 {"error":"bad_token"}   not a supporter token of ours
+//                                   401 {"error":"reclaim"}     a token from before owners were kept: claim again
+//                                   403 {"error":"lapsed","until":<epoch s>}   the last donation no longer covers
+//
+// Owner's rule (2026-12-09): a donation gets a month of playlists from the larger model, and that is all; someone
+// who gave in December and not in January is not covered in January. A supporter token itself never expires (it
+// is what unlocks lossless), so the month is carried by this pass: it is good until SUPPORT_DAYS after the donor's
+// latest Ko-fi payment, and the app asks for a new one when it runs out. A comped email is always covered.
+
+/** How long one Ko-fi payment covers. A monthly Ko-fi membership pays again before this runs out. */
+export const SUPPORT_DAYS = 31;
+const DAY_S = 86_400;
+
+/**
+ * Until when (epoch seconds) the donor with this email hash is covered, or 0 when they never reached the entry.
+ * The time of their latest Ko-fi payment is access:<hash>.lastAt, which every payment moves (src/access.js); a
+ * donor whose payments add up to the entry without an access entry (see deliverClaim) is read from the payments.
+ */
+export async function coveredUntil(env, hash, nowS) {
+    if ((await env.ACCESS_KV.get(KEYS.comp(hash))) !== null || (await compedHashes(env)).includes(hash)) return nowS + SUPPORT_DAYS * DAY_S;
+    const entry = await env.ACCESS_KV.get(KEYS.access(hash), "json");
+    let lastMs = Number.NaN;
+    if (isDonation(entry)) lastMs = Date.parse(entry.lastAt ?? entry.firstAt ?? entry.at ?? "");
+    else {
+        let total = 0, cursor;
+        do {
+            const page = await env.ACCESS_KV.list({ prefix: KEYS.kofiPayPrefix(hash), cursor });
+            for (const { metadata } of page.keys) {
+                if (!Number.isSafeInteger(metadata?.cents) || metadata.cents <= 0) continue;
+                total += metadata.cents;
+                const at = Date.parse(metadata.at ?? "");
+                if (!Number.isNaN(at) && !(at <= lastMs)) lastMs = at;
+            }
+            cursor = page.list_complete ? undefined : page.cursor;
+        } while (cursor);
+        if (total < ENTRY_USD_CENTS) return 0;
+    }
+    return Number.isNaN(lastMs) ? 0 : Math.floor(lastMs / 1000) + SUPPORT_DAYS * DAY_S;
+}
+
+async function compedHashes(env) {
+    const raw = typeof env.COMPED_EMAILS === "string" ? env.COMPED_EMAILS : "";
+    return Promise.all(raw.split(/[\s,;]+/).map(normalizeEmail).filter(Boolean).map((email) => hashEmail(email, env.EMAIL_PEPPER)));
+}
+
+/** A donor's handle for the playlists Worker: the same for all their tokens, and no way back to the address. */
+async function donorHandle(hash, pepper) {
+    return hex(await crypto.subtle.sign("HMAC", await hmacKey(pepper), enc.encode(`opus-sub:v1:${hash}`))).slice(0, 32);
+}
+
+/** POST /claim/pass. */
+export async function handleClaimPass(request, env) {
+    if (!env.ENTITLEMENT_PRIVATE_KEY || !env.CLAIMS_DB || !env.EMAIL_PEPPER || !env.ACCESS_KV) {
+        console.error("pass: not configured (ENTITLEMENT_PRIVATE_KEY, CLAIMS_DB, EMAIL_PEPPER, ACCESS_KV)");
+        return json(503, { error: "not_configured" });
+    }
+    const body = await readJson(request);
+    if (!body || typeof body.token !== "string") return json(400, { error: "bad_request" });
+    const ipHash = await ipId(clientIp(request), env.EMAIL_PEPPER);
+    if (!(await burstAllowed(env, `pass:${ipHash}`))) return limited(BURST_PERIOD_S);
+
+    let tid;
+    try {
+        tid = await ownTokenTid(body.token, env.ENTITLEMENT_PRIVATE_KEY);
+    } catch (err) {
+        console.error(`pass: token not checked (ENTITLEMENT_PRIVATE_KEY unreadable?): ${String(err?.name ?? "error")}`);
+        return json(503, { error: "not_configured" });
+    }
+    if (!tid) return json(401, { error: "bad_token" });
+    if (!(await burstAllowed(env, `pass:t:${tid}`))) return limited(BURST_PERIOD_S);
+    let hash;
+    try {
+        hash = await tokenOwner(env.CLAIMS_DB, tid);
+    } catch (err) {
+        return storeDown(err);
+    }
+    if (!hash) return json(401, { error: "reclaim" });
+
+    const nowS = Math.floor(clock.now() / 1000);
+    const until = await coveredUntil(env, hash, nowS);
+    if (until <= nowS) return json(403, { error: "lapsed", until });
+    const pass = await mintOpusPass(env.ENTITLEMENT_PRIVATE_KEY, { exp: until, sub: await donorHandle(hash, env.EMAIL_PEPPER), tid });
+    console.log("pass: opus pass issued");
+    return json(200, { pass, exp: until });
 }

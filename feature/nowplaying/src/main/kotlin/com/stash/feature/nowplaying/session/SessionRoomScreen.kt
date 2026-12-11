@@ -25,8 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddReaction
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -280,7 +278,7 @@ internal fun SessionRoom(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        if (liked) com.stash.core.ui.components.LikeIcons.Added else com.stash.core.ui.components.LikeIcons.Add,
                         contentDescription = stringResource(if (liked) R.string.room_saved else R.string.room_save),
                         tint = if (liked) chrome.accent else ink,
                         modifier = Modifier.size(20.dp),
