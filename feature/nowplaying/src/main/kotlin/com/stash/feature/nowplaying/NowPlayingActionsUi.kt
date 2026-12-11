@@ -85,7 +85,6 @@ import androidx.compose.ui.unit.dp
 import com.stash.core.data.prefs.NowPlayingAction
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.ui.components.SheetOptionRow
-import com.stash.core.ui.icons.RadioGlyphState
 import com.stash.core.ui.icons.RadioSignal
 import com.stash.core.ui.icons.RadioSignalGlyph
 
@@ -118,15 +117,7 @@ internal data class ActionVisualState(
      * strings.xml, so the screen resolves them (`cast.playOnLine`); empty only where no label shows (the editor's icon).
      */
     val castLabel: String = "",
-    /**
-     * A station on air may breathe: the player means to play (playWhenReady) and Now Playing is on
-     * screen (not parked under the mini player for its keep-warm span, where it costs no frames).
-     */
-    val radioPlaying: Boolean = false,
 ) {
-    /** How the Signal glyph shows the station: still and ink, still and accent, or breathing. */
-    val radioGlyph: RadioGlyphState
-        get() = RadioGlyphState.of(onAir = radioActive, tuning = radioTuning, playing = radioPlaying)
 }
 
 /** An action's icon and label right now; [active] tints it with the album accent. */
@@ -264,7 +255,7 @@ internal fun NowPlayingTopBar(
                 Box(Modifier.size(CAST_SLOT_DP.dp), contentAlignment = Alignment.Center) { castButton() }
                 return@forEach
             }
-            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, visualState.radioGlyph, onAction)
+            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction)
         }
 
         // ⋮ — always present AND always tappable. While a download is in flight and Download is
@@ -298,7 +289,7 @@ internal fun NowPlayingTopBar(
         }
 
         row.trailing.forEach { action ->
-            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, visualState.radioGlyph, onAction)
+            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction)
         }
     }
 }
@@ -314,7 +305,6 @@ private fun ActionSlot(
     isDownloading: Boolean,
     radioTuning: Boolean,
     radioLock: Boolean,
-    radioGlyph: RadioGlyphState,
     onAction: (NowPlayingAction) -> Unit,
 ) {
     // The toggle fades over 250 ms; the accent itself is taken as it is, so the album colour's own
@@ -323,7 +313,7 @@ private fun ActionSlot(
     val tint = lerp(ink, accent, active)
     when (action) {
         // The radar sweep spins around the Signal glyph while the station is being built (searching for
-        // the signal); once it locks, the glyph's arcs take over and breathe while the station plays.
+        // the signal); once it locks, the glyph just stays lit in the accent.
         NowPlayingAction.RADIO -> Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
             com.stash.feature.nowplaying.ui.RadarSweep(
                 tuning = radioTuning,
@@ -331,7 +321,7 @@ private fun ActionSlot(
                 color = accent,
                 modifier = Modifier.matchParentSize(),
             )
-            TopBarRadio(radioGlyph, v.label, tint, slot) { if (!radioTuning) onAction(action) }
+            TopBarRadio(v.label, tint, slot) { if (!radioTuning) onAction(action) }
         }
         NowPlayingAction.DOWNLOAD -> if (isDownloading) SlotSpinner(slot, ink) else {
             TopBarIcon(v.icon, v.label, tint, slot) { onAction(action) }
@@ -369,7 +359,6 @@ private fun TopBarIcon(
 /** The radio pin: [TopBarIcon]'s slot and ripple around the live Signal glyph. */
 @Composable
 private fun TopBarRadio(
-    state: RadioGlyphState,
     description: String,
     tint: Color,
     slot: Dp,
@@ -386,7 +375,7 @@ private fun TopBarRadio(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        RadioSignalGlyph(state = state, tint = tint, size = 24.dp, contentDescription = description)
+        RadioSignalGlyph(tint = tint, size = 24.dp, contentDescription = description)
     }
 }
 

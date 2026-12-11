@@ -692,10 +692,6 @@ fun NowPlayingScreen(
     }
     val castConnectingTo = playOn.startingOn
     val castingTo = playOn.playingOn
-    // The Signal glyph breathes only while a station plays AND Now Playing is on screen: parked under
-    // the mini player (composed for KEEP_WARM_MS after it closes) it holds still and asks for no frames.
-    val radioPlaying = (uiState.playWhenReady || uiState.isPlaying) &&
-        com.stash.feature.nowplaying.ui.LocalNowPlayingShown.current
     // The ⋮ row's words: where the music plays (or how a browser session stands), else "Play on".
     val castLabel = com.stash.feature.nowplaying.cast.playOnLine(playOn)
         ?: androidx.compose.ui.res.stringResource(R.string.play_on_title)
@@ -709,7 +705,7 @@ fun NowPlayingScreen(
         goingLive -> androidx.compose.ui.res.stringResource(R.string.go_live_going)
         else -> androidx.compose.ui.res.stringResource(R.string.go_live_title)
     }
-    val visualState = remember(radioLabel != null, radioTuning, radioPlaying, reading, togetherState, playbackSpeed, tuningHz, tuningMark, isDownloaded, castConnectingTo, castingTo, castLabel, goLiveLabel, hostingSession) {
+    val visualState = remember(radioLabel != null, radioTuning, reading, togetherState, playbackSpeed, tuningHz, tuningMark, isDownloaded, castConnectingTo, castingTo, castLabel, goLiveLabel, hostingSession) {
         ActionVisualState(
             goLiveLabel = goLiveLabel,
             onAir = hostingSession,
@@ -724,7 +720,6 @@ fun NowPlayingScreen(
             castConnectingTo = castConnectingTo,
             castingTo = castingTo,
             castLabel = castLabel,
-            radioPlaying = radioPlaying,
         )
     }
     // The row's width: the window less Now Playing's 24dp margins. Pins that don't fit at 44dp
@@ -2040,9 +2035,8 @@ private fun TitleActionButton(
         IconButton(onClick = { onAction(action) }, modifier = modifier.size(26.dp)) {
             val tint = if (visual.active) chrome.accent else npInk().copy(alpha = 0.7f)
             if (action == NowPlayingAction.RADIO) {
-                // The live Signal glyph: it breathes here too while the station plays.
+                // The live Signal glyph: still, in the accent while a station is on air.
                 com.stash.core.ui.icons.RadioSignalGlyph(
-                    state = visualState.radioGlyph,
                     tint = tint,
                     size = 20.dp,
                     contentDescription = visual.label,
