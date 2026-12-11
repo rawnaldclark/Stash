@@ -2,7 +2,7 @@ package com.stash.feature.home
 
 /**
  * Content model for the Home supporter ticker: supporter shout-outs woven
- * with station announcements (mission line, dev/contributor calls). Pure
+ * with station announcements (mission line, a nudge to buy music from artists). Pure
  * and separately testable; the composable only styles what this builds.
  */
 internal sealed interface TickerSegment {
@@ -18,8 +18,8 @@ internal sealed interface TickerSegment {
 internal val TICKER_ANNOUNCEMENTS = listOf(
     "Stash is a community powered open-source project dedicated to the " +
         "love and growth of music. Thank you to our supporters.",
-    "Devs wanted — join the Discord to help build the future of music.",
-    "Open source, open to PRs — contributors welcome on GitHub.",
+    "Supporting your favorite artists can cost as little as 50¢. On Bandcamp, " +
+        "buying a track is simple and the money goes straight to the artist.",
 )
 
 /** A shout-out cadence of N supporters between announcements. */

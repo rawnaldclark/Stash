@@ -8,6 +8,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.BulkPlayAction
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.streaming.ConnectivityMonitor
+import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Track
 import com.stash.core.ui.util.withSearchFilter
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -104,6 +105,12 @@ class AlbumDetailViewModel @Inject constructor(
     private val albumTracks = musicRepository.getTracksByAlbum(albumName, artistName)
 
     /**
+     * What a queue started here plays from: this album, as Now Playing names it and as Home's "Your listening"
+     * shows it (one card for the album, played again from the same name and artist).
+     */
+    private val playingFrom = PlaybackSource.Album(albumName, artistName)
+
+    /**
      * Combined UI state reacting to:
      * 1. Filtered album track list (further narrowed by the search query)
      * 2. Player state changes (to highlight the currently-playing track)
@@ -154,7 +161,7 @@ class AlbumDetailViewModel @Inject constructor(
                 val queue = playableNow(tracks, online)
                 val index = queue.indexOfFirst { it.id == trackId }
                 if (index < 0) return@launch
-                playerRepository.setQueue(queue, index)
+                playerRepository.setQueue(queue, index, playingFrom)
             } finally {
                 _tappedTrackId.value = null
             }
@@ -182,7 +189,7 @@ class AlbumDetailViewModel @Inject constructor(
             _tappedTrackId.value = shuffled[0].id
             _bulkPlayInFlight.value = BulkPlayAction.SHUFFLE_ALL
             try {
-                playerRepository.setQueue(shuffled, 0)
+                playerRepository.setQueue(shuffled, 0, playingFrom)
             } finally {
                 _tappedTrackId.value = null
                 _bulkPlayInFlight.compareAndSet(BulkPlayAction.SHUFFLE_ALL, null)

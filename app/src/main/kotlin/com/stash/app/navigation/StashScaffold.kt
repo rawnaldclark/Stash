@@ -327,6 +327,9 @@ fun StashScaffold(
     // Inside the album colours, so Update now wears the song's colour as the Support card's Donate does.
     com.stash.feature.settings.update.UpdateSheetHost(updateViewModel)
 
+    // The Start a radio sheet (recommendations v2): one for the whole app, opened by any radio button.
+    com.stash.feature.nowplaying.radio.StartRadioHost()
+
     // The one-time duplicate cleanup merged songs that were in the library twice: say so once, on
     // any screen. Marked shown after the snackbar goes, so a closed app shows it at the next open.
     LaunchedEffect(lifecycleOwner, tidyNotices) {

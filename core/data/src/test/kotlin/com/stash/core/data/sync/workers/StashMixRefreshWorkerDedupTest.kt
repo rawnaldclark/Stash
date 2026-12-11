@@ -64,7 +64,7 @@ class StashMixRefreshWorkerDedupTest {
         recipeDao, playlistDao, discoveryQueueDao, listeningEventDao,
         trackDao, mixGenerator, seedGenerator, lastFmApiClient,
         lastFmCredentials, sessionPreference, blocklistGuard,
-        trackSkipEventDao, tagPoolBuilder, trackMatcher, downloadNetworkPreference,
+        trackSkipEventDao, tagPoolBuilder, trackMatcher, downloadNetworkPreference, io.mockk.mockk(relaxed = true),
     )
 
     @Test fun `excludeIds accumulates across recipes — no track appears in two playlists`() = runTest {

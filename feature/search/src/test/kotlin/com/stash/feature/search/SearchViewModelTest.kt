@@ -426,13 +426,15 @@ class SearchViewModelTest {
         qobuzAlbums = qobuz,
     )
 
-    /** A YouTube Music client whose two searches answer [all] and [songs] (a bare mock's songs search answers null). */
+    /** A YouTube Music client whose searches answer [all], [songs] and [albums] (a bare mock's filtered searches answer null). */
     private suspend fun ytApi(
         all: suspend () -> SearchAllResults = { SearchAllResults(emptyList()) },
         songs: suspend () -> List<TrackSummary> = { emptyList() },
+        albums: suspend () -> List<AlbumSummary> = { emptyList() },
     ): YTMusicApiClient = mock<YTMusicApiClient>().also { api ->
         whenever(api.searchAll(any())).doSuspendableAnswer { all() }
         whenever(api.searchSongs(any())).doSuspendableAnswer { songs() }
+        whenever(api.searchAlbums(any<String>())).doSuspendableAnswer { albums() }
     }
 
     private fun ytSong(id: String, title: String) = TrackSummary(
@@ -549,6 +551,45 @@ class SearchViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("flat1"), vm.songIds())
+    }
+
+    @Test
+    fun `the albums search failing leaves YouTube's albums, and the search succeeds`() = runTest {
+        val api = ytApi(
+            all = { ytAnswer },
+            albums = { throw com.stash.data.ytmusic.SearchUnavailableException(statusCode = 500) },
+        )
+        val vm = newVm(api = api)
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+
+        assertEquals(listOf("MPREkob"), vm.albumIds())
+        assertTrue(vm.uiState.value.status is SearchStatus.Results)
+    }
+
+    @Test
+    fun `an albums search that never answers is left out after the settle wait`() = runTest {
+        val api = ytApi(all = { ytAnswer }, albums = { CompletableDeferred<List<AlbumSummary>>().await() })
+        val vm = newVm(api = api)
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+
+        assertEquals(listOf("MPREkob"), vm.albumIds())
+        assertTrue(vm.uiState.value.status is SearchStatus.Results)
+    }
+
+    @Test
+    fun `an album only the albums-filtered search lists is shown`() = runTest {
+        val box = AlbumSummary("MPREbox", "Kind of Blue Box Set", "Various Artists", null, "2021", releaseType = "Album")
+        val api = ytApi(all = { ytAnswer }, albums = { listOf(box) })
+        val vm = newVm(api = api)
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+
+        assertEquals(setOf("MPREkob", "MPREbox"), vm.albumIds().toSet())
     }
 
     @Test

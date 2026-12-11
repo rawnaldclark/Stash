@@ -10,6 +10,11 @@ const B64URL = /^[A-Za-z0-9_-]+$/;
 /** Device, space and send ids: 8–64 base64url characters (spaces and pairs: 128 random bits, 22 characters, or more). */
 export const isDeviceId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(v);
 export const isSendId = isDeviceId;
+/**
+ * A playlist cover's id (sync-v1 §12.1), exactly: `c_` + 16 random bytes as canonical base64url (22 characters, the last one's
+ * four unused low bits zero, so one of `A Q g w`). Every cover route takes only this form.
+ */
+export const isCoverId = (v) => typeof v === "string" && /^c_[A-Za-z0-9_-]{21}[AQgw]$/.test(v);
 export const isSpaceId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22,64}$/.test(v);
 /**
  * A space id a phone may create (sync-v1: `s_` + 16 random bytes in strict base64url). Stricter than isSpaceId, which only
@@ -59,6 +64,15 @@ export function cleanBox(v, maxC, { minEpoch = 0, pub = false } = {}) {
 export function cleanEnv(v, maxC) {
     const b = cleanBox(v, maxC, { minEpoch: 1 });
     return b && { e: b.e, n: b.n, c: b.c };
+}
+
+/**
+ * A sealed playlist cover (sync-v1 "Playlist covers"): `{ e: 0, n, c }`. Epoch 0 always: it is sealed under its own random key,
+ * which travels only inside the mirror's encrypted documents, so a key change leaves it readable and the server never re-seals it.
+ */
+export function cleanCover(v) {
+    const b = cleanBox(v, LIMITS.coverChars);
+    return b && b.e === 0 && b.p === undefined ? { e: 0, n: b.n, c: b.c } : null;
 }
 
 /** A device as introduced at pairing: `{ id, tokenHash, pub, labelCt }`. */
@@ -200,4 +214,13 @@ export const LIMITS = {
     readsPerDay: 20000,
     /** Pending sends addressed to one device. */
     sendsPerDevice: 8,
+    /**
+     * Playlist covers (sync-v1 "Playlist covers"): one upload's body, one sealed cover's ciphertext in base64url characters, and
+     * per space at most this many covers and bytes of sealed covers. Counted apart from `spaceBytes`, so covers can never stop
+     * likes, plays or playlists from mirroring (and those never stop a cover).
+     */
+    coverBody: 512 * 1024,
+    coverChars: 512 * 1024 - 1024,
+    covers: 300,
+    coverBytes: 24 * MiB,
 };

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,11 +27,12 @@ import androidx.compose.ui.unit.dp
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.HomeRailCoverShape
 import com.stash.core.ui.components.motion.pressScale
+import com.stash.core.ui.components.LikeIcons
 import com.stash.core.ui.theme.StashTheme
 
 /**
  * The merged Liked Songs card on Home's "Your playlists" rail. Mirrors
- * [MixRailCard]'s [HomeRailCardSize] column; the cover is a heart on the Stash purple
+ * [MixRailCard]'s [HomeRailCardSize] column; the cover is a check on the Stash purple
  * gradient instead of art. Tap switches to Library ▸ Liked.
  */
 @Composable
@@ -57,7 +57,7 @@ fun LikedHomeCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Filled.Favorite,
+                imageVector = LikeIcons.Check,
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier.size(42.dp),

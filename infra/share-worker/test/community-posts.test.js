@@ -16,7 +16,7 @@ test("a post is stored with the key's hash and a salted network hash, never the 
         ["song", "garden", "Sam", { artist: "Death Plus" }, { track: song }, 1]);
     assert.equal(row.poster, await sha256Hex(KEY_A));
     assert.equal(row.ip_hash, await sha256Hex("test-salt|203.0.113.9"));
-    assert.equal(row.expires_at - row.created_at, 30 * DAY);
+    assert.equal(row.expires_at - row.created_at, 90 * DAY);
     assert.ok(!JSON.stringify(row).includes(KEY_A) && !JSON.stringify(row).includes("203.0.113.9"));
 });
 
@@ -53,19 +53,20 @@ test("a content-length over 256 KB is 413 before the body is read", async () => 
     assert.equal(req.bodyUsed, false);
 });
 
-test("2 posts a day per phone, and a taken-down post still counts", async () => {
+test("3 posts a day per phone, and a taken-down post still counts", async () => {
     const e = env();
     const first = await (await call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() })).json();
     assert.equal((await call(e, "DELETE", `/v1/community/posts/${first.id}`, { key: KEY_A })).status, 204);
     assert.equal((await call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() })).status, 201);
-    const third = await call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() });
-    assert.equal(third.status, 429);
-    assert.deepEqual(await third.json(), { error: "daily_limit" });
+    assert.equal((await call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() })).status, 201);
+    const fourth = await call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() });
+    assert.equal(fourth.status, 429);
+    assert.deepEqual(await fourth.json(), { error: "daily_limit" });
 });
 
-test("5 live posts per phone", async () => {
+test("20 live posts per phone", async () => {
     const e = env();
-    for (let i = 0; i < 5; i++) await seed(e, { id: `LIVE000${i}`, key: KEY_A, created: Date.now() - 3 * DAY });
+    for (let i = 0; i < 20; i++) await seed(e, { id: `LIVE00${String(i).padStart(2, "0")}`, key: KEY_A, created: Date.now() - 3 * DAY });
     const r = await call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() });
     assert.equal(r.status, 429);
     assert.deepEqual(await r.json(), { error: "live_limit" });
@@ -95,14 +96,14 @@ test("a blocked phone can't post; the write limit answers 429 rate_limited", asy
 
 test("the reason is the first limit hit: blocked, then daily, then live", async () => {
     const e = env();
-    // KEY_A is blocked and has 2 posts today.
+    // KEY_A is blocked and has 3 posts today.
     await e.COMMUNITY_DB.prepare("INSERT INTO blocked (poster, at) VALUES (?1, 1)").bind(await sha256Hex(KEY_A)).run();
-    for (let i = 0; i < 2; i++) await seed(e, { id: `BLOCKED${i}`, key: KEY_A });
+    for (let i = 0; i < 3; i++) await seed(e, { id: `BLOCKED${i}`, key: KEY_A });
     const blocked = await call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() });
     assert.equal(blocked.status, 403);
     assert.deepEqual(await blocked.json(), { error: "blocked" });
-    // KEY_B has 2 posts today and 3 older ones: 5 live.
-    for (let i = 0; i < 5; i++) await seed(e, { id: `DAILYLV${i}`, key: KEY_B, created: Date.now() - (i < 2 ? 0 : 3 * DAY) });
+    // KEY_B has 3 posts today and 17 older ones: 20 live.
+    for (let i = 0; i < 20; i++) await seed(e, { id: `DAILYLV${String(i).padStart(2, "0")}`, key: KEY_B, created: Date.now() - (i < 3 ? 0 : 3 * DAY) });
     const daily = await call(e, "POST", "/v1/community/posts", { key: KEY_B, body: songPost() });
     assert.equal(daily.status, 429);
     assert.deepEqual(await daily.json(), { error: "daily_limit" });
@@ -122,8 +123,8 @@ test("the per-minute limits count by network, an IPv6 address by its /56", async
 
 test("posts at the same moment can't both slip under a limit", async () => {
     const e = laggy(env());
-    const rs = await Promise.all([0, 1, 2].map(() => call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() })));
-    assert.deepEqual(rs.map((r) => r.status).sort(), [201, 201, 429]);
+    const rs = await Promise.all([0, 1, 2, 3].map(() => call(e, "POST", "/v1/community/posts", { key: KEY_A, body: songPost() })));
+    assert.deepEqual(rs.map((r) => r.status).sort(), [201, 201, 201, 429]);
 });
 
 test("an id that's already taken is retried with a new one", async (t) => {

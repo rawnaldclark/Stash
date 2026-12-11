@@ -17,6 +17,8 @@ data class YTSong(
     val album: String?,
     val durationMs: Long?,
     val thumbnailUrl: String?,
+    /** The artists the byline credits that have a page of their own (`UC…`), in order. */
+    val artists: List<Pair<String, String>> = emptyList(),
 )
 
 /** Reads what a pasted YouTube link needs from browse and `next` responses. Public: [YTMusicApiClient] calls it from another file. */
@@ -78,7 +80,12 @@ object LinkResponseParser {
             it.navigatePath("navigationEndpoint", "browseEndpoint", "browseId")?.asString()?.startsWith(ALBUM_PREFIX) == true
         }?.get("text")?.asString()
         val length = runsText(r.navigatePath("lengthText", "runs"))
-        return YTSong(videoId, title, artist, album, durationMs(length), largestThumbnail(r))
+        val pages = runs.takeWhile { it["text"]?.asString()?.trim() != DOT }.mapNotNull { run ->
+            val id = run.navigatePath("navigationEndpoint", "browseEndpoint", "browseId")?.asString()
+            val name = run["text"]?.asString()?.trim()
+            if (id != null && id.startsWith(ARTIST_PREFIX) && !name.isNullOrEmpty()) id to name else null
+        }
+        return YTSong(videoId, title, artist, album, durationMs(length), largestThumbnail(r), pages)
     }
 
     /** "3:34" or "1:02:03" in milliseconds. */
@@ -101,5 +108,6 @@ object LinkResponseParser {
     }
 
     private const val ALBUM_PREFIX = "MPREb_"
+    private const val ARTIST_PREFIX = "UC"
     private const val DOT = "•"
 }

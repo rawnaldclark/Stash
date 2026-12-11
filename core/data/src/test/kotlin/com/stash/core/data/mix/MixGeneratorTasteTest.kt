@@ -32,7 +32,7 @@ class MixGeneratorTasteTest {
     private val discoveryQueueDao: DiscoveryQueueDao = mockk(relaxed = true)
     private val blocklistGuard: BlocklistGuard = mockk(relaxed = true)
     private val trackSkipEventDao: TrackSkipEventDao = mockk(relaxed = true)
-    private val generator = MixGenerator(trackDao, trackTagDao, listeningEventDao, discoveryQueueDao, blocklistGuard, trackSkipEventDao)
+    private val generator = MixGenerator(trackDao, trackTagDao, listeningEventDao, discoveryQueueDao, blocklistGuard, trackSkipEventDao, com.stash.core.data.mix.streamSwitch())
 
     private fun taste(avoid: Set<String> = emptySet(), weights: Map<String, Double> = emptyMap()) = MixTaste(listOf("Loved"), avoid, weights)
 

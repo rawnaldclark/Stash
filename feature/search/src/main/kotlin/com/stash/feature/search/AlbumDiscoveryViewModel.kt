@@ -13,6 +13,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.actions.TrackActionsDelegate
 import com.stash.core.media.preview.LosslessUrlPrefetcher
+import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Playlist
 import com.stash.core.model.SCANNED_UNKNOWN_ARTIST
 import com.stash.core.model.Track
@@ -360,7 +361,7 @@ class AlbumDiscoveryViewModel @Inject constructor(
             if (downloadedVideoIds.isEmpty()) return@launch
             val tracks = musicRepository.findByYoutubeIds(downloadedVideoIds)
             if (tracks.isEmpty()) return@launch
-            playerRepository.setQueue(tracks.shuffled(), 0)
+            playerRepository.setQueue(tracks.shuffled(), 0, playingFrom())
         }
     }
 
@@ -371,6 +372,21 @@ class AlbumDiscoveryViewModel @Inject constructor(
             if (tracks.isEmpty()) return@launch
             playerRepository.setQueue(tracks, 0)
         }
+    }
+
+    /**
+     * What a queue started here plays from, as Now Playing names it and as Home's "Your listening" shows it: a
+     * playlist page saved in the library is that library playlist; any other page, an album or a playlist only
+     * streamed, is itself, with the catalog id that loads it again ([PlaybackSource.streamedAlbumId]), so its
+     * songs are one card that plays it again, never loose songs.
+     */
+    private fun playingFrom(): PlaybackSource {
+        val ref = album.value
+        val hero = _uiState.value.hero
+        val playlistPage = ref.source == AlbumSource.YOUTUBE_PLAYLIST || ref.source == AlbumSource.QOBUZ_PLAYLIST
+        val saved = if (playlistPage) userPlaylists.value.firstOrNull { it.sourceId == ref.savedSourceId } else null
+        return saved?.let { PlaybackSource.Playlist(it.id, it.name) }
+            ?: PlaybackSource.Album(hero.title, hero.artist, PlaybackSource.streamedAlbumId(ref.source.name, ref.id))
     }
 
     /**
@@ -391,7 +407,7 @@ class AlbumDiscoveryViewModel @Inject constructor(
             val tracks = buildQueueTracks()
             if (tracks.isEmpty()) return@launch
             val safeStart = startIndex.coerceIn(0, tracks.size - 1)
-            playerRepository.setQueue(tracks, safeStart)
+            playerRepository.setQueue(tracks, safeStart, playingFrom())
         }
     }
 

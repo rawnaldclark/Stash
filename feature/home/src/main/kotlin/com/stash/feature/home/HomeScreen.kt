@@ -181,6 +181,8 @@ fun HomeScreen(
     onNavigateToArtist: (id: String, name: String) -> Unit = { _, _ -> },
     onSeeAllPlaylists: (String) -> Unit = {},
     onNavigateToMixBuilder: (Long?) -> Unit = {},
+    /** Opens playlists from Opus: a saved one by its playlist id, or null for a new one. */
+    onOpenOpus: (Long?) -> Unit = {},
     // Task 7 wires the actual mix-browse destination; today a no-op from the host.
     onSeeAllMixes: (MixRail) -> Unit = {},
     onReportIssue: () -> Unit = {},
@@ -531,6 +533,8 @@ fun HomeScreen(
                     )
                 }
             }
+            // Playlists saved from Opus sit with the listener's own playlists, just above them (under Daily Discover by default).
+            if (section == HomeSection.YOUR_PLAYLISTS) item(key = "section_opus") { OpusRail(onNew = { onOpenOpus(null) }, onOpen = { onOpenOpus(it) }) }
             when (section) {
                 // ── Discover hero pager (Daily Discover + your Stash mixes) ──
                 // A mix created from the hero's ＋ ring lands right here as an
@@ -1282,14 +1286,13 @@ private fun SupporterTicker(
     val ink = MaterialTheme.colorScheme.onSurface
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
 
-    // Supporters woven with station announcements (mission line, dev and
-    // contributor calls) so the wire carries variety, not just gratitude.
+    // Supporters woven with station announcements (mission line, a nudge
+    // to buy music from artists) so the wire carries variety, not just gratitude.
     // Separator: a dimmed interpunct — no color pop, so the
     // strip stays quiet inside the app's palette.
     val announcements = listOf(
         stringResource(R.string.home_ticker_announcement_1),
         stringResource(R.string.home_ticker_announcement_2),
-        stringResource(R.string.home_ticker_announcement_3),
     )
     val line = remember(supporters, ink, dim, announcements) {
         val segments = buildTickerSegments(

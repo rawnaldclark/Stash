@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -125,7 +124,7 @@ fun SharedTrackScreen(onBack: () -> Unit, viewModel: SharedTrackViewModel = hilt
                     contentPadding = PaddingValues(vertical = 12.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Icon(if (liked) Icons.Default.Check else Icons.Default.FavoriteBorder, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(if (liked) Icons.Default.Check else com.stash.core.ui.components.LikeIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (liked) "In your library" else "Add to library", maxLines = 1)
                 }

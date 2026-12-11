@@ -586,17 +586,14 @@ class TrackActionsDelegate @Inject constructor(
         }
     }
 
-    /** Start a song radio seeded from [item]. Streaming-only: on a non-Started
-     *  result (streaming off/offline) we surface a hint instead of a dead tap. */
+    /** Opens the Start a radio sheet on [item]; the station starts from the sheet, which explains a failure itself. */
     fun startRadio(item: TrackItem) {
-        scope().launch {
-            val started = playerRepository.startRadio(
-                com.stash.core.data.radio.RadioSeed.Song(
-                    title = item.title, artist = item.artist, ytVideoId = item.videoId.takeIf { it.isNotBlank() },
-                ),
-            ) is RadioStartResult.Started
-            if (!started) _userMessages.tryEmit("Couldn't start a radio from this — try again in a moment.")
-        }
+        // A song with no video id (a Tidal or Qobuz page's) seeds by title and artist, never by an empty id.
+        playerRepository.requestRadio(
+            com.stash.core.media.radio.RadioPick.Song(
+                item.title, item.artist, item.videoId.takeIf { it.isNotBlank() }, item.thumbnailUrl,
+            ),
+        )
     }
 
     /** Append [item] to the end of the queue. */

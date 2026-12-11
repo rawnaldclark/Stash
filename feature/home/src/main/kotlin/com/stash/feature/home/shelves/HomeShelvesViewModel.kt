@@ -193,7 +193,8 @@ class HomeShelvesViewModel @Inject constructor(
             playerRepository.setQueue(
                 if (shuffle) tracks.shuffled() else tracks,
                 0,
-                PlaybackSource.Album(detail.title, detail.artist),
+                // The catalog id loads it again from Home's "Your listening".
+                PlaybackSource.Album(detail.title, detail.artist, PlaybackSource.streamedAlbumId(album.source.name, album.id)),
             )
         }
     }

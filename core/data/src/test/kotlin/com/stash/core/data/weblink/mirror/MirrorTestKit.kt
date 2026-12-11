@@ -84,10 +84,18 @@ class FakeMirrorLibrary : MirrorLibrary {
         }
         val idx = SongIndex.of(liked.map { it.s to true })
         val newLikes = mutableListOf<Pair<WireSong, Long>>()
-        for (s in on) if (!idx.has(s) && s.title !in unholdable) {
-            liked.add(0, LikedSong(s))
-            idx.add(s, true)
-            newLikes += s to idOf(s.title)
+        // As the real library: a song liked only through a service's list becomes a Stash like (a heart) when it is taken.
+        val ext = SongIndex.of(liked.filter { it.external }.map { it.s to true })
+        for (s in on) if (s.title !in unholdable) {
+            if (ext.has(s)) {
+                liked.removeAll { it.external && SongKey.sameSong(it.s, s) }
+                liked.add(0, LikedSong(s))
+                newLikes += s to idOf(s.title)
+            } else if (!idx.has(s)) {
+                liked.add(0, LikedSong(s))
+                idx.add(s, true)
+                newLikes += s to idOf(s.title)
+            }
         }
         val cleared = mutableListOf<Pair<WireSong, Long>>()
         for (s in off) if (liked.removeAll { !it.external && SongKey.sameSong(it.s, s) }) cleared += s to idOf(s.title)

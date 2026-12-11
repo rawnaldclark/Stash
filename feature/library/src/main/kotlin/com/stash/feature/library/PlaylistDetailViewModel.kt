@@ -14,6 +14,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.BulkPlayAction
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.streaming.ConnectivityMonitor
+import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Playlist
 import com.stash.core.model.PlaylistType
 import com.stash.core.model.Track
@@ -443,7 +444,7 @@ class PlaylistDetailViewModel @Inject constructor(
                 val playable = playableTracks()
                 if (playable.isEmpty()) return@launch
                 val index = playable.indexOfFirst { it.id == trackId }.coerceAtLeast(0)
-                playerRepository.setQueue(playable, index)
+                playerRepository.setQueue(playable, index, playingFrom())
             } finally {
                 _tappedTrackId.value = null
             }
@@ -457,6 +458,21 @@ class PlaylistDetailViewModel @Inject constructor(
      */
     private suspend fun playableTracks(): List<Track> = uiState.value.tracks
 
+    /**
+     * What a queue started here plays from, as Now Playing names it and as Home's "Your listening" shows it (one
+     * card for it): this playlist (a mix too) by its id, or, for a saved album (Library › Albums), that album,
+     * by the artist its page header names, as its Library card plays it ([LibraryViewModel.playAlbum]).
+     */
+    private fun playingFrom(): PlaybackSource {
+        val playlist = _playlist.value
+        val name = playlist?.name.orEmpty()
+        if (playlist != null && com.stash.core.data.album.SavedAlbums.isSavedAlbum(playlist)) {
+            val artist = com.stash.core.data.album.SavedAlbums.leadArtist(uiState.value.tracks.map { it.artist })
+            return PlaybackSource.Album(name, artist, PlaybackSource.savedAlbumId(playlistId))
+        }
+        return PlaybackSource.Playlist(playlistId, name)
+    }
+
     /** Shuffles the whole playlist and begins playback. */
     fun shuffleAll() {
         viewModelScope.launch {
@@ -466,7 +482,7 @@ class PlaylistDetailViewModel @Inject constructor(
             _tappedTrackId.value = shuffled[0].id
             _bulkPlayInFlight.value = BulkPlayAction.SHUFFLE_ALL
             try {
-                playerRepository.setQueue(shuffled, 0)
+                playerRepository.setQueue(shuffled, 0, playingFrom())
             } finally {
                 _tappedTrackId.value = null
                 _bulkPlayInFlight.compareAndSet(BulkPlayAction.SHUFFLE_ALL, null)
@@ -485,7 +501,7 @@ class PlaylistDetailViewModel @Inject constructor(
             _tappedTrackId.value = playable[0].id
             _bulkPlayInFlight.value = BulkPlayAction.PLAY_ALL
             try {
-                playerRepository.setQueue(playable, 0)
+                playerRepository.setQueue(playable, 0, playingFrom())
             } finally {
                 _tappedTrackId.value = null
                 _bulkPlayInFlight.compareAndSet(BulkPlayAction.PLAY_ALL, null)

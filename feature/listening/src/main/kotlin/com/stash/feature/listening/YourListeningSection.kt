@@ -20,12 +20,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material3.Icon
@@ -39,7 +42,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -69,7 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.data.listening.ListeningRange
-import com.stash.core.model.Track
+import com.stash.core.data.listening.RecentPlay
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.HomeRailCoverShape
@@ -91,8 +97,8 @@ import com.stash.feature.listening.ui.weekBarDays
  * app passes it into Home as a slot, like Community, so feature/home doesn't depend on this module.
  *
  * Shown only once there's a listen: until then it composes to nothing, so a new install has no
- * empty pills. Then: the header (opens Your listening), "Recently played" (tap plays the song with
- * the rest of the rail queued), the week's card (opens Your listening on 7 days), the Recap card
+ * empty pills. Then: the header (opens Your listening), the rail of what was heard last, albums,
+ * playlists and songs together ([RecentCard]; a tap plays it), the week's card (opens Your listening on 7 days), the Recap card
  * when one is offered, and two doors with their covers: Top songs and History ([ListeningDoor]).
  *
  * The look (owner 2026-11-01, "make the stats look like the rest of Home"): the week card stays
@@ -110,6 +116,8 @@ fun YourListeningSection(
     onOpenStats: (range: String?) -> Unit,
     onOpenTop: (kind: String, range: String) -> Unit,
     onOpenRecap: (kind: String, year: Int, month: Int) -> Unit = { _, _, _ -> },
+    /** Opens Now Playing: a tap on the rail's card that plays now. */
+    onOpenNowPlaying: () -> Unit = {},
     viewModel: YourListeningViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -129,8 +137,8 @@ fun YourListeningSection(
             contentPadding = PaddingValues(horizontal = SidePadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(s.recent, key = { it.id }) { track ->
-                RecentSongCard(track = track, onClick = { viewModel.playRecent(track) })
+            items(s.recent, key = { it.key }) { item ->
+                RecentCard(item = item, onClick = { viewModel.tapRecent(item, onOpenNowPlaying) })
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -150,7 +158,7 @@ fun YourListeningSection(
         Spacer(Modifier.height(12.dp))
         val top = s.topSong
         val history = historySubtitle(historyLine(s))
-        val last = s.recent.firstOrNull()
+        val last = s.recent.firstOrNull()?.track
         ListeningDoors(
             doors = listOf(
                 ListeningDoor(
@@ -581,17 +589,52 @@ private fun DoorCover(door: ListeningDoor, size: Dp) {
 /** [this] with its spaces made non-breaking, so a line never breaks inside it. */
 private fun String.keepTogether(): String = replace(' ', '\u00A0')
 
-/** A song on the "Recently played" rail: the Home rail card (its cover, title, artist). */
+/**
+ * A card on the "Your listening" rail (owner's option A, 2026-12-10): the Home rail card's cover, name and line.
+ * An album shows its cover; a playlist (a mix, Liked Songs) its first four covers, with two sleeves peeking out
+ * behind it; a song its cover with a note in the corner. The line says which: "Album · Artist", "Playlist · 111
+ * songs", "Song · Artist"; a playlist only streamed from its page, "Playlist · YouTube Music". The one that plays
+ * now wears "Playing", and a tap on it opens Now Playing ([YourListeningViewModel.tapRecent]).
+ */
 @Composable
-private fun RecentSongCard(track: Track, onClick: () -> Unit) {
+private fun RecentCard(item: RecentItem, onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     val colors = StashTheme.extendedColors
+    val play = item.play
+    val title = when (play) {
+        is RecentPlay.Album -> play.name
+        is RecentPlay.Playlist -> play.name
+        is RecentPlay.Liked -> stringResource(R.string.listening_recent_liked)
+        is RecentPlay.Song -> item.track.title
+    }
+    // A playlist only streamed, not in the library: a playlist card with its newest song's cover (none is kept).
+    val streamedPlaylist = play is RecentPlay.Album && play.streamedPlaylist
+    val line = when (play) {
+        // Its maker, as its page names it; no song count is kept for it.
+        is RecentPlay.Album -> when {
+            !play.streamedPlaylist -> stringResource(R.string.listening_recent_album, play.artist.ifBlank { item.track.artist })
+            play.artist.isBlank() -> stringResource(R.string.listening_recent_stream_playlist_plain)
+            else -> stringResource(R.string.listening_recent_stream_playlist, play.artist)
+        }
+        is RecentPlay.Playlist -> pluralStringResource(R.plurals.listening_recent_playlist, play.songs, play.songs)
+        is RecentPlay.Liked -> pluralStringResource(R.plurals.listening_recent_playlist, play.songs, play.songs)
+        is RecentPlay.Song -> stringResource(R.string.listening_recent_song, item.track.artist)
+    }
+    val covers = when (play) {
+        is RecentPlay.Playlist -> play.covers
+        is RecentPlay.Liked -> play.covers
+        else -> emptyList()
+    }
     Column(
         modifier = Modifier
             .width(HomeRailCardSize)
             .pressScale(interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
+        // Every card keeps the sleeves' room, so the covers line up along the rail.
+        Box(Modifier.fillMaxWidth().height(SleeveRise)) {
+            if (play is RecentPlay.Playlist || play is RecentPlay.Liked || streamedPlaylist) PlaylistSleeves()
+        }
         Box(
             modifier = Modifier
                 .size(HomeRailCardSize)
@@ -601,37 +644,144 @@ private fun RecentSongCard(track: Track, onClick: () -> Unit) {
                 .border(1.dp, colors.glassBorder, HomeRailCoverShape),
             contentAlignment = Alignment.Center,
         ) {
-            val art = track.albumArtPath ?: ArtUrlUpgrader.upgrade(track.albumArtUrl)
-            if (art != null) {
-                AsyncImage(
-                    model = art,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            if (covers.size >= RecentPlay.MOSAIC) {
+                CoverMosaic(covers)
             } else {
-                Icon(
-                    imageVector = Icons.Default.MusicNote,
-                    contentDescription = null,
-                    tint = colors.textTertiary,
-                    modifier = Modifier.size(32.dp),
-                )
+                // A playlist with fewer covers shows its first; an album and a song their newest listen's.
+                val art = covers.firstOrNull()?.let(ArtUrlUpgrader::upgrade)
+                    ?: item.track.albumArtPath
+                    ?: ArtUrlUpgrader.upgrade(item.track.albumArtUrl)
+                if (art != null) {
+                    AsyncImage(
+                        model = art,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.MusicNote,
+                        contentDescription = null,
+                        tint = colors.textTertiary,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
             }
+            if (play is RecentPlay.Song) SongMark(Modifier.align(Alignment.BottomEnd))
+            if (item.playing) PlayingMark(Modifier.align(Alignment.TopStart))
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = track.title,
+            text = title,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = track.artist,
+            text = line,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** How far a playlist card's sleeves rise above its cover. */
+private val SleeveRise = 10.dp
+
+/**
+ * The two sleeves behind a playlist card: a wide one just above the cover and a narrower, fainter one above that,
+ * as records stacked behind it. Their lower half sits under the cover, which is drawn after them.
+ */
+@Composable
+private fun PlaylistSleeves() {
+    val sleeve = MaterialTheme.colorScheme.onBackground
+    val shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
+    Box(
+        Modifier
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .height(SleeveRise)
+            .clip(shape)
+            .background(sleeve.copy(alpha = 0.08f)),
+    )
+    Box(
+        Modifier
+            .offset(y = SleeveRise / 2)
+            .padding(horizontal = 8.dp)
+            .fillMaxWidth()
+            .height(SleeveRise)
+            .clip(shape)
+            .background(sleeve.copy(alpha = 0.16f)),
+    )
+}
+
+/** A playlist's first four covers, two by two. */
+@Composable
+private fun CoverMosaic(covers: List<String>) {
+    Column(Modifier.fillMaxSize()) {
+        covers.take(RecentPlay.MOSAIC).chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                row.forEach { url ->
+                    AsyncImage(
+                        model = ArtUrlUpgrader.upgrade(url),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A song card's mark: a note in a dark ring in the cover's corner, telling it from an album's card. */
+@Composable
+private fun SongMark(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .padding(8.dp)
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.6f))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Default.MusicNote,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/** "Playing" on the cover of the card that plays now. Grows with a large font rather than cut the word. */
+@Composable
+private fun PlayingMark(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .padding(8.dp)
+            .defaultMinSize(minHeight = 24.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Color.Black.copy(alpha = 0.66f))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.GraphicEq,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = stringResource(R.string.listening_recent_playing),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            color = Color.White,
+            maxLines = 1,
         )
     }
 }

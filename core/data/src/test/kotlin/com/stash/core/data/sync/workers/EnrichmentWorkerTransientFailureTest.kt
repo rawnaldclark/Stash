@@ -61,7 +61,7 @@ class EnrichmentWorkerTransientFailureTest {
 
     // ── TagEnrichmentWorker ──────────────────────────────────────────────
 
-    private fun tagWorker() = TagEnrichmentWorker(appContext, workerParams, trackDao, trackTagDao, apiClient, credentials, backoff)
+    private fun tagWorker() = TagEnrichmentWorker(appContext, workerParams, trackDao, trackTagDao, apiClient, credentials, backoff, com.stash.core.data.mix.streamSwitch())
 
     @Test fun `tags - a transient failure writes no sentinel`() = runTest {
         coEvery { trackTagDao.findUntaggedDownloadedTrackIds(any()) } returns listOf(1L)
