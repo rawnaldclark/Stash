@@ -13,7 +13,8 @@ import com.stash.data.ytmusic.model.TrackSummary
 /**
  * The Search tab's sections, put together from what each source answered: YouTube Music's
  * unfiltered search (the top card, artists, albums, and rows of any kind), its songs-filtered
- * search (catalogue songs, with album and length), and Qobuz's album search. Pure: the
+ * search (catalogue songs, with album and length), its albums-filtered search (the albums the
+ * unfiltered shelf leaves out), and Qobuz's album search. Pure: the
  * ViewModel calls it again as each answer lands. A source that didn't answer (or wasn't asked)
  * is null; what it would have filled is simply left out.
  *
@@ -24,7 +25,8 @@ import com.stash.data.ytmusic.model.TrackSummary
  *    for a picture), then uploads and episodes. Each group is ranked ([SearchRanking]) on its own.
  *  - **Artists**: YouTube's, ranked by their names; only those the search is about stay
  *    ([trimArtists]), and with none left there is no Artists row.
- *  - **Albums**: YouTube's top card when it is an album, then its Albums, then Qobuz's; the same
+ *  - **Albums**: YouTube's top card when it is an album, then its Albums, then the filtered
+ *    search's albums that are not the same release, then Qobuz's; the same
  *    album from both catalogs once, as YouTube's (it can be downloaded and previewed). Ranked;
  *    when an album has every typed word, those with fewer than half of them are left out,
  *    except the other albums of that album's artist ([trimAlbums]).
@@ -39,6 +41,7 @@ internal object SearchMerge {
         youtube: SearchAllResults?,
         songs: List<TrackSummary>?,
         qobuzAlbums: List<AlbumSummary>?,
+        filteredAlbums: List<AlbumSummary>? = null,
     ): List<SearchResultSection> {
         val query = SearchRanking.query(typed)
         val ytSections = youtube?.sections.orEmpty()
@@ -46,8 +49,14 @@ internal object SearchMerge {
         val demotedTop = (top?.item as? TopResultItem.TrackTop)?.track?.takeIf(::isUploadOrEpisode)
         val ytRows = ytSections.filterIsInstance<SearchResultSection.Songs>().flatMap { it.tracks }
         val ytArtists = ytSections.filterIsInstance<SearchResultSection.Artists>().flatMap { it.artists }
-        val ytAlbums = listOfNotNull(youtube?.topAlbum) +
+        val shelfAlbums = listOfNotNull(youtube?.topAlbum) +
             ytSections.filterIsInstance<SearchResultSection.Albums>().flatMap { it.albums }
+        // The albums-filtered search's extras: those the card and shelf don't already list.
+        val ytAlbums = shelfAlbums.distinctBy { it.id }.let { kept ->
+            kept + filteredAlbums.orEmpty().distinctBy { it.id }.filter { extra ->
+                kept.none { it.id == extra.id || sameRelease(it, extra) }
+            }
+        }
 
         val songRows = songs(query, songs.orEmpty(), ytRows + listOfNotNull(demotedTop))
         val albums = albums(query, ytAlbums, qobuzAlbums.orEmpty())
