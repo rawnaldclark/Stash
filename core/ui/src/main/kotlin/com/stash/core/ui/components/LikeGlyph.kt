@@ -64,6 +64,9 @@ internal object LikeGlyphSpec {
         "M11,7.6 h2 v3.4 h3.4 v2 h-3.4 v3.4 h-2 v-3.4 h-3.4 v-2 h3.4 z"
     const val CHECK_PATH =
         "M7.093,13.007 L10.732,16.646 L16.937,9.876 L15.463,8.524 L10.668,13.754 L8.507,11.593 Z"
+    /** The desktop's `check` icon (icons.ts), a bare check on a 24-unit box. */
+    const val TILE_CHECK_PATH =
+        "M9 16.17 5.53 12.7a.996.996 0 1 0-1.41 1.41l4.18 4.18c.39.39 1.02.39 1.41 0L20.29 7.71a.996.996 0 1 0-1.41-1.41L9 16.17z"
     const val ADD_PATH = "$OUTER $INNER $PLUS_PATH"
     const val ADDED_PATH = "$OUTER $CHECK_PATH"
 }
@@ -87,6 +90,9 @@ object LikeIcons {
 
     /** Filled circle with the check cut out: "Liked". */
     val Added: ImageVector by lazy { build("LikeAdded", LikeGlyphSpec.ADDED_PATH) }
+
+    /** A plain check (the desktop's Liked Songs tile icon): the Liked Songs collection's emblem, in place of a heart. */
+    val Check: ImageVector by lazy { build("LikeCheck", LikeGlyphSpec.TILE_CHECK_PATH) }
 
     private fun build(name: String, pathData: String): ImageVector =
         ImageVector.Builder(
