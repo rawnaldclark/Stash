@@ -397,6 +397,9 @@ class PlaylistDetailViewModel @Inject constructor(
                         name = live.name,
                         syncEnabled = live.syncEnabled,
                         keepOffline = live.keepOffline,
+                        // A cover taken from, or removed by, the web account while the page is open.
+                        artUrl = live.artUrl,
+                        artTileUrls = live.artTileUrls,
                     )
                 }
             }

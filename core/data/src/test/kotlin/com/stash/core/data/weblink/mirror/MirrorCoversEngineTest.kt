@@ -430,4 +430,158 @@ class MirrorCoversEngineTest {
         assertThat(records.record!!.covers.recs.getValue(mid).cover).isEqualTo(ref) // kept 30 days, picture and all
         assertThat(covers()).containsKey(ref.cid)
     }
+
+    // ------------------------------------------------------------------------------------------------ review round
+
+    @Test fun `a catch-up that keeps failing never stops a compaction or the playlist edit - covers don't hold the rest of the run`() = runTest {
+        link()
+        val p = lib.addPlaylist("Run", listOf(song("R1")))
+        engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.BOTH), add = listOf(p)))
+        val id = web.config()!!.ids.single()
+        records.record = records.record!!.also { it.covers = CoverState() } // as saved before covers: nothing read yet
+        server.spaces.getValue(web.spaceId).compactDue = true // a key change: only a snapshot lets a batch in
+        lib.playlists.getValue(p).items = listOf(song("R1"), song("R2"))
+        server.failNext("logAfter", SyncResult.Error(500, SyncErrorCode.HTTP)) // the catch-up's read fails
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(server.spaces.getValue(web.spaceId).compactDue).isFalse()
+        assertThat(web.snapshot()!!.covers).isNotNull() // the snapshot says covers, though it may be short: the echo repairs it
+        assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>().last { it.id == id }.items!!.map { it.title }).containsExactly("R1", "R2").inOrder()
+    }
+
+    @Test fun `a photo picked while the space's cover downloads is not overwritten`() = runTest {
+        link()
+        webPlaylist(webCover(jpeg(1)))
+        run() // agreed
+        val b = jpeg(2)
+        web.wall = server.serverNow + 120_000
+        web.post(MirrorOp.PlCover(mid, web.at(), webCover(b)))
+        val mine = jpeg(9)
+        lib.beforeCoverWrite = { lib.playlists.getValue(localMix().key).cover = mine }
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(localMix().value.cover).isEqualTo(mine)
+        assertThat(lib.coverWrites).hasSize(1) // only the first take
+        // The pick is the change here: it is what goes to the space (newer than the one it didn't overwrite).
+        assertThat(coverOps().single().cover!!.sha).isEqualTo(shaOf(mine))
+    }
+
+    @Test fun `a cover answer with no picture in it is treated as gone and asked for once`() = runTest {
+        link()
+        val ref = webCover(jpeg(1))
+        server.bareCovers += ref.cid
+        webPlaylist(ref)
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        val before = gets()
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(gets()).isEqualTo(before)
+        assertThat(localMix().value.cover).isNull()
+    }
+
+    @Test fun `totals that say nothing of room are unknown - nothing is uploaded until they do`() = runTest {
+        link()
+        fillSpace()
+        val p = lib.addPlaylist("Run", listOf(song("R1")))
+        lib.playlists.getValue(p).cover = jpeg(5)
+        engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.BOTH), add = listOf(p)))
+        covers().clear()
+        server.coverListBare = true
+        clock += 61 * 60_000
+        server.serverNow += 61 * 60_000
+        run()
+        assertThat(puts()).isEqualTo(1)
+        assertThat(coverOps()).isEmpty()
+        server.coverListBare = false
+        clock += 61 * 60_000
+        server.serverNow += 61 * 60_000
+        run()
+        assertThat(coverOps()).hasSize(1)
+    }
+
+    @Test fun `a deleted playlist's cover is deleted from the service once the 30 days are over, and not before`() = runTest {
+        link()
+        val ref = webCover(jpeg(1))
+        webPlaylist(ref)
+        run()
+        web.wall = server.serverNow + 120_000
+        web.post(MirrorOp.Pl(mid, web.at(), null, "Mix", null))
+        run()
+        clock += 29L * 24 * 3600_000
+        server.serverNow += 29L * 24 * 3600_000
+        run()
+        assertThat(covers()).containsKey(ref.cid)
+        clock += 2L * 24 * 3600_000
+        server.serverNow += 2L * 24 * 3600_000
+        run()
+        assertThat(server.calls).contains("deleteCover:${ref.cid}")
+        assertThat(covers()).doesNotContainKey(ref.cid)
+        assertThat(records.record!!.covers.recs[mid]?.cover).isNull() // the picture is dropped from the record too
+    }
+
+    @Test fun `a playlist that comes back after a delete takes the cover the space kept`() = runTest {
+        link()
+        val a = jpeg(1)
+        webPlaylist(webCover(a))
+        run()
+        web.wall = server.serverNow + 120_000
+        web.post(MirrorOp.Pl(mid, web.at(), null, "Mix", null))
+        run()
+        assertThat(lib.playlists.values.none { it.name == "Mix" }).isTrue()
+        web.wall = server.serverNow + 240_000
+        web.post(MirrorOp.Pl(mid, web.at(), null, "Mix", listOf(song("One"))))
+        run()
+        run()
+        assertThat(localMix().value.cover).isEqualTo(a)
+        assertThat(coverOps()).isEmpty()
+    }
+
+    @Test fun `a lost answer - the cover that landed is read back, not uploaded again`() = runTest {
+        link()
+        val p = lib.addPlaylist("Run", listOf(song("R1")))
+        lib.playlists.getValue(p).cover = jpeg(3)
+        server.loseNextPostAnswer = true
+        assertThat(engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.BOTH), add = listOf(p)))).isNotEqualTo(MirrorRun.Done)
+        assertThat(coverOps()).hasSize(1) // it landed
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(coverOps()).hasSize(1)
+        assertThat(puts()).isEqualTo(1)
+        val cv = records.record!!.covers
+        assertThat(cv.pending).isEmpty()
+        assertThat(cv.base).containsKey(web.config()!!.ids.single())
+    }
+
+    @Test fun `an upload that landed before its answer was lost resumes on 409 exists with the same id`() = runTest {
+        link()
+        val p = lib.addPlaylist("Run", listOf(song("R1")))
+        engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.BOTH), add = listOf(p)))
+        val id = web.config()!!.ids.single()
+        val own = jpeg(3)
+        lib.playlists.getValue(p).cover = own
+        val cid = SyncCrypto.mintCoverId()
+        val k = SyncCrypto.randomBytes(32)
+        val size = MirrorCovers.jpegSize(own)!!
+        val ref = CoverRef(cid, Base64Url.encode(k), shaOf(own), size.w, size.h)
+        covers()[cid] = SyncCrypto.sealCover(k, web.spaceId, cid, own) to ++server.serverNow // the earlier try, under another nonce
+        records.record = records.record!!.also { it.covers.pending = mapOf(id to ref) }
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(coverOps().single().cover).isEqualTo(ref)
+        assertThat(covers().keys).containsExactly(cid)
+        assertThat(puts()).isEqualTo(1) // the one answered 409
+        assertThat(records.record!!.covers.pending).isEmpty()
+    }
+
+    @Test fun `two covers written at the same moment - the greater id wins here, and the other is deleted from the service`() = runTest {
+        link()
+        webPlaylist()
+        run()
+        val a = webCover(jpeg(1))
+        val b = webCover(jpeg(2))
+        web.wall = server.serverNow + 120_000
+        val at = web.at()
+        web.post(MirrorOp.PlCover(mid, at, a), MirrorOp.PlCover(mid, at, b))
+        run()
+        val (win, loser) = if (a.cid > b.cid) a to b else b to a
+        assertThat(records.record!!.covers.recs.getValue(mid).cover!!.cid).isEqualTo(win.cid)
+        assertThat(localMix().value.cover).isEqualTo(if (win == a) jpeg(1) else jpeg(2))
+        assertThat(covers().keys).containsExactly(win.cid)
+        assertThat(loser.cid).isNotEqualTo(win.cid)
+    }
 }

@@ -119,8 +119,11 @@ interface MirrorLibrary {
 
     suspend fun deletePlaylist(localId: Long)
 
-    /** [localId]'s cover now (sync-v1 §12), or null when the playlist is gone. A library with no covers has none. */
-    suspend fun cover(localId: Long): LocalCover? = LocalCover.None
+    /**
+     * [localId]'s cover now (sync-v1 §12), or null when the playlist is gone. A library that doesn't say what its covers are
+     * answers [LocalCover.Other] (never "none": that, with a base, would read as a removal and be sent over everyone's cover).
+     */
+    suspend fun cover(localId: Long): LocalCover? = LocalCover.Other
 
     /** The bytes of [localId]'s cover when it is a [LocalCover.Jpeg], else null. */
     suspend fun coverBytes(localId: Long): ByteArray? = null
@@ -128,8 +131,10 @@ interface MirrorLibrary {
     /**
      * Writes [jpeg] as [localId]'s cover, or removes the cover ([jpeg] null) when it is one of this phone's own making: what the
      * space says, not an edit made here. Nothing but the cover changes: not the songs, the name or the playlist's place.
+     * Only while the playlist's cover is still [expect], what the run decided on (a picture picked meanwhile is not overwritten):
+     * false, and nothing written, when it changed or the cover can't be written.
      */
-    suspend fun setCover(localId: Long, jpeg: ByteArray?) {}
+    suspend fun setCover(localId: Long, jpeg: ByteArray?, expect: LocalCover): Boolean = false
 
     /** Unlinked: forget what only the mirror needed (the identities loosely matched rows stand for). */
     suspend fun forget() {}

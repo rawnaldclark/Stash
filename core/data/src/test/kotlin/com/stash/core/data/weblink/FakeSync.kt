@@ -630,6 +630,10 @@ class FakeSyncServer : SyncApi {
         if (space.compactDue || space.head - space.snapUpto >= logLimit) return err(409, SyncErrorCode.COMPACT)
         val e = LogEntry(++space.head, me.id, ++serverNow, env)
         space.log += e
+        if (loseNextPostAnswer) {
+            loseNextPostAnswer = false
+            return SyncResult.Unreachable("answer lost")
+        }
         return SyncResult.Ok(LogPosted(e.seq, e.serverAt))
     }
 
@@ -659,6 +663,15 @@ class FakeSyncServer : SyncApi {
     /** A service from before covers: every cover route answers `404`. */
     var noCoverRoutes = false
 
+    /** The totals answer carries no `count`/`bytes`. */
+    var coverListBare = false
+
+    /** Covers whose GET answers 200 with no `env`. */
+    val bareCovers = mutableSetOf<String>()
+
+    /** The next log post lands and then its answer is lost (the phone sees the network fail). */
+    var loseNextPostAnswer = false
+
     /** The space's cover cap (the Worker's is 300) and the bytes of envelopes it holds (24 MiB). */
     var coverLimit = 300
     var coverBytesLimit = 24L * 1024 * 1024
@@ -671,6 +684,7 @@ class FakeSyncServer : SyncApi {
         if (noCoverRoutes) return err(404, SyncErrorCode.NOT_FOUND)
         val (space, _) = member(auth, spaceId) ?: return err(401, SyncErrorCode.REVOKED)
         val list = space.covers.map { (cid, v) -> CoverListing(cid, coverSize(v.first), v.second) }
+        if (coverListBare) return SyncResult.Ok(CoverList(list, null, null, serverNow)) // a 200 that says nothing of totals
         return SyncResult.Ok(CoverList(list, list.size, list.sumOf { it.size }, serverNow))
     }
 
@@ -696,6 +710,7 @@ class FakeSyncServer : SyncApi {
         if (noCoverRoutes) return err(404, SyncErrorCode.NOT_FOUND)
         val (space, _) = member(auth, spaceId) ?: return err(401, SyncErrorCode.REVOKED)
         val v = space.covers[cid] ?: return err(404, SyncErrorCode.NOT_FOUND)
+        if (cid in bareCovers) return SyncResult.Ok(CoverGot(cid, v.second, null))
         return SyncResult.Ok(CoverGot(cid, v.second, v.first))
     }
 

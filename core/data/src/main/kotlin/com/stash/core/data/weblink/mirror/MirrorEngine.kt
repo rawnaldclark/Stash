@@ -1568,7 +1568,7 @@ class MirrorEngine internal constructor(
             coverWork("reconcile") {
                 val d = coverDecision(c, mid, localId) ?: return@coverWork
                 val rec = d.rec
-                if (rec != null && (d.what == CoverDecision.AGREE || (d.what == CoverDecision.TAKE && takeCover(c, localId, rec)))) {
+                if (rec != null && (d.what == CoverDecision.AGREE || (d.what == CoverDecision.TAKE && takeCover(c, localId, rec, d.local)))) {
                     cv.base = cv.base + (mid to baseOf(rec))
                     dropPending(cv, mid, rec.cover?.cid) // in step with the space: nothing of this phone's waits to go
                 }
@@ -1587,11 +1587,10 @@ class MirrorEngine internal constructor(
      * when it can't be had: gone from the service, or not the picture its record names (not asked for again this session), or any
      * other failure (asked again next run). The base stays; the rest of the run goes on.
      */
-    private suspend fun takeCover(c: Ctx, localId: Long, rec: CoverRec): Boolean {
+    private suspend fun takeCover(c: Ctx, localId: Long, rec: CoverRec, expect: LocalCover): Boolean {
         val ref = rec.cover
         if (ref == null) {
-            lib.setCover(localId, null)
-            return true
+            return lib.setCover(localId, null, expect)
         }
         if (ref.cid in missing) return false
         val jpeg: ByteArray
@@ -1605,7 +1604,13 @@ class MirrorEngine internal constructor(
                 }
                 is SyncResult.Unreachable -> return false
             }
-            jpeg = SyncCrypto.openCover(Base64Url.decode(ref.k), c.sp.spaceId, ref.cid, got.env)
+            // A 2xx with no picture in it: as one gone, not fetched again each run.
+            val env = got.env
+            if (env == null) {
+                missing += ref.cid
+                return false
+            }
+            jpeg = SyncCrypto.openCover(Base64Url.decode(ref.k), c.sp.spaceId, ref.cid, env)
             if (jpeg.size > MirrorCovers.MAX_COVER_BYTES || Base64Url.encode(SyncCrypto.sha256(jpeg)) != ref.sha || MirrorCovers.jpegSize(jpeg) == null) {
                 throw SyncCryptoException("not that cover")
             }
@@ -1616,8 +1621,7 @@ class MirrorEngine internal constructor(
             missing += ref.cid
             return false
         }
-        lib.setCover(localId, jpeg)
-        return true
+        return lib.setCover(localId, jpeg, expect) // false: the picture here changed since the decision; the next run decides again
     }
 
     /** How an upload ended: [Sent] (with the cover to name), [Wait] (refused: waits an hour and for room), [Skip] (next run). */
@@ -1681,9 +1685,14 @@ class MirrorEngine internal constructor(
             room.asked = true
             when (val res = api.coverList(c.auth, c.sp.spaceId)) {
                 is SyncResult.Ok -> {
-                    room.known = true
-                    room.count = res.value.count
-                    room.bytes = res.value.bytes
+                    // A 200 without totals says nothing of room: unknown, and nothing is uploaded on unknown.
+                    val count = res.value.count
+                    val bytes = res.value.bytes
+                    if (count != null && bytes != null) {
+                        room.known = true
+                        room.count = count
+                        room.bytes = bytes
+                    }
                 }
                 is SyncResult.Error -> if (res.revoked) throw ApiError(res)
                 is SyncResult.Unreachable -> Unit
@@ -2015,12 +2024,6 @@ class MirrorEngine internal constructor(
             val uptoSeq = r.seen
             if (uptoSeq == 0L) return
             if (r.gaps.isNotEmpty()) throw CantCompact()
-            // Never a snapshot over covers this phone hasn't read yet (a catch-up cut short): the log entries it drops may hold
-            // the only copy of a record. It waits for the next run (a key change's, which can't wait, ends this run as offline).
-            if (r.covers.upto < uptoSeq) {
-                if (wholeLog) throw Offline(UNFINISHED)
-                return
-            }
             val key = dataKey(c, c.sp.epoch) ?: throw Settle()
             // Always the list, even empty: a snapshot without one says "written before covers" (sync-v1 §12.3).
             val st = MirrorView.stateOf(MirrorView.sinceFilter(r.view, c.cfg), uptoSeq)

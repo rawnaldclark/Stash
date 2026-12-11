@@ -270,8 +270,14 @@ object SyncCrypto {
     /** Opens a sealed cover: the JPEG's bytes. Only epoch 0 with no `p` (a cover is never under a space key), only cover [cid] of [spaceId]. */
     fun openCover(key: ByteArray, spaceId: String, cid: String, env: SyncEnvelope): ByteArray {
         if (env.e != 0 || env.p != null) throw SyncCryptoException("bad envelope")
+        // Bounded before anything is decoded: a sealed cover is at most 300,000 bytes and the 16-byte tag, in base64url.
+        if (env.c.length > MAX_COVER_C_CHARS || env.n.length > MAX_NONCE_CHARS) throw SyncCryptoException("cover too large")
         return aesOpen(key, b64(env.n), aad(spaceId, 0, Place.cover(cid)), b64(env.c))
     }
+
+    /** `c` of a sealed cover: (300,000 + 16 bytes) in base64url is 400,022 characters; a little room, no more. */
+    private const val MAX_COVER_C_CHARS = 400_100
+    private const val MAX_NONCE_CHARS = 64
 
     /** A cover id (sync-v1 §12.1): `c_` + 16 random bytes, base64url (22 characters, the last one's unused bits zero). */
     fun mintCoverId(): String = "c_" + Base64Url.encode(randomBytes(16))

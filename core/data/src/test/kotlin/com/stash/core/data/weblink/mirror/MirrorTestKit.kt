@@ -177,12 +177,20 @@ class FakeMirrorLibrary : MirrorLibrary {
 
     override suspend fun coverBytes(localId: Long): ByteArray? = playlists[localId]?.cover
 
-    override suspend fun setCover(localId: Long, jpeg: ByteArray?) {
+    /** Runs just before a cover write (a listener picking a photo while the cover downloads). */
+    var beforeCoverWrite: (() -> Unit)? = null
+
+    override suspend fun setCover(localId: Long, jpeg: ByteArray?, expect: LocalCover): Boolean {
+        beforeCoverWrite?.let {
+            beforeCoverWrite = null
+            it()
+        }
         if (failCoverWrites > 0) {
             failCoverWrites--
             throw IllegalStateException("cover write failed")
         }
-        val p = playlists[localId] ?: return
+        val p = playlists[localId] ?: return false
+        if (cover(localId) != expect) return false // changed since the decision
         coverWrites += localId to jpeg
         if (jpeg != null) {
             p.cover = jpeg
@@ -190,6 +198,7 @@ class FakeMirrorLibrary : MirrorLibrary {
         } else {
             p.cover = null
         }
+        return true
     }
 
     override suspend fun deletePlaylist(localId: Long) {

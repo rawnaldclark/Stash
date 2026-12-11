@@ -248,7 +248,7 @@ data class CoverListing(val cid: String, val size: Long = 0, val uploadedAt: Lon
 
 /** `GET …/covers`: the space's covers and its totals (what a device looks at to see whether there is room). */
 @Serializable
-data class CoverList(val covers: List<CoverListing> = emptyList(), val count: Int = 0, val bytes: Long = 0, val serverTime: Long = 0)
+data class CoverList(val covers: List<CoverListing> = emptyList(), val count: Int? = null, val bytes: Long? = null, val serverTime: Long = 0)
 
 /** `PUT …/covers/{cid}`: `201` for a new cover, `200` for the same envelope again. */
 @Serializable
@@ -256,7 +256,7 @@ data class CoverStored(val cid: String, val size: Long = 0, val uploadedAt: Long
 
 /** `GET …/covers/{cid}`: the sealed picture. */
 @Serializable
-data class CoverGot(val cid: String, val uploadedAt: Long = 0, val env: SyncEnvelope)
+data class CoverGot(val cid: String, val uploadedAt: Long = 0, val env: SyncEnvelope? = null)
 
 /**
  * The stash-sync routes the phone uses for pairing and device management (spec §6.2, sync-v1 §3.4–3.6). Every id is in the
