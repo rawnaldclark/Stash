@@ -1,15 +1,20 @@
 package com.stash.data.download.lossless.qbdlx
 
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 /** Outcome of a getFileUrl call, classified from the JSON body (spec §2). */
 sealed interface QbdlxResolveResult {
@@ -76,6 +81,24 @@ class QbdlxApiClient @Inject constructor(
                 .build()
             val body = catalogGet(url.toString())
             runCatching { json.decodeFromString<QbdlxArtistSearchResponse>(body).artists.items }.getOrDefault(emptyList())
+        }
+
+    /**
+     * Search the Qobuz catalog for albums (read-only metadata), most relevant first as Qobuz
+     * ranks them. Same `catalog/search` endpoint and envelope (`albums.items`) as the artist
+     * album lists. Unlike the other catalog calls this one is cancellable: the Search tab asks
+     * it on every settled keystroke, and a newer keystroke cancels the request on the wire
+     * instead of leaving it to finish on an IO thread.
+     */
+    suspend fun searchAlbums(query: String, limit: Int = 10): List<QbdlxAlbumItem> =
+        withContext(Dispatchers.IO) {
+            val url = "$baseUrl/api.json/0.2/catalog/search".toHttpUrl().newBuilder()
+                .addQueryParameter("query", query)
+                .addQueryParameter("type", "albums")
+                .addQueryParameter("limit", limit.toString())
+                .build()
+            val body = catalogGet(url.toString(), cancellable = true)
+            runCatching { json.decodeFromString<QbdlxArtistAlbumsResponse>(body).albums.items }.getOrDefault(emptyList())
         }
 
     /**
@@ -226,13 +249,17 @@ class QbdlxApiClient @Inject constructor(
      * [lastHealMs] is stamped BEFORE the scrape on purpose — that bounds
      * concurrent scrapes, at the cost that one FAILED scrape burns the whole
      * [HEAL_MIN_INTERVAL_MS] window: 401s inside it rethrow without a retry.
+     *
+     * [cancellable]: the request is enqueued and cancelled on the wire when the caller's
+     * coroutine is ([awaitResponse]). Off by default: an enqueued call waits behind OkHttp's
+     * five-per-host limit, and Home fires about six catalog calls at once.
      */
-    private suspend fun catalogGet(url: String): String {
+    private suspend fun catalogGet(url: String, cancellable: Boolean = false): String {
         // Capture the id THIS call used: comparing the scrape against the live field
         // would make a loser rethrow even though the winner already put a good id there.
         val used = catalogAppId
         val fresh = try {
-            return catalogGetOnce(url, used)
+            return catalogGetOnce(url, used, cancellable)
         } catch (e: QbdlxAuthException) {
             healMutex.withLock {
                 if (catalogAppId != used) {
@@ -249,17 +276,19 @@ class QbdlxApiClient @Inject constructor(
             }
         }
         // Outside the try on purpose: a second 401 propagates rather than looping.
-        return catalogGetOnce(url, fresh)
+        return catalogGetOnce(url, fresh, cancellable)
     }
 
-    private fun catalogGetOnce(url: String, appIdForCall: String): String {
+    private suspend fun catalogGetOnce(url: String, appIdForCall: String, cancellable: Boolean): String {
         val req = Request.Builder()
             .url(url.toHttpUrl().newBuilder().setQueryParameter("app_id", appIdForCall).build())
             .header("X-App-Id", appIdForCall)
             .header("Accept", "application/json")
             .header("User-Agent", UA)
             .get().build()
-        httpClient.newCall(req).execute().use { resp ->
+        val call = httpClient.newCall(req)
+        val response = if (cancellable) awaitResponse(call) else call.execute()
+        response.use { resp ->
             val body = resp.body?.string().orEmpty()
             if (resp.code == 401) throw QbdlxAuthException(401, body.take(120))
             if (!resp.isSuccessful) {
@@ -269,6 +298,28 @@ class QbdlxApiClient @Inject constructor(
             return body
         }
     }
+
+    /**
+     * [call]'s response, waited for without holding a thread: a cancelled caller cancels the
+     * call itself, and a response that lands after the cancel is closed, not leaked.
+     */
+    private suspend fun awaitResponse(call: Call): Response =
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        continuation.resumeWith(Result.failure(e))
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        continuation.resume(response) { _, unclaimedResponse, _ ->
+                            unclaimedResponse.close()
+                        }
+                    }
+                },
+            )
+        }
 
     /**
      * Signed/token'd GET — since the catalog moved to [catalogGet], [getFileUrl] is

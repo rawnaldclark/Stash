@@ -13,6 +13,7 @@ import com.stash.core.data.db.dao.SavedAlbumSlot
 import com.stash.core.data.db.entity.PlaylistEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.mapper.toDomain
+import com.stash.core.media.putRemoteArt
 import com.stash.core.media.putSoundCloudMetadata
 import com.stash.core.media.putTrackOrigin
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_DURATION_MS
@@ -138,15 +139,18 @@ internal fun TrackEntity.autoPlaybackUri(): Uri {
  * @param tileArt true only for items LISTED in Auto's browse tree: their
  *   artwork is a tile the car fetches itself, so it gets a sized-up URL
  *   ([autoTileArtUri]). Items that PLAY (Auto taps, shuffle, play-all,
- *   resume, Listen Together) keep the stored URL: it is copied into the
- *   playing track's albumArtUrl and shared with listeners, and the session
- *   artwork loader sizes it with a fallback anyway.
+ *   resume, Listen Together) show the cover kept on the phone first, as the
+ *   in-app queue's items do (#928: a resumed queue's covers, in the app and
+ *   in the system's media controls, were blank offline), else the stored URL,
+ *   which the session artwork loader sizes with a fallback. Shares send the
+ *   library row's URL, never the item's artwork.
  */
 internal fun TrackEntity.toAutoMediaItem(
     mediaId: String = id.toString(),
     tileArt: Boolean = false,
-): MediaItem =
-    MediaItem.Builder()
+): MediaItem {
+    val playedArt = albumArtPath?.takeIf { it.isNotBlank() } ?: albumArtUrl
+    return MediaItem.Builder()
         .setMediaId(mediaId)
         .setUri(autoPlaybackUri())
         .setMediaMetadata(
@@ -155,13 +159,13 @@ internal fun TrackEntity.toAutoMediaItem(
                 .setArtist(artist)
                 .setAlbumTitle(album)
                 .setArtworkUri(
-                    (if (tileArt) autoTileArtUri(albumArtUrl) else albumArtUrl?.toUri())
-                        ?: albumArtPath?.toUri(),
+                    if (tileArt) autoTileArtUri(albumArtUrl) ?: albumArtPath?.toUri() else playedArt?.toUri(),
                 )
                 .setIsPlayable(true)
                 .setIsBrowsable(false)
                 .setExtras(android.os.Bundle().apply {
                     putLong(EXTRA_TRACK_ID, id)
+                    if (!tileArt) putRemoteArt(playedArt, albumArtUrl)
                     putSoundCloudMetadata(this@toAutoMediaItem.toDomain())
                     youtubeId?.let { putString(EXTRA_TRACK_YOUTUBE_ID, it) }
                     if (durationMs > 0) putLong(EXTRA_TRACK_DURATION_MS, durationMs)
@@ -178,6 +182,7 @@ internal fun TrackEntity.toAutoMediaItem(
                 .build(),
         )
         .build()
+}
 
 /** Long side Android Auto's browse tiles are fetched at: 512 covers a car tile at any density. */
 internal const val AUTO_TILE_PX = 512

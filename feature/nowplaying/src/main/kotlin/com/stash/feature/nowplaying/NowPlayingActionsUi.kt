@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
@@ -422,6 +424,11 @@ internal fun NowPlayingOptionsSheet(
     onResetPins: () -> Unit,
     onDismiss: () -> Unit,
     sheetState: androidx.compose.material3.SheetState,
+    /**
+     * "Find a better match", the menu's first row while the song streams on this phone's own queue
+     * ([canFindBetterMatch]); null hides it. Not an action to pin: it is about this song's version, not the player.
+     */
+    onFindBetterMatch: (() -> Unit)? = null,
 ) {
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -458,6 +465,10 @@ internal fun NowPlayingOptionsSheet(
                         .padding(bottom = 36.dp),
                 ) {
                     SheetHeader(title = "Track Options", action = "Edit", onAction = { editing = true })
+                    onFindBetterMatch?.let { onClick ->
+                        BetterMatchOptionRow(accent = accent, onClick = onClick)
+                        if (menu.isNotEmpty()) Spacer(modifier = Modifier.height(8.dp))
+                    }
                     menu.forEachIndexed { i, action ->
                         if (i > 0) Spacer(modifier = Modifier.height(8.dp))
                         val v = actionVisual(action, visualState)
@@ -466,6 +477,43 @@ internal fun NowPlayingOptionsSheet(
                 }
             }
         }
+    }
+}
+
+/**
+ * The menu's "Find a better match" row: [SheetOptionRow]'s proportions, its icon in the song's accent, and a
+ * "Streaming" tag at the trailing edge (it changes only what streams now, never the library).
+ */
+@Composable
+private fun BetterMatchOptionRow(accent: Color, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Default.FindReplace,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = stringResource(R.string.better_match_title),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(R.string.better_match_tag),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = accent,
+            modifier = Modifier
+                .background(accent.copy(alpha = 0.16f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
     }
 }
 

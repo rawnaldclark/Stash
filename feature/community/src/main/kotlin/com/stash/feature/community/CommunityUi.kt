@@ -59,7 +59,7 @@ internal data class Chart(val posts: List<CommunityPost>, val thisWeek: Boolean)
 
 /**
  * Top this week: the posts made in the last 7 days by score, then newest. With fewer than [TOP_WEEK_MIN] of
- * them it's every live post by score (the Worker keeps a post 30 days) and [Chart.thisWeek] is false. A post
+ * them it's every live post by score (the Worker keeps a post 90 days) and [Chart.thisWeek] is false. A post
  * dated after [now] (this phone's clock behind the server's) counts as this week.
  */
 internal fun topChart(posts: List<CommunityPost>, now: Long): Chart {

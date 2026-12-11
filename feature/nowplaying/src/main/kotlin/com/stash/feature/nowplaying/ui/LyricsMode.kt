@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SyncAlt
@@ -133,6 +134,13 @@ internal fun LyricsPane(
 
     val attribution = lyricsAttributionOf(state)
 
+    // Long-press a line to pick lines to copy; off for lyrics whose provider's terms bar copying.
+    val body = remember(state) { lyricsBodyFor(state) }
+    val canCopy = lyricsHaveText(state) && !lyricsCopyBlocked(state)
+    // New lyrics (another song, or the same song's lyrics arriving again) start with nothing selected.
+    val selection = remember(body, canCopy) { if (canCopy) LyricsSelection(lyricsRows(body)) else null }
+    androidx.activity.compose.BackHandler(enabled = selection?.active == true) { selection?.clear() }
+
     Box(modifier = modifier) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize().lyricsEdgeFade()) {
             val density = LocalDensity.current
@@ -154,7 +162,6 @@ internal fun LyricsPane(
                     )
                 }
             }
-            val body = remember(state) { lyricsBodyFor(state) }
             Crossfade(targetState = body, animationSpec = tween(250), label = "lyrics-body") { b ->
                 when (b) {
                     LyricsBody.Loading -> LyricsMessage("Looking for lyrics", look, quiet = true)
@@ -165,13 +172,15 @@ internal fun LyricsPane(
                         look = look,
                         isPlaying = isPlaying,
                         playbackSpeed = playbackSpeed,
+                        selection = selection,
                     )
                     is LyricsBody.Lines -> LyricsLineRenderer(
                         b.lines, currentPositionMs(), onSeek, look,
                         isPlaying = isPlaying,
                         playbackSpeed = playbackSpeed,
+                        selection = selection,
                     )
-                    is LyricsBody.Plain -> LyricsPlainRenderer(b.text, look)
+                    is LyricsBody.Plain -> LyricsPlainRenderer(b.text, look, selection = selection)
                     is LyricsBody.Message -> LyricsMessage(
                         text = b.text,
                         look = look,
@@ -183,6 +192,9 @@ internal fun LyricsPane(
         }
         if (attribution != null) {
             LyricsAttributionFooter(attribution, ink, Modifier.align(Alignment.BottomStart))
+        }
+        if (selection != null && selection.active) {
+            LyricsSelectionBar(selection, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -451,7 +463,10 @@ internal fun LyricsMenuButton(
     onOutputOffsetChange: (Long) -> Unit = {},
     gettingWordSynced: Boolean = false,
     onGetWordSynced: () -> Unit = {},
+    /** The whole lyrics as plain text for "Copy lyrics"; null when there is nothing to copy or the provider's terms bar it. */
+    copyText: String? = null,
 ) {
+    val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     var showOffsetDialog by remember { mutableStateOf(false) }
     if (showOffsetDialog) {
@@ -512,6 +527,26 @@ internal fun LyricsMenuButton(
                     leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
                     enabled = !gettingWordSynced,
                     onClick = { open = false; onGetWordSynced() },
+                )
+            }
+            if (items.copy != LyricsCopyItem.Hidden) {
+                val blocked = items.copy == LyricsCopyItem.Blocked
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(R.string.np_lyrics_copy_menu))
+                            if (blocked) {
+                                Text(
+                                    stringResource(R.string.np_lyrics_copy_blocked),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                    enabled = !blocked && copyText != null,
+                    onClick = { open = false; copyText?.let { copyLyricsToClipboard(context, it, LYRICS_COPIED_ALL) } },
                 )
             }
             if (items.saveToFile) {

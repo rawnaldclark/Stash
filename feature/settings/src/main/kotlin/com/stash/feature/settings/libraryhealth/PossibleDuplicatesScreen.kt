@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -34,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +76,41 @@ fun PossibleDuplicatesScreen(
         snackbarHostState.showSnackbar(context.getString(text))
     }
 
+    LaunchedEffect(state.bulkResult) {
+        val result = state.bulkResult ?: return@LaunchedEffect
+        viewModel.bulkResultShown()
+        val text = when {
+            result.stopped -> context.getString(R.string.settings_duplicates_merge_all_stopped, result.merged)
+            result.failed > 0 -> context.getString(R.string.settings_duplicates_merge_all_done_some_failed, result.merged, result.failed)
+            else -> context.resources.getQuantityString(R.plurals.settings_duplicates_merge_all_done, result.merged, result.merged)
+        }
+        snackbarHostState.showSnackbar(text)
+    }
+
+    if (state.confirmingAll) {
+        val covered = state.mergeAllPairs
+        val filesGo = covered.count { it.removesAFile }
+        val leftOut = state.pairs.size - covered.size
+        AlertDialog(
+            onDismissRequest = viewModel::cancelMergeAll,
+            title = { Text(stringResource(R.string.settings_duplicates_merge_all_title)) },
+            text = {
+                val lines = buildList {
+                    add(pluralStringResource(R.plurals.settings_duplicates_merge_all_text, covered.size, covered.size))
+                    if (filesGo > 0) add(pluralStringResource(R.plurals.settings_duplicates_merge_all_files, filesGo, filesGo))
+                    if (leftOut > 0) add(pluralStringResource(R.plurals.settings_duplicates_merge_all_left_out, leftOut, leftOut))
+                }
+                Text(lines.joinToString(DIALOG_PARAGRAPH_BREAK))
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmMergeAll) { Text(stringResource(R.string.settings_duplicates_merge_all_yes)) }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::cancelMergeAll) { Text(stringResource(R.string.settings_duplicates_cancel)) }
+            },
+        )
+    }
+
     state.confirming?.let { pair ->
         val going = pair.going
         val size = if (going.fileSizeBytes > 0) Formatter.formatShortFileSize(context, going.fileSizeBytes) else null
@@ -93,6 +131,16 @@ fun PossibleDuplicatesScreen(
     // Transparent: the NavHost already paints the app's background.
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        // Pinned, so the bulk action is on screen however long the list is.
+        bottomBar = {
+            val bulk = state.bulk
+            val count = state.mergeAllPairs.size
+            if (bulk != null) {
+                MergeAllProgress(bulk = bulk, onStop = viewModel::stopMergeAll)
+            } else if (!state.loading && count > 0) {
+                MergeAllBar(count = count, onClick = viewModel::mergeAll)
+            }
+        },
         containerColor = Color.Transparent,
     ) { innerPadding ->
         LazyColumn(
@@ -142,7 +190,7 @@ fun PossibleDuplicatesScreen(
                 else -> items(state.pairs, key = { it.key }) { pair ->
                     PairCard(
                         pair = pair,
-                        working = pair.key in state.working,
+                        working = state.bulk != null || pair.key in state.working,
                         onKeep = { viewModel.chooseKeeper(pair.key, it) },
                         onMerge = { viewModel.merge(pair.key) },
                         onNotDuplicate = { viewModel.notADuplicate(pair.key) },
@@ -151,6 +199,35 @@ fun PossibleDuplicatesScreen(
             }
             item { Spacer(Modifier.height(40.dp)) }
         }
+    }
+}
+
+/** The pinned "Merge all (N)" button. */
+@Composable
+private fun MergeAllBar(count: Int, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.settings_duplicates_merge_all, count))
+        }
+    }
+}
+
+/** "Merging 12 of 640" with a bar and Stop, in place of the button while Merge all runs. */
+@Composable
+private fun MergeAllProgress(bulk: BulkProgress, onStop: () -> Unit) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.settings_duplicates_merge_all_progress, minOf(bulk.done + 1, bulk.total), bulk.total),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onStop) { Text(stringResource(R.string.settings_duplicates_merge_all_stop)) }
+        }
+        LinearProgressIndicator(
+            progress = { if (bulk.total == 0) 0f else bulk.done.toFloat() / bulk.total },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -236,3 +313,5 @@ private fun kindText(kind: DuplicateKind): Int = when (kind) {
     DuplicateKind.TWO_FILES -> R.string.settings_duplicates_kind_two_files
     DuplicateKind.VERSION_WORDS -> R.string.settings_duplicates_kind_version_words
 }
+
+private const val DIALOG_PARAGRAPH_BREAK = "\n\n"

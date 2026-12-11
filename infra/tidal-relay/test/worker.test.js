@@ -1472,3 +1472,341 @@ test("v2 logs one tidal_stream line per stream with the lane and result; flag of
   ]);
   assert.ok(lines.every((l) => !l.includes("token")), "no tokens in the log");
 });
+
+// ---- /album/<n> and /track/<n>: what a pasted Tidal link opens ----
+
+/** A Tidal v1 track as /albums/<n>/items and /tracks/<n> give it. */
+function tidalTrack(id, over = {}) {
+  return {
+    id, title: `Song ${id}`, version: null, duration: 200, trackNumber: 1, volumeNumber: 1, isrc: `USAB1${String(id).padStart(7, "0")}`,
+    explicit: false, audioQuality: "LOSSLESS", mediaMetadata: { tags: ["LOSSLESS"] }, streamReady: true, allowStreaming: true,
+    artist: { id: 7, name: "Artist" }, artists: [{ id: 7, name: "Artist", type: "MAIN" }], album: { id: 9000, title: "Album", cover: "aaaa-bbbb" },
+    ...over,
+  };
+}
+
+const COVER = "1234abcd-5678-90ef-1234-567890abcdef";
+const COVER_URL = "https://resources.tidal.com/images/1234abcd/5678/90ef/1234/567890abcdef/1280x1280.jpg";
+
+/** A Tidal v1 album (GET /albums/<n>) and its items (tracks and videos), which /albums/<n>/items pages. */
+function tidalAlbum(id, items, over = {}) {
+  return {
+    meta: {
+      id, title: `Album ${id}`, version: null, cover: COVER, releaseDate: "2019-05-03", numberOfTracks: items.filter((x) => x.type === "track").length,
+      numberOfVolumes: Math.max(1, ...items.map((x) => x.item.volumeNumber || 1)), duration: 3600, explicit: false, audioQuality: "LOSSLESS",
+      mediaMetadata: { tags: ["LOSSLESS", "HIRES_LOSSLESS"] }, type: "ALBUM", upc: "00602577000000", streamReady: true, allowStreaming: true,
+      artist: { id: 7, name: "Artist" }, artists: [{ id: 7, name: "Artist", type: "MAIN" }], ...over,
+    },
+    items,
+  };
+}
+
+const asItem = (track) => ({ item: track, type: "track" });
+const onAlbum = (id, title = `Album ${id}`) => ({ album: { id, title, cover: COVER } });
+
+/**
+ * fixture()'s tidalResponse for Tidal's catalog: /albums/<n>, /albums/<n>/items (limit, offset), /tracks/<n>. `misses`
+ * answers an id with a Tidal error ({ status, body }); anything unknown is Tidal's 404.
+ */
+function catalogTidal({ albums = {}, tracks = {}, misses = {} } = {}) {
+  return async (url) => {
+    const u = new URL(url);
+    const m = /^\/v1\/(albums|tracks)\/(\d+)(\/items)?$/.exec(u.pathname);
+    const miss = m && misses[m[2]];
+    if (miss) return new Response(JSON.stringify(miss.body), { status: miss.status });
+    if (m?.[1] === "albums" && albums[m[2]]) {
+      const a = albums[m[2]];
+      if (!m[3]) return new Response(JSON.stringify(a.meta), { status: 200 });
+      const limit = Number(u.searchParams.get("limit")), offset = Number(u.searchParams.get("offset"));
+      return new Response(JSON.stringify({ limit, offset, totalNumberOfItems: a.items.length, items: a.items.slice(offset, offset + limit) }), { status: 200 });
+    }
+    if (m?.[1] === "tracks" && !m[3] && tracks[m[2]]) return new Response(JSON.stringify(tracks[m[2]]), { status: 200 });
+    return new Response(JSON.stringify({ status: 404, subStatus: 2001, userMessage: "The requested resource could not be found" }), { status: 404 });
+  };
+}
+
+const RIGHTS = { status: 401, body: { status: 401, subStatus: 4005, userMessage: "Asset is not ready for playback" } };
+const seatsOf = (n) => Array.from({ length: n }, (_, i) => ({ ...liveAccount(), id: `seat-${i}` }));
+const today = () => new Date().toISOString().slice(0, 10);
+const tidalPath = (call) => { const u = new URL(call.url); return u.pathname + u.search; };
+
+/** An explicit album with a clean skit that has no ISRC and no cover of its own. */
+const LOUD = tidalAlbum(9002, [
+  asItem(tidalTrack(31, { title: "Intro", explicit: true, album: { id: 9002, title: "Loud", cover: "c0ffee00-0000-0000-0000-000000000000" } })),
+  asItem(tidalTrack(32, { title: "Skit", version: "Clean", trackNumber: 2, explicit: false, isrc: null, album: { id: 9002, title: "Loud" } })),
+], { title: "Loud", version: "Deluxe", explicit: true, artists: [{ id: 7, name: "Artist", type: "MAIN" }, { id: 8, name: "Guest", type: "FEATURED" }] });
+
+/** A 2-volume box set: 60 + 70 tracks, a video between the discs, one track without an ISRC (131 items, 2 pages). */
+const BOX = tidalAlbum(9001, [
+  ...Array.from({ length: 60 }, (_, i) => asItem(tidalTrack(1001 + i, { trackNumber: i + 1, volumeNumber: 1, ...onAlbum(9001) }))),
+  { item: { id: 555, title: "A video", type: "Music Video" }, type: "video" },
+  ...Array.from({ length: 70 }, (_, i) => asItem(tidalTrack(2001 + i, { trackNumber: i + 1, volumeNumber: 2, ...onAlbum(9001), ...(i === 4 ? { isrc: null } : {}) }))),
+]);
+
+test("/album: the album and every track, with the ids /stream takes, ISRCs and places; one seat, two calls, one search unit; cached a week", async () => {
+  const f = fixture({ tidalResponse: catalogTidal({ albums: { 9002: LOUD } }) });
+  f.env.IP_SALT = "test-salt";
+  await withFetch(null, f.fetchTidal, async () => {
+    const r = await worker.fetch(authorizedRequest("/album/td:9002", "GET", { "CF-Connecting-IP": "192.0.2.15" }), f.env);
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.deepEqual(body.album, {
+      id: "td:9002", title: "Loud (Deluxe)", artist: "Artist, Guest", artists: ["Artist", "Guest"], releaseDate: "2019-05-03", year: 2019,
+      artwork: COVER_URL, artworkURL: COVER_URL, trackCount: 2, volumeCount: 1, duration: 3600, explicit: true, audioQuality: "LOSSLESS",
+      tags: ["LOSSLESS", "HIRES_LOSSLESS"], type: "ALBUM", upc: "00602577000000", available: true,
+    });
+    assert.equal(body.complete, true);
+    const intro = "https://resources.tidal.com/images/c0ffee00/0000/0000/0000/000000000000/1280x1280.jpg";
+    assert.deepEqual(body.tracks[0], {
+      id: "td:31", title: "Intro", artist: "Artist", album: "Loud", duration: 200, artwork: intro, artworkURL: intro, format: "flac",
+      audioQuality: "LOSSLESS", bitrate: 1411, isrc: "USAB10000031", explicit: true,
+      albumId: "td:9002", trackNumber: 1, volumeNumber: 1, available: true, tags: ["LOSSLESS"],
+    });
+    // The clean skit: no ISRC from Tidal is null, and the album's cover stands in for its own.
+    assert.deepEqual([body.tracks[1].title, body.tracks[1].isrc, body.tracks[1].explicit, body.tracks[1].artwork, body.tracks[1].trackNumber], ["Skit (Clean)", null, false, COVER_URL, 2]);
+  });
+  assert.deepEqual(f.calls.map(tidalPath), ["/v1/albums/9002?countryCode=US", "/v1/albums/9002/items?countryCode=US&limit=100&offset=0"]);
+  assert.equal(f.accountCaps.length, 1, "one seat");
+  assert.equal(f.dbWrites.filter((w) => w.sql.includes("hour_n=CASE") && w.sql.includes("WHERE id=?3")).length, 1, "the items call counted on that seat");
+  assert.equal(f.dailyQuotas.get(`${today()}:s:${networkTag(f.env, networkOf("192.0.2.15"))}`), 1, "one search unit");
+  assert.equal([...f.dailyQuotas.keys()].some((k) => /:(n:|global)/.test(k)), false, "no stream counter");
+  assert.ok(f.responseCache.get("album:US:9002").expires_at >= Math.floor(Date.now() / 1000) + 7 * 86400 - 2);
+});
+
+test("/album: a 2-volume box set past 100 tracks is read 100 at a time, the second page on a seat of its own; videos are left out", async () => {
+  const f = fixture({ accounts: seatsOf(2), tidalResponse: catalogTidal({ albums: { 9001: BOX } }) });
+  f.env.IP_SALT = "test-salt";
+  await withFetch(null, f.fetchTidal, async () => {
+    const body = await (await worker.fetch(authorizedRequest("/album/9001", "GET", { "CF-Connecting-IP": "192.0.2.15" }), f.env)).json();
+    assert.equal(body.complete, true);
+    assert.equal(body.tracks.length, 130);
+    assert.equal(new Set(body.tracks.map((t) => t.id)).size, 130);
+    assert.deepEqual([body.album.trackCount, body.album.volumeCount], [130, 2]);
+    assert.deepEqual(body.tracks.slice(58, 62).map((t) => [t.id, t.volumeNumber, t.trackNumber]),
+      [["td:1059", 1, 59], ["td:1060", 1, 60], ["td:2001", 2, 1], ["td:2002", 2, 2]]);
+    assert.equal(body.tracks.at(-1).id, "td:2070");
+    assert.ok(body.tracks.every((t) => t.albumId === "td:9001" && t.album === "Album 9001"));
+    assert.equal(body.tracks.find((t) => t.id === "td:2005").isrc, null);
+  });
+  assert.deepEqual(f.calls.map(tidalPath), ["/v1/albums/9001?countryCode=US", "/v1/albums/9001/items?countryCode=US&limit=100&offset=0",
+    "/v1/albums/9001/items?countryCode=US&limit=100&offset=100"]);
+  assert.equal(f.accountCaps.length, 2, "the album and its first page on one seat, the second page on another");
+  assert.equal(f.dailyQuotas.get(`${today()}:s:${networkTag(f.env, networkOf("192.0.2.15"))}`), 2, "one search unit per seat");
+});
+
+test("/album: past 200 items (all an album answer holds) the first 200 are answered with complete:false (cached 6 h): two pages, two seats, two search units", async () => {
+  const huge = tidalAlbum(9010, Array.from({ length: 650 }, (_, i) => asItem(tidalTrack(100000 + i, { trackNumber: i + 1, ...onAlbum(9010) }))));
+  const f = fixture({ accounts: seatsOf(5), tidalResponse: catalogTidal({ albums: { 9010: huge } }) });
+  f.env.IP_SALT = "test-salt";
+  await withFetch(null, f.fetchTidal, async () => {
+    const body = await (await worker.fetch(authorizedRequest("/album/9010", "GET", { "CF-Connecting-IP": "192.0.2.15" }), f.env)).json();
+    assert.equal(body.tracks.length, 200);
+    assert.equal(body.complete, false);
+    assert.equal(body.album.trackCount, 650);
+    assert.equal(body.tracks.at(-1).id, "td:100199");
+  });
+  assert.deepEqual(f.calls.map(tidalPath), ["/v1/albums/9010?countryCode=US", "/v1/albums/9010/items?countryCode=US&limit=100&offset=0",
+    "/v1/albums/9010/items?countryCode=US&limit=100&offset=100"]);
+  assert.equal(f.accountCaps.length, 2);
+  assert.equal(f.dailyQuotas.get(`${today()}:s:${networkTag(f.env, networkOf("192.0.2.15"))}`), 2);
+  const ttl = f.responseCache.get("album:US:9010").expires_at - Math.floor(Date.now() / 1000);
+  assert.ok(ttl > 6 * 3600 - 5 && ttl <= 6 * 3600);
+});
+
+test("/album and /track: a cache hit takes no seat, no call and no search unit; td:<n>, td%3A<n> and <n> share it", async () => {
+  const f = fixture({ accounts: seatsOf(2), tidalResponse: catalogTidal({ albums: { 9002: LOUD }, tracks: { 31: tidalTrack(31) } }) });
+  f.env.IP_SALT = "test-salt";
+  const ip = { "CF-Connecting-IP": "192.0.2.15" };
+  await withFetch(null, f.fetchTidal, async () => {
+    const albums = [];
+    for (const path of ["/album/9002", "/album/td:9002", "/album/td%3A9002"]) albums.push(await (await worker.fetch(authorizedRequest(path, "GET", ip), f.env)).json());
+    assert.deepEqual(albums[1], albums[0]);
+    assert.deepEqual(albums[2], albums[0]);
+    const tracks = [];
+    for (const path of ["/track/td:31", "/track/31"]) tracks.push(await (await worker.fetch(authorizedRequest(path, "GET", ip), f.env)).json());
+    assert.deepEqual(tracks[1], tracks[0]);
+  });
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.accountCaps.length, 2);
+  assert.equal(f.dailyQuotas.get(`${today()}:s:${networkTag(f.env, networkOf("192.0.2.15"))}`), 2);
+});
+
+test("/album misses: Tidal's 404 is album_not_found; a 4005, or an album with nothing playable here, album_unavailable; cached an hour; a partly playable album is served, cached 6 h", async () => {
+  const dark = tidalAlbum(9005, [asItem(tidalTrack(51, { streamReady: false, allowStreaming: false })), asItem(tidalTrack(52, { streamReady: false }))]);
+  const partial = tidalAlbum(9006, [asItem(tidalTrack(61)), asItem(tidalTrack(62, { allowStreaming: false })), asItem(tidalTrack(63, { streamReady: undefined, allowStreaming: undefined }))]);
+  const f = fixture({ accounts: seatsOf(4), tidalResponse: catalogTidal({ albums: { 9005: dark, 9006: partial }, misses: { 9004: RIGHTS } }) });
+  const now = Math.floor(Date.now() / 1000);
+  await withFetch(null, f.fetchTidal, async () => {
+    for (const [id, code] of [["9003", "album_not_found"], ["9004", "album_unavailable"], ["9005", "album_unavailable"]]) {
+      const r = await worker.fetch(authorizedRequest(`/album/${id}`), f.env);
+      assert.equal(r.status, 404, id);
+      assert.deepEqual(await r.json(), { error: code }, id);
+      const ttl = f.responseCache.get(`album:US:${id}`).expires_at - now;
+      assert.ok(ttl > 3600 - 5 && ttl <= 3600 + 1, `${id} is cached an hour`);
+    }
+    const r = await worker.fetch(authorizedRequest("/album/9006"), f.env);
+    assert.equal(r.status, 200);
+    assert.deepEqual((await r.json()).tracks.map((t) => t.available), [true, false, null]);
+    const ttl = f.responseCache.get("album:US:9006").expires_at - now;
+    assert.ok(ttl > 6 * 3600 - 5 && ttl <= 6 * 3600 + 1);
+  });
+  assert.deepEqual(f.calls.map(tidalPath), ["/v1/albums/9003?countryCode=US", "/v1/albums/9004?countryCode=US", "/v1/albums/9005?countryCode=US",
+    "/v1/albums/9005/items?countryCode=US&limit=100&offset=0", "/v1/albums/9006?countryCode=US", "/v1/albums/9006/items?countryCode=US&limit=100&offset=0"]);
+  assert.equal(f.dbWrites.some((w) => w.sql.includes("strikes=CASE") || w.sql.includes("cooling_until=? WHERE")), false, "a miss rests no seat");
+});
+
+test("/album: a Tidal 429 strikes the seat and is busy, uncached; a Tidal 5xx rests that seat and the next one answers", async () => {
+  const ok = catalogTidal({ albums: { 9002: LOUD } });
+  let n = 0;
+  const f = fixture({ accounts: seatsOf(1), tidalResponse: async (url) => (++n === 2 ? new Response("", { status: 429 }) : ok(url)) });
+  await withFetch(null, f.fetchTidal, async () => {
+    const r = await worker.fetch(authorizedRequest("/album/9002"), f.env);
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get("retry-after"), "300");
+    assert.deepEqual(await r.json(), { error: "busy" });
+  });
+  assert.equal(f.upstream429Events[0].endpoint, "album_items");
+  assert.equal(f.responseCache.size, 0);
+
+  let m = 0;
+  const g = fixture({ accounts: seatsOf(2), tidalResponse: async (url) => (++m === 1 ? new Response("{}", { status: 502 }) : ok(url)) });
+  await withFetch(null, g.fetchTidal, async () => {
+    assert.equal((await worker.fetch(authorizedRequest("/album/9002"), g.env)).status, 200);
+  });
+  assert.equal(g.accountCaps.length, 2);
+  assert.ok(g.dbWrites.some((w) => w.sql.includes("SET cooling_until=? WHERE id=? AND state='live'") && w.args[1] === "seat-0"));
+});
+
+test("/album and /track take /search's admission: the token, the pause, the network's daily searches (all the units an album may spend) and the seat fair share, all before a seat", async () => {
+  const f = fixture({ accounts: seatsOf(3), tidalResponse: catalogTidal({ albums: { 9001: BOX, 9002: LOUD }, tracks: { 31: tidalTrack(31), 41: tidalTrack(41) } }) });
+  f.env.IP_SALT = "test-salt";
+  f.env.NETWORK_SEARCH_DAILY_CAP = "2";
+  const ip = { "CF-Connecting-IP": "192.0.2.15" };
+  await withFetch(null, f.fetchTidal, async () => {
+    assert.equal((await worker.fetch(new Request("https://relay.example/album/9002"), f.env)).status, 401);
+    assert.equal((await worker.fetch(authorizedRequest("/track/31", "GET", { "X-Access-Token": "wrong" }), f.env)).status, 401);
+    f.env.TIDAL_RELAY_PAUSED = "1";
+    const paused = await worker.fetch(authorizedRequest("/album/9002", "GET", ip), f.env);
+    assert.equal(paused.status, 503);
+    assert.deepEqual(await paused.json(), { error: "tidal_relay_paused" });
+    delete f.env.TIDAL_RELAY_PAUSED;
+    // An album may spend 2 units (its two pages): 0 used + 2 fits a cap of 2. It spends 1 (one page).
+    assert.equal((await worker.fetch(authorizedRequest("/album/9002", "GET", ip), f.env)).status, 200);
+    // 1 used: another album (up to 2) no longer fits; a track (1) still does.
+    const album = await worker.fetch(authorizedRequest("/album/9001", "GET", ip), f.env);
+    assert.equal(album.status, 429);
+    assert.equal(album.headers.get("retry-after"), "3600");
+    assert.deepEqual(await album.json(), { error: "network_daily_cap" });
+    assert.equal((await worker.fetch(authorizedRequest("/track/31", "GET", ip), f.env)).status, 200);
+    const over = await worker.fetch(authorizedRequest("/track/41", "GET", ip), f.env);
+    assert.equal(over.status, 429);
+    assert.deepEqual(await over.json(), { error: "network_daily_cap" });
+    assert.equal((await worker.fetch(authorizedRequest("/album/9002", "GET", ip), f.env)).status, 200, "a cache hit is free");
+    // The fair share's refusal is this network's alone: 429 network_busy, never the pool's 503 busy.
+    f.env.UPSTREAM_RL = { limit: async () => ({ success: false }) };
+    const unfair = await worker.fetch(authorizedRequest("/track/41", "GET", { "CF-Connecting-IP": "192.0.2.99" }), f.env);
+    assert.equal(unfair.status, 429);
+    assert.equal(unfair.headers.get("retry-after"), "30");
+    assert.deepEqual(await unfair.json(), { error: "network_busy" });
+    for (const path of ["/album/0", "/album/abc", "/album/td:", "/albums/9002", "/track/1234567890123", "/album/12345678901"]) {
+      const r = await worker.fetch(authorizedRequest(path), f.env);
+      assert.equal(r.status, 404, path);
+      assert.deepEqual(await r.json(), { error: "not_found" }, path);
+    }
+  });
+  assert.equal(f.accountCaps.length, 2, "only the admitted misses took a seat");
+  assert.equal(f.dailyQuotas.get(`${today()}:s:${networkTag(f.env, networkOf("192.0.2.15"))}`), 2);
+});
+
+test("/album: admitted once, a box set's second page counts toward the network's fair share but is never refused by it", async () => {
+  let asked = 0;
+  const f = fixture({ accounts: seatsOf(2), tidalResponse: catalogTidal({ albums: { 9001: BOX } }) });
+  f.env.UPSTREAM_RL = { limit: async () => ({ success: ++asked === 1 }) };
+  await withFetch(null, f.fetchTidal, async () => {
+    const r = await worker.fetch(authorizedRequest("/album/9001"), f.env);
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.deepEqual([body.tracks.length, body.complete], [130, true]);
+  });
+  assert.equal(asked, 2, "the second page's seat was counted");
+  assert.equal(f.accountCaps.length, 2);
+  assert.ok(f.responseCache.has("album:US:9001"));
+});
+
+test("/album: a token refreshed on the album call is the one its first page sends", async () => {
+  const ok = catalogTidal({ albums: { 9002: LOUD } });
+  const f = fixture({ tidalResponse: async (url, options) => {
+    if (url.startsWith("https://auth.tidal.com/")) return new Response(JSON.stringify({ access_token: "fresh-token", expires_in: 3600 }), { status: 200 });
+    if (options.headers.authorization !== "Bearer fresh-token") return new Response(JSON.stringify({ status: 401, subStatus: 11003 }), { status: 401 });
+    return ok(url);
+  } });
+  // The mocked D1 cannot claim the refresh lock; let it, so refreshAccount completes.
+  const prepare = f.env.DB.prepare.bind(f.env.DB);
+  f.env.DB.prepare = (sql) => {
+    const s = prepare(sql);
+    if (sql.includes("SET refresh_lock_until=?") && sql.includes("RETURNING *")) s.first = async () => ({ ...liveAccount() });
+    return s;
+  };
+  await withFetch(null, f.fetchTidal, async () => {
+    assert.equal((await worker.fetch(authorizedRequest("/album/9002"), f.env)).status, 200);
+  });
+  const api = f.calls.filter((c) => !c.url.startsWith("https://auth.tidal.com/"));
+  assert.deepEqual(api.map((c) => [tidalPath(c), c.options.headers.authorization]), [
+    ["/v1/albums/9002?countryCode=US", "Bearer test-tidal-access-token"],
+    ["/v1/albums/9002?countryCode=US", "Bearer fresh-token"],
+    ["/v1/albums/9002/items?countryCode=US&limit=100&offset=0", "Bearer fresh-token"],
+  ]);
+});
+
+test("/album: should the album call's seat fail on the first page, the seat that stands in pays its search unit", async () => {
+  const ok = catalogTidal({ albums: { 9002: LOUD } });
+  let pages = 0;
+  const f = fixture({ accounts: seatsOf(2), tidalResponse: async (url) => (url.includes("/items") && ++pages === 1 ? new Response("{}", { status: 503 }) : ok(url)) });
+  f.env.IP_SALT = "test-salt";
+  await withFetch(null, f.fetchTidal, async () => {
+    assert.equal((await worker.fetch(authorizedRequest("/album/9002", "GET", { "CF-Connecting-IP": "192.0.2.15" }), f.env)).status, 200);
+  });
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.accountCaps.length, 2);
+  assert.ok(f.dbWrites.some((w) => w.sql.includes("SET cooling_until=? WHERE id=? AND state='live'") && w.args[1] === "seat-0"));
+  assert.equal(f.dailyQuotas.get(`${today()}:s:${networkTag(f.env, networkOf("192.0.2.15"))}`), 2, "one unit per seat taken");
+});
+
+test("/album and /track: ids are 1 to 10 digits; a longer one is not_found here and never reaches Tidal", async () => {
+  const f = fixture({ accounts: seatsOf(2), tidalResponse: catalogTidal() });
+  await withFetch(null, f.fetchTidal, async () => {
+    for (const path of ["/album/12345678901", "/track/td:999999999999", "/album/td%3A99999999999"]) {
+      const r = await worker.fetch(authorizedRequest(path), f.env);
+      assert.equal(r.status, 404, path);
+      assert.deepEqual(await r.json(), { error: "not_found" }, path);
+    }
+    assert.deepEqual(await (await worker.fetch(authorizedRequest("/album/1234567890"), f.env)).json(), { error: "album_not_found" });
+  });
+  assert.deepEqual(f.calls.map(tidalPath), ["/v1/albums/1234567890?countryCode=US"]);
+});
+
+test("/track: one track's /search row with its album's id, place and availability; no ISRC is null; misses are track_not_found and track_unavailable", async () => {
+  const tracks = {
+    31: tidalTrack(31, { title: "Intro", explicit: true, trackNumber: 3, volumeNumber: 2, album: { id: 9002, title: "Loud", cover: COVER } }),
+    41: tidalTrack(41, { isrc: null, explicit: undefined, album: { id: 9002, title: "Loud" } }),
+  };
+  const f = fixture({ accounts: seatsOf(4), tidalResponse: catalogTidal({ tracks, misses: { 42: RIGHTS } }) });
+  await withFetch(null, f.fetchTidal, async () => {
+    const r = await worker.fetch(authorizedRequest("/track/td:31"), f.env);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { track: {
+      id: "td:31", title: "Intro", artist: "Artist", album: "Loud", duration: 200, artwork: COVER_URL, artworkURL: COVER_URL, format: "flac",
+      audioQuality: "LOSSLESS", bitrate: 1411, isrc: "USAB10000031", explicit: true,
+      albumId: "td:9002", trackNumber: 3, volumeNumber: 2, available: true, tags: ["LOSSLESS"],
+    } });
+    const bare = (await (await worker.fetch(authorizedRequest("/track/41"), f.env)).json()).track;
+    assert.deepEqual([bare.isrc, bare.explicit, bare.artwork, bare.albumId], [null, null, null, "td:9002"]);
+    for (const [id, code] of [["43", "track_not_found"], ["42", "track_unavailable"]]) {
+      const miss = await worker.fetch(authorizedRequest(`/track/${id}`), f.env);
+      assert.equal(miss.status, 404);
+      assert.deepEqual(await miss.json(), { error: code });
+    }
+  });
+  assert.deepEqual(f.calls.map(tidalPath), ["/v1/tracks/31?countryCode=US", "/v1/tracks/41?countryCode=US", "/v1/tracks/43?countryCode=US", "/v1/tracks/42?countryCode=US"]);
+  assert.ok(f.responseCache.get("track:US:31").expires_at >= Math.floor(Date.now() / 1000) + 7 * 86400 - 2);
+});

@@ -16,7 +16,9 @@ import com.stash.core.data.weblink.WebLinkRepository
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.data.weblink.merge.FirstMerge
 import com.stash.core.data.weblink.merge.LikeRec
+import com.stash.core.data.prefs.MirrorLikesPreference
 import com.stash.core.data.weblink.merge.LikesMerge
+import com.stash.core.data.weblink.merge.LikedSong
 import com.stash.core.data.weblink.merge.PlVersion
 import com.stash.core.data.weblink.merge.PlayOp
 import com.stash.core.data.weblink.merge.PlayRec
@@ -79,6 +81,8 @@ data class MirrorStatus(
     val mirrored: Map<String, Long> = emptyMap(),
     /** Unlikes held back because one run would remove too many (N7): the listener sends or keeps them. */
     val heldRemovals: Int = 0,
+    /** Of [heldRemovals], the unlikes that take imported (Spotify / YouTube-only) likes back out of the account. */
+    val heldExternalRemovals: Int = 0,
     /** The change signal's digest of the library when the last push read it (S6); null when the last run didn't finish. */
     val pushDigest: String? = null,
     /** The last run reached the service and did everything there was to do (R-B1: only then is "changed meanwhile" asked). */
@@ -144,9 +148,21 @@ class MirrorEngine internal constructor(
      * [RoomMirrorLibrary]'s `cap`: a test of a version past it needs a few songs, not 10,000.
      */
     private val plCap: Int = MirrorWire.MAX_PL_ITEMS,
+    /**
+     * "Include likes from Spotify and YouTube" (a per-phone choice, default on): whether an account's likes carry the songs liked
+     * only through a service's Liked Songs playlist. Read once per run; a test seam. A space with no account ignores it.
+     */
+    private val includeExternalLikes: suspend () -> Boolean? = { true },
 ) {
-    @Inject constructor(api: SyncApi, store: WebLinkStore, repo: WebLinkRepository, records: MirrorStore, lib: MirrorLibrary) :
-        this(api, store, repo, records, lib, System::currentTimeMillis, ::mintMirrorId)
+    @Inject constructor(
+        api: SyncApi, store: WebLinkStore, repo: WebLinkRepository, records: MirrorStore, lib: MirrorLibrary, likesPref: MirrorLikesPreference,
+    ) : this(
+        api, store, repo, records, lib, System::currentTimeMillis, ::mintMirrorId,
+        includeExternalLikes = {
+            // Never set reads as on. A read that FAILS is null: the run sends no likes at all (never a guess either way).
+            try { likesPref.current() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        },
+    )
 
     private val mutex = Mutex()
     private val _status = MutableStateFlow(MirrorStatus())
@@ -159,6 +175,8 @@ class MirrorEngine internal constructor(
         var info: SpaceInfo,
         var cfg: MirrorConfig,
         val roster: Map<String, String>,
+        /** The switch as read once at the start of this run: true/false, or null when it could not be read. */
+        val includeExternal: Boolean? = true,
     ) {
         val me: String get() = id.deviceId
         val auth: DeviceAuth get() = DeviceAuth(id.deviceId, id.token)
@@ -270,11 +288,19 @@ class MirrorEngine internal constructor(
         if (send) {
             c.r.allowRemovals = true
         } else {
-            val liked = SongIndex.of(lib.likes().map { it.s to true })
+            val all = lib.likes()
+            // Liked here only through a service's list counts as liked: keeping it never makes it a Stash like (a heart).
+            val liked = SongIndex.of(all.map { it.s to true })
             val keep = c.r.baseLikes.filter { it.on && !liked.has(it.s) }.map { it.s }
             if (keep.isNotEmpty()) lib.setLikes(keep, emptyList(), wall(c))
+            // The imported likes whose unlikes were held stay in the account while the switch is off.
+            val carried = SongIndex.of(mirrorLikes(c, all).map { it.s to true })
+            val base = baseIndex(c)
+            val stay = all.filter { it.external && !carried.has(it.s) && base.find(it.s)?.let { b -> b.on && b.at.device == c.me } == true }.map { it.s }
+            c.r.externalKept = unionSongs(c.r.externalKept, stay)
         }
         c.r.heldRemovals = 0
+        c.r.heldExternal = 0
     }
 
     /** Lets [mids] go here: no mapping, no base, no ghosts; the shared choice drops them on the next run. */
@@ -331,6 +357,7 @@ class MirrorEngine internal constructor(
                 mirrored = r?.map?.mapValues { e -> e.value.localId } ?: emptyMap(),
                 readOnly = r?.let { rec -> rec.map.filter { (mid, _) -> rec.basePlaylists[mid]?.ro == true }.values.map { m -> m.localId }.toSet() } ?: emptySet(),
                 heldRemovals = r?.heldRemovals ?: 0,
+                heldExternalRemovals = r?.heldExternal ?: 0,
                 syncedAt = r?.lastRunAt?.takeIf { r.lastResult == RESULT_OK } ?: it.syncedAt,
                 account = r?.account ?: false,
             )
@@ -482,7 +509,7 @@ class MirrorEngine internal constructor(
         if (info.rotationDue || info.epoch > sp.epoch) throw Settle()
         val names = store.roster().filter { it.type == TYPE_WEB }.map { it.displayName }
         _status.update { it.copy(linked = true, otherName = names.singleOrNull() ?: MirrorStatus.OTHERS) }
-        return Ctx(id, sp, r, info, configOf(r), roster)
+        return Ctx(id, sp, r, info, configOf(r), roster, includeExternal = includeExternalLikes())
     }
 
     private fun configOf(r: MirrorRecord): MirrorConfig =
@@ -525,7 +552,7 @@ class MirrorEngine internal constructor(
             it.copy(
                 config = cfg, question = r.question, waiting = r.waiting,
                 joined = Kind.entries.filter { k -> joinedNow(c, k) }.toSet(), mirrored = r.map.mapValues { e -> e.value.localId },
-                heldRemovals = r.heldRemovals, pushDigest = c.pushDigest,
+                heldRemovals = r.heldRemovals, heldExternalRemovals = r.heldExternal, pushDigest = c.pushDigest,
                 readOnly = r.map.filter { (mid, _) -> r.basePlaylists[mid]?.ro == true }.values.map { it.localId }.toSet(),
             )
         }
@@ -672,10 +699,64 @@ class MirrorEngine internal constructor(
 
     private fun likeRecs(r: MirrorRecord) = r.baseLikes.map { LikeRec(it.s, it.on, it.at) }
 
+    private fun baseIndex(c: Ctx): SongIndex<BaseLike> = SongIndex.of(c.r.baseLikes.map { it.s to it })
+
+    /** [a] then those of [b] not in it, by song: no song twice. */
+    private fun unionSongs(a: List<WireSong>, b: List<WireSong>): List<WireSong> {
+        if (b.isEmpty()) return a
+        val seen = SongIndex.of(a.map { it to true })
+        val out = a.toMutableList()
+        for (s in b) if (!seen.has(s)) {
+            seen.add(s, true)
+            out += s
+        }
+        return out
+    }
+
+    /**
+     * An imported like this phone took back out of the account ([MirrorRecord.externalWithdrawn]) stays one only while the
+     * account's record says not liked AND was written by this phone: a record written by another device (it was liked, or
+     * unliked, there) ends the entry for good.
+     */
+    private fun pruneWithdrawn(c: Ctx) {
+        if (c.r.externalWithdrawn.isEmpty()) return
+        val base = baseIndex(c)
+        c.r.externalWithdrawn = c.r.externalWithdrawn.filter { s -> base.find(s)?.let { !it.on && it.at.device == c.me } == true }
+    }
+
+    /** The songs sendable again over an account unlike: withdrawn here, and the unlike is still this phone's own record. */
+    private fun resendFn(c: Ctx): (WireSong) -> Boolean {
+        if (c.r.externalWithdrawn.isEmpty()) return { false }
+        val w = SongIndex.of(c.r.externalWithdrawn.map { it to true })
+        val base = baseIndex(c)
+        return { s -> w.has(s) && base.find(s)?.let { !it.on && it.at.device == c.me } == true }
+    }
+
+    /** The account carries this phone's imported (Spotify / YouTube-only) likes only while "Include likes from Spotify and YouTube" is on. */
+    private fun ownLikesOnly(c: Ctx): Boolean = c.info.account != null && c.includeExternal == false
+
+    /**
+     * The likes this phone carries to the space ([MirrorLibrary.likes], today's rule while the switch is on). With an account's
+     * "Include likes from Spotify and YouTube" off, the songs liked only through a service's list are left out, except those the
+     * account holds as liked by another device (the listener liked them there too: this phone must neither send nor unlike
+     * them) and those the listener chose to keep ([MirrorRecord.externalKept]).
+     *
+     * Known limit: "last written by this phone" is not "liked only on this phone". A second phone's own heart on a song the
+     * account already holds never re-stamps the record, so turning the switch off here can clear that heart on the other phone.
+     */
+    private fun mirrorLikes(c: Ctx, all: List<LikedSong<WireSong>>): List<LikedSong<WireSong>> {
+        if (!ownLikesOnly(c)) return all
+        val base = baseIndex(c)
+        val kept = SongIndex.of(c.r.externalKept.map { it to true })
+        return all.filter { l ->
+            !l.external || kept.has(l.s) || base.find(l.s)?.let { it.on && it.at.device != c.me } == true
+        }
+    }
+
     /** Songs this phone changed (likes) since the base and hasn't sent: a remote op read in the same run doesn't undo them. */
     private suspend fun pendingLikes(c: Ctx): SongIndex<Boolean>? {
         if (!joinedNow(c, Kind.LIKES) || !c.cfg.likes.dir.phoneSends) return null
-        val diff = LikesMerge.diff(likeRecs(c.r), lib.likes(), Hlc(0, 0, c.me))
+        val diff = LikesMerge.diff(likeRecs(c.r), mirrorLikes(c, lib.likes()), Hlc(0, 0, c.me), resendFn(c))
         return SongIndex.of(diff.map { it.s to true })
     }
 
@@ -1231,7 +1312,9 @@ class MirrorEngine internal constructor(
             return
         }
         val there = view.likes.filter { it.on }.map { it.s }
-        val here = lib.likes()
+        // What is sent and counted is the filtered set; what this phone HOLDS (for what to take) is everything liked here.
+        val hereAll = lib.likes()
+        val here = mirrorLikes(c, hereAll)
         val n = FirstMerge.counts(here.map { it.s }, there)
         // An answer applies only while the counts the listener saw still hold; else ask again with the new ones (S11, sync-v1 §7.4).
         val answer = r.answer?.takeIf { it.since == kc.since && it.here == n.a && it.there == n.b && it.both == n.both }
@@ -1245,7 +1328,7 @@ class MirrorEngine internal constructor(
             answer != null -> answer.choice
             else -> null
         }
-        val hereIdx = SongIndex.of(here.map { it.s to it })
+        val hereIdx = SongIndex.of(hereAll.map { it.s to it })
         val thereIdx = SongIndex.of(there.map { it to true })
         if (choice == null || (choice == FirstMergeChoice.MINE && !kc.dir.phoneSends)) {
             r.question = LikesQuestion(
@@ -1271,7 +1354,7 @@ class MirrorEngine internal constructor(
             // Liked here only through Spotify / YouTube Music: a mirror can't un-like there, so they stay liked here, and the base
             // says `on: false` so they aren't sent back as likes (sync-v1 §7.1).
             val stamp = Hlc.tick(c.r.last, at, c.me).also { c.r.last = it }
-            r.baseLikes = r.baseLikes + here.filter { it.external && !thereIdx.has(it.s) }.map { BaseLike(it.s, false, stamp) }
+            r.baseLikes = r.baseLikes + hereAll.filter { it.external && !thereIdx.has(it.s) }.map { BaseLike(it.s, false, stamp) }
         }
         joinedKind(c, Kind.LIKES)
         r.question = null
@@ -1327,17 +1410,38 @@ class MirrorEngine internal constructor(
         }
         val at = Hlc.tick(r.last, wall(c), c.me)
         val ops = mutableListOf<MirrorOp>()
-        if (joinedNow(c, Kind.LIKES) && cfg.likes.dir.phoneSends) {
-            var likeOps = LikesMerge.diff(likeRecs(r), lib.likes(), at)
+        var withdrawnNow: SongIndex<Boolean>? = null
+        // The switch could not be read: no like goes this run, either way (the next run reads it again).
+        val likesUnknown = c.info.account != null && c.includeExternal == null
+        if (joinedNow(c, Kind.LIKES) && cfg.likes.dir.phoneSends && !likesUnknown) {
+            val all = lib.likes()
+            val liked = mirrorLikes(c, all)
+            pruneWithdrawn(c)
+            val carried = SongIndex.of(liked.map { it.s to true })
+            // Imported likes left out because the switch is off: the unlikes among the ops take them out of the account.
+            val withdrawn = if (ownLikesOnly(c)) SongIndex.of(all.filter { it.external && !carried.has(it.s) }.map { it.s to true }) else null
+            if (withdrawn == null) {
+                // The switch is on: nothing is kept apart any more, and a withdrawn like no longer liked here is forgotten.
+                if (r.externalKept.isNotEmpty()) r.externalKept = emptyList()
+                if (r.externalWithdrawn.isNotEmpty()) {
+                    val still = SongIndex.of(all.map { it.s to true })
+                    r.externalWithdrawn = r.externalWithdrawn.filter { still.has(it) }
+                }
+            }
+            var likeOps = LikesMerge.diff(likeRecs(r), liked, at, resendFn(c))
             // One run that would remove a big part of the likes is held for the listener to confirm (N7).
             val offs = likeOps.count { !it.on }
+            val offsExternal = if (withdrawn == null) 0 else likeOps.count { !it.on && withdrawn.has(it.s) }
             val onCount = r.baseLikes.count { it.on }
             if (!r.allowRemovals && (offs >= MASS_REMOVALS || (offs >= MASS_REMOVALS_MIN && offs * 4 > onCount))) {
                 likeOps = likeOps.filter { it.on }
                 r.heldRemovals = offs
+                r.heldExternal = offsExternal
                 Log.w(TAG, "holding $offs unlikes for the listener to confirm")
             } else {
                 r.heldRemovals = 0
+                r.heldExternal = 0
+                withdrawnNow = withdrawn
             }
             ops += likeOps.map { MirrorOp.Like(it.s, it.on, it.at) }
         }
@@ -1399,6 +1503,15 @@ class MirrorEngine internal constructor(
                 val likes = batch.filterIsInstance<MirrorOp.Like>()
                 if (likes.isNotEmpty()) {
                     r.baseLikes = LikesMerge.apply(likeRecs(r), likes.map { LikeRec(it.s, it.on, it.at) }).map { BaseLike(it.s, it.on, it.at) }
+                    // An imported like sent as an unlike is remembered, so switching back on sends it as a like again.
+                    withdrawnNow?.let { w ->
+                        val gone = likes.filter { !it.on && w.has(it.s) }.map { it.s }
+                        r.externalWithdrawn = unionSongs(r.externalWithdrawn, gone)
+                    }
+                    if (r.externalWithdrawn.isNotEmpty()) {
+                        val sentOn = SongIndex.of(likes.filter { it.on }.map { it.s to true })
+                        r.externalWithdrawn = r.externalWithdrawn.filter { !sentOn.has(it) }
+                    }
                 }
                 val played = batch.filterIsInstance<MirrorOp.Play>().map { PlaysMerge.playId(it.s, it.playedAt) }
                 val cleared = batch.any { it is MirrorOp.ClearPlays }

@@ -39,6 +39,37 @@ class QobuzAlbumFetcherImplTest {
     }
 
     /**
+     * A track queued from a Qobuz album page carries its own ISRC, so the lossless sources play
+     * that recording and not another of its name (a live take, a remaster).
+     */
+    @Test
+    fun `each album track carries its own ISRC`() = runTest {
+        val album = json.decodeFromString<QbdlxAlbumDetailResponse>(fixture("album_loveless.json"))
+        coEvery { apiClient.getAlbum("123") } returns album
+
+        val tracks = fetcher().getAlbum("123").tracks
+
+        assertEquals(listOf("GBCEL2000150", "GBCEL2000151", "GBCEL2000152"), tracks.take(3).map { it.isrc })
+    }
+
+    /** On a compilation every track keeps its own performer beside its own ISRC; a blank ISRC is none. */
+    @Test
+    fun `a compilation track keeps its own performer and ISRC`() = runTest {
+        val album = json.decodeFromString<QbdlxAlbumDetailResponse>(
+            """{"id":"va1","title":"Hits","artist":{"name":"Various Artists"},
+               "tracks":{"items":[
+                 {"id":1,"title":"One","isrc":"USAAA0000001","performer":{"name":"Artist One"},"duration":200},
+                 {"id":2,"title":"Two","isrc":"","performer":{"name":"Artist Two"},"duration":210}]}}""",
+        )
+        coEvery { apiClient.getAlbum("va1") } returns album
+
+        val tracks = fetcher().getAlbum("va1").tracks
+
+        assertEquals(listOf("Artist One", "Artist Two"), tracks.map { it.artist })
+        assertEquals(listOf("USAAA0000001", null), tracks.map { it.isrc })
+    }
+
+    /**
      * #481: outside the countries Qobuz sells in, album/get answers 404 for every
      * album Home lists. That has to reach the album screen as its own type, so the
      * screen can look for the album elsewhere instead of offering a Retry that can
@@ -87,5 +118,6 @@ class QobuzAlbumFetcherImplTest {
         assertEquals("Tania Maria", detail.tracks.single().artist)
         assertEquals("AL", detail.tracks.single().thumbnailUrl)     // per-track album art
         assertTrue(detail.tracks.all { it.videoId == "" })
+        assertEquals(null, detail.tracks.single().isrc)             // none sent, none made up
     }
 }

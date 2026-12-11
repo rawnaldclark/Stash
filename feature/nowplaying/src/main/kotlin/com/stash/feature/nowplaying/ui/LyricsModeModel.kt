@@ -60,7 +60,11 @@ internal data class LyricsMenuItems(
     val saveToFile: Boolean,
     /** Get word-synced lyrics: stored lyrics that aren't word-synced yet. */
     val wordSynced: Boolean = false,
+    /** Copy lyrics: offered for lyrics with text, greyed out with a reason when their provider's terms bar copying. */
+    val copy: LyricsCopyItem = LyricsCopyItem.Hidden,
 )
+
+internal enum class LyricsCopyItem { Hidden, Available, Blocked }
 
 internal fun lyricsMenuItemsFor(
     state: LyricsViewState,
@@ -74,6 +78,11 @@ internal fun lyricsMenuItemsFor(
     saveToFile = canSaveToFile && (state is LyricsViewState.Synced || state is LyricsViewState.Plain),
     wordSynced = canGetWordSynced &&
         ((state is LyricsViewState.Synced && state.syllables == null) || state is LyricsViewState.Plain),
+    copy = when {
+        !lyricsHaveText(state) -> LyricsCopyItem.Hidden
+        lyricsCopyBlocked(state) -> LyricsCopyItem.Blocked
+        else -> LyricsCopyItem.Available
+    },
 )
 
 /** Side padding of the lyric column, the same 24dp margin the rest of Now Playing keeps. */

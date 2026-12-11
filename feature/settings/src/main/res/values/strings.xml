@@ -561,10 +561,10 @@
     <string name="settings_hires_mode_standard">Standard</string>
     <string name="settings_hires_mode_standard_desc">Android\'s mixer, usually 48 kHz. What every app gets.</string>
     <string name="settings_hires_mode_match_rate">Match USB DAC to each song</string>
-    <string name="settings_hires_mode_match_rate_desc">Your DAC follows each song\'s sample rate, so nothing is resampled.</string>
+    <string name="settings_hires_mode_match_rate_desc">Your DAC switches to each song\'s sample rate when it offers that rate. If it doesn\'t, Android resamples the song, and Signal Path says so.</string>
     <string name="settings_hires_needs_android_14">Needs Android 14 or newer.</string>
     <string name="settings_hires_mode_bit_perfect">Bit-perfect USB</string>
-    <string name="settings_hires_mode_bit_perfect_desc">Untouched audio. EQ, normalization and crossfade turn off; your DAC sets the volume.</string>
+    <string name="settings_hires_mode_bit_perfect_desc">Untouched audio when your DAC offers the song\'s rate. EQ, normalization and crossfade turn off; your DAC sets the volume.</string>
     <string name="settings_hires_footer_note">For USB DACs and USB-C dongles. Bluetooth, the speaker and the headphone jack always go through Android\'s mixer.</string>
     <string name="settings_hires_bit_perfect_dialog_title">Turn your DAC down first</string>
     <string name="settings_hires_bit_perfect_dialog_body">In bit-perfect mode Android doesn\'t touch the volume: your DAC sets it. If your DAC has no volume control of its own, the phone\'s volume keys may stop working and music can play at full level.\n\nTurn the volume down before you press play. EQ, normalization and crossfade are bypassed while bit-perfect is active.</string>
@@ -687,6 +687,22 @@
 
     <!-- Settings > Library & Storage -->
     <string name="settings_storage_section">Storage</string>
+    <!-- Settings > Library & Storage > Song cache (the cache of streamed songs only) -->
+    <string name="settings_cache_stash_total">Stash: %1$s</string>
+    <string name="settings_cache_phone_free">%1$s free</string>
+    <string name="settings_cache_legend_downloads">Downloads</string>
+    <string name="settings_cache_legend_song_cache">Song cache</string>
+    <string name="settings_cache_legend_other">Other apps</string>
+    <string name="settings_cache_limit_title">Song cache limit</string>
+    <string name="settings_cache_limit_desc">The most Stash keeps of songs you streamed. Recent ones replay without data.</string>
+    <string name="settings_cache_using">Using %1$s of %2$s · room for about %3$s songs</string>
+    <string name="settings_cache_empty">Empty · room for about %1$s songs</string>
+    <string name="settings_cache_clear_title">Clear cache</string>
+    <string name="settings_cache_clear_frees">Frees %1$s. Downloads stay.</string>
+    <string name="settings_cache_clear_nothing">Nothing to clear</string>
+    <string name="settings_cache_clear_button">Clear</string>
+    <string name="settings_cache_clear_dialog_title">Clear cache?</string>
+    <string name="settings_cache_clear_dialog_body">Songs you played lately will stream again next time. Downloads and your library stay as they are.</string>
     <string name="settings_downloads_section">Downloads</string>
     <string name="settings_library_section">Library</string>
 
@@ -1071,6 +1087,29 @@
     <string name="settings_duplicates_not_merged">Couldn\'t merge these two.</string>
     <string name="settings_duplicates_kept_file_missing">The copy you\'re keeping isn\'t on your phone any more. Keep the other one.</string>
     <string name="settings_duplicates_dismissed">Won\'t be shown again.</string>
+    <string name="settings_duplicates_merge_all">Merge all (%1$d)</string>
+    <string name="settings_duplicates_merge_all_title">Merge all pairs?</string>
+    <plurals name="settings_duplicates_merge_all_text">
+        <item quantity="one">This merges %1$d pair, keeping the row ticked in it. It can\'t be undone.</item>
+        <item quantity="other">This merges %1$d pairs, keeping the row ticked in each. It can\'t be undone.</item>
+    </plurals>
+    <plurals name="settings_duplicates_merge_all_files">
+        <item quantity="one">The extra file is deleted from your phone in %1$d of them.</item>
+        <item quantity="other">The extra file is deleted from your phone in %1$d of them.</item>
+    </plurals>
+    <plurals name="settings_duplicates_merge_all_left_out">
+        <item quantity="one">%1$d pair with different version words is left out: only you can tell those apart.</item>
+        <item quantity="other">%1$d pairs with different version words are left out: only you can tell those apart.</item>
+    </plurals>
+    <string name="settings_duplicates_merge_all_yes">Merge all</string>
+    <string name="settings_duplicates_merge_all_progress">Merging %1$d of %2$d</string>
+    <string name="settings_duplicates_merge_all_stop">Stop</string>
+    <plurals name="settings_duplicates_merge_all_done">
+        <item quantity="one">Merged %1$d pair.</item>
+        <item quantity="other">Merged %1$d pairs.</item>
+    </plurals>
+    <string name="settings_duplicates_merge_all_done_some_failed">Merged %1$d. %2$d couldn\'t be merged.</string>
+    <string name="settings_duplicates_merge_all_stopped">Stopped. Merged %1$d.</string>
     <string name="settings_library_health_section_lyrics">Lyrics</string>
     <string name="settings_library_health_fetch_lyrics_title">Fetch lyrics</string>
     <string name="settings_library_health_fetch_lyrics_queued_desc">Queued, waiting for a suitable connection. Tap to start now on any network.</string>
@@ -1218,6 +1257,12 @@
     <plurals name="settings_mirror_held_unlikes">
         <item quantity="one">Mirroring is holding %1$d unlike from this phone. Send it to %2$s, or keep that like?</item>
         <item quantity="other">Mirroring is holding %1$d unlikes from this phone. Send them to %2$s, or keep those likes?</item>
+    </plurals>
+    <string name="settings_account_likes_external_title">Include likes from Spotify and YouTube</string>
+    <string name="settings_account_likes_external_summary">Songs you liked there count as Stash likes on your account. Off: only songs you liked in Stash.</string>
+    <plurals name="settings_account_likes_external_held">
+        <item quantity="one">%1$d like from Spotify and YouTube will leave your Stash account. It stays liked on Spotify and YouTube.</item>
+        <item quantity="other">%1$d likes from Spotify and YouTube will leave your Stash account. They stay liked on Spotify and YouTube.</item>
     </plurals>
     <string name="settings_mirror_keep_likes">Keep the likes</string>
     <string name="settings_mirror_send_unlikes">Send the unlikes</string>

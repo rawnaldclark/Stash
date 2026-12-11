@@ -65,7 +65,7 @@ internal class CoilArtDecoder(private val context: Context) : ArtDecoder {
  * - What each name was made from is kept in memory ([sources]): only a name given in this process is served, and a file the
  *   folder's trim (or the system) removed is made again when the page asks for it.
  * - Only files in the library's own cover folders ([roots]: `cacheDir/albumart` for local imports and downloads,
- *   `filesDir/scanned_art`, `filesDir/cloud_art`) are read, after their path is made canonical: never external storage, a
+ *   `filesDir/downloaded_art`, `filesDir/scanned_art`, `filesDir/cloud_art`) are read, after their path is made canonical: never external storage, a
  *   `content://` address or a link out; and none over [MAX_SOURCE_BYTES]. Every file is decoded (at most [DECODE_TIMEOUT_MS])
  *   and encoded again, so even a wrong path could only ever give a picture.
  * - The folder is trimmed when the record opens and after every [TRIM_EVERY] covers made.
@@ -235,6 +235,8 @@ class LibraryArtFiles internal constructor(
         internal fun coverFolders(filesDir: File, cacheDir: File): List<File> = listOf(
             // Local imports' embedded art (LocalImportCoordinator) and downloads' covers (FileOrganizer.getAlbumArtDir)
             File(cacheDir, "albumart"),
+            // Downloaded and imported songs' covers kept for good (data:download DownloadedArtStore.DIR_NAME)
+            File(filesDir, "downloaded_art"),
             // Scanned songs' embedded art (feature:library ScannedCoverStore.DIR_NAME)
             File(filesDir, "scanned_art"),
             // Cloud songs' embedded art (data:cloud CloudArtStore.DIR)

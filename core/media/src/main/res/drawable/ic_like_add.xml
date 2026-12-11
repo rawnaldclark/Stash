@@ -1,0 +1,11 @@
+<!-- The like button's "Like" look (desktop LikeButton.svelte): a plus in a circle outline. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/white"
+        android:fillType="evenOdd"
+        android:pathData="M22.1,12 a10.1,10.1 0 1,1 -20.2,0 a10.1,10.1 0 1,1 20.2,0 z M20.3,12 a8.3,8.3 0 1,1 -16.6,0 a8.3,8.3 0 1,1 16.6,0 z M11,7.6 h2 v3.4 h3.4 v2 h-3.4 v3.4 h-2 v-3.4 h-3.4 v-2 h3.4 z" />
+</vector>

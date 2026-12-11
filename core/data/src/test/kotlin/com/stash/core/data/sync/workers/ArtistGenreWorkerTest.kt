@@ -225,6 +225,53 @@ class ArtistGenreWorkerTest {
         assertEquals(now + ArtistGenreEntity.FAILED_RETRY_MS, row.fetchedAt + ArtistGenreEntity.TAGGED_REFRESH_MS)
     }
 
+    // ── Library-wide runs: several batches ──────────────────────────
+
+    private fun fullBatch(prefix: String) = (1..ArtistGenreWorker.BATCH_SIZE).map { "$prefix $it" }
+
+    @Test fun `full batches that go cleanly are followed by the next batch, a short one ends the run`() = runTest {
+        coEvery { dao.missingArtists(any(), any()) } returnsMany
+            listOf(fullBatch("A"), fullBatch("B"), listOf("Last One"))
+        coEvery { api.getArtistTopTagsAnswer(any()) } returns answer("rock" to 1f)
+
+        val result = worker().doWork()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        coVerify(exactly = 3) { dao.missingArtists(ArtistGenreWorker.BATCH_SIZE, now) }
+        assertEquals(2 * ArtistGenreWorker.BATCH_SIZE + 1, written.size)
+        coVerify(exactly = 2 * ArtistGenreWorker.BATCH_SIZE + 1) { api.getArtistTopTagsAnswer(any()) }
+    }
+
+    @Test fun `a run takes at most MAX_BATCHES_PER_RUN batches, the rest waits for the next run`() = runTest {
+        coEvery { dao.missingArtists(any(), any()) } answers { fullBatch("Same") }
+        coEvery { api.getArtistTopTagsAnswer(any()) } returns answer("rock" to 1f)
+
+        val result = worker().doWork()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        coVerify(exactly = ArtistGenreWorker.MAX_BATCHES_PER_RUN) { dao.missingArtists(any(), any()) }
+    }
+
+    @Test fun `a rate limited batch ends the run, no further batch is asked for`() = runTest {
+        coEvery { dao.missingArtists(any(), any()) } returnsMany listOf(fullBatch("A"), fullBatch("B"))
+        var calls = 0
+        coEvery { api.getArtistTopTagsAnswer(any()) } answers { if (++calls == 10) http429 else answer("rock" to 1f) }
+
+        val result = worker().doWork()
+
+        assertTrue(result is ListenableWorker.Result.Retry)
+        coVerify(exactly = 1) { dao.missingArtists(any(), any()) }
+    }
+
+    @Test fun `a batch that stopped on repeated failures ends the run too`() = runTest {
+        coEvery { dao.missingArtists(any(), any()) } returnsMany listOf(fullBatch("A"), fullBatch("B"))
+        coEvery { api.getArtistTopTagsAnswer(any()) } returns serverError
+
+        worker().doWork()
+
+        coVerify(exactly = 1) { dao.missingArtists(any(), any()) }
+    }
+
     // ── Failures ────────────────────────────────────────────────────
 
     @Test fun `rate limits write nothing, even with cache hits and successes after them, and ask for a retry`() = runTest {

@@ -1,5 +1,7 @@
 package com.stash.feature.settings.weblink
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stash.core.data.prefs.MirrorLikesPreference
 import com.stash.core.data.weblink.mirror.Dir
 import com.stash.core.data.weblink.mirror.FirstMergeChoice
 import com.stash.core.data.weblink.mirror.Kind
@@ -49,9 +52,13 @@ import com.stash.core.data.weblink.mirror.MirrorStatus
 import com.stash.feature.settings.components.SettingsGroupCard
 import com.stash.feature.settings.components.SettingsNavRow
 import com.stash.feature.settings.components.SettingsSectionLabel
+import com.stash.feature.settings.components.SettingsToggleRow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -66,8 +73,23 @@ class MirrorViewModel @Inject constructor(
     private val engine: MirrorEngine,
     private val library: MirrorLibrary,
     private val scheduler: MirrorScheduler,
+    private val likesPref: MirrorLikesPreference,
 ) : ViewModel() {
     val status: StateFlow<MirrorStatus> = engine.status
+
+    /** "Include likes from Spotify and YouTube" (this phone's choice, on unless turned off); null until the saved value loads. */
+    val includeExternalLikes: StateFlow<Boolean?> = likesPref.includeExternal
+        .map<Boolean, Boolean?> { it }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Turns it on or off, then runs the mirror once so the account follows now (off sends the unlikes, or holds a big batch). */
+    fun setIncludeExternalLikes(on: Boolean) {
+        viewModelScope.launch {
+            likesPref.setIncludeExternal(on)
+            engine.load()
+            if (engine.status.value.linked) act { engine.sync() }
+        }
+    }
 
     private val _playlists = MutableStateFlow<List<LocalPlaylist>?>(null)
 
@@ -128,13 +150,58 @@ fun dirLabel(d: Dir): String = when (d) {
     Dir.TO_PHONE -> stringResource(R.string.settings_mirror_dir_to_phone)
 }
 
+/** The unlikes held back because one run would remove many (review N7): send them, or keep the likes. */
+@Composable
+fun HeldRemovals(status: MirrorStatus, vm: MirrorViewModel) {
+    if (status.heldRemovals <= 0) return
+    // Every held unlike takes an imported (Spotify / YouTube) like out of the account: its own plain words.
+    val onlyImported = status.heldExternalRemovals == status.heldRemovals
+    Text(
+        if (onlyImported) {
+            pluralStringResource(R.plurals.settings_account_likes_external_held, status.heldRemovals, status.heldRemovals)
+        } else {
+            pluralStringResource(R.plurals.settings_mirror_held_unlikes, status.heldRemovals, status.heldRemovals, status.otherName)
+        },
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { vm.releaseRemovals(false) }) { Text(stringResource(R.string.settings_mirror_keep_likes)) }
+        TextButton(
+            onClick = { vm.releaseRemovals(true) },
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) { Text(stringResource(R.string.settings_mirror_send_unlikes)) }
+    }
+}
+
+/** An account's mirror block: everything mirrors both ways, so there are no directions, only this choice (and a held batch). */
+@Composable
+fun AccountLikesSection(status: MirrorStatus, vm: MirrorViewModel) {
+    val include by vm.includeExternalLikes.collectAsStateWithLifecycle()
+    SettingsSectionLabel(stringResource(R.string.settings_mirror_section_title), modifier = Modifier.settingsTarget(SettingsKey.YS_MIRROR))
+    // Not drawn until the saved value is read, so the switch never shows ON first and then jumps.
+    include?.let { on ->
+        SettingsGroupCard(
+            rows = listOf {
+                SettingsToggleRow(
+                    title = stringResource(R.string.settings_account_likes_external_title),
+                    modifier = Modifier.settingsTarget(SettingsKey.YS_ACCOUNT_LIKES),
+                    subtitle = stringResource(R.string.settings_account_likes_external_summary),
+                    checked = on,
+                    onCheckedChange = vm::setIncludeExternalLikes,
+                )
+            },
+        )
+    }
+    HeldRemovals(status, vm)
+}
+
 /** The block under Linked devices. */
 @Composable
 fun MirrorSection(status: MirrorStatus, vm: MirrorViewModel) {
     var picking by remember { mutableStateOf<Kind?>(null) }
     var choosing by remember { mutableStateOf(false) }
     val cfg = status.config
-    SettingsSectionLabel(stringResource(R.string.settings_mirror_section_title))
+    SettingsSectionLabel(stringResource(R.string.settings_mirror_section_title), modifier = Modifier.settingsTarget(SettingsKey.YS_MIRROR))
     Text(
         stringResource(R.string.settings_mirror_section_desc),
         style = MaterialTheme.typography.bodySmall,
@@ -184,19 +251,7 @@ fun MirrorSection(status: MirrorStatus, vm: MirrorViewModel) {
         )
     }
     SettingsGroupCard(rows = rows)
-    if (status.heldRemovals > 0) {
-        Text(
-            pluralStringResource(R.plurals.settings_mirror_held_unlikes, status.heldRemovals, status.heldRemovals, status.otherName),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { vm.releaseRemovals(false) }) { Text(stringResource(R.string.settings_mirror_keep_likes)) }
-            TextButton(
-                onClick = { vm.releaseRemovals(true) },
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text(stringResource(R.string.settings_mirror_send_unlikes)) }
-        }
-    }
+    HeldRemovals(status, vm)
     status.problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
 
     picking?.let { kind ->

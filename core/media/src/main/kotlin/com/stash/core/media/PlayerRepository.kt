@@ -57,6 +57,40 @@ sealed class StreamRoutingResult {
     data object Deduped : StreamRoutingResult()
 }
 
+/** What [PlayerRepository.playOtherVersion] did. Only [Playing] changed anything. */
+sealed interface OtherVersionResult {
+    /** The picked version plays now in the song's slot, from [positionMs]. */
+    data class Playing(val positionMs: Long) : OtherVersionResult
+
+    /**
+     * The music isn't this phone's own queue right now (a Listen Together room, a Cast speaker, a linked browser or
+     * computer, Download mode), or another song plays by now.
+     */
+    data object NotHere : OtherVersionResult
+
+    /** No connection. */
+    data object Offline : OtherVersionResult
+
+    /** On mobile data, with streaming on mobile data off. */
+    data object CellularRefused : OtherVersionResult
+
+    /** The version's stream couldn't be found. */
+    data object Failed : OtherVersionResult
+}
+
+/**
+ * Where a swapped-in version starts: where the song was ([positionMs]), but at least two seconds before the end of a
+ * shorter version ([versionDurationMs], 0 when unknown), so a swap late in a song never lands past its end.
+ */
+internal fun otherVersionStartMs(positionMs: Long, versionDurationMs: Long): Long {
+    val position = positionMs.coerceAtLeast(0L)
+    if (versionDurationMs <= 0L) return position
+    return position.coerceAtMost((versionDurationMs - OTHER_VERSION_END_MARGIN_MS).coerceAtLeast(0L))
+}
+
+/** How far before a shorter version's end a swap may start it. */
+internal const val OTHER_VERSION_END_MARGIN_MS = 2_000L
+
 /**
  * Abstraction over the playback engine. Consumers observe [playerState] for UI updates
  * and call the suspend functions to control playback.
@@ -336,4 +370,44 @@ interface PlayerRepository {
      * mean restarting it.
      */
     suspend fun reresolveNextStream() = Unit
+
+    /**
+     * "Find a better match" (Now Playing ⋮): the song playing now plays YouTube video [videoId] instead, in its own
+     * slot, going on from where it is ([otherVersionStartMs]: clamped to [versionDurationMs] when that is known). The
+     * rest of the queue, the shuffle order and the repeat mode are untouched. For this play only: no library row,
+     * download or cached link changes, so the song's own version comes back the next time it is queued. Only the
+     * stream changes: the slot keeps the song's own title, artist, album, artwork and video id (the original item's,
+     * see [otherVersionPlaying]), so Now Playing, the notification, the lock screen and the widget show the same song.
+     *
+     * [trackId] is the song the version was picked for: if another song plays by the time the stream is found,
+     * nothing changes. Refused ([OtherVersionResult.NotHere]) while the music isn't this phone's own queue: a
+     * Listen Together room owns it, a Cast speaker reloads a song only when its id changes (and the swap keeps it),
+     * and a linked browser or computer plays its own copy.
+     *
+     * Defaults to [OtherVersionResult.NotHere] so a stand-in repository needs nothing for a sheet it never shows.
+     */
+    suspend fun playOtherVersion(videoId: String, trackId: Long, versionDurationMs: Long): OtherVersionResult =
+        OtherVersionResult.NotHere
+
+    /**
+     * Undo for [playOtherVersion]: the version it replaced goes back, at the position it had reached, if the same
+     * slot still plays the swapped-in version. False when nothing was put back.
+     */
+    suspend fun undoOtherVersion(): Boolean = false
+
+    /**
+     * The YouTube video song [trackId] plays, in the slot playing now, when it is a version [playOtherVersion] put
+     * there (so [restoreOriginalVersion] can put back what the slot held before); null otherwise. The song's own
+     * words, art and video id stay as they were under a picked version, so this is the only place that says which
+     * video plays.
+     */
+    suspend fun otherVersionPlaying(trackId: Long): String? = null
+
+    /**
+     * "Back to the original": the slot playing song [trackId] gets back the item it held before the first
+     * [playOtherVersion] on it (the Tidal FLAC, say), however many picks and undos came since, going on from where
+     * the song is (clamped to the song's own length). False when nothing was put back: the slot doesn't play a
+     * picked version, or the music isn't this phone's own queue any more.
+     */
+    suspend fun restoreOriginalVersion(trackId: Long): Boolean = false
 }

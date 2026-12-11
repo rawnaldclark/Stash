@@ -1,11 +1,37 @@
-package com.stash.feature.sync
+package com.stash.data.download.matching
 
 import com.stash.core.common.ArtUrlUpgrader
+import com.stash.core.common.VersionWords
+import com.stash.core.common.YouTubeSongTitle
 import com.stash.core.model.YouTubeVideoId
 import com.stash.data.download.ytdlp.YtDlpSearchResult
 import com.stash.data.ytmusic.model.SearchResultSection
 import com.stash.data.ytmusic.model.TopResultItem
 import com.stash.data.ytmusic.model.TrackSummary
+
+/*
+ * "Find it yourself"'s search (#19), shared by Failed Matches (:feature:sync) and Now Playing's "Find a better
+ * match" (:feature:nowplaying, through [ManualMatchSearcher]). It lives here, with the searches it reads, so neither
+ * feature depends on the other.
+ */
+
+/**
+ * A single resync candidate representing the best YouTube match found
+ * for an unmatched track during the resync operation.
+ *
+ * @property videoId        YouTube video ID.
+ * @property title          Video title as reported by YouTube.
+ * @property artist         Uploader/channel name.
+ * @property thumbnailUrl   URL for the video thumbnail, if available.
+ * @property durationSeconds Video duration in seconds.
+ */
+data class ResyncCandidate(
+    val videoId: String,
+    val title: String,
+    val artist: String,
+    val thumbnailUrl: String?,
+    val durationSeconds: Double,
+)
 
 /**
  * One result of "find it yourself" on Failed Matches (#19): a video the
@@ -49,7 +75,7 @@ data class ManualSearch(
 }
 
 /** What the search box starts with: the song's artist and title, as you'd type them into Search. */
-internal fun manualSearchQuery(artist: String, title: String): String =
+fun manualSearchQuery(artist: String, title: String): String =
     listOf(artist, title).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
 
 /**
@@ -61,22 +87,30 @@ internal fun manualSearchQuery(artist: String, title: String): String =
  * is wrong), rows without a YouTube video id or a title, podcast episodes, and
  * all-of-YouTube rows without a length ([YtDlpSearchResult.toManualMatch]).
  *
+ * Within each search's rows, a version the [query] doesn't ask for ("Slowed +
+ * Reverb", "Sped Up", "Live", "Remix": [VersionWords]) goes after the rest
+ * (#971: slowed and reverb uploads, often released as songs themselves, came
+ * before the original recording). Nothing is left out for it.
+ *
  * All of YouTube only ever adds rows below: its answer comes seconds after
  * YouTube Music's, and the rows already on screen must not move under the
  * listener's finger.
  */
-internal fun manualSearchMatches(
+fun manualSearchMatches(
     youTubeMusic: List<SearchResultSection>,
     allOfYouTube: List<YtDlpSearchResult>,
     excludeVideoId: String?,
+    query: String = "",
 ): List<ManualMatch> {
     val listed = HashSet<String>()
     fun ManualMatch.isNew(): Boolean =
         candidate.videoId != excludeVideoId && listed.add(candidate.videoId)
 
+    // Read from all the words typed, so "get lucky slowed" asks for the slowed one.
+    val asked = VersionWords.of(query)
     val music = youTubeMusic.tracks().mapNotNull { it.toManualMatch()?.takeIf { match -> match.isNew() } }
     val youTube = allOfYouTube.mapNotNull { it.toManualMatch()?.takeIf { match -> match.isNew() } }
-    return music.songsFirst() + youTube.songsFirst()
+    return music.inScanOrder(asked) + youTube.inScanOrder(asked)
 }
 
 /** YouTube Music's name for a song from a release ([TrackSummary.musicVideoType]). */
@@ -96,10 +130,20 @@ private fun List<SearchResultSection>.tracks(): List<TrackSummary> = flatMap { s
     }
 }
 
-private fun List<ManualMatch>.songsFirst(): List<ManualMatch> {
-    val (songs, videos) = partition { it.isSong }
-    return songs + videos
-}
+/**
+ * Songs before videos, and both before the rows that name a version [asked]
+ * doesn't (songs first among those too). Otherwise in the search's own order.
+ */
+private fun List<ManualMatch>.inScanOrder(asked: Set<String>): List<ManualMatch> =
+    sortedWith(compareBy<ManualMatch> { it.namesVersionNotAsked(asked) }.thenBy { !it.isSong })
+
+/**
+ * Whether the row's title names a performance word ([VersionWords]) that [asked]
+ * doesn't. The title is read as YouTube writes them ([YouTubeSongTitle]), so the
+ * "Artist - " of "Oasis - Live Forever" is the artist, not a "Live" version.
+ */
+private fun ManualMatch.namesVersionNotAsked(asked: Set<String>): Boolean =
+    (VersionWords.of(YouTubeSongTitle.parse(candidate.title, candidate.artist).version) - asked).isNotEmpty()
 
 /**
  * A YouTube Music row as a candidate. A row without a type counts as a song:

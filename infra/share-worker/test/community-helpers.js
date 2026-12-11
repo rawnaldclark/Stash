@@ -38,6 +38,6 @@ export async function seed(e, { id, poster, key, ip = "n".repeat(64), created = 
     const owner = poster ?? (key ? await sha256Hex(key) : "p".repeat(64));
     await e.COMMUNITY_DB.prepare(
         "INSERT INTO posts (id, kind, title, poster_name, poster, ip_hash, summary, body, track_count, created_at, expires_at, up, down, removed_at, removed_by) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
-    ).bind(id, kind, "T", "Seed", owner, ip, JSON.stringify(summary), JSON.stringify(body), 1, created, expires ?? created + 30 * DAY, up, down, removed,
+    ).bind(id, kind, "T", "Seed", owner, ip, JSON.stringify(summary), JSON.stringify(body), 1, created, expires ?? created + 90 * DAY, up, down, removed,
         removed === null ? null : removedBy).run();
 }

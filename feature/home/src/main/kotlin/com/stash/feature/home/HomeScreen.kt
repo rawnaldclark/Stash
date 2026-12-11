@@ -1282,14 +1282,13 @@ private fun SupporterTicker(
     val ink = MaterialTheme.colorScheme.onSurface
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
 
-    // Supporters woven with station announcements (mission line, dev and
-    // contributor calls) so the wire carries variety, not just gratitude.
+    // Supporters woven with station announcements (mission line, a nudge
+    // to buy music from artists) so the wire carries variety, not just gratitude.
     // Separator: a dimmed interpunct — no color pop, so the
     // strip stays quiet inside the app's palette.
     val announcements = listOf(
         stringResource(R.string.home_ticker_announcement_1),
         stringResource(R.string.home_ticker_announcement_2),
-        stringResource(R.string.home_ticker_announcement_3),
     )
     val line = remember(supporters, ink, dim, announcements) {
         val segments = buildTickerSegments(

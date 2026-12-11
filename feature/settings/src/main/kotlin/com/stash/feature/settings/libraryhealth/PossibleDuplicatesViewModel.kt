@@ -15,6 +15,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -95,6 +96,7 @@ class PossibleDuplicatesViewModel @Inject constructor(
 
     /** Merge pressed: asks the one confirmation first when a file would be removed, else merges. */
     fun merge(key: String) {
+        if (_state.value.bulk != null) return
         val pair = _state.value.pairs.firstOrNull { it.key == key } ?: return
         if (pair.removesAFile) {
             _state.update { it.copy(confirming = pair) }
@@ -131,6 +133,77 @@ class PossibleDuplicatesViewModel @Inject constructor(
     }
 
     fun messageShown() = _state.update { it.copy(message = null) }
+
+    fun bulkResultShown() = _state.update { it.copy(bulkResult = null) }
+
+    /** "Merge all" pressed: asks first, naming how many pairs go. Does nothing when no pair is eligible. */
+    fun mergeAll() {
+        val s = _state.value
+        if (s.bulk != null || s.mergeAllPairs.isEmpty()) return
+        _state.update { it.copy(confirmingAll = true) }
+    }
+
+    fun cancelMergeAll() = _state.update { it.copy(confirmingAll = false) }
+
+    /**
+     * "Merge all" confirmed: merges each eligible pair ([PossibleDuplicatesState.mergeAllPairs]) the way
+     * the single Merge does, one at a time on [io], keeping the row ticked in each. A pair that can't
+     * be merged is counted and skipped; the rest go on. Each merge is whole on its own, so stopping
+     * ([stopMergeAll]) between two pairs leaves nothing half-done.
+     */
+    fun confirmMergeAll() {
+        val s = _state.value
+        if (s.bulk != null) return
+        val todo = s.mergeAllPairs.filter { it.key !in s.working }
+        _state.update { it.copy(confirmingAll = false) }
+        if (todo.isEmpty()) return
+        _state.update { it.copy(bulk = BulkProgress(done = 0, total = todo.size)) }
+        bulkJob = viewModelScope.launch {
+            var merged = 0
+            var failed = 0
+            var stopped = false
+            val gone = HashSet<Long>()
+            try {
+                for ((index, pair) in todo.withIndex()) {
+                    _state.update { it.copy(bulk = BulkProgress(done = index, total = todo.size)) }
+                    // A row an earlier merge already removed: the list is read again at the end and offers it anew.
+                    if (pair.keepId in gone || pair.goId in gone) continue
+                    val result = withContext(io) {
+                        try {
+                            duplicates.merge(keeperId = pair.keepId, otherId = pair.goId, confirmed = pair.removesAFile)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "merge all: a pair failed", e)
+                            PossibleDuplicates.MergeResult.Refused
+                        }
+                    }
+                    if (result is PossibleDuplicates.MergeResult.Merged) {
+                        merged++
+                        gone += result.removedId
+                        if (result.removedFile) musicRepository.announceTrackGone(result.removedId)
+                        _state.update { st -> st.copy(pairs = st.pairs.filterNot { it.key == pair.key }) }
+                    } else {
+                        failed++
+                    }
+                }
+            } catch (e: CancellationException) {
+                stopped = true
+                throw e
+            } finally {
+                _state.update { it.copy(bulk = null, bulkResult = BulkResult(merged, failed, stopped)) }
+                bulkJob = null
+                reload()
+            }
+        }
+    }
+
+    /** "Stop" pressed while merging all: the pair in progress finishes or never starts, the rest stay. */
+    fun stopMergeAll() {
+        bulkJob?.cancel()
+    }
+
+    private var bulkJob: Job? = null
 
     /** [confirmed]: the user said yes to "Remove the extra copy?" for this pair. */
     private fun doMerge(pair: PairUi, confirmed: Boolean) {
@@ -186,7 +259,25 @@ data class PossibleDuplicatesState(
     /** Pairs being merged now. */
     val working: Set<String> = emptySet(),
     val message: DuplicatesMessage? = null,
-)
+    /** "Merge all" is waiting for its confirmation. */
+    val confirmingAll: Boolean = false,
+    /** Set while "Merge all" runs. */
+    val bulk: BulkProgress? = null,
+    /** How the last "Merge all" ended, until the screen has said so. */
+    val bulkResult: BulkResult? = null,
+) {
+    /**
+     * The pairs "Merge all" covers: everything but [DuplicateKind.VERSION_WORDS], which is a guess
+     * only the user can settle ("Song" vs "Song (Live)"). The other kinds are one song by every rule.
+     */
+    val mergeAllPairs: List<PairUi> get() = pairs.filter { it.kind != DuplicateKind.VERSION_WORDS }
+}
+
+/** "Merge all" under way: [done] of [total] pairs handled. */
+data class BulkProgress(val done: Int, val total: Int)
+
+/** How a "Merge all" ended; [stopped] when the user pressed Stop. */
+data class BulkResult(val merged: Int, val failed: Int, val stopped: Boolean)
 
 /** A one-off line for the screen's snackbar. */
 enum class DuplicatesMessage { MERGED, MERGED_FILE_REMOVED, NOT_MERGED, KEPT_FILE_MISSING, DISMISSED }

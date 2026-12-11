@@ -58,6 +58,10 @@ Unknown fields are dropped; every stored value is rebuilt from the fields above.
 | `GET /v1/spaces/{sid}/inbox` | member | `{ sends: [{ sendId, from, count, bytes, serverAt }] }` (complete sends to the caller) |
 | `GET /v1/spaces/{sid}/inbox/{sendId}/{part}` | receiver | `{ sendId, part, count, from, serverAt, env }` |
 | `DELETE /v1/spaces/{sid}/inbox/{sendId}` | receiver or sender | → 204 |
+| `GET /v1/spaces/{sid}/covers` | member | `{ covers: [{ cid, size, uploadedAt }] (oldest first), count, bytes, serverTime }`: every playlist cover stored (sync-v1 §12 "Playlist covers"); for totals and a later full sweep: clients today delete only the covers they learn are dead (sync-v1 §12.6) |
+| `PUT /v1/spaces/{sid}/covers/{cid}` | member | `{ env }` (a sealed cover: epoch **0**, no `p`, ≤ 512 KiB body) → 201 `{ cid, size, uploadedAt }`; the same envelope again → 200, the same answer (a retried upload); another under a taken id → 409 `exists`; past 300 covers or 24 MiB of covers → 413 `covers_full`. `cid` on every cover route: exactly `c_` + 16 bytes in strict base64url (22 characters, the last one of `A Q g w`; sync-v1 §12.1), else 404. A PUT that stores nothing (refused, or the same envelope again) gives back its daily write and counts as a read |
+| `GET /v1/spaces/{sid}/covers/{cid}` | member | `{ cid, uploadedAt, env }`; 404 `not_found` |
+| `DELETE /v1/spaces/{sid}/covers/{cid}` | member (any) | → 204, also when it wasn't there |
 | `GET /v1/spaces/{sid}/ws` | member, by its first frame | WebSocket (`Upgrade: websocket`, else 426) for live control (spec §6.7, sync-v1 §5.7); see "Live control" below. Counts against `API_RL` at the upgrade |
 
 ## Live control (spec §6.7)
@@ -93,6 +97,7 @@ reconnect with a backoff after a drop, never after `4401`, `4403` or `4409`.
 | `now` envelope · config · label · pairing message · key envelope | 16 KiB · 64 KiB · 1 KiB · 4 KiB · 1 KiB of ciphertext |
 | Snapshot / one send | 16 parts × 1 MiB |
 | Space total | 32 MiB (log, snapshot, slots, sends; a snapshot being uploaded doesn't count) → `413 space_full` |
+| Playlist covers | apart from the 32 MiB: 300 covers and 24 MiB of sealed covers per space → `413 covers_full`; one upload ≤ 512 KiB (body, read as a stream and cut off) with ≤ 523,264 base64url characters of ciphertext. Kept through key changes and device removals, deleted with the space. Answers are `Cache-Control: private, no-store`. A stored upload and a delete are writes; an upload that stores nothing is a read |
 | Log | 2,000 batches → `409 compact` (clients compact at 500 or 4 MiB) |
 | Per device per UTC day | 3,000 writes (counted on the device's row), 20,000 reads (counted in memory: a flood brake, not an exact quota, since it starts over when the object is evicted). Per device, so one device can't spend the others' budget. **Never refused**: `GET` the space, `GET key`, removing a device, unlinking everything and rotating (they count, and have `SAFE_RL` / `OPEN_RL` instead), so a flooding device can always be seen and removed |
 | Sends waiting per device | 8 (an unfinished send counts until an hour passes with no new part) |
