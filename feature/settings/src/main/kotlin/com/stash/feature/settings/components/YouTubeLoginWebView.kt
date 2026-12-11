@@ -12,10 +12,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
@@ -125,13 +124,6 @@ fun YouTubeLoginWebView(
             ),
         )
 
-        if (isLoading) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-
         if (cookieFound) {
             Text(
                 text = stringResource(R.string.settings_login_successful_connecting),
@@ -180,6 +172,21 @@ fun YouTubeLoginWebView(
                             // page has no business loading http resources.
                         }
 
+                        // Hands the session over once. Every page event after the sign-in
+                        // (the start and the finish of each page of Google's redirect chain
+                        // back to YouTube) found the cookies too and handed them over again:
+                        // each time the "Connect YouTube Music" dialog was opened again and
+                        // the cookie saved again, so the dialog flashed open and shut.
+                        val capture: (String, String?) -> Unit = { cookies, url ->
+                            if (!cookieFound) {
+                                cookieFound = true
+                                Log.i(TAG, "YouTube cookies handed over from ${hostOf(url)} (len=${cookies.length})")
+                                onCookieExtracted(cookies)
+                            } else {
+                                Log.d(TAG, "YouTube cookies seen again @ ${hostOf(url)}: already handed over")
+                            }
+                        }
+
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(
                                 view: WebView?,
@@ -191,17 +198,13 @@ fun YouTubeLoginWebView(
                                 // parameters, and logcat goes into the logs users
                                 // attach to public bug reports.
                                 Log.d(TAG, "onPageStarted: ${hostOf(url)}")
-                                checkCookies(url, onCookieExtracted) {
-                                    cookieFound = true
-                                }
+                                sessionCookies(url)?.let { capture(it, url) }
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isLoading = false
                                 Log.d(TAG, "onPageFinished: ${hostOf(url)}")
-                                checkCookies(url, onCookieExtracted) {
-                                    cookieFound = true
-                                }
+                                sessionCookies(url)?.let { capture(it, url) }
                             }
 
                             override fun shouldOverrideUrlLoading(
@@ -219,30 +222,39 @@ fun YouTubeLoginWebView(
                         loadUrl(LOGIN_URL)
                     }.also { webViewRef = it }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().testTag(SIGN_IN_PAGE_TAG),
+                // Leaving the sign-in (Cancel, Back, the session handed over, the screen closed)
+                // ends its page, as Spotify's does. Without this the WebView kept loading after
+                // the sign-in was gone and its client kept calling back into the app. Its client
+                // is swapped for a plain one first, so nothing reaches [capture] once released.
+                onRelease = { webView ->
+                    Log.d(TAG, "sign-in closed: its page is stopped")
+                    webView.stopLoading()
+                    webView.webViewClient = WebViewClient()
+                    webView.destroy()
+                    if (webViewRef === webView) webViewRef = null
+                },
             )
+            // Over the page, not above it: the page never moves or resizes with it.
+            SignInLoadingBar(isLoading)
         }
     }
 }
 
 /**
- * Polls the cookie jar across both `music.youtube.com` and `youtube.com`
- * origins. Login is considered complete once **both** SAPISID (or its
- * `__Secure-3PAPISID` alias) and LOGIN_INFO appear — that's the minimum
- * set the InnerTube + yt-dlp paths need.
+ * Reads the cookie jar across both `music.youtube.com` and `youtube.com`
+ * origins: the full cookie string once login is complete, that is once
+ * **both** SAPISID (or its `__Secure-3PAPISID` alias) and LOGIN_INFO appear
+ * (the minimum set the InnerTube + yt-dlp paths need); null before.
  *
  * Logs only lengths, never values, so the cookie content doesn't end up
  * in logcat.
  */
-private fun checkCookies(
-    url: String?,
-    onExtracted: (String) -> Unit,
-    onFound: () -> Unit,
-) {
+private fun sessionCookies(url: String?): String? {
     val cookieJar = CookieManager.getInstance()
     val cookies = cookieJar.getCookie("https://music.youtube.com")
         ?: cookieJar.getCookie("https://www.youtube.com")
-        ?: return
+        ?: return null
 
     val hasSapiSid = cookies.contains("SAPISID=") || cookies.contains("__Secure-3PAPISID=")
     val hasLoginInfo = cookies.contains("LOGIN_INFO=")
@@ -252,15 +264,9 @@ private fun checkCookies(
             "checkCookies @ ${hostOf(url)}: jarLen=${cookies.length} " +
                 "sapi=$hasSapiSid login=$hasLoginInfo (waiting)",
         )
-        return
+        return null
     }
-    Log.i(
-        TAG,
-        "YouTube cookies extracted from ${hostOf(url)} (len=${cookies.length}, " +
-            "sapi=$hasSapiSid, login=$hasLoginInfo)",
-    )
-    onFound()
-    onExtracted(cookies)
+    return cookies
 }
 
 /** The host of [url], for logs: never the path or query. */
