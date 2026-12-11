@@ -67,7 +67,7 @@ export default {
       }
       const path = decodeURIComponent(url.pathname);
       // A pasted Tidal link: /album/<n> and /track/<n> (td:<n> works too), behind /search's own admission.
-      const catalogMatch = path.match(/^\/(album|track)\/(?:td:)?([1-9]\d{0,11})$/);
+      const catalogMatch = path.match(/^\/(album|track)\/(?:td:)?([1-9]\d{0,9})$/);
       if (catalogMatch && request.method === "GET") {
         if (!authorized(request, env.ACCESS_TOKEN)) return unauthorized();
         if (env.TIDAL_RELAY_PAUSED === "1") return paused();
@@ -390,12 +390,13 @@ async function search(url, request, env) {
  * daily quota at all, so one network could keep every seat busy; this bounds it like streams.
  * Without IP_SALT there is no network tag and only the rate limiters apply.
  */
-async function admitSearch(request, env) {
+async function admitSearch(request, env, units = 1) {
   const day = new Date().toISOString().slice(0, 10);
   const tag = networkTag(env, networkOf(request.headers.get("CF-Connecting-IP")));
   if (!tag) return { day, tag };
   const used = await dailyUsed(env, day, [`s:${tag}`]);
-  if ((used[`s:${tag}`] || 0) >= positive(env.NETWORK_SEARCH_DAILY_CAP, 2000)) {
+  // `units`: what this request may spend (a search 1; an album up to its pages), all of it within the cap.
+  if ((used[`s:${tag}`] || 0) + units > positive(env.NETWORK_SEARCH_DAILY_CAP, 2000)) {
     return { denial: json({ error: "network_daily_cap" }, 429, { "Retry-After": "3600" }) };
   }
   return { day, tag };
@@ -482,11 +483,14 @@ function searchError() { return json({ error: "upstream_error" }, 502); }
 
 // ---- /album/<n> and /track/<n>: what a pasted Tidal link opens ----
 //
-// GET /album/<n>: the album and its whole track list, each track with the id /stream takes and its ISRC, so a listener
-// plays it with no search. GET /track/<n>: one track's details, with its album's id. Both take /search's admission (the
-// access token, the pause, the request limiter) and are metered like a search: a cache hit is free; a miss counts toward
-// the network's daily searches (s:<network>, NETWORK_SEARCH_DAILY_CAP), one unit per seat it takes, never toward a
-// listener's stream allowance or the stream caps. Misses are 404s with codes of their own, cached CATALOG_MISS_TTL:
+// GET /album/<n>: the album and its track list (up to ALBUM_MAX_PAGES pages), each track with the id /stream takes and
+// its ISRC, so a listener plays it with no search. GET /track/<n>: one track's details, with its album's id. Both take
+// /search's admission (the access token, the pause, the request limiter) and are metered like a search: a cache hit is
+// free; a miss must fit the network's daily searches (s:<network>, NETWORK_SEARCH_DAILY_CAP) with every unit it may
+// spend, and counts one unit per seat it takes, never toward a listener's stream allowance or the stream caps. The
+// network's fair share (UPSTREAM_RL) is asked once, at admission; its refusal is this network's alone, so it is a 429
+// network_busy, never the pool-wide 503 busy (which the web face reads as everyone's and cools down for). Misses are
+// 404s with codes of their own, cached CATALOG_MISS_TTL:
 // album_not_found / track_not_found (Tidal has no such id in TIDAL_COUNTRY_CODE's catalog) and album_unavailable /
 // track_unavailable (Tidal refuses it here: a rights refusal, 401 subStatus 4005, or an album none of whose tracks it
 // lets play), so a client tells them from a relay without these routes (404 not_found).
@@ -499,8 +503,11 @@ const CATALOG_PARTIAL_TTL = 6 * 3600;
 const CATALOG_MISS_TTL = 3600;
 /** Items asked per page of Tidal's album items (python-tidal pages it by 100). */
 const ALBUM_PAGE = 100;
-/** Pages read at most: a box set past 500 items answers its first 500, with complete:false. */
-const ALBUM_MAX_PAGES = 5;
+/**
+ * Pages read at most: 200 items, as many tracks as an album answer may hold (SPEC v1's cap and the web player's), so no
+ * page is read that no face answers. A bigger box set answers its first 200 with complete:false.
+ */
+const ALBUM_MAX_PAGES = 2;
 
 /** GET /album/<n> or /track/<n> (`kind`): from the shared cache, else from Tidal. */
 async function catalog(kind, id, request, env) {
@@ -508,11 +515,14 @@ async function catalog(kind, id, request, env) {
   const key = `${kind}:${country}:${id}`;
   const cached = await cachedJson(env, key);
   if (cached) return cached;
-  // As /search: cache hits are free, and a miss is checked against the network's daily searches before any seat.
-  const quota = await admitSearch(request, env);
+  // As /search: cache hits are free, and a miss is checked against the network's daily searches before any seat, for
+  // all the units it may spend (an album: one per page).
+  const quota = await admitSearch(request, env, kind === "album" ? ALBUM_MAX_PAGES : 1);
   if (quota.denial) return quota.denial;
   if (await softOpenBlocks(env)) return busy();
-  if (!await upstreamAllowed(request, env)) return busy(UPSTREAM_RL_RETRY_AFTER);
+  if (!await upstreamAllowed(request, env)) {
+    return json({ error: "network_busy" }, 429, { "Retry-After": String(UPSTREAM_RL_RETRY_AFTER) });
+  }
   const onSeat = () => spendSearch(env, quota);
   const cc = encodeURIComponent(country);
   const { response, ttl } = kind === "album" ? await albumUncached(id, cc, request, env, onSeat) : await trackUncached(id, cc, env, onSeat);
@@ -522,9 +532,10 @@ async function catalog(kind, id, request, env) {
 
 /**
  * The album (GET /albums/<n>), then its items 100 at a time (GET /albums/<n>/items: tracks and videos, in disc and track
- * order; videos are left out). The first page rides the album call's seat (two calls on one seat, as the v2 stream lane
- * makes); each later page, only a box set's, takes a seat of its own, paid like the first: the network's fair share
- * and one more search. A page that cannot be read leaves the album unanswered and uncached (busy or an error).
+ * order; videos are left out). The first page rides the album call's seat, with its token as refreshed (two calls on
+ * one seat, as the v2 stream lane makes); the second, only a box set's, takes a seat of its own and one more search
+ * unit. It counts toward the network's fair share but is never refused by it: the album was admitted whole, and the
+ * calls before it are paid for. A page that cannot be read leaves the album unanswered and uncached (busy or an error).
  * @returns {Promise<{response: Response, ttl?: number}>} ttl: how long the answer is cached; none: not cached.
  */
 async function albumUncached(id, cc, request, env, onSeat) {
@@ -534,9 +545,10 @@ async function albumUncached(id, cc, request, env, onSeat) {
   let total = null;
   let read = 0;
   for (let page = 0; page < ALBUM_MAX_PAGES; page++) {
-    if (page > 0 && !await upstreamAllowed(request, env)) return { response: busy(UPSTREAM_RL_RETRY_AFTER) };
+    if (page > 0) await upstreamAllowed(request, env); // counted, never refused (above)
+    // Page 0 on the album call's seat; should that seat fail, its stand-in is paid for (onSeat) like any seat taken.
     const r = await catalogCall(`/albums/${id}/items?countryCode=${cc}&limit=${ALBUM_PAGE}&offset=${read}`, "album_items", env,
-      page === 0 ? { seat: head.seat } : { onSeat });
+      page === 0 ? { seat: head.seat, onSeat } : { onSeat });
     if (!r.data) return catalogMiss("album", r);
     const list = Array.isArray(r.data.items) ? r.data.items : [];
     items.push(...list);
@@ -572,6 +584,7 @@ function catalogMiss(kind, r) {
 /**
  * One Tidal catalog call for /album and /track. On `seat` when given (a second call on a seat this lookup already took,
  * counted with bumpSeat); else on a seat of its own, paced and counted by takeAccount and paid with `onSeat` once taken.
+ * The `seat` it answers with carries the token tidalFetch refreshed, if it did, for the next call on that seat.
  * As searchUncached: a second seat only after a seat-level failure (a failed refresh, a Tidal 5xx); a 429 strikes the
  * seat and a refused session (a 401 that survived tidalFetch's refresh) takes a strike, both busy.
  * @returns {Promise<{data: object, seat: object}|{miss: "not_found"|"unavailable"}|{response: Response}>}
@@ -589,7 +602,8 @@ async function catalogCall(path, endpoint, env, { seat = null, onSeat = async ()
       account = await refreshIfNeeded(selected, env);
       if (!account) { await coolAccount(env, selected.id, 300); continue; }
     }
-    const r = await tidalFetch(path, account, env);
+    const budget = { calls: 0 };
+    const r = await tidalFetch(path, account, env, { budget });
     if (r.status === 429) {
       await onUpstream429(env, selected, endpoint);
       return { response: busy() };
@@ -608,7 +622,7 @@ async function catalogCall(path, endpoint, env, { seat = null, onSeat = async ()
       console.warn(`tidal_catalog ${JSON.stringify({ endpoint, account: String(selected.id).slice(-4), status: r.status, subStatus: details.subStatus ?? null })}`);
       return { response: json({ error: "upstream_error" }, 502) };
     }
-    return { data, seat: account };
+    return { data, seat: budget.account || account };
   }
   // Both seats failed at seat level and rest; another seat may answer shortly.
   return { response: json({ error: "upstream_unavailable" }, 503, { "Retry-After": String(PACING_RETRY_AFTER) }) };
@@ -653,7 +667,7 @@ function catalogTrackRow(t, album = null) {
   if (album && !row.album) row.album = album.title;
   if (album && !row.artwork && album.artwork) { row.artwork = album.artwork; row.artworkURL = album.artwork; }
   const own = String(t.album?.id ?? "");
-  const albumId = album ? album.id : /^[1-9]\d{0,11}$/.test(own) ? `td:${own}` : null;
+  const albumId = album ? album.id : /^[1-9]\d{0,9}$/.test(own) ? `td:${own}` : null;
   return { ...row, albumId, trackNumber: whole(t.trackNumber), volumeNumber: whole(t.volumeNumber), available: playable(t), tags: tagsOf(t) };
 }
 

@@ -185,14 +185,17 @@ API: `cache.put` is a no-op on `*.workers.dev`. If the lookup fails, `hires` is 
 ## Albums and tracks (`/album`, `/track`)
 
 What a pasted Tidal link opens. Same admission as `/search` (`X-Access-Token`, `TIDAL_RELAY_PAUSED`, `REQUEST_RL`) and
-metered like a search: a cache hit is free; a miss is checked against the network's `s:<network>` count, the soft-open
-window and `UPSTREAM_RL` before any seat, and counts one `s:` unit per seat it takes. It never touches the stream
-counters or an install's daily lossless allowance.
+metered like a search: a cache hit is free; a miss must fit the network's `s:<network>` count with every unit it may
+spend (a track 1, an album 2), and passes the soft-open window and `UPSTREAM_RL` once, before any seat; it then counts
+one `s:` unit per seat it takes. `UPSTREAM_RL`'s refusal is this network's alone: `429 {"error":"network_busy"}`,
+`Retry-After: 30` (not `/search`'s `503 busy`, which a face reads as the whole pool busy). It never touches the stream
+counters or an install's daily lossless allowance. Ids are 1 to 10 digits; longer ones are `404 not_found` here.
 
 - `GET /album/<n>`: `GET /v1/albums/<n>` and then `GET /v1/albums/<n>/items?limit=100&offset=…` (videos left out). The
-  album call and the first page share one seat (two calls, counted with `bumpSeat`); each later page (a box set past 100
-  items) takes a seat of its own, after `UPSTREAM_RL`. At most 5 pages: past 500 items the first 500 are answered with
-  `complete: false`. Answer:
+  album call and the first page share one seat (two calls, counted with `bumpSeat`, on the token as refreshed); the
+  second page (a box set past 100 items) takes a seat of its own, counted toward `UPSTREAM_RL` but never refused by it.
+  At most 2 pages, the 200 tracks an album answer may hold (SPEC v1's cap and the web player's): past 200 items the
+  first 200 are answered with `complete: false`. Answer:
   `{ album: { id: "td:<n>", title, artist, artists[], releaseDate, year, artwork, artworkURL, trackCount, volumeCount,
   duration, explicit, audioQuality, tags[], type, upc, available }, tracks: [row…], complete }`. Each row is a `/search`
   row (`id: "td:<n>"`, `title`, `artist`, `album`, `duration` s, `artwork`, `artworkURL`, `format`, `audioQuality`,
