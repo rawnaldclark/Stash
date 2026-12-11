@@ -229,6 +229,48 @@ class SearchMergeTest {
         assertEquals(listOf("a", "c"), albums.map { it.id })
     }
 
+    // ── the albums-filtered search ───────────────────────────────────────────────────────────
+
+    @Test fun `an album only the filtered search lists is shown, after the shelf's`() {
+        val shelf = ytAlbum("Love Poetry", "Somebody", year = "2001")
+        val box = ytAlbum("Love, Poetry and Revolution: A Journey Through the British Psychedelic and Underground Scenes 1966 to 1972", "Various Artists", year = "2021")
+        val sections = SearchMerge.sections(
+            "love poetry and revolution",
+            youtube = yt(albums = listOf(shelf)),
+            songs = null,
+            qobuzAlbums = null,
+            filteredAlbums = listOf(box),
+        )
+        assertEquals(setOf(shelf.id, box.id), albumsOf(sections).map { it.id }.toSet())
+    }
+
+    @Test fun `a filtered album the shelf already lists shows once`() {
+        val shelf = ytAlbum("Abbey Road", "The Beatles", year = "1969", id = "MPREa")
+        val sameId = ytAlbum("Abbey Road", "The Beatles", year = "1969", id = "MPREa")
+        val sameRelease = ytAlbum("Abbey Road (Remastered)", "The Beatles", year = "1969", id = "MPREb")
+        val sections = SearchMerge.sections(
+            "abbey road",
+            youtube = yt(albums = listOf(shelf)),
+            songs = null,
+            qobuzAlbums = null,
+            filteredAlbums = listOf(sameId, sameRelease),
+        )
+        assertEquals(listOf("MPREa"), albumsOf(sections).map { it.id })
+    }
+
+    @Test fun `an irrelevant filtered album is still dropped by the album cut`() {
+        val match = ytAlbum("Love Poetry and Revolution", "Various Artists", year = "2021", id = "MPREm")
+        val stray = ytAlbum("Revolution Radio", "Green Day", year = "2016", id = "MPREs")
+        val sections = SearchMerge.sections(
+            "love poetry and revolution",
+            youtube = yt(albums = listOf(match)),
+            songs = null,
+            qobuzAlbums = null,
+            filteredAlbums = listOf(stray),
+        )
+        assertEquals(listOf("MPREm"), albumsOf(sections).map { it.id })
+    }
+
     // ── Artists, and nothing at all ──────────────────────────────────────────────────────────
 
     @Test fun `artists are ranked by name, and one the search isn't about leaves`() {
