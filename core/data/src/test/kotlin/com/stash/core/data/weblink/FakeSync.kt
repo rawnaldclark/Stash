@@ -67,6 +67,9 @@ class FakeSyncServer : SyncApi {
         var snapshot: List<SnapshotPartInfo> = emptyList()
         val staged = HashMap<Int, SnapshotPartInfo>()
 
+        /** Playlist covers by id (sync-v1 §12.7): the sealed envelope and when it was stored. */
+        val covers = LinkedHashMap<String, Pair<SyncEnvelope, Long>>()
+
         /** The account this space belongs to (its name), the account key its `acct` envelopes are sealed to, and when the password last changed. */
         var account: String? = null
         var accountKeyEpoch = 1
@@ -649,6 +652,60 @@ class FakeSyncServer : SyncApi {
         space.snapUpto = uptoSeq
         space.compactDue = false
         return SyncResult.Ok(SnapshotPut(true))
+    }
+
+    // ------------------------------------------------------------------------------------------ playlist covers (sync-v1 §12.7)
+
+    /** A service from before covers: every cover route answers `404`. */
+    var noCoverRoutes = false
+
+    /** The space's cover cap (the Worker's is 300) and the bytes of envelopes it holds (24 MiB). */
+    var coverLimit = 300
+    var coverBytesLimit = 24L * 1024 * 1024
+
+    private fun coverSize(env: SyncEnvelope) = (env.n.length + env.c.length + 20).toLong()
+
+    override suspend fun coverList(auth: DeviceAuth, spaceId: String): SyncResult<CoverList> {
+        calls += "coverList"
+        forced("coverList")?.let { return it }
+        if (noCoverRoutes) return err(404, SyncErrorCode.NOT_FOUND)
+        val (space, _) = member(auth, spaceId) ?: return err(401, SyncErrorCode.REVOKED)
+        val list = space.covers.map { (cid, v) -> CoverListing(cid, coverSize(v.first), v.second) }
+        return SyncResult.Ok(CoverList(list, list.size, list.sumOf { it.size }, serverNow))
+    }
+
+    override suspend fun putCover(auth: DeviceAuth, spaceId: String, cid: String, env: SyncEnvelope): SyncResult<CoverStored> {
+        calls += "putCover:$cid"
+        forced("putCover")?.let { return it }
+        if (noCoverRoutes) return err(404, SyncErrorCode.NOT_FOUND)
+        val (space, _) = member(auth, spaceId) ?: return err(401, SyncErrorCode.REVOKED)
+        if (env.e != 0 || env.p != null) return err(400, SyncErrorCode.BAD_REQUEST)
+        if (env.c.length > 700_000) return err(413, SyncErrorCode.TOO_LARGE)
+        val have = space.covers[cid]
+        if (have != null) return if (have.first == env) SyncResult.Ok(CoverStored(cid, coverSize(env), have.second)) else err(409, SyncErrorCode.EXISTS)
+        if (space.covers.size >= coverLimit || space.covers.values.sumOf { coverSize(it.first) } + coverSize(env) > coverBytesLimit) {
+            return err(413, SyncErrorCode.COVERS_FULL)
+        }
+        space.covers[cid] = env to ++serverNow
+        return SyncResult.Ok(CoverStored(cid, coverSize(env), serverNow))
+    }
+
+    override suspend fun getCover(auth: DeviceAuth, spaceId: String, cid: String): SyncResult<CoverGot> {
+        calls += "getCover:$cid"
+        forced("getCover")?.let { return it }
+        if (noCoverRoutes) return err(404, SyncErrorCode.NOT_FOUND)
+        val (space, _) = member(auth, spaceId) ?: return err(401, SyncErrorCode.REVOKED)
+        val v = space.covers[cid] ?: return err(404, SyncErrorCode.NOT_FOUND)
+        return SyncResult.Ok(CoverGot(cid, v.second, v.first))
+    }
+
+    override suspend fun deleteCover(auth: DeviceAuth, spaceId: String, cid: String): SyncResult<Unit> {
+        calls += "deleteCover:$cid"
+        forced("deleteCover")?.let { return it }
+        if (noCoverRoutes) return err(404, SyncErrorCode.NOT_FOUND)
+        val (space, _) = member(auth, spaceId) ?: return err(401, SyncErrorCode.REVOKED)
+        space.covers.remove(cid)
+        return SyncResult.Ok(Unit)
     }
 
     /** Each snapshot part is answered `complete: false`, as when another device took the staging over (review M1). */

@@ -143,6 +143,20 @@ class SyncApiClient @Inject constructor(okHttpClient: OkHttpClient, private val 
     override suspend fun deleteInbox(auth: DeviceAuth, spaceId: String, sendId: String) =
         unit("DELETE", "/v1/spaces/$spaceId/inbox/$sendId", auth)
 
+    // -------------------------------------------------------------------------------------------- playlist covers
+
+    override suspend fun coverList(auth: DeviceAuth, spaceId: String) =
+        call("GET", "/v1/spaces/$spaceId/covers", CoverList.serializer(), auth).notNull()
+
+    override suspend fun putCover(auth: DeviceAuth, spaceId: String, cid: String, env: SyncEnvelope) =
+        call("PUT", "/v1/spaces/$spaceId/covers/$cid", CoverStored.serializer(), auth, SyncJson.encodeToString(SlotBody.serializer(), SlotBody(env))).notNull()
+
+    override suspend fun getCover(auth: DeviceAuth, spaceId: String, cid: String) =
+        call("GET", "/v1/spaces/$spaceId/covers/$cid", CoverGot.serializer(), auth).notNull()
+
+    override suspend fun deleteCover(auth: DeviceAuth, spaceId: String, cid: String) =
+        unit("DELETE", "/v1/spaces/$spaceId/covers/$cid", auth)
+
     // -------------------------------------------------------------------------------------------- accounts
 
     private fun inSpace(spaceId: String) = mapOf(SPACE_HEADER to spaceId)

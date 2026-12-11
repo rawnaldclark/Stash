@@ -250,6 +250,11 @@ data class MirrorRecord(
     /** Unlikes held back because one run would remove too many (N7); the listener sends or keeps them. */
     var heldRemovals: Int = 0,
     var allowRemovals: Boolean = false,
+    /**
+     * Playlist covers (sync-v1 §12): the space's records, what this phone last agreed on per playlist, the uploads and deletes
+     * waiting. A record saved before covers has the defaults, which makes the next run read the log's covers from position 0.
+     */
+    var covers: CoverState = CoverState(),
 )
 
 /** Where [MirrorRecord] lives. */
