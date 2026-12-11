@@ -310,7 +310,7 @@ class RoomMirrorLibrary internal constructor(
     private val coverCache = java.util.concurrent.ConcurrentHashMap<Long, Pair<String, LocalCover>>()
 
     /** This phone's cover files for playlist [id]: `<id>.jpg` (the picker's) or `<id>-<stamp>.jpg` (the mirror's, one per write). */
-    private fun coverNames(id: Long) = Regex("^$id(-[0-9a-f]+)?\\.jpg(\\.tmp)?$")
+    private fun coverNames(id: Long) = com.stash.core.data.db.PlaylistCoverFiles.namesOf(id)
 
     /** The cover file [url] (a playlist's `art_url`) names when it is one of this phone's own for playlist [id], else null. */
     private fun ownFile(dir: java.io.File, id: Long, url: String?): java.io.File? {
@@ -368,7 +368,7 @@ class RoomMirrorLibrary internal constructor(
         var staged: java.io.File? = null
         if (jpeg != null) {
             dir.mkdirs()
-            val name = "$localId-${java.lang.Long.toHexString(now())}${java.lang.Long.toHexString(java.util.concurrent.ThreadLocalRandom.current().nextLong() ushr 40)}.jpg"
+            val name = com.stash.core.data.db.PlaylistCoverFiles.uniqueName(localId)
             val file = java.io.File(dir, name)
             val tmp = java.io.File(dir, "$name.tmp")
             try {

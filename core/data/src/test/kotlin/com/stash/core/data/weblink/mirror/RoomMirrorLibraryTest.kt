@@ -570,6 +570,56 @@ class RoomMirrorLibraryTest {
         assertThat(f.exists()).isFalse()
     }
 
+    @Test fun `a picked photo in a file of its own is the user's cover, and so is an older id jpg`() = runTest {
+        val dir = java.io.File(context.filesDir, "playlist_covers-${System.nanoTime()}").also { it.mkdirs() }
+        val lib = RoomMirrorLibrary(
+            db, HandoffSongMatcher(db.trackDao(), music, db), StashLikedPlaylistRepository(db.playlistDao(), db.trackDao(), music),
+            MemoryAliasStore(), coverDir = dir,
+        )
+        val id = db.playlistDao().insert(PlaylistEntity(name = "P", source = MusicSource.SPOTIFY, sourceId = "cover_pick", type = PlaylistType.CUSTOM))
+        val name = com.stash.core.data.db.PlaylistCoverFiles.uniqueName(id)
+        assertThat(com.stash.core.data.db.PlaylistCoverFiles.namesOf(id).matches(name)).isTrue()
+        val picked = java.io.File(dir, name).also { it.writeBytes(jpegBytes(4)) }
+        db.playlistDao().updateArtUrl(id, "file://${picked.absolutePath}?v=1")
+        assertThat(lib.cover(id)).isInstanceOf(LocalCover.Jpeg::class.java)
+        assertThat(lib.coverBytes(id)).isEqualTo(jpegBytes(4))
+        // A pick on a phone from before: <id>.jpg.
+        val old = java.io.File(dir, "$id.jpg").also { it.writeBytes(jpegBytes(5)) }
+        db.playlistDao().updateArtUrl(id, "file://${old.absolutePath}?v=2")
+        assertThat(lib.coverBytes(id)).isEqualTo(jpegBytes(5))
+        // Another playlist's file name is not this one's.
+        val other = java.io.File(dir, "${id + 1}-ab.jpg").also { it.writeBytes(jpegBytes(6)) }
+        db.playlistDao().updateArtUrl(id, "file://${other.absolutePath}?v=3")
+        assertThat(lib.cover(id)).isEqualTo(LocalCover.Other)
+    }
+
+    @Test fun `a changed cover deletes the file the old art url named unless it is the new one, and a delete takes them all`() = runTest {
+        val dir = java.io.File(context.filesDir, "playlist_covers").also { it.mkdirs() }
+        val id = db.playlistDao().insert(PlaylistEntity(name = "P", source = MusicSource.SPOTIFY, sourceId = "cover_leak", type = PlaylistType.CUSTOM))
+        val taken = java.io.File(dir, "$id-aa11.jpg").also { it.writeBytes(jpegBytes(1)) } // taken from the web account
+        val pick = java.io.File(dir, "$id-bb22.jpg").also { it.writeBytes(jpegBytes(2)) }
+        db.playlistDao().updateArtUrl(id, "file://${taken.absolutePath}?v=1")
+        // The user picks: the art url swaps, the taken file is deleted, the new one stays.
+        val old = db.playlistDao().swapArtUrl(id, "file://${pick.absolutePath}?v=2")
+        assertThat(old).isEqualTo("file://${taken.absolutePath}?v=1")
+        com.stash.core.data.db.PlaylistCoverFiles.deleteIfOwn(old, "file://${pick.absolutePath}?v=2")
+        assertThat(taken.exists()).isFalse()
+        assertThat(pick.exists()).isTrue()
+        // The same file under a new ?v= is still the new one.
+        com.stash.core.data.db.PlaylistCoverFiles.deleteIfOwn("file://${pick.absolutePath}?v=2", "file://${pick.absolutePath}?v=3")
+        assertThat(pick.exists()).isTrue()
+        // A service's picture or a mosaic is never a file to delete.
+        com.stash.core.data.db.PlaylistCoverFiles.deleteIfOwn("https://i.scdn.co/x|https://i.scdn.co/y", null)
+        // The playlist goes: every file of it.
+        val extra = java.io.File(dir, "$id.jpg").also { it.writeBytes(jpegBytes(3)) }
+        val others = java.io.File(dir, "${id + 1}-cc.jpg").also { it.writeBytes(jpegBytes(3)) }
+        com.stash.core.data.db.PlaylistCoverFiles.deleteAllFor(dir, id)
+        assertThat(pick.exists()).isFalse()
+        assertThat(extra.exists()).isFalse()
+        assertThat(others.exists()).isTrue() // another playlist's
+        others.delete()
+    }
+
     private companion object {
         const val NOW = 1_800_000_000_000L
         const val MINUTE = 60_000L
