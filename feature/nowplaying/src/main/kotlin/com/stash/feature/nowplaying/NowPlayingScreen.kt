@@ -1625,6 +1625,9 @@ fun NowPlayingScreen(
                                             isLiked = headerLiked,
                                             onTap = { viewModel.onLikeTap() },
                                             unlikedTint = headerInk.copy(alpha = 0.7f),
+                                            likedTint = chrome.accent,
+                                            likedInk = chrome.onAccent,
+                                            identity = uiState.currentTrack?.id,
                                             size = 26.dp,
                                         )
                                     }
@@ -1870,12 +1873,16 @@ private fun TrackInfoBlock(
     }
     // Like heart — beside the title. The track's other actions live in the top row (pinned) or the
     // ⋮ menu. None for an All Songs file (no library row).
+    val chromeNow = com.stash.core.ui.ambient.LocalAlbumChrome.current
     val heart: (@Composable (Modifier) -> Unit)? = if (track != null && !track.isScannedSong) {
         { m ->
             com.stash.core.ui.components.LikeButton(
                 isLiked = isLiked,
                 onTap = onLikeTap,
                 unlikedTint = npInk().copy(alpha = 0.7f),
+                likedTint = chromeNow.accent,
+                likedInk = chromeNow.onAccent,
+                identity = track.id,
                 size = 26.dp,
                 modifier = m,
             )
