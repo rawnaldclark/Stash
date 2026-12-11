@@ -193,6 +193,16 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
                 }
                 Text(words, style = MaterialTheme.typography.bodySmall, color = Soft, modifier = Modifier.semantics { contentDescription = "${a.left} ${if (a.free) "free " else ""}playlists left this ${if (a.free) "week" else "month"}" })
             }
+            // A supporter this phone doesn't know yet signs in here, in sight on every phone (under Surprise it hid behind the tray).
+            if (state.free && state.stage == Stage.Ask) {
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Supporter sign-in", style = MaterialTheme.typography.labelLarge, color = Paper, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(paper(0.14f))
+                        .clickable(role = Role.Button, onClickLabel = "Sign in as a supporter", onClick = viewModel::signInAsSupporter)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
         }
         state.message?.let { m ->
             Text(
@@ -367,11 +377,6 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             )
             Spacer(Modifier.height(18.dp))
             Surprise(state.read?.covers.orEmpty(), enabled = state.canMake) { vm.make(surprise = true) }
-            // A supporter this phone doesn't know yet: the way to say so is here, not only at the weekly limit.
-            if (state.free) {
-                Spacer(Modifier.height(6.dp))
-                TextLink("I already support Stash", onClick = vm::signInAsSupporter)
-            }
             if (state.read?.thin == true) {
                 Text("Play and like a little more first: there isn't enough listening yet to make one from.", style = MaterialTheme.typography.bodyMedium, color = paper(0.9f), modifier = Modifier.padding(top = 14.dp))
             }
