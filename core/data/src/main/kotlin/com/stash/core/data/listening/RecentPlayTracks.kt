@@ -87,6 +87,8 @@ class RecentPlayTracks @Inject constructor(
         return when (source) {
             AlbumSource.QOBUZ, AlbumSource.QOBUZ_PLAYLIST ->
                 qobuzTracks(detail).map { it.copy(id = musicRepository.ensureTrackPersisted(it)) }
+            AlbumSource.TIDAL ->
+                tidalTracks(detail).map { it.copy(id = musicRepository.ensureTrackPersisted(it)) }
             AlbumSource.YOUTUBE_PLAYLIST -> youTubePlaylistTracks(detail)
             AlbumSource.YOUTUBE -> youTubeTracks(detail)
         }
@@ -167,5 +169,12 @@ class RecentPlayTracks @Inject constructor(
                     isStreamable = true,
                 )
             }
+
+        /**
+         * A Tidal album's songs as its page queues them (AlbumDiscoveryViewModel.synthesizeDomainTracks): kept like
+         * Qobuz's, each naming its recording (ISRC) and which twin it is (explicit), so the play finds its cached `td:` id.
+         */
+        fun tidalTracks(detail: AlbumDetail): List<Track> =
+            qobuzTracks(detail).zip(detail.tracks) { track, t -> track.copy(isrc = t.isrc, explicit = t.explicit) }
     }
 }
