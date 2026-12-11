@@ -398,6 +398,9 @@ class PlaylistDetailViewModel @Inject constructor(
                         name = live.name,
                         syncEnabled = live.syncEnabled,
                         keepOffline = live.keepOffline,
+                        // A cover taken from, or removed by, the web account while the page is open.
+                        artUrl = live.artUrl,
+                        artTileUrls = live.artTileUrls,
                     )
                 }
             }
@@ -808,8 +811,7 @@ class PlaylistDetailViewModel @Inject constructor(
     /** Remove the custom cover image, reverting to the default placeholder. */
     fun removePlaylistImage(playlistId: Long) {
         viewModelScope.launch {
-            playlistImageHelper.deletePlaylistCoverFile(playlistId)
-            musicRepository.updatePlaylistArtUrl(playlistId, null)
+            musicRepository.updatePlaylistArtUrl(playlistId, null) // deletes the picture file the cover named
             _playlist.value = _playlist.value?.copy(artUrl = null)
         }
     }

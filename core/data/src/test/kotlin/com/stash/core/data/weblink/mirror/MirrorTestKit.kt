@@ -29,6 +29,9 @@ class FakeMirrorLibrary : MirrorLibrary {
         val createdAt: Long = 0,
         var held: Int = 0,
         var overCap: Boolean = false,
+        /** This phone's own cover (a JPEG the mirror carries), or null; [otherArt]: a picture the mirror doesn't carry (a service's). */
+        var cover: ByteArray? = null,
+        var otherArt: Boolean = false,
     )
 
     /** Liked songs, newest first; [LikedSong.external]: only through Spotify / YouTube Music. */
@@ -162,6 +165,48 @@ class FakeMirrorLibrary : MirrorLibrary {
             return PutPlaylist(localId, held)
         }
         return PutPlaylist(addPlaylist(name, kept), held)
+    }
+
+    /** Every cover write the engine made, by playlist: the JPEG, or null for a removal. */
+    val coverWrites = mutableListOf<Pair<Long, ByteArray?>>()
+
+    /** That many more cover writes throw, as a file that wouldn't write (a full disk). */
+    var failCoverWrites = 0
+
+    override suspend fun cover(localId: Long): LocalCover? {
+        val p = playlists[localId] ?: return null
+        val bytes = p.cover
+        if (bytes != null) {
+            val size = MirrorCovers.jpegSize(bytes) ?: return LocalCover.Other
+            return LocalCover.Jpeg(com.stash.core.data.weblink.Base64Url.encode(SyncCrypto.sha256(bytes)), size.w, size.h, bytes.size)
+        }
+        return if (p.otherArt) LocalCover.Other else LocalCover.None
+    }
+
+    override suspend fun coverBytes(localId: Long): ByteArray? = playlists[localId]?.cover
+
+    /** Runs just before a cover write (a listener picking a photo while the cover downloads). */
+    var beforeCoverWrite: (() -> Unit)? = null
+
+    override suspend fun setCover(localId: Long, jpeg: ByteArray?, expect: LocalCover): Boolean {
+        beforeCoverWrite?.let {
+            beforeCoverWrite = null
+            it()
+        }
+        if (failCoverWrites > 0) {
+            failCoverWrites--
+            throw IllegalStateException("cover write failed")
+        }
+        val p = playlists[localId] ?: return false
+        if (cover(localId) != expect) return false // changed since the decision
+        coverWrites += localId to jpeg
+        if (jpeg != null) {
+            p.cover = jpeg
+            p.otherArt = false
+        } else {
+            p.cover = null
+        }
+        return true
     }
 
     override suspend fun deletePlaylist(localId: Long) {

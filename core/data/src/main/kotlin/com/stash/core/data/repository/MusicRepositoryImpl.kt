@@ -1312,7 +1312,9 @@ class MusicRepositoryImpl @Inject constructor(
     }
 
     override suspend fun updatePlaylistArtUrl(playlistId: Long, artUrl: String?) {
-        playlistDao.updateArtUrl(playlistId, artUrl)
+        // The picture file the cover named before goes with the change (a pick, a removal), unless it is the new one.
+        val old = playlistDao.swapArtUrl(playlistId, artUrl)
+        com.stash.core.data.db.PlaylistCoverFiles.deleteIfOwn(old, artUrl)
     }
 
     override suspend fun setPlaylistPinned(playlistId: Long, pinned: Boolean) {

@@ -78,6 +78,9 @@ object SyncCrypto {
         fun label(device: String) = "label:$device"
         fun inbox(to: String, sendId: String, part: Int, count: Int) = "inbox:$to:$sendId:$part/$count"
         fun key(device: String) = "key:$device"
+
+        /** A playlist cover (sync-v1 §12.1): epoch 0, under the cover's own key. */
+        fun cover(cid: String) = "cover:$cid"
         fun pairAnswer(pairId: String) = "answer:$pairId"
         fun pairReply(pairId: String) = "reply:$pairId"
     }
@@ -249,6 +252,35 @@ object SyncCrypto {
         envs.forEachIndexed { i, env -> gz.write(aesOpen(key, b64(env.n), aad(spaceId, env.e, placeOf(i, count)), b64(env.c))) }
         return utf8(gunzip(gz.toByteArray(), max))
     }
+
+    // -------------------------------------------------------------------------------------------- playlist covers (§12.1)
+
+    /**
+     * A cover's picture sealed for the space (sync-v1 §12.1): AES-256-GCM under the cover's own random [key], AAD
+     * `stash-sync/1|<spaceId>|0|cover:<cid>`, the plaintext the JPEG's bytes as they are (no gzip, no JSON: the one exception to
+     * §3.2). Epoch 0: the key travels only inside the mirror's sealed documents, so a key change leaves covers as they are.
+     */
+    fun sealCover(key: ByteArray, spaceId: String, cid: String, jpeg: ByteArray): SyncEnvelope =
+        sealCoverWithNonce(key, spaceId, cid, jpeg, randomBytes(NONCE_BYTES))
+
+    /** [sealCover] with a given nonce: for the golden tests only (a nonce must never repeat under one key). */
+    internal fun sealCoverWithNonce(key: ByteArray, spaceId: String, cid: String, jpeg: ByteArray, nonce: ByteArray): SyncEnvelope =
+        SyncEnvelope(0, Base64Url.encode(nonce), Base64Url.encode(aesSeal(key, nonce, aad(spaceId, 0, Place.cover(cid)), jpeg)))
+
+    /** Opens a sealed cover: the JPEG's bytes. Only epoch 0 with no `p` (a cover is never under a space key), only cover [cid] of [spaceId]. */
+    fun openCover(key: ByteArray, spaceId: String, cid: String, env: SyncEnvelope): ByteArray {
+        if (env.e != 0 || env.p != null) throw SyncCryptoException("bad envelope")
+        // Bounded before anything is decoded: a sealed cover is at most 300,000 bytes and the 16-byte tag, in base64url.
+        if (env.c.length > MAX_COVER_C_CHARS || env.n.length > MAX_NONCE_CHARS) throw SyncCryptoException("cover too large")
+        return aesOpen(key, b64(env.n), aad(spaceId, 0, Place.cover(cid)), b64(env.c))
+    }
+
+    /** `c` of a sealed cover: (300,000 + 16 bytes) in base64url is 400,022 characters; a little room, no more. */
+    private const val MAX_COVER_C_CHARS = 400_100
+    private const val MAX_NONCE_CHARS = 64
+
+    /** A cover id (sync-v1 §12.1): `c_` + 16 random bytes, base64url (22 characters, the last one's unused bits zero). */
+    fun mintCoverId(): String = "c_" + Base64Url.encode(randomBytes(16))
 
     /** A device token's server-side form: base64url(SHA-256(token bytes)). */
     fun tokenHash(token: ByteArray): String = Base64Url.encode(sha256(token))

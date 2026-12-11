@@ -259,6 +259,11 @@ data class MirrorRecord(
     var externalWithdrawn: List<WireSong> = emptyList(),
     /** Imported likes the listener chose to keep when their unlikes were held: they stay in the account while the switch is off. */
     var externalKept: List<WireSong> = emptyList(),
+    /**
+     * Playlist covers (sync-v1 §12): the space's records, what this phone last agreed on per playlist, the uploads and deletes
+     * waiting. A record saved before covers has the defaults, which makes the next run read the log's covers from position 0.
+     */
+    var covers: CoverState = CoverState(),
 )
 
 /** Where [MirrorRecord] lives. */

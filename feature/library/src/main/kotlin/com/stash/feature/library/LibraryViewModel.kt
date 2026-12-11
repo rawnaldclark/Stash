@@ -1095,8 +1095,7 @@ class LibraryViewModel @Inject constructor(
 
     fun removePlaylistImage(playlistId: Long) {
         viewModelScope.launch {
-            playlistImageHelper.deletePlaylistCoverFile(playlistId)
-            musicRepository.updatePlaylistArtUrl(playlistId, null)
+            musicRepository.updatePlaylistArtUrl(playlistId, null) // deletes the picture file the cover named
         }
     }
 
