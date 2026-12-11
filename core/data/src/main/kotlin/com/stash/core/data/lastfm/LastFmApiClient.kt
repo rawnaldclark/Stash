@@ -363,11 +363,13 @@ suspend fun updateNowPlaying(
 
     /**
      * v0.9.16: Top tracks for a Last.fm tag — fuel for the "First Listen"
-     * mix and other tag-graph candidate generators.
+     * mix and other tag-graph candidate generators. [page] 2 and on read past the first [limit] songs (Stash's
+     * proxy serves up to page 10).
      */
     suspend fun getTagTopTracks(
         tag: String,
         limit: Int = 50,
+        page: Int = 1,
     ): Result<List<LastFmTopTrack>> = runCatching {
         val params = sortedMapOf(
             "method" to "tag.getTopTracks",
@@ -375,6 +377,7 @@ suspend fun updateNowPlaying(
             "tag" to tag,
             "limit" to limit.toString(),
         )
+        if (page > 1) params["page"] = page.toString()
         val response = unsignedGet(params, cacheable = true)
         parseTopTracks(response["tracks"]?.jsonObject)
     }

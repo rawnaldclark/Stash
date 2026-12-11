@@ -91,6 +91,9 @@ class MusicBrainzClientImpl @Inject constructor(
     override suspend fun artistRels(mbid: String): JsonObject? =
         getOrNull("artist/$mbid?inc=artist-rels&fmt=json")
 
+    override suspend fun searchRecordings(query: String, limit: Int): JsonObject? =
+        getOrNull("recording?query=${URLEncoder.encode(query, "UTF-8")}&limit=$limit&fmt=json")
+
     /**
      * GET [path] for the back cover lookup, null on failure.
      *

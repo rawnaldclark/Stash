@@ -1,6 +1,8 @@
 package com.stash.core.data.mix
 
 import com.stash.core.data.db.entity.StashMixRecipeEntity
+import com.stash.core.data.mix.v2.MixPicks
+import com.stash.core.data.mix.v2.Seed
 
 /** UI-agnostic builder form state + mapping to a custom TAG_GRAPH recipe. */
 data class MixRecipeForm(
@@ -11,6 +13,12 @@ data class MixRecipeForm(
     val eraEndYear: Int? = null,
     val discoveryRatio: Float = 0.85f,
     val targetLength: Int = 40,
+    /** Two genres: true = a blend that takes turns; false = songs that are both. */
+    val blend: Boolean = false,
+    /** True keeps the mix on the first engine (a mix made before v2 stays as it was until this is switched off). */
+    val classic: Boolean = false,
+    /** "Sounds like these songs": up to [MAX_SEEDS] of the listener's songs. */
+    val seeds: List<Seed> = emptyList(),
 ) {
     /**
      * A mix is saveable as soon as it has at least one genre or mood. The name
@@ -18,7 +26,7 @@ data class MixRecipeForm(
      * [displayName]). This keeps "create from my preferences" friction-free.
      */
     val isValid: Boolean
-        get() = genreTags.isNotEmpty() || moodKeys.isNotEmpty()
+        get() = genreTags.isNotEmpty() || moodKeys.isNotEmpty() || (seeds.isNotEmpty() && !classic)
 
     /** The effective name: the user's trimmed input, or an auto-name from the picks. */
     val displayName: String
@@ -26,6 +34,9 @@ data class MixRecipeForm(
 
     private fun autoName(): String {
         val parts = (genreTags + moodKeys).take(2).map { it.replaceFirstChar(Char::uppercase) }
+        if (parts.isEmpty() && seeds.isNotEmpty()) {
+            return "Like " + seeds.first().title + if (seeds.size > 1) " + ${seeds.size - 1} more" else ""
+        }
         return if (parts.isEmpty()) "New Mix" else parts.joinToString(" · ") + " Mix"
     }
 
@@ -41,9 +52,14 @@ data class MixRecipeForm(
         seedStrategy = "TAG_GRAPH",
         isBuiltin = false,
         isActive = true,
+        algo = if (classic) 1 else 2,
+        blend = blend && genreTags.size > 1,
+        seedTracksJson = if (classic) "" else MixPicks.seedsJson(seeds.take(MAX_SEEDS)),
     )
 
     companion object {
+        const val MAX_SEEDS = 5
+
         /** Rebuild form state from an existing recipe (for edit). */
         fun fromRecipe(r: StashMixRecipeEntity): MixRecipeForm = MixRecipeForm(
             name = r.name,
@@ -51,6 +67,7 @@ data class MixRecipeForm(
             moodKeys = r.moodKeysCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
             eraStartYear = r.eraStartYear, eraEndYear = r.eraEndYear,
             discoveryRatio = r.discoveryRatio, targetLength = r.targetLength,
+            blend = r.blend, classic = r.algo < 2, seeds = MixPicks.seedsOf(r.seedTracksJson),
         )
     }
 }

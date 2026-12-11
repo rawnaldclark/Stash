@@ -42,6 +42,9 @@ interface MusicBrainzClient {
 
     /** An artist with its relationships to other artists (members, bands, performance names); null on failure. */
     suspend fun artistRels(mbid: String): JsonObject? = null
+
+    /** A recording search with a Lucene [query] the caller has already escaped; null on failure. */
+    suspend fun searchRecordings(query: String, limit: Int = 100): JsonObject? = null
 }
 
 private val HOST_KIND = linkedMapOf(

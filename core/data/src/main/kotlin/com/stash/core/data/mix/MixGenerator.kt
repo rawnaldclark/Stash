@@ -1,5 +1,11 @@
 package com.stash.core.data.mix
 
+import com.stash.core.data.db.entity.TrackTagEntity
+import com.stash.core.data.lastfm.LastFmTag
+import com.stash.core.data.mix.v2.MixFit
+import com.stash.core.data.mix.v2.MixPicks
+import com.stash.core.data.recs.ArtistKey
+import com.stash.core.data.mix.v2.Word
 import android.util.Log
 import com.stash.core.data.db.dao.DiscoveryQueueDao
 import com.stash.core.data.db.dao.ListeningEventDao
@@ -14,6 +20,7 @@ import javax.inject.Singleton
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.random.Random
+import kotlinx.coroutines.flow.first
 
 /**
  * Pure materializer for a [StashMixRecipeEntity] — given the recipe and
@@ -70,7 +77,17 @@ class MixGenerator @Inject constructor(
     private val discoveryQueueDao: DiscoveryQueueDao,
     private val blocklistGuard: com.stash.core.data.blocklist.BlocklistGuard,
     private val trackSkipEventDao: com.stash.core.data.db.dao.TrackSkipEventDao,
+    private val streamingPreference: com.stash.core.data.prefs.StreamingPreference,
 ) {
+
+    /**
+     * The listener's own songs, which follow the Download switch as the Library tabs do: the downloaded ones in
+     * Download, and in Stream only every library song that can be streamed (nothing is downloaded there, so a
+     * mix had none of the listener's songs whatever its slider said).
+     */
+    private suspend fun library(): List<TrackEntity> =
+        if (streamingPreference.enabled.first()) trackDao.getStreamLibrary() else trackDao.getAllDownloaded()
+
 
     companion object {
         private const val TAG = "StashMixRefresh"
@@ -106,6 +123,7 @@ class MixGenerator @Inject constructor(
          * Rebalance only after on-device data shows the bias is wrong.
          */
         private const val LFM_PLAYCOUNT_W      = 0.3f
+        private const val V2_FIT_W             = 0.5f       // v2: how well the song is what the mix asked for
         private const val SORT_JITTER          = 0.10f      // was 0.05; ~12% of nominal score range
     }
 
@@ -139,7 +157,7 @@ class MixGenerator @Inject constructor(
         // Step 1: candidate pool — start from every downloaded,
         // non-blacklisted track in the library. v0.9.20: filter through
         // excludeIds first (cheap O(n) set lookup, before any other filtering).
-        val rawPool = trackDao.getAllDownloaded()
+        val rawPool = library()
         val pool00 = if (excludeIds.isEmpty()) rawPool else rawPool.filter { it.id !in excludeIds }
         // Your record's taste: the songs it keeps out (hidden on Spotify, always skipped) never enter the pool
         val pool0 = if (taste == null || taste.avoid.isEmpty()) {
@@ -155,8 +173,14 @@ class MixGenerator @Inject constructor(
         var pool = pool0
 
         // Step 3: include-tag filter (one DAO hit if recipe has tags).
+        // A v2 recipe asks each song instead (fitting, below): every genre pick has to be carried by its own tags.
+        val v2 = recipe.algo >= 2
+        var fitOf: Map<Long, Float> = emptyMap()
         val includeTags = recipe.includeTagsCsv.splitTrim()
-        if (includeTags.isNotEmpty()) {
+        if (v2) {
+            fitOf = fitting(pool, recipe)
+            pool = pool.filter { it.id in fitOf }
+        } else if (includeTags.isNotEmpty()) {
             val taggedIds = trackTagDao.getTrackIdsByTags(includeTags).toSet()
             pool = pool.filter { it.id in taggedIds }
         }
@@ -179,8 +203,12 @@ class MixGenerator @Inject constructor(
         }
 
         // Step 5b: era and mood filters.
-        pool = filterByEra(pool, recipe)
-        pool = filterByMood(pool, recipe)
+        if (v2) {
+            pool = inYears(pool, recipe)
+        } else {
+            pool = filterByEra(pool, recipe)
+            pool = filterByMood(pool, recipe)
+        }
 
         if (taste != null) Log.i(TAG, "'${recipe.name}': library pool ${pool.size} of ${rawPool.size} downloaded (with your record)")
         if (pool.isEmpty()) return emptyList()
@@ -217,6 +245,7 @@ class MixGenerator @Inject constructor(
                 cmp * wCmp +
                 loved -
                 skip +
+                (fitOf[track.id] ?: 0f) * V2_FIT_W +
                 jitterRng.nextFloat() * SORT_JITTER
             track to score
         }
@@ -495,6 +524,83 @@ class MixGenerator @Inject constructor(
      * is dropped for the library slice rather than leaving it empty, the
      * same relaxation the refresh worker applies to the discovery pool.
      */
+    /**
+     * The downloaded songs a v2 recipe takes from the library, best fit first: what the mix builder counts while
+     * the recipe is being put together. Reads only what is on the phone.
+     */
+    suspend fun fitsInLibrary(recipe: StashMixRecipeEntity): List<TrackEntity> {
+        val pool = library()
+        val fitOf = fitting(pool, recipe)
+        return inYears(pool.filter { it.id in fitOf }, recipe).sortedByDescending { fitOf[it.id] }
+    }
+
+    /**
+     * For each of [genres], the downloaded songs that are it by their own tags (the same reading as a v2 mix), in
+     * one pass over the library: the mix builder's picture tiles. Genres the library has nothing for are left out.
+     */
+    suspend fun libraryGenres(genres: Collection<String>): Map<String, List<TrackEntity>> {
+        val pool = library()
+        if (pool.isEmpty()) return emptyMap()
+        val rows = trackTagDao.getByTracks(pool.map { it.id }).groupBy { it.trackId }
+        val words = genres.map { Word(it, listOf(it)) }
+        val out = LinkedHashMap<String, MutableList<TrackEntity>>()
+        for (track in pool) {
+            val mine = rows[track.id] ?: continue
+            fun of(source: String) = mine.filter { it.source == source }.map { LastFmTag(it.tag, it.weight) }
+            val read = MixFit.tagsOf(of(TrackTagEntity.SOURCE_TRACK), of(TrackTagEntity.SOURCE_ARTIST))
+            if (read.isEmpty()) continue
+            for (w in words) if (MixFit.carry(read, w) > 0f) out.getOrPut(w.label) { ArrayList() } += track
+        }
+        return out
+    }
+
+    /**
+     * v2: the library songs that are what the mix asked for, each with how well (0 to 1). A song is in only when
+     * its own tags carry every genre pick ([MixFit]; a blend takes a song that is any one of them); a mood ranks
+     * the genre's songs and decides who is in only when the mix has no genre. Nothing is relaxed: a mix the library
+     * has nothing for gets no library songs.
+     */
+    private suspend fun fitting(pool: List<TrackEntity>, recipe: StashMixRecipeEntity): Map<Long, Float> {
+        val picks = MixPicks.of(recipe)
+        val genres = picks.words.filter { !it.isMood }
+        val moods = picks.words.filter { it.isMood }
+        if (genres.isEmpty() && moods.isEmpty()) {
+            // Only "sounds like these songs": from the library, the songs of those songs' artists.
+            if (picks.seeds.isEmpty()) return pool.associate { it.id to 0f }
+            val theirs = picks.seeds.mapTo(HashSet()) { ArtistKey.of(it.artist) }
+            return pool.filter { ArtistKey.of(it.artist) in theirs }.associate { it.id to 0.5f }
+        }
+        val rows = trackTagDao.getByTracks(pool.map { it.id }).groupBy { it.trackId }
+        val out = HashMap<Long, Float>()
+        for (track in pool) {
+            val mine = rows[track.id].orEmpty()
+            fun of(source: String) = mine.filter { it.source == source }.map { LastFmTag(it.tag, it.weight) }
+            val read = MixFit.tagsOf(of(TrackTagEntity.SOURCE_TRACK), of(TrackTagEntity.SOURCE_ARTIST))
+            val genre = when {
+                genres.isEmpty() -> 1f
+                picks.blend -> genres.maxOf { MixFit.fit(read, listOf(it)) }
+                else -> MixFit.fit(read, genres)
+            }
+            if (genre <= 0f) continue
+            val mood = moods.maxOfOrNull { MixFit.carry(read, it) } ?: 0f
+            if (genres.isEmpty() && mood <= 0f) continue
+            out[track.id] = if (moods.isEmpty()) genre else (genre + mood) / 2f
+        }
+        return out
+    }
+
+    /**
+     * v2: the songs of the recipe's years, by their decade tags (the library holds no release year). Not relaxed:
+     * a song nothing dates is not put in a mix that asked for years.
+     */
+    private suspend fun inYears(pool: List<TrackEntity>, recipe: StashMixRecipeEntity): List<TrackEntity> {
+        val span = MixPicks.of(recipe).years ?: return pool
+        if (pool.isEmpty()) return pool
+        val decadeTags = (span.first / 10 * 10..span.last step 10).map { RecipeTagResolver.decadeTag(it) }
+        val inEraIds = trackTagDao.getTrackIdsByTags(decadeTags).toSet()
+        return pool.filter { it.id in inEraIds }
+    }
+
     private suspend fun filterByEra(
         pool: List<TrackEntity>,
         recipe: StashMixRecipeEntity,

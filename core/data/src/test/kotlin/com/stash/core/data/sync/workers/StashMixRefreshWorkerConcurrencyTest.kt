@@ -166,6 +166,7 @@ class StashMixRefreshWorkerConcurrencyTest {
             tagPoolBuilder = TagPoolBuilder(lastFmApiClient),
             trackMatcher = mockk(relaxed = true),
             downloadNetworkPreference = mockk(relaxed = true),
+            mixPool = mockk(relaxed = true),
         )
     }
 

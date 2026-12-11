@@ -43,6 +43,7 @@ class MixGeneratorShortfallFillTest {
             discoveryQueueDao,
             blocklistGuard,
             trackSkipEventDao,
+            com.stash.core.data.mix.streamSwitch(),
         )
         coEvery { listeningEventDao.getPlayCountsSinceWithLatest(any()) } returns emptyList()
         coEvery { listeningEventDao.getTrackIdsPlayedSince(any()) } returns emptyList()

@@ -786,6 +786,19 @@ class YTMusicApiClient @Inject constructor(
     }
 
     /**
+     * The artist named [name] that the song [videoId] is credited to: the page YouTube Music itself opens from
+     * that song. Two artists can share a name (a 1969 band and a 2024 one), and a search by name alone opens
+     * whichever YouTube lists first; the song knows which one made it. Null when the song credits no artist page
+     * of that name (a plain upload, a mismatched video): the caller then searches by name.
+     */
+    suspend fun resolveArtistOfSong(videoId: String, name: String): ArtistSummary? {
+        if (videoId.isBlank() || name.isBlank()) return null
+        val response = innerTubeClient.next(videoId) ?: return null
+        val song = LinkResponseParser.song(response)?.takeIf { it.videoId == videoId } ?: return null
+        return exactArtist(song.artists.map { (id, credited) -> ArtistSummary(id, credited, null) }, name)
+    }
+
+    /**
      * Look an artist name up for a caller that remembers the answer (Home's "New from your artists"): the same
      * artists-filtered search and name guard as [resolveArtist], but three-way ([ArtistLookup]), so "answered, no
      * such artist" can be remembered while "no answer" is retried, and saying whether the match is exact
