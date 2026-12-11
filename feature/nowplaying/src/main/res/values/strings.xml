@@ -530,4 +530,56 @@
     <string name="signal_bt_open_developer_options">Open developer options</string>
     <!-- In place of that link while Developer options are off -->
     <string name="signal_bt_turn_on_developer_options">Developer options stay hidden until you turn them on: Settings › About phone › tap Build number seven times.</string>
+    <!-- Start a radio: the sheet every radio button opens. A station can start from one song, artist or playlist, or from several together. -->
+    <string name="radio_sheet_title">Start a radio</string>
+    <string name="radio_sheet_subtitle">From one song, or a few things together</string>
+    <string name="radio_sheet_close">Close</string>
+    <!-- Section label over the things the station starts from -->
+    <string name="radio_sheet_from">From</string>
+    <string name="radio_sheet_add">Add songs, artists, playlists</string>
+    <string name="radio_sheet_done_adding">Done adding</string>
+    <!-- %1$s: the song, artist or playlist on the chip -->
+    <string name="radio_sheet_remove">Remove %1$s</string>
+    <!-- The three lists to add from -->
+    <string name="radio_sheet_tab_recent">Recent</string>
+    <string name="radio_sheet_tab_playlists">Playlists</string>
+    <string name="radio_sheet_tab_artists">Artists</string>
+    <string name="radio_sheet_nothing_recent">Songs you play show up here.</string>
+    <string name="radio_sheet_no_playlists">No playlists yet.</string>
+    <string name="radio_sheet_no_artists">No artists in your library yet.</string>
+    <!-- Shown when no more can be added. %1$d: the most a station starts from -->
+    <string name="radio_sheet_full">A station starts from up to %1$d things.</string>
+    <!-- Section label over the three choices of how far the station goes from what it starts from -->
+    <string name="radio_sheet_how_far">How far from it</string>
+    <string name="radio_depth_close">Close</string>
+    <string name="radio_depth_close_note">Who you\'d expect</string>
+    <string name="radio_depth_mixed">Mixed</string>
+    <string name="radio_depth_mixed_note">Some known, most new</string>
+    <string name="radio_depth_far">Far out</string>
+    <string name="radio_depth_far_note">Deep cuts</string>
+    <!-- The artists the station draws on most. %1$s: a list of artist names, e.g. "Julee Cruise, Galaxie 500, Mojave 3 and Low" -->
+    <string name="radio_sheet_leans">Leans on %1$s, and more like them</string>
+    <!-- Joins the last two names of a list. %1$s: the names before, comma separated; %2$s: the last name -->
+    <string name="radio_sheet_names_and">%1$s and %2$s</string>
+    <!-- Section label over the station\'s first songs -->
+    <string name="radio_sheet_first_up">First up</string>
+    <string name="radio_sheet_finding">Finding the first songs…</string>
+    <!-- Badge on a song by an artist that isn\'t in the library -->
+    <string name="radio_sheet_new">NEW</string>
+    <!-- Under a first-up song. %1$s: the song\'s artist; %2$s: what the station started from that it is near -->
+    <string name="radio_sheet_near">%1$s · Near %2$s</string>
+    <!-- %1$s: the first seed; %2$d: how many other seeds -->
+    <plurals name="radio_sheet_near_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <string name="radio_sheet_start">Start radio</string>
+    <!-- %1$d: how many things the station starts from (2 or more) -->
+    <string name="radio_sheet_start_from">Start radio from %1$d</string>
+    <!-- The station\'s name in the queue when it started from several things. %1$s: the first; %2$d: how many others -->
+    <plurals name="radio_station_and_more">
+        <item quantity="one">%1$s + %2$d more</item>
+        <item quantity="other">%1$s + %2$d more</item>
+    </plurals>
+    <string name="radio_sheet_empty_playlist">That playlist has no songs to start from.</string>
 </resources>

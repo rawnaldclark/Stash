@@ -165,35 +165,19 @@ class TrackActionsDelegateQueueActionsTest {
     }
 
     @Test
-    fun `startRadio seeds a song radio from the item`() = runTest {
+    fun `startRadio opens the Start a radio sheet on the item`() = runTest {
         val d = delegate().apply { bindToScope(backgroundScope) }
-        val slot = slot<com.stash.core.data.radio.RadioSeed>()
-        coEvery { playerRepository.startRadio(capture(slot)) } returns
-            com.stash.core.model.RadioStartResult.Started
+        val from = slot<com.stash.core.media.radio.RadioPick>()
+        io.mockk.every { playerRepository.requestRadio(capture(from), any()) } returns Unit
 
         d.startRadio(item)
         runCurrent()
 
-        coVerify(exactly = 1) { playerRepository.startRadio(any()) }
-        val seed = slot.captured as com.stash.core.data.radio.RadioSeed.Song
-        assertThat(seed.title).isEqualTo("Song")
-        assertThat(seed.artist).isEqualTo("Artist")
-        assertThat(seed.ytVideoId).isEqualTo("abc123")
-    }
-
-    @Test
-    fun `startRadio reports a non-Started result`() = runTest {
-        val d = delegate().apply { bindToScope(backgroundScope) }
-        coEvery { playerRepository.startRadio(any()) } returns
-            com.stash.core.model.RadioStartResult.NoStation
-        val messages = mutableListOf<String>()
-        backgroundScope.launch { d.userMessages.collect { messages.add(it) } }
-        runCurrent()
-
-        d.startRadio(item)
-        runCurrent()
-
-        assertThat(messages)
-            .containsExactly("Couldn't start a radio from this — try again in a moment.")
+        val pick = from.captured as com.stash.core.media.radio.RadioPick.Song
+        assertThat(pick.title).isEqualTo("Song")
+        assertThat(pick.artist).isEqualTo("Artist")
+        assertThat(pick.ytVideoId).isEqualTo("abc123")
+        // The station starts from the sheet, not here.
+        coVerify(exactly = 0) { playerRepository.startRadio(any(), any()) }
     }
 }

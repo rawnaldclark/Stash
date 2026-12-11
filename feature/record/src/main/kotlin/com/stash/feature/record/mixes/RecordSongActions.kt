@@ -112,7 +112,11 @@ class RecordSongActions internal constructor(
         unlike = { likes.setLiked(it, liked = false) },
         addNext = player::addNext,
         addToQueue = player::addToQueue,
-        startRadio = { seed -> player.startRadio(seed) },
+        // The Start a radio sheet opens on the song; the station starts from there, and the sheet explains a failure.
+        startRadio = { seed ->
+            player.requestRadio(com.stash.core.media.radio.RadioPick.Song(seed.title, seed.artist, seed.ytVideoId))
+            RadioStartResult.Started
+        },
         addToPlaylist = music::addTrackToPlaylist,
         createPlaylist = music::createPlaylist,
         deletePlaylist = playlistDao::deleteById,

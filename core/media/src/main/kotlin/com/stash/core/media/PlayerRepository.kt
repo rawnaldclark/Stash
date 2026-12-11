@@ -277,6 +277,13 @@ interface PlayerRepository {
         keepCurrent: Boolean = false,
     ): com.stash.core.model.RadioStartResult
 
+    /**
+     * Opens the Start a radio sheet on [from] (recommendations v2): the listener can add more to start from and
+     * choose how far the station reaches, and it starts from there. [keepCurrent]: [from] is the song playing now.
+     * Nothing where there is no sheet (hand-built players in tests).
+     */
+    fun requestRadio(from: com.stash.core.media.radio.RadioPick, keepCurrent: Boolean = false) {}
+
     /** Stop the active station (queued tracks remain; no more auto-grow). */
     fun stopRadio()
 

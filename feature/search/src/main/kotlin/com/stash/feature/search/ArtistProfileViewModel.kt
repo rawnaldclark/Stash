@@ -269,13 +269,11 @@ class ArtistProfileViewModel @Inject constructor(
      * a one-shot hint instead of a dead tap.
      */
     fun startRadio() {
-        viewModelScope.launch {
-            val name = _uiState.value.hero.name.ifBlank { initialName }
-            val started = playerRepository.startRadio(
-                com.stash.core.data.radio.RadioSeed.Artist(name, ytBrowseId = artistId),
-            ) is RadioStartResult.Started
-            if (!started) _userMessages.emit("Couldn't start a radio from this artist — try again in a moment.")
-        }
+        val hero = _uiState.value.hero
+        // The Start a radio sheet opens on this artist; the station starts from there.
+        playerRepository.requestRadio(
+            com.stash.core.media.radio.RadioPick.Artist(hero.name.ifBlank { initialName }, ytBrowseId = artistId, artUrl = hero.avatarUrl),
+        )
     }
 
     fun playArtist() {
