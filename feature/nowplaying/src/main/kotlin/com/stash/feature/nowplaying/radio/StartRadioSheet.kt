@@ -4,6 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,6 +22,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -30,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -66,6 +75,7 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.stash.core.data.radio.RadioEngineId
 import com.stash.core.data.radio.v2.RadioDepth
 import com.stash.core.media.radio.RadioPick
 import com.stash.core.model.RadioStartResult
@@ -89,6 +99,8 @@ fun StartRadioHost(viewModel: StartRadioViewModel = hiltViewModel()) {
         onAdding = viewModel::setAdding,
         onTab = viewModel::setTab,
         onDepth = viewModel::setDepth,
+        onEngine = viewModel::setEngine,
+        onQuery = viewModel::setQuery,
         onStart = viewModel::start,
         onDismiss = viewModel::dismiss,
     )
@@ -102,6 +114,8 @@ internal fun StartRadioSheet(
     onAdding: (Boolean) -> Unit,
     onTab: (RadioPickerTab) -> Unit,
     onDepth: (RadioDepth) -> Unit,
+    onEngine: (RadioEngineId) -> Unit,
+    onQuery: (String) -> Unit,
     onStart: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -137,7 +151,9 @@ internal fun StartRadioSheet(
                     }
                 }
 
-                SectionLabel(stringResource(R.string.radio_sheet_from), Modifier.padding(top = 14.dp, bottom = 10.dp))
+                if (state.engines.size > 1) EngineRow(state, onEngine)
+
+                SectionLabel(stringResource(R.string.radio_sheet_from), Modifier.padding(top = 18.dp, bottom = 10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.seeds.forEachIndexed { i, pick ->
                         SeedChip(pick, onRemove = if (i == 0) null else ({ onToggle(pick) }))
@@ -146,7 +162,7 @@ internal fun StartRadioSheet(
                 }
 
                 if (state.adding) {
-                    Picker(state, onTab, onToggle, Modifier.padding(top = 14.dp))
+                    Picker(state, onTab, onQuery, onToggle, Modifier.padding(top = 14.dp))
                 }
 
                 if (state.canPreview) {
@@ -175,7 +191,8 @@ internal fun StartRadioSheet(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 8.dp),
                 )
             }
-            StartButton(
+            // While the keyboard is up (typing in the picker's search) the results get the room: the button comes back with it away.
+            if (!WindowInsets.isImeVisible) StartButton(
                 text = if (state.seeds.size > 1) stringResource(R.string.radio_sheet_start_from, state.seeds.size)
                 else stringResource(R.string.radio_sheet_start),
                 busy = state.starting,
@@ -275,9 +292,21 @@ private fun AddChip(adding: Boolean, onClick: () -> Unit) {
 
 /** Recent / Playlists / Artists, as covers to tick. Three across, like the mockup. */
 @Composable
-private fun Picker(state: StartRadioState, onTab: (RadioPickerTab) -> Unit, onToggle: (RadioPick) -> Unit, modifier: Modifier = Modifier) {
+private fun Picker(
+    state: StartRadioState,
+    onTab: (RadioPickerTab) -> Unit,
+    onQuery: (String) -> Unit,
+    onToggle: (RadioPick) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier) {
-        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SearchField(state.query, onQuery)
+        if (state.query.isNotBlank()) {
+            SearchResults(state, onToggle)
+            // Offline, the library tabs below keep working.
+            if (state.search != RadioSearchState.Offline) return@Column
+        }
+        Row(Modifier.selectableGroup().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TabPill(stringResource(R.string.radio_sheet_tab_recent), state.tab == RadioPickerTab.RECENT) { onTab(RadioPickerTab.RECENT) }
             TabPill(stringResource(R.string.radio_sheet_tab_playlists), state.tab == RadioPickerTab.PLAYLISTS) { onTab(RadioPickerTab.PLAYLISTS) }
             TabPill(stringResource(R.string.radio_sheet_tab_artists), state.tab == RadioPickerTab.ARTISTS) { onTab(RadioPickerTab.ARTISTS) }
@@ -302,44 +331,174 @@ private fun Picker(state: StartRadioState, onTab: (RadioPickerTab) -> Unit, onTo
                 modifier = Modifier.padding(vertical = 20.dp),
             )
         }
-        // Rows of three, not a lazy grid: the sheet scrolls as one, and these lists are short (30 songs, 60 artists).
-        items.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { pick ->
-                    val isIn = pick.key in picked
-                    PickerItem(
-                        pick = pick,
-                        picked = isIn,
-                        // Full: what is in can still come out; nothing more goes in.
-                        enabled = isIn || !state.full,
-                        onToggle = { onToggle(pick) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+        PickGrid(items, picked, state.full, onToggle)
+        FullNote(state)
+    }
+}
+
+/** Rows of three, not a lazy grid: the sheet scrolls as one, and these lists are short (30 songs, 60 artists). */
+@Composable
+private fun PickGrid(items: List<RadioPick>, picked: Set<String>, full: Boolean, onToggle: (RadioPick) -> Unit) {
+    items.chunked(3).forEach { row ->
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            row.forEach { pick ->
+                val isIn = pick.key in picked
+                PickerItem(
+                    pick = pick,
+                    picked = isIn,
+                    // Full: what is in can still come out; nothing more goes in.
+                    enabled = isIn || !full,
+                    onToggle = { onToggle(pick) },
+                    modifier = Modifier.weight(1f),
+                )
             }
-        }
-        if (state.full) {
-            Text(
-                stringResource(R.string.radio_sheet_full, StartRadioViewModel.MAX_SEEDS),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 10.dp),
-            )
+            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
 
 @Composable
-private fun TabPill(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun FullNote(state: StartRadioState) {
+    if (!state.full) return
+    Text(
+        stringResource(R.string.radio_sheet_full, StartRadioViewModel.MAX_SEEDS),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 10.dp),
+    )
+}
+
+/** The picker's online search: songs and artists from the same service the Search tab uses. */
+@Composable
+private fun SearchField(query: String, onQuery: (String) -> Unit) {
+    val on = MaterialTheme.colorScheme.onSurface
+    val keyboard = LocalSoftwareKeyboardController.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(CircleShape)
+            .background(on.copy(alpha = 0.06f))
+            .border(1.dp, on.copy(alpha = 0.14f), CircleShape)
+            .padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text(
+                    stringResource(R.string.radio_sheet_search_hint),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = on),
+                cursorBrush = SolidColor(on),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQuery("") }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.Close, stringResource(R.string.radio_sheet_search_clear), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResults(state: StartRadioState, onToggle: (RadioPick) -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val picked = remember(state.seeds) { state.seeds.map { it.key }.toSet() }
+    when (val search = state.search) {
+        RadioSearchState.Idle -> Unit
+        RadioSearchState.Searching -> Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = muted, strokeWidth = 2.dp)
+            Text(stringResource(R.string.radio_sheet_finding), style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(start = 10.dp))
+        }
+        RadioSearchState.Offline -> Text(stringResource(R.string.radio_sheet_search_offline), style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(vertical = 16.dp))
+        RadioSearchState.Failed -> Text(stringResource(R.string.radio_sheet_search_failed), style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(vertical = 16.dp))
+        is RadioSearchState.Results -> {
+            if (search.isEmpty) {
+                Text(stringResource(R.string.radio_sheet_search_none), style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(vertical = 16.dp))
+            }
+            if (search.songs.isNotEmpty()) {
+                SectionLabel(stringResource(R.string.radio_sheet_search_songs), Modifier.padding(top = 16.dp))
+                PickGrid(search.songs, picked, state.full, onToggle)
+            }
+            if (search.artists.isNotEmpty()) {
+                SectionLabel(stringResource(R.string.radio_sheet_search_artists), Modifier.padding(top = 20.dp))
+                PickGrid(search.artists, picked, state.full, onToggle)
+            }
+            FullNote(state)
+        }
+    }
+}
+
+/**
+ * The three radio engines, picked right here: the same saved choice as Settings > Playback, with the same names and
+ * rules. One that can't serve now (YouTube Music with no linked account) is dimmed, with Settings' reason under the row.
+ */
+@Composable
+private fun EngineRow(state: StartRadioState, onEngine: (RadioEngineId) -> Unit) {
+    Column(Modifier.padding(top = 14.dp)) {
+        SectionLabel(stringResource(R.string.radio_sheet_engine), Modifier.padding(bottom = 10.dp))
+        FlowRow(
+            Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            state.engines.forEach { choice ->
+                TabPill(
+                    stringResource(choice.id.labelRes()),
+                    selected = choice.id == state.engine,
+                    enabled = choice.available,
+                    role = Role.RadioButton,
+                    horizontalPadding = 14.dp,
+                ) { onEngine(choice.id) }
+            }
+        }
+        if (state.engines.any { !it.available }) {
+            Text(
+                stringResource(R.string.radio_engine_connect_first),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+private fun RadioEngineId.labelRes(): Int = when (this) {
+    RadioEngineId.STASH -> R.string.radio_engine_stash
+    RadioEngineId.CLASSIC -> R.string.radio_engine_classic
+    RadioEngineId.YOUTUBE_MUSIC -> R.string.radio_engine_youtube_music
+}
+
+@Composable
+private fun TabPill(
+    text: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    role: Role = Role.Tab,
+    horizontalPadding: Dp = 16.dp,
+    onClick: () -> Unit,
+) {
     val on = MaterialTheme.colorScheme.onSurface
     Box(
         Modifier
             .height(40.dp)
             .clip(CircleShape)
             .then(if (selected) Modifier.background(on) else Modifier.border(1.dp, on.copy(alpha = 0.2f), CircleShape))
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
+            .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
         Text(
