@@ -250,6 +250,15 @@ data class MirrorRecord(
     /** Unlikes held back because one run would remove too many (N7); the listener sends or keeps them. */
     var heldRemovals: Int = 0,
     var allowRemovals: Boolean = false,
+    /** Of [heldRemovals], how many take back an imported (Spotify / YouTube-only) like: the screen words that case on its own. */
+    var heldExternal: Int = 0,
+    /**
+     * Imported likes this phone unliked in the account because "Include likes from Spotify and YouTube" went off: when it goes
+     * on again exactly these are sent as likes (the "account says not liked" guard would otherwise block them for good).
+     */
+    var externalWithdrawn: List<WireSong> = emptyList(),
+    /** Imported likes the listener chose to keep when their unlikes were held: they stay in the account while the switch is off. */
+    var externalKept: List<WireSong> = emptyList(),
 )
 
 /** Where [MirrorRecord] lives. */

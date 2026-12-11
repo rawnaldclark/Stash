@@ -1256,6 +1256,12 @@
         <item quantity="one">Mirroring is holding %1$d unlike from this phone. Send it to %2$s, or keep that like?</item>
         <item quantity="other">Mirroring is holding %1$d unlikes from this phone. Send them to %2$s, or keep those likes?</item>
     </plurals>
+    <string name="settings_account_likes_external_title">Include likes from Spotify and YouTube</string>
+    <string name="settings_account_likes_external_summary">Songs you liked there count as Stash likes on your account. Off: only songs you liked in Stash.</string>
+    <plurals name="settings_account_likes_external_held">
+        <item quantity="one">%1$d like from Spotify and YouTube will leave your Stash account. It stays liked on Spotify and YouTube.</item>
+        <item quantity="other">%1$d likes from Spotify and YouTube will leave your Stash account. They stay liked on Spotify and YouTube.</item>
+    </plurals>
     <string name="settings_mirror_keep_likes">Keep the likes</string>
     <string name="settings_mirror_send_unlikes">Send the unlikes</string>
     <string name="settings_mirror_playlists_spotify_ytm_note">Playlists that sync from Spotify or YouTube Music go phone → web only, whatever this says.</string>
