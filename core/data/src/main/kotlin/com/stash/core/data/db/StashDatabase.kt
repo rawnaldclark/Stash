@@ -138,6 +138,8 @@ abstract class StashDatabase : RoomDatabase() {
 
     abstract fun trackDao(): TrackDao
 
+    abstract fun listeningSummaryDao(): com.stash.core.data.db.dao.ListeningSummaryDao
+
     abstract fun cloudDao(): com.stash.core.data.db.dao.CloudDao
 
     abstract fun playlistDao(): PlaylistDao

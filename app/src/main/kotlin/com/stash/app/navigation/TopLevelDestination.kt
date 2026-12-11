@@ -63,6 +63,8 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
 @Serializable data object SettingsHomeLayoutRoute
 @Serializable data object SettingsAboutRoute
 @Serializable data class MixBuilderRoute(val recipeId: Long? = null)
+/** Playlists from Opus. With [playlistId], a saved one is opened to be changed; 0 starts a new one. */
+@Serializable data class MadeForYouRoute(val playlistId: Long = 0)
 @Serializable data class SharedMixRoute(val shareId: String)
 @Serializable data class SharedTrackRoute(val link: String)
 /** A pasted or shared Spotify / YouTube link ([com.stash.core.data.link.MusicLinks]): its preview and Add to library. */

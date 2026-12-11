@@ -10,6 +10,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -132,6 +133,8 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import com.stash.core.model.Playlist
 import com.stash.core.model.PlaylistType
+import com.stash.core.ui.components.MadePlaylistCover
+import com.stash.core.ui.components.isMadeForYou
 import com.stash.core.model.Track
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.GlassCard
@@ -170,6 +173,8 @@ import com.stash.feature.library.allsongs.OnThisDeviceTab
 fun LibraryScreen(
     modifier: Modifier = Modifier,
     onNavigateToPlaylist: (Long) -> Unit = {},
+    /** A playlist made for the listener opens on its own page, where it can be changed. */
+    onOpenMadeForYou: (Long) -> Unit = onNavigateToPlaylist,
     onNavigateToArtist: (String) -> Unit = {},
     onNavigateToRemoteAlbum: (albumId: String, name: String, artUrl: String?, artistName: String) -> Unit = { _, _, _, _ -> },
     onSelectionModeChanged: (Boolean) -> Unit = {},
@@ -298,7 +303,7 @@ fun LibraryScreen(
             onAddToQueue = viewModel::addToQueue,
             onStartRadio = viewModel::startRadio,
             onDeleteTrack = viewModel::deleteTrack,
-            onPlayPlaylist = { playlist -> onNavigateToPlaylist(playlist.id) },
+            onPlayPlaylist = { playlist -> if (isMadeForYou(playlist.sourceId)) onOpenMadeForYou(playlist.id) else onNavigateToPlaylist(playlist.id) },
             onAddPlaylistToQueue = viewModel::addPlaylistToQueue,
             onRemovePlaylist = viewModel::removePlaylist,
             onDeletePlaylist = viewModel::deletePlaylist,
@@ -1568,7 +1573,9 @@ private fun PlaylistsGrid(
                 }
             }
             items(playlists, key = { it.id }) { playlist ->
-                if (playlist.artUrl != null) {
+                if (isMadeForYou(playlist.sourceId)) {
+                    MadePlaylistCard(playlist, onClick = { onPlayPlaylist(playlist) }, onLongClick = { selectedPlaylist = playlist })
+                } else if (playlist.artUrl != null) {
                     // Playlist with artwork: image background + dark overlay
                     Box(
                         modifier = Modifier
@@ -3151,4 +3158,33 @@ private fun LibraryEmptyState(
 @Composable
 private fun EmptyTabMessage(noMatch: String?, fallback: String, onClear: () -> Unit) {
     if (noMatch != null) EmptyTabMessage(noMatch, onClear) else EmptyTabMessage(fallback)
+}
+
+/**
+ * A playlist made for the listener, in the Playlists grid: its records in a pile, as on Home and on its own page,
+ * and a small mark by its count, so it does not pass for a playlist they built or synced.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MadePlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(140.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        MadePlaylistCover(playlist.artTileUrls, Modifier.fillMaxSize(), record = 72.dp, lift = 20.dp)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)), startY = 120f)))
+        Column(modifier = Modifier.align(Alignment.BottomStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(text = playlist.name, style = MaterialTheme.typography.bodyMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = "Stash Bot", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(13.dp))
+                Text(text = pluralize(playlist.trackCount, "track"), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
+            }
+        }
+        if (playlist.pinned) {
+            Icon(imageVector = Icons.Default.PushPin, contentDescription = "Pinned", tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp))
+        }
+    }
 }

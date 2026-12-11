@@ -109,6 +109,10 @@ object DatabaseModule {
         db.trackBlocklistDao()
 
     @Provides
+    fun provideListeningSummaryDao(db: StashDatabase): com.stash.core.data.db.dao.ListeningSummaryDao =
+        db.listeningSummaryDao()
+
+    @Provides
     fun provideTrackSkipEventDao(db: StashDatabase): com.stash.core.data.db.dao.TrackSkipEventDao =
         db.trackSkipEventDao()
 

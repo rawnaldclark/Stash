@@ -148,4 +148,39 @@ class SupporterRepositoryTest {
 
         assertThat(open().tokenNow()).isNull()
     }
+
+    @Test fun `a pass is asked for with the token, kept while it holds, and asked for again when it has run out or is refused`() = runBlocking {
+        assertThat(repo.opusPass()).isEqualTo(OpusPass.None)
+        server.enqueue(json(200, """{"token":"tok.sig"}"""))
+        repo.claimVerify("fan@example.com", "123456")
+        server.takeRequest(2, TimeUnit.SECONDS)
+
+        server.enqueue(json(200, """{"pass":"p1.sig","exp":2000}"""))
+        assertThat(repo.opusPass(nowMs = 1_000_000)).isEqualTo(OpusPass.Ok("p1.sig"))
+        val req = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertThat(req.path).isEqualTo("/claim/pass")
+        assertThat(req.body.readUtf8()).isEqualTo("""{"token":"tok.sig"}""")
+        // Still good: no request.
+        assertThat(repo.opusPass(nowMs = 1_500_000)).isEqualTo(OpusPass.Ok("p1.sig"))
+        assertThat(server.requestCount).isEqualTo(2)
+        // About to run out, then refused by the Worker: a new one each time.
+        server.enqueue(json(200, """{"pass":"p2.sig","exp":9000}"""))
+        assertThat(repo.opusPass(nowMs = 1_950_000)).isEqualTo(OpusPass.Ok("p2.sig"))
+        server.enqueue(json(200, """{"pass":"p3.sig","exp":9000}"""))
+        assertThat(repo.opusPass(fresh = true, nowMs = 1_950_000)).isEqualTo(OpusPass.Ok("p3.sig"))
+
+        server.enqueue(json(403, """{"error":"lapsed","until":1700}"""))
+        assertThat(repo.opusPass(fresh = true)).isEqualTo(OpusPass.Lapsed(1700))
+        server.enqueue(json(401, """{"error":"reclaim"}"""))
+        assertThat(repo.opusPass()).isEqualTo(OpusPass.Reclaim)
+        server.enqueue(json(503, """{"error":"unavailable"}"""))
+        assertThat(repo.opusPass()).isEqualTo(OpusPass.Unknown)
+        // A new claim starts over: the old pass is not another token's.
+        server.enqueue(json(200, """{"pass":"p4.sig","exp":99999999999}"""))
+        assertThat(repo.opusPass()).isEqualTo(OpusPass.Ok("p4.sig"))
+        server.enqueue(json(200, """{"token":"tok2.sig"}"""))
+        repo.claimVerify("fan@example.com", "123456")
+        server.enqueue(json(403, """{"error":"lapsed","until":5}"""))
+        assertThat(repo.opusPass()).isEqualTo(OpusPass.Lapsed(5))
+    }
 }
