@@ -22,7 +22,7 @@ test("hidden (-3), removed and expired posts stay off the list; limit is 5 by de
     const e = env();
     await seed(e, { id: "HIDDEN00", down: 3 });
     await seed(e, { id: "REMOVED0", removed: Date.now() });
-    await seed(e, { id: "EXPIRED0", created: Date.now() - 31 * DAY });
+    await seed(e, { id: "EXPIRED0", created: Date.now() - 91 * DAY });
     await seed(e, { id: "ALMOSTHI", up: 1, down: 3 }); // -2 still shows
     for (let i = 0; i < 6; i++) await seed(e, { id: `VISIBLE${i}`, created: Date.now() - i * HOUR });
     const ids = (await feed(e, {}, "?limit=100")).map((p) => p.id);
@@ -132,7 +132,7 @@ test("me says how many posts are left today and how many spots are free", async 
     const e = env();
     await seed(e, { id: "TODAY000", key: KEY_A });
     await seed(e, { id: "LIVEOLD0", key: KEY_A, created: Date.now() - 3 * DAY });
-    assert.deepEqual(await (await call(e, "GET", "/v1/community/me", { key: KEY_A })).json(), { postsLeftToday: 1, spotsFree: 3, blocked: false });
+    assert.deepEqual(await (await call(e, "GET", "/v1/community/me", { key: KEY_A })).json(), { postsLeftToday: 2, spotsFree: 18, blocked: false });
     await e.COMMUNITY_DB.prepare("INSERT INTO blocked (poster, at) VALUES (?1, 1)").bind(await sha256Hex(KEY_B)).run();
     assert.equal((await (await call(e, "GET", "/v1/community/me", { key: KEY_B })).json()).blocked, true);
 });
@@ -142,7 +142,7 @@ test("a post opens with its songs; gone ones are 404, and a hidden one only open
     await seed(e, { id: "PLAYLIST", kind: "playlist", summary: { covers: [] }, body: { covers: [], tracks: [{ t: "T1", a: "A" }, { t: "T2", a: "A" }] } });
     await seed(e, { id: "SONGPOST", body: { track: { t: "garden", a: "Death Plus" } } });
     await seed(e, { id: "HIDDEN00", key: KEY_A, down: 3 });
-    await seed(e, { id: "EXPIRED0", created: Date.now() - 31 * DAY });
+    await seed(e, { id: "EXPIRED0", created: Date.now() - 91 * DAY });
     const pl = (await (await call(e, "GET", "/v1/community/posts/PLAYLIST")).json()).post;
     assert.deepEqual(pl.tracks.map((t) => t.t), ["T1", "T2"]);
     assert.equal((await (await call(e, "GET", "/v1/community/posts/SONGPOST")).json()).post.track.t, "garden");
@@ -158,7 +158,7 @@ test("a removed post is 404 even for its poster, a hidden one 404 without a key;
     const e = env();
     await seed(e, { id: "HIDDEN00", key: KEY_A, down: 3 });
     await seed(e, { id: "REMOVED0", key: KEY_A, removed: Date.now() });
-    await seed(e, { id: "MINEEXPD", key: KEY_A, created: Date.now() - 31 * DAY });
+    await seed(e, { id: "MINEEXPD", key: KEY_A, created: Date.now() - 91 * DAY });
     assert.equal((await call(e, "GET", "/v1/community/posts/REMOVED0", { key: KEY_A })).status, 404);
     assert.equal((await call(e, "GET", "/v1/community/posts/HIDDEN00")).status, 404);
     assert.equal((await call(e, "GET", "/v1/community/posts/HIDDEN00", { key: "short" })).status, 401);

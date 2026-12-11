@@ -222,8 +222,8 @@ class CommunityRepository @Inject constructor(
         const val ALL_SIZE = 100
         private const val MAX_POST_TRACKS = 500
         /** The Worker's per-phone limits (DAILY_POSTS, LIVE_POSTS in infra/share-worker/src/community.js). */
-        private const val DAILY_POSTS = 2
-        private const val LIVE_POSTS = 5
+        private const val DAILY_POSTS = 3
+        private const val LIVE_POSTS = 20
         private const val RECENT_SONGS = 20
         /** Posted as "mix". The picker labels playlists from this too, so the label and the kind can't drift. */
         val MIX_TYPES = setOf(PlaylistType.DAILY_MIX, PlaylistType.STASH_MIX)
