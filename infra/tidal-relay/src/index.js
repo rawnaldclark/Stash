@@ -66,6 +66,13 @@ export default {
         return await quotaRoute(request, env);
       }
       const path = decodeURIComponent(url.pathname);
+      // A pasted Tidal link: /album/<n> and /track/<n> (td:<n> works too), behind /search's own admission.
+      const catalogMatch = path.match(/^\/(album|track)\/(?:td:)?([1-9]\d{0,11})$/);
+      if (catalogMatch && request.method === "GET") {
+        if (!authorized(request, env.ACCESS_TOKEN)) return unauthorized();
+        if (env.TIDAL_RELAY_PAUSED === "1") return paused();
+        return await catalog(catalogMatch[1], catalogMatch[2], request, env);
+      }
       const streamMatch = path.match(/^\/stream\/(?:td:)?(\d+)$/);
       if (streamMatch && request.method === "GET") {
         if (!authorized(request, env.ACCESS_TOKEN)) return unauthorized();
@@ -108,7 +115,8 @@ function paused() {
 // ---- The cutover shim (REDIRECT_ORIGIN) and the seat copy (/admin/seats, /admin/seats/import) ----
 //
 // The same build runs on the old and the new account. Whichever side does not hold the seats sets REDIRECT_ORIGIN to the
-// other's origin: its /search, /quota and /stream/* then answer 307 to the same path and query there, plus `via=old`.
+// other's origin: its /search, /quota, /stream/*, /album/* and /track/* then answer 307 to the same path and query
+// there, plus `via=old`.
 // 307 keeps the method (and body); the client keeps its headers. OkHttp drops only Authorization across hosts, so
 // X-Access-Token and the X-Stash-* install signature (over "<install>:td:<n>:<ts>", not the host) verify on the other
 // side. /health, /dash/* (links this side signed, up to an hour old) and /admin/* are still served here.
@@ -140,7 +148,9 @@ let warnedBadRedirect = false;
  * and neither is one whose target is this very origin: two shims pointed at each other must not loop phones.
  */
 function redirectFor(url, env) {
-  if (url.pathname !== "/search" && url.pathname !== "/quota" && !url.pathname.startsWith("/stream/")) return null;
+  const moves = url.pathname === "/search" || url.pathname === "/quota"
+    || ["/stream/", "/album/", "/track/"].some((prefix) => url.pathname.startsWith(prefix));
+  if (!moves) return null;
   const origin = redirectOrigin(env);
   if (!origin || origin === url.origin || url.searchParams.has("via")) return null;
   const location = `${origin}${url.pathname}${url.search ? `${url.search}&` : "?"}via=old`;
@@ -437,35 +447,224 @@ async function searchUncached(query, cc, request, env, onSeat = async () => {}) 
     break;
   }
   if (!data) return json({ tracks: [] }, 503);
-  const tracks = (data.items || []).filter((t) => t && t.id != null && t.type !== "video").map((t) => {
-    const tags = t.mediaMetadata?.tags || [];
-    const quality = t.audioQuality === "HI_RES_LOSSLESS" || tags.includes("HI_RES_LOSSLESS") ? "HI_RES_LOSSLESS"
-      : t.audioQuality === "LOSSLESS" || tags.includes("LOSSLESS") ? "LOSSLESS" : "HIGH";
-    const cover = t.album?.cover;
-    const artists = [t.artist?.name, ...(t.artists || []).map((a) => a.name)].filter((v, i, a) => v && a.indexOf(v) === i);
-    const title = `${t.title || ""}${t.version ? ` (${t.version})` : ""}`;
-    const artwork = cover ? `https://resources.tidal.com/images/${cover.replaceAll("-", "/")}/1280x1280.jpg` : null;
-    return {
-      id: `td:${t.id}`,
-      title,
-      artist: artists.join(", "),
-      album: t.album?.title || "",
-      duration: Math.round(Number(t.duration) || 0),
-      artwork,
-      artworkURL: artwork,
-      format: "flac",
-      audioQuality: quality,
-      bitrate: quality === "HI_RES_LOSSLESS" ? 9216 : quality === "LOSSLESS" ? 1411 : 320,
-      isrc: t.isrc || null,
-      // Preserve the live relay's parental-advisory flag for explicit/clean matching.
-      explicit: typeof t.explicit === "boolean" ? t.explicit : null,
-    };
-  });
+  const tracks = (data.items || []).filter((t) => t && t.id != null && t.type !== "video").map((t) => trackRow(t));
   return json({ tracks });
+}
+
+/** One Tidal track as a /search row (the relay's contract); /album and /track rows start from the same row. */
+function trackRow(t) {
+  const tags = t.mediaMetadata?.tags || [];
+  const quality = t.audioQuality === "HI_RES_LOSSLESS" || tags.includes("HI_RES_LOSSLESS") ? "HI_RES_LOSSLESS"
+    : t.audioQuality === "LOSSLESS" || tags.includes("LOSSLESS") ? "LOSSLESS" : "HIGH";
+  const cover = t.album?.cover;
+  const artists = [t.artist?.name, ...(t.artists || []).map((a) => a.name)].filter((v, i, a) => v && a.indexOf(v) === i);
+  const title = `${t.title || ""}${t.version ? ` (${t.version})` : ""}`;
+  const artwork = cover ? `https://resources.tidal.com/images/${cover.replaceAll("-", "/")}/1280x1280.jpg` : null;
+  return {
+    id: `td:${t.id}`,
+    title,
+    artist: artists.join(", "),
+    album: t.album?.title || "",
+    duration: Math.round(Number(t.duration) || 0),
+    artwork,
+    artworkURL: artwork,
+    format: "flac",
+    audioQuality: quality,
+    bitrate: quality === "HI_RES_LOSSLESS" ? 9216 : quality === "LOSSLESS" ? 1411 : 320,
+    isrc: t.isrc || null,
+    // Preserve the live relay's parental-advisory flag for explicit/clean matching.
+    explicit: typeof t.explicit === "boolean" ? t.explicit : null,
+  };
 }
 
 /** An upstream search refusal: uncached here, and a transient error (not a miss) to the app. */
 function searchError() { return json({ error: "upstream_error" }, 502); }
+
+// ---- /album/<n> and /track/<n>: what a pasted Tidal link opens ----
+//
+// GET /album/<n>: the album and its whole track list, each track with the id /stream takes and its ISRC, so a listener
+// plays it with no search. GET /track/<n>: one track's details, with its album's id. Both take /search's admission (the
+// access token, the pause, the request limiter) and are metered like a search: a cache hit is free; a miss counts toward
+// the network's daily searches (s:<network>, NETWORK_SEARCH_DAILY_CAP), one unit per seat it takes, never toward a
+// listener's stream allowance or the stream caps. Misses are 404s with codes of their own, cached CATALOG_MISS_TTL:
+// album_not_found / track_not_found (Tidal has no such id in TIDAL_COUNTRY_CODE's catalog) and album_unavailable /
+// track_unavailable (Tidal refuses it here: a rights refusal, 401 subStatus 4005, or an album none of whose tracks it
+// lets play), so a client tells them from a relay without these routes (404 not_found).
+
+/** A found album or track: catalog facts rarely change. */
+const CATALOG_TTL = 7 * 86400;
+/** An album with a track Tidal does not let play here (yet: a pre-release, a region gap), or one read short. */
+const CATALOG_PARTIAL_TTL = 6 * 3600;
+/** album_not_found and friends: short, like NOT_AVAILABLE_TTL (a 429 storm has answered misses for things Tidal has). */
+const CATALOG_MISS_TTL = 3600;
+/** Items asked per page of Tidal's album items (python-tidal pages it by 100). */
+const ALBUM_PAGE = 100;
+/** Pages read at most: a box set past 500 items answers its first 500, with complete:false. */
+const ALBUM_MAX_PAGES = 5;
+
+/** GET /album/<n> or /track/<n> (`kind`): from the shared cache, else from Tidal. */
+async function catalog(kind, id, request, env) {
+  const country = env.TIDAL_COUNTRY_CODE || "US";
+  const key = `${kind}:${country}:${id}`;
+  const cached = await cachedJson(env, key);
+  if (cached) return cached;
+  // As /search: cache hits are free, and a miss is checked against the network's daily searches before any seat.
+  const quota = await admitSearch(request, env);
+  if (quota.denial) return quota.denial;
+  if (await softOpenBlocks(env)) return busy();
+  if (!await upstreamAllowed(request, env)) return busy(UPSTREAM_RL_RETRY_AFTER);
+  const onSeat = () => spendSearch(env, quota);
+  const cc = encodeURIComponent(country);
+  const { response, ttl } = kind === "album" ? await albumUncached(id, cc, request, env, onSeat) : await trackUncached(id, cc, env, onSeat);
+  if (ttl) await cacheJson(env, key, response, ttl);
+  return response;
+}
+
+/**
+ * The album (GET /albums/<n>), then its items 100 at a time (GET /albums/<n>/items: tracks and videos, in disc and track
+ * order; videos are left out). The first page rides the album call's seat (two calls on one seat, as the v2 stream lane
+ * makes); each later page, only a box set's, takes a seat of its own, paid like the first: the network's fair share
+ * and one more search. A page that cannot be read leaves the album unanswered and uncached (busy or an error).
+ * @returns {Promise<{response: Response, ttl?: number}>} ttl: how long the answer is cached; none: not cached.
+ */
+async function albumUncached(id, cc, request, env, onSeat) {
+  const head = await catalogCall(`/albums/${id}?countryCode=${cc}`, "album", env, { onSeat });
+  if (!head.data) return catalogMiss("album", head);
+  const items = [];
+  let total = null;
+  let read = 0;
+  for (let page = 0; page < ALBUM_MAX_PAGES; page++) {
+    if (page > 0 && !await upstreamAllowed(request, env)) return { response: busy(UPSTREAM_RL_RETRY_AFTER) };
+    const r = await catalogCall(`/albums/${id}/items?countryCode=${cc}&limit=${ALBUM_PAGE}&offset=${read}`, "album_items", env,
+      page === 0 ? { seat: head.seat } : { onSeat });
+    if (!r.data) return catalogMiss("album", r);
+    const list = Array.isArray(r.data.items) ? r.data.items : [];
+    items.push(...list);
+    read += list.length;
+    const n = r.data.totalNumberOfItems;
+    if (Number.isSafeInteger(n) && n >= 0) total = n;
+    if (!list.length || (total !== null ? read >= total : list.length < ALBUM_PAGE)) break;
+  }
+  const complete = total !== null ? read >= total : read < ALBUM_PAGE * ALBUM_MAX_PAGES;
+  const album = albumRow(head.data, id);
+  const tracks = items.filter((x) => x?.item?.id != null && x.type !== "video").map((x) => catalogTrackRow(x.item, album));
+  // Nothing on it plays here: Tidal has the album, but not for this country (or not out yet). A miss, rechecked soon.
+  if (!tracks.some((t) => t.available !== false)) return catalogMiss("album", { miss: "unavailable" });
+  const ttl = complete && tracks.every((t) => t.available !== false) ? CATALOG_TTL : CATALOG_PARTIAL_TTL;
+  return { response: json({ album, tracks, complete }), ttl };
+}
+
+/** The track (GET /tracks/<n>, the call the hires lookup makes): its /search row, its album's id and its place on it. */
+async function trackUncached(id, cc, env, onSeat) {
+  const r = await catalogCall(`/tracks/${id}?countryCode=${cc}`, "track", env, { onSeat });
+  if (!r.data) return catalogMiss("track", r);
+  if (r.data.id == null) return { response: json({ error: "upstream_error" }, 502) };
+  const track = catalogTrackRow(r.data);
+  return { response: json({ track }), ttl: track.available === false ? CATALOG_PARTIAL_TTL : CATALOG_TTL };
+}
+
+/** A catalogCall without data as the answer: a miss is the 404 `<kind>_<miss>`, cached; anything else is not cached. */
+function catalogMiss(kind, r) {
+  if (r.response) return { response: r.response };
+  return { response: json({ error: `${kind}_${r.miss}` }, 404), ttl: CATALOG_MISS_TTL };
+}
+
+/**
+ * One Tidal catalog call for /album and /track. On `seat` when given (a second call on a seat this lookup already took,
+ * counted with bumpSeat); else on a seat of its own, paced and counted by takeAccount and paid with `onSeat` once taken.
+ * As searchUncached: a second seat only after a seat-level failure (a failed refresh, a Tidal 5xx); a 429 strikes the
+ * seat and a refused session (a 401 that survived tidalFetch's refresh) takes a strike, both busy.
+ * @returns {Promise<{data: object, seat: object}|{miss: "not_found"|"unavailable"}|{response: Response}>}
+ */
+async function catalogCall(path, endpoint, env, { seat = null, onSeat = async () => {} } = {}) {
+  let charged = false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let selected = attempt === 0 ? seat : null;
+    let account = selected;
+    if (selected) await bumpSeat(env, selected.id);
+    else {
+      selected = await takeAccount(env);
+      if (!selected) return { response: await noSeat(env) };
+      if (!charged) { charged = true; await onSeat(); }
+      account = await refreshIfNeeded(selected, env);
+      if (!account) { await coolAccount(env, selected.id, 300); continue; }
+    }
+    const r = await tidalFetch(path, account, env);
+    if (r.status === 429) {
+      await onUpstream429(env, selected, endpoint);
+      return { response: busy() };
+    }
+    if (r.status === 401) {
+      if ((await r.clone().json().catch(() => ({}))).subStatus === 4005) return { miss: "unavailable" };
+      await onSessionRefused(env, selected, endpoint);
+      return { response: busy() };
+    }
+    if (r.status === 404) return { miss: "not_found" };
+    if (r.status >= 500) { await coolAccount(env, selected.id, 300); continue; }
+    const data = r.ok ? await r.json().catch(() => null) : null;
+    if (!data || typeof data !== "object") {
+      // Tidal refusing this one request (or an unreadable answer), not the seat: never cached, never a miss.
+      const details = r.ok ? {} : await r.clone().json().catch(() => ({}));
+      console.warn(`tidal_catalog ${JSON.stringify({ endpoint, account: String(selected.id).slice(-4), status: r.status, subStatus: details.subStatus ?? null })}`);
+      return { response: json({ error: "upstream_error" }, 502) };
+    }
+    return { data, seat: account };
+  }
+  // Both seats failed at seat level and rest; another seat may answer shortly.
+  return { response: json({ error: "upstream_unavailable" }, 503, { "Retry-After": String(PACING_RETRY_AFTER) }) };
+}
+
+/** A Tidal album as /album's `album`. Tidal's own words where it has them (audioQuality, tags, type), null where it says nothing. */
+function albumRow(a, id) {
+  const artists = [a.artist?.name, ...(Array.isArray(a.artists) ? a.artists : []).map((x) => x?.name)]
+    .filter((v, i, all) => typeof v === "string" && v && all.indexOf(v) === i);
+  const cover = typeof a.cover === "string" && /^[A-Za-z0-9-]{1,64}$/.test(a.cover) ? a.cover : null;
+  const artwork = cover ? `https://resources.tidal.com/images/${cover.replaceAll("-", "/")}/1280x1280.jpg` : null;
+  const releaseDate = typeof a.releaseDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(a.releaseDate) ? a.releaseDate.slice(0, 10) : null;
+  const year = releaseDate ? Number(releaseDate.slice(0, 4)) : null;
+  return {
+    id: `td:${id}`,
+    title: `${a.title || ""}${a.version ? ` (${a.version})` : ""}`,
+    artist: artists.join(", "),
+    artists,
+    releaseDate,
+    year: year >= 1000 && year <= 3000 ? year : null,
+    artwork,
+    artworkURL: artwork,
+    trackCount: whole(a.numberOfTracks),
+    volumeCount: whole(a.numberOfVolumes),
+    duration: whole(a.duration),
+    explicit: typeof a.explicit === "boolean" ? a.explicit : null,
+    audioQuality: typeof a.audioQuality === "string" && a.audioQuality ? a.audioQuality : null,
+    tags: tagsOf(a),
+    type: typeof a.type === "string" && a.type ? a.type : null,
+    upc: typeof a.upc === "string" && a.upc ? a.upc : null,
+    available: playable(a),
+  };
+}
+
+/**
+ * A /search row plus what an album page needs: the album's id (`albumId`, td:<n>, the id /album takes), the track's
+ * place on it (`trackNumber`, `volumeNumber`: a box set's disc), whether Tidal lets it play here (`available`) and
+ * Tidal's quality tags. Inside an album (`album`), the album's id, title and cover stand in for what the track leaves out.
+ */
+function catalogTrackRow(t, album = null) {
+  const row = trackRow(t);
+  if (album && !row.album) row.album = album.title;
+  if (album && !row.artwork && album.artwork) { row.artwork = album.artwork; row.artworkURL = album.artwork; }
+  const own = String(t.album?.id ?? "");
+  const albumId = album ? album.id : /^[1-9]\d{0,11}$/.test(own) ? `td:${own}` : null;
+  return { ...row, albumId, trackNumber: whole(t.trackNumber), volumeNumber: whole(t.volumeNumber), available: playable(t), tags: tagsOf(t) };
+}
+
+/** false when Tidal says it will not stream it here (streamReady or allowStreaming false), true when it says it will, null when it says neither. */
+function playable(x) {
+  if (x?.streamReady === false || x?.allowStreaming === false) return false;
+  return x?.streamReady === true || x?.allowStreaming === true ? true : null;
+}
+
+function tagsOf(x) { return Array.isArray(x?.mediaMetadata?.tags) ? x.mediaMetadata.tags.filter((s) => typeof s === "string") : []; }
+function whole(v) { return Number.isSafeInteger(v) && v >= 0 ? v : null; }
 
 /**
  * @returns {{response: Response, upstream: boolean}} upstream = the answer cost Tidal a call

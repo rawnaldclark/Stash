@@ -50,13 +50,16 @@ function shimEnv(extra = {}) {
 
 const get = (path, env, init = {}) => worker.fetch(new Request(`https://stash-tidal-relay.example.workers.dev${path}`, init), env);
 
-test("REDIRECT_ORIGIN: /search, /stream/* and /quota answer 307 to the same path and query plus via=old, before the limiter and D1", async () => {
+test("REDIRECT_ORIGIN: /search, /stream/*, /album/*, /track/* and /quota answer 307 to the same path and query plus via=old, before the limiter and D1", async () => {
   const env = shimEnv();
   const cases = [
     ["/search?q=daft%20punk%20one+more", `${NEW}/search?q=daft%20punk%20one+more&via=old`],
     ["/stream/td:1550546?client=media3&aac=1", `${NEW}/stream/td:1550546?client=media3&aac=1&via=old`],
     ["/stream/td%3A1550546?aac=only&hires=0", `${NEW}/stream/td%3A1550546?aac=only&hires=0&via=old`],
     ["/stream/1550546", `${NEW}/stream/1550546?via=old`],
+    ["/album/td:79938", `${NEW}/album/td:79938?via=old`],
+    ["/album/79938", `${NEW}/album/79938?via=old`],
+    ["/track/td%3A1550546", `${NEW}/track/td%3A1550546?via=old`],
     ["/quota", `${NEW}/quota?via=old`],
     ["/search", `${NEW}/search?via=old`],
   ];
@@ -84,6 +87,7 @@ test("REDIRECT_ORIGIN keeps /health, /dash/* and /admin/* local; unknown routes 
   assert.equal(seats.status, 200);
   assert.equal((await get("/nope", env)).status, 404);
   assert.equal((await get("/searchx", env)).status, 404);
+  assert.equal((await get("/albums/1", env)).status, 404);
 });
 
 test("REDIRECT_ORIGIN never loops: a request already carrying via, or a target that is this origin, is served here", async () => {
