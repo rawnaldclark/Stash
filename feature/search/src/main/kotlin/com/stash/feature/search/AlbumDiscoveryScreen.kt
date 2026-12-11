@@ -100,11 +100,20 @@ fun AlbumDiscoveryScreen(
     val hasDownloaded = remember(state.tracks, downloadedIds) {
         state.tracks.any { it.videoId in downloadedIds }
     }
+    val rows = remember(state.tracks, state.discCount) { albumRows(state.tracks, state.discCount) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    // A Tidal link that named a song: scroll to it once the album is there (the hero is the list's first item).
+    LaunchedEffect(state.highlightIndex, rows) {
+        val at = state.highlightIndex?.let { rowPositionOfSong(rows, it) } ?: return@LaunchedEffect
+        listState.scrollToItem(at + 1)
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = bottomChromePadding())) },
     ) { inner ->
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(bottom = bottomChromePadding(120.dp)),
             modifier = Modifier
                 .fillMaxSize()
@@ -113,9 +122,10 @@ fun AlbumDiscoveryScreen(
             item {
                 AlbumHero(
                     hero = state.hero,
-                    hasDownloaded = hasDownloaded,
+                    // A Tidal album has no downloaded songs to shuffle: its Shuffle plays the whole album.
+                    hasDownloaded = hasDownloaded || (vm.isTidal && state.tracks.isNotEmpty()),
                     onBack = onBack,
-                    onShuffle = vm::shuffleDownloaded,
+                    onShuffle = if (vm.isTidal) vm::shuffleAlbum else vm::shuffleDownloaded,
                     onDownloadAll = vm::onDownloadAllClicked,
                     onPlayAlbum = { vm.playAlbum(startIndex = 0) },
                     onAddToQueue = vm::addAlbumToQueue,
@@ -168,14 +178,30 @@ fun AlbumDiscoveryScreen(
                             }
                         }
                     } else {
-                        itemsIndexed(
-                            items = state.tracks,
+                        items(
+                            items = rows,
                             // Include the index: Qobuz tracks all carry a blank
                             // videoId, so keying on videoId alone collides (Compose
                             // requires unique keys). The album tracklist is static
                             // (never reordered), so the index is a stable key.
-                            key = { index, t -> "album_track_${index}_${t.videoId}" },
-                        ) { index, track ->
+                            key = { row ->
+                                when (row) {
+                                    is AlbumRow.Disc -> "album_disc_${row.number}"
+                                    is AlbumRow.Song -> "album_track_${row.index}_${row.track.videoId}"
+                                }
+                            },
+                        ) { row ->
+                            if (row is AlbumRow.Disc) {
+                                Text(
+                                    text = "Disc ${row.number}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+                                )
+                                return@items
+                            }
+                            val index = (row as AlbumRow.Song).index
+                            val track = row.track
                             val currentPreviewState = previewState
                             val isPreviewPlaying = currentPreviewState is PreviewState.Playing &&
                                 currentPreviewState.videoId == track.videoId
@@ -197,6 +223,7 @@ fun AlbumDiscoveryScreen(
                                 isPreviewPlaying = isPreviewPlaying,
                                 isPlaying = isRowPlaying(track.videoId, currentPlayingYoutubeId),
                                 downloadSupported = vm.downloadSupported,
+                                trackNumber = track.trackNumber,
                                 onPlay = { vm.playAlbum(startIndex = index) },
                                 onStopPreview = { vm.delegate.stopPreview() },
                                 onDownload = { vm.delegate.downloadTrack(trackItem) },

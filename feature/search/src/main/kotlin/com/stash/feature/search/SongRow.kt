@@ -106,6 +106,8 @@ fun SongRow(
     /** Whether the one-tap download control shows. False for Qobuz-native album
      *  tracks (no videoId → no download-by-id in Phase 1). */
     downloadSupported: Boolean = true,
+    /** The song's place on its album ("3"), shown before the art; null on every other list. */
+    trackNumber: Int? = null,
 ) {
     val extendedColors = StashTheme.extendedColors
     // Dim the art behind the loading spinner / stop glyph so it reads clearly.
@@ -130,6 +132,17 @@ fun SongRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (trackNumber != null) {
+            androidx.compose.material3.Text(
+                text = trackNumber.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.width(26.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+        }
         // Album art or fallback music note, with a spinner (resolving/loading) or a
         // stop hint (preview playing) overlaid so the row-tap state is visible now
         // that the standalone ▶ button is gone.

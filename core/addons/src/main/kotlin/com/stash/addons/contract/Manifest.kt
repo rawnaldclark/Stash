@@ -14,6 +14,7 @@ public enum class Resource(public val wire: String) {
     @SerialName("download") DOWNLOAD("download"),
     @SerialName("lyrics") LYRICS("lyrics"),
     @SerialName("album") ALBUM("album"),
+    @SerialName("track") TRACK("track"),
     @SerialName("artist") ARTIST("artist"),
     @SerialName("catalog") CATALOG("catalog"),
     @SerialName("quota") QUOTA("quota"),

@@ -93,6 +93,9 @@ class LinkImporter @Inject constructor(
     suspend fun load(link: MusicLink): LinkLoad = try {
         when (link) {
             is MusicLink.SoundCloud -> soundCloud?.load(link.url) ?: LinkLoad.Failed(CANT_OPEN)
+            // Albums and songs open on the album page before they get here (the app's navigation); this is a stray one.
+            is MusicLink.TidalAlbum, is MusicLink.TidalTrack -> LinkLoad.Failed(TIDAL_OPEN_ALBUM)
+            is MusicLink.TidalUnsupported -> LinkLoad.Failed(tidalUnsupported(link.kind))
             is MusicLink.SpotifyShort -> {
                 val target = spotifyEmbed.resolveShortLink(link.url)?.let(MusicLinks::parse)
                 if (target == null || target is MusicLink.SpotifyShort) LinkLoad.Failed(NOT_MUSIC) else load(target)
@@ -290,6 +293,10 @@ class LinkImporter @Inject constructor(
         private const val ALBUM_PLAYLIST_PREFIX = "OLAK5uy_"
         private const val MAX_NAME = 100
 
+        /** A Tidal link of a kind the app cannot open yet ([MusicLink.TidalUnsupported.kind]: playlist, artist, mix, video). */
+        fun tidalUnsupported(kind: String) = "Tidal $kind links aren't supported yet."
+
+        const val TIDAL_OPEN_ALBUM = "Open Tidal album links from Search, or share them to Stash."
         const val NOT_MUSIC = "That link isn't a Spotify or YouTube playlist, album or song."
         const val CANT_OPEN = "Couldn't open this link. Check your connection and try again."
         const val CANT_OPEN_PLAYLIST = "Couldn't open this playlist. It may be private."

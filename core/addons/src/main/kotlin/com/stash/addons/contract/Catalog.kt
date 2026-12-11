@@ -26,6 +26,10 @@ public data class Track(
     val artwork: List<Artwork>? = null,
     /** Best tier `stream` can give for it, when known. */
     val maxTier: Tier? = null,
+    /** Its place on its disc, when the add-on says (a Tidal album's tracks do). */
+    val trackNumber: Int? = null,
+    /** Its disc, from 1, when the add-on says. */
+    val volumeNumber: Int? = null,
 )
 
 @Serializable
@@ -109,6 +113,12 @@ public data class Album(
     val year: Int? = null,
     val artwork: List<Artwork>? = null,
     val tracks: List<Track>,
+    /** How many discs, when the add-on says. */
+    val volumeCount: Int? = null,
+    /** How many tracks the whole album has, when the add-on says. */
+    val trackCount: Int? = null,
+    /** False when the album has more tracks than [tracks] holds (the add-on sends up to 200). Null = unknown. */
+    val complete: Boolean? = null,
 )
 
 @Serializable
