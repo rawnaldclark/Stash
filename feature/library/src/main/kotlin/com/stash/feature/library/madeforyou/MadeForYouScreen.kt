@@ -147,6 +147,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
     val back = {
         when {
             state.picking -> viewModel.closePicker()
+            state.claim?.direct == true -> viewModel.leaveOffer()
             state.claim != null -> viewModel.closeClaim()
             offered -> viewModel.leaveOffer()
             inner -> viewModel.backToAsk()

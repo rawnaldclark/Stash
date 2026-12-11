@@ -60,7 +60,8 @@ data class Source(val name: String, val image: String?, val sub: String = "", va
 }
 
 /** Where the supporter claim is: asking for the email, or for the emailed code. */
-data class Claim(val email: String = "", val code: String = "", val sent: Boolean = false, val busy: Boolean = false, val note: String? = null)
+/** [direct]: opened from the first screen's Supporter sign-in, so Back returns there in one step. */
+data class Claim(val email: String = "", val code: String = "", val sent: Boolean = false, val busy: Boolean = false, val note: String? = null, val direct: Boolean = false)
 
 /**
  * The making screen as it stands: what has been thought so far (one thought to a line or a sentence), and the songs
@@ -481,7 +482,7 @@ class MadeForYouViewModel @Inject constructor(
 
     /** From the first screen: a supporter whose phone doesn't know it yet goes straight to the email box, and Back returns here. */
     fun signInAsSupporter() = _state.update {
-        it.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = Stage.Ask, claim = Claim(), picking = false, message = null)
+        it.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = Stage.Ask, claim = Claim(direct = true), picking = false, message = null)
     }
 
     fun closeClaim() = _state.update { it.copy(claim = null) }
