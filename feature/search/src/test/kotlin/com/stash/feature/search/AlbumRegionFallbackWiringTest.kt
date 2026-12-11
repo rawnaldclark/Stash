@@ -80,7 +80,7 @@ class AlbumRegionFallbackWiringTest {
                     "qobuzTrackCount" to qobuzTrackCount,
                 ),
             ),
-            albumCache = AlbumCache(yt, QobuzAlbumFetcherImpl(qobuz)),
+            albumCache = AlbumCache(yt, QobuzAlbumFetcherImpl(qobuz), org.mockito.kotlin.mock()),
             ytMusicApiClient = yt,
             prefetcher = mock(),
             playerRepository = mock(),

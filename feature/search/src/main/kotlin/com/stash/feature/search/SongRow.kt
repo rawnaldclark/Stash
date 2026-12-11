@@ -41,10 +41,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.stash.core.ui.theme.StashTheme
+
+/** What a row says (and a screen reader announces) when it is the song a Tidal link named. */
+internal const val FROM_YOUR_LINK = "From your link"
 
 /**
  * A row is the now-playing row iff it has a non-blank videoId equal to the player's
@@ -106,6 +111,10 @@ fun SongRow(
     /** Whether the one-tap download control shows. False for Qobuz-native album
      *  tracks (no videoId → no download-by-id in Phase 1). */
     downloadSupported: Boolean = true,
+    /** The song's place on its album ("3"), shown before the art; null on every other list. */
+    trackNumber: Int? = null,
+    /** The song a pasted or shared Tidal link named: tinted, labelled "From your link" and announced so. */
+    fromLink: Boolean = false,
 ) {
     val extendedColors = StashTheme.extendedColors
     // Dim the art behind the loading spinner / stop glyph so it reads clearly.
@@ -113,6 +122,8 @@ fun SongRow(
     // Now-playing rows get a subtle primary wash so the active track stands out.
     val rowBackground = if (isPlaying) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    } else if (fromLink) {
+        MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
     } else {
         extendedColors.glassBackground
     }
@@ -121,6 +132,13 @@ fun SongRow(
         modifier = modifier
             .fillMaxWidth()
             .testTag("SongRow")
+            .then(
+                if (fromLink) {
+                    Modifier.semantics { stateDescription = FROM_YOUR_LINK }
+                } else {
+                    Modifier
+                },
+            )
             .clip(RoundedCornerShape(12.dp))
             .background(rowBackground)
             // Whole row = play affordance. Tapping while a 30s preview plays stops it
@@ -130,6 +148,17 @@ fun SongRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (trackNumber != null) {
+            androidx.compose.material3.Text(
+                text = trackNumber.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.width(26.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+        }
         // Album art or fallback music note, with a spinner (resolving/loading) or a
         // stop hint (preview playing) overlaid so the row-tap state is visible now
         // that the standalone ▶ button is gone.
@@ -215,6 +244,14 @@ fun SongRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (fromLink) {
+                // A cue that is not colour alone: the words, in the secondary text style.
+                Text(
+                    text = FROM_YOUR_LINK,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(8.dp))

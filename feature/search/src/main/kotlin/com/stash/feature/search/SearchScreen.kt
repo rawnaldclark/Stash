@@ -3,6 +3,7 @@ package com.stash.feature.search
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.filled.Link
+import com.stash.core.data.link.MusicLink
 import com.stash.core.data.link.MusicLinks
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -191,7 +192,8 @@ fun SearchScreen(
                 query = state.query,
                 onQueryChanged = viewModel::onQueryChanged,
                 onClear = { viewModel.onQueryChanged("") },
-                onSearch = viewModel::onSearchCommitted,
+                // A Tidal link opens only when asked for: the card's tap, or the keyboard's Search. Never by typing.
+                onSearch = { tidalLinkToOpen(state.query)?.let(onOpenLink) ?: viewModel.onSearchCommitted() },
                 focusRequester = focusRequester,
                 onFocusChanged = { fieldFocused = it },
             )
@@ -199,7 +201,7 @@ fun SearchScreen(
             // A pasted link isn't a search: offer what it points to instead of results for its words.
             val link = remember(state.query) { MusicLinks.findUrl(state.query) }
             if (link != null) {
-                OpenLinkCard(onClick = { onOpenLink(link) })
+                OpenLinkCard(kind = openLinkKind(link), onClick = { onOpenLink(link) })
                 return@Column
             }
 
@@ -279,8 +281,29 @@ fun SearchScreen(
 }
 
 /** In place of results when the field holds a Spotify or YouTube link: opens its preview. */
+/** What the pasted-link row says. */
+internal enum class OpenLinkKind(val title: String, val subtitle: String) {
+    OTHER("Open this link", "Add the playlist, album or song to your library"),
+    TIDAL_ALBUM("Tidal album link \u00b7 Open", "See the full album and play it"),
+    TIDAL_TRACK("Tidal song link \u00b7 Open", "See the full album, at this song"),
+}
+
+internal fun openLinkKind(url: String): OpenLinkKind = when (MusicLinks.find(url)) {
+    is MusicLink.TidalAlbum -> OpenLinkKind.TIDAL_ALBUM
+    is MusicLink.TidalTrack -> OpenLinkKind.TIDAL_TRACK
+    else -> OpenLinkKind.OTHER
+}
+
+/**
+ * The Tidal album or song link in [query] to open when the keyboard's Search is pressed, else null (plain text, Spotify,
+ * YouTube, an unsupported Tidal kind: Search does what it always did). Typing or pausing never opens it: the card is shown
+ * and waits for a tap.
+ */
+internal fun tidalLinkToOpen(query: String): String? =
+    MusicLinks.findUrl(query)?.takeIf { openLinkKind(it) != OpenLinkKind.OTHER }
+
 @Composable
-private fun OpenLinkCard(onClick: () -> Unit) {
+private fun OpenLinkCard(kind: OpenLinkKind, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -291,9 +314,9 @@ private fun OpenLinkCard(onClick: () -> Unit) {
             Icon(Icons.Default.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text("Open this link", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(kind.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "Add the playlist, album or song to your library",
+                    kind.subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

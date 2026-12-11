@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.stash.core.data.album.SavedAlbums
 import com.stash.core.data.cache.AlbumCache
 import com.stash.core.data.discography.QobuzAlbumUnavailableException
+import com.stash.core.data.discography.TidalAlbumException
 import com.stash.core.data.link.LinkImporter
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.PlayerRepository
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -109,6 +111,13 @@ class AlbumDiscoveryViewModel @Inject constructor(
      * type, so this is how a Qobuz single is told from an album (#481).
      */
     private val qobuzTrackCount: Int? = savedStateHandle["qobuzTrackCount"]
+
+    /**
+     * A Tidal link that named a song: its id (digits), so the page scrolls to it once it loads, and, when the link had
+     * no album in it, so the album is looked up from it ([loadAlbum]). Null for every other way in.
+     */
+    private val highlightTrackId: String? =
+        savedStateHandle.get<String>("highlightTrack")?.removePrefix("td:")?.takeIf { TIDAL_DIGITS.matches(it) }
 
     /**
      * The album on screen: the nav args' browse id and catalog, until #481 swaps a
@@ -290,7 +299,10 @@ class AlbumDiscoveryViewModel @Inject constructor(
      * used instead, and playback synthesises real persisted ids per track.
      */
     val isNativeAlbum: Boolean get() =
-        albumSource == AlbumSource.QOBUZ || albumSource == AlbumSource.QOBUZ_PLAYLIST
+        albumSource == AlbumSource.QOBUZ || albumSource == AlbumSource.QOBUZ_PLAYLIST || isTidal
+
+    /** A Tidal album (a pasted or shared Tidal link): songs play by their own Tidal ids, never a YouTube id. */
+    val isTidal: Boolean get() = albumSource == AlbumSource.TIDAL
 
     /** User cancelled the download-all confirm dialog — reset both flags. */
     fun onDownloadAllDismissed() {
@@ -346,6 +358,15 @@ class AlbumDiscoveryViewModel @Inject constructor(
             val tracks = musicRepository.findByYoutubeIds(downloadedVideoIds)
             if (tracks.isEmpty()) return@launch
             playerRepository.setQueue(tracks.shuffled(), 0)
+        }
+    }
+
+    /** Shuffle-plays the whole album, for a page whose songs are not downloaded ones (a Tidal album). */
+    fun shuffleAlbum() {
+        viewModelScope.launch {
+            val tracks = buildQueueTracks().shuffled()
+            if (tracks.isEmpty()) return@launch
+            playerRepository.setQueue(tracks, 0)
         }
     }
 
@@ -500,6 +521,8 @@ class AlbumDiscoveryViewModel @Inject constructor(
                 // A Qobuz page's track names its recording: Tidal and Qobuz then play that one
                 // (a compilation's track is often a different take than the artist's album's).
                 isrc = t.isrc,
+                // Tidal's page says which twin it is: the play then asks for that one (the cached `td:` id's key).
+                explicit = if (isTidal) t.explicit else null,
             )
         }
     }
@@ -528,9 +551,12 @@ class AlbumDiscoveryViewModel @Inject constructor(
                     ),
                     tracks = detail.tracks,
                     moreByArtist = detail.moreByArtist,
+                    discCount = detail.discCount,
+                    highlightIndex = highlightIndexOf(detail.tracks, highlightTrackId),
                     status = AlbumDiscoveryStatus.Fresh,
                 )
             }
+            if (!detail.complete) _userMessages.emit("Showing the first ${detail.tracks.size} songs of this album.")
             // These are all keyed on `videoId`, which is blank ("") for Qobuz
             // tracks (they resolve by title/artist metadata, not a YouTube id).
             // Running them for a QOBUZ album would prefetch/refresh/backfill
@@ -574,6 +600,12 @@ class AlbumDiscoveryViewModel @Inject constructor(
             }
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
+            if (t is TidalAlbumException) {
+                // Plain words for what Tidal said; Retry only where asking again can change it.
+                Log.i(TAG, "tidal album $browseId: ${t.reason}")
+                _uiState.update { it.copy(status = AlbumDiscoveryStatus.Error(t.plainMessage, canRetry = t.canRetry)) }
+                return
+            }
             if (t is QobuzAlbumUnavailableException) {
                 // Not sold here and no YouTube Music copy. Retry can't change that,
                 // so the card offers none, and there's nothing to snackbar about.
@@ -602,6 +634,7 @@ class AlbumDiscoveryViewModel @Inject constructor(
      * (both retryable).
      */
     private suspend fun loadAlbum(): AlbumDetail {
+        if (album.value.source == AlbumSource.TIDAL) return loadTidalAlbum()
         val ref = album.value
         return try {
             albumCache.get(ref.id, ref.source)
@@ -611,6 +644,21 @@ class AlbumDiscoveryViewModel @Inject constructor(
             album.value = AlbumRef(copy.id, AlbumSource.YOUTUBE)
             albumCache.get(copy.id, AlbumSource.YOUTUBE)
         }
+    }
+
+    /**
+     * A Tidal album: never in Download mode (fully offline, nothing streams), and when the link named only a song, the
+     * album that song is on is found first. Throws [TidalAlbumException] for everything the page words itself.
+     */
+    private suspend fun loadTidalAlbum(): AlbumDetail {
+        if (!streamingPreference.enabled.first()) throw TidalAlbumException(TidalAlbumException.Reason.OFFLINE)
+        var ref = album.value
+        if (ref.id.isBlank()) {
+            val track = highlightTrackId ?: throw TidalAlbumException(TidalAlbumException.Reason.NOT_FOUND)
+            ref = AlbumRef(albumCache.tidalAlbumIdOfTrack(track), AlbumSource.TIDAL)
+            album.value = ref
+        }
+        return albumCache.get(ref.id, ref.source)
     }
 
     /**
@@ -650,6 +698,12 @@ class AlbumDiscoveryViewModel @Inject constructor(
          * A playlist song's artist, as it goes to the queue, the history and a download: its own, or the app's
          * "Unknown Artist" for a song YouTube names no artist for. Never the playlist's maker, never blank.
          */
+        private val TIDAL_DIGITS = Regex("[1-9][0-9]{0,9}")
+
+        /** Where the song a Tidal link named sits in [tracks], or null: no such link, or not on this album. */
+        internal fun highlightIndexOf(tracks: List<TrackSummary>, trackId: String?): Int? =
+            trackId?.let { id -> tracks.indexOfFirst { it.remoteId == "td:$id" }.takeIf { it >= 0 } }
+
         internal fun playlistSongArtist(track: TrackSummary): String = track.artist.ifBlank { SCANNED_UNKNOWN_ARTIST }
 
         /**
