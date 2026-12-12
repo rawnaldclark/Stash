@@ -420,7 +420,7 @@ private fun Story(s: RecapUiState.Ready, viewModel: RecapViewModel, onClose: () 
                         )
                     },
             ) {
-                Crossfade(targetState = index, animationSpec = tween(380), label = "card") { i ->
+                Crossfade(targetState = index, animationSpec = tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS), label = "card") { i ->
                     val card = cards[i]
                     RecapCardContent(
                         card = card,

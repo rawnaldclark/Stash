@@ -1,5 +1,9 @@
 package com.stash.app.navigation
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -11,10 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.stash.core.ui.components.LocalBottomChromeInset
+import com.stash.core.ui.theme.StashMotion
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -130,6 +136,15 @@ private fun NavHostController.openSettingsPage(route: Any) {
     navigate(route)
 }
 
+/** Both ends of the move are bottom-bar tabs: a tab switch, not a page opening. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean {
+    fun NavBackStackEntry.isTab() = TopLevelDestination.entries.any { destination.hasRoute(it.route::class) }
+    return initialState.isTab() && targetState.isTab()
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.navMs(): Int =
+    if (isTabSwitch()) StashMotion.TAB_SWITCH_MS else StashMotion.PUSH_POP_MS
+
 @Composable
 private fun StashNavGraph(
     navController: NavHostController,
@@ -147,6 +162,13 @@ private fun StashNavGraph(
         navController = navController,
         startDestination = startDestination,
         modifier = modifier,
+        // Navigation's own default is a 700 ms fade on every change. Ours: a tab switch is a quick
+        // crossfade, a page pushed or popped inside a tab a little longer. The pop pair is what Back
+        // and predictive Back play. All lengths live in StashMotion; "Remove animations" makes them 0.
+        enterTransition = { fadeIn(tween(navMs())) },
+        exitTransition = { fadeOut(tween(navMs())) },
+        popEnterTransition = { fadeIn(tween(navMs())) },
+        popExitTransition = { fadeOut(tween(navMs())) },
     ) {
         composable<HomeRoute> { homeEntry ->
             HomeScreen(
