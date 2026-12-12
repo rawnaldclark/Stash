@@ -15,6 +15,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.stash.core.common.constants.StashConstants
+import com.stash.core.common.startup.StartupSettled
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.library.TrackSourceRule
@@ -249,7 +250,18 @@ class PlayerRepositoryImpl @Inject constructor(
         // session on screen as a paused ghost (#462) — same shape the idle-stop
         // handshake leaves behind — so the mini player has something to show and
         // a play button that reaches resumeLastQueue().
+        //
+        // At a cold start with no playback service up, the ghost goes on screen first, from the
+        // database, and the connect waits for the start to settle (StartupSettled): it creates the
+        // service, its player and media session, on the main thread (~55 ms on a Pixel 5,
+        // 2026-12-12), which landed between Home's first frames, and the ghost waited for it. A
+        // service that comes up meanwhile (Android Auto, a media button) is connected at once by
+        // the sessionAlive collector below; a tap on play connects at once too.
         scope.launch {
+            if (!playbackSessionBus.sessionAlive.value) {
+                seedGhostFromPersistedSession()
+                StartupSettled.await()
+            }
             ensureController()
             seedGhostFromPersistedSession()
         }
@@ -4076,10 +4088,14 @@ class PlayerRepositoryImpl @Inject constructor(
      * Reconnects the controller (and so starts the playback service) ahead of
      * a tap: called when the app comes to the foreground. A no-op while
      * connected; after the service's idle self-stop this is the ~1 s the
-     * first play would otherwise wait.
+     * first play would otherwise wait. The first foreground of a cold start
+     * waits for the start to settle, as init's connect does.
      */
     fun warmUp() {
-        scope.launch { ensureController() }
+        scope.launch {
+            if (!playbackSessionBus.sessionAlive.value) StartupSettled.await()
+            ensureController()
+        }
     }
 
     private suspend fun ensureController(): MediaController? {
