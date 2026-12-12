@@ -1,6 +1,8 @@
 package com.stash.app.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -162,12 +164,14 @@ private fun StashNavGraph(
         navController = navController,
         startDestination = startDestination,
         modifier = modifier,
-        // Navigation's own default is a 700 ms fade on every change. Ours: a tab switch is a quick
-        // crossfade, a page pushed or popped inside a tab a little longer. The pop pair is what Back
-        // and predictive Back play. All lengths live in StashMotion; "Remove animations" makes them 0.
+        // Navigation's own default is a 700 ms fade of both screens, which dips dark halfway (two half-faded
+        // opaque screens over the black window). Ours: the screen coming on top fades in over the one under it,
+        // which stays solid, so there is no dip; a tab switch is the quickest, a page pushed or popped inside
+        // a tab a little longer. The pop pair is what Back and predictive Back play. Lengths live in
+        // StashMotion; "Remove animations" makes them 0.
         enterTransition = { fadeIn(tween(navMs())) },
-        exitTransition = { fadeOut(tween(navMs())) },
-        popEnterTransition = { fadeIn(tween(navMs())) },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
         popExitTransition = { fadeOut(tween(navMs())) },
     ) {
         composable<HomeRoute> { homeEntry ->
