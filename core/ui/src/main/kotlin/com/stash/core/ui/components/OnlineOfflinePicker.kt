@@ -1,5 +1,18 @@
 package com.stash.core.ui.components
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,11 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudQueue
-import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,14 +34,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.stash.core.ui.R
-import com.stash.core.ui.theme.StashTheme
+import com.stash.core.ui.components.streaming.ModeGlyphSpec
+import com.stash.core.ui.components.streaming.ModeIcons
 
 /**
  * Two-tile picker for the one mode switch: "Online" vs "Offline" (called
@@ -41,8 +49,8 @@ import com.stash.core.ui.theme.StashTheme
  * still saves switched-on playlists over the network. Online: everything plays
  * and what isn't downloaded streams. Each tile says so in one short line
  * under its word ("Streams and plays downloads" / "Downloads only"); the
- * sheet's old explainer paragraph is gone (2026-11-04). Selected tile is
- * filled with primary-tinted glass; the other is muted. Tapping either
+ * sheet's old explainer paragraph is gone (2026-11-04). Selected tile wears a white
+ * ring and a tick (owner's pick "A", 2026-12-12); the other is quieter. Tapping either
  * fires [onSelect] with the chosen mode (`true` = Online, `false` =
  * Offline). Re-tapping the already-selected tile is a no-op via the
  * caller's responsibility (we still emit, which the caller can dedupe).
@@ -72,7 +80,7 @@ fun OnlineOfflinePicker(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ModeTile(
-            icon = Icons.Default.CloudQueue,
+            icon = ModeIcons.Online,
             label = stringResource(R.string.mode_online),
             caption = stringResource(R.string.mode_online_caption),
             selected = streamingEnabled,
@@ -82,7 +90,7 @@ fun OnlineOfflinePicker(
                 .fillMaxHeight(),
         )
         ModeTile(
-            icon = Icons.Default.OfflinePin,
+            icon = ModeIcons.Offline,
             label = stringResource(R.string.mode_offline),
             caption = stringResource(R.string.mode_offline_caption),
             selected = !streamingEnabled,
@@ -103,66 +111,70 @@ private fun ModeTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val extendedColors = StashTheme.extendedColors
-    val accent = MaterialTheme.colorScheme.primary
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    val ink = colors.onSurface
 
-    // Selected: primary-tinted glass + accent border. Unselected: muted
-    // glass surface, lower opacity content so the active tile reads as
-    // the answer at a glance.
-    val bg: Color
-    val borderColor: Color
-    val contentColor: Color
-    if (selected) {
-        bg = accent.copy(alpha = 0.16f)
-        borderColor = accent.copy(alpha = 0.55f)
-        contentColor = MaterialTheme.colorScheme.onSurface
-    } else {
-        bg = extendedColors.glassBackground
-        borderColor = extendedColors.glassBorder
-        contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-    }
-
-    // Icon + word on the first line, as before; the caption sits under them so what a
-    // mode does is written on the tile you tap. The caption is quieter than the word
-    // (onSurfaceVariant) and dims a little more on the tile that isn't picked, but
-    // stays above 4.5:1 there, in both themes: it is what you read
-    // before choosing. Content starts at the
-    // top rather than centred, so "Online" and "Offline" stay on one line across the
-    // pair when only one caption wraps.
-    Column(
+    // The mode that is on: a 1.5 dp ring in the ink colour, a slightly lighter fill, the mark and
+    // word at full strength, and a tick in the corner. The other tile is quieter, but its caption
+    // stays above 4.5:1 (it is what you read before choosing).
+    Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
+            .clip(shape)
+            .background(ink.copy(alpha = if (selected) 0.08f else 0.04f))
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(10.dp),
+                color = if (selected) ink else ink.copy(alpha = 0.07f),
+                shape = shape,
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier.padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 15.dp),
+            horizontalAlignment = Alignment.Start,
+        ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) accent else contentColor,
-                modifier = Modifier.size(18.dp),
+                tint = if (selected) ink else ink.copy(alpha = 0.6f),
+                modifier = Modifier.size(28.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = contentColor,
-                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (selected) ink else ink.copy(alpha = 0.8f),
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant.copy(alpha = if (selected) 1f else 0.9f),
             )
         }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = caption,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (selected) 1f else 0.9f),
-            textAlign = TextAlign.Center,
-        )
+        if (selected) {
+            val tick = remember { PathParser().parsePathString(ModeGlyphSpec.TICK).toPath() }
+            val tickInk = colors.background
+            Canvas(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 12.dp)
+                    .size(22.dp),
+            ) {
+                drawCircle(ink)
+                // The tick is drawn on the 24-unit grid, 14 dp across, centred in the 22 dp disc.
+                val u = 14.dp.toPx() / 24f
+                translate(left = (size.width - 24f * u) / 2f, top = (size.height - 24f * u) / 2f) {
+                    scale(u, u, pivot = Offset.Zero) {
+                        drawPath(
+                            tick,
+                            tickInk,
+                            style = Stroke(ModeGlyphSpec.TICK_STROKE, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        )
+                    }
+                }
+            }
+        }
     }
 }

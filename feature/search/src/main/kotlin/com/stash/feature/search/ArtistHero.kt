@@ -375,6 +375,7 @@ fun ArtistHero(
             com.stash.core.ui.components.streaming.StreamingModeChip(
                 streamingEnabled = streamingEnabled,
                 onClick = onStreamingClick,
+                overCover = true,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 8.dp, top = statusBarTop + 8.dp),
