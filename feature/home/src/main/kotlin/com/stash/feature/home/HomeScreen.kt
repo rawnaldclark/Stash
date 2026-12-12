@@ -296,6 +296,8 @@ fun HomeScreen(
             // chrome — maximum runway for the scrolling messages.
             SupporterTicker(
                 supporters = pillSupporters,
+                remoteAnnouncements = tipJar.announcements,
+                remoteEvery = tipJar.every,
                 // Above the wordmark (owner, 2026-10-22): the title row's own padding spaces it.
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1277,6 +1279,8 @@ private val TickerSpeedPerSec = 31.dp * 1.15f * 1.1f
 @Composable
 private fun SupporterTicker(
     supporters: List<Supporter>,
+    remoteAnnouncements: List<com.stash.core.data.tipjar.TickerAnnouncement>?,
+    remoteEvery: Int?,
     modifier: Modifier = Modifier,
 ) {
     if (supporters.isEmpty()) return
@@ -1290,14 +1294,23 @@ private fun SupporterTicker(
     // to buy music from artists) so the wire carries variety, not just gratitude.
     // Separator: a dimmed interpunct — no color pop, so the
     // strip stays quiet inside the app's palette.
-    val announcements = listOf(
+    // Announcements come from the tip jar Worker (changed without an update); the built-in lines
+    // are the fallback while it has sent none (old Worker, nothing fetched yet).
+    val builtIn = listOf(
         stringResource(R.string.home_ticker_announcement_1),
         stringResource(R.string.home_ticker_announcement_2),
     )
-    val line = remember(supporters, ink, dim, announcements) {
+    val line = remember(supporters, ink, dim, builtIn, remoteAnnouncements, remoteEvery) {
+        val lines = resolveTickerLines(
+            remote = remoteAnnouncements,
+            remoteEvery = remoteEvery,
+            builtIn = builtIn,
+            today = java.time.LocalDate.now().toString(),
+        )
         val segments = buildTickerSegments(
             shoutouts = supporters.map { TickerSegment.Shoutout(it.name, it.amount, it.message) },
-            announcements = announcements,
+            announcements = lines.texts,
+            every = lines.every,
         )
         buildAnnotatedString {
             segments.forEach { seg ->
