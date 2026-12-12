@@ -994,4 +994,4 @@ internal fun Caution(text: String, modifier: Modifier = Modifier) {
 }
 
 /** How long a screen change takes: the theme's medium duration. */
-internal const val ACCOUNT_STEP_MS = StashMotion.DUR_MED_MS
+internal const val ACCOUNT_STEP_MS = StashMotion.SCREEN_SWAP_MS
