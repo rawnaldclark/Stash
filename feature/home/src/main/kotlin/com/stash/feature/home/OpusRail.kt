@@ -43,6 +43,8 @@ import com.stash.core.ui.components.MadePlaylistCover
 import com.stash.core.ui.components.CardRail
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.HomeRailCoverShape
+import com.stash.core.ui.icons.BotMood
+import com.stash.core.ui.icons.StashBotFace
 import com.stash.core.ui.theme.StashTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -73,7 +75,7 @@ class OpusRailViewModel @Inject constructor(music: MusicRepository, supporter: S
 fun OpusRail(onNew: () -> Unit, onOpen: (Long) -> Unit, viewModel: OpusRailViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     if (!state.show) return
-    CardRail(title = "Stash Bot") {
+    CardRail(title = "Stash Bot", leading = { StashBotFace(BotMood.Idle, size = 28.dp) }) {
         item(key = "opus_new") {
             Tile(title = "New playlist", sub = "Ask, or let it choose", onClick = onNew) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)).border(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.16f), HomeRailCoverShape), contentAlignment = Alignment.Center) {

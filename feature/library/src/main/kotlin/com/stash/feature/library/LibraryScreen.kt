@@ -10,7 +10,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -125,6 +124,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.icons.StashBot
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -3179,7 +3179,7 @@ private fun MadePlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClic
         Column(modifier = Modifier.align(Alignment.BottomStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(text = playlist.name, style = MaterialTheme.typography.bodyMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = "Stash Bot", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(13.dp))
+                Icon(imageVector = StashBot.Glyph, contentDescription = "Stash Bot", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(16.dp))
                 Text(text = pluralize(playlist.trackCount, "track"), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
             }
         }

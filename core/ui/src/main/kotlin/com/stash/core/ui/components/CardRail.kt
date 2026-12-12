@@ -23,11 +23,12 @@ fun CardRail(
     modifier: Modifier = Modifier,
     actionText: String? = null,
     onActionClick: (() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     Column(modifier) {
         Spacer(Modifier.height(16.dp))
-        SectionHeader(title = title, actionText = actionText, onActionClick = onActionClick)
+        SectionHeader(title = title, actionText = actionText, onActionClick = onActionClick, leading = leading)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
