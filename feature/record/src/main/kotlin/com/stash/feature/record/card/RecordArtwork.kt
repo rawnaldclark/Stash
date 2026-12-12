@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -39,10 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.stash.core.ui.ambient.rememberReducedMotion
-import com.stash.core.ui.theme.StashCyanDark
 import com.stash.core.ui.theme.StashElevatedSurface
-import com.stash.core.ui.theme.StashPurple
-import com.stash.core.ui.theme.StashPurpleDark
+import com.stash.core.ui.ambient.atmosphereBackground
 
 /** One of the sleeve's albums: its cover when there is one, else a placeholder coloured from its name. */
 internal data class SleeveTile(val seed: String, val cover: String?)
@@ -61,7 +62,6 @@ private val EaseOutExpo = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
 private val DiscBlack = Color(0xFF0B0A10)
 private val Groove = Color(0xFF17141F)
-private val SleevePurple = Color(0xFF2E1B6E)
 
 /**
  * The record graphic (stash-player RecordArt.svelte): a disc with grooves that slides out of its sleeve with a turn, once
@@ -130,7 +130,7 @@ internal fun RecordArtwork(sleeve: List<SleeveTile>?, label: String?, modifier: 
                     .align(Alignment.Center)
                     .size(disc * 0.38f)
                     .clip(CircleShape)
-                    .background(StashPurple)
+                    .background(MaterialTheme.colorScheme.secondary)
                     .background(
                         Brush.radialGradient(
                             listOf(Color.White.copy(alpha = 0.25f), Color.Transparent),
@@ -166,13 +166,13 @@ internal fun RecordArtwork(sleeve: List<SleeveTile>?, label: String?, modifier: 
     }
 }
 
-/** Nothing pressed yet: Stash's purple, the record's ring showing through it. */
+/** Nothing pressed yet: the atmosphere (the playing album's accent, neutral when idle), the record's ring showing through it. */
 @Composable
 private fun BlankSleeve() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.linearGradient(listOf(StashPurpleDark, SleevePurple)))
+            .atmosphereBackground(MaterialTheme.colorScheme.secondary)
             .background(
                 Brush.radialGradient(
                     listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
@@ -219,10 +219,12 @@ private fun Tile(tile: SleeveTile, modifier: Modifier) {
 /** A cover not found (yet): a gradient coloured from [seed], so the same album keeps the same colours. */
 @Composable
 internal fun Placeholder(seed: String, modifier: Modifier = Modifier) {
-    val tint = SEEDS[Math.floorMod(seed.hashCode(), SEEDS.size)]
-    Box(modifier.background(Brush.linearGradient(listOf(tint, StashElevatedSurface))))
+    // The same album keeps the same shade: the atmosphere accent, pulled toward the raised surface by a step the seed picks.
+    val accent = MaterialTheme.colorScheme.secondary
+    val pull = SEED_PULLS[Math.floorMod(seed.hashCode(), SEED_PULLS.size)]
+    Box(modifier.drawBehind { drawRect(Brush.linearGradient(listOf(lerp(accent, StashElevatedSurface, pull), StashElevatedSurface))) })
 }
 
-private val SEEDS = listOf(StashPurpleDark, StashCyanDark, SleevePurple, Color(0xFF5B3FA8), Color(0xFF1E4B66), Color(0xFF3A2466))
+private val SEED_PULLS = listOf(0.35f, 0.5f, 0.6f, 0.7f, 0.8f, 0.45f)
 
 private const val DISC_MS = 1100

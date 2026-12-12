@@ -31,6 +31,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.data.mix.MixBuildState
 import com.stash.core.model.MusicSource
+import com.stash.core.ui.ambient.atmosphereBrush
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.HomeRailCoverShape
 import com.stash.core.ui.components.SourceIndicator
@@ -165,9 +166,9 @@ private fun sourceGradient(source: MusicSource): Brush {
     val tint = when (source) {
         MusicSource.SPOTIFY -> colors.spotifyGreen
         MusicSource.YOUTUBE -> colors.youtubeRed
-        else -> colors.purpleLight // Stash / algorithmic mixes
+        else -> MaterialTheme.colorScheme.secondary // Stash / algorithmic mixes: the atmosphere, neutral when idle or Neutral
     }
-    return Brush.linearGradient(listOf(tint, colors.purpleDark))
+    return atmosphereBrush(tint)
 }
 
 @Preview

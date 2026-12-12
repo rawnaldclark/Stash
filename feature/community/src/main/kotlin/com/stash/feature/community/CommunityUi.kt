@@ -40,9 +40,16 @@ internal sealed interface ListUi {
     /**
      * [hero] is the #1 (Home and Top), shown as a card; [rows] are the rest. [thisWeek] is false when the chart had
      * to reach past the last 7 days (fewer than [TOP_WEEK_MIN] posts in them): it then says "Top" and "#1", not
-     * "this week".
+     * "this week". [earlier] is Top's tail when the chart is this week's: every other live post (older than the
+     * week), unranked, in the chart's order, under an "Earlier" label. It is empty everywhere else (Home, New, Your
+     * posts, and a Top that already shows every post) and is not part of the chart: [chartPosts] leaves it out.
      */
-    data class Ready(val hero: CommunityPost?, val rows: List<RankedPost>, val thisWeek: Boolean = true) : ListUi
+    data class Ready(
+        val hero: CommunityPost?,
+        val rows: List<RankedPost>,
+        val thisWeek: Boolean = true,
+        val earlier: List<CommunityPost> = emptyList(),
+    ) : ListUi
 }
 
 /** A week: what "this week" counts back from now. */
@@ -57,13 +64,15 @@ internal const val HOME_RAIL = 4
 /** The chart: [posts] by score (up − down), the newer first between equals; [thisWeek] when it's the last 7 days' only. */
 internal data class Chart(val posts: List<CommunityPost>, val thisWeek: Boolean)
 
+/** The chart's order: score (up − down) high to low, the newer first between equals. */
+private val byScore = compareByDescending<CommunityPost> { it.up - it.down }.thenByDescending { it.createdAt }
+
 /**
  * Top this week: the posts made in the last 7 days by score, then newest. With fewer than [TOP_WEEK_MIN] of
  * them it's every live post by score (the Worker keeps a post 90 days) and [Chart.thisWeek] is false. A post
  * dated after [now] (this phone's clock behind the server's) counts as this week.
  */
 internal fun topChart(posts: List<CommunityPost>, now: Long): Chart {
-    val byScore = compareByDescending<CommunityPost> { it.up - it.down }.thenByDescending { it.createdAt }
     val week = posts.filter { now - it.createdAt < WEEK_MS }
     return if (week.size >= TOP_WEEK_MIN) Chart(week.sortedWith(byScore), thisWeek = true) else Chart(posts.sortedWith(byScore), thisWeek = false)
 }
@@ -71,7 +80,9 @@ internal fun topChart(posts: List<CommunityPost>, now: Long): Chart {
 /**
  * The list [state] shows on [segment] (null: Home's section), with "this week" counted back from [now]. A state
  * still holding another tab's list (the frame between a segment tap and the load it starts) reads as loading, so
- * Your posts never flashes the chart's posts.
+ * Your posts never flashes the chart's posts. On Top, when the chart is this week's, [ListUi.Ready.earlier] carries the
+ * other live posts (older than the week) in the chart's order, so the list doesn't stop at the week's end; Home
+ * (hero plus [HOME_RAIL] rows) never has any.
  */
 internal fun listUi(state: CommunityViewModel.UiState, segment: Segment?, now: Long): ListUi {
     val tab = segment?.tab ?: Tab.HOME
@@ -86,7 +97,19 @@ internal fun listUi(state: CommunityViewModel.UiState, segment: Segment?, now: L
         else -> {
             val chart = topChart(posts, now)
             val rest = chart.posts.drop(1).let { if (segment == null) it.take(HOME_RAIL) else it }
-            ListUi.Ready(hero = chart.posts.first(), rows = rest.mapIndexed { i, p -> RankedPost(i + 2, p) }, thisWeek = chart.thisWeek)
+            // Top, this week's chart: the rest of the live posts follow, unranked. A chart of every post has none left.
+            val earlier = if (segment == Segment.TOP && chart.thisWeek) {
+                val charted = chart.posts.mapTo(HashSet()) { it.id }
+                posts.filter { it.id !in charted }.sortedWith(byScore)
+            } else {
+                emptyList()
+            }
+            ListUi.Ready(
+                hero = chart.posts.first(),
+                rows = rest.mapIndexed { i, p -> RankedPost(i + 2, p) },
+                thisWeek = chart.thisWeek,
+                earlier = earlier,
+            )
         }
     }
 }
@@ -94,7 +117,7 @@ internal fun listUi(state: CommunityViewModel.UiState, segment: Segment?, now: L
 /** Play all / Shuffle (a taste of the chart) belongs to the chart: Top only, once it has posts. */
 internal fun showsChartPlay(segment: Segment, ui: ListUi): Boolean = segment == Segment.TOP && ui is ListUi.Ready
 
-/** The chart in its order, hero first: what Play all plays. */
+/** The chart in its order, hero first: what Play all plays. Not the [ListUi.Ready.earlier] posts. */
 internal fun ListUi.Ready.chartPosts(): List<CommunityPost> = listOfNotNull(hero) + rows.map { it.post }
 
 /*
