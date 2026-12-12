@@ -5,6 +5,6 @@
     <color name="widget_surface">#FFFFFFFF</color>              <!-- StashSurfaceLight -->
     <color name="widget_on_surface">#FF1A0B2E</color>           <!-- StashTextPrimaryLight -->
     <color name="widget_on_surface_variant">#FF5B4680</color>   <!-- StashTextSecondaryLight -->
-    <color name="widget_accent">#FF7C3AED</color>               <!-- StashPurpleDark: light primary -->
+    <color name="widget_accent">#FF4D4D4D</color>               <!-- the neutral idle accent on light (D9: no purple) -->
     <color name="widget_placeholder_background">#FFEEE7FC</color> <!-- StashElevatedSurfaceLight -->
 </resources>

@@ -1,6 +1,5 @@
 package com.stash.feature.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -18,22 +17,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.HomeRailCoverShape
+import com.stash.core.ui.ambient.atmosphereBackground
 import com.stash.core.ui.components.motion.pressScale
 import com.stash.core.ui.components.LikeIcons
 import com.stash.core.ui.theme.StashTheme
 
 /**
  * The merged Liked Songs card on Home's "Your playlists" rail. Mirrors
- * [MixRailCard]'s [HomeRailCardSize] column; the cover is a check on the Stash purple
- * gradient instead of art. Tap switches to Library ▸ Liked.
+ * [MixRailCard]'s [HomeRailCardSize] column; the cover is a check on the atmosphere
+ * gradient (the playing album's accent; neutral when idle or on Album colours: Neutral) instead of art. Tap switches to Library ▸ Liked.
  */
 @Composable
 fun LikedHomeCard(
@@ -48,18 +46,18 @@ fun LikedHomeCard(
             .pressScale(interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
-        val colors = StashTheme.extendedColors
+        val scheme = MaterialTheme.colorScheme
         Box(
             modifier = Modifier
                 .size(HomeRailCardSize)
                 .clip(HomeRailCoverShape)
-                .background(Brush.linearGradient(listOf(colors.purpleLight, colors.purpleDark))),
+                .atmosphereBackground(scheme.secondary),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = LikeIcons.Check,
                 contentDescription = null,
-                tint = Color.White,
+                tint = scheme.onSecondary,
                 modifier = Modifier.size(42.dp),
             )
         }
