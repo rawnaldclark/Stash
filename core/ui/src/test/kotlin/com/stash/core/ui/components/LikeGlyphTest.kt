@@ -22,4 +22,12 @@ class LikeGlyphTest {
         assertThat(LikeIcons.Add.name).isEqualTo("LikeAdd")
         assertThat(LikeIcons.Added.name).isEqualTo("LikeAdded")
     }
+
+    @Test fun `the plus is two arms crossing at the centre, drawn from one path`() {
+        val arms = plusArms(unit = 10f)
+        assertThat(arms).hasSize(2)
+        // `M12 7.6v8.8M7.6 12h8.8`: a vertical and a horizontal arm, both through (120, 120).
+        assertThat(arms[0].toList()).containsExactly(120f, 76f, 120f, 164f).inOrder()
+        assertThat(arms[1].toList()).containsExactly(76f, 120f, 164f, 120f).inOrder()
+    }
 }

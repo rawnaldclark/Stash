@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.prefs.RadioDepthPreference
+import com.stash.core.data.prefs.RadioEnginePreference
+import com.stash.core.data.radio.RadioEngineId
 import com.stash.core.data.radio.RadioEngines
 import com.stash.core.data.radio.RadioSeed
 import com.stash.core.data.radio.v2.PlaylistSeeds
@@ -13,15 +15,19 @@ import com.stash.core.data.radio.v2.RadioDepth
 import com.stash.core.data.recs.ArtistKey
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.PlayerRepository
+import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.media.radio.RadioPick
 import com.stash.core.media.radio.RadioSheet
 import com.stash.core.media.radio.RadioSheetRequest
 import com.stash.core.model.RadioStartResult
+import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.feature.nowplaying.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +54,23 @@ sealed interface RadioPreviewState {
 
 enum class RadioPickerTab { RECENT, PLAYLISTS, ARTISTS }
 
+/** One engine on the sheet's row, and whether it can serve now (YouTube Music needs a linked account). */
+data class RadioEngineChoice(val id: RadioEngineId, val available: Boolean)
+
+/** The picker's online search. */
+sealed interface RadioSearchState {
+    /** Nothing typed: the library tabs show. */
+    data object Idle : RadioSearchState
+    data object Searching : RadioSearchState
+    /** No internet: searching needs it, the library tabs still work. */
+    data object Offline : RadioSearchState
+    /** The service didn't answer. */
+    data object Failed : RadioSearchState
+    data class Results(val songs: List<RadioPick.Song>, val artists: List<RadioPick.Artist>) : RadioSearchState {
+        val isEmpty: Boolean get() = songs.isEmpty() && artists.isEmpty()
+    }
+}
+
 data class StartRadioState(
     val open: Boolean = false,
     /** What the station starts from. The first is what the radio button was tapped on, and it stays. */
@@ -58,6 +81,12 @@ data class StartRadioState(
     val playlists: List<RadioPick.Playlist> = emptyList(),
     val artists: List<RadioPick.Artist> = emptyList(),
     val depth: RadioDepth = RadioDepth.DEFAULT,
+    /** The engines this build has, and the one chosen (the same saved choice Settings > Playback shows). */
+    val engines: List<RadioEngineChoice> = emptyList(),
+    val engine: RadioEngineId = RadioEngineId.STASH,
+    /** What is typed in the picker's search field. */
+    val query: String = "",
+    val search: RadioSearchState = RadioSearchState.Idle,
     /** Whether the reach tiles and First up apply: only Stash's own radio has them. */
     val canPreview: Boolean = false,
     val preview: RadioPreviewState = RadioPreviewState.Hidden,
@@ -79,6 +108,9 @@ class StartRadioViewModel @Inject constructor(
     private val sheet: RadioSheet,
     private val player: PlayerRepository,
     private val engines: RadioEngines,
+    private val enginePreference: RadioEnginePreference,
+    private val api: YTMusicApiClient,
+    private val connectivity: ConnectivityMonitor,
     private val depthPreference: RadioDepthPreference,
     private val music: MusicRepository,
     private val trackDao: TrackDao,
@@ -90,6 +122,7 @@ class StartRadioViewModel @Inject constructor(
 
     private var keepCurrent = false
     private var previewJob: Job? = null
+    private var searchJob: Job? = null
     /** The seed the preview was asked for; Start plays this same one so the engine can hand over the station. */
     private var builtFor: List<String> = emptyList()
     private var builtSeed: RadioSeed? = null
@@ -103,6 +136,7 @@ class StartRadioViewModel @Inject constructor(
 
     private fun reset() {
         previewJob?.cancel()
+        searchJob?.cancel()
         builtSeed = null
         builtFor = emptyList()
         _state.value = StartRadioState()
@@ -110,19 +144,84 @@ class StartRadioViewModel @Inject constructor(
 
     private suspend fun begin(request: RadioSheetRequest) {
         previewJob?.cancel()
+        searchJob?.cancel()
         keepCurrent = request.keepCurrent
         builtSeed = null
         builtFor = emptyList()
         val canPreview = quietly { engines.canPreview() } ?: false
+        val chosen = quietly { enginePreference.current() } ?: RadioEngineId.STASH
         _state.value = StartRadioState(
             open = true,
             seeds = listOf(request.from),
             depth = depthPreference.depth(),
+            engine = chosen,
+            engines = engineChoices(chosen),
             canPreview = canPreview,
             preview = if (canPreview) RadioPreviewState.Loading else RadioPreviewState.Hidden,
         )
         refreshPreview(wait = false)
         viewModelScope.launch { loadPicker() }
+    }
+
+    /** What Settings > Playback lists: this build's engines, the chosen one always pickable, the rest when they can serve. */
+    private suspend fun engineChoices(chosen: RadioEngineId): List<RadioEngineChoice> =
+        engines.all().map { e -> RadioEngineChoice(e.id, available = e.id == chosen || quietly { e.available() } == true) }
+
+    /**
+     * Picks the engine the station comes from: the SAME saved choice Settings > Playback writes, so the two always
+     * agree and the next sheet opens on it. Only Stash's own engine shows a station before it plays: on any other the
+     * reach tiles and First up go away, and come back (with a fresh preview) when Stash is picked again.
+     */
+    fun setEngine(id: RadioEngineId) {
+        val now = _state.value
+        if (id == now.engine || now.engines.none { it.id == id && it.available }) return
+        _state.update { it.copy(engine = id, problem = null) }
+        viewModelScope.launch {
+            enginePreference.setEngine(id)
+            val canPreview = quietly { engines.canPreview() } ?: false
+            if (_state.value.engine != id) return@launch // picked again meanwhile
+            previewJob?.cancel()
+            builtSeed = null
+            builtFor = emptyList()
+            _state.update {
+                it.copy(canPreview = canPreview, preview = if (canPreview) RadioPreviewState.Loading else RadioPreviewState.Hidden)
+            }
+            if (canPreview) refreshPreview(wait = false)
+        }
+    }
+
+    /** Types into the picker's search; a pause of [SEARCH_WAIT_MS] searches online (Search tab's client). Blank goes back to the tabs. */
+    fun setQuery(query: String) {
+        _state.update { it.copy(query = query) }
+        searchJob?.cancel()
+        val text = query.trim()
+        if (text.isEmpty()) {
+            _state.update { it.copy(search = RadioSearchState.Idle) }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            delay(SEARCH_WAIT_MS)
+            if (!connectivity.isConnected()) {
+                _state.update { it.copy(search = RadioSearchState.Offline) }
+                return@launch
+            }
+            _state.update { it.copy(search = RadioSearchState.Searching) }
+            val result = coroutineScope {
+                val songs = async { quietly { api.searchSongs(text) } }
+                val all = async { quietly { api.searchAll(text) } }
+                songs.await() to all.await()
+            }
+            val (songs, all) = result
+            _state.update {
+                it.copy(
+                    search = if (songs == null && all == null) {
+                        if (connectivity.isConnected()) RadioSearchState.Failed else RadioSearchState.Offline
+                    } else {
+                        RadioSearchState.Results(songs.orEmpty().toSongPicks(), all?.toArtistPicks().orEmpty())
+                    },
+                )
+            }
+        }
     }
 
     private suspend fun loadPicker() {
@@ -277,5 +376,6 @@ class StartRadioViewModel @Inject constructor(
         const val RECENT_SONGS = 30
         const val ARTISTS = 60
         const val PREVIEW_WAIT_MS = 400L
+        const val SEARCH_WAIT_MS = 300L
     }
 }

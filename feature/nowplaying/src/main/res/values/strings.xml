@@ -541,6 +541,18 @@
     <!-- %1$s: the song, artist or playlist on the chip -->
     <string name="radio_sheet_remove">Remove %1$s</string>
     <!-- The three lists to add from -->
+    <string name="radio_sheet_engine">Radio engine</string>
+    <string name="radio_engine_stash">Stash</string>
+    <string name="radio_engine_classic">Stash Classic</string>
+    <string name="radio_engine_youtube_music">YouTube Music</string>
+    <string name="radio_engine_connect_first">Connect YouTube Music in Accounts to use this</string>
+    <string name="radio_sheet_search_hint">Search songs and artists</string>
+    <string name="radio_sheet_search_clear">Clear search</string>
+    <string name="radio_sheet_search_offline">Search needs the internet.</string>
+    <string name="radio_sheet_search_failed">Search didn\'t answer. Try again in a moment.</string>
+    <string name="radio_sheet_search_none">Nothing found for that.</string>
+    <string name="radio_sheet_search_songs">Songs</string>
+    <string name="radio_sheet_search_artists">Artists</string>
     <string name="radio_sheet_tab_recent">Recent</string>
     <string name="radio_sheet_tab_playlists">Playlists</string>
     <string name="radio_sheet_tab_artists">Artists</string>
