@@ -100,6 +100,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -599,7 +601,25 @@ private val FACE_DOCKED = 64.dp
 
 /** Songs in the playlist before the first thought is written down: the face starts in the middle of the screen. */
 private val PLAYLIST_HEIGHT = 216.dp
-private val PLAYLIST_HEIGHT_READY = 168.dp
+private val PLAYLIST_HEIGHT_READY = 132.dp
+
+/** The story's soft edges: under the header, and above the playlist (where the Latest pill sits). */
+private val STORY_FADE_TOP = 20.dp
+private val STORY_FADE_BOTTOM = 40.dp
+
+/** Fades this content to transparent over [top] and [bottom] at its edges (the backdrop shows through). */
+private fun Modifier.fadeEdges(top: Dp, bottom: Dp): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val t = top.toPx()
+        val b = bottom.toPx()
+        drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = t), size = Size(size.width, t), blendMode = BlendMode.DstIn)
+        drawRect(
+            Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height - b, endY = size.height),
+            topLeft = Offset(0f, size.height - b), size = Size(size.width, b), blendMode = BlendMode.DstIn,
+        )
+    }
 
 /**
  * How far the end of the story is below the bottom of the list, in px: 0 when the last line is fully in view. A
@@ -641,7 +661,7 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
             withFrameNanos { now ->
                 val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
                 last = now
-                pacer.step(dt, feed)
+                pacer.step(dt, feed, fast = ready)
                 val away = listState.distanceBelow()
                 when {
                     listState.isScrollInProgress -> follow = away <= followPx
@@ -664,8 +684,10 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
     val docked = story.any { it.entry is Feed.Heading || it.entry is Feed.Para }
     val songs = making.landed.size
     val complete = ready && pacer.caughtUp(feed) && pacer.slots >= songs
+    // Whole and every song on the list: only then is it Ready (before that, the list is still filling).
+    val listFull = ready && pacer.slots >= songs
     val phase = when {
-        ready -> "Ready · ${making.count} songs"
+        listFull -> "Ready · ${making.count} songs"
         pacer.slots > 0 -> "Choosing songs"
         story.any { it.entry is Feed.Note && (it.entry as Feed.Note).text.startsWith("A few of those") } -> "Swapping a few"
         story.any { it.entry is Feed.Note && (it.entry as Feed.Note).text.startsWith("Looking") } -> "Looking up songs"
@@ -694,20 +716,23 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
             }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = fade }, state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 22.dp)) {
+                // The story fades out at both edges, so no line is cut off hard under the header or behind the pill.
+                LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = fade }.fadeEdges(top = STORY_FADE_TOP, bottom = STORY_FADE_BOTTOM), state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 22.dp)) {
                     items(story, key = { it.index }) { line ->
                         val typing = !reduced && line === story.last() && line.entry !is Feed.Note && (line.chars < line.entry.units || (line.entry as? Feed.Para)?.open == true)
                         StoryLine(line, first = line === story.first(), current = line.index == lastText, typing = typing, blink = { blink })
                     }
                 }
                 if (!follow && docked) {
-                    Row(
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).height(48.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xF0161620)).border(1.dp, paper(0.16f), RoundedCornerShape(24.dp))
-                            .clickable(role = Role.Button, onClickLabel = "Jump to the newest line") { follow = true }.padding(start = 12.dp, end = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.Filled.ArrowDownward, contentDescription = null, tint = Paper, modifier = Modifier.size(18.dp))
-                        Text("Latest", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper)
+                    // Inside the faded zone at the bottom, so it never sits on readable text; the touch target is 48 dp.
+                    Box(Modifier.align(Alignment.BottomCenter).height(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Jump to the newest line") { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
+                        Row(
+                            Modifier.padding(bottom = 4.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF0161620)).border(1.dp, paper(0.16f), RoundedCornerShape(18.dp)).padding(start = 10.dp, end = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Filled.ArrowDownward, contentDescription = null, tint = Paper, modifier = Modifier.size(18.dp))
+                            Text("Latest", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper)
+                        }
                     }
                 }
             }
@@ -761,7 +786,7 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
             val size = lerp(FACE_BIG, FACE_DOCKED, dock)
             val x = lerp((maxWidth - FACE_BIG) / 2, 20.dp, dock)
             val y = lerp(150.dp, 56.dp, dock)
-            StashBotFace(mood = if (complete) BotMood.Done else BotMood.Thinking, size = size, modifier = Modifier.offset(x = x, y = y))
+            StashBotFace(mood = if (listFull) BotMood.Done else BotMood.Thinking, size = size, modifier = Modifier.offset(x = x, y = y))
             if (dock < 1f) {
                 // What it starts from, until the first thought is written down.
                 val note = story.firstOrNull { it.entry is Feed.Note }?.text.orEmpty()

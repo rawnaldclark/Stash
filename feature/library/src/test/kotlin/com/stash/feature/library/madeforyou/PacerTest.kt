@@ -153,6 +153,19 @@ class PacerTest {
         assertThat(pacer.slots).isEqualTo(5)
     }
 
+    @Test fun once_the_answer_is_whole_the_rest_of_the_playlist_fills_quickly() {
+        val feed = List(25) { Feed.Song(pick(it)) }
+        val pacer = Pacer(reduced = false)
+        // Slowly at first: just under two seconds is five songs.
+        var t = 0f
+        while (t < 1.9f) { pacer.step(1f / 60f, feed); t += 1f / 60f }
+        assertThat(pacer.slots).isEqualTo(5)
+        // Whole: the other twenty are on the list in about two seconds (80 ms apart).
+        t = 0f
+        while (t < 2.2f) { pacer.step(1f / 60f, feed, fast = true); t += 1f / 60f }
+        assertThat(pacer.slots).isEqualTo(25)
+    }
+
     @Test fun the_waiting_row_shows_past_eight_seconds_and_goes_under_five() {
         val pacer = Pacer(reduced = false)
         val big = listOf<Feed>(Feed.Para("x".repeat((Pace.READ_CPS * 9).toInt())))

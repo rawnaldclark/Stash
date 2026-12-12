@@ -20,6 +20,9 @@ object Pace {
     /** The playlist fills as songs arrive, one per this at most. */
     const val SLOT_GAP_S = 0.4f
 
+    /** Once the answer is whole, the rest of the playlist fills this fast. */
+    const val SLOT_GAP_FAST_S = 0.08f
+
     /** More than this much waiting text: both clocks speed up by 1/[CATCH_SPAN_S] per second over it, */
     const val CATCH_FROM_S = 15f
     const val CATCH_SPAN_S = 90f
@@ -72,9 +75,10 @@ class Pacer(private val reduced: Boolean) {
     private var lastSlot = -9f
     private var waitShown = false
 
-    fun step(dt: Float, feed: List<Feed>) {
+    /** [fast]: the answer is whole, so what is left of the playlist fills quickly ([Pace.SLOT_GAP_FAST_S] apart). */
+    fun step(dt: Float, feed: List<Feed>, fast: Boolean = false) {
         t += dt
-        if (slots < feed.count { it is Feed.Song } && t - lastSlot >= Pace.SLOT_GAP_S) {
+        if (slots < feed.count { it is Feed.Song } && t - lastSlot >= if (fast) Pace.SLOT_GAP_FAST_S else Pace.SLOT_GAP_S) {
             slots++
             lastSlot = t
         }
