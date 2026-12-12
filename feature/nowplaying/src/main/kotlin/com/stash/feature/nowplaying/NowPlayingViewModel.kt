@@ -261,6 +261,11 @@ class NowPlayingViewModel @Inject constructor(
         viewModelScope.launch { nowPlayingPreference.togglePin(action) }
     }
 
+    /** The button beside the title, chosen in the ⋮ menu's editor; the same pref as Settings > Appearance. */
+    fun onTitleButtonChanged(button: com.stash.core.data.prefs.TitleButton) {
+        viewModelScope.launch { nowPlayingPreference.setTitleButton(button) }
+    }
+
     /** Back to Radio · ⋮ · Queue. */
     fun onResetPins() {
         viewModelScope.launch { nowPlayingPreference.resetPinnedActions() }

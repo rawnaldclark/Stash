@@ -1688,6 +1688,8 @@ fun NowPlayingScreen(
             onAction = { action -> onAction(action); showOptionsSheet = false },
             onTogglePin = viewModel::onTogglePin,
             onResetPins = viewModel::onResetPins,
+            titleButton = titleButton,
+            onTitleButton = viewModel::onTitleButtonChanged,
             onDismiss = { showOptionsSheet = false },
             sheetState = optionsSheetState,
             // Streaming on this phone's own queue only: a downloaded song keeps Flag as Wrong Match (below) as its fix.
