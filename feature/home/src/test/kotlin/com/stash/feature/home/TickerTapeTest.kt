@@ -1,6 +1,7 @@
 package com.stash.feature.home
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.tipjar.TickerAnnouncement
 import org.junit.Test
 
 class TickerTapeTest {
@@ -57,5 +58,61 @@ class TickerTapeTest {
         val offset = marqueeOffsetPx(eightHoursMs, 28f * 3.5f, 40_000)
         assertThat(offset).isAtLeast(0f)
         assertThat(offset).isLessThan(40_000f)
+    }
+
+    private val builtIn = listOf("built-in 1", "built-in 2")
+    private fun ann(
+        id: String,
+        from: String? = null,
+        until: String? = null,
+        apps: List<String>? = null,
+    ) = TickerAnnouncement(id = id, text = "text $id", from = from, until = until, apps = apps)
+
+    @Test
+    fun `no remote field keeps the built-in lines and the default cadence`() {
+        val lines = resolveTickerLines(null, null, builtIn, "2026-12-12")
+        assertThat(lines.texts).containsExactly("built-in 1", "built-in 2").inOrder()
+        assertThat(lines.every).isEqualTo(ANNOUNCEMENT_EVERY)
+    }
+
+    @Test
+    fun `a remote list replaces the built-in lines, in order, with its cadence`() {
+        val lines = resolveTickerLines(listOf(ann("b"), ann("a")), 5, builtIn, "2026-12-12")
+        assertThat(lines.texts).containsExactly("text b", "text a").inOrder()
+        assertThat(lines.every).isEqualTo(5)
+    }
+
+    @Test
+    fun `an empty remote list means no announcements, not the built-in lines`() {
+        assertThat(resolveTickerLines(emptyList(), null, builtIn, "2026-12-12").texts).isEmpty()
+    }
+
+    @Test
+    fun `from and until are inclusive and use the device date`() {
+        val remote = listOf(
+            ann("future", from = "2026-12-13"),
+            ann("starts-today", from = "2026-12-12"),
+            ann("ends-today", until = "2026-12-12"),
+            ann("past", until = "2026-12-11"),
+            ann("window", from = "2026-12-01", until = "2026-12-31"),
+        )
+        val texts = resolveTickerLines(remote, null, builtIn, "2026-12-12").texts
+        assertThat(texts).containsExactly("text starts-today", "text ends-today", "text window").inOrder()
+    }
+
+    @Test
+    fun `apps filter keeps entries for android or for every app`() {
+        val remote = listOf(
+            ann("all"),
+            ann("web-only", apps = listOf("web")),
+            ann("android-too", apps = listOf("android", "desktop")),
+        )
+        val texts = resolveTickerLines(remote, null, builtIn, "2026-12-12").texts
+        assertThat(texts).containsExactly("text all", "text android-too").inOrder()
+    }
+
+    @Test
+    fun `a zero cadence falls back to the default`() {
+        assertThat(resolveTickerLines(null, 0, builtIn, "2026-12-12").every).isEqualTo(ANNOUNCEMENT_EVERY)
     }
 }
