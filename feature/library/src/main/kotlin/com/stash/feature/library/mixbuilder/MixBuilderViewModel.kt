@@ -42,8 +42,14 @@ data class SeedSong(val artist: String, val title: String, val cover: String?) {
     val seed: Seed get() = Seed(artist, title)
 }
 
+/** How two genres are mixed: decided by Stash from how many songs are both. */
+enum class FitMode { Plain, Both, Turns }
+
 /** What the library has for the recipe so far: counted on the phone as the recipe changes. */
-data class LibraryFit(val count: Int, val covers: List<String>)
+data class LibraryFit(val count: Int, val covers: List<String>, val mode: FitMode = FitMode.Plain)
+
+/** The four questions, in the order they are asked. */
+enum class MixStep(val label: String) { Genre("Genre"), Feel("Feel"), When("When"), Songs("Songs") }
 
 data class MixBuilderUiState(
     val form: MixRecipeForm = MixRecipeForm(),
@@ -64,6 +70,12 @@ data class MixBuilderUiState(
     val seedTab: SeedTab = SeedTab.MostPlayed,
     /** The songs offered on each tab, once read. */
     val seedSongs: Map<SeedTab, List<SeedSong>> = emptyMap(),
+    /** Covers of the listener's songs that fit each feel (feel key), once read; a feel without one has no entry. */
+    val moodCovers: Map<String, List<String>> = emptyMap(),
+    /** Covers of the listener's songs from each decade (its first year), once read. */
+    val decadeCovers: Map<Int, List<String>> = emptyMap(),
+    /** The question on screen. */
+    val step: MixStep = MixStep.Genre,
 ) { val canSave: Boolean get() = form.isValid }
 
 @HiltViewModel
@@ -92,6 +104,7 @@ class MixBuilderViewModel @Inject constructor(
     init {
         recipeId?.let { loadExisting(it) }
         loadTiles()
+        loadEraAndFeelCovers()
         loadSeedSongs(SeedTab.MostPlayed)
     }
 
@@ -154,6 +167,22 @@ class MixBuilderViewModel @Inject constructor(
         }
     }
 
+    /** Pictures for the feel and decade tiles: the covers of the listener's own songs that fit them. */
+    private fun loadEraAndFeelCovers() {
+        viewModelScope.launch {
+            val moods = runCatching { mixGenerator.libraryMoods(MoodTagMap.ALL_MOODS) }.getOrNull()
+                ?.mapValues { (_, songs) -> songs.mapNotNull { it.cover() }.distinct().take(COVERS_PER_TILE) }
+                ?.filterValues { it.isNotEmpty() }
+            val decades = runCatching { mixGenerator.libraryDecades(TilePalette.DECADE_STARTS) }.getOrNull()
+                ?.mapValues { (_, songs) -> songs.mapNotNull { it.cover() }.distinct().take(COVERS_PER_TILE) }
+                ?.filterValues { it.isNotEmpty() }
+            _uiState.value = _uiState.value.copy(
+                moodCovers = moods ?: _uiState.value.moodCovers,
+                decadeCovers = decades ?: _uiState.value.decadeCovers,
+            )
+        }
+    }
+
     private fun update(block: (MixRecipeForm) -> MixRecipeForm) {
         _uiState.value = _uiState.value.copy(form = block(_uiState.value.form))
         recount()
@@ -163,7 +192,39 @@ class MixBuilderViewModel @Inject constructor(
     fun toggleMood(key: String) = update { it.copy(moodKeys = it.moodKeys.toggle(key)) }
     fun setEra(startYear: Int?, endYear: Int?) = update { it.copy(eraStartYear = startYear, eraEndYear = endYear) }
     fun setDiscoveryRatio(value: Float) = update { it.copy(discoveryRatio = value) }
-    fun setBlend(blend: Boolean) = update { it.copy(blend = blend) }
+
+    // -- The questions ------------------------------------------------------
+    fun goTo(step: MixStep) { _uiState.value = _uiState.value.copy(step = step) }
+
+    /** Next and Skip both move on: what was not picked stays out of the recipe. */
+    fun next() { MixStep.entries.getOrNull(_uiState.value.step.ordinal + 1)?.let(::goTo) }
+
+    /** Back to the previous question; false when already on the first (the screen should then close). */
+    fun back(): Boolean {
+        val previous = MixStep.entries.getOrNull(_uiState.value.step.ordinal - 1) ?: return false
+        goTo(previous)
+        return true
+    }
+
+    /**
+     * A decade was tapped. The first tap picks it; a second decade stretches the years to reach it; a decade at
+     * an end of the years comes off; the only decade picked, tapped again, takes the years out.
+     */
+    fun tapDecade(start: Int) = update { f ->
+        val end = start + 9
+        val a = f.eraStartYear
+        val b = f.eraEndYear ?: a
+        if (a == null || b == null) return@update f.copy(eraStartYear = start, eraEndYear = end)
+        val whole = a % 10 == 0 && b % 10 == 9
+        when {
+            whole && a == start && b == end -> f.copy(eraStartYear = null, eraEndYear = null)
+            whole && a == start -> f.copy(eraStartYear = start + 10)
+            whole && b == end -> f.copy(eraEndYear = start - 1)
+            start < a -> f.copy(eraStartYear = start)
+            end > b -> f.copy(eraEndYear = end)
+            else -> f.copy(eraStartYear = start, eraEndYear = end)
+        }
+    }
     fun setClassic(classic: Boolean) = update { it.copy(classic = classic) }
 
     /**
@@ -197,6 +258,24 @@ class MixBuilderViewModel @Inject constructor(
         recount()
     }
 
+    /**
+     * Two genres: songs that are both when the library has at least [ENOUGH_BOTH] of them, else the mix takes
+     * turns between the two. Returns the songs counted and the way chosen. One genre or none: the plain count.
+     */
+    private suspend fun fitAndMode(form: MixRecipeForm): Pair<List<TrackEntity>, FitMode>? {
+        val base = form.copy(classic = false)
+        if (form.genreTags.size != 2) {
+            val songs = runCatching { mixGenerator.fitsInLibrary(base.toRecipe(recipeId)) }.getOrNull() ?: return null
+            return songs to FitMode.Plain
+        }
+        val both = runCatching { mixGenerator.fitsInLibrary(base.copy(blend = false).toRecipe(recipeId)) }.getOrNull()
+            ?: return null
+        if (both.size >= ENOUGH_BOTH) return both to FitMode.Both
+        val turns = runCatching { mixGenerator.fitsInLibrary(base.copy(blend = true).toRecipe(recipeId)) }.getOrNull()
+            ?: return both to FitMode.Both
+        return turns to FitMode.Turns
+    }
+
     /** Counts the library songs the recipe would take, a moment after the last change. */
     private fun recount() {
         counting?.cancel()
@@ -207,21 +286,28 @@ class MixBuilderViewModel @Inject constructor(
         }
         counting = viewModelScope.launch {
             delay(COUNT_AFTER_MS)
-            val songs = runCatching { mixGenerator.fitsInLibrary(form.copy(classic = false).toRecipe(recipeId)) }.getOrNull()
-                ?: return@launch
+            val (songs, mode) = fitAndMode(form) ?: return@launch
+            val now = _uiState.value.form
             _uiState.value = _uiState.value.copy(
+                // The way two genres are mixed follows the count: nobody is asked.
+                form = if (mode != FitMode.Plain && now.genreTags == form.genreTags) now.copy(blend = mode == FitMode.Turns) else now,
                 fit = LibraryFit(
                     count = songs.size,
                     covers = songs.mapNotNull { it.cover() }.distinct().take(DOCK_COVERS),
+                    mode = mode,
                 ),
             )
         }
     }
 
     fun save() {
-        val form = _uiState.value.form
-        if (!form.isValid) return
+        if (!_uiState.value.form.isValid) return
         viewModelScope.launch {
+            // Settled here too, so a mix made before the count landed still gets the right way of mixing.
+            var form = _uiState.value.form
+            if (form.genreTags.size == 2 && !form.classic) {
+                fitAndMode(form)?.let { (_, mode) -> form = form.copy(blend = mode == FitMode.Turns) }
+            }
             val recipe = form.toRecipe(existingId = recipeId)
             val id = if (recipeId != null) { recipeDao.update(recipe); recipeId } else recipeDao.insert(recipe)
             // Fire-and-forget materialization + discovery. The refresh worker
@@ -254,7 +340,11 @@ class MixBuilderViewModel @Inject constructor(
         const val TILES = 8
         const val TILE_COVERS = 4
         const val DOCK_COVERS = 5
+        const val COVERS_PER_TILE = 4
         const val COUNT_AFTER_MS = 250L
         const val SEED_CHOICES = 9
+
+        /** Fewest songs that are both genres for "both"; fewer and the mix takes turns. */
+        const val ENOUGH_BOTH = 8
     }
 }
