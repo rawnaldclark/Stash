@@ -329,7 +329,7 @@ fun HomeScreen(
                 )
                 Spacer(modifier = Modifier.weight(1f))
 
-                // Streaming-mode quick-access chip. Tap → opens the
+                // Streaming-mode control (a quiet globe online, a disc and "Offline" offline). Tap → opens the
                 // StreamingModeSheet for the picker. Gated on
                 // STREAMING_ENGINE_ENABLED inside the composable so it
                 // renders nothing when the flag is off.
@@ -337,8 +337,6 @@ fun HomeScreen(
                     streamingEnabled = streamingEnabled,
                     onClick = { showStreamingSheet = true },
                 )
-
-                Spacer(modifier = Modifier.width(8.dp))
 
                 val socialUriHandler = LocalUriHandler.current
                 androidx.compose.material3.IconButton(

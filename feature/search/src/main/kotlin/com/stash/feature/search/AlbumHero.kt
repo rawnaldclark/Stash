@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -221,6 +224,24 @@ fun AlbumHero(
                     ),
             )
 
+            // Top shade: Back and the mode control read on a pale cover too (a light sleeve left both on
+            // white). A little deeper and longer than the artist page's: black 55% at the top, 36%
+            // halfway, clear by the status bar + 104 dp.
+            val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(statusBarTop + 104.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.55f),
+                            0.5f to Color.Black.copy(alpha = 0.36f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+            )
+
             // Back button (glass-background circle, top-left)
             IconButton(
                 onClick = onBack,
@@ -246,6 +267,7 @@ fun AlbumHero(
                 com.stash.core.ui.components.streaming.StreamingModeChip(
                     streamingEnabled = streamingEnabled,
                     onClick = onStreamingClick,
+                    overCover = true,
                     modifier = Modifier
                         .statusBarsPadding()
                         .padding(8.dp)
