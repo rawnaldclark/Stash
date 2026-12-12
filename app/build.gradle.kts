@@ -48,6 +48,11 @@ val hasReleaseSigning = releaseStoreFilePath != null &&
 // shrinking). Off by default; see the debug build type below.
 val minifyDebug: Boolean = providers.gradleProperty("stash.minifyDebug").orNull.toBoolean()
 
+// `-Pstash.benchmark=true` adds the two build types speed is measured and the Baseline Profile is made with (see the
+// benchmark build types below and the :baselineprofile module). Off by default, so no CI job builds them: CodeQL's
+// `assemble` builds every variant, and a second R8 run of the app would double its longest step.
+val benchmarkBuild: Boolean = providers.gradleProperty("stash.benchmark").orNull.toBoolean()
+
 // ── Last.fm API credentials ────────────────────────────────────────────────
 //
 // Read from `local.properties` (gitignored) or env vars (CI). Users who want
@@ -295,6 +300,39 @@ android {
                 isShrinkResources = true
                 proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             }
+        }
+        if (benchmarkBuild) {
+            // The release app as users get it (R8, release flags, the ARM ABIs), installed beside the other Stash
+            // apps as com.stash.app.benchmark with its own data. Not debuggable: a debuggable app runs without its
+            // compiled code and measures several times slower than release. Profileable, so `am start -W`, Perfetto
+            // and simpleperf can read it. Signed with the debug key, so a re-install keeps its data.
+            create("benchmark") {
+                initWith(getByName("release"))
+                applicationIdSuffix = ".benchmark"
+                signingConfig = signingConfigs.getByName("debug")
+                isDebuggable = false
+                isProfileable = true
+                // The library modules have only debug and release.
+                matchingFallbacks += listOf("release")
+            }
+            // The same app without R8, which the Baseline Profile is recorded on (:baselineprofile): its rules then
+            // name the classes and methods as R8 receives them, and AGP has R8 rewrite them for the shrunk release.
+            // Same id, key and data as `benchmark`, so one replaces the other with `adb install -r`.
+            create("nonMinifiedBenchmark") {
+                initWith(getByName("benchmark"))
+                isDebuggable = false
+                isProfileable = true
+                isMinifyEnabled = false
+                isShrinkResources = false
+                matchingFallbacks += listOf("release")
+            }
+        }
+    }
+    if (benchmarkBuild) {
+        // The benchmark-only library loader (src/benchmark) in both benchmark build types.
+        sourceSets.getByName("nonMinifiedBenchmark") {
+            java.srcDir("src/benchmark/kotlin")
+            manifest.srcFile("src/benchmark/AndroidManifest.xml")
         }
     }
     compileOptions {

@@ -215,6 +215,9 @@ fun HomeScreen(
         onNavigateToPlaylist(id)
     }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // Home's content is in once its first state arrives: that is what the launch reports as fully drawn (TTFD, read by
+    // Android's startup stats and the startup benchmark). Only a launch's first report counts.
+    androidx.activity.compose.ReportDrawnWhen { !uiState.isLoading }
     val heroMinimized by viewModel.heroMinimized.collectAsStateWithLifecycle()
     // Home's own streaming shelves (New from your artists, Because you like): built once a day, empty in Offline mode.
     val shelves by shelvesViewModel.state.collectAsStateWithLifecycle()
