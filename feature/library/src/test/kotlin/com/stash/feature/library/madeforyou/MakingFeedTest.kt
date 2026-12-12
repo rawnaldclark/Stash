@@ -143,6 +143,30 @@ class MakingFeedTest {
         ).forEach { assertThat(Thinking.isMeta(it)).isTrue() }
     }
 
+    /** Sentences the model wrote on a real run (Pixel 5, 2026-12-12), about its own answer. */
+    @Test fun real_thinking_about_the_answers_parts_is_left_out() {
+        listOf(
+            "I'm checking the final output: songs stays empty, and the name and description fields stay blank too, since they're not needed here.",
+            "I'm working out a plan only, with the note as one or two plain sentences, up to 30 artists, and songs, name and did left empty.",
+            "I'll write them briefly and settle how to phrase the why-lines for the new songs.",
+            "I'm checking the aside count against the plan.",
+            "I'll add a few asides, roughly one in six songs.",
+        ).forEach { assertThat(Thinking.isMeta(it)).isTrue() }
+    }
+
+    /** Sentences from the same real run that are about the music, the rules for the list or the input, and stay. */
+    @Test fun real_thinking_about_the_music_and_the_rules_stays() {
+        listOf(
+            "I'm settling on a distinct angle for the note, pulling from the quieter, folk-leaning side of the library rather than the evening or Radiohead threads already used.",
+            "I'm trying to pin down the split: the rules cap playlist-list songs at two, which leaves only four unlisted library songs.",
+            "I'm seeing that Radiohead would end up with three songs in the list, which breaks the two-per-artist limit.",
+            "I'll drop Jigsaw Falling Into Place and put in Mazzy Star's Into Dust instead, which brings Mazzy Star to two.",
+            "I'm checking which library songs I can actually name exactly, since the summary only gives a few explicitly.",
+            "I end on Thom Yorke's slow piano, bringing it down.",
+            "I'm laying out the 25 in running order now, starting with the quiet tracks.",
+        ).forEach { assertThat(Thinking.isMeta(it)).isFalse() }
+    }
+
     @Test fun headings_about_the_answer_go_and_others_stay() {
         assertThat(Thinking.isMetaHeading("Formatting the response")).isTrue()
         assertThat(Thinking.isMetaHeading("Planning the output")).isTrue()

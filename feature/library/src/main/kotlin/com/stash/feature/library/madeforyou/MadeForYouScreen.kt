@@ -810,7 +810,9 @@ private fun StoryLine(line: Shown, first: Boolean, current: Boolean, typing: Boo
 /** [text] as written so far, with a blinking caret where the writing is while [typing] (and [ghost], the rest of the word, unseen). */
 @Composable
 private fun TypedText(text: String, ghost: String, typing: Boolean, blink: () -> Float, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
-    val shown = remember(text, ghost) { buildAnnotatedString { append(text); withStyle(SpanStyle(color = Color.Transparent)) { append(ghost) } } }
+    // The caret sits after the last letter: a space at the end (the beat between words) is laid out unseen, so it cannot wrap the caret onto a line of its own.
+    val written = text.trimEnd()
+    val shown = remember(text, ghost) { buildAnnotatedString { append(written); withStyle(SpanStyle(color = Color.Transparent)) { append(text.substring(written.length) + ghost) } } }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
         shown, style = style, color = color, onTextLayout = { layout = it },
@@ -818,7 +820,7 @@ private fun TypedText(text: String, ghost: String, typing: Boolean, blink: () ->
             drawContent()
             val l = layout
             if (typing && l != null && blink() > 0.5f) {
-                val r = l.getCursorRect(text.length.coerceAtMost(l.layoutInput.text.length))
+                val r = l.getCursorRect(written.length.coerceAtMost(l.layoutInput.text.length))
                 drawRect(Color.White, Offset(r.left + 3.dp.toPx(), r.top + 3.dp.toPx()), Size(2.dp.toPx(), (r.height - 6.dp.toPx()).coerceAtLeast(2.dp.toPx())))
             }
         },

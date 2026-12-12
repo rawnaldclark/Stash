@@ -69,6 +69,12 @@ internal object Thinking {
 
     /** The answer named, and its shape talked about, within a few words of each other. */
     private val ANSWER_SHAPE = Regex("\\b$ANSWER\\b(?:\\W+\\w+){0,6}?\\W+$SHAPE\\b|\\b$SHAPE\\b(?:\\W+\\w+){0,6}?\\W+$ANSWER\\b", RegexOption.IGNORE_CASE)
+    /** The answer's own parts named as parts: a field that stays blank, the final output, the why-lines it will fill in, "plain sentences". */
+    private val ANSWER_PARTS = Regex(
+        "\\bfinal output\\b|\\bwhy[- ]lines?\\b|\\bplain sentences?\\b|\\bleft (?:empty|blank)\\b|\\b(?:fields?|keys?)\\b[^.!?]*\\b(?:blank|empty)\\b|\\b(?:blank|empty)\\b[^.!?]*\\b(?:fields?|keys?)\\b|" +
+            "\\bsongs? (?:stays?|remains?|is|are) (?:empty|blank)\\b|\\basides? (?:count|spots?)\\b|\\bone in (?:four|five|six|seven|eight|ten) songs\\b",
+        RegexOption.IGNORE_CASE,
+    )
     private val PLAIN_META = Regex("\\bschema\\b|\\bcode fences?\\b|\\bmarkdown\\b|\\b(?:songs?|name|note|aside|why) (?:field|key|array)s?\\b|\\b(?:field|key)s? (?:called|named)\\b", RegexOption.IGNORE_CASE)
 
     /** "I'll put together the response now": the model about to write its answer. */
@@ -80,7 +86,7 @@ internal object Thinking {
      * builds") is never dropped.
      */
     fun isMeta(sentence: String): Boolean =
-        JSON.containsMatchIn(sentence) || PLAIN_META.containsMatchIn(sentence) || ANSWER_SHAPE.containsMatchIn(sentence) || ABOUT_TO_WRITE.containsMatchIn(sentence)
+        JSON.containsMatchIn(sentence) || ANSWER_PARTS.containsMatchIn(sentence) || PLAIN_META.containsMatchIn(sentence) || ANSWER_SHAPE.containsMatchIn(sentence) || ABOUT_TO_WRITE.containsMatchIn(sentence)
 
     private val HEADING_META = Regex("\\b(?:formatting|structuring|preparing|drafting|writing|composing|planning|building|finali[sz]ing)\\b(?:\\W+\\w+){0,4}?\\W+$ANSWER\\b", RegexOption.IGNORE_CASE)
 
