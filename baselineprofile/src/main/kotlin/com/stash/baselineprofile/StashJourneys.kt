@@ -75,6 +75,28 @@ internal fun MacrobenchmarkScope.openLibraryPlaylist() {
 }
 
 /**
+ * Library, its Artists, the first artist's page, scrolled; then back. The page's first composition held one frame for
+ * ~180 ms on a Pixel 5 (2026-12-12), the kind of cold code a Baseline Profile compiles ahead. Skipped quietly where
+ * the library has no artist.
+ */
+internal fun MacrobenchmarkScope.openArtistPage() {
+    openTab("Library")
+    device.findObject(By.text("Artists"))?.click() ?: return
+    Thread.sleep(SETTLE_MS)
+    val list = device.wait(Until.findObject(By.scrollable(true)), WAIT_MS) ?: return
+    val first = list.findObjects(By.clickable(true)).firstOrNull { it.visibleBounds.height() > 100 } ?: return
+    first.click()
+    Thread.sleep(SETTLE_MS)
+    device.wait(Until.findObject(By.scrollable(true)), WAIT_MS)?.let { page ->
+        page.setGestureMarginPercentage(0.2f)
+        repeat(2) { page.fling(Direction.DOWN) }
+        repeat(2) { page.fling(Direction.UP) }
+    }
+    device.pressBack()
+    Thread.sleep(SETTLE_MS)
+}
+
+/**
  * Now Playing from the mini player (a restored queue shows it at start), then closed again with Back. Nothing
  * plays: opening the player doesn't start the song.
  */

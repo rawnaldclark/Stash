@@ -47,6 +47,7 @@ class BaselineProfileGenerator {
         scrollHome()
         openNowPlaying()
         openLibraryPlaylist()
+        openArtistPage()
         switchTabs()
     }
 }
