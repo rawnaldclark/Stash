@@ -169,7 +169,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
         Backdrop(covers)
         AnimatedContent(
             targetState = state.stage, label = "stage", modifier = Modifier.fillMaxSize(),
-            transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+            transitionSpec = { fadeIn(tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS)) togetherWith fadeOut(tween(com.stash.core.ui.theme.StashMotion.DUR_SHORT_MS)) },
         ) { stage ->
             when (stage) {
                 Stage.Loading -> Box(Modifier.fillMaxSize())

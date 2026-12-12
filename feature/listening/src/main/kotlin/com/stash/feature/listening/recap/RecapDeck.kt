@@ -60,7 +60,7 @@ data class RecapData(
 
 /** One card of the story. Every card knows the cover its background colour comes from. */
 sealed interface RecapCard {
-    /** The cover (file path or URL) whose colours tint the card; null = Stash purple. */
+    /** The cover (file path or URL) whose colours tint the card; null = the neutral idle look. */
     val tint: ArtModel?
 
     /** The images the card draws, for preloading a share image. */

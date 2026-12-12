@@ -25,10 +25,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.CloseFullscreen
@@ -83,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.prefs.NowPlayingAction
+import com.stash.core.data.prefs.TitleButton
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.ui.components.SheetOptionRow
 import com.stash.core.ui.icons.RadioSignal
@@ -411,6 +416,9 @@ internal fun NowPlayingOptionsSheet(
     onAction: (NowPlayingAction) -> Unit,
     onTogglePin: (NowPlayingAction) -> Unit,
     onResetPins: () -> Unit,
+    /** The button beside the title (Settings > Appearance > Button beside the title), edited here in place. */
+    titleButton: TitleButton,
+    onTitleButton: (TitleButton) -> Unit,
     onDismiss: () -> Unit,
     sheetState: androidx.compose.material3.SheetState,
     /**
@@ -441,6 +449,8 @@ internal fun NowPlayingOptionsSheet(
                     accent = accent,
                     onTogglePin = onTogglePin,
                     onResetPins = onResetPins,
+                    titleButton = titleButton,
+                    onTitleButton = onTitleButton,
                     onDone = { editing = false },
                 )
             } else {
@@ -530,6 +540,8 @@ private fun PinEditor(
     accent: Color,
     onTogglePin: (NowPlayingAction) -> Unit,
     onResetPins: () -> Unit,
+    titleButton: TitleButton,
+    onTitleButton: (TitleButton) -> Unit,
     onDone: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -591,6 +603,17 @@ private fun PinEditor(
                         onTogglePin(action)
                     }
                 }
+            }
+            // The button beside the title, chosen in the same place as the pins (one of the list, or none).
+            item(key = "h-title") { GroupLabel("Beside the title", Modifier.animateItem().padding(top = 12.dp)) }
+            items(TitleButton.entries, key = { "title-" + it.name }) { choice ->
+                TitleChoiceRow(
+                    choice = choice,
+                    selected = choice == titleButton,
+                    note = choice.action?.let(hiddenReason),
+                    accent = accent,
+                    modifier = Modifier.animateItem(),
+                ) { onTitleButton(choice) }
             }
             if (pins != NowPlayingAction.DefaultPins) {
                 item(key = "reset") {
@@ -680,6 +703,58 @@ private fun PinRow(
             tint = pinTint,
             modifier = Modifier.size(22.dp),
         )
+    }
+}
+
+/** What the editor calls a title-side button (the Settings names, in the editor's words). */
+internal fun titleChoiceLabel(choice: TitleButton): String = when (choice) {
+    TitleButton.SLEEP_TIMER -> "Sleep timer"
+    TitleButton.NONE -> "Nothing"
+    else -> editorLabel(requireNotNull(choice.action))
+}
+
+/**
+ * An editor row for one title-side button, in [PinRow]'s proportions: the button's icon, its name, and a check
+ * at the trailing edge (accent) for the one chosen. The whole row selects, and reads to TalkBack as a radio.
+ */
+@Composable
+private fun TitleChoiceRow(
+    choice: TitleButton,
+    selected: Boolean,
+    note: String?,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onSelect: () -> Unit,
+) {
+    val label = titleChoiceLabel(choice)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val icon = when (choice) {
+        TitleButton.SLEEP_TIMER -> Icons.Filled.Bedtime
+        TitleButton.NONE -> Icons.Filled.Block
+        else -> actionVisual(requireNotNull(choice.action), ActionVisualState()).icon
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .semantics {
+                contentDescription = label
+                stateDescription = if (selected) "Beside the title" else "Not beside the title"
+            }
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = onSurface, modifier = Modifier.size(24.dp))
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(text = label, style = MaterialTheme.typography.bodyLarge, color = onSurface)
+            if (note != null) {
+                Text(text = note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (selected) {
+            Icon(imageVector = Icons.Filled.Check, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+        }
     }
 }
 

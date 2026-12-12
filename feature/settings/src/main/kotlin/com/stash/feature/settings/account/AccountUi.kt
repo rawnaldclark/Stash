@@ -101,8 +101,9 @@ import com.stash.core.ui.theme.StashElevatedSurface
 import com.stash.core.ui.theme.StashExtendedColorsDark
 import com.stash.core.ui.theme.StashGlassBorderBright
 import com.stash.core.ui.theme.StashMotion
-import com.stash.core.ui.theme.StashPurple
-import com.stash.core.ui.theme.StashPurpleDark
+import com.stash.core.ui.ambient.Ground
+import com.stash.core.ui.ambient.LocalThemeAccent
+import com.stash.core.ui.ambient.roles
 import com.stash.core.ui.theme.StashShapes
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.theme.StashTypography
@@ -173,18 +174,26 @@ internal fun CoverTile(model: String?, index: Int, modifier: Modifier = Modifier
     if (model != null) {
         AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.background(TileGround))
     } else {
-        val (a, b) = FALLBACK_TILES[index.mod(FALLBACK_TILES.size)]
+        val tiles = fallbackTiles(sleeveAccent())
+        val (a, b) = tiles[index.mod(tiles.size)]
         Box(modifier.background(Brush.linearGradient(listOf(a, b))))
     }
 }
 
-/** What a tile shows when the library has no cover for it: the theme's purple, cyan and raised surface, never a new colour. */
-private val FALLBACK_TILES = listOf(
-    StashPurpleDark to StashElevatedSurface,
+/** What a tile shows when the library has no cover for it: the atmosphere accent (neutral when idle), cyan and the raised surface, never a new colour. */
+/** The atmosphere accent on this screen's own dark ground (it builds a static scheme, so the theme's isn't worn here). */
+@Composable
+private fun sleeveAccent(): Color {
+    val accent = LocalThemeAccent.current
+    return remember(accent) { accent.palette.roles(Ground.DARK).accent }
+}
+
+private fun fallbackTiles(accent: Color) = listOf(
+    accent to StashElevatedSurface,
     StashElevatedSurface to StashCyanDark.copy(alpha = 0.55f),
-    StashPurple.copy(alpha = 0.7f) to StashBackground,
-    StashCyanDark.copy(alpha = 0.6f) to StashPurpleDark.copy(alpha = 0.6f),
-    StashElevatedSurface to StashPurple.copy(alpha = 0.45f),
+    accent.copy(alpha = 0.7f) to StashBackground,
+    StashCyanDark.copy(alpha = 0.6f) to accent.copy(alpha = 0.6f),
+    StashElevatedSurface to accent.copy(alpha = 0.45f),
 )
 
 /** The cover for place [i]: the library's covers in turn (a small library repeats), null when it has none. */
@@ -314,7 +323,8 @@ internal fun CoverGlow(covers: List<String>, modifier: Modifier = Modifier, stre
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 } else {
-                    val (a, b) = FALLBACK_TILES[(i + shift).mod(FALLBACK_TILES.size)]
+                    val tiles = fallbackTiles(sleeveAccent())
+                    val (a, b) = tiles[(i + shift).mod(tiles.size)]
                     Box(Modifier.weight(1f).fillMaxHeight().background(Brush.verticalGradient(listOf(a, b))))
                 }
             }
@@ -984,4 +994,4 @@ internal fun Caution(text: String, modifier: Modifier = Modifier) {
 }
 
 /** How long a screen change takes: the theme's medium duration. */
-internal const val ACCOUNT_STEP_MS = StashMotion.DUR_MED_MS
+internal const val ACCOUNT_STEP_MS = StashMotion.SCREEN_SWAP_MS

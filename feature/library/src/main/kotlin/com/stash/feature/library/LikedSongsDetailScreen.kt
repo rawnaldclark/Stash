@@ -532,7 +532,7 @@ private fun LikedSongsHeader(
                     Brush.linearGradient(
                         colors = listOf(
                             MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                            extendedColors.purpleDark.copy(alpha = 0.4f),
+                            androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.primary, androidx.compose.ui.graphics.Color.Black, 0.35f).copy(alpha = 0.4f),
                             MaterialTheme.colorScheme.background,
                         ),
                     ),

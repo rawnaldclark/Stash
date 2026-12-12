@@ -49,7 +49,7 @@ import com.stash.core.ui.theme.StashTheme
 /*
  * The tab bar, after Namida's: Material 3's navigation bar with the label shown on the selected
  * tab only (Flutter's NavigationDestinationLabelBehavior.onlyShowSelected), 64dp tall, Iconsax
- * "Broken" icons. Selecting a tab plays Flutter's destination animation over Namida's 1 s: the
+ * "Broken" icons. Selecting a tab plays Flutter's destination animation, in StashMotion.NAV_ITEM_MS: the
  * pill jumps to 40 % width and grows to full width from its centre, the icon rises to make room
  * and the label fades in under it; the tab being left plays the same in reverse. All of it on
  * the emphasized curve, so most of the move lands in the first ~300 ms and the rest settles.
@@ -61,8 +61,8 @@ import com.stash.core.ui.theme.StashTheme
 /** Namida's NavigationBar(height: 64). */
 private val NavBarHeight = 64.dp
 
-/** Namida's NavigationBar(animationDuration: Duration(seconds: 1)). */
-private const val NAV_ITEM_ANIM_MS = 1000
+/** How long the pill, icon and label take to move (Namida used 1 s; far too slow: see StashMotion). */
+private const val NAV_ITEM_ANIM_MS = com.stash.core.ui.theme.StashMotion.NAV_ITEM_MS
 
 /** Flutter's Curves.easeInOutCubicEmphasized, as Material 3's emphasized easing. */
 private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)

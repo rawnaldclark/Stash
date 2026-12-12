@@ -95,7 +95,6 @@ import com.stash.feature.record.importer.ImportProgress
 import com.stash.feature.record.lastfm.RecordLastfm
 import com.stash.feature.record.lastfm.RecordLastfmPart
 import com.stash.core.ui.theme.SpaceGrotesk
-import com.stash.core.ui.theme.StashPurple
 import com.stash.core.ui.theme.StashTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -182,7 +181,7 @@ fun RecordImportHost(onOpenRecord: () -> Unit, onConnectLastfm: () -> Unit = {},
         ) {
             AnimatedContent(
                 targetState = state.step(),
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = { fadeIn(androidx.compose.animation.core.tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS)) togetherWith fadeOut(androidx.compose.animation.core.tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS)) },
                 label = "import step",
             ) { step ->
                 Column {
@@ -303,8 +302,8 @@ private fun WayCard(icon: ImageVector, name: String, what: String, time: String,
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .border(1.dp, if (open) StashPurple else StashTheme.extendedColors.glassBorder, shape)
-            .background(if (open) StashPurple.copy(alpha = 0.08f) else Color.Transparent)
+            .border(1.dp, if (open) MaterialTheme.colorScheme.primary else StashTheme.extendedColors.glassBorder, shape)
+            .background(if (open) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
             // aria-expanded: TalkBack says which way it opens
             .semantics(mergeDescendants = true) {
@@ -314,10 +313,10 @@ private fun WayCard(icon: ImageVector, name: String, what: String, time: String,
         verticalAlignment = Alignment.Top,
     ) {
         Box(
-            Modifier.size(34.dp).clip(CircleShape).background(StashPurple.copy(alpha = 0.16f)),
+            Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = StashPurple, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -356,7 +355,7 @@ private fun SpotifySteps(asked: Long?, onAsk: () -> Unit, onPick: () -> Unit) {
                     onAsk()
                     runCatching { uri.openUri(SPOTIFY_PRIVACY_URL) }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = StashPurple, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
             ) { Text(stringResource(R.string.record_import_ask_button)) }
             if (asked != null) {
                 Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
@@ -391,11 +390,11 @@ private fun StepRow(n: Int, title: String, last: Boolean = false, content: @Comp
             Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .background(StashPurple.copy(alpha = 0.16f))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
                 .clearAndSetSemantics { },
             contentAlignment = Alignment.Center,
         ) {
-            Text("$n", style = MaterialTheme.typography.labelLarge.copy(fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold), color = StashPurple)
+            Text("$n", style = MaterialTheme.typography.labelLarge.copy(fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -442,9 +441,9 @@ private fun Working(progress: ImportProgress, onCancel: () -> Unit) {
     Spacer(Modifier.height(12.dp))
     val part = ImportText.part(progress)
     if (part == null) {
-        LinearProgressIndicator(Modifier.fillMaxWidth(), color = StashPurple)
+        LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
     } else {
-        LinearProgressIndicator(progress = { part }, modifier = Modifier.fillMaxWidth(), color = StashPurple)
+        LinearProgressIndicator(progress = { part }, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
     }
     Spacer(Modifier.height(12.dp))
     // Stops it for good: the files go (a save stopped halfway keeps what it wrote, counted once)
@@ -564,7 +563,7 @@ private fun PreviewStep(p: ImportPreview, files: Int, onImport: (ImportChoice) -
         Button(
             onClick = { onImport(ImportChoice(playlists = if (off.isEmpty()) null else p.playlists.indices.filterTo(LinkedHashSet()) { it !in off }, likes = likes)) },
             enabled = !nothing,
-            colors = ButtonDefaults.buttonColors(containerColor = StashPurple, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
         ) {
             Text(stringResource(R.string.record_preview_import))
         }
@@ -585,7 +584,7 @@ private fun PlaylistTick(name: String, songs: String, already: Boolean, on: Bool
             .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = on, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = StashPurple), modifier = Modifier.padding(10.dp))
+        Checkbox(checked = on, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary), modifier = Modifier.padding(10.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (already) {
@@ -625,7 +624,7 @@ private fun LikesSwitch(detail: String, on: Boolean, onChange: (Boolean) -> Unit
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(16.dp))
-        Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = StashPurple))
+        Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary, checkedThumbColor = MaterialTheme.colorScheme.onPrimary))
     }
 }
 
@@ -687,7 +686,7 @@ private fun FailedStep(f: ImportState.Failed, onPick: () -> Unit, onAgain: () ->
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Out of room, or something went wrong: the files are kept, so Try again reads them again (nothing is counted twice)
         val again = f.reason == ImportFailure.STORAGE || f.reason == ImportFailure.OTHER
-        Button(onClick = if (again) onAgain else onPick, colors = ButtonDefaults.buttonColors(containerColor = StashPurple, contentColor = Color.White)) {
+        Button(onClick = if (again) onAgain else onPick, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
             Text(stringResource(if (again) R.string.record_error_try_again else R.string.record_error_choose_another))
         }
         OutlinedButton(onClick = onBack) { Text(stringResource(R.string.record_error_back)) }

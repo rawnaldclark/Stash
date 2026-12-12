@@ -42,7 +42,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -667,7 +666,6 @@ private fun RecentCard(item: RecentItem, onClick: () -> Unit) {
                     )
                 }
             }
-            if (play is RecentPlay.Song) SongMark(Modifier.align(Alignment.BottomEnd))
             if (item.playing) PlayingMark(Modifier.align(Alignment.TopStart))
         }
         Spacer(Modifier.height(6.dp))
@@ -734,27 +732,6 @@ private fun CoverMosaic(covers: List<String>) {
                 }
             }
         }
-    }
-}
-
-/** A song card's mark: a note in a dark ring in the cover's corner, telling it from an album's card. */
-@Composable
-private fun SongMark(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .padding(8.dp)
-            .size(30.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.6f))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Default.MusicNote,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(18.dp),
-        )
     }
 }
 

@@ -40,6 +40,7 @@
 import { dedupeId, KEYS, KOFI_TXN_TTL_S, recordKofiSupport, sameSecret } from "./access.js";
 import { handleClaimPass, handleClaimStart, handleClaimVerify } from "./claim.js";
 import { purgeExpired } from "./claim-store.js";
+import { announcementFields, todayUtc } from "./announcements.js";
 import { addSupporter, LIST_KEY, rebuildSupporters, storedSupporter } from "./supporters.js";
 import { sendWelcome } from "./welcome.js";
 
@@ -187,6 +188,9 @@ async function serveSupporters(env) {
             message: s.message,
         })),
     };
+    // The Home ticker announcements (src/announcements.js), only when the key exists: until then the apps keep
+    // their built-in lines and this response is byte-for-byte what it was.
+    Object.assign(stripped, await announcementFields(env, todayUtc()));
     return new Response(JSON.stringify(stripped), {
         headers: {
             "Content-Type": "application/json",
