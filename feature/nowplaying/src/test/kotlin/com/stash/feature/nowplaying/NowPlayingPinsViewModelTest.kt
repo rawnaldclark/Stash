@@ -4,6 +4,7 @@ import android.content.Context
 import app.cash.turbine.test
 import com.stash.core.data.prefs.NowPlayingAction
 import com.stash.core.data.prefs.NowPlayingPreference
+import com.stash.core.data.prefs.TitleButton
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.social.LikeCoordinator
 import com.stash.core.media.PlayerRepository
@@ -70,6 +71,21 @@ class NowPlayingPinsViewModelTest {
             assertEquals(NowPlayingAction.DefaultPins, awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test fun `choosing the button beside the title writes the same pref Settings does`() = runTest(dispatcher) {
+        val vm = newViewModel()
+        vm.onTitleButtonChanged(TitleButton.LYRICS)
+        vm.onTitleButtonChanged(TitleButton.NONE)
+        coVerify(exactly = 1) { preference.setTitleButton(TitleButton.LYRICS) }
+        coVerify(exactly = 1) { preference.setTitleButton(TitleButton.NONE) }
+    }
+
+    @Test fun `every title button has an editor name, and the actions' names are the editor's own`() {
+        TitleButton.entries.forEach { assertTrue(titleChoiceLabel(it).isNotBlank()) }
+        assertEquals("Sleep timer", titleChoiceLabel(TitleButton.SLEEP_TIMER))
+        assertEquals("Nothing", titleChoiceLabel(TitleButton.NONE))
+        assertEquals(editorLabel(NowPlayingAction.LYRICS), titleChoiceLabel(TitleButton.LYRICS))
     }
 
     @Test fun `a toggle goes to the preference's atomic edit, one call per tap`() = runTest(dispatcher) {
