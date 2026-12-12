@@ -238,6 +238,25 @@ class MixBuilderViewModelTest {
     }
 
     @Test
+    fun `feel and decade tiles get the covers of the songs that fit them`() = runTest {
+        val generator = mock<MixGenerator>()
+        generator.stub {
+            onBlocking { libraryMoods(any()) } doReturn mapOf(
+                "chill" to listOf(TrackEntity(id = 1, title = "t", artist = "a", albumArtUrl = "http://c/1.jpg")),
+            )
+            onBlocking { libraryDecades(any()) } doReturn mapOf(
+                1990 to listOf(TrackEntity(id = 2, title = "u", artist = "b", albumArtUrl = "http://c/2.jpg")),
+            )
+        }
+        val vm = buildVm(mixGenerator = generator)
+        advanceUntilIdle()
+
+        assertThat(vm.uiState.value.moodCovers["chill"]).containsExactly("http://c/1.jpg")
+        assertThat(vm.uiState.value.moodCovers).doesNotContainKey("focus") // nothing fits: no picture, a fallback colour
+        assertThat(vm.uiState.value.decadeCovers[1990]).containsExactly("http://c/2.jpg")
+    }
+
+    @Test
     fun `one genre is counted plainly`() = runTest {
         val generator = mock<MixGenerator>()
         generator.stub { onBlocking { fitsInLibrary(any()) } doReturn listOf(TrackEntity(id = 1, title = "t", artist = "a")) }

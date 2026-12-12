@@ -64,7 +64,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -95,17 +99,12 @@ import kotlin.math.roundToInt
 private const val FIRST_YEAR = 1950
 private const val LAST_YEAR = 2029
 
-/** The decade tiles: label, first year, and the two colours of its tile. */
-private data class Decade(val label: String, val start: Int, val top: Color, val bottom: Color)
+/** The decade tiles: label and first year. */
+private data class Decade(val label: String, val start: Int)
 
 private val DECADES: List<Decade> = listOf(
-    Decade("60s", 1960, Color(0xFF5C7A4B), Color(0xFF1E2A1A)),
-    Decade("70s", 1970, Color(0xFF8A6A3A), Color(0xFF2A1F12)),
-    Decade("80s", 1980, Color(0xFF9A3F86), Color(0xFF2A1229)),
-    Decade("90s", 1990, Color(0xFF5E6FA8), Color(0xFF161B2E)),
-    Decade("00s", 2000, Color(0xFF3F8A8A), Color(0xFF102628)),
-    Decade("10s", 2010, Color(0xFF8A8A8A), Color(0xFF222222)),
-    Decade("20s", 2020, Color(0xFFA83F3F), Color(0xFF2A1010)),
+    Decade("60s", 1960), Decade("70s", 1970), Decade("80s", 1980), Decade("90s", 1990),
+    Decade("00s", 2000), Decade("10s", 2010), Decade("20s", 2020),
 )
 
 /** "Yours or new": label and the share of the mix that is new songs. */
@@ -118,16 +117,6 @@ private fun questionOf(step: MixStep): String = when (step) {
     MixStep.When -> "From when?"
     MixStep.Songs -> "Start from songs?"
 }
-
-/** The colours of each feel's tile (top, bottom): the library has no picture for a feel. */
-private val MOOD_COLORS: Map<String, Pair<Color, Color>> = mapOf(
-    "chill" to (Color(0xFF4A5FA8) to Color(0xFF141A33)),
-    "energetic" to (Color(0xFFC98A1B) to Color(0xFF33210A)),
-    "focus" to (Color(0xFF3F8A6A) to Color(0xFF0F2A20)),
-    "party" to (Color(0xFFB0305C) to Color(0xFF330F1E)),
-    "melancholy" to (Color(0xFF5A6F8A) to Color(0xFF171E29)),
-    "romantic" to (Color(0xFF8A3F8A) to Color(0xFF2A112A)),
-)
 
 private val TileWhite = Color.White
 private val OnWhite = Color(0xFF0B0B10)
@@ -173,6 +162,7 @@ fun MixBuilderScreen(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
+                .softBottomFade()
                 .verticalScroll(rememberScrollState(), enabled = !onYears)
                 .padding(horizontal = 16.dp),
         ) {
@@ -321,6 +311,7 @@ fun MixBuilderScreen(
                     onDecade = viewModel::tapDecade,
                     onChange = viewModel::setEra,
                     onHold = { onYears = it },
+                    decadeCovers = state.decadeCovers,
                 )
                 MixStep.Songs -> SongsPane(state, viewModel)
             }
@@ -371,6 +362,22 @@ fun MixBuilderScreen(
         }
     }
 }
+
+/** Fades the last bit of the page into the background, so a row that runs under the footer is never cut sharp. */
+private fun Modifier.softBottomFade(): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val fade = 28.dp.toPx()
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Black, Color.Transparent),
+                startY = size.height - fade,
+                endY = size.height,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
+    }
 
 // -- The recipe line ------------------------------------------------------------------------------------
 
@@ -462,12 +469,12 @@ private fun GenrePane(state: MixBuilderUiState, vm: MixBuilderViewModel, onAll: 
 private fun FeelPane(state: MixBuilderUiState, vm: MixBuilderViewModel) {
     PaneHeader("The mix leans this way")
     Grid(columns = 3, items = state.moods) { key, modifier ->
-        val (top, bottom) = MOOD_COLORS[key] ?: (Color(0xFF5A5A6A) to Color(0xFF1A1A22))
+        val tint = TilePalette.FEEL[key] ?: TilePalette.OTHER
         PictureTile(
             selected = key in state.form.moodKeys,
             onClick = { vm.toggleMood(key) },
-            top = top,
-            bottom = bottom,
+            tint = tint,
+            cover = state.moodCovers[key]?.firstOrNull(),
             aspect = 0.95f,
             modifier = modifier,
         ) {
@@ -495,7 +502,10 @@ private fun WhenPane(
     onDecade: (Int) -> Unit,
     onChange: (Int?, Int?) -> Unit,
     onHold: (Boolean) -> Unit,
+    decadeCovers: Map<Int, List<String>>,
 ) {
+    // "Any time" shows a few covers from across the library.
+    val anyTimeCovers = decadeCovers.values.mapNotNull { it.firstOrNull() }.distinct().take(2)
     val from = form.eraStartYear
     val lo = (from ?: FIRST_YEAR).coerceIn(FIRST_YEAR, LAST_YEAR)
     val hi = (form.eraEndYear ?: from ?: LAST_YEAR).coerceIn(lo, LAST_YEAR)
@@ -522,8 +532,8 @@ private fun WhenPane(
             PictureTile(
                 selected = from == null,
                 onClick = onAny,
-                top = Color(0xFF6A5A8A),
-                bottom = Color(0xFF1C1626),
+                tint = null,
+                covers = anyTimeCovers,
                 aspect = 1f,
                 modifier = modifier,
             ) {
@@ -538,8 +548,8 @@ private fun WhenPane(
             PictureTile(
                 selected = from != null && lo <= decade.start && hi >= decade.start + 9,
                 onClick = { onDecade(decade.start) },
-                top = decade.top,
-                bottom = decade.bottom,
+                tint = TilePalette.DECADE[decade.start] ?: TilePalette.OTHER,
+                cover = decadeCovers[decade.start]?.firstOrNull(),
                 aspect = 1f,
                 modifier = modifier,
             ) {
@@ -848,23 +858,35 @@ private fun genreLabel(tag: String): String = SPELLED[tag] ?: tag.replaceFirstCh
 /** Genre names that are not written as a capital and small letters. */
 private val SPELLED = mapOf("idm" to "IDM", "r&b" to "R&B", "k-pop" to "K-pop")
 
-/** A tile with a ring and a tick when picked: the shape every question's answers share. */
+/**
+ * A tile with a ring and a tick when picked: the shape every question's answers share. It shows [cover] (or a few
+ * [covers]) of the listener's own songs when there are some; without any it falls back to [tint]'s gradient, or
+ * to the shared atmosphere colour when [tint] is null.
+ */
 @Composable
 private fun PictureTile(
     selected: Boolean,
     onClick: () -> Unit,
-    top: Color,
-    bottom: Color,
+    tint: TilePalette.Tint?,
     aspect: Float,
     modifier: Modifier = Modifier,
+    cover: String? = null,
+    covers: List<String> = emptyList(),
     content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(18.dp)
+    val art = covers.ifEmpty { listOfNotNull(cover) }
     Box(
         modifier = modifier
             .aspectRatio(aspect)
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(top, bottom)))
+            .then(
+                when {
+                    art.isNotEmpty() -> Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                    tint != null -> Modifier.background(Brush.verticalGradient(listOf(tint.top, tint.bottom)))
+                    else -> Modifier.atmosphereBackground(MaterialTheme.colorScheme.secondary)
+                },
+            )
             .border(
                 width = if (selected) 3.dp else 1.dp,
                 color = if (selected) TileWhite else Color.White.copy(alpha = 0.08f),
@@ -873,6 +895,24 @@ private fun PictureTile(
             .semantics { this.selected = selected }
             .clickable(role = Role.Button, onClick = onClick),
     ) {
+        if (art.isNotEmpty()) {
+            Row(Modifier.fillMaxSize()) {
+                art.forEach { url ->
+                    AsyncImage(
+                        model = url,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.weight(1f).fillMaxSize(),
+                    )
+                }
+            }
+            // Darkens toward the bottom so the label reads on any cover.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.8f)))),
+            )
+        }
         content()
         if (selected) TickBadge(Modifier.align(Alignment.TopEnd).padding(8.dp))
     }
@@ -948,7 +988,7 @@ private fun GenreTileCard(
             )
             Text(
                 text = when (tile.songs) {
-                    0 -> "None of yours yet"
+                    0 -> "None of yours"
                     1 -> "1 of yours"
                     else -> "${tile.songs} of yours"
                 },

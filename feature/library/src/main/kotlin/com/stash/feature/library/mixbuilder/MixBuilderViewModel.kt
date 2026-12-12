@@ -70,6 +70,10 @@ data class MixBuilderUiState(
     val seedTab: SeedTab = SeedTab.MostPlayed,
     /** The songs offered on each tab, once read. */
     val seedSongs: Map<SeedTab, List<SeedSong>> = emptyMap(),
+    /** Covers of the listener's songs that fit each feel (feel key), once read; a feel without one has no entry. */
+    val moodCovers: Map<String, List<String>> = emptyMap(),
+    /** Covers of the listener's songs from each decade (its first year), once read. */
+    val decadeCovers: Map<Int, List<String>> = emptyMap(),
     /** The question on screen. */
     val step: MixStep = MixStep.Genre,
 ) { val canSave: Boolean get() = form.isValid }
@@ -100,6 +104,7 @@ class MixBuilderViewModel @Inject constructor(
     init {
         recipeId?.let { loadExisting(it) }
         loadTiles()
+        loadEraAndFeelCovers()
         loadSeedSongs(SeedTab.MostPlayed)
     }
 
@@ -159,6 +164,22 @@ class MixBuilderViewModel @Inject constructor(
                 GenreTile(tag, songs.size, songs.mapNotNull { it.cover() }.distinct().take(TILE_COVERS))
             }
             _uiState.value = _uiState.value.copy(tiles = tiles, noLibrary = byGenre.isEmpty())
+        }
+    }
+
+    /** Pictures for the feel and decade tiles: the covers of the listener's own songs that fit them. */
+    private fun loadEraAndFeelCovers() {
+        viewModelScope.launch {
+            val moods = runCatching { mixGenerator.libraryMoods(MoodTagMap.ALL_MOODS) }.getOrNull()
+                ?.mapValues { (_, songs) -> songs.mapNotNull { it.cover() }.distinct().take(COVERS_PER_TILE) }
+                ?.filterValues { it.isNotEmpty() }
+            val decades = runCatching { mixGenerator.libraryDecades(TilePalette.DECADE_STARTS) }.getOrNull()
+                ?.mapValues { (_, songs) -> songs.mapNotNull { it.cover() }.distinct().take(COVERS_PER_TILE) }
+                ?.filterValues { it.isNotEmpty() }
+            _uiState.value = _uiState.value.copy(
+                moodCovers = moods ?: _uiState.value.moodCovers,
+                decadeCovers = decades ?: _uiState.value.decadeCovers,
+            )
         }
     }
 
@@ -319,6 +340,7 @@ class MixBuilderViewModel @Inject constructor(
         const val TILES = 8
         const val TILE_COVERS = 4
         const val DOCK_COVERS = 5
+        const val COVERS_PER_TILE = 4
         const val COUNT_AFTER_MS = 250L
         const val SEED_CHOICES = 9
 

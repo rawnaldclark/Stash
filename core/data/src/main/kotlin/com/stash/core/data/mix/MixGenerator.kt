@@ -535,6 +535,36 @@ class MixGenerator @Inject constructor(
     }
 
     /**
+     * For each of [moods], the library songs that fit it by themselves (a mood-only mix), best fit first: the
+     * pictures on the mix builder's feel tiles. Feels the library has nothing for are left out.
+     */
+    suspend fun libraryMoods(moods: Collection<String>): Map<String, List<TrackEntity>> {
+        val out = LinkedHashMap<String, List<TrackEntity>>()
+        for (mood in moods) {
+            val songs = fitsInLibrary(StashMixRecipeEntity(name = "", moodKeysCsv = mood, algo = 2))
+            if (songs.isNotEmpty()) out[mood] = songs
+        }
+        return out
+    }
+
+    /**
+     * For each decade (given by its first year), the library songs the tags date to it: the pictures on the mix
+     * builder's decade tiles. A song is dated by its decade tag (tracks carry no year of their own). Decades with
+     * no song are left out.
+     */
+    suspend fun libraryDecades(starts: Collection<Int>): Map<Int, List<TrackEntity>> {
+        val pool = library()
+        if (pool.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<Int, List<TrackEntity>>()
+        for (start in starts) {
+            val ids = trackTagDao.getTrackIdsByTags(listOf(RecipeTagResolver.decadeTag(start))).toSet()
+            val songs = pool.filter { it.id in ids }
+            if (songs.isNotEmpty()) out[start] = songs
+        }
+        return out
+    }
+
+    /**
      * For each of [genres], the downloaded songs that are it by their own tags (the same reading as a v2 mix), in
      * one pass over the library: the mix builder's picture tiles. Genres the library has nothing for are left out.
      */
