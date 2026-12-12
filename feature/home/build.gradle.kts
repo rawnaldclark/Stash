@@ -35,6 +35,8 @@ dependencies {
     implementation(libs.compose.material.icons.extended)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // ReportDrawnWhen: Home tells the launch when its content is in (time to full display).
+    implementation(libs.activity.compose)
     // For LosslessRetryWorker enqueue from the deferred-banner "retry"
     // action (HomeViewModel.onRetryDeferredRequested).
     implementation(libs.work.runtime.ktx)
