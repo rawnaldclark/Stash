@@ -15,21 +15,23 @@ import java.io.File
  *
  * The pushed folder mirrors the app's data folder (`databases/stash.db` and its `-wal`, `shared_prefs/…`,
  * `files/datastore/…`). A ContentProvider runs before [android.app.Application.onCreate], so nothing has opened those
- * files yet. Disabled in the manifest; for one start:
+ * files yet. It acts only while the shell property [TRIGGER] is 1 (Android 14 won't let the shell switch a component of
+ * an app that isn't debuggable on and off), so an ordinary measured start reads one property and nothing else:
  *
  * ```
  * adb push <folder>/. /sdcard/Android/data/com.stash.app.benchmark/files/benchmark-data/
- * adb shell pm enable com.stash.app.benchmark/com.stash.app.benchmark.BenchmarkDataLoader
+ * adb shell setprop debug.stash.benchmark.load 1
  * adb shell am start -W -S com.stash.app.benchmark/com.stash.app.MainActivity
- * adb shell pm disable com.stash.app.benchmark/com.stash.app.benchmark.BenchmarkDataLoader
+ * adb shell setprop debug.stash.benchmark.load 0
  * ```
  *
- * The pushed folder is deleted once copied, so a start with the loader left on copies nothing twice.
+ * The pushed folder is deleted once copied, so a start with the property left on copies nothing twice.
  */
 class BenchmarkDataLoader : ContentProvider() {
 
     override fun onCreate(): Boolean {
         val context = context ?: return true
+        if (!triggered()) return true
         val pushed = File(context.getExternalFilesDir(null), PUSHED_FOLDER)
         if (!pushed.isDirectory) return true
         val dataDir = context.dataDir
@@ -49,6 +51,14 @@ class BenchmarkDataLoader : ContentProvider() {
         return true
     }
 
+    /** True while the shell has set [TRIGGER] to 1. `android.os.SystemProperties` isn't public API, hence reflection. */
+    private fun triggered(): Boolean = try {
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, TRIGGER) == "1"
+    } catch (e: ReflectiveOperationException) {
+        Log.w(TAG, "can't read $TRIGGER", e)
+        false
+    }
+
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
 
     override fun getType(uri: Uri): String? = null
@@ -62,6 +72,7 @@ class BenchmarkDataLoader : ContentProvider() {
     private companion object {
         const val TAG = "BenchmarkData"
         const val PUSHED_FOLDER = "benchmark-data"
+        const val TRIGGER = "debug.stash.benchmark.load"
         const val DATABASE = StashDatabase.DATABASE_NAME
     }
 }

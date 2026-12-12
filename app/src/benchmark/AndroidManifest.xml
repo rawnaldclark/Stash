@@ -3,13 +3,12 @@
     <application>
         <!--
             Benchmark builds only (-Pstash.benchmark=true): copies a library pushed over adb into the app's data before
-            anything opens it, so speed is measured, and the Baseline Profile recorded, on a real library. Disabled, so
-            it costs a measured start nothing; BenchmarkDataLoader says how to turn it on for one start.
+            anything opens it, so speed is measured, and the Baseline Profile recorded, on a real library. It acts only
+            while a shell property asks it to; BenchmarkDataLoader says how.
         -->
         <provider
             android:name="com.stash.app.benchmark.BenchmarkDataLoader"
             android:authorities="${applicationId}.benchmark-data"
-            android:enabled="false"
             android:exported="false"
             android:initOrder="1000" />
     </application>
