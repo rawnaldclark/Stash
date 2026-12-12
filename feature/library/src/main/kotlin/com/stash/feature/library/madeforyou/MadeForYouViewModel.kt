@@ -35,9 +35,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,28 +62,60 @@ data class Source(val name: String, val image: String?, val sub: String = "", va
 data class Claim(val email: String = "", val code: String = "", val sent: Boolean = false, val busy: Boolean = false, val note: String? = null, val direct: Boolean = false)
 
 /**
- * The making screen as it stands: what has been thought so far (one thought to a line or a sentence), and the songs
- * chosen so far, in order. Songs arrive faster than they can be looked at, so [shown] of them are on the pile and
- * the rest wait their turn.
+ * The making screen as it stands: one ordered [feed] of everything that has arrived (the app's own notes, the
+ * thinking as headings and paragraphs, each chosen song and the aside it carries). The screen's [Pacer] decides how
+ * much of it is shown and when; nothing here waits. [ready]: the answer is whole and saved, and the screen stays
+ * until the listener opens the playlist.
  */
 data class Making(
-    val thinking: String = "",
-    val landed: List<Pick> = emptyList(),
-    val shown: Int = 0,
+    /** What is finished, in order. */
+    val done: List<Feed> = emptyList(),
+    /** The source of the thought still arriving (everything since the last finished block). */
+    val raw: String = "",
+    /** The ask, as the header says it. */
+    val title: String = "",
     val refilling: Boolean = false,
+    val ready: Boolean = false,
     val count: Int = Brief.DEFAULT_COUNT,
+    /** Characters of text in [done], kept to a large safety bound. */
+    private val chars: Int = done.sumOf { it.units },
 ) {
-    /** The songs on the pile. */
-    val pile: List<Pick> get() = landed.take(shown)
+    /** Everything that has arrived, including the paragraph being written (its finished sentences). */
+    val feed: List<Feed> = FeedBuilder.openEntry(raw)?.let { done + it } ?: done
 
-    /** The next few to drop, so their covers can be loaded before they do. */
-    val next: List<Pick> get() = landed.drop(shown).take(3)
+    /** The songs chosen so far, in order. */
+    val landed: List<Pick> = done.mapNotNull { (it as? Feed.Song)?.pick }
 
     fun after(event: Live): Making = when (event) {
-        is Live.Thought -> copy(thinking = (thinking + event.text).takeLast(MAX_THINKING))
-        is Live.Landed -> copy(landed = landed + event.pick, thinking = if (event.aside.isBlank()) thinking else say(event.aside))
-        is Live.Looking -> copy(thinking = say(looking(event.artists)))
-        Live.Refill -> copy(refilling = true, thinking = say("A few of those didn't hold up. Finding others."))
+        is Live.Thought -> thought(event.text)
+        is Live.Landed -> closed().let { m ->
+            val aside = event.aside.trim()
+            val song = Feed.Song(event.pick)
+            m.add(if (aside.isEmpty() || Thinking.isMeta(aside)) listOf(song) else listOf(song, Feed.Para(aside, ref = "${event.pick.title} \u00B7 ${event.pick.artist}")))
+        }
+        is Live.Looking -> closed().add(listOf(Feed.Note(looking(event.artists))))
+        Live.Refill -> closed().add(listOf(Feed.Note("A few of those didn't hold up. Finding others."))).copy(refilling = true)
+    }
+
+    /** The answer is whole: the paragraph still arriving is finished, and [count] is what it came to. */
+    fun finished(count: Int): Making = closed().copy(ready = true, count = count)
+
+    private fun add(entries: List<Feed>) = copy(done = done + entries, chars = chars + entries.sumOf { it.units })
+
+    /** The thought still arriving, finished. */
+    private fun closed(): Making = if (raw.isBlank()) copy(raw = "") else thought("\n\n")
+
+    private fun thought(piece: String): Making {
+        if (chars >= MAX_CHARS) return this
+        val blocks = FeedBuilder.blocks(raw + piece)
+        val tail = blocks.lastOrNull()?.takeIf { !it.closed }
+        val entries = blocks.filter { it.closed }.mapNotNull(FeedBuilder::entry)
+        val next = when {
+            tail == null -> ""
+            tail.heading -> "**" + tail.raw
+            else -> tail.raw
+        }
+        return copy(raw = next).add(entries)
     }
 
     private fun looking(artists: List<String>): String {
@@ -93,10 +123,9 @@ data class Making(
         return if (artists.size > 3) "Looking up songs by $named and ${artists.size - 3} more." else "Looking up songs by $named."
     }
 
-    private fun say(line: String) = (thinking.trimEnd() + "\n" + line.trim() + "\n").takeLast(MAX_THINKING)
-
     private companion object {
-        const val MAX_THINKING = 6_000
+        /** A safety bound, far past any real answer. */
+        const val MAX_CHARS = 200_000
     }
 }
 
@@ -317,10 +346,11 @@ class MadeForYouViewModel @Inject constructor(
         removed = emptyList()
         playlistId = null
         // What is read is known before anything is asked, so the screen starts by saying it.
-        val reading = "Reading ${"%,d".format(read.liked)} likes and ${"%,d".format(read.plays)} plays.\n"
+        val reading = Feed.Note("Reading ${"%,d".format(read.liked)} likes and ${"%,d".format(read.plays)} plays.")
+        val title = if (surprise || s.ask.isBlank()) "Made for you" else s.ask.trim()
         _state.update {
             it.copy(
-                stage = Stage.Building, making = Making(thinking = reading, count = s.count), versions = emptyList(), at = 0, saved = false, opened = false, madeFree = s.free,
+                stage = Stage.Building, making = Making(done = listOf(reading), title = title, count = s.count), versions = emptyList(), at = 0, saved = false, opened = false, madeFree = s.free,
                 picking = false, message = null,
             )
         }
@@ -332,31 +362,24 @@ class MadeForYouViewModel @Inject constructor(
                 count = s.count, balance = s.balance.wire,
                 around = around.mapNotNull { src -> src.playlistId?.let { id -> aroundList(src.name, id) } },
             )
-            // Songs drop onto the pile one at a time, however fast they arrive; quicker once the answer is whole.
-            var whole = false
-            val pacer = launch {
-                while (true) {
-                    val m = _state.value.making
-                    if (m.shown < m.landed.size) {
-                        _state.update { it.copy(making = it.making.copy(shown = it.making.shown + 1)) }
-                        delay(if (whole) DROP_FAST_MS else DROP_MS)
-                    } else delay(50)
-                }
-            }
             val used = savedPlaylists.recentSongs().map { WireSong(it.title, it.artist, fromLibrary = !it.isNew) }
             val answer = made.make(read.text, brief, used, savedPlaylists.recentNotes()) { event -> _state.update { it.copy(making = it.making.after(event)) } }
-            whole = true
-            if (answer is Answer.Ok) withTimeoutOrNull(DRAIN_MS) { while (_state.value.making.let { it.shown < it.landed.size }) delay(50) }
-            pacer.cancel()
             when (answer) {
                 is Answer.Ok -> {
-                    _state.update { it.copy(stage = Stage.Result, versions = listOf(answer.value), at = 0, allowance = answer.value.allowance ?: it.allowance) }
+                    // The screen stays: its own pacing decides what is shown, and the playlist opens when the listener
+                    // does (or by itself once everything is read). The playlist is saved from here on.
+                    _state.update {
+                        it.copy(versions = listOf(answer.value), at = 0, allowance = answer.value.allowance ?: it.allowance, making = it.making.finished(answer.value.picks.size))
+                    }
                     keep()
                 }
                 else -> refused(answer, back = Stage.Ask)
             }
         }
     }
+
+    /** From the making screen, once the playlist is whole: its page. */
+    fun openPlaylist() = _state.update { if (it.stage == Stage.Building && it.making.ready && it.version != null) it.copy(stage = Stage.Result) else it }
 
     /** Some of a playlist's songs, for the request: enough to show what the playlist is. */
     private suspend fun aroundList(name: String, id: Long): AroundList? {
@@ -534,10 +557,6 @@ class MadeForYouViewModel @Inject constructor(
     companion object {
         private const val KEY_SEEN = "first_seen"
 
-        /** Between two songs dropping onto the pile; once the answer is whole; and how long the rest may take. */
-        private const val DROP_MS = 400L
-        private const val DROP_FAST_MS = 130L
-        private const val DRAIN_MS = 4_000L
         private const val MAX_ASK = 600
         private const val MAX_CHANGE = 400
         private const val MAX_AROUND = 8
