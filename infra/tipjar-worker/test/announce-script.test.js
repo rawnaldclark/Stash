@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BUILT_IN, KV_NAMESPACE_ID, UsageError, checkNamespace, run, tomlNamespaceId, weave } from "../scripts/announce.mjs";
+import { BUILT_IN, KV_NAMESPACE_ID, UsageError, checkNamespace, confirmWrite, isMissingKey, run, tomlNamespaceId, weave } from "../scripts/announce.mjs";
 
 /** An in-memory stand-in for the KV key and the public endpoint. */
 function rig(initial = null, today = "2026-12-12") {
@@ -94,6 +94,36 @@ test("list and preview", async () => {
     await run(["preview", "--app", "android"], r.io);
     assert.deepEqual(r.lines.slice(1), ["  -  Ann $5 - hi", "  >> A", "  -  Bo $10", "  >> A"]);
     assert.equal(r.state.writes, 0);
+});
+
+test("read-back after a write: a new key's first 404s are waited out, not reported as a failure", async () => {
+    const doc = seeded();
+    const notFound = () => Object.assign(new Error("Command failed"), { stderr: "Failed to fetch https://api.example/values/ticker_announcements - 404: Not Found", stdout: "" });
+    const waits = [];
+    const opts = { tries: 4, waitMs: 5, sleep: async (ms) => waits.push(ms) };
+    const answers = (list) => () => {
+        const a = list.shift();
+        if (a instanceof Error) throw a;
+        return a;
+    };
+
+    assert.equal(await confirmWrite(answers([notFound(), notFound(), JSON.stringify(doc)]), doc, opts), true);
+    assert.deepEqual(waits, [5, 5]);
+    // Never readable: says so (false) instead of failing; the write itself went through.
+    assert.equal(await confirmWrite(answers([notFound(), notFound(), notFound(), notFound()]), doc, opts), false);
+    // The previous value for a moment, then the new one.
+    assert.equal(await confirmWrite(answers([JSON.stringify({ announcements: [] }), JSON.stringify(doc)]), doc, opts), true);
+    // Still another value at the end, or a failure that isn't "no such key": an error.
+    await assert.rejects(confirmWrite(answers(Array(4).fill(JSON.stringify({ announcements: [] }))), doc, opts), /differs/);
+    await assert.rejects(confirmWrite(answers([Object.assign(new Error("x"), { stderr: "You are not logged in" })]), doc, opts), /reading it back failed/);
+});
+
+test("a missing key is told apart from a missing program or login", () => {
+    assert.equal(isMissingKey({ stderr: "… - 404: Not Found" }), true);
+    assert.equal(isMissingKey({ stdout: "Value not found" }), true);
+    assert.equal(isMissingKey({ stderr: "key not found [code: 10009]" }), true);
+    assert.equal(isMissingKey({ stderr: "npx: command not found" }), false);
+    assert.equal(isMissingKey({ stderr: "Not logged in." }), false);
 });
 
 test("weave: one announcement after every N supporters, leftovers at the end", () => {

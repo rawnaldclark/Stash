@@ -247,6 +247,38 @@ function wrangler(args) {
     return execFileSync("npx", ["wrangler", ...args], { cwd: join(here, ".."), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], shell });
 }
 
+/** wrangler's failure for a key that isn't there (the API's 404 / error 10009), as opposed to no login or no network. */
+export const isMissingKey = (err) => /404:? not found|value not found|10009/i.test(`${err?.stderr ?? ""}${err?.stdout ?? ""}${err?.message ?? ""}`);
+
+/**
+ * Reads the key back after a write. A key written for the first time can answer "not found" for a moment, so that
+ * is retried, not treated as a failure (the first `seed` did exactly this: the write landed and the script said it
+ * failed). True = the stored value is `doc`; false = still not readable after `tries`; throws when a different
+ * value comes back or the read fails for another reason.
+ */
+export async function confirmWrite(get, doc, { tries = 6, waitMs = 2000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+    const want = JSON.stringify(doc);
+    for (let i = 0; i < tries; i++) {
+        if (i) await sleep(waitMs);
+        let raw;
+        try {
+            raw = get();
+        } catch (err) {
+            if (isMissingKey(err)) continue;
+            throw new UsageError("the write went through, but reading it back failed; run `list` and check");
+        }
+        let back;
+        try {
+            back = JSON.stringify(JSON.parse(raw));
+        } catch {
+            back = null;
+        }
+        if (back === want) return true;
+        if (i === tries - 1) throw new UsageError("read-back differs from what was written; run `list` and check");
+    }
+    return false;
+}
+
 export function realIo() {
     checkNamespace(readFileSync(join(here, "..", "wrangler.toml"), "utf8"));
     const kv = (...a) => ["kv", "key", ...a, "--namespace-id", KV_NAMESPACE_ID, "--remote"];
@@ -258,7 +290,7 @@ export function realIo() {
             try {
                 raw = wrangler(kv("get", ANNOUNCEMENTS_KEY));
             } catch (err) {
-                if (/not found|10009/i.test(`${err.stderr}${err.stdout}`)) return null;
+                if (isMissingKey(err)) return null;
                 throw new UsageError("could not read the KV key (is wrangler logged in? `npx wrangler login`)");
             }
             const doc = JSON.parse(raw);
@@ -275,8 +307,8 @@ export function realIo() {
             } catch {
                 throw new UsageError("the KV write failed (is wrangler logged in on the main account?)");
             }
-            const back = JSON.parse(wrangler(kv("get", ANNOUNCEMENTS_KEY)));
-            if (JSON.stringify(back) !== JSON.stringify(doc)) throw new UsageError("read-back differs from what was written; run `list` and check");
+            const confirmed = await confirmWrite(() => wrangler(kv("get", ANNOUNCEMENTS_KEY)), doc);
+            if (!confirmed) console.log("written, but the key can't be read back yet (a new key can take a moment); run `list` in a minute to check.");
         },
         async supporters() {
             const j = await this.served();
