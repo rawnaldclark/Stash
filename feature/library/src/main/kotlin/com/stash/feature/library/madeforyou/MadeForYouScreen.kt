@@ -649,6 +649,7 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val followPx = with(density) { Pace.FOLLOW_DP.dp.toPx() }
+    val followMinPx = with(density) { 3.dp.toPx() }
     // Follows the newest line only while at (within 28 dp of) the bottom; scrolling back lets go until it is reached again.
     var follow by remember { mutableStateOf(true) }
     // Each frame redraws what the pacer shows.
@@ -665,7 +666,8 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
                 val away = listState.distanceBelow()
                 when {
                     listState.isScrollInProgress -> follow = away <= followPx
-                    follow -> if (away > 0f) listState.dispatchRawDelta(away)
+                    // Eased, so a thought that lands whole slides into view instead of jumping the story up.
+                    follow -> if (away > 0f) listState.dispatchRawDelta(if (reduced) away else minOf(away, maxOf(away * dt * FOLLOW_EASE, followMinPx)))
                     away <= followPx -> follow = true
                 }
                 // Done, everything read, nothing waiting and at the bottom: the playlist opens itself after a beat.
@@ -720,7 +722,10 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
                 LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = fade }.fadeEdges(top = STORY_FADE_TOP, bottom = STORY_FADE_BOTTOM), state = listState, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 22.dp)) {
                     items(story, key = { it.index }) { line ->
                         val typing = !reduced && line === story.last() && line.entry !is Feed.Note && (line.chars < line.entry.units || (line.entry as? Feed.Para)?.open == true)
-                        StoryLine(line, first = line === story.first(), current = line.index == lastText, typing = typing, blink = { blink })
+                        // A thought that lands whole fades in; one being typed starts from its first letter anyway.
+                        Box(if (reduced) Modifier else Modifier.animateItem(fadeInSpec = tween(LAND_FADE_MS), placementSpec = null, fadeOutSpec = null)) {
+                            StoryLine(line, first = line === story.first(), current = line.index == lastText, typing = typing, blink = { blink })
+                        }
                     }
                 }
                 if (!follow && docked) {
@@ -801,6 +806,12 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
         }
     }
 }
+
+/** How fast the story closes the distance to its newest line while following: this share of it per second. */
+private const val FOLLOW_EASE = 12f
+
+/** A line of the story fades in over this long. */
+private const val LAND_FADE_MS = 260
 
 /** One line of the story: the app's own note, a heading, a thought, or the thought a song carries (named by the song). */
 @Composable
