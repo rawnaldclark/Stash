@@ -3,6 +3,7 @@ package com.stash.baselineprofile
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -22,9 +23,11 @@ internal val TABS = listOf("Home", "Library", "Search", "Sync", "Settings")
 
 /**
  * Cold start to Home: Home is up when its tab bar is and its list has something to scroll.
- * The app's endless ticker keeps the screen busy, so nothing here waits for "idle".
+ * The app's endless ticker keeps the screen busy, so nothing here waits for "idle": UiAutomator's own wait before each
+ * find and click (10 s by default) is turned off, or every step would sit out the whole of it.
  */
 internal fun MacrobenchmarkScope.startToHome() {
+    Configurator.getInstance().waitForIdleTimeout = 0L
     pressHome()
     startActivityAndWait()
     device.wait(Until.hasObject(By.text("Home")), WAIT_MS)
