@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A song without a cover (and "Nothing playing"): the mini player's music note on the raised
-     surface, in the brand purple. Day/night through the colour resources. -->
+     surface, in the neutral accent. Day/night through the colour resources. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"

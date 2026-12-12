@@ -48,7 +48,7 @@ fun DayOfWeekPanel(
             Text(
                 text = stringResource(R.string.sync_schedule_repeat_on),
                 style = MaterialTheme.typography.labelSmall,
-                color = StashTheme.extendedColors.purpleLight,
+                color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(8.dp))
@@ -95,7 +95,7 @@ private fun DayCircle(label: String, on: Boolean, onToggle: (Boolean) -> Unit) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (on) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

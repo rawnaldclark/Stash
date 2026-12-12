@@ -39,7 +39,7 @@ data class WidgetAccents(
     val onAccentDark: Int,
 ) {
     companion object {
-        /** Stash purple: no song, no readable cover. */
+        /** The neutral idle look: no song, no readable cover. */
         val Brand: WidgetAccents = of(light = brandRoles(Ground.LIGHT), dark = brandRoles(Ground.DARK))
 
         fun of(light: AccentRoles, dark: AccentRoles) = WidgetAccents(
