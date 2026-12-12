@@ -57,3 +57,6 @@ include(":feature:listening")
 include(":feature:record")
 
 include(":data:soundcloud")
+
+// Records the app's Baseline Profile on a phone (app/src/main/baselineProfiles); never part of an ordinary build.
+include(":baselineprofile")

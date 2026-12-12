@@ -46,8 +46,19 @@ webkit = "1.17.0"
 # Home screen widget (Glance). 1.1.1 is the newest stable; its AARs need compileSdk 34 (minCompileSdk=34, checked
 # 2026-11-01) and pull nothing newer than this catalog already has. Check a 1.2.x AAR's minCompileSdk before moving.
 glance = "1.1.1"
+# Baseline Profile (app/src/main/baselineProfiles) and the :baselineprofile module that records it. profileinstaller
+# writes the profile at the first start of a sideloaded install (Compose brought 1.4.x in already; named so it stays).
+# Macrobenchmark 1.5.0 and UiAutomator 2.4.0 need compileSdk 34 and AGP 8.1.1 or newer (AAR metadata, 2026-12-12).
+profileinstaller = "1.4.1"
+benchmarkMacro = "1.5.0"
+uiautomator = "2.4.0"
+androidxTestExtJunit = "1.2.1"
 
 [libraries]
+androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
+androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacro" }
+androidx-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
 # Link Stash on the web: the QR scanner (CameraX + ZXing core, no Google Play services)
 camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
@@ -151,6 +162,7 @@ mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
+android-test = { id = "com.android.test", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
