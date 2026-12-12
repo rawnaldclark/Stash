@@ -200,7 +200,8 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
             Box(Modifier.fillMaxWidth().height(112.dp).background(Brush.verticalGradient(0f to Ink.copy(alpha = 0.82f), 0.55f to Ink.copy(alpha = 0.5f), 1f to Color.Transparent)))
         }
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 20.dp, top = 6.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (state.stage == Stage.Building) IconBtn(Icons.Filled.Close, "Stop", onClick = back) else IconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = back)
+            // Once the playlist is whole and saved there is nothing left to stop: it is the Result screen's Back.
+            if (state.stage == Stage.Building && !state.making.ready) IconBtn(Icons.Filled.Close, "Stop", onClick = back) else IconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = back)
             Spacer(Modifier.weight(1f))
             state.allowance?.takeIf { state.stage == Stage.Ask || state.stage == Stage.Result }?.let { a ->
                 val words = when {
