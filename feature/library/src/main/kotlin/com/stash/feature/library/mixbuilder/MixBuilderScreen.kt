@@ -83,6 +83,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.stash.core.data.mix.MixRecipeForm
+import com.stash.core.ui.ambient.atmosphereBackground
 import com.stash.core.ui.components.StashSwitch
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
@@ -270,7 +271,7 @@ fun MixBuilderScreen(
                 text = questionOf(step),
                 style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold, fontSize = 38.sp, lineHeight = 44.sp),
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
+                modifier = Modifier.padding(top = 4.dp, bottom = 0.dp),
             )
 
             // Say it: on a new mix's first question.
@@ -330,12 +331,8 @@ fun MixBuilderScreen(
     if (allGenres) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(onDismissRequest = { allGenres = false }, sheetState = sheet) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 24.dp),
-            ) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+              Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Text("All genres", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
                 Text(
                     text = "Pick one or two. A third takes the place of the first.",
@@ -360,10 +357,12 @@ fun MixBuilderScreen(
                         }
                     }
                 }
+              }
+                // Pinned under the list, so it is always on screen.
                 Button(
                     onClick = { allGenres = false },
                     modifier = Modifier
-                        .padding(top = 20.dp)
+                        .padding(top = 12.dp)
                         .fillMaxWidth()
                         .height(52.dp),
                     shape = RoundedCornerShape(26.dp),
@@ -391,8 +390,8 @@ private fun RecipeLine(state: MixBuilderUiState, onGo: (MixStep) -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .padding(vertical = 8.dp),
+            .heightIn(min = 52.dp)
+            .padding(vertical = 4.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -469,13 +468,13 @@ private fun FeelPane(state: MixBuilderUiState, vm: MixBuilderViewModel) {
             onClick = { vm.toggleMood(key) },
             top = top,
             bottom = bottom,
-            aspect = 0.8f,
+            aspect = 0.95f,
             modifier = modifier,
         ) {
             MoodEmblems[key]?.let { Icon(it, null, tint = Color.White, modifier = Modifier.align(Alignment.TopStart).padding(12.dp).size(26.dp)) }
             Text(
                 text = moodLabel(key),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -904,9 +903,10 @@ private fun GenreTileCard(
     val shape = RoundedCornerShape(18.dp)
     Box(
         modifier = modifier
-            .aspectRatio(0.88f)
+            .aspectRatio(1f)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            // A genre with no cover of yours takes the playing album's colour, as other art-less tiles do.
+            .atmosphereBackground(MaterialTheme.colorScheme.secondary)
             .border(
                 width = if (selected) 3.dp else 1.dp,
                 color = if (selected) TileWhite else Color.White.copy(alpha = 0.08f),
@@ -952,8 +952,9 @@ private fun GenreTileCard(
                     1 -> "1 of yours"
                     else -> "${tile.songs} of yours"
                 },
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.75f),
+                maxLines = 1,
             )
         }
     }

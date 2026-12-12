@@ -249,7 +249,7 @@ class MixBuilderViewModelTest {
     }
 
     @Test
-    fun `decades: one picks, a second stretches, an end comes off, the only one toggles off`() = runTest {
+    fun `decades - one picks, a second stretches, an end comes off, the only one toggles off`() = runTest {
         val vm = buildVm()
         fun years() = vm.uiState.value.form.eraStartYear to vm.uiState.value.form.eraEndYear
 
