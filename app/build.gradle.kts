@@ -423,6 +423,10 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.appcompat)
     implementation(libs.activity.compose)
+    // Writes the app's Baseline Profile (src/main/baselineProfiles, recorded with :baselineprofile) for ART at the
+    // first launch of an install that no store compiled (an APK from GitHub, a sideload). Named here, not only through
+    // Compose, so the profile never depends on what a library happens to pull in.
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.lifecycle.runtime.compose)
     // ProcessLifecycleOwner — used by StashApplication for its work on app
     // foreground/background transitions.

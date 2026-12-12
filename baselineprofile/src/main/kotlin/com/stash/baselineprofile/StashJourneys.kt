@@ -1,10 +1,10 @@
 package com.stash.baselineprofile
 
+import android.util.Log
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 
@@ -15,10 +15,11 @@ import androidx.test.uiautomator.Until
 internal val targetPackage: String
     get() = InstrumentationRegistry.getArguments().getString("targetAppId") ?: "com.stash.app.benchmark"
 
+private const val TAG = "StashJourneys"
 private const val WAIT_MS = 10_000L
 private const val SETTLE_MS = 1_500L
 
-/** The tab bar's tabs, by their label (every tab keeps its label in the semantics tree, shown or not). */
+/** The tab bar's tabs, left to right. */
 internal val TABS = listOf("Home", "Library", "Search", "Sync", "Settings")
 
 /**
@@ -36,10 +37,8 @@ internal fun MacrobenchmarkScope.startToHome() {
 
 /** Home's list down and back up, a fling at a time. */
 internal fun MacrobenchmarkScope.scrollHome() {
-    val list = device.findObject(By.scrollable(true)) ?: return
-    list.setGestureMarginPercentage(0.2f)
-    repeat(4) { list.fling(Direction.DOWN) }
-    repeat(4) { list.fling(Direction.UP) }
+    repeat(4) { flingScreen(down = true) }
+    repeat(4) { flingScreen(down = false) }
 }
 
 /** Every tab in turn, then Home again. */
@@ -50,9 +49,38 @@ internal fun MacrobenchmarkScope.switchTabs() {
     }
 }
 
+/**
+ * A tab, tapped by its place: the bar's five tabs share its width equally. Not found by label: only the open tab's
+ * label is drawn (UiAutomator doesn't see a transparent one), and the screen redraws all the time, so a found object
+ * often goes stale before it is tapped.
+ */
 internal fun MacrobenchmarkScope.openTab(label: String) {
-    tabBarItem(label)?.click()
+    val i = TABS.indexOf(label)
+    device.click(device.displayWidth * (2 * i + 1) / (2 * TABS.size), tabBarY())
     device.waitForIdleQuietly()
+}
+
+/**
+ * Where to tap the tab bar: the height of the open tab's label, read once (at the start, Home is open), else where the
+ * bar sits on a Pixel 5 (2,120 of 2,340 px).
+ */
+private fun MacrobenchmarkScope.tabBarY(): Int {
+    barY?.let { return it }
+    val bottom = device.displayHeight * 7 / 8
+    val found = runCatching {
+        TABS.firstNotNullOfOrNull { label ->
+            device.findObjects(By.text(label)).map { it.visibleBounds.centerY() }.firstOrNull { it > bottom }
+        }
+    }.getOrNull()
+    Log.d(TAG, "tab bar at y=${found ?: "(not found)"}")
+    return (found ?: (device.displayHeight * 906 / 1000)).also { if (found != null) barY = it }
+}
+
+private var barY: Int? = null
+
+/** Runs one journey; a screen that changed under it (a stale object, a missing view) ends that journey, not the run. */
+internal inline fun MacrobenchmarkScope.journey(name: String, block: MacrobenchmarkScope.() -> Unit) {
+    runCatching { block() }.onFailure { Log.w(TAG, "journey $name cut short: $it") }
 }
 
 /**
@@ -61,18 +89,14 @@ internal fun MacrobenchmarkScope.openTab(label: String) {
  */
 internal fun MacrobenchmarkScope.openLibraryPlaylist() {
     openTab("Library")
-    device.findObject(By.text("Playlists"))?.click()
+    device.findObject(By.text("Playlists"))?.click() ?: return
     Thread.sleep(SETTLE_MS)
     val list = device.wait(Until.findObject(By.scrollable(true)), WAIT_MS) ?: return
     // The first card under the chips row: the first clickable inside the list.
-    val first = list.findObjects(By.clickable(true)).firstOrNull { it.visibleBounds.height() > 100 } ?: return
-    first.click()
+    if (!clickFirstCard(list)) return
     Thread.sleep(SETTLE_MS)
-    device.wait(Until.findObject(By.scrollable(true)), WAIT_MS)?.let { tracks ->
-        tracks.setGestureMarginPercentage(0.2f)
-        repeat(3) { tracks.fling(Direction.DOWN) }
-        repeat(3) { tracks.fling(Direction.UP) }
-    }
+    repeat(3) { flingScreen(down = true) }
+    repeat(3) { flingScreen(down = false) }
     device.pressBack()
     Thread.sleep(SETTLE_MS)
 }
@@ -87,14 +111,10 @@ internal fun MacrobenchmarkScope.openArtistPage() {
     device.findObject(By.text("Artists"))?.click() ?: return
     Thread.sleep(SETTLE_MS)
     val list = device.wait(Until.findObject(By.scrollable(true)), WAIT_MS) ?: return
-    val first = list.findObjects(By.clickable(true)).firstOrNull { it.visibleBounds.height() > 100 } ?: return
-    first.click()
+    if (!clickFirstCard(list)) return
     Thread.sleep(SETTLE_MS)
-    device.wait(Until.findObject(By.scrollable(true)), WAIT_MS)?.let { page ->
-        page.setGestureMarginPercentage(0.2f)
-        repeat(2) { page.fling(Direction.DOWN) }
-        repeat(2) { page.fling(Direction.UP) }
-    }
+    repeat(2) { flingScreen(down = true) }
+    repeat(2) { flingScreen(down = false) }
     device.pressBack()
     Thread.sleep(SETTLE_MS)
 }
@@ -106,26 +126,41 @@ internal fun MacrobenchmarkScope.openArtistPage() {
 internal fun MacrobenchmarkScope.openNowPlaying() {
     openTab("Home")
     val mini = miniPlayer() ?: return
-    mini.click()
+    if (runCatching { mini.click() }.isFailure) return
     Thread.sleep(SETTLE_MS * 2)
     device.pressBack()
     Thread.sleep(SETTLE_MS)
 }
 
-/** A tab of the tab bar: the selectable in the bottom eighth of the screen whose merged label is [label]. */
-private fun MacrobenchmarkScope.tabBarItem(label: String): UiObject2? {
-    val bottom = device.displayHeight * 7 / 8
-    return device.findObjects(By.text(label)).firstOrNull { it.visibleBounds.centerY() > bottom }
-        ?: device.findObjects(By.desc(label)).firstOrNull { it.visibleBounds.centerY() > bottom }
-}
-
-/** The mini player: the wide clickable sitting just above the tab bar. */
+/** The mini player: the wide clickable whose bottom sits within an eighth of the screen above the tab bar. */
 private fun MacrobenchmarkScope.miniPlayer(): UiObject2? {
-    val tabTop = tabBarItem("Home")?.visibleBounds?.top ?: return null
+    val barY = tabBarY()
     return device.findObjects(By.clickable(true)).firstOrNull { o ->
         val b = o.visibleBounds
-        b.bottom in (tabTop - 40)..(tabTop + 10) && b.width() > device.displayWidth / 2 && b.height() in 100..400
+        b.bottom in (barY - device.displayHeight / 8)..barY && b.width() > device.displayWidth / 2 && b.height() in 100..400
     }
 }
 
 private fun androidx.test.uiautomator.UiDevice.waitForIdleQuietly() = waitForIdle(SETTLE_MS)
+
+/**
+ * A fling on the middle of the screen, above the mini player: [down] scrolls the content down. By coordinates, not on a
+ * found list: Home's list is replaced as its content comes in, and a found object then goes stale under the fling.
+ */
+private fun MacrobenchmarkScope.flingScreen(down: Boolean) {
+    val x = device.displayWidth / 2
+    val top = device.displayHeight / 4
+    val bottom = device.displayHeight * 5 / 8
+    if (down) device.swipe(x, bottom, x, top, FLING_STEPS) else device.swipe(x, top, x, bottom, FLING_STEPS)
+    Thread.sleep(FLING_PAUSE_MS)
+}
+
+/** Clicks the first card (a clickable taller than a chip) in [list]; false when there is none or it went stale. */
+private fun clickFirstCard(list: UiObject2): Boolean = runCatching {
+    val first = list.findObjects(By.clickable(true)).firstOrNull { it.visibleBounds.height() > 100 } ?: return false
+    first.click()
+}.isSuccess
+
+/** About 5 ms a step: a quick swipe, which the list takes as a fling. */
+private const val FLING_STEPS = 8
+private const val FLING_PAUSE_MS = 500L
