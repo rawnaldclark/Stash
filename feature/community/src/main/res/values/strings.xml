@@ -10,6 +10,8 @@
     <string name="community_segment_top">Top this week</string>
     <!-- The Top list when fewer than 5 posts went up this week, so it shows every live post by votes -->
     <string name="community_segment_top_all">Top</string>
+    <!-- Small label on See all > Top, above the posts older than this week (shown after the week's chart) -->
+    <string name="community_earlier">Earlier</string>
     <string name="community_segment_new">New</string>
     <string name="community_segment_mine">Your posts</string>
     <!-- Over the most voted post, on Home and on See all -->

@@ -80,9 +80,9 @@ class CommunityUiTest {
         assertThat(topChart(listOf(ahead, a, b, d, e), now).thisWeek).isTrue()
     }
 
-    @Test fun `Top makes the chart's number one the hero and ranks the rest from 2`() {
+    @Test fun `Top makes the chart's number one the hero, ranks the rest from 2, and ends with the older post`() {
         assertThat(listUi(UiState(tab = Tab.ALL, posts = hot), Segment.TOP, now)).isEqualTo(
-            ListUi.Ready(hero = b, rows = listOf(RankedPost(2, a), RankedPost(3, f), RankedPost(4, e), RankedPost(5, d))),
+            ListUi.Ready(hero = b, rows = listOf(RankedPost(2, a), RankedPost(3, f), RankedPost(4, e), RankedPost(5, d)), earlier = listOf(c)),
         )
     }
 
@@ -97,6 +97,45 @@ class CommunityUiTest {
         val ui = listUi(UiState(tab = Tab.HOME, posts = listOf(d, c)), segment = null, now = now) as ListUi.Ready
         assertThat(ui.hero).isEqualTo(c)
         assertThat(ui.thisWeek).isFalse()
+    }
+
+    @Test fun `Top continues with the older posts under Earlier, in the chart's order, none twice`() {
+        // c is 10 days old (score 5); g (score 0) and h (score 5, the same as c but older) are older still.
+        val g = post("GGGGGGGG", age = 20 * day, up = 1)
+        val h = post("HHHHHHHH", age = 30 * day, up = 6)
+        val ui = listUi(UiState(tab = Tab.ALL, posts = hot + g + h), Segment.TOP, now) as ListUi.Ready
+        assertThat(ui.thisWeek).isTrue()
+        assertThat(ui.earlier).containsExactly(c, h, g).inOrder()
+        assertThat(ui.chartPosts()).containsExactly(b, a, f, e, d).inOrder()
+        val shown = ui.chartPosts() + ui.earlier
+        assertThat(shown.map { it.id }).containsNoDuplicates()
+        assertThat(shown).containsExactlyElementsIn(hot + g + h)
+    }
+
+    @Test fun `with fewer than five posts this week Top shows every post and has no Earlier part`() {
+        val ui = listUi(UiState(tab = Tab.ALL, posts = listOf(d, b, a, c)), Segment.TOP, now) as ListUi.Ready
+        assertThat(ui.thisWeek).isFalse()
+        assertThat(ui.earlier).isEmpty()
+        assertThat(ui.chartPosts()).containsExactly(c, b, a, d).inOrder()
+    }
+
+    @Test fun `Home never has an Earlier part`() {
+        val old = post("GGGGGGGG", age = 20 * day)
+        val home = listUi(UiState(tab = Tab.HOME, posts = hot + old), segment = null, now = now) as ListUi.Ready
+        assertThat(home.earlier).isEmpty()
+        assertThat(home.chartPosts()).hasSize(5)
+    }
+
+    @Test fun `New and Your posts have no Earlier part`() {
+        assertThat((listUi(UiState(tab = Tab.ALL, posts = hot), Segment.NEW, now) as ListUi.Ready).earlier).isEmpty()
+        assertThat((listUi(UiState(tab = Tab.MINE, posts = hot), Segment.MINE, now) as ListUi.Ready).earlier).isEmpty()
+    }
+
+    @Test fun `a post dated ahead of the clock is this week's, not Earlier`() {
+        val ahead = post("GGGGGGGG", age = -hour, up = 0)
+        val ui = listUi(UiState(tab = Tab.ALL, posts = hot + ahead), Segment.TOP, now) as ListUi.Ready
+        assertThat(ui.chartPosts()).contains(ahead)
+        assertThat(ui.earlier).containsExactly(c)
     }
 
     @Test fun `New is every post newest first, with no hero and no ranks`() {
