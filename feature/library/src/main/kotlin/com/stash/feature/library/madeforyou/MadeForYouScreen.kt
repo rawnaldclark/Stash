@@ -111,6 +111,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.icons.BotMood
+import com.stash.core.ui.icons.StashBotFace
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -250,7 +252,7 @@ private fun Offer(state: MadeForYouUiState, vm: MadeForYouViewModel) {
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 76.dp)) {
         val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)
         if (state.offer == OfferWhy.Gate) {
-            Kick("Stash Bot · for supporters")
+            BotKick("Stash Bot · for supporters")
             Text("Playlists made from how you listen", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             Text(
                 "Say what you want to hear, or let it choose. Opus reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.",
@@ -361,7 +363,7 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 76.dp)) {
             // A free playlist is not Opus's, so nothing on a free listener's screens says it is.
-            Kick(if (state.free) "Stash Bot" else "Stash Bot · Claude Opus 5.5")
+            BotKick(if (state.free) "Stash Bot" else "Stash Bot · Claude Opus 5.5")
             Text("What do you want to hear?", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             val style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
             BasicTextField(
@@ -604,7 +606,7 @@ private fun Making(state: MadeForYouUiState) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 66.dp)) {
-            Kick(phase, Modifier.semantics { heading() })
+            BotKick(phase, Modifier.semantics { heading() }, mood = if (count > 0 && landed.size >= count) BotMood.Done else BotMood.Thinking, size = 44.dp)
             Text(before, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp), color = paper(0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp).height(20.dp))
             Text(
                 buildAnnotatedString {
@@ -917,6 +919,15 @@ private fun huge(): TextStyle = MaterialTheme.typography.headlineLarge.copy(font
 @Composable
 private fun Kick(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 2.2.sp), color = Soft, modifier = modifier)
+}
+
+/** The kicker with Stash Bot's face beside it, in the colour of the album playing. The text beside it says the name, so the face is decoration. */
+@Composable
+private fun BotKick(text: String, modifier: Modifier = Modifier, mood: BotMood = BotMood.Idle, size: Dp = 52.dp) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        StashBotFace(mood = mood, size = size)
+        Kick(text, modifier)
+    }
 }
 
 @Composable
