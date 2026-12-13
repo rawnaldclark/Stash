@@ -168,7 +168,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_share_diagnostics_bundle), SettingsPage.ABOUT, listOf("logs", "bug", "report", "problem"), key = SettingsKey.DIAGNOSTICS),
         SettingsSearchEntry(s(R.string.settings_share_latest_crash), SettingsPage.ABOUT, listOf("crash", "bug"), key = SettingsKey.LATEST_CRASH),
         SettingsSearchEntry(s(R.string.settings_license_label), SettingsPage.ABOUT, listOf("open source"), key = SettingsKey.LICENSE),
-        SettingsSearchEntry(s(R.string.settings_open_source_notices), SettingsPage.ABOUT, listOf("licenses", "licences", "third party", "signalsmith", "mit"), key = SettingsKey.OPEN_SOURCE_NOTICES),
+        SettingsSearchEntry(s(R.string.settings_open_source_notices), SettingsPage.ABOUT, listOf("licenses", "licences", "third party", "signalsmith", "mit", "ffmpeg", "gpl", "jellyfin"), key = SettingsKey.OPEN_SOURCE_NOTICES),
         SettingsSearchEntry(s(R.string.settings_about_star), SettingsPage.ABOUT, listOf("star", "github", "source code", "repository"), key = SettingsKey.ABOUT_STAR),
     )
 }
