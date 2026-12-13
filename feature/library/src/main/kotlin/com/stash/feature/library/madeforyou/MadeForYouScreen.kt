@@ -278,7 +278,7 @@ private fun Offer(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             BotKick("Stash Bot · for supporters")
             Text("Playlists made from how you listen", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             Text(
-                "Say what you want to hear, or let it choose. Opus reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.",
+                "Say what you want to hear, or let it choose. Stash Bot reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.",
                 style = body, color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
             )
             Text("Supporters get about 40 playlists a month.", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper, modifier = Modifier.padding(top = 14.dp))
@@ -934,7 +934,7 @@ private fun Playlist(state: MadeForYouUiState, vm: MadeForYouViewModel, onOpenHo
                     modifier = Modifier.weight(1f).semantics { contentDescription = "Ask Stash Bot for a change" },
                     decorationBox = { inner ->
                         Box {
-                            if (state.draft.isEmpty()) Text(if (state.changing) "Changing it…" else "Ask Opus for a change", style = style, color = paper(0.62f))
+                            if (state.draft.isEmpty()) Text(if (state.changing) "Changing it…" else "Ask Stash Bot for a change", style = style, color = paper(0.62f))
                             inner()
                         }
                     },
