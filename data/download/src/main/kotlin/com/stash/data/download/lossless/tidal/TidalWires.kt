@@ -64,7 +64,7 @@ class TidalWires @Inject constructor(
     /** Where a lookup goes, before it is bound to a wire. */
     sealed interface Route {
         data class Relay(val relay: TidalRelay) : Route {
-            override fun toString(): String = "Relay(userOwned=${relay.userOwned}, account=${relay.account != null})"
+            override fun toString(): String = "Relay(userOwned=${relay.userOwned})"
         }
 
         data class Addon(val addon: InstalledAddon) : Route
