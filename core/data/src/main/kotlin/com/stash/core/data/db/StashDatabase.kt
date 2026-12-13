@@ -2098,11 +2098,15 @@ abstract class StashDatabase : RoomDatabase() {
             }
         }
 
+        /** v83 -> v84: `lyrics.credit_provider`, nullable; added only when missing. */
         val MIGRATION_83_84 = object : Migration(83, 84) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 if (!db.hasColumn("lyrics", "credit_provider")) {
                     db.execSQL("ALTER TABLE `lyrics` ADD COLUMN `credit_provider` TEXT")
                 }
+            }
+        }
+
         /**
          * v81 -> v82, recommendations v2 (design 2026-12-04): the `artist_family` cache, and four columns on
          * `stash_mix_recipes`. Every existing recipe becomes `algo` 1 (the classic builder), so no mix changes
