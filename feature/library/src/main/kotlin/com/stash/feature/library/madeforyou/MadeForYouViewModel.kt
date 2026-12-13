@@ -77,6 +77,8 @@ data class Making(
     val refilling: Boolean = false,
     val ready: Boolean = false,
     val count: Int = Brief.DEFAULT_COUNT,
+    /** A change to a playlist already made, not a first playlist: stopping it goes back to that playlist. */
+    val change: Boolean = false,
     /** Characters of text in [done], kept to a large safety bound. */
     private val chars: Int = done.sumOf { it.units },
 ) {
@@ -389,22 +391,34 @@ class MadeForYouViewModel @Inject constructor(
         return AroundList(name, songs).takeIf { songs.isNotEmpty() }
     }
 
-    /** Asks for [text] to be done to the shown version; later versions are dropped, as with an undo history. */
+    /**
+     * Asks for [text] to be done to the shown version; later versions are dropped, as with an undo history. It is
+     * made on the making screen, as a first playlist is: the thinking, and the playlist filling again.
+     */
     fun change(text: String) {
         val s = _state.value
         val read = s.read ?: return
         val current = s.version ?: return
         val ask = text.trim()
-        if (ask.isEmpty() || s.changing || s.free) return
-        _state.update { it.copy(changing = true, draft = "", message = null) }
+        if (ask.isEmpty() || s.changing || s.free || work?.isActive == true) return
+        val from = Feed.Note("Starting from the ${songs(current.picks.size)} in ${current.name}.")
+        _state.update {
+            it.copy(stage = Stage.Building, making = Making(done = listOf(from), title = ask, count = current.picks.size, change = true), changing = true, draft = "", message = null)
+        }
         work = viewModelScope.launch {
-            when (val answer = made.change(read.text, brief, current, ask, removed)) {
+            when (val answer = made.change(read.text, brief, current, ask, removed) { event -> _state.update { it.copy(making = it.making.after(event)) } }) {
                 is Answer.Ok -> {
                     // The playlist keeps the name it was given first; a change to its songs is not a new playlist.
                     val v = answer.value.let {
                         it.copy(name = current.name, note = it.note.ifBlank { current.note }, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase))
                     }
-                    _state.update { it.copy(changing = false, versions = it.versions.take(it.at + 1) + v, at = it.at + 1, saved = false, allowance = v.allowance ?: it.allowance) }
+                    // As with a first playlist the screen stays, and the playlist opens when the listener does.
+                    _state.update {
+                        it.copy(
+                            changing = false, versions = it.versions.take(it.at + 1) + v, at = it.at + 1, saved = false, allowance = v.allowance ?: it.allowance,
+                            making = it.making.finished(v.picks.size),
+                        )
+                    }
                     keep()
                 }
                 else -> refused(answer, back = Stage.Result)
@@ -494,9 +508,13 @@ class MadeForYouViewModel @Inject constructor(
     private var keeping: Job? = null
     private var keepAgain = false
 
+    /** Back from the playlist or the making screen. A change that is stopped, or left once made, goes back to its playlist. */
     fun backToAsk() {
         work?.cancel()
-        _state.update { it.copy(stage = Stage.Ask, changing = false) }
+        _state.update {
+            if (it.stage == Stage.Building && it.making.change && it.version != null) it.copy(stage = Stage.Result, changing = false)
+            else it.copy(stage = Stage.Ask, changing = false)
+        }
     }
 
     // ── The supporter claim, for someone who already supports Stash ─────────────────────────────

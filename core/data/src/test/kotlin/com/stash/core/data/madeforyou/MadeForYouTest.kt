@@ -106,6 +106,8 @@ class MadeForYouTest {
         ), null)
         val removed = listOf(Pick("Sugar", "A", "", isNew = true))
         server.enqueue(answer(song("Halah", true, "rewritten"), song("Alison", false, "rewritten"), song("Sugar", false), song("Katy Song", false), did = "Added a slower one"))
+        // So short a playlist is asked for a top-up; it is refused here at once (left unanswered, the test waited two minutes).
+        server.enqueue(MockResponse().setResponseCode(502).setBody("""{"error":"ai_failed"}"""))
 
         val v = (made.change("the summary of listening, long enough", brief, current, "Calmer", removed) as Answer.Ok).value
 
@@ -198,6 +200,47 @@ class MadeForYouTest {
         assertThat(landed[0].aside).isEqualTo("Starting where you loop.")
         assertThat(landed[1].pick.art).isEqualTo("https://art/Alison")
         assertThat(looked).containsExactly("Nope", "Alison") // each looked up once, as it arrived
+        assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    @Test fun `a change made live tells its thinking and each song, and keeps untouched songs as they were`() = runBlocking {
+        val current = Version("Low Lamps", "", listOf(
+            Pick("Halah", "A", "the first line", isNew = false, trackId = 1, art = "art-1"),
+            Pick("Alison", "A", "kept line", isNew = true, art = "https://art/Alison"),
+        ) + (1..6).map { Pick("Old $it", "A", "", isNew = false, trackId = 10L + it) }, null)
+        val removed = listOf(Pick("Sugar", "A", "", isNew = true))
+        // Long enough that nothing is asked for a second time.
+        val rest = (1..6).map { song("Old $it", true) }
+        val whole = """{"name":"Other","note":"n","did":"Added a slower one","songs":[${(listOf(song("Halah", true, "rewritten"), song("Sugar", false), song("Alison", false, "rewritten")) + rest + song("Katy Song", false)).joinToString(",")}]}"""
+        server.enqueue(
+            stream(
+                "start" to "{}",
+                "thought" to """{"text":"It wants something slower at the end. "}""",
+                "song" to song("Halah", true, "rewritten"),
+                "song" to song("Sugar", false),
+                "song" to song("Alison", false, "rewritten"),
+                *rest.map { "song" to it }.toTypedArray(),
+                "song" to song("Katy Song", false).replace("}", ""","aside":"The slow one, last."}"""),
+                "done" to whole,
+            ),
+        )
+        val heard = java.util.Collections.synchronizedList(ArrayList<Live>())
+
+        val v = (made.change("the summary of listening, long enough", brief, current, "Slower at the end", removed) { heard += it } as Answer.Ok).value
+
+        val asked = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertThat(asked.getHeader("Accept")).isEqualTo("text/event-stream")
+        assertThat(asked.body.readUtf8()).contains(""""change":"Slower at the end"""")
+        assertThat(heard.filterIsInstance<Live.Thought>().map { it.text }).containsExactly("It wants something slower at the end. ")
+        val landed = heard.filterIsInstance<Live.Landed>()
+        // The one taken out by hand never lands; the kept ones land as they were.
+        assertThat(landed.map { it.pick.title }).containsExactly("Halah", "Alison", "Old 1", "Old 2", "Old 3", "Old 4", "Old 5", "Old 6", "Katy Song").inOrder()
+        assertThat(landed[0].pick.why).isEqualTo("the first line")
+        assertThat(landed.last().aside).isEqualTo("The slow one, last.")
+        assertThat(v.did).isEqualTo("Added a slower one")
+        assertThat(v.picks.map { it.title }).containsExactly("Halah", "Alison", "Old 1", "Old 2", "Old 3", "Old 4", "Old 5", "Old 6", "Katy Song").inOrder()
+        assertThat(v.picks.take(2).map { it.why }).containsExactly("the first line", "kept line").inOrder()
+        assertThat(looked).containsExactly("Katy Song")
         assertThat(server.requestCount).isEqualTo(1)
     }
 

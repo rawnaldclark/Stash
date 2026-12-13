@@ -177,13 +177,14 @@ class MadeForYou(
 
     /**
      * [current] after [change]. [removed] is every song the listener took out by hand so far; it never comes back.
-     * A song the change leaves alone keeps its line and cover.
+     * A song the change leaves alone keeps its line and cover. With [live], it is told what happens while the
+     * change is made, as a first playlist is.
      */
-    suspend fun change(profile: String, brief: Brief, current: Version, change: String, removed: List<Pick>): Answer<Version> =
+    suspend fun change(profile: String, brief: Brief, current: Version, change: String, removed: List<Pick>, live: ((Live) -> Unit)? = null): Answer<Version> =
         ask(
             profile, brief,
             request(profile, brief).copy(prior = current.picks.map(::wire), change = change, removed = removed.map(::wire)),
-            known = current.picks.associateBy { it.key }, removed = removed,
+            known = current.picks.associateBy { it.key }, removed = removed, live = live,
         )
 
     private suspend fun ask(
