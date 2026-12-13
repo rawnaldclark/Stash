@@ -4,7 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.madeforyou.Pick
 import org.junit.Test
 
-/** The making screen's pacing: what is shown is a prefix of what arrived, and never faster than a reader. */
+/** The making screen's pacing: what is shown is a prefix of what arrived, typed no faster than can be followed, and never left far behind. */
 class PacerTest {
 
     private val sentence = "Their late listening leans hard on Mazzy Star, with Cigarettes After Sex right beside it."
@@ -40,29 +40,101 @@ class PacerTest {
         assertThat(pacer.caughtUp(feed)).isTrue()
     }
 
-    @Test fun the_average_never_beats_thirty_characters_a_second() {
-        // A great deal arrives at once, so the catch-up is as fast as it ever gets.
-        val feed = List(60) { para(4) }
+    @Test fun typing_never_beats_seventy_five_characters_a_second() {
+        // One very long thought arrives at once: nothing can land whole, so this is typing at its fastest.
+        val feed = listOf(para(240))
         val pacer = Pacer(reduced = false)
         var t = 0f
-        while (t < 300f) {
+        while (t < 200f) {
             pacer.step(1f / 60f, feed)
             t += 1f / 60f
-            // The clocks are 30 a second at most; typing may be one lead ahead of the reader.
-            assertThat(pacer.shown).isAtMost(30f * t + Pace.LEAD + 1f)
+            // The clocks are 75 a second at most; typing may be one lead ahead of the reader.
+            assertThat(pacer.shown).isAtMost(75f * t + Pace.LEAD + 1f)
+            if (t < 100f) assertThat(pacer.speed).isEqualTo(Pace.CATCH_MAX)
         }
-        assertThat(pacer.speed).isEqualTo(Pace.CATCH_MAX)
-        assertThat(pacer.shown / t).isAtMost(30.5f)
+        assertThat(pacer.landed).isEqualTo(0)
+        assertThat(pacer.shown / t).isAtMost(75.5f)
     }
 
     @Test fun it_types_at_the_readers_pace_when_nothing_is_behind() {
-        val feed = listOf(para(4))
+        // One sentence: under five seconds of reading, so nothing hurries.
+        val feed = listOf(para(1))
         val pacer = Pacer(reduced = false)
-        run(pacer, feed, 20f)
-        // Four sentences (under 15 s of reading) are all on screen within twenty seconds, at the reader's pace.
-        assertThat(pacer.shown).isAtMost(24f * 20f + Pace.LEAD + 1f)
-        assertThat(pacer.shown).isAtLeast(24f * 20f * 0.6f)
-        assertThat(pacer.speed).isEqualTo(1f)
+        run(pacer, feed, 1f) { assertThat(pacer.speed).isEqualTo(1f) }
+        assertThat(pacer.shown).isAtMost(Pace.TYPE_CPS + 1f)
+        assertThat(pacer.shown).isAtLeast(Pace.READ_CPS * 0.6f)
+        run(pacer, feed, 4f)
+        assertThat(pacer.caughtUp(feed)).isTrue()
+        assertThat(pacer.landed).isEqualTo(0)
+    }
+
+    @Test fun a_calm_run_is_typed_all_the_way() {
+        // A two-sentence thought every five seconds for a minute (35 characters a second): typing keeps up.
+        val all = List(12) { para(2) }
+        val pacer = Pacer(reduced = false)
+        var t = 0f
+        var worst = 0
+        while (t < 60f) {
+            val feed = all.take((t / 5f).toInt() + 1)
+            pacer.step(1f / 60f, feed)
+            worst = maxOf(worst, pacer.waitingThoughts(feed))
+            t += 1f / 60f
+        }
+        assertThat(pacer.landed).isEqualTo(0)
+        assertThat(worst).isAtMost(1)
+        // Done with the answer: the story is whole within a few seconds.
+        var after = 0f
+        while (!pacer.caughtUp(all) && after < 10f) { pacer.step(1f / 60f, all, fast = true); after += 1f / 60f }
+        assertThat(after).isAtMost(1f)
+    }
+
+    @Test fun a_heavy_run_is_never_far_behind_and_is_done_with_the_playlist() {
+        // A three-sentence thought every second and a half for a minute (about 180 characters a second): far more
+        // than can be typed. The story stays within a few thoughts of the model, and is whole soon after the answer.
+        val all = List(40) { para(3) }
+        val pacer = Pacer(reduced = false)
+        var t = 0f
+        while (t < 60f) {
+            val feed = all.take((t / 1.5f).toInt() + 1)
+            pacer.step(1f / 60f, feed)
+            assertThat(pacer.waitingThoughts(feed)).isAtMost(Pace.MAX_WAITING + 1)
+            t += 1f / 60f
+        }
+        // Some were typed, the rest landed whole.
+        assertThat(pacer.landed).isGreaterThan(5)
+        assertThat(pacer.landed).isLessThan(40)
+        var after = 0f
+        while (!pacer.caughtUp(all) && after < 10f) { pacer.step(1f / 60f, all, fast = true); after += 1f / 60f }
+        assertThat(after).isAtMost(Pace.LAND_FAST_S * (Pace.MAX_WAITING + 2))
+    }
+
+    @Test fun once_the_answer_is_whole_nine_waiting_thoughts_land_in_about_two_seconds() {
+        val feed = List(10) { para(3) }
+        val pacer = Pacer(reduced = false)
+        // The first is being written when the answer is done; nine wait behind it.
+        pacer.step(1f / 60f, feed.take(1))
+        var t = 0f
+        val lengths = sortedSetOf<Int>()
+        while (!pacer.caughtUp(feed) && t < 30f) {
+            pacer.step(1f / 60f, feed, fast = true)
+            lengths += pacer.shown.toInt()
+            t += 1f / 60f
+        }
+        assertThat(t).isAtMost(2.4f)
+        // Whole thoughts, one after another: every length shown is the end of a thought.
+        val ends = feed.runningFold(0) { sum, f -> sum + f.units }.toSet()
+        assertThat(ends).containsAtLeastElementsIn(lengths.filter { it > 1 })
+    }
+
+    @Test fun a_thought_still_arriving_is_typed_not_landed() {
+        val feed = List(6) { para(2) } + para(2, open = true)
+        val pacer = Pacer(reduced = false)
+        // The closed ones land (the answer is whole in this test only to force it), then the open one is typed.
+        var t = 0f
+        while (t < 1.6f) { pacer.step(1f / 60f, feed, fast = true); t += 1f / 60f }
+        assertThat(pacer.landed).isEqualTo(6)
+        val open = pacer.visible(feed).last()
+        assertThat(open.chars).isLessThan(open.entry.units)
     }
 
     @Test fun show_now_reveals_everything_that_has_arrived() {
@@ -83,15 +155,15 @@ class PacerTest {
         var stoppedAt = -1f
         var held = 0
         var last = -1f
-        // 45 a second: the first sentence (15 characters) is whole after a third of a second.
+        // 54 a second: the first sentence (15 characters) is whole after a bit over a quarter of a second.
         run(pacer, listOf(two), 2f) {
             if (pacer.shown == 15f && stoppedAt < 0) stoppedAt = it
             if (pacer.shown == last && pacer.shown == 15f) held++
             last = pacer.shown
         }
         assertThat(stoppedAt).isGreaterThan(0f)
-        // 0.28 s at 60 frames a second is about 16 frames standing still at the full stop.
-        assertThat(held).isAtLeast(12)
+        // 0.24 s at 60 frames a second is about 14 frames standing still at the full stop.
+        assertThat(held).isAtLeast(10)
     }
 
     @Test fun it_pauses_after_a_paragraph_longer_than_after_a_sentence() {
@@ -102,8 +174,8 @@ class PacerTest {
         run(pacer, feed, 3f) {
             if (pacer.shown == 6f) { held++; if (at < 0) at = it }
         }
-        // 0.6 s at 60 frames a second is about 36 frames.
-        assertThat(held).isAtLeast(30)
+        // 0.5 s at 60 frames a second is about 30 frames.
+        assertThat(held).isAtLeast(25)
     }
 
     @Test fun it_waits_while_the_paragraph_is_still_arriving() {
@@ -114,13 +186,13 @@ class PacerTest {
         assertThat(pacer.shown).isEqualTo(open[0].units.toFloat())
     }
 
-    @Test fun catching_up_is_capped_at_one_and_a_quarter() {
+    @Test fun catching_up_is_capped_at_two_and_a_half_times() {
         val pacer = Pacer(reduced = false)
         val huge = listOf<Feed>(Feed.Para("x".repeat(50_000)))
         pacer.step(0.016f, huge)
         assertThat(pacer.speed).isEqualTo(Pace.CATCH_MAX)
         // Just over the threshold speeds up a little, not to the cap.
-        val some = listOf<Feed>(Feed.Para("x".repeat((Pace.READ_CPS * 20).toInt())))
+        val some = listOf<Feed>(Feed.Para("x".repeat((Pace.READ_CPS * 8).toInt())))
         val p2 = Pacer(reduced = false)
         p2.step(0.016f, some)
         assertThat(p2.speed).isGreaterThan(1f)

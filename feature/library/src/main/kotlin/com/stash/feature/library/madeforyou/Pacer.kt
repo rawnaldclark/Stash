@@ -1,21 +1,25 @@
 package com.stash.feature.library.madeforyou
 
-/** The making screen's pacing rules: what is shown is read at a reader's pace, whatever the model's speed. */
+/**
+ * The making screen's pacing rules. The story is written at a reader's pace while the model keeps to one, hurries
+ * (still letter by letter) when thoughts pile up, and past that lets whole thoughts land at once: it is never left
+ * far behind the model, and nothing is waiting long after the playlist is done.
+ */
 object Pace {
-    /** The reader's clock: about 260 words a minute. */
-    const val READ_CPS = 24f
+    /** The reader's clock when nothing is piling up: about 330 words a minute. */
+    const val READ_CPS = 30f
 
-    /** Letters appear at most this fast, one by one, never skipping. */
-    const val TYPE_CPS = 45f
+    /** Letters appear at most this fast (times the hurry), one by one, never skipping. */
+    const val TYPE_CPS = 54f
 
     /** Typing may get this far ahead of the reader (3 s), then waits. */
-    const val LEAD = 72f
+    const val LEAD = 90f
 
-    /** A beat after a sentence. */
-    const val SENTENCE_S = 0.28f
+    /** A beat after a sentence (shorter when hurrying). */
+    const val SENTENCE_S = 0.24f
 
-    /** A beat after a paragraph or a note (a heading gets 60 % of it). */
-    const val BLOCK_S = 0.6f
+    /** A beat after a paragraph or a note (a heading gets 60 % of it; shorter when hurrying). */
+    const val BLOCK_S = 0.5f
 
     /** The playlist fills as songs arrive, one per this at most. */
     const val SLOT_GAP_S = 0.4f
@@ -24,11 +28,21 @@ object Pace {
     const val SLOT_GAP_FAST_S = 0.08f
 
     /** More than this much waiting text: both clocks speed up by 1/[CATCH_SPAN_S] per second over it, */
-    const val CATCH_FROM_S = 15f
-    const val CATCH_SPAN_S = 90f
+    const val CATCH_FROM_S = 5f
+    const val CATCH_SPAN_S = 10f
 
-    /** to at most this much (30 characters a second). */
-    const val CATCH_MAX = 1.25f
+    /** to at most this much (75 characters a second: quick, and still read as writing). */
+    const val CATCH_MAX = 2.5f
+
+    /**
+     * More whole thoughts than this waiting behind the one being written: typing cannot keep up, so the next ones
+     * land whole, one per [LAND_S], until no more than this many wait.
+     */
+    const val MAX_WAITING = 3
+    const val LAND_S = 0.3f
+
+    /** Once the answer is whole, everything still waiting lands, a thought per this. */
+    const val LAND_FAST_S = 0.22f
 
     /** "N more thoughts waiting - Show now" appears past this much waiting, and goes under [SHOW_NOW_HIDE_S] (no flicker). */
     const val SHOW_NOW_S = 8f
@@ -53,8 +67,9 @@ data class Shown(val index: Int, val entry: Feed, val chars: Int) {
 }
 
 /**
- * How much of the feed is on screen. Two clocks, in characters: [shown] is typed (never skipping, never more than
- * [Pace.LEAD] ahead of the reader) and the reader moves at [Pace.READ_CPS] up to it. Drive [step] once a frame.
+ * How much of the feed is on screen. Two clocks, in characters: [shown] is typed (never more than [Pace.LEAD] ahead
+ * of the reader) and the reader moves at [Pace.READ_CPS] up to it; both hurry as text piles up, and past
+ * [Pace.MAX_WAITING] waiting thoughts (or once the answer is whole) thoughts land whole. Drive [step] once a frame.
  * Plain state: the screen redraws on its own frame tick.
  */
 class Pacer(private val reduced: Boolean) {
@@ -68,6 +83,10 @@ class Pacer(private val reduced: Boolean) {
     var speed = 1f
         private set
 
+    /** Thoughts (and headings, notes) that landed whole instead of being typed, so far. */
+    var landed = 0
+        private set
+
     /** Songs in the playlist: on their own clock, never waiting for the reading. */
     var slots = 0
         private set
@@ -75,7 +94,10 @@ class Pacer(private val reduced: Boolean) {
     private var lastSlot = -9f
     private var waitShown = false
 
-    /** [fast]: the answer is whole, so what is left of the playlist fills quickly ([Pace.SLOT_GAP_FAST_S] apart). */
+    /**
+     * [fast]: the answer is whole, so what is left of the playlist fills quickly ([Pace.SLOT_GAP_FAST_S] apart) and
+     * what is left of the story lands a thought at a time.
+     */
     fun step(dt: Float, feed: List<Feed>, fast: Boolean = false) {
         t += dt
         if (slots < feed.count { it is Feed.Song } && t - lastSlot >= if (fast) Pace.SLOT_GAP_FAST_S else Pace.SLOT_GAP_S) {
@@ -89,8 +111,31 @@ class Pacer(private val reduced: Boolean) {
         val waiting = (arrived - reader) / Pace.READ_CPS
         speed = (1f + (waiting - Pace.CATCH_FROM_S) / Pace.CATCH_SPAN_S).coerceIn(1f, Pace.CATCH_MAX)
         if (hold > 0f) hold -= dt
-        else if (shown < arrived && shown - reader < Pace.LEAD) advance(Pace.TYPE_CPS * speed * dt, feed, arrived)
+        else if (shown < arrived) {
+            val whole = fast || waitingThoughts(feed) > Pace.MAX_WAITING
+            if (!(whole && land(feed, if (fast) Pace.LAND_FAST_S else Pace.LAND_S)) && shown - reader < Pace.LEAD) advance(Pace.TYPE_CPS * speed * dt, feed, arrived)
+        }
         reader = minOf(shown, reader + Pace.READ_CPS * speed * dt)
+    }
+
+    /**
+     * The entry being written (or the next one) goes on screen whole, and the reader with it: it is not paced any
+     * more. False when that entry is still arriving, which is typed as it comes.
+     */
+    private fun land(feed: List<Feed>, pause: Float): Boolean {
+        var start = 0f
+        for (f in feed) {
+            if (f.units > 0 && start + f.units > shown) {
+                if (f is Feed.Para && f.open) return false
+                shown = start + f.units
+                reader = shown
+                hold = pause
+                landed++
+                return true
+            }
+            start += f.units
+        }
+        return false
     }
 
     private fun advance(units: Float, feed: List<Feed>, arrived: Float) {
@@ -106,7 +151,7 @@ class Pacer(private val reduced: Boolean) {
         val open: Boolean
         when (it) {
             is Feed.Song -> return
-            is Feed.Note -> { shown = end; hold = Pace.BLOCK_S; return }
+            is Feed.Note -> { shown = end; hold = Pace.BLOCK_S / speed; return }
             is Feed.Heading -> { text = it.text; open = false }
             is Feed.Para -> { text = it.text; open = it.open }
         }
@@ -118,14 +163,14 @@ class Pacer(private val reduced: Boolean) {
             val lim = minOf(text.length, (arrived - start).toInt())
             while (p < lim && !stop(p)) p++
             shown = start + p
-            hold = if (shown >= end && !open) Pace.BLOCK_S else 0f
+            hold = if (shown >= end && !open) Pace.BLOCK_S / speed else 0f
             return
         }
         var next = minOf(shown + units, arrived, end, reader + Pace.LEAD)
         for (p in ((shown - start).toInt() + 1)..(next - start).toInt()) {
-            if (stop(p)) { next = start + p; hold = Pace.SENTENCE_S; break }
+            if (stop(p)) { next = start + p; hold = Pace.SENTENCE_S / speed; break }
         }
-        if (next >= end && !open) hold = if (it is Feed.Heading) Pace.BLOCK_S * 0.6f else Pace.BLOCK_S
+        if (next >= end && !open) hold = (if (it is Feed.Heading) Pace.BLOCK_S * 0.6f else Pace.BLOCK_S) / speed
         shown = next
     }
 
