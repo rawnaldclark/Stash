@@ -98,6 +98,8 @@ class SettingsViewModelTest {
             every { routingRows } returns flowOf(rows)
         },
         qobuzAccountConnector = mockk(relaxed = true),
+        tidalAccountConnector = mockk(relaxed = true),
+        tidalAccountStore = mockk(relaxed = true),
         sourceProbe = probe,
         likePreferences = likePreferences,
         trackDao = mockk(relaxed = true),

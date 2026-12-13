@@ -5,6 +5,7 @@ import com.stash.data.download.lossless.quota.LosslessQuota
 import com.stash.data.download.lossless.relay.RelaySigner
 import com.stash.data.download.lossless.relay.TidalRelay
 import com.stash.data.download.lossless.tidal.TidalCandidate
+import com.stash.data.download.lossless.tidal.TidalAccountSource
 import com.stash.data.download.lossless.tidal.TidalClient
 import com.stash.data.download.lossless.tidal.TidalDebugSettings
 import com.stash.data.download.lossless.tidal.TidalStreamMode
@@ -96,6 +97,8 @@ class LegacyRelayWire @Inject constructor(
     sharedClient: OkHttpClient,
     private val signer: RelaySigner,
     private val quota: LosslessQuota,
+    /** Told when the relay says it refused the listener's own Tidal token, so the route stops using it. */
+    private val accounts: TidalAccountSource = TidalAccountSource.NONE,
 ) {
     /**
      * Short timeouts: the server itself caps `/stream` at 7 s, and a self-hosted box that is down
@@ -114,8 +117,10 @@ class LegacyRelayWire @Inject constructor(
 
     private inner class Bound(private val relay: TidalRelay, private val clock: () -> Long) : TidalWire {
         override val kind = TidalWire.Kind.LEGACY
-        override val owner: Boolean = !relay.userOwned
-        override val serverKey: String = relay.base
+        // The listener's own account is not Stash's pool: no install headers, and no daily allowance to count.
+        override val owner: Boolean = !relay.userOwned && relay.account == null
+        // Its own key: a miss or a pause learned on the account is not the pool's.
+        override val serverKey: String = if (relay.account != null) relay.base + "#account" else relay.base
 
         private val base: HttpUrl? = relay.base.toHttpUrlOrNull()
 
@@ -192,6 +197,12 @@ class LegacyRelayWire @Inject constructor(
                 val b = Request.Builder().url(url).get()
                     .header("Accept", "application/json")
                     .apply { if (relay.token != null) header("X-Access-Token", relay.token) }
+                    .apply {
+                        relay.account?.let { a ->
+                            header("X-Tidal-User-Token", a.token)
+                            a.country?.let { header("X-Tidal-User-Country", it) }
+                        }
+                    }
                 if (url.encodedPath.startsWith("/stream/")) signer.appBuild(b)
                 val signed = signPayload != null && signer.sign(b, signPayload, clock())
                 if (signPayload != null && owner) signer.entitle(b)
@@ -203,9 +214,19 @@ class LegacyRelayWire @Inject constructor(
                     Log.w(TidalClient.TAG, "relay unreachable: ${e.javaClass.simpleName}")
                     return WireReply.Unreachable
                 }
+                var accountRefused = false
                 val reply = response.use { r ->
-                    if (r.code == 401 && signed && mayRetrySkew && signer.adoptServerTime(r, clock())) null else reply(r)
+                    when {
+                        // The relay says it was the listener's own token that Tidal refused (or that it had expired).
+                        r.code == 401 && relay.account != null && errorCode(r) in ACCOUNT_REFUSALS -> {
+                            accountRefused = true
+                            WireReply.Error(401)
+                        }
+                        r.code == 401 && signed && mayRetrySkew && signer.adoptServerTime(r, clock()) -> null
+                        else -> reply(r)
+                    }
                 }
+                if (accountRefused) relay.account?.let { accounts.markRejected(it.token) }
                 if (reply != null) return reply
                 mayRetrySkew = false
             }
@@ -273,5 +294,8 @@ class LegacyRelayWire @Inject constructor(
     internal companion object {
         /** The relay's `audioQuality` values that are FLAC. */
         val LOSSLESS_TIERS = setOf("LOSSLESS", "HI_RES_LOSSLESS")
+
+        /** The relay's 401 codes for the listener's own Tidal token. */
+        val ACCOUNT_REFUSALS = setOf("user_token_rejected", "user_token_expired", "user_token_invalid")
     }
 }

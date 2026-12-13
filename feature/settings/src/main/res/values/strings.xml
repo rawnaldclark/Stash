@@ -1837,6 +1837,15 @@
     <string name="settings_qobuz_token_label">User auth token</string>
     <string name="settings_qobuz_token_hint">From play.qobuz.com or open.qobuz.com (user_auth_token)</string>
 
+    <!-- Tidal token -->
+    <string name="settings_tidal_account_title">Your Tidal account</string>
+    <string name="settings_tidal_account_desc">Paste your Tidal access token to play from your own subscription instead of Stash\'s shared one. It is sent to Stash\'s Tidal relay with each Tidal request (the relay keeps nothing of it) and cannot be renewed, so you will need to paste a new one when it expires.</string>
+    <string name="settings_tidal_token_label">Tidal access token</string>
+    <string name="settings_tidal_token_hint">A long token that starts with eyJ</string>
+    <string name="settings_tidal_account_connected">Connected (token)</string>
+    <string name="settings_tidal_account_rejected">Tidal refused your token. Paste a new one to use your own account again.</string>
+    <string name="settings_tidal_account_expired">Your token has expired. Paste a new one to use your own account again.</string>
+
     <!-- Stash accounts (optional): the welcome screen. Shown over the listener's own covers. -->
     <string name="account_cd_wordmark">Stash</string>
     <string name="account_welcome_title">Your music.\nEvery device.</string>
