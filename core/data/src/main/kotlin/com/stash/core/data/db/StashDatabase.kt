@@ -2091,7 +2091,7 @@ abstract class StashDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATION_81_82 = object : Migration(81, 82) {
+        val MIGRATION_82_83 = object : Migration(82, 83) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 if (!db.hasColumn("lyrics", "credit_provider")) {
                     db.execSQL("ALTER TABLE `lyrics` ADD COLUMN `credit_provider` TEXT")
@@ -2271,6 +2271,7 @@ abstract class StashDatabase : RoomDatabase() {
                 MIGRATION_79_80,
                 MIGRATION_80_81,
                 MIGRATION_81_82,
+                MIGRATION_82_83,
             )
         }
     }
