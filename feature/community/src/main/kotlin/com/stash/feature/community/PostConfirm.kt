@@ -151,11 +151,11 @@ class PostComposerViewModel @Inject constructor(private val repository: Communit
 /** The frozen-copy note (spec §3 Posting). */
 internal fun frozenNote(draft: Draft.Ready): String =
     if (draft.kind == "song") {
-        "Everyone with Community turned on will see this song. It stays up for 30 days, and you can take it down any time."
+        "Everyone with Community turned on will see this song. It stays up for 90 days, and you can take it down any time."
     } else {
         "Everyone with Community turned on will see ${if (draft.tracks.size == 1) "this song exactly as it is" else "these ${draft.tracks.size} songs exactly as they are"} now. " +
             "Later changes to your ${if (draft.kind == "mix") "mix" else "playlist"} won't show. " +
-            "It stays up for 30 days, and you can take it down any time."
+            "It stays up for 90 days, and you can take it down any time."
     }
 
 /** The one confirm sheet every way in leads to (spec §3 Posting). */
@@ -259,7 +259,7 @@ private fun ReadyContent(
             )
         } else {
             Text(
-                "${me.postsLeftToday} of 2 posts left today · ${me.spotsFree} of 5 spots free",
+                "${me.postsLeftToday} of 3 posts left today · ${me.spotsFree} of 20 spots free",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )

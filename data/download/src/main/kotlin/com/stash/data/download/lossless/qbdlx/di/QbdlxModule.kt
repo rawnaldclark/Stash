@@ -3,7 +3,9 @@ package com.stash.data.download.lossless.qbdlx.di
 import com.stash.core.data.discography.DiscographySupplement
 import com.stash.core.data.discography.QobuzAlbumFetcher
 import com.stash.core.data.discovery.HomeDiscoveryRepository
+import com.stash.core.data.discovery.QobuzAlbumSearch
 import com.stash.data.download.lossless.qbdlx.HomeDiscoveryRepositoryImpl
+import com.stash.data.download.lossless.qbdlx.QobuzAlbumSearchImpl
 import com.stash.data.download.lossless.LosslessSource
 import com.stash.data.download.lossless.qbdlx.QbdlxCredentialStore
 import com.stash.data.download.lossless.qbdlx.QbdlxQobuzSource
@@ -59,6 +61,9 @@ abstract class QbdlxModule {
     @Binds
     @Singleton
     abstract fun bindHomeDiscoveryRepository(impl: HomeDiscoveryRepositoryImpl): HomeDiscoveryRepository
+
+    @Binds
+    abstract fun bindQobuzAlbumSearch(impl: QobuzAlbumSearchImpl): QobuzAlbumSearch
 
     /**
      * The credential store IS the signing authority — the connected account's

@@ -148,4 +148,65 @@ class PossibleDuplicatesViewModelTest {
         assertTrue(vm.state.value.pairs.isEmpty())
         assertEquals(DuplicatesMessage.DISMISSED, vm.state.value.message)
     }
+
+    @Test fun `merge all asks first, covers every kind but version words, and says how it went`() {
+        val same = DuplicatePair(row(1), row(2), DuplicateKind.SAME_SONG)
+        val files = DuplicatePair(row(3, "/m/a.flac"), row(4, "/m/b.opus"), DuplicateKind.TWO_FILES)
+        val live = DuplicatePair(row(5), row(6), DuplicateKind.VERSION_WORDS)
+        coEvery { duplicates.find() } returns listOf(same, files, live)
+        coEvery { duplicates.merge(1L, 2L, false, any()) } returns PossibleDuplicates.MergeResult.Merged(1, 2, false)
+        coEvery { duplicates.merge(3L, 4L, true, any()) } returns PossibleDuplicates.MergeResult.Merged(3, 4, true)
+        val vm = vm()
+
+        vm.mergeAll()
+        assertTrue(vm.state.value.confirmingAll)
+        assertEquals(2, vm.state.value.mergeAllPairs.size)
+        coVerify(exactly = 0) { duplicates.merge(any(), any(), any(), any()) }
+
+        vm.confirmMergeAll()
+
+        coVerify(exactly = 1) { duplicates.merge(1L, 2L, false, any()) }
+        coVerify(exactly = 1) { duplicates.merge(3L, 4L, true, any()) }
+        coVerify(exactly = 0) { duplicates.merge(5L, 6L, any(), any()) }
+        coVerify { musicRepository.announceTrackGone(4L) }
+        assertEquals(BulkResult(merged = 2, failed = 0, stopped = false), vm.state.value.bulkResult)
+        assertNull(vm.state.value.bulk)
+    }
+
+    @Test fun `merge all goes on past a pair that fails, and counts it`() {
+        val a = DuplicatePair(row(1), row(2), DuplicateKind.SAME_SONG)
+        val b = DuplicatePair(row(3), row(4), DuplicateKind.TWO_UPLOADS)
+        val c = DuplicatePair(row(5), row(6), DuplicateKind.TWO_UPLOADS)
+        coEvery { duplicates.find() } returns listOf(a, b, c)
+        coEvery { duplicates.merge(1L, 2L, any(), any()) } returns PossibleDuplicates.MergeResult.Merged(1, 2, false)
+        coEvery { duplicates.merge(3L, 4L, any(), any()) } throws IllegalStateException("boom")
+        coEvery { duplicates.merge(5L, 6L, any(), any()) } returns PossibleDuplicates.MergeResult.Merged(5, 6, false)
+        val vm = vm()
+
+        vm.mergeAll()
+        vm.confirmMergeAll()
+
+        assertEquals(BulkResult(merged = 2, failed = 1, stopped = false), vm.state.value.bulkResult)
+        coVerify(exactly = 1) { duplicates.merge(5L, 6L, any(), any()) }
+    }
+
+    @Test fun `merge all does nothing when only version-word pairs are listed`() {
+        coEvery { duplicates.find() } returns listOf(DuplicatePair(row(5), row(6), DuplicateKind.VERSION_WORDS))
+        val vm = vm()
+
+        vm.mergeAll()
+
+        assertEquals(false, vm.state.value.confirmingAll)
+    }
+
+    @Test fun `cancelling the merge all confirmation merges nothing`() {
+        coEvery { duplicates.find() } returns listOf(DuplicatePair(row(1), row(2), DuplicateKind.SAME_SONG))
+        val vm = vm()
+
+        vm.mergeAll()
+        vm.cancelMergeAll()
+
+        assertEquals(false, vm.state.value.confirmingAll)
+        coVerify(exactly = 0) { duplicates.merge(any(), any(), any(), any()) }
+    }
 }

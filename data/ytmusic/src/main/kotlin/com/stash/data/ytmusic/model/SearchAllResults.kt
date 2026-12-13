@@ -63,10 +63,11 @@ data class ArtistSummary(
 /**
  * Which catalog an album entry came from. Drives AlbumCache routing + play path. [YOUTUBE_PLAYLIST] is a YouTube
  * Music playlist (`VL…`, Home's Moods & moments) shown on the album page: its songs carry videoIds like an album's,
- * but each keeps its own album and artist.
+ * but each keeps its own album and artist. [TIDAL] is an album of the Tidal add-on (a pasted or shared Tidal link): its
+ * songs have no videoId, each names its own `td:` id ([TrackSummary.remoteId]).
  */
 @Serializable
-enum class AlbumSource { YOUTUBE, QOBUZ, QOBUZ_PLAYLIST, YOUTUBE_PLAYLIST }
+enum class AlbumSource { YOUTUBE, QOBUZ, QOBUZ_PLAYLIST, YOUTUBE_PLAYLIST, TIDAL }
 
 /**
  * Minimal album identity for horizontal album rows and discography grids.
@@ -114,6 +115,11 @@ data class PlaylistSummary(
  * [musicVideoType] is the row's [MusicVideoType] name ("ATV", "OMV", ...) as `tracks.music_video_type`
  * stores it, null when the row doesn't say. A music video's length is the video's, often an
  * edit's: the lossless lookups read the type to know the length is only a hint.
+ *
+ * [isrc] is the recording's ISRC where the catalog lists it (a Qobuz album or playlist page's
+ * tracks), null otherwise (YouTube sends none). It rides into the queue so the lossless sources
+ * match that very recording, which matters most on a compilation. In memory only: the album cache
+ * keeps pages in memory, and the artist page's disk cache never has one to write.
  */
 @Serializable
 data class TrackSummary(
@@ -125,6 +131,13 @@ data class TrackSummary(
     val thumbnailUrl: String?,
     val explicit: Boolean? = null,
     val musicVideoType: String? = null,
+    val isrc: String? = null,
+    /** The catalog's own id for the song where the page plays by it (a Tidal album's `td:<n>`), null otherwise. */
+    val remoteId: String? = null,
+    /** Its place on its disc, where the source lists it (a Tidal album's songs), null otherwise. */
+    val trackNumber: Int? = null,
+    /** Its disc, from 1, where the source lists it, null otherwise. */
+    val discNumber: Int? = null,
 )
 
 /**

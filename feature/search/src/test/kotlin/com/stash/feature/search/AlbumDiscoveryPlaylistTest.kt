@@ -8,6 +8,7 @@ import com.stash.core.media.PlayerRepository
 import com.stash.core.media.actions.TrackActionsDelegate
 import com.stash.core.media.preview.PreviewState
 import com.stash.core.model.MusicSource
+import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Playlist
 import com.stash.core.model.SCANNED_UNKNOWN_ARTIST
 import com.stash.core.model.Track
@@ -132,6 +133,22 @@ class AlbumDiscoveryPlaylistTest {
         assertEquals("HedhexHvLZs", item.videoId)
     }
 
+    /**
+     * An album's rows carry no art of their own (#971): a row's actions take the album's cover, so a song saved from
+     * the album page never gets its music video's frame. A playlist's cover is not its songs' art.
+     */
+    @Test
+    fun `an album row's actions carry the album's cover, a playlist row's never the playlist's`() = runTest {
+        val album = vm(cacheOf(playlist(listOf(nightCall, noArtist)), AlbumSource.YOUTUBE), source = AlbumSource.YOUTUBE)
+        advanceUntilIdle()
+        assertEquals("cover", album.trackItemFor(noArtist).thumbnailUrl)
+        assertEquals("art-2", album.trackItemFor(nightCall).thumbnailUrl)
+
+        val playlist = vm(cacheOf(playlist(listOf(nightCall, noArtist))))
+        advanceUntilIdle()
+        assertNull(playlist.trackItemFor(noArtist).thumbnailUrl)
+    }
+
     @Test
     fun `the queue carries each song's own artist and album, from the row tapped`() = runTest {
         val player = mock<PlayerRepository>()
@@ -147,6 +164,28 @@ class AlbumDiscoveryPlaylistTest {
         assertEquals(listOf("Long Lost", "OutRun"), queued.firstValue.map { it.album })
         assertEquals(listOf("H-zVEnHB3_g", "HedhexHvLZs"), queued.firstValue.map { it.youtubeId })
         assertEquals(listOf("art-1", "art-2"), queued.firstValue.map { it.albumArtUrl })
+    }
+
+    /**
+     * Home's "Your listening" shows a played playlist page as one card that plays it again: one only streamed is
+     * named by its page (its catalog id), never "nothing" (it was loose songs); one in the library is that playlist.
+     */
+    @Test
+    fun `its queue plays from the page itself, or from the library playlist it is saved as`() = runTest {
+        val player = mock<PlayerRepository>()
+        val streamed = vm(cacheOf(playlist()), player = player)
+        advanceUntilIdle()
+        streamed.playAlbum()
+        advanceUntilIdle()
+        verify(player).setQueue(any(), eq(0), eq(PlaybackSource.Album("Coffee Shop Blend", "YouTube Music", "YOUTUBE_PLAYLIST:$PLAYLIST_ID")))
+
+        val savedPlayer = mock<PlayerRepository>()
+        val pasted = Playlist(id = 5L, name = "Coffee Shop Blend", source = MusicSource.BOTH, sourceId = "custom_link_yt_RDCLAK5uy_1")
+        val saved = vm(cacheOf(playlist()), player = savedPlayer, userPlaylists = listOf(pasted))
+        advanceUntilIdle()
+        saved.playAlbum()
+        advanceUntilIdle()
+        verify(savedPlayer).setQueue(any(), eq(0), eq(PlaybackSource.Playlist(5L, "Coffee Shop Blend")))
     }
 
     @Test

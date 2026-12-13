@@ -17,6 +17,8 @@ import com.stash.core.data.listening.HistoryCursor
 import com.stash.core.data.listening.HistoryPage
 import com.stash.core.data.listening.ListeningDay
 import com.stash.core.data.listening.ListeningHistoryRepository
+import com.stash.core.data.listening.PlayedFrom
+import com.stash.core.data.listening.RecentPlay
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -59,13 +61,21 @@ internal class FakeHistory(val today: Long = TODAY) {
         canonicalTitle = title.lowercase(), canonicalArtist = artist.lowercase(), filePath = filePath,
     )
 
-    /** Adds a listen of [track] on [day] at [minute]; returns its row. */
-    fun add(track: TrackEntity, day: Long, minute: Int, origin: String? = null, listenedMs: Long? = null): HistoryRow {
+    /** Adds a listen of [track] on [day] at [minute], played [from] an album or a playlist (v83); returns its row. */
+    fun add(
+        track: TrackEntity,
+        day: Long,
+        minute: Int,
+        origin: String? = null,
+        listenedMs: Long? = null,
+        from: PlayedFrom? = null,
+    ): HistoryRow {
         val startedAt = day * ListeningDay.MS_PER_DAY + minute * 60_000L
         val row = HistoryRow(
             ListeningEventEntity(
                 id = nextId++, trackId = track.id, startedAt = startedAt, completedAt = startedAt + 30_000,
                 localDay = day, localMinute = minute, originDevice = origin, listenedMs = listenedMs,
+                playedFromKind = from?.kind, playedFromId = from?.id, playedFromName = from?.name, playedFromArtist = from?.artist,
             ),
             track,
         )
@@ -178,6 +188,34 @@ internal class FakeHistory(val today: Long = TODAY) {
         rows.sortedWith(newestFirst).distinctBy { it.track.id }.take(limit)
             .map { r -> TopTrackRow(r.track, rows.count { it.track.id == r.track.id }, r.event.startedAt) }
 
+    /**
+     * The rail's cards, the DAO's rule (ListeningHistorySql.RECENT_PLAYS) without the playlists table: an album
+     * (by name and artist, ignoring case), a playlist or mix (by id) and the Liked list are one card each, every
+     * other listen its song's; newest first. A playlist card has no covers and 0 songs here.
+     */
+    fun recentPlays(limit: Int): List<RecentPlay> {
+        val seen = HashSet<String>()
+        return rows.sortedWith(newestFirst).mapNotNull { r ->
+            val e = r.event
+            val at = e.startedAt
+            val play: RecentPlay = when (e.playedFromKind) {
+                PlayedFrom.Kind.ALBUM -> RecentPlay.Album(e.playedFromName.orEmpty(), e.playedFromArtist.orEmpty(), e.playedFromId, r.track, at)
+                PlayedFrom.Kind.PLAYLIST, PlayedFrom.Kind.MIX -> RecentPlay.Playlist(
+                    e.playedFromId!!.toLong(), e.playedFromName.orEmpty(), 0, emptyList(), e.playedFromKind == PlayedFrom.Kind.MIX, r.track, at,
+                )
+                PlayedFrom.Kind.LIKED -> RecentPlay.Liked(e.playedFromId ?: PlayedFrom.LIKED_ALL, 0, emptyList(), r.track, at)
+                else -> RecentPlay.Song(r.track, at)
+            }
+            val key = when (play) {
+                is RecentPlay.Album -> "a|${play.name.lowercase()}|${play.artist.lowercase()}"
+                is RecentPlay.Playlist -> "p|${play.playlistId}"
+                is RecentPlay.Liked -> "l"
+                is RecentPlay.Song -> "t|${r.track.id}"
+            }
+            play.takeIf { seen.add(key) }
+        }.take(limit)
+    }
+
     val size: Int get() = rows.size
 
     fun all(): List<HistoryRow> = rows.sortedWith(newestFirst)
@@ -202,6 +240,7 @@ internal class FakeHistory(val today: Long = TODAY) {
             version.map { dayCounts().filter { it.day in range } } as Flow<List<DayCount>>
         }
         every { repo.observeRecentTracks(any()) } answers { version.map { recent(firstArg()) } }
+        every { repo.observeRecentPlays(any()) } answers { version.map { recentPlays(firstArg()) } }
         coEvery { repo.listensOn(any()) } answers {
             val day = firstArg<Long>()
             rows.filter { it.event.localDay == day }.sortedWith(newestFirst.reversed())

@@ -95,6 +95,9 @@ class StashRenderersFactory(
         if (mainPlayback) com.stash.core.media.tuning.TuningMonitor(onReading = tuningController::reportOutput) else null
     init {
         setMediaCodecSelector(samsungSafeSelector)
+        // The FFmpeg audio renderer (media3-ffmpeg-decoder) goes AFTER the phone's own decoders, so it only takes what
+        // they cannot play: ALAC on most phones (#1018). It uses this factory's audio sink, so EQ, Tuning and hi-res stay.
+        setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON)
     }
 
     override fun buildAudioSink(

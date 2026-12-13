@@ -89,18 +89,6 @@ class HomeDiscoveryRepositoryImpl @Inject constructor(
             throw e
         }
 
-    private fun QbdlxAlbumItem.toAlbumSummary() = AlbumSummary(
-        id = id,
-        title = title,
-        artist = artist?.name.orEmpty(),
-        thumbnailUrl = image?.large ?: image?.small,
-        year = release_date_original?.take(4),
-        source = AlbumSource.QOBUZ,
-        // #481: Top Albums lists singles too, and Qobuz sends no release type; the
-        // album screen tells a single by this when it looks for a YouTube copy.
-        trackCount = tracks_count.takeIf { it > 0 },
-    )
-
     private fun QbdlxPlaylistItem.toPlaylistSummary() = PlaylistSummary(
         id = id.toString(),
         title = name,
@@ -109,3 +97,16 @@ class HomeDiscoveryRepositoryImpl @Inject constructor(
         trackCount = tracks_count,
     )
 }
+
+/** A Qobuz album as an album card: Home's Qobuz rows, and Search's Qobuz albums ([QobuzAlbumSearchImpl]). */
+internal fun QbdlxAlbumItem.toAlbumSummary() = AlbumSummary(
+    id = id,
+    title = title,
+    artist = artist?.name.orEmpty(),
+    thumbnailUrl = image?.large ?: image?.small,
+    year = release_date_original?.take(4),
+    source = AlbumSource.QOBUZ,
+    // #481: Top Albums lists singles too, and Qobuz sends no release type; the
+    // album screen tells a single by this when it looks for a YouTube copy.
+    trackCount = tracks_count.takeIf { it > 0 },
+)

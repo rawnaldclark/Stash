@@ -1056,7 +1056,20 @@ interface PlaylistDao {
     @Transaction
     suspend fun refreshMixCover(playlistId: Long) {
         val arts = getCoverArtUrlsForPlaylist(playlistId, limit = 4)
-        if (arts.isNotEmpty()) updateArtUrlIfChanged(playlistId, arts.joinToString("|"))
+        if (arts.isEmpty()) return
+        val old = getById(playlistId)?.artUrl
+        val new = arts.joinToString("|")
+        updateArtUrlIfChanged(playlistId, new)
+        if (old != null && old != new) com.stash.core.data.db.PlaylistCoverFiles.deleteIfOwn(old, new) // a cover picture it replaced
+
+    }
+
+    /** Sets the cover and answers the one it had, read in the same transaction (what to delete when it was a picture file). */
+    @Transaction
+    suspend fun swapArtUrl(playlistId: Long, artUrl: String?): String? {
+        val old = getById(playlistId)?.artUrl
+        updateArtUrl(playlistId, artUrl)
+        return old
     }
 
     /** [updateArtUrl] that touches no row when the cover is already [artUrl]. */

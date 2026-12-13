@@ -47,6 +47,11 @@ import com.stash.core.model.PlaylistType
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
@@ -98,6 +103,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
     private val tagPoolBuilder: TagPoolBuilder,
     private val trackMatcher: TrackMatcher,
     private val downloadNetworkPreference: DownloadNetworkPreference,
+    private val mixPool: com.stash.core.data.mix.v2.MixPool,
     /**
      * Your record's taste (feature:record works it out from the imported history): read once per run. None (no import, or "Use
      * your record in mixes" off) and every mix is made exactly as before.
@@ -413,11 +419,23 @@ class StashMixRefreshWorker @AssistedInject constructor(
         val lastFmConfigured = lastFmCredentials.isConfigured
         val taste = readTaste()
 
+        // A mix the person just made or refreshed: its engine starts now, beside the Last.fm profile reads and the
+        // library part below, because they are watching it. Its first songs are found once the mix's playlist
+        // exists ([linked]).
+        val linked = CompletableDeferred<Unit>()
+        val early = active.singleOrNull()?.takeIf {
+            targetId > 0L && !materializeOnly && lastFmConfigured && it.discoveryRatio > 0f && it.algo >= 2 &&
+                MixSeedStrategy.fromStored(it.seedStrategy) == MixSeedStrategy.TAG_GRAPH
+        }?.let { r -> CoroutineScope(currentCoroutineContext()).async { runCatching { queueFittingDiscovery(r, taste, linked) } } }
+
         // Last.fm set up means this run has a network part (personas, discovery seeds): it must start online to count.
         networkPartWorked = !lastFmConfigured || networkAvailable()
 
         val username = sessionPreference.session.first()?.username
-        val personas = if (lastFmConfigured && !username.isNullOrBlank()) {
+        // The Last.fm profile reads (ten requests, seconds) only feed the queueing of new songs. A re-link queues
+        // none, and a mix just made by hand queues from its own picks ([early]): neither waits for them.
+        val needsProfile = !materializeOnly && early == null
+        val personas = if (needsProfile && lastFmConfigured && !username.isNullOrBlank()) {
             // v0.9.16: Bound the persona fetch — 5 periods × 2 endpoints =
             // 10 sequential HTTP calls. With a slow connection or upstream
             // hiccup, OkHttp's default timeouts could stack into multiple
@@ -499,6 +517,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
             }
             recipeDao.setPlaylistId(recipe.id, result.playlistId)
             recipeDao.setLastRefreshedAt(recipe.id, now)
+            linked.complete(Unit)
 
             // v0.9.20: accumulate so the next recipe in the ordering doesn't re-pick these.
             excludeIds += tracks.map { it.id }
@@ -508,7 +527,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
             // Skipped in materialize-only mode: the post-drain re-link must not
             // queue MORE candidates (that's the loop's fuel).
             if (recipe.discoveryRatio > 0f && lastFmConfigured && !materializeOnly) {
-                runCatching { queueDiscoveryForRecipe(recipe, personas, taste) }
+                runCatching { if (early != null) early.await().getOrThrow() else queueDiscoveryForRecipe(recipe, personas, taste) }
                     .onFailure {
                         networkPartWorked = false
                         Log.w(TAG, "discovery queueing failed for '${recipe.name}'", it)
@@ -897,7 +916,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
         // not the user's global top tags — the custom-mix + retuned-Deep-Cuts path.
         // Other strategies keep the persona-seeded path below, unchanged.
         if (strategy == MixSeedStrategy.TAG_GRAPH) {
-            queueTagSeededDiscovery(recipe, taste)
+            if (recipe.algo >= 2) queueFittingDiscovery(recipe, taste) else queueTagSeededDiscovery(recipe, taste)
             return
         }
 
@@ -1055,6 +1074,41 @@ class StashMixRefreshWorker @AssistedInject constructor(
         // Counts only: logs can go out with shared diagnostics, and artist names say what someone listens to
         Log.i(TAG, "'${recipe.name}': ${seeds.size} seeds from $from: $ownKept of ${own.size} own, ${blend.size - ownKept} from your record")
         return seeds
+    }
+
+    /**
+     * A v2 mix's new songs ([com.stash.core.data.mix.v2.MixPool]): only songs whose own tags carry every pick, and
+     * inside the years when the mix has them. Nothing is relaxed when few fit: the mix is shorter, never padded
+     * with songs that don't fit.
+     */
+    private suspend fun queueFittingDiscovery(recipe: StashMixRecipeEntity, taste: MixTaste? = null, after: Deferred<Unit>? = null) {
+        val picks = com.stash.core.data.mix.v2.MixPicks.of(recipe)
+        val libraryKeys = trackDao.getLibraryCanonicalKeys().toHashSet()
+        val skipBannedKeys = trackSkipEventDao.getEarlySkipBannedCanonicalKeys(
+            minSkips = DISCOVERY_SKIP_BAN_MIN_COUNT,
+            sinceMs = System.currentTimeMillis() - DISCOVERY_SKIP_BAN_WINDOW_MS,
+            maxPositionMs = DISCOVERY_SKIP_BAN_MAX_POSITION_MS,
+        ).toHashSet()
+        // Best first, and no artist crowding the queue: a few songs each across the days the pool lasts.
+        suspend fun queue(built: com.stash.core.data.mix.v2.MixPool.Built, pass: String) {
+            val pool = com.stash.core.data.mix.v2.MixFit
+                .spread(built.songs, { com.stash.core.data.recs.ArtistKey.of(it.artist) }, built.songs.size, perArtist = 4)
+                .filter { val key = canonicalKey(it.artist, it.title); key !in libraryKeys && key !in skipBannedKeys }
+                .map { MixGenerator.DiscoveryCandidate(it.artist, it.title, "mix:v2") }
+            Log.i(TAG, "'${recipe.name}' $pass: ${built.fitting} songs fit of ${built.looked} read, ${built.withMood} with the mood; queueing ${pool.size}")
+            mixGenerator.queueDiscoveryCandidates(recipe, pool, taste)
+        }
+        // The first songs in seconds, and found at once (nobody watches a mix build for minutes); then the full
+        // build, whose songs the drain at the end of the refresh picks up.
+        // Only for a mix made or refreshed by hand ([after]): a background refresh of every mix has nobody waiting.
+        if (after != null) mixPool.firstFew(picks, note = { Log.i(TAG, "'${recipe.name}' $it") }) { few ->
+            queue(few, "first songs")
+            after.await()
+            runCatching {
+                StashDiscoveryWorker.enqueueOneTime(applicationContext, downloadNetworkPreference.current(), expedited = true)
+            }
+        }
+        queue(mixPool.build(picks), "full build")
     }
 
     /**

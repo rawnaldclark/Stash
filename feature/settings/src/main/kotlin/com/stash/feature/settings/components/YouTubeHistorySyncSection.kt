@@ -57,6 +57,7 @@ fun YouTubeHistorySyncSection(
     Column(modifier = modifier.fillMaxWidth()) {
         SettingsToggleRow(
             title = stringResource(R.string.settings_yt_sync_title),
+            modifier = Modifier.settingsTarget(SettingsKey.YT_SYNC),
             // Off says nothing: the switch already does.
             subtitle = if (health == YouTubeScrobblerHealth.DISABLED) null else statusLine(health, pendingCount),
             subtitleColor = statusColor(health),

@@ -82,11 +82,26 @@ class ArtistGenreRepositoryTest {
         verify(exactly = 1) { dao.observeAll() }
     }
 
-    @Test fun `the index ignores rows that don't change any genres`() {
+    @Test fun `the index ignores rows that change neither genres nor what was checked`() {
         val tagged = listOf(row("Drake", ArtistGenreEntity.STATUS_TAGGED, hipHop))
         assertEquals(
             ArtistGenreRepository.toIndex(tagged),
-            ArtistGenreRepository.toIndex(tagged + row("Nobody", ArtistGenreEntity.STATUS_UNTAGGABLE)),
+            ArtistGenreRepository.toIndex(tagged + row("Nobody", ArtistGenreEntity.STATUS_FAILED)),
         )
+    }
+
+    @Test fun `an artist Last_fm was asked about and has no genre for is told apart from one not asked yet`() {
+        val index = ArtistGenreRepository.toIndex(
+            listOf(
+                row("Drake", ArtistGenreEntity.STATUS_TAGGED, hipHop),
+                row("Local Rip", ArtistGenreEntity.STATUS_UNTAGGABLE),
+                row("Broken", ArtistGenreEntity.STATUS_FAILED),
+            ),
+        )
+        assertTrue(index.isUntaggable("local rip"))
+        assertTrue(index.isUntaggable("Local Rip feat. Someone"))
+        assertTrue(!index.isUntaggable("Drake"))
+        assertTrue(!index.isUntaggable("Radiohead")) // no row yet
+        assertTrue(!index.isUntaggable("Broken")) // failed: it will be asked again
     }
 }

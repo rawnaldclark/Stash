@@ -80,3 +80,28 @@ test("0002 keeps every row 0001 held, adds vouched = 0 just before body, and reb
     assert.deepEqual(Object.keys(after), [...Object.keys(before).slice(0, -1), "vouched", "body"]);
     assert.deepEqual(indexes(), beforeIndexes);
 });
+
+test("0010 gives live 30-day posts the 60 more days, and leaves expired, removed and already-90-day posts alone, once", () => {
+    const DAY_MS = 86_400_000;
+    const now = Date.now();
+    const files = readdirSync(new URL("../migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).sort();
+    const db = new DatabaseSync(":memory:");
+    for (const f of files.filter((f) => f < "0010")) db.exec(migration(f));
+    const add = (id, created, expires, removed = null) => db.prepare(
+        "INSERT INTO posts (id, kind, title, poster_name, poster, ip_hash, summary, body, track_count, created_at, expires_at, removed_at, removed_by) VALUES (?1,'song','t','n','p','i','{}','{}',1,?2,?3,?4,?5)",
+    ).run(id, created, expires, removed, removed === null ? null : "owner");
+    add("LIVE0001", now - 10 * DAY_MS, now + 20 * DAY_MS);                  // live, 10 days old
+    add("LIVE0002", now - 29 * DAY_MS, now + 1 * DAY_MS);                   // live, last day
+    add("EXPIRED1", now - 31 * DAY_MS, now - 1 * DAY_MS);                   // expired yesterday
+    add("REMOVED1", now - 5 * DAY_MS, now + 25 * DAY_MS, now - DAY_MS);     // taken down
+    add("NINETY01", now - 5 * DAY_MS, now + 85 * DAY_MS);                   // already 90 days
+    const expiries = () => Object.fromEntries(db.prepare("SELECT id, expires_at FROM posts").all().map((r) => [r.id, r.expires_at]));
+    const before = expiries();
+    db.exec(migration(files.find((f) => f.startsWith("0010"))));
+    const after = expiries();
+    assert.equal(after.LIVE0001, now - 10 * DAY_MS + 90 * DAY_MS);
+    assert.equal(after.LIVE0002, now - 29 * DAY_MS + 90 * DAY_MS);
+    for (const id of ["EXPIRED1", "REMOVED1", "NINETY01"]) assert.equal(after[id], before[id], id);
+    db.exec(migration(files.find((f) => f.startsWith("0010")))); // a second run changes nothing
+    assert.deepEqual(expiries(), after);
+});

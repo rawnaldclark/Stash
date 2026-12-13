@@ -136,7 +136,7 @@ class TipJarRepository @Inject constructor(
     companion object {
         private const val TAG = "TipJarRepository"
 
-        private val JSON = Json {
+        internal val JSON = Json {
             ignoreUnknownKeys = true
             coerceInputValues = true
         }

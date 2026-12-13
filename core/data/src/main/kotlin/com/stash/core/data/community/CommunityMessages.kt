@@ -5,8 +5,8 @@ fun communityMessage(result: CommunityResult<*>): String = when (result) {
     is CommunityResult.Ok -> ""
     is CommunityResult.Failed -> "Couldn't reach Community. Try again."
     is CommunityResult.Rejected -> when (result.code) {
-        "daily_limit" -> "You've posted twice today. Try again tomorrow."
-        "live_limit" -> "You have 5 posts up. Take one down to post again."
+        "daily_limit" -> "You've posted 3 times today. Try again tomorrow."
+        "live_limit" -> "You have 20 posts up. Take one down to post again."
         "network_limit" -> "Too many posts from your internet connection today. Try again tomorrow."
         "blocked" -> "You can't post or vote in Community."
         "rate_limited" -> "Slow down a moment."

@@ -192,6 +192,67 @@ internal object ListeningHistorySql {
             "INNER JOIN tracks t ON t.id = r.tid ORDER BY r.lastAt DESC, r.tid ASC LIMIT :limit"
 
     /**
+     * Home's "Your listening" rail (v83): what the newest :window listens were played from, newest first, each
+     * once. Listens played from an album, a playlist (a mix too) or the Liked list make one row for it; every
+     * other listen (a single song, a radio, a search, one from before v83 or from another device) makes one row
+     * per song, as [RECENT_TRACKS] does. A playlist that is gone (deleted, switched off, taken out of the
+     * library) no longer holds its listens: they count as their songs. An album is its name and artist, ignoring
+     * case, so the library's copy and the same album streamed from its page are one.
+     *
+     * Each row carries the song of the group's newest listen (SQLite takes the bare columns from the MAX() row),
+     * the group's container as that listen named it, and a playlist's name and size as the library has them now.
+     * Reading `playlists` makes the rail follow a rename or a delete. The newest rows come off the started_at
+     * index, so it costs the same at 1k listens as at 100k.
+     *
+     * The groups are ordered and cut to :limit while they are narrow, before the song's columns join: SQLite 3.8.7
+     * (Robolectric's) returned the wide joined rows out of order when the outer ORDER BY was the only one. The
+     * repository orders the rows again ([com.stash.core.data.listening.ListeningHistoryRepository.observeRecentPlays]).
+     */
+    const val RECENT_PLAYS =
+        "SELECT t.*, r.lastAt AS lastPlayedAt, r.kind AS fromKind, r.cid AS fromId, r.name AS fromName, " +
+            "r.artist AS fromArtist, p.name AS playlistName, p.track_count AS playlistSongs " +
+            "FROM (SELECT g.track_id AS tid, g.kind AS kind, g.cid AS cid, g.name AS name, g.artist AS artist, " +
+            "MAX(g.started_at) AS lastAt " +
+            "FROM (SELECT w.track_id, w.started_at, w.played_from_id AS cid, w.played_from_name AS name, " +
+            "w.played_from_artist AS artist, " +
+            "CASE WHEN w.played_from_kind = 'album' AND COALESCE(w.played_from_name, '') != '' THEN 'album' " +
+            "WHEN w.played_from_kind IN ('playlist', 'mix') AND EXISTS (SELECT 1 FROM playlists x " +
+            "WHERE x.id = CAST(w.played_from_id AS INTEGER) AND x.is_active = 1 AND x.user_hidden = 0) " +
+            "THEN w.played_from_kind " +
+            "WHEN w.played_from_kind = 'liked' THEN 'liked' ELSE NULL END AS kind " +
+            "FROM (SELECT track_id, started_at, played_from_kind, played_from_id, played_from_name, played_from_artist " +
+            "FROM listening_events ORDER BY started_at DESC LIMIT :window) w) g " +
+            "GROUP BY CASE WHEN g.kind = 'album' THEN 'a|' || LOWER(g.name) || '|' || LOWER(COALESCE(g.artist, '')) " +
+            "WHEN g.kind IN ('playlist', 'mix') THEN 'p|' || g.cid " +
+            "WHEN g.kind = 'liked' THEN 'l' " +
+            "ELSE 't|' || g.track_id END " +
+            "ORDER BY lastAt DESC, tid ASC LIMIT :limit) r " +
+            "INNER JOIN tracks t ON t.id = r.tid " +
+            "LEFT JOIN playlists p ON r.kind IN ('playlist', 'mix') AND p.id = CAST(r.cid AS INTEGER) " +
+            "ORDER BY r.lastAt DESC, r.tid ASC"
+
+    /** A playlist's first [limit] distinct covers in its order, for a playlist card's mosaic (PlaylistDao's mix covers). */
+    const val PLAYLIST_COVERS =
+        "SELECT t.album_art_url FROM tracks t INNER JOIN playlist_tracks pt ON t.id = pt.track_id " +
+            "WHERE pt.playlist_id = :playlistId AND pt.removed_at IS NULL " +
+            "AND t.album_art_url IS NOT NULL AND t.album_art_url != '' " +
+            "GROUP BY t.album_art_url ORDER BY MIN(pt.position) ASC LIMIT :limit"
+
+    /** The liked playlists (every service's and Stash's own), as the Liked list merges them. */
+    private const val LIKED_ROWS =
+        "FROM playlist_tracks pt INNER JOIN playlists p ON p.id = pt.playlist_id " +
+            "WHERE p.type IN ('LIKED_SONGS', 'STASH_LIKED') AND p.is_active = 1 AND pt.removed_at IS NULL"
+
+    /** How many songs are liked, each once however many services liked it. */
+    const val LIKED_COUNT = "SELECT COUNT(DISTINCT pt.track_id) " + LIKED_ROWS
+
+    /** The covers of the newest likes, each once, for the Liked card's mosaic. */
+    const val LIKED_COVERS =
+        "SELECT t.album_art_url FROM tracks t INNER JOIN (SELECT pt.track_id AS tid, MAX(pt.added_at) AS at " + LIKED_ROWS +
+            " GROUP BY pt.track_id) l ON t.id = l.tid WHERE t.album_art_url IS NOT NULL AND t.album_art_url != '' " +
+            "GROUP BY t.album_art_url ORDER BY MAX(l.at) DESC LIMIT :limit"
+
+    /**
      * Per day in the range, each artist credit's listens (one row per day and credit, ignoring case):
      * the Recap's "days you played them" calendar. Grouped by day and song off the covering index
      * first, so songs are joined once per day they were heard, not once per listen.
@@ -329,6 +390,26 @@ interface ListeningHistoryDao {
      */
     @Query(ListeningHistorySql.RECENT_TRACKS)
     fun observeRecentTracks(limit: Int, window: Int): Flow<List<TopTrackRow>>
+
+    /**
+     * What the newest [window] listens were played from, newest first, each album, playlist, the Liked list or
+     * song once (see [ListeningHistorySql.RECENT_PLAYS]). Re-emits on every new or removed listen and every
+     * playlist change.
+     */
+    @Query(ListeningHistorySql.RECENT_PLAYS)
+    fun observeRecentPlays(limit: Int, window: Int): Flow<List<RecentPlayRow>>
+
+    /** A playlist's first [limit] distinct covers (see [ListeningHistorySql.PLAYLIST_COVERS]). */
+    @Query(ListeningHistorySql.PLAYLIST_COVERS)
+    suspend fun playlistCovers(playlistId: Long, limit: Int): List<String>
+
+    /** How many songs are liked, across every liked list (see [ListeningHistorySql.LIKED_COUNT]). */
+    @Query(ListeningHistorySql.LIKED_COUNT)
+    suspend fun likedCount(): Int
+
+    /** The covers of the newest likes (see [ListeningHistorySql.LIKED_COVERS]). */
+    @Query(ListeningHistorySql.LIKED_COVERS)
+    suspend fun likedCovers(limit: Int): List<String>
 
     /** The earliest day with a listen (see [ListeningHistorySql.FIRST_LISTEN_DAY]), or null. */
     @Query(ListeningHistorySql.FIRST_LISTEN_DAY)
@@ -496,6 +577,23 @@ data class TopTrackRow(
     val lastPlayedAt: Long,
     /** Listening time of these [plays]: the real time where known, else the song's length per listen. */
     val listenedMs: Long = 0,
+)
+
+/**
+ * One row of [ListeningHistoryDao.observeRecentPlays]: the song of the group's newest listen, when that was,
+ * and what it was played from ([fromKind] null = a song on its own; else `album`, `playlist`, `mix` or `liked`,
+ * see [com.stash.core.data.listening.PlayedFrom]). [playlistName] and [playlistSongs] are the playlist's as
+ * the library has them now, for a playlist or mix.
+ */
+data class RecentPlayRow(
+    @Embedded val track: TrackEntity,
+    val lastPlayedAt: Long,
+    val fromKind: String?,
+    val fromId: String?,
+    val fromName: String?,
+    val fromArtist: String?,
+    val playlistName: String?,
+    val playlistSongs: Int?,
 )
 
 data class TopArtistRow(

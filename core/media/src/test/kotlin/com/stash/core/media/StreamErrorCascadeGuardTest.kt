@@ -118,6 +118,47 @@ class StreamErrorCascadeGuardTest {
     }
 
     @Test
+    fun localSkips_stopAfterTheLimitInALongQueue() {
+        // #1018: a library of thousands that this phone can't decode stops after a run, not after every song.
+        val guard = StreamErrorCascadeGuard(threshold = 3, localSkipLimit = 10)
+        repeat(9) { assertThat(guard.onLocalSkip(queueSize = 3_000)).isFalse() }
+        assertThat(guard.onLocalSkip(queueSize = 3_000)).isTrue()
+        assertThat(guard.consecutiveLocalSkipCount).isEqualTo(10)
+    }
+
+    @Test
+    fun localSkips_aQueueShorterThanTheLimitStillStopsWhenEverySongFailed() {
+        val guard = StreamErrorCascadeGuard(threshold = 3, localSkipLimit = 10)
+        assertThat(guard.onLocalSkip(queueSize = 1)).isTrue()
+    }
+
+    @Test
+    fun localSkipLimit_defaultsToTen() {
+        val guard = StreamErrorCascadeGuard()
+        repeat(StreamErrorCascadeGuard.LOCAL_SKIP_LIMIT - 1) { assertThat(guard.onLocalSkip(queueSize = 500)).isFalse() }
+        assertThat(guard.onLocalSkip(queueSize = 500)).isTrue()
+    }
+
+    @Test
+    fun firstNoticeInRun_onceUntilSomethingPlaysOrTheUserActs() {
+        val guard = StreamErrorCascadeGuard()
+        assertThat(guard.firstNoticeInRun()).isTrue()
+        assertThat(guard.firstNoticeInRun()).isFalse()
+        assertThat(guard.firstNoticeInRun()).isFalse()
+        guard.onPlaybackStarted()
+        assertThat(guard.firstNoticeInRun()).isTrue()
+        guard.onUserTransport()
+        assertThat(guard.firstNoticeInRun()).isTrue()
+    }
+
+    @Test
+    fun localSkipLimitZero_rejected() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            StreamErrorCascadeGuard(localSkipLimit = 0)
+        }
+    }
+
+    @Test
     fun thresholdZero_rejected() {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             StreamErrorCascadeGuard(threshold = 0)

@@ -215,6 +215,19 @@ internal fun hiddenReason(action: NowPlayingAction, ctx: ActionContext): Int? = 
 
 
 /**
+ * Whether ⋮ offers "Find a better match" (the menu's first row, never pinned): the song streams on this phone's own
+ * queue. Not for a downloaded song (its file is what plays; Flag as Wrong Match fixes the library's match), nor in
+ * Download mode (nothing streams). Not in a Listen Together room (it owns the queue), on a Cast speaker or a linked
+ * browser ([ActionContext.casting]: a speaker reloads a song only when its id changes, and a swap keeps the id, so
+ * the swap would go unheard), nor while this phone is the remote for a computer ([onComputer], which plays its own
+ * copy). Not for a song from your folders or your cloud storage (the file is the song), nor a SoundCloud upload or
+ * preview (the exact upload plays).
+ */
+internal fun canFindBetterMatch(ctx: ActionContext, onComputer: Boolean): Boolean =
+    ctx.streams && !ctx.isDownloaded && !ctx.inRoom && !ctx.casting && !ctx.onBrowser && !onComputer &&
+        !ctx.isScannedSong && !ctx.isCloudSong && !ctx.isSoundCloudSong && !ctx.isPreview
+
+/**
  * True when the row can take no more pins (the editor dims the empty pins and says why). The
  * cap itself is enforced in storage, inside the toggle's DataStore edit
  * ([com.stash.core.data.prefs.NowPlayingPreference.togglePin]).

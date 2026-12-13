@@ -213,4 +213,58 @@ class SignalPathExplainerTest {
         val v = SignalPathExplainer.explain(null, out(), dspActive = false)!!
         assertThat(v.withService("Tidal")).isEqualTo(v)
     }
+
+    private val headphones = OutputDevice(OutputDeviceKind.BLUETOOTH, "WH-1000XM4")
+
+    @Test fun `bluetooth at 48 kHz converts a 44_1 kHz song, and 44_1 kHz is the setting that skips it`() {
+        val v = SignalPathExplainer.explain(flac1644, out(rate = 44_100, mixerRate = 48_000, device = headphones, reason = null), false)!!
+        assertThat(v.bluetooth).isEqualTo(BluetoothRate(linkHz = 48_000, songHz = 44_100, settableHz = 44_100))
+        assertThat(v.bluetooth!!.converted).isTrue()
+        // The line goes under the Android stage, which still says what happened.
+        val android = v.stages.first { it.title == SignalPathExplainer.ANDROID_TITLE }
+        assertThat(android.detail).isEqualTo("Resampled to 48 kHz")
+        assertThat(android.ok).isFalse()
+        assertThat(v.quality).isEqualTo(SignalQuality.RESAMPLED)
+    }
+
+    @Test fun `bluetooth at the song's own rate is not converted`() {
+        val v = SignalPathExplainer.explain(flac1644, out(rate = 44_100, mixerRate = 44_100, device = headphones, reason = null), false)!!
+        assertThat(v.bluetooth!!.converted).isFalse()
+        assertThat(v.stages.first { it.title == SignalPathExplainer.ANDROID_TITLE }.ok).isTrue()
+        // Matched or not, Bluetooth re-encodes: the device stage is never clean, the verdict never bit-perfect.
+        assertThat(v.stages.last().title).isEqualTo(SignalPathExplainer.BLUETOOTH_TITLE)
+        assertThat(v.stages.last().ok).isFalse()
+        assertThat(v.quality).isNotEqualTo(SignalQuality.BIT_PERFECT)
+    }
+
+    @Test fun `a rate Bluetooth can't be set to offers no setting`() {
+        val flac24192 = SourceFormat("FLAC", lossless = true, sampleRate = 192_000, bitsPerSample = 24, channelCount = 2)
+        val v = SignalPathExplainer.explain(flac24192, out(rate = 192_000, mixerRate = 48_000, device = headphones, reason = null), false)!!
+        assertThat(v.bluetooth).isEqualTo(BluetoothRate(linkHz = 48_000, songHz = 192_000, settableHz = null))
+        assertThat(v.bluetooth!!.converted).isTrue()
+    }
+
+    @Test fun `every rate the Bluetooth setting offers is offered`() {
+        for (rate in listOf(44_100, 48_000, 88_200, 96_000)) {
+            val song = SourceFormat("FLAC", lossless = true, sampleRate = rate, bitsPerSample = 24, channelCount = 2)
+            val link = if (rate == 48_000) 44_100 else 48_000
+            val v = SignalPathExplainer.explain(song, out(rate = rate, mixerRate = link, device = headphones, reason = null), false)!!
+            assertThat(v.bluetooth!!.settableHz).isEqualTo(rate)
+        }
+    }
+
+    @Test fun `a lossy song on bluetooth still gets its rate line`() {
+        val opus = SourceFormat("Opus", lossless = false, sampleRate = 48_000, bitsPerSample = null, channelCount = 2)
+        val v = SignalPathExplainer.explain(opus, out(rate = 48_000, mixerRate = 44_100, device = headphones, reason = null), false)!!
+        assertThat(v.quality).isEqualTo(SignalQuality.LOSSY)
+        assertThat(v.bluetooth).isEqualTo(BluetoothRate(linkHz = 44_100, songHz = 48_000, settableHz = 48_000))
+    }
+
+    @Test fun `no bluetooth line off bluetooth or without the link's rate`() {
+        assertThat(SignalPathExplainer.explain(flac1644, out(rate = 44_100, mixerRate = 48_000), false)!!.bluetooth).isNull()
+        val wired = OutputDevice(OutputDeviceKind.WIRED, "Headphones")
+        assertThat(SignalPathExplainer.explain(flac1644, out(rate = 44_100, mixerRate = 48_000, device = wired), false)!!.bluetooth).isNull()
+        assertThat(SignalPathExplainer.explain(flac1644, out(rate = 44_100, mixerRate = null, device = headphones), false)!!.bluetooth).isNull()
+        assertThat(SignalPathExplainer.explain(flac1644, out(rate = 44_100, mixerRate = 48_000, device = null), false)!!.bluetooth).isNull()
+    }
 }

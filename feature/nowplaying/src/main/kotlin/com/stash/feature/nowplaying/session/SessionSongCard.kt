@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,7 +97,7 @@ internal fun SongCardSheet(
             Column(Modifier.padding(top = 14.dp)) {
                 if (liked != null) {
                     CardAction(
-                        icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        icon = if (liked) com.stash.core.ui.components.LikeIcons.Added else com.stash.core.ui.components.LikeIcons.Add,
                         label = stringResource(if (liked) R.string.room_saved else R.string.room_save),
                         enabled = !liked,
                         onClick = onSave,

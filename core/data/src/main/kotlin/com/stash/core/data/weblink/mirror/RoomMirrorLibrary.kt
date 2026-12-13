@@ -10,6 +10,8 @@ import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.listening.ListeningDay
 import com.stash.core.data.social.stash.StashLikedPlaylistRepository
+import com.stash.core.data.weblink.Base64Url
+import com.stash.core.data.weblink.SyncCrypto
 import com.stash.core.data.weblink.WebSongs
 import com.stash.core.data.weblink.handoff.HandoffSongMatcher
 import com.stash.core.data.weblink.handoff.MirrorIdentities
@@ -49,6 +51,12 @@ class RoomMirrorLibrary internal constructor(
      * part size is: a playlist past the cap needs 10,000 rows otherwise.
      */
     private val cap: Int = MirrorWire.MAX_PL_ITEMS,
+    /**
+     * Where this phone's playlist covers live: `playlist_covers/<playlist id>.jpg`, as the cover picker writes them
+     * (`PlaylistImageHelper`), with `art_url` = `file://<path>?v=<time>`. Null: no covers (a test that has none).
+     */
+    private val coverDir: java.io.File? = null,
+    /** Last, so a test can pass the clock as a trailing lambda. */
     private val now: () -> Long = System::currentTimeMillis,
 ) : MirrorLibrary {
     @Inject constructor(
@@ -61,6 +69,7 @@ class RoomMirrorLibrary internal constructor(
         database, matcher, liked,
         PrefsAliasStore(context.getSharedPreferences(FileMirrorStore.MAP_PREFS, android.content.Context.MODE_PRIVATE)),
         onward,
+        coverDir = java.io.File(context.filesDir, COVER_DIR),
     )
 
     /** Tests: the aliases in memory. */
@@ -289,6 +298,118 @@ class RoomMirrorLibrary internal constructor(
             dao.clearPlaylist(localId)
             database.playlistDao().deleteById(localId)
         }
+        // Its cover picture goes with it (the space keeps the record for 30 days: a playlist that comes back takes it again).
+        coverDir?.let { dir -> runCatching { dir.listFiles { f -> coverNames(localId).matches(f.name) }?.forEach { it.delete() } } }
+        coverCache.remove(localId)
+        Unit
+    }
+
+    // -------------------------------------------------------------------------------------------- covers (sync-v1 §12)
+
+    /** The hash read from each playlist's cover file, once per `art_url` (it carries the time it was written). */
+    private val coverCache = java.util.concurrent.ConcurrentHashMap<Long, Pair<String, LocalCover>>()
+
+    /** This phone's cover files for playlist [id]: `<id>.jpg` (the picker's) or `<id>-<stamp>.jpg` (the mirror's, one per write). */
+    private fun coverNames(id: Long) = com.stash.core.data.db.PlaylistCoverFiles.namesOf(id)
+
+    /** The cover file [url] (a playlist's `art_url`) names when it is one of this phone's own for playlist [id], else null. */
+    private fun ownFile(dir: java.io.File, id: Long, url: String?): java.io.File? {
+        if (url == null || !url.startsWith("file://")) return null
+        val f = java.io.File(url.substringBefore('?').removePrefix("file://"))
+        return f.takeIf { it.parentFile?.absolutePath == dir.absolutePath && coverNames(id).matches(it.name) }
+    }
+
+    override suspend fun cover(localId: Long): LocalCover? = io {
+        val p = database.playlistDao().getById(localId)?.takeIf { it.isActive } ?: return@io null
+        coverOf(localId, p.artUrl)
+    }
+
+    private fun coverOf(id: Long, url: String?): LocalCover {
+        if (url.isNullOrBlank()) return LocalCover.None
+        coverCache[id]?.takeIf { it.first == url }?.let { return it.second }
+        val v = readCover(id, url)
+        if (coverCache.size >= CACHE_MAX) coverCache.clear()
+        coverCache[id] = url to v
+        return v
+    }
+
+    /** Only this phone's own cover file counts (a service's picture is [LocalCover.Other]); a file that can't be read counts as one too. */
+    private fun readCover(id: Long, url: String): LocalCover {
+        val dir = coverDir ?: return LocalCover.Other
+        val file = ownFile(dir, id, url) ?: return LocalCover.Other
+        val bytes = try {
+            file.takeIf { it.isFile && it.length() <= MirrorCovers.MAX_COVER_BYTES }?.readBytes()
+        } catch (e: java.io.IOException) {
+            null
+        } ?: return LocalCover.Other
+        val size = MirrorCovers.jpegSize(bytes) ?: return LocalCover.Other
+        return LocalCover.Jpeg(Base64Url.encode(SyncCrypto.sha256(bytes)), size.w, size.h, bytes.size)
+    }
+
+    override suspend fun coverBytes(localId: Long): ByteArray? = io {
+        val dir = coverDir ?: return@io null
+        val url = database.playlistDao().getById(localId)?.artUrl
+        val file = ownFile(dir, localId, url) ?: return@io null
+        try {
+            file.takeIf { it.isFile && it.length() <= MirrorCovers.MAX_COVER_BYTES }?.readBytes()
+        } catch (e: java.io.IOException) {
+            null
+        }
+    }
+
+    /**
+     * Writes the cover to a file of its own (never over the one the picker writes in place, nor one a run is reading), then swaps
+     * `art_url` to it in one transaction only if the playlist's cover is still [expect], what the run decided on. Otherwise the new
+     * file is dropped and false answered: the next run decides again.
+     */
+    override suspend fun setCover(localId: Long, jpeg: ByteArray?, expect: LocalCover): Boolean = io {
+        val dir = coverDir ?: return@io false
+        val playlists = database.playlistDao()
+        var staged: java.io.File? = null
+        if (jpeg != null) {
+            dir.mkdirs()
+            val name = com.stash.core.data.db.PlaylistCoverFiles.uniqueName(localId)
+            val file = java.io.File(dir, name)
+            val tmp = java.io.File(dir, "$name.tmp")
+            try {
+                // Flushed to disk before the rename: a power cut leaves the old file or the whole new one, never half of it.
+                java.io.FileOutputStream(tmp).use { out ->
+                    out.write(jpeg)
+                    out.fd.sync()
+                }
+                java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: Exception) {
+                runCatching { tmp.delete() }
+                runCatching { file.delete() }
+                throw e
+            }
+            staged = file
+        }
+        val newFile = staged
+        var replaced: java.io.File? = null
+        val done = try {
+            database.withTransaction {
+                val p = playlists.getById(localId)?.takeIf { it.isActive } ?: return@withTransaction false
+                if (coverOf(localId, p.artUrl) != expect) return@withTransaction false
+                val old = ownFile(dir, localId, p.artUrl)
+                if (newFile != null) {
+                    playlists.updateArtUrl(localId, "file://${newFile.absolutePath}?v=${now()}")
+                    replaced = old
+                } else if (old != null) {
+                    // Only a cover of this phone's own making goes: a service's picture stays whatever the space says.
+                    playlists.updateArtUrl(localId, null)
+                    replaced = old
+                }
+                true
+            }
+        } catch (e: Exception) {
+            runCatching { staged?.delete() }
+            throw e
+        }
+        if (!done) runCatching { staged?.delete() }
+        else replaced?.let { runCatching { it.delete() } } // nobody names the old file now
+        coverCache.remove(localId)
+        done
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
@@ -302,6 +423,11 @@ class RoomMirrorLibrary internal constructor(
 
         /** A playlist made from the mirror (spec §4.3); Library shows every `custom_%` playlist. */
         const val SOURCE_PREFIX = "custom_sync_"
+
+        /** Under `filesDir`: where the cover picker keeps a playlist's cover (`PlaylistImageHelper`). */
+        const val COVER_DIR = "playlist_covers"
+
+        private const val CACHE_MAX = 2_000
 
         /** Service-synced playlists mirror phone → web only and are read-only on the web (spec §2.4). */
         fun isSynced(p: PlaylistEntity): Boolean =

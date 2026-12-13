@@ -140,6 +140,38 @@ class RadioEnginesTest {
         assertEquals(listOf(RadioEngineId.STASH, RadioEngineId.YOUTUBE_MUSIC), engines.all().map { it.id })
     }
 
+    /** Radio v2: a seed v2 can't place is worth asking Classic about before saying there is nothing similar. */
+    @Test
+    fun `a Stash miss is asked of Classic`() = runTest {
+        val stash = engine(RadioEngineId.STASH)
+        val classic = engine(RadioEngineId.CLASSIC, tracks = listOf(track("classic1")))
+        val engines = RadioEngines(setOf(stash, classic), preference(RadioEngineId.STASH))
+
+        assertEquals(listOf("classic1"), engines.start(RadioSeed.Artist("A")).second.map { it.youtubeId })
+    }
+
+    /** YouTube Music, then Stash, then Classic: the listener gets a station if any engine has one. */
+    @Test
+    fun `a YouTube miss tries Stash, then Classic`() = runTest {
+        val yt = engine(RadioEngineId.YOUTUBE_MUSIC)
+        val stash = engine(RadioEngineId.STASH, failure = IllegalStateException("no neighbours"))
+        val classic = engine(RadioEngineId.CLASSIC, tracks = listOf(track("classic1")))
+        val engines = RadioEngines(setOf(yt, stash, classic), preference(RadioEngineId.YOUTUBE_MUSIC))
+
+        assertEquals(listOf("classic1"), engines.start(RadioSeed.Song("T", "A")).second.map { it.youtubeId })
+    }
+
+    /** Choosing Classic in Settings gets Classic. */
+    @Test
+    fun `Classic serves when chosen`() = runTest {
+        val engines = RadioEngines(
+            setOf(engine(RadioEngineId.STASH), engine(RadioEngineId.CLASSIC)),
+            preference(RadioEngineId.CLASSIC),
+        )
+        assertEquals(RadioEngineId.CLASSIC, engines.active().id)
+        assertEquals(listOf(RadioEngineId.STASH, RadioEngineId.CLASSIC), engines.all().map { it.id })
+    }
+
     /** `single` is how hand-built players and station tests get an engine with no store. */
     @Test
     fun `single serves the one engine it was given`() = runTest {

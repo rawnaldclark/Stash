@@ -16,10 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -214,24 +212,19 @@ internal fun RecordSongRow(
     }
 }
 
-/** The heart (LikeButton.svelte): filled red when the song is liked in Stash, a toggle, read out "Like" or "Unlike". */
+/** The like button (LikeButton.svelte): a plus in a circle, a check on a filled one when the song is liked in Stash; read out "Like" or "Unlike". */
 @Composable
 internal fun RecordLikeButton(liked: Boolean, onTap: () -> Unit, unlikedTint: Color, modifier: Modifier = Modifier) {
     val label = stringResource(if (liked) R.string.record_song_unlike else R.string.record_song_like)
-    Box(
-        modifier
-            .minimumInteractiveComponentSize()
-            .clickable(onClick = onTap, role = Role.Button)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-            contentDescription = null,
-            tint = if (liked) MaterialTheme.colorScheme.error else unlikedTint,
-            modifier = Modifier.size(22.dp),
-        )
-    }
+    // The shared button draws the glyph and sizes the hit area; this screen keeps its own spoken label.
+    com.stash.core.ui.components.LikeButton(
+        isLiked = liked,
+        onTap = onTap,
+        unlikedTint = unlikedTint,
+        size = 22.dp,
+        label = label,
+        modifier = modifier,
+    )
 }
 
 /** A song whose menu is open: what the record plays it as, and how the menu's header shows it. */

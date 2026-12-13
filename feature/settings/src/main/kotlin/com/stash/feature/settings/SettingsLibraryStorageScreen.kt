@@ -1,5 +1,7 @@
 package com.stash.feature.settings
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -313,6 +315,7 @@ fun SettingsLibraryStorageScreen(
                 {
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_stash_mixes_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.STASH_MIXES),
                         subtitle = if (uiState.stashMixesEnabled) {
                             stringResource(R.string.settings_stash_mixes_subtitle_enabled)
                         } else {
@@ -326,6 +329,7 @@ fun SettingsLibraryStorageScreen(
                     // Gates the background discovery + tag-enrichment workers (constraintsFor).
                     SettingsValueRow(
                         title = stringResource(R.string.settings_download_recommendations_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.DOWNLOAD_RECOMMENDATIONS),
                         value = uiState.downloadNetworkMode.displayLabel(),
                         onClick = { showNetworkSheet = true },
                     )
@@ -333,6 +337,7 @@ fun SettingsLibraryStorageScreen(
                 {
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_qobuz_discovery_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.QOBUZ_DISCOVERY),
                         subtitle = if (uiState.qobuzDiscoveryEnabled) {
                             stringResource(R.string.settings_qobuz_discovery_subtitle_enabled)
                         } else {
@@ -361,6 +366,7 @@ fun SettingsLibraryStorageScreen(
             {
                 SettingsNavRow(
                     title = stringResource(R.string.settings_library_health_title),
+                    modifier = Modifier.settingsTarget(SettingsKey.LIBRARY_HEALTH),
                     onClick = onNavigateToLibraryHealth,
                 )
             },
@@ -370,6 +376,7 @@ fun SettingsLibraryStorageScreen(
             val historyPaused by listeningHistory.paused.collectAsStateWithLifecycle()
             SettingsNavRow(
                 title = stringResource(R.string.settings_listening_history_title),
+                modifier = Modifier.settingsTarget(SettingsKey.LISTENING_HISTORY),
                 subtitle = if (historyPaused) {
                     stringResource(R.string.settings_listening_history_paused_subtitle)
                 } else {
@@ -663,6 +670,7 @@ fun SettingsLibraryStorageScreen(
         val storageRows = mutableListOf<@Composable () -> Unit>()
         storageRows += {
             StorageInfoRow(
+                modifier = Modifier.settingsTarget(SettingsKey.STORAGE_USED),
                 title = stringResource(R.string.settings_storage_used_label),
                 value = pluralStringResource(R.plurals.settings_storage_tracks, uiState.totalTracks, uiState.totalTracks) +
                     " · " + libStorageFormatBytes(uiState.totalStorageBytes),
@@ -671,6 +679,7 @@ fun SettingsLibraryStorageScreen(
         storageRows += {
             SettingsValueRow(
                 title = stringResource(R.string.settings_storage_download_location_label),
+                modifier = Modifier.settingsTarget(SettingsKey.DOWNLOAD_LOCATION),
                 value = when {
                     externalTree == null -> stringResource(R.string.settings_storage_location_internal)
                     externalFolderName.isBlank() -> stringResource(R.string.settings_storage_location_external_unknown)
@@ -700,6 +709,7 @@ fun SettingsLibraryStorageScreen(
         storageRows += {
             SettingsValueRow(
                 title = stringResource(R.string.settings_storage_folder_structure_label),
+                modifier = Modifier.settingsTarget(SettingsKey.FOLDER_STRUCTURE),
                 value = uiState.libraryLayout.displayLabel(),
                 onClick = { showLayoutSheet = true },
             )
@@ -723,7 +733,7 @@ fun SettingsLibraryStorageScreen(
         }
 
         if (showMoveSection) storageRows += {
-            Column(modifier = Modifier.padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV)) { LibStorageMoveLibrarySection(
+            Column(modifier = Modifier.settingsTarget(SettingsKey.MOVE_LIBRARY).padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV)) { LibStorageMoveLibrarySection(
                 state = uiState.moveLibraryState,
                 hasExternalFolder = externalTree != null,
                 movableCount = movableCount ?: 0,
@@ -760,7 +770,7 @@ fun SettingsLibraryStorageScreen(
         }
 
         if (showReorganizeSection) storageRows += {
-            Column(modifier = Modifier.padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV)) { LibStorageReorganizeSection(
+            Column(modifier = Modifier.settingsTarget(SettingsKey.REORGANIZE).padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV)) { LibStorageReorganizeSection(
                 state = uiState.reorganizeLibraryState,
                 misplacedCount = misplacedCount ?: 0,
                 layoutLabel = uiState.libraryLayout.displayLabel(),
@@ -772,12 +782,19 @@ fun SettingsLibraryStorageScreen(
 
         // Send to computer: the downloads copied where a computer finds them over USB, for Stash for desktop.
         storageRows += {
-            Column(modifier = Modifier.padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV)) {
+            Column(modifier = Modifier.settingsTarget(SettingsKey.SEND_TO_COMPUTER).padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV)) {
                 SendToComputerSection()
             }
         }
 
         SettingsGroupCard(rows = storageRows)
+        // The streamed-song cache: its limit, its size, Clear. Downloads are only shown for scale.
+        Spacer(Modifier.height(12.dp))
+        StreamCacheCard(
+            downloadsBytes = uiState.totalStorageBytes,
+            downloadsOnPhone = externalTree == null,
+            modifier = Modifier.settingsTarget(SettingsKey.CACHE_LIMIT),
+        )
         if (showLayoutSheet) {
             SettingsChoiceSheet(
                 title = stringResource(R.string.settings_storage_folder_structure_label),
@@ -797,6 +814,7 @@ fun SettingsLibraryStorageScreen(
                 {
                     SettingsNavRow(
                         title = stringResource(R.string.settings_storage_export_backup_button),
+                        modifier = Modifier.settingsTarget(SettingsKey.BACKUP),
                         subtitle = stringResource(R.string.settings_storage_backup_subtitle),
                         onClick = { showExportScopeDialog = true },
                     )
@@ -830,9 +848,9 @@ private val BACKUP_FILE_TYPES = arrayOf("application/zip", "application/octet-st
 
 /** A read-only line in a settings card: a label and its value. */
 @Composable
-private fun StorageInfoRow(title: String, value: String) {
+private fun StorageInfoRow(title: String, value: String, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV),
         verticalAlignment = Alignment.CenterVertically,

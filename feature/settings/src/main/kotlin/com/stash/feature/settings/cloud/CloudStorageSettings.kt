@@ -1,5 +1,7 @@
 package com.stash.feature.settings.cloud
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -156,7 +158,7 @@ fun CloudAccountsSection(viewModel: CloudStorageViewModel) {
     val openGooglePicker = rememberGooglePicker(viewModel)
     CloudMessages(viewModel)
 
-    SettingsSectionLabel(stringResource(R.string.settings_cloud_section_title))
+    SettingsSectionLabel(stringResource(R.string.settings_cloud_section_title), modifier = Modifier.settingsTarget(SettingsKey.CLOUD_STORAGE))
     CloudAccountCards(
         providers = viewModel.providers,
         accounts = accounts,
@@ -399,7 +401,7 @@ fun CloudFoldersSection(viewModel: CloudStorageViewModel) {
     val openGooglePicker = rememberGooglePicker(viewModel)
     CloudMessages(viewModel)
 
-    SettingsSectionLabel(stringResource(R.string.settings_cloud_folders_section_title))
+    SettingsSectionLabel(stringResource(R.string.settings_cloud_folders_section_title), modifier = Modifier.settingsTarget(SettingsKey.CLOUD_FOLDERS))
     val rows = mutableListOf<@Composable () -> Unit>()
     folders.forEach { folder ->
         val provider = accounts.firstOrNull { it.account.id == folder.accountId }?.account?.provider
@@ -562,6 +564,7 @@ private fun DriveUploadRows(
     if (!several || takesSaves) {
         SettingsToggleRow(
             title = stringResource(R.string.settings_cloud_gdrive_backup_title),
+            modifier = Modifier.settingsTarget(SettingsKey.GDRIVE_BACKUP),
             subtitle = status.line
                 ?: stringResource(R.string.settings_cloud_gdrive_backup_default_subtitle),
             checked = status.backupOn,

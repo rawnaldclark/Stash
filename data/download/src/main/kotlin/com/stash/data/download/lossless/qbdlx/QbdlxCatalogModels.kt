@@ -15,7 +15,7 @@ data class QbdlxArtistList(val items: List<QbdlxArtistItem> = emptyList())
 @Serializable
 data class QbdlxArtistItem(val id: Long = 0, val name: String = "")
 
-// ── artist/get?extra=albums ────────────────────────────────────────────
+// ── artist/get?extra=albums, album/getFeatured, catalog/search?type=albums ─
 @Serializable
 data class QbdlxArtistAlbumsResponse(val albums: QbdlxAlbumList = QbdlxAlbumList())
 
@@ -33,6 +33,9 @@ data class QbdlxAlbumItem(
     // Absent from album/getFeatured and artist/get (live 2026-10-03, 417 items):
     // tracks_count is the only length signal these endpoints give.
     val release_type: String? = null,
+    // The edition, apart from the title: catalog/search answers "Sweet Kind of Blue" twice
+    // (live 2026-12-10), once with "Deluxe Edition" here and 18 tracks instead of 10.
+    val version: String? = null,
 )
 
 // ── album/get ──────────────────────────────────────────────────────────
@@ -55,6 +58,8 @@ data class QbdlxAlbumTrackItem(
     val title: String = "",
     val performer: QbdlxPerformer? = null,
     val duration: Int = 0,                        // seconds
+    // The recording's own ISRC: on a compilation each track's is its original label's.
+    val isrc: String? = null,
 )
 
 // ── playlist/getFeatured?type=editor-picks ─────────────────────────────
@@ -97,6 +102,7 @@ data class QbdlxPlaylistTrackItem(
     val performer: QbdlxPerformer? = null,
     val duration: Int = 0,                        // seconds
     val album: QbdlxTrackAlbumRef? = null,
+    val isrc: String? = null,
 )
 
 @Serializable

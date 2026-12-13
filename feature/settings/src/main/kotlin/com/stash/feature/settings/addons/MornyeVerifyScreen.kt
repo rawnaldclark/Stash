@@ -15,10 +15,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,12 +30,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.stash.core.addons.MornyeVerifyUrls
 import com.stash.core.ui.components.HoldChromeBlurOff
 import com.stash.feature.settings.R
+import com.stash.feature.settings.components.SIGN_IN_PAGE_TAG
+import com.stash.feature.settings.components.SignInLoadingBar
 
 /**
  * A Mornye extension's verification (or sign-in) page in a WebView, the way Stash's Tidal check is shown
@@ -93,9 +94,6 @@ internal fun MornyeVerifyScreen(
             navigationIcon = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
         )
-        if (loading && !failed) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
-        }
         if (failed) {
             Text(
                 text = stringResource(R.string.settings_addons_verify_unreachable),
@@ -193,7 +191,7 @@ internal fun MornyeVerifyScreen(
                         if (page != MornyeVerifyUrls.BLANK && MornyeVerifyUrls.isAllowedPage(page)) loadUrl(page) else failed = true
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().testTag(SIGN_IN_PAGE_TAG),
                 // Destroyed once, here; only then is the page's profile emptied (not on a rotation).
                 onRelease = { view ->
                     val context = view.context
@@ -202,6 +200,8 @@ internal fun MornyeVerifyScreen(
                     MornyeVerifyProfile.wipe(context)
                 },
             )
+            // Over the page, not above it: the page never moves or resizes with it.
+            SignInLoadingBar(loading && !failed)
         }
     }
 }

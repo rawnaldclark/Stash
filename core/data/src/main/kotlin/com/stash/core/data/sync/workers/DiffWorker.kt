@@ -666,6 +666,7 @@ class DiffWorker @AssistedInject constructor(
             val rotatesArt = effectiveType == PlaylistType.DAILY_MIX
             if (rotatesArt && snapshot.artUrl != null && snapshot.artUrl != existing.artUrl) {
                 playlistDao.updateArtUrl(existing.id, snapshot.artUrl)
+                com.stash.core.data.db.PlaylistCoverFiles.deleteIfOwn(existing.artUrl, snapshot.artUrl)
             }
             if (snapshot.playlistName.isNotBlank() &&
                 snapshot.playlistName != existing.name
@@ -1285,6 +1286,7 @@ class DiffWorker @AssistedInject constructor(
                 ?: playlistSnapshot.artUrl
             if (coverToSet != null && coverToSet != localPlaylist.artUrl) {
                 playlistDao.updateArtUrl(localPlaylist.id, coverToSet)
+                com.stash.core.data.db.PlaylistCoverFiles.deleteIfOwn(localPlaylist.artUrl, coverToSet)
             }
         } else if (
             localPlaylist.type == PlaylistType.LIKED_SONGS &&

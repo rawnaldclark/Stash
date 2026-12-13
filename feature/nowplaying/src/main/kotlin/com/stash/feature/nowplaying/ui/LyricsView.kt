@@ -9,10 +9,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -119,6 +117,8 @@ internal fun LyricsLineRenderer(
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
     playbackSpeed: Float = 1f,
+    /** Selecting lines to copy; null where copying isn't offered. */
+    selection: LyricsSelection? = null,
 ) {
     val listState = rememberLazyListState()
     // The line is chosen on the smoothed clock the word renderer uses, not the raw 250ms poll:
@@ -130,18 +130,25 @@ internal fun LyricsLineRenderer(
     val currentIndexState = remember(lines) { derivedStateOf { currentLineIndex(lines, clock.value) } }
     val currentIndex = currentIndexState.value
     val active = rememberUpdatedState(currentIndex)
-    FollowLiveLine(listState, active, lines.size)
+    FollowLiveLine(listState, active, lines.size, paused = selection?.active == true)
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().lyricsSelectDrag(listState, selection),
         contentPadding = PaddingValues(top = look.anchor, bottom = look.bottomRoom),
     ) {
         itemsIndexed(lines) { index, line ->
             val lit = index <= currentIndex
-            val color by animateColorAsState(if (lit) look.bright else look.dim, tween(LINE_STATE_MS), label = "line-ink")
+            val selecting = selection?.active == true
+            val selected = selection?.isSelected(index) == true
+            // A selected line is lit in full ink and full opacity, however dim it normally is.
+            val color by animateColorAsState(
+                if (selected) selectedInk(look) else if (lit) look.bright else look.dim,
+                tween(LINE_STATE_MS), label = "line-ink",
+            )
             val alpha by animateFloatAsState(
                 targetValue = when {
+                    selected -> 1f
                     index == currentIndex -> 1f
                     index < currentIndex -> SUNG_ALPHA
                     else -> UPCOMING_ALPHA
@@ -149,8 +156,9 @@ internal fun LyricsLineRenderer(
                 animationSpec = tween(LINE_STATE_MS),
                 label = "line-alpha",
             )
+            // While selecting nothing blurs: every line has to be readable to be picked.
             val blur by animateFloatAsState(
-                lyricBlurDp(abs(index - currentIndex), look.fontSize.value),
+                if (selecting) 0f else lyricBlurDp(abs(index - currentIndex), look.fontSize.value),
                 tween(BLUR_FADE_MS),
                 label = "line-blur",
             )
@@ -158,14 +166,8 @@ internal fun LyricsLineRenderer(
                 .fillMaxWidth()
                 .graphicsLayer { this.alpha = alpha }
                 .then(if (blur > 0.25f) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClickLabel = LYRIC_LINE_CLICK_LABEL,
-                ) {
-                    onLineTap(line.timestampMs)
-                }
-                .padding(horizontal = look.sidePadding, vertical = look.lineGap)
+                .lyricRowTouch(selection, index, line.text) { onLineTap(line.timestampMs) }
+                .lyricRowFrame(look, selected)
             if (line.text.isBlank()) {
                 val gap = remember(lines, index) { instrumentalBreakAt(lines, index) }
                 val noteStyle = remember(look) { look.lineStyle(BREAK_NOTE_FIT) }
@@ -240,22 +242,44 @@ internal fun InstrumentalBreakNotes(
  * for a phone held at arm's length), lit, no highlight to follow.
  */
 @Composable
-internal fun LyricsPlainRenderer(text: String, look: LyricsLook, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = TextStyle(
+internal fun LyricsPlainRenderer(
+    text: String,
+    look: LyricsLook,
+    modifier: Modifier = Modifier,
+    /** Selecting lines to copy; null where copying isn't offered. */
+    selection: LyricsSelection? = null,
+) {
+    // One list item per line of the text (the selection's rows are the same lines), so a line can be
+    // picked on its own. A blank line keeps the height of a text line.
+    val lines = remember(text) { text.lines() }
+    val listState = rememberLazyListState()
+    val style = remember(look) {
+        TextStyle(
             fontFamily = SpaceGrotesk,
             fontWeight = FontWeight.SemiBold,
             fontSize = PLAIN_FONT,
             lineHeight = 1.7.em,
-        ),
-        color = look.bright,
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            // Start below the top fade, so the first line is fully opaque at rest.
-            .padding(start = look.sidePadding, end = look.sidePadding, top = LYRICS_FADE_TOP + 8.dp, bottom = LYRICS_FADE_BOTTOM),
-    )
+        )
+    }
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize().lyricsSelectDrag(listState, selection),
+        // Start below the top fade, so the first line is fully opaque at rest.
+        contentPadding = PaddingValues(top = LYRICS_FADE_TOP + 8.dp, bottom = LYRICS_FADE_BOTTOM),
+    ) {
+        itemsIndexed(lines) { index, line ->
+            val selected = selection?.isSelected(index) == true
+            Text(
+                text = line.ifEmpty { " " },
+                style = style,
+                color = if (selected) selectedInk(look) else look.bright,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .lyricRowTouch(selection, index, line, onSeek = null)
+                    .lyricRowFrame(look, selected, vertical = 0.dp),
+            )
+        }
+    }
 }
 
 /**
@@ -268,7 +292,8 @@ internal fun LyricsPlainRenderer(text: String, look: LyricsLook, modifier: Modif
  * also sets isScrollInProgress, so the drag interactions are what's watched.
  */
 @Composable
-internal fun FollowLiveLine(listState: LazyListState, activeIndex: State<Int>, itemCount: Int) {
+internal fun FollowLiveLine(listState: LazyListState, activeIndex: State<Int>, itemCount: Int, paused: Boolean = false) {
+    val pausedState = rememberUpdatedState(paused)
     var dragging by remember { mutableStateOf(false) }
     var lastDragEndAt by remember { mutableLongStateOf(0L) }
     LaunchedEffect(listState) {
@@ -285,7 +310,8 @@ internal fun FollowLiveLine(listState: LazyListState, activeIndex: State<Int>, i
     LaunchedEffect(listState, itemCount) {
         if (itemCount == 0) return@LaunchedEffect
         var placed = false
-        snapshotFlow { Triple(activeIndex.value, dragging, lastDragEndAt) }.collectLatest { (index, drag, endAt) ->
+        snapshotFlow { Triple(activeIndex.value, dragging || pausedState.value, lastDragEndAt) }.collectLatest { (index, drag, endAt) ->
+            // A finger on the list, or lines being picked to copy: don't move it.
             if (drag) return@collectLatest
             val target = index.coerceIn(0, itemCount - 1)
             // Opening onto a song already playing: start at the live line, don't scroll there.

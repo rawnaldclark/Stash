@@ -7,6 +7,7 @@ import com.stash.data.ytmusic.model.AlbumSource
 import com.stash.data.ytmusic.model.TrackSummary
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.mockito.Mockito.verifyNoInteractions
@@ -37,7 +38,7 @@ class AlbumCacheRoutingTest {
         val api = mock<YTMusicApiClient>()
         val fetcher = mock<QobuzAlbumFetcher>()
         whenever(fetcher.getAlbum(eq("123"))).thenReturn(detail("123", "Loveless"))
-        val cache = AlbumCache(api, fetcher)
+        val cache = AlbumCache(api, fetcher, mock())
 
         val result = cache.get("123", AlbumSource.QOBUZ)
 
@@ -51,7 +52,7 @@ class AlbumCacheRoutingTest {
         val api = mock<YTMusicApiClient>()
         val fetcher = mock<QobuzAlbumFetcher>()
         whenever(api.getAlbum(eq("MPRE1"))).thenReturn(detail("MPRE1", "YT Album"))
-        val cache = AlbumCache(api, fetcher)
+        val cache = AlbumCache(api, fetcher, mock())
 
         val result = cache.get("MPRE1", AlbumSource.YOUTUBE)
 
@@ -68,7 +69,7 @@ class AlbumCacheRoutingTest {
         val fetcher = mock<QobuzAlbumFetcher>()
         whenever(api.getAlbum(eq("42"))).thenReturn(detail("42", "yt"))
         whenever(fetcher.getAlbum(eq("42"))).thenReturn(detail("42", "qobuz"))
-        val cache = AlbumCache(api, fetcher)
+        val cache = AlbumCache(api, fetcher, mock())
 
         assertEquals("yt", cache.get("42", AlbumSource.YOUTUBE).title)
         assertEquals("qobuz", cache.get("42", AlbumSource.QOBUZ).title)
@@ -85,7 +86,7 @@ class AlbumCacheRoutingTest {
         whenever(api.getPlaylistAlbum(eq("VLRD1")))
             .thenReturn(detail("VLRD1", ""))
             .thenReturn(detail("VLRD1", "Coffee Shop Blend").copy(tracks = listOf(song)))
-        val cache = AlbumCache(api, fetcher)
+        val cache = AlbumCache(api, fetcher, mock())
 
         try {
             cache.get("VLRD1", AlbumSource.YOUTUBE_PLAYLIST)
@@ -98,5 +99,29 @@ class AlbumCacheRoutingTest {
         verify(api, times(2)).getPlaylistAlbum(eq("VLRD1"))
         verify(api, never()).getAlbum(any())
         verifyNoInteractions(fetcher)
+    }
+
+    @Test
+    fun `a Tidal album routes to the Tidal fetcher and is cached apart from the others`() = runTest {
+        val api = mock<YTMusicApiClient>()
+        val tidal = mock<com.stash.core.data.discography.TidalAlbumFetcher>()
+        val song = TrackSummary("", "Song", "A", "Al", 100.0, null, remoteId = "td:1")
+        whenever(tidal.getAlbum(eq("42"))).thenReturn(detail("42", "tidal").copy(tracks = listOf(song)))
+        val cache = AlbumCache(api, mock<QobuzAlbumFetcher>(), tidal)
+
+        assertEquals("tidal", cache.get("42", AlbumSource.TIDAL).title)
+        cache.get("42", AlbumSource.TIDAL)
+        verify(tidal, times(1)).getAlbum(eq("42"))
+        verifyNoInteractions(api)
+    }
+
+    @Test
+    fun `a Tidal album with no songs is a failed load, not a blank page`() = runTest {
+        val tidal = mock<com.stash.core.data.discography.TidalAlbumFetcher>()
+        whenever(tidal.getAlbum(eq("42"))).thenReturn(detail("42", "empty"))
+        val cache = AlbumCache(mock(), mock<QobuzAlbumFetcher>(), tidal)
+
+        val failed = runCatching { cache.get("42", AlbumSource.TIDAL) }.exceptionOrNull()
+        assertTrue(failed is com.stash.core.data.discography.TidalAlbumException)
     }
 }

@@ -95,7 +95,7 @@ class TidalStreamResolver @Inject constructor(
         )
     }
 
-    private fun TrackEntity.toQuery() = TrackQuery(
+    internal fun TrackEntity.toQuery() = TrackQuery(
         artist = artist,
         title = title,
         album = album.takeIf { it.isNotBlank() },

@@ -52,6 +52,8 @@ class YouTubeMusicRadioEngine @Inject constructor(
     override suspend fun start(seed: RadioSeed): Pair<RadioStation, List<Track>> = when (seed) {
         is RadioSeed.Song -> songStation(seed)
         is RadioSeed.Artist -> artistStation(seed)
+        // YouTube's stations start from one song or artist: a selection or playlist starts from its first.
+        is RadioSeed.Many -> start(seed.first())
     }
 
     private suspend fun songStation(seed: RadioSeed.Song): Pair<RadioStation, List<Track>> {

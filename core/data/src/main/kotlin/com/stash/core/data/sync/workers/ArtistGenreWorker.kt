@@ -38,7 +38,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Fills `artist_genres`: the Last.fm genres of every artist in listening history, streamed or
- * downloaded, for Top genres in "Your listening".
+ * downloaded, for Top genres in "Your listening", and then of every other artist in the library,
+ * for the Library's "Sort by Genre" (history artists first, the rest by song count).
  *
  * ## Why per artist
  * The older `track_tags` (TagEnrichmentWorker) covers downloaded songs only — about 15% of what
@@ -46,7 +47,8 @@ import java.util.concurrent.TimeUnit
  * and an artist's genre is what a listener means by "the genre" anyway.
  *
  * ## One run
- * Takes up to [BATCH_SIZE] artists from [ArtistGenreDao.missingArtists] (most-listened first: no
+ * Takes up to [BATCH_SIZE] artists (and up to [MAX_BATCHES_PER_RUN] batches while they keep coming
+ * back full and clean) from [ArtistGenreDao.missingArtists] (most-listened first: no
  * row yet, or a row past its refresh / retry age), asks `artist.getTopTags` for each (the client's
  * 7-day response cache, Worker proxy and per-key rate-limit breakers apply), keeps only real
  * genres ([GenreNormalizer.topGenres]) and stores them, paced at [REQUEST_INTERVAL_MS] like the
@@ -77,7 +79,7 @@ import java.util.concurrent.TimeUnit
  * key is throttled, so they neither reset nor add to it.
  *
  * Without Last.fm credentials (CI builds, forks without a key) the worker does nothing and
- * succeeds. Reads listening history only: an empty history means nothing to do. The history Pause
+ * succeeds. Reads listening history and the library's songs: neither means nothing to do. The history Pause
  * switch needs no check, as no listen is recorded here.
  */
 @HiltWorker
@@ -129,14 +131,35 @@ class ArtistGenreWorker @AssistedInject constructor(
         var failed = 0
         var rateLimited = 0
         var networkDown = 0
+        /** The batch ended before its last artist: a stop request, or too many failures in a row. */
+        var stoppedEarly = false
         val answered: Int get() = tagged + untaggable
     }
 
+    /**
+     * Up to [MAX_BATCHES_PER_RUN] batches back to back, so a library of ~800 unfetched artists is
+     * covered by one run (about three minutes at [REQUEST_INTERVAL_MS]) instead of one batch a day.
+     * A further batch starts only after a full one that went cleanly: nothing rate limited, no
+     * outage, no stop request; otherwise the run ends and the next one resumes from what is
+     * still missing.
+     */
     private suspend fun fetchMissing(): Result {
+        var result = Result.success()
+        repeat(MAX_BATCHES_PER_RUN) {
+            val batch = fetchBatch()
+            result = batch.result
+            if (!batch.more || isStopped) return result
+        }
+        return result
+    }
+
+    private class BatchResult(val result: Result, val more: Boolean)
+
+    private suspend fun fetchBatch(): BatchResult {
         val artists = artistGenreDao.missingArtists(BATCH_SIZE, clock())
         if (artists.isEmpty()) {
-            Log.d(TAG, "every listened artist has genres (or no history yet)")
-            return Result.success()
+            Log.d(TAG, "every listened and library artist has genres")
+            return BatchResult(Result.success(), more = false)
         }
         Log.i(TAG, "fetching genres for ${artists.size} artists")
 
@@ -153,13 +176,15 @@ class ArtistGenreWorker @AssistedInject constructor(
             "done: tagged=${stats.tagged} untaggable=${stats.untaggable} failed=${stats.failed} " +
                 "rateLimited=${stats.rateLimited} networkDown=${stats.networkDown}",
         )
-        return when {
+        val result = when {
             // Throttled artists were left for later: come back once the breakers have cooled.
             stats.rateLimited > 0 -> Result.retry()
             // Nothing answered at all because the network was down: retry with backoff.
             stats.answered == 0 && stats.failed == 0 && stats.networkDown > 0 -> Result.retry()
             else -> Result.success()
         }
+        val clean = stats.rateLimited == 0 && stats.networkDown == 0 && !stats.stoppedEarly
+        return BatchResult(result, more = artists.size >= BATCH_SIZE && clean && result is Result.Success)
     }
 
     private suspend fun fetchAll(
@@ -169,7 +194,10 @@ class ArtistGenreWorker @AssistedInject constructor(
     ) {
         var consecutiveFailures = 0
         for ((index, artist) in artists.withIndex()) {
-            if (isStopped) break
+            if (isStopped) {
+                stats.stoppedEarly = true
+                break
+            }
             if (index > 0) pause(REQUEST_INTERVAL_MS)
 
             when (val outcome = classify(lastFmApiClient.getArtistTopTagsAnswer(artist))) {
@@ -202,6 +230,7 @@ class ArtistGenreWorker @AssistedInject constructor(
             if (pending.size >= WRITE_EVERY) flush(pending)
             if (consecutiveFailures >= MAX_CONSECUTIVE_ERRORS) {
                 Log.w(TAG, "stopping after $consecutiveFailures failed requests in a row")
+                stats.stoppedEarly = true
                 break
             }
         }
@@ -298,8 +327,14 @@ class ArtistGenreWorker @AssistedInject constructor(
         /** Last.fm errors that mean "nothing to find here": 6 not found, 7 invalid resource. */
         private val FINAL_NO_DATA_ERRORS = setOf(LastFmApiException.NOT_FOUND, LastFmApiException.INVALID_RESOURCE)
 
-        /** Artists per run: a first run over a year of history finishes in a couple of minutes. */
+        /** Artists per batch: a batch takes about a minute at [REQUEST_INTERVAL_MS]. */
         internal const val BATCH_SIZE = 300
+
+        /**
+         * Batches per run: 4 x 300 artists is 1,200 requests, about 4.5 minutes, comfortably inside
+         * WorkManager's 10-minute limit. What a run leaves is picked up by the next one.
+         */
+        internal const val MAX_BATCHES_PER_RUN = 4
 
         /** ~4.5 requests a second, as TagEnrichmentWorker: under Last.fm's documented ceiling. */
         internal const val REQUEST_INTERVAL_MS = 220L

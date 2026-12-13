@@ -1,4 +1,4 @@
-package com.stash.feature.sync
+package com.stash.data.download.matching
 
 import com.stash.core.common.ArtUrlUpgrader
 import com.stash.data.download.ytdlp.YtDlpSearchResult
@@ -60,6 +60,54 @@ class ManualMatchSearchTest {
             matches.ids(),
         )
         assertEquals(listOf(true, true, false, false, true, false), matches.map { it.isSong })
+    }
+
+    /**
+     * #971: slowed and reverb cuts are often released as songs themselves, so being
+     * a song didn't put the original first. A version the search didn't ask for goes
+     * after the rest of its search's rows, songs still first among those.
+     */
+    @Test fun `a version the search didn't ask for comes after the rest of its search's rows`() {
+        val answer = listOf(
+            songs(
+                music("slowed", title = "Get Lucky (Slowed + Reverb)"),
+                music("live", title = "Get Lucky - Live"),
+                music("song1", title = "Get Lucky"),
+                music("video1", type = "OMV", title = "Get Lucky (Official Video)"),
+            ),
+        )
+        val all = listOf(
+            youTube("sped1", title = "Daft Punk - Get Lucky (sped up)"),
+            youTube("upload1", title = "Daft Punk - Get Lucky"),
+            youTube("topic1", channel = "Daft Punk - Topic", title = "Get Lucky (Remix)"),
+        )
+
+        val matches = manualSearchMatches(answer, all, excludeVideoId = null, query = "Daft Punk Get Lucky")
+
+        assertEquals(
+            listOf("song1", "video1", "slowed", "live", "upload1", "topic1", "sped1").map { id(it) },
+            matches.ids(),
+        )
+    }
+
+    @Test fun `a version the search asks for keeps its place`() {
+        val answer = listOf(songs(music("slowed", title = "Get Lucky (Slowed + Reverb)"), music("song1", title = "Get Lucky")))
+
+        val matches = manualSearchMatches(answer, emptyList(), excludeVideoId = null, query = "get lucky slowed reverb")
+
+        assertEquals(listOf("slowed", "song1").map { id(it) }, matches.ids())
+    }
+
+    /** "Artist - Title" is how YouTube writes an upload: "Oasis - Live Forever" is the song, not a live take. */
+    @Test fun `a song named with a version word is not taken for that version`() {
+        val all = listOf(
+            youTube("upload1", channel = "Oasis", title = "Oasis - Live Forever (Official Video)"),
+            youTube("upload2", channel = "Oasis", title = "Oasis - Wonderwall"),
+        )
+
+        val matches = manualSearchMatches(emptyList(), all, excludeVideoId = null, query = "Oasis Wonderwall")
+
+        assertEquals(listOf("upload1", "upload2").map { id(it) }, matches.ids())
     }
 
     /**

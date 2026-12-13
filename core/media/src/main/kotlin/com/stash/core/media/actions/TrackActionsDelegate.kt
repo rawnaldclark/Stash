@@ -475,6 +475,11 @@ class TrackActionsDelegate @Inject constructor(
      * the cancel.
      */
     fun downloadTrack(item: TrackItem) {
+        // Downloads are keyed by video id, and every song without one would share the empty key.
+        if (item.videoId.isBlank()) {
+            _userMessages.tryEmit("This song can't be downloaded from here yet")
+            return
+        }
         val key = item.videoId
         if (key in _downloadingIds.value || key in _downloadedIds.value) return
         _downloadingIds.update { it + key }
@@ -571,7 +576,7 @@ class TrackActionsDelegate @Inject constructor(
     fun playNext(item: TrackItem) {
         scope().launch {
             try {
-                confirmAdd(playerRepository.addNext(item.toDomainTrack()), "Playing next")
+                confirmAdd(playerRepository.addNext(item.queueTrack()), "Playing next")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -581,24 +586,21 @@ class TrackActionsDelegate @Inject constructor(
         }
     }
 
-    /** Start a song radio seeded from [item]. Streaming-only: on a non-Started
-     *  result (streaming off/offline) we surface a hint instead of a dead tap. */
+    /** Opens the Start a radio sheet on [item]; the station starts from the sheet, which explains a failure itself. */
     fun startRadio(item: TrackItem) {
-        scope().launch {
-            val started = playerRepository.startRadio(
-                com.stash.core.data.radio.RadioSeed.Song(
-                    title = item.title, artist = item.artist, ytVideoId = item.videoId,
-                ),
-            ) is RadioStartResult.Started
-            if (!started) _userMessages.tryEmit("Couldn't start a radio from this — try again in a moment.")
-        }
+        // A song with no video id (a Tidal or Qobuz page's) seeds by title and artist, never by an empty id.
+        playerRepository.requestRadio(
+            com.stash.core.media.radio.RadioPick.Song(
+                item.title, item.artist, item.videoId.takeIf { it.isNotBlank() }, item.thumbnailUrl,
+            ),
+        )
     }
 
     /** Append [item] to the end of the queue. */
     fun addToQueue(item: TrackItem) {
         scope().launch {
             try {
-                confirmAdd(playerRepository.addToQueue(item.toDomainTrack()), "Added to queue")
+                confirmAdd(playerRepository.addToQueue(item.queueTrack()), "Added to queue")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -631,6 +633,15 @@ class TrackActionsDelegate @Inject constructor(
      * library already holds.
      */
     private suspend fun ensureTrackPersisted(item: TrackItem): Long? {
+        // A song with no video id (a Tidal or Qobuz album page's): found by its identity, never by an empty
+        // `youtube_id`, which is one row shared by every such song.
+        if (item.videoId.isBlank()) {
+            if (blocklistGuard.isBlocked(artist = item.artist, title = item.title, spotifyUri = null, youtubeId = null)) {
+                Log.d(TAG, "addToPlaylist refused blocked: ${item.artist} - ${item.title}")
+                return null
+            }
+            return musicRepository.ensureTrackPersisted(item.toDomainTrack())
+        }
         if (blocklistGuard.isBlocked(
                 artist = item.artist, title = item.title,
                 spotifyUri = null, youtubeId = item.videoId,
@@ -660,6 +671,8 @@ class TrackActionsDelegate @Inject constructor(
                 durationMs = (item.durationSeconds * 1000).toLong(),
                 source = com.stash.core.model.MusicSource.YOUTUBE,
                 albumArtUrl = item.thumbnailUrl,
+                isrc = item.isrc,
+                explicit = item.explicit,
             )
         )
     }
@@ -717,16 +730,28 @@ class TrackActionsDelegate @Inject constructor(
      */
     private fun TrackItem.toDomainTrack(): com.stash.core.model.Track =
         com.stash.core.model.Track(
-            id = videoId.hashCode().toLong(),
+            // No video id: no synthetic id and no youtubeId; [queueTrack] and the playlist path persist it by identity.
+            id = if (videoId.isBlank()) 0L else videoId.hashCode().toLong(),
             title = title,
             artist = artist,
             album = album.orEmpty(),
             durationMs = (durationSeconds * 1000).toLong(),
             albumArtUrl = thumbnailUrl,
-            youtubeId = videoId,
+            youtubeId = videoId.takeIf { it.isNotBlank() },
             source = com.stash.core.model.MusicSource.YOUTUBE,
             isStreamable = true,
+            isrc = isrc,
+            explicit = explicit,
         )
+
+    /**
+     * [toDomainTrack] as the queue takes it: a song with no video id is persisted by its identity first, so the queue
+     * holds its own real row (as the album page's Play does), not the one stored under an empty `youtube_id`.
+     */
+    private suspend fun TrackItem.queueTrack(): com.stash.core.model.Track {
+        val track = toDomainTrack()
+        return if (videoId.isBlank()) track.copy(id = musicRepository.ensureTrackPersisted(track)) else track
+    }
 
     /**
      * Called from the owning VM's `onCleared`. Stops any active preview so

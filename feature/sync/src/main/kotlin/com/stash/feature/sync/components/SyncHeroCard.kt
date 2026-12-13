@@ -99,7 +99,7 @@ fun SyncHeroCard(
                     Text(
                         text = stringResource(R.string.sync_hero_last_sync),
                         style = MaterialTheme.typography.labelSmall,
-                        color = StashTheme.extendedColors.purpleLight,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(2.dp))
@@ -135,7 +135,7 @@ fun SyncHeroCard(
                     Text(
                         text = stringResource(R.string.sync_hero_download),
                         style = MaterialTheme.typography.labelSmall,
-                        color = StashTheme.extendedColors.purpleLight,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(

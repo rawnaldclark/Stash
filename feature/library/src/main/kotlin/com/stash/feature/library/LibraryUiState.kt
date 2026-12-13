@@ -16,6 +16,12 @@ data class LibraryUiState(
     val sortOrder: SortOrder = SortOrder.RECENT,
     val sourceFilter: SourceFilter = SourceFilter.ALL,
     val tracks: List<Track> = emptyList(),
+
+    /**
+     * Under [SortOrder.GENRE]: [tracks] cut into one section per genre, in the order [tracks]
+     * has (so playing or selecting "all" follows what is on screen). Empty under every other sort.
+     */
+    val genreSections: List<GenreSection> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
 
     /** Recently downloaded tracks — feeds the Songs recently-downloaded rail. */
@@ -57,8 +63,11 @@ enum class LibraryTab { PLAYLISTS, TRACKS, LIKED, ARTISTS, ALBUMS, DEVICE }
 /** Source sift for the Liked subcategory: all likes, or one origin. */
 enum class LikedFilter { ALL, STASH, SPOTIFY, YOUTUBE, SOUNDCLOUD }
 
-/** Sort options applicable to every content tab. DURATION is offered for Songs (and Artists). */
-enum class SortOrder { RECENT, ALPHABETICAL, MOST_PLAYED, DURATION }
+/**
+ * Sort options applicable to every content tab. DURATION is offered for Songs (and Artists);
+ * GENRE for Songs only (the other tabs read it as RECENT).
+ */
+enum class SortOrder { RECENT, ALPHABETICAL, MOST_PLAYED, DURATION, GENRE }
 
 /**
  * Top-level filter applied to the Tracks tab. Originally just service

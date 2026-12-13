@@ -108,6 +108,7 @@ import coil3.request.allowHardware
 import coil3.size.Size as CoilSize
 import coil3.toBitmap
 import com.stash.core.ui.ambient.Ground
+import com.stash.core.ui.ambient.brandRoles
 import com.stash.core.ui.ambient.PaletteCache
 import com.stash.core.ui.ambient.PaletteKind
 import com.stash.core.ui.ambient.roles
@@ -115,9 +116,6 @@ import com.stash.core.ui.share.ShareImage
 import com.stash.core.ui.theme.LocalStashColors
 import com.stash.core.ui.theme.StashDarkColorScheme
 import com.stash.core.ui.theme.StashExtendedColorsDark
-import com.stash.core.ui.theme.StashPurple
-import com.stash.core.ui.theme.StashPurpleDark
-import com.stash.core.ui.theme.StashPurpleLight
 import com.stash.core.ui.theme.StashTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -133,8 +131,8 @@ private const val TAG = "RecapScreen"
 /** The Recap story's base colour, under the cover glow. */
 private val RecapBase = Color(0xFF07070D)
 
-/** Stash purple, for a card without a cover. */
-private val BrandColors = CardColors(accent = StashPurpleLight, glow = StashPurple, deep = StashPurpleDark)
+/** The idle look (neutral grey, D9: purple is gone), for a card without a cover. */
+private val BrandColors = brandRoles(Ground.DARK).let { CardColors(accent = it.accent, glow = it.vib, deep = it.dom) }
 
 /** A press held this long pauses the story. */
 private const val HOLD_MS = 220L
@@ -302,13 +300,13 @@ private fun Story(s: RecapUiState.Ready, viewModel: RecapViewModel, onClose: () 
     val progress = remember { Animatable(0f) }
     val (autoAdvance, animate) = rememberMotionPrefs()
 
-    // Colours per cover, read once each (PaletteCache), Stash purple until (or unless) they load.
+    // Colours per cover, read once each (PaletteCache), the neutral idle look until (or unless) they load.
     val palettes = remember { mutableStateMapOf<String, CardColors>() }
     LaunchedEffect(cards) {
         cards.mapNotNull { it.tint }.distinct().forEach { model ->
             if (model.key in palettes) return@forEach
             val palette = PaletteCache.load(context, artData(model)) ?: return@forEach
-            // A colourless cover (black, white, grey) would dress the card in grey: Stash purple instead.
+            // A colourless cover (black, white, grey) would dress the card in grey: the idle look instead.
             if (palette.kind == PaletteKind.NEUTRAL) {
                 palettes[model.key] = BrandColors
                 return@forEach
@@ -420,7 +418,7 @@ private fun Story(s: RecapUiState.Ready, viewModel: RecapViewModel, onClose: () 
                         )
                     },
             ) {
-                Crossfade(targetState = index, animationSpec = tween(380), label = "card") { i ->
+                Crossfade(targetState = index, animationSpec = tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS), label = "card") { i ->
                     val card = cards[i]
                     RecapCardContent(
                         card = card,

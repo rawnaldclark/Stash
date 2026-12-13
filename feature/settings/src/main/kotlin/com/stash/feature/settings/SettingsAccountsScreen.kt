@@ -1,5 +1,8 @@
 package com.stash.feature.settings
 
+import androidx.compose.foundation.layout.Box
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -367,6 +370,7 @@ fun SettingsAccountsScreen(
 
         AccountConnectionCard(
             serviceName = "Spotify",
+            modifier = Modifier.settingsTarget(SettingsKey.SPOTIFY),
             icon = ImageVector.vectorResource(UiR.drawable.ic_brand_spotify),
             accentColor = extendedColors.spotifyGreen,
             authState = uiState.spotifyAuthState,
@@ -376,13 +380,15 @@ fun SettingsAccountsScreen(
             extraContent = if (spotifyConnected) {
                 {
                     val likeStatus by viewModel.likeStatusSpotify.collectAsStateWithLifecycle()
-                    LikeMirrorToggleRow(
-                        title = stringResource(R.string.settings_like_mirror_row_title, "Spotify"),
-                        checked = uiState.mirrorLikesSpotify,
-                        onToggle = { viewModel.onMirrorToggleRequested(Destination.SPOTIFY, it) },
-                        status = likeStatus,
-                        onRetry = { viewModel.onRetryLikeMirror(Destination.SPOTIFY) },
-                    )
+                    Box(modifier = Modifier.settingsTarget(SettingsKey.SYNC_LIKES)) {
+                        LikeMirrorToggleRow(
+                            title = stringResource(R.string.settings_like_mirror_row_title, "Spotify"),
+                            checked = uiState.mirrorLikesSpotify,
+                            onToggle = { viewModel.onMirrorToggleRequested(Destination.SPOTIFY, it) },
+                            status = likeStatus,
+                            onRetry = { viewModel.onRetryLikeMirror(Destination.SPOTIFY) },
+                        )
+                    }
                 }
             } else {
                 null
@@ -409,6 +415,7 @@ fun SettingsAccountsScreen(
 
         AccountConnectionCard(
             serviceName = "YouTube Music",
+            modifier = Modifier.settingsTarget(SettingsKey.YOUTUBE_MUSIC),
             icon = ImageVector.vectorResource(UiR.drawable.ic_brand_youtube_music),
             accentColor = extendedColors.youtubeRed,
             authState = uiState.youTubeAuthState,
@@ -425,13 +432,15 @@ fun SettingsAccountsScreen(
                         onClick = { showYouTubeProfiles = true },
                     )
                     val likeStatus by viewModel.likeStatusYtMusic.collectAsStateWithLifecycle()
-                    LikeMirrorToggleRow(
-                        title = stringResource(R.string.settings_like_mirror_row_title, "YouTube Music"),
-                        checked = uiState.mirrorLikesYtMusic,
-                        onToggle = { viewModel.onMirrorToggleRequested(Destination.YT_MUSIC, it) },
-                        status = likeStatus,
-                        onRetry = { viewModel.onRetryLikeMirror(Destination.YT_MUSIC) },
-                    )
+                    Box(modifier = Modifier.settingsTarget(SettingsKey.SYNC_LIKES)) {
+                        LikeMirrorToggleRow(
+                            title = stringResource(R.string.settings_like_mirror_row_title, "YouTube Music"),
+                            checked = uiState.mirrorLikesYtMusic,
+                            onToggle = { viewModel.onMirrorToggleRequested(Destination.YT_MUSIC, it) },
+                            status = likeStatus,
+                            onRetry = { viewModel.onRetryLikeMirror(Destination.YT_MUSIC) },
+                        )
+                    }
                     com.stash.feature.settings.components.YouTubeHistorySyncSection(
                         enabled = uiState.ytHistoryEnabled,
                         health = uiState.ytHistoryHealth,
@@ -483,6 +492,7 @@ fun SettingsAccountsScreen(
         }
         AccountConnectionCard(
             serviceName = "Discord",
+            modifier = Modifier.settingsTarget(SettingsKey.DISCORD),
             icon = ImageVector.vectorResource(UiR.drawable.ic_brand_discord),
             accentColor = androidx.compose.ui.graphics.Color(0xFF5865F2), // Discord blurple
             authState = uiState.discordAuthState,
@@ -520,6 +530,7 @@ fun SettingsAccountsScreen(
             }
         }
         LastFmAccountCard(
+            modifier = Modifier.settingsTarget(SettingsKey.LASTFM),
             state = uiState.lastFmState,
             onConnect = {
                 viewModel.onConnectLastFm { url -> runCatching { lastFmUriHandler.openUri(url) } }
@@ -542,6 +553,7 @@ fun SettingsAccountsScreen(
         val listenBrainzToken by viewModel.listenBrainzTokenInput.collectAsStateWithLifecycle()
         val listenBrainzDraining by viewModel.isListenBrainzDraining.collectAsStateWithLifecycle()
         ListenBrainzAccountCard(
+            modifier = Modifier.settingsTarget(SettingsKey.LISTENBRAINZ),
             state = listenBrainzState,
             tokenInput = listenBrainzToken,
             onTokenInputChange = viewModel::onListenBrainzTokenChange,

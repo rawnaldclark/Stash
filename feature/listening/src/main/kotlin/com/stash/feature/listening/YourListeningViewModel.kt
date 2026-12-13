@@ -10,6 +10,8 @@ import com.stash.core.data.listening.ListeningHistoryPreference
 import com.stash.core.data.listening.ListeningHistoryRepository
 import com.stash.core.data.listening.ListeningRange
 import com.stash.core.data.listening.ListeningStatsCalculator
+import com.stash.core.data.listening.RecentPlay
+import com.stash.core.data.listening.RecentPlayTracks
 import com.stash.core.data.mapper.toDomain
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.streaming.ConnectivityMonitor
@@ -50,8 +52,11 @@ import javax.inject.Inject
  * yet (no empty pills on day one; the section appears with the first listen).
  */
 data class YourListeningState(
-    /** "Recently played": the last songs heard, newest first, each once. */
-    val recent: List<Track>,
+    /**
+     * The rail: the albums, playlists (mixes, Liked songs) and songs heard most recently, newest first, each once
+     * ([recentRail]); the one playing now is marked.
+     */
+    val recent: List<RecentItem>,
     /** Listens today, for the History card ("12 plays today"). */
     val todayPlays: Int,
     /** When the newest listen started (epoch ms). */
@@ -89,8 +94,9 @@ data class WeekSummary(
 }
 
 /**
- * Feeds [YourListeningSection]: the recent songs, today's count and the pause state, refreshed on
- * every new or removed listen and once a minute for the ages (stopped while Home isn't shown).
+ * Feeds [YourListeningSection]: the rail (albums, playlists and songs heard last, the one playing marked),
+ * today's count and the pause state, refreshed on every new or removed listen, as the player moves on, and
+ * once a minute for the ages (stopped while Home isn't shown).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -105,6 +111,8 @@ class YourListeningViewModel @VisibleForTesting internal constructor(
     requestGenreRefresh: () -> Unit = {},
     /** Lets the genre request through at most once a day (shared by every Home in the process). */
     genreGate: DailyGate = GenreRefreshGate,
+    /** An album's, a playlist's or the Liked list's songs, to play its card ([RecentPlayTracks.tracksFor]). */
+    private val cardTracks: suspend (RecentPlay, Boolean) -> List<Track> = { _, _ -> emptyList() },
 ) : ViewModel() {
 
     @Inject
@@ -114,9 +122,11 @@ class YourListeningViewModel @VisibleForTesting internal constructor(
         playerRepository: PlayerRepository,
         connectivityMonitor: ConnectivityMonitor,
         genres: ArtistGenreRepository,
+        recentPlayTracks: RecentPlayTracks,
     ) : this(
         history, historyPreference, playerRepository, connectivityMonitor, minuteClock(), Dispatchers.Default,
         { genres.requestRefresh(unmeteredOnly = true) },
+        cardTracks = recentPlayTracks::tracksFor,
     )
 
     init {
@@ -186,8 +196,23 @@ class YourListeningViewModel @VisibleForTesting internal constructor(
         }
     }.onStart { emit(null) }.distinctUntilChanged()
 
+    /**
+     * What plays now, as the rail marks it: what the song playing is played from ([PlayerRepository.playedFrom]:
+     * nothing when it didn't come with the queue's album or playlist), the song, and whether it plays.
+     */
+    private val nowOn: Flow<NowOn> = playerRepository.playerState
+        .map { player ->
+            val track = player.currentTrack ?: return@map NowOn.NOTHING
+            NowOn(playerRepository.playedFrom(track.id), track, player.isPlaying || player.playWhenReady)
+        }
+        .distinctUntilChanged()
+
+    /** The rail ([recentRail]), marked as the player moves on. */
+    private val rail: Flow<List<RecentItem>> =
+        combine(history.observeRecentPlays(), nowOn) { plays, now -> recentRail(plays, now) }.distinctUntilChanged()
+
     val state: StateFlow<YourListeningState?> = combine(
-        history.observeRecentTracks(),
+        rail,
         days,
         historyPreference.paused,
         clock,
@@ -197,11 +222,9 @@ class YourListeningViewModel @VisibleForTesting internal constructor(
             null
         } else {
             YourListeningState(
-                // Library duplicates of one song show once, the newest (the rail is newest first).
-                recent = recent.distinctBy { ListeningInsights.songKey(it.track.title, it.track.artist) }
-                    .map { it.track.toDomain() },
+                recent = recent,
                 todayPlays = todayCount,
-                lastPlayedAt = recent.first().lastPlayedAt,
+                lastPlayedAt = recent.first().play.lastPlayedAt,
                 paused = paused,
                 nowMs = now,
                 week = week,
@@ -211,12 +234,58 @@ class YourListeningViewModel @VisibleForTesting internal constructor(
         }
     }.flowOn(computeDispatcher).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Plays [track] from the "Recently played" rail, with the rail's other songs around it. */
-    fun playRecent(track: Track) {
-        val recent = state.value?.recent ?: return
-        val index = recent.indexOfFirst { it.id == track.id }.takeIf { it >= 0 } ?: return
+    /**
+     * A tap on [item]'s card. The card that plays now (it wears "Playing") opens Now Playing ([openNowPlaying]):
+     * starting it over, or carrying on what already plays, would do nothing the listener can see. Any other card
+     * plays ([playRecent]).
+     */
+    fun tapRecent(item: RecentItem, openNowPlaying: () -> Unit) {
+        if (item.playing) openNowPlaying() else playRecent(item)
+    }
+
+    /**
+     * Plays [item] from the rail. A song plays with the rail's other songs around it (as the rail did before it
+     * held albums and playlists). An album, a playlist or the Liked list plays from its start, as its page lists
+     * it now, under its own name; when it is already the queue (paused), it carries on instead.
+     */
+    fun playRecent(item: RecentItem) {
+        if (item.play is RecentPlay.Song) {
+            playSong(item)
+            return
+        }
         viewModelScope.launch {
-            when (val plan = planPlay(recent, index, connectivityMonitor.isConnected(), tapped = true)) {
+            val player = playerRepository.playerState.value
+            val current = player.currentTrack?.let { playerRepository.playedFrom(it.id) }
+            if (item.isQueueOf(current)) {
+                playerRepository.play()
+                return@launch
+            }
+            val online = connectivityMonitor.isConnected()
+            val tracks = try {
+                cardTracks(item.play, online)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "couldn't read the songs of ${item.key}", e)
+                emptyList()
+            }
+            if (tracks.isEmpty()) {
+                _messages.tryEmit(if (online) CARD_NOTHING_LEFT else TOP_NEEDS_CONNECTION)
+                return@launch
+            }
+            when (val plan = planPlay(tracks, 0, online, tapped = false, noneMessage = TOP_NEEDS_CONNECTION)) {
+                is PlayPlan.Play -> playerRepository.setQueue(plan.tracks, plan.startIndex, item.source)
+                is PlayPlan.Blocked -> _messages.tryEmit(plan.message)
+            }
+        }
+    }
+
+    /** A song card: the song, with the rail's other songs around it, newest first. */
+    private fun playSong(item: RecentItem) {
+        val songs = state.value?.recent.orEmpty().filter { it.play is RecentPlay.Song }.map { it.track }
+        val index = songs.indexOfFirst { it.id == item.track.id }.takeIf { it >= 0 } ?: return
+        viewModelScope.launch {
+            when (val plan = planPlay(songs, index, connectivityMonitor.isConnected(), tapped = true)) {
                 is PlayPlan.Play -> playerRepository.setQueue(plan.tracks, plan.startIndex, PlaybackSource.Listening(RECENT_LABEL))
                 is PlayPlan.Blocked -> _messages.tryEmit(plan.message)
             }

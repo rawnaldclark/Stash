@@ -155,6 +155,39 @@ class AlbumDiscoveryViewModelQobuzTest {
         assertTrue(cap.firstValue.all { it.youtubeId == null })
     }
 
+    /**
+     * A Qobuz page's tracks are queued with their own ISRC and their own performer: on a
+     * compilation the album's artist is "Various Artists", and each recording is its own.
+     * Kept in memory only (no new column: Track.isrc already exists, and a new row stores it).
+     */
+    @Test fun `qobuz play queues each track with its own ISRC and performer`() = runTest {
+        val cache = mock<AlbumCache>()
+        whenever(cache.get(any(), any())).thenReturn(
+            qobuzDetail().copy(
+                artist = "Various Artists",
+                tracks = listOf(
+                    qobuzTrack("One").copy(artist = "Artist One", isrc = "USAAA0000001"),
+                    qobuzTrack("Two").copy(artist = "Artist Two", isrc = null),
+                ),
+            ),
+        )
+        val musicRepo = mock<MusicRepository>()
+        whenever(musicRepo.ensureTrackPersisted(any())).thenReturn(1001L, 1002L)
+        val player = mock<PlayerRepository>()
+        val vm = vm(AlbumSource.QOBUZ, cache, musicRepo = musicRepo, player = player)
+        advanceUntilIdle()
+
+        vm.playAlbum(0); advanceUntilIdle()
+
+        val persisted = argumentCaptor<Track>()
+        verify(musicRepo, org.mockito.kotlin.times(2)).ensureTrackPersisted(persisted.capture())
+        assertEquals(listOf("USAAA0000001", null), persisted.allValues.map { it.isrc })
+        val cap = argumentCaptor<List<Track>>()
+        verify(player).setQueue(cap.capture(), eq(0), any())
+        assertEquals(listOf("USAAA0000001", null), cap.firstValue.map { it.isrc })
+        assertEquals(listOf("Artist One", "Artist Two"), cap.firstValue.map { it.artist })
+    }
+
     @Test fun `qobuz PLAYLIST play persists tracks with distinct real ids (regression)`() = runTest {
         // Regression: a QOBUZ_PLAYLIST source used to fall through to the YouTube
         // path, giving every track id = "".hashCode() = 0 and youtubeId = "" —

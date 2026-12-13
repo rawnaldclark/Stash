@@ -10,6 +10,8 @@
     <string name="community_segment_top">Top this week</string>
     <!-- The Top list when fewer than 5 posts went up this week, so it shows every live post by votes -->
     <string name="community_segment_top_all">Top</string>
+    <!-- Small label on See all > Top, above the posts older than this week (shown after the week's chart) -->
+    <string name="community_earlier">Earlier</string>
     <string name="community_segment_new">New</string>
     <string name="community_segment_mine">Your posts</string>
     <!-- Over the most voted post, on Home and on See all -->
@@ -47,7 +49,7 @@
         <item quantity="other">%d days ago</item>
     </plurals>
 
-    <!-- Your posts: a post leaves Community 30 days after it went up -->
+    <!-- Your posts: a post leaves Community 90 days after it went up -->
     <plurals name="community_leaves_in">
         <item quantity="one">Leaves in %d day</item>
         <item quantity="other">Leaves in %d days</item>
@@ -73,7 +75,7 @@
     <string name="community_empty_action">Be the first</string>
     <string name="community_new_empty_title">Nothing new yet</string>
     <string name="community_mine_empty_title">You have no posts up</string>
-    <string name="community_mine_empty_body">A post stays up for 30 days.</string>
+    <string name="community_mine_empty_body">A post stays up for 90 days.</string>
     <string name="community_mine_empty_action">Share something</string>
     <string name="community_error_title">Couldn\'t load Community</string>
     <string name="community_error_body">Check your connection and try again.</string>

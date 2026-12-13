@@ -4,14 +4,14 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <!--
-        Self-contained launcher-shortcut icon: a solid Stash-purple
-        (#8B5CF6) background with a white play triangle. The full-bleed
+        Self-contained launcher-shortcut icon: a solid neutral grey
+        (#3A3A3A) background with a white play triangle. The full-bleed
         background keeps it visible on any launcher popup (light or dark)
         and survives circular masking — the previous icon was a white
         glyph that vanished on white backgrounds.
     -->
     <path
-        android:fillColor="#8B5CF6"
+        android:fillColor="#3A3A3A"
         android:pathData="M0,0h108v108h-108z" />
     <path
         android:fillColor="#FFFFFF"

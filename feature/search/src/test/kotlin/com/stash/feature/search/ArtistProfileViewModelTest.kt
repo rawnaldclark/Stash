@@ -450,27 +450,25 @@ class ArtistProfileViewModelTest {
     }
 
     @Test
-    fun `startRadio starts an artist radio seeded with the browseId`() = runTest {
+    fun `startRadio opens the Start a radio sheet on the artist, with the browseId`() = runTest {
         val profile = ArtistProfile(
             id = "UC1", name = "LocalName", avatarUrl = null, subscribersText = null,
             popular = emptyList(), albums = emptyList(), singles = emptyList(), related = emptyList(),
         )
         val cache = mock<ArtistCache>()
         whenever(cache.get(eq("UC1"), eq(false))).thenReturn(flowOf(CachedProfile.Fresh(profile)))
-        val player = mock<PlayerRepository> {
-            onBlocking { startRadio(any(), any()) } doReturn com.stash.core.model.RadioStartResult.Started
-        }
+        val player = mock<PlayerRepository>()
         val vm = vmWith(cache = cache, playerRepository = player)
         advanceUntilIdle()
 
         vm.startRadio()
         advanceUntilIdle()
 
-        val seedCaptor = argumentCaptor<com.stash.core.data.radio.RadioSeed>()
-        verify(player).startRadio(seedCaptor.capture(), any())
-        val seed = seedCaptor.firstValue as com.stash.core.data.radio.RadioSeed.Artist
-        assertEquals("UC1", seed.ytBrowseId)
-        assertEquals("LocalName", seed.name)
+        val from = argumentCaptor<com.stash.core.media.radio.RadioPick>()
+        verify(player).requestRadio(from.capture(), any())
+        val pick = from.firstValue as com.stash.core.media.radio.RadioPick.Artist
+        assertEquals("UC1", pick.ytBrowseId)
+        assertEquals("LocalName", pick.name)
     }
 
     @Test

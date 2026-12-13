@@ -10,6 +10,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.BulkPlayAction
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.streaming.ConnectivityMonitor
+import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Track
 import com.stash.core.ui.util.withSearchFilter
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -163,7 +164,7 @@ class ArtistDetailViewModel @Inject constructor(
                 val queue = playableNow(tracks, online)
                 val index = queue.indexOfFirst { it.id == trackId }
                 if (index < 0) return@launch
-                playerRepository.setQueue(queue, index)
+                playerRepository.setQueue(queue, index, PlaybackSource.Artist(artistName))
             } finally {
                 _tappedTrackId.value = null
             }
@@ -188,7 +189,7 @@ class ArtistDetailViewModel @Inject constructor(
             _tappedTrackId.value = shuffled[0].id
             _bulkPlayInFlight.value = BulkPlayAction.SHUFFLE_ALL
             try {
-                playerRepository.setQueue(shuffled, 0)
+                playerRepository.setQueue(shuffled, 0, PlaybackSource.Artist(artistName))
             } finally {
                 _tappedTrackId.value = null
                 _bulkPlayInFlight.compareAndSet(BulkPlayAction.SHUFFLE_ALL, null)

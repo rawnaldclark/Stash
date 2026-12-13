@@ -208,7 +208,8 @@ interface MirrorDao {
     suspend fun playsDigest(): Long
 
     /**
-     * Playlists [ids]: names, songs and order, the listener's own order (Edit order) too. A rank is folded modulo a prime so the
+     * Playlists [ids]: names, songs and order, the listener's own order (Edit order) too, and the cover the listener set (a file
+     * of this phone's own: a service's picture changing is not a change to send, sync-v1 §12). A rank is folded modulo a prime so the
      * sum can't overflow; a move that changes no folded rank (its new rank a multiple of that prime away) waits for the next run.
      */
     @Query(
@@ -220,6 +221,8 @@ interface MirrorDao {
             ) || ':' || (
                 SELECT COUNT(*) || '/' || COALESCE(SUM(e.track_id * (e.rank % 1000003)), 0) FROM playlist_order_entries e
                 WHERE e.playlist_id = p.id
+            ) || ':' || (
+                CASE WHEN p.art_url LIKE 'file:%' THEN p.art_url ELSE '' END
             ) AS d FROM playlists p WHERE p.id IN (:ids) ORDER BY p.id
         )
         """,

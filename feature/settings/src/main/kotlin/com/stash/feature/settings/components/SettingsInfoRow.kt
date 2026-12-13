@@ -15,9 +15,9 @@ import androidx.compose.ui.Modifier
  * can be shared by both Library & Storage and About category screens.
  */
 @Composable
-fun SettingsInfoRow(label: String, value: String) {
+fun SettingsInfoRow(label: String, value: String, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV),
         horizontalArrangement = Arrangement.SpaceBetween,

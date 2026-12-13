@@ -1,5 +1,7 @@
 package com.stash.feature.settings.addons
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -200,6 +202,7 @@ internal fun AddonsContent(
         onBack = onBack,
         modifier = modifier,
         scrollState = scrollState,
+        pageKey = SettingsKey.ADDONS,
     ) {
         if (state.unreadable) {
             // Not an empty list: the add-ons the user added are still stored, they just couldn't be opened.
@@ -218,7 +221,7 @@ internal fun AddonsContent(
         }
         if (tidalCheck != null) TidalCheckCard(tidalCheck, onTidalCheck)
         if (state.order.isNotEmpty()) {
-            SettingsSectionLabel(stringResource(R.string.settings_addons_order_section))
+            SettingsSectionLabel(stringResource(R.string.settings_addons_order_section), modifier = Modifier.settingsTarget(SettingsKey.ADDONS_ORDER))
             // One row (Tidal alone, for most people) has nothing to be dragged past: no word about
             // dragging, and no handle on it.
             val canReorder = state.order.size > 1
@@ -320,6 +323,7 @@ internal fun AddonsContent(
                 {
                     SettingsNavRow(
                         title = stringResource(R.string.settings_addons_link_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.ADDONS_LINK),
                         subtitle = stringResource(R.string.settings_addons_link_subtitle),
                         leadingIcon = Icons.Rounded.Link,
                         onClick = { onAddFromLink(null) },

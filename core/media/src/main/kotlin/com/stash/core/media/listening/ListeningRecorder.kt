@@ -6,16 +6,20 @@ import com.stash.core.data.db.dao.ListeningEventDao
 import com.stash.core.data.lastfm.LastFmScrobbler
 import com.stash.core.data.listen.Listen
 import com.stash.core.data.listen.ListenSinkCoordinator
+import com.stash.core.data.db.dao.PlaylistDao
 import com.stash.core.data.db.dao.TrackSkipEventDao
 import com.stash.core.data.db.entity.ListeningEventEntity
 import com.stash.core.data.db.entity.TrackSkipEventEntity
 import com.stash.core.data.listening.ListeningDay
 import com.stash.core.data.listening.ListeningDayBackfill
 import com.stash.core.data.listening.ListeningHistoryPreference
+import com.stash.core.data.listening.PlayedFrom
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.mediaToWallMs
 import com.stash.core.media.wallToMediaMs
+import com.stash.core.model.PlaybackSource
+import com.stash.core.model.PlaylistType
 import com.stash.core.model.RepeatMode
 import com.stash.core.model.isScannedSong
 import com.stash.core.model.Track
@@ -97,6 +101,8 @@ class ListeningRecorder @VisibleForTesting internal constructor(
     private val backfillListeningDays: suspend () -> Unit = {},
     /** History paused ([ListeningHistoryPreference.paused]): record nothing while true. */
     private val historyPaused: Flow<Boolean> = flowOf(false),
+    /** A playlist's type, to tell a mix from a playlist in what a listen was played from; null when it's gone. */
+    private val playlistType: suspend (Long) -> PlaylistType? = { null },
 ) {
 
     @Inject
@@ -109,6 +115,7 @@ class ListeningRecorder @VisibleForTesting internal constructor(
         listenSinks: ListenSinkCoordinator,
         listeningDayBackfill: ListeningDayBackfill,
         listeningHistoryPreference: ListeningHistoryPreference,
+        playlistDao: PlaylistDao,
     ) : this(
         playerRepository = playerRepository,
         musicRepository = musicRepository,
@@ -120,6 +127,7 @@ class ListeningRecorder @VisibleForTesting internal constructor(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1)),
         backfillListeningDays = { listeningDayBackfill.run() },
         historyPaused = listeningHistoryPreference.paused,
+        playlistType = { playlistDao.getById(it)?.type },
     )
 
     /**
@@ -134,6 +142,11 @@ class ListeningRecorder @VisibleForTesting internal constructor(
         val sessionStart: Long,
         val claimed: AtomicBoolean,
         val positionAtScheduleMs: Long,
+        /**
+         * v83: what the song is played from, read as it starts ([PlayerRepository.playedFrom]): the queue may
+         * move on before the listen counts (autoplay radio takes over while the last song plays).
+         */
+        val playedFrom: PlaybackSource = PlaybackSource.Unknown,
     ) {
         var job: Job? = null
         var playedMs = 0L
@@ -389,6 +402,7 @@ class ListeningRecorder @VisibleForTesting internal constructor(
             sessionStart = sessionStart,
             claimed = AtomicBoolean(false),
             positionAtScheduleMs = playerRepository.playerState.value.positionMs,
+            playedFrom = playedFromNow(track),
         )
         pending = session
         resumeCountdown(session)
@@ -556,6 +570,7 @@ class ListeningRecorder @VisibleForTesting internal constructor(
             val completedAt = System.currentTimeMillis()
             // The day it started on, where the listener is: a song that crosses midnight is the earlier day's.
             val stamp = ListeningDay.localStamp(session.sessionStart, zone())
+            val from = playedFromRow(session.playedFrom)
             session.eventId = listeningEventDao.recordCompletedListen(
                 ListeningEventEntity(
                     trackId = persistedTrackId,
@@ -567,6 +582,10 @@ class ListeningRecorder @VisibleForTesting internal constructor(
                     localDay = stamp.day,
                     localMinute = stamp.minute,
                     // listened_ms stays NULL until the session ends: the song is still playing.
+                    playedFromKind = from.kind,
+                    playedFromId = from.id,
+                    playedFromName = from.name,
+                    playedFromArtist = from.artist,
                 ),
             )
             // The song changed while the row was being written: its time is final already.
@@ -579,6 +598,34 @@ class ListeningRecorder @VisibleForTesting internal constructor(
         } catch (e: Exception) {
             Log.w(TAG, "Failed to record completed listen", e)
         }
+    }
+
+    /** What [track] is played from as it starts; Unknown if the player can't say (it never throws a listen away). */
+    private fun playedFromNow(track: Track): PlaybackSource = try {
+        playerRepository.playedFrom(track.id)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed to read what the song is played from", e)
+        PlaybackSource.Unknown
+    }
+
+    /**
+     * [source] as the listen's row keeps it ([PlayedFrom]); a playlist's type is read to tell a mix. A failed read
+     * keeps it a playlist.
+     */
+    private suspend fun playedFromRow(source: PlaybackSource): PlayedFrom {
+        val type = (source as? PlaybackSource.Playlist)?.let { playlist ->
+            try {
+                playlistType(playlist.playlistId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to read the type of playlist ${playlist.playlistId}", e)
+                null
+            }
+        }
+        return PlayedFrom.of(source, type)
     }
 
     /**

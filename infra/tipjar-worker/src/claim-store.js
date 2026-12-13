@@ -75,6 +75,17 @@ export async function dropExhausted(db, emailHash, maxTries) {
     await db.prepare(`DELETE FROM claims WHERE email_hash = ?1 AND tries >= ?2`).bind(emailHash, maxTries).run();
 }
 
+/** Writes down which donor a supporter token was given to (../migrations/0002_supporter_tokens.sql). */
+export async function putToken(db, tid, emailHash, nowS) {
+    await db.prepare(`INSERT OR IGNORE INTO supporter_tokens (tid, email_hash, issued_at) VALUES (?1, ?2, ?3)`).bind(tid, emailHash, nowS).run();
+}
+
+/** The email hash of the donor a supporter token was given to, or null (a token from before the table). */
+export async function tokenOwner(db, tid) {
+    const row = await db.prepare(`SELECT email_hash FROM supporter_tokens WHERE tid = ?1`).bind(tid).first();
+    return row ? String(row.email_hash) : null;
+}
+
 /**
  * Counts one event against a fixed-window cap, atomically. Returns true when the event is within the cap (and
  * counted), false when the cap is already reached (nothing counted). One upsert: the row is created at 1, or

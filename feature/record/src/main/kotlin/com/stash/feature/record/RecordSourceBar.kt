@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.stash.core.ui.theme.StashPurple
 import com.stash.core.ui.theme.StashTextPrimary
 import com.stash.core.ui.theme.StashTextSecondary
 import com.stash.feature.record.archive.RecordSource
@@ -100,7 +99,7 @@ private fun SourceSwitch(source: RecordSource, on: Boolean, plays: Int, last: Bo
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.align(Alignment.CenterVertically).size(8.dp).dot(on))
+            Box(Modifier.align(Alignment.CenterVertically).size(8.dp).dot(on, MaterialTheme.colorScheme.primary))
             val style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 13.sp)
             Text(name, style = style.copy(fontWeight = FontWeight.SemiBold), color = if (on) StashTextPrimary else StashTextSecondary, maxLines = 1)
             Text(short, style = style.tabular(), color = StashTextSecondary, maxLines = 1)
@@ -109,8 +108,8 @@ private fun SourceSwitch(source: RecordSource, on: Boolean, plays: Int, last: Bo
 }
 
 /** The dot: the accent when on, a ring when off. */
-private fun Modifier.dot(on: Boolean): Modifier =
-    if (on) background(StashPurple, CircleShape) else border(1.5.dp, StashTextSecondary, CircleShape)
+private fun Modifier.dot(on: Boolean, accent: Color): Modifier =
+    if (on) background(accent, CircleShape) else border(1.5.dp, StashTextSecondary, CircleShape)
 
 private fun TextStyle.tabular(): TextStyle = copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
 

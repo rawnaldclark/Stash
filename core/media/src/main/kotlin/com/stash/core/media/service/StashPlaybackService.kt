@@ -2115,8 +2115,10 @@ class StashPlaybackService : MediaLibraryService() {
     /**
      * Pushes now-playing state to Discord (no-op if not connected). Only
      * uses artwork already served over http(s) — Stash has no local-art
-     * upload path to Discord (unlike downloaded/offline covers, which stay
-     * as file:// and just fall back to the app icon).
+     * upload path to Discord. A song whose artwork is its cover file on the
+     * phone (a downloaded song's, #928) sends its web cover
+     * ([com.stash.core.media.EXTRA_REMOTE_ART_URL]); one with none (an import)
+     * falls back to the app icon.
      */
     private fun updateDiscordPresence(mediaItem: MediaItem?, isPlaying: Boolean) {
         val metadata = mediaItem?.mediaMetadata
@@ -2130,6 +2132,7 @@ class StashPlaybackService : MediaLibraryService() {
         val artScheme = metadata?.artworkUri?.scheme?.lowercase()
         val artUrl = metadata?.artworkUri?.toString()
             ?.takeIf { artScheme == "http" || artScheme == "https" }
+            ?: metadata?.extras?.getString(com.stash.core.media.EXTRA_REMOTE_ART_URL)
         val master = activePlayer
         val positionMs = master?.currentPosition ?: 0L
         val durationMs = master?.duration?.takeIf { it > 0 } ?: 0L
@@ -2398,9 +2401,9 @@ class StashPlaybackService : MediaLibraryService() {
     @OptIn(UnstableApi::class)
     private fun buildLikeButton(isLiked: Boolean): CommandButton {
         val iconRes = if (isLiked) {
-            R.drawable.ic_notification_heart_filled
+            R.drawable.ic_like_added
         } else {
-            R.drawable.ic_notification_heart_outlined
+            R.drawable.ic_like_add
         }
         val displayNameRes = if (isLiked) {
             R.string.notification_action_unlike

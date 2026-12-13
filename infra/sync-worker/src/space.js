@@ -13,7 +13,7 @@
  * last device: only its account deletes it. A space with no account behaves exactly as before.
  */
 import { err, ok, sameText, tokenHashOf } from "./http.js";
-import { ACCOUNT_KEY_ID, cleanBox, cleanEnv, isAccountName, isKey32, isPairId, LIMITS } from "./validate.js";
+import { ACCOUNT_KEY_ID, cleanBox, cleanCover, cleanEnv, isAccountName, isKey32, isPairId, LIMITS } from "./validate.js";
 
 /** A device not seen for this long is removed (spec §6.5); README and privacy text quote it. */
 export const DEVICE_IDLE_DAYS = 90;
@@ -56,6 +56,15 @@ const ACCOUNT_TABLE = `CREATE TABLE IF NOT EXISTS account (id INTEGER PRIMARY KE
 /** The daily check that the account still exists waits this long after the account was attached (the sign-up may still be running). */
 export const ACCOUNT_CHECK_AFTER_MS = 3_600_000;
 
+/**
+ * Playlist covers (sync-v1 "Playlist covers"): sealed JPEGs by cover id, each stored once (a cover never changes; a new picture
+ * is a new id), with its size and when it was uploaded. Not part of `bytesUsed`: they have their own count and byte cap. Kept
+ * through key changes and device removals (each is sealed under its own key, carried in the mirror's documents); deleted by any
+ * member (clients delete the covers they learn are dead, sync-v1 §12.6) or with the space. Created on first use too, like
+ * `stagedBy`.
+ */
+const COVERS_TABLE = "CREATE TABLE IF NOT EXISTS covers (cid TEXT PRIMARY KEY, size INTEGER NOT NULL, uploadedAt INTEGER NOT NULL, body TEXT NOT NULL)";
+
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), spaceId TEXT NOT NULL, createdAt INTEGER NOT NULL,
         epoch INTEGER NOT NULL, rotationDue INTEGER NOT NULL, compactDue INTEGER NOT NULL, bytesUsed INTEGER NOT NULL,
@@ -71,6 +80,7 @@ const SCHEMA = [
         count INTEGER NOT NULL, epoch INTEGER NOT NULL, serverAt INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (sendId, part))`,
     STAGED_BY_TABLE,
     ACCOUNT_TABLE,
+    COVERS_TABLE,
 ];
 
 /**
@@ -78,7 +88,7 @@ const SCHEMA = [
  * operations are the Worker's own steps of an account route (src/index.js): no path maps to them, so a client can't name one.
  */
 const WRITES = new Set(["label", "removeDevice", "deleteSpace", "rotate", "logAppend", "snapshotPut", "configPut", "nowPut", "queuePut", "inboxPut", "inboxDelete", "join",
-    "accountAttach", "accountReset", "accountNote"]);
+    "accountAttach", "accountReset", "accountNote", "coverPut", "coverDelete"]);
 /**
  * The owner's safety actions and what they need: never refused by the daily caps, so a device that floods the space (a stolen
  * laptop, a client in a loop) can't stop the others from seeing it, removing it, rotating the key or unlinking everything.
@@ -273,6 +283,14 @@ export class Space {
                 case "inboxList": return this.inboxList(me, now);
                 case "inboxGet": return this.inboxGet(me, params, now);
                 case "inboxDelete": return this.inboxDelete(me, params.sendId);
+                case "coverList": return this.coverList(now);
+                case "coverPut": {
+                    const r = this.coverPut(params.cid, body, now);
+                    if (r.status !== 201) this.writeWasRead(me, now);
+                    return r;
+                }
+                case "coverGet": return this.coverGet(params.cid);
+                case "coverDelete": return this.coverDelete(params.cid);
                 default: return notFound("No such route");
             }
         });
@@ -314,6 +332,19 @@ export class Space {
             this.tell = { name: a.name, spaceId: m.spaceId };
         }
         return { device: d };
+    }
+
+    /**
+     * A write that stored nothing (a cover upload refused, `covers_full` / `exists` / bad, or the same one again) gives back the
+     * day's write `admit` counted for it and counts as a read instead: a device retrying into a full space can't use up the
+     * writes its likes, plays and playlists need, and is still held by the read cap.
+     */
+    writeWasRead(me, now) {
+        const day = Math.floor(now / DAY_MS);
+        this.sql.exec("UPDATE devices SET writesToday = writesToday - 1 WHERE id = ? AND day = ? AND writesToday > 0", me.id, day);
+        let r = this.reads.get(me.id);
+        if (!r || r.day !== day) this.reads.set(me.id, (r = { day, n: 0 }));
+        r.n++;
     }
 
     /**
@@ -900,6 +931,49 @@ export class Space {
         if (!r) return notFound("No such send");
         this.sql.exec("DELETE FROM inbox WHERE sendId = ?", sendId);
         this.recount();
+        return { status: 204, body: null };
+    }
+
+    // ---------------------------------------------------------------- playlist covers (sync-v1 "Playlist covers")
+
+    /**
+     * Every stored cover, oldest first, with the totals and the server's time. Clients don't sweep by it today (they delete the
+     * covers they learn are dead, sync-v1 §12.6); it is there for a space's totals and a later full sweep.
+     */
+    coverList(now) {
+        this.sql.exec(COVERS_TABLE);
+        const covers = this.rows("SELECT cid, size, uploadedAt FROM covers ORDER BY uploadedAt, cid");
+        return ok({ covers, count: covers.length, bytes: covers.reduce((n, c) => n + c.size, 0), serverTime: now });
+    }
+
+    /**
+     * Stores a sealed cover under its id, once: the same envelope again answers as the first time (a retried upload); another
+     * one under a taken id is `409 exists` (an uploader that sealed the same picture again under its own id knows it landed;
+     * else it mints a new id). Past 300 covers or 24 MiB: `413 covers_full`.
+     */
+    coverPut(cid, body, now) {
+        const env = cleanCover(body?.env);
+        if (!env) return bad("Not a sealed cover");
+        this.sql.exec(COVERS_TABLE);
+        const text = JSON.stringify(env);
+        const old = this.one("SELECT size, uploadedAt, body FROM covers WHERE cid = ?", cid);
+        if (old) return old.body === text ? ok({ cid, size: old.size, uploadedAt: old.uploadedAt }) : err(409, "exists", "That cover id is taken");
+        const t = this.one("SELECT COUNT(*) AS n, IFNULL(SUM(size), 0) AS bytes FROM covers");
+        if (t.n >= LIMITS.covers || t.bytes + text.length > LIMITS.coverBytes) return err(413, "covers_full", "This link holds too many covers");
+        this.sql.exec("INSERT INTO covers VALUES (?, ?, ?, ?)", cid, text.length, now, text);
+        return { status: 201, body: { cid, size: text.length, uploadedAt: now } };
+    }
+
+    coverGet(cid) {
+        this.sql.exec(COVERS_TABLE);
+        const r = this.one("SELECT uploadedAt, body FROM covers WHERE cid = ?", cid);
+        return r ? ok({ cid, uploadedAt: r.uploadedAt, env: parse(r.body) }) : notFound("No such cover");
+    }
+
+    /** Any member may delete any cover (one a newer record replaced, or whose playlist was deleted); one that isn't there is fine too. */
+    coverDelete(cid) {
+        this.sql.exec(COVERS_TABLE);
+        this.sql.exec("DELETE FROM covers WHERE cid = ?", cid);
         return { status: 204, body: null };
     }
 

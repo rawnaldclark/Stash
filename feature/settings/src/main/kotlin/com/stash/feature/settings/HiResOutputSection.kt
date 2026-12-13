@@ -1,5 +1,8 @@
 package com.stash.feature.settings
 
+import androidx.compose.ui.Modifier
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,6 +59,7 @@ fun HiResOutputRow(viewModel: HiResOutputViewModel = hiltViewModel()) {
 
     SettingsValueRow(
         title = stringResource(R.string.settings_hires_output_title),
+        modifier = Modifier.settingsTarget(SettingsKey.HIRES_OUTPUT),
         value = stringResource(
             when (mode) {
                 HiResOutputMode.STANDARD -> R.string.settings_hires_mode_standard

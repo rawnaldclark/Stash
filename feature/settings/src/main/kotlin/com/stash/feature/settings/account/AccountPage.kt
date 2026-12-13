@@ -1,5 +1,7 @@
 package com.stash.feature.settings.account
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
@@ -472,7 +474,7 @@ internal fun AccountDevices(
     onRename: (LinkedDevice) -> Unit,
     onAdd: () -> Unit,
 ) {
-    SettingsSectionLabel(stringResource(R.string.settings_your_stash_section_devices))
+    SettingsSectionLabel(stringResource(R.string.settings_your_stash_section_devices), modifier = Modifier.settingsTarget(SettingsKey.YS_DEVICES))
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     val rows = mutableListOf<@Composable () -> Unit>()
     for ((d, seen) in devices) {

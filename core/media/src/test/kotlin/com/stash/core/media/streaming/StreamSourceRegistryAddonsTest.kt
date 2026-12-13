@@ -138,6 +138,8 @@ class StreamSourceRegistryAddonsTest {
         override suspend fun upsert(entity: AddonRefEntity) { rows[entity.addonId to entity.songKey] = entity }
         override suspend fun delete(addonId: String, songKey: String) = if (rows.remove(addonId to songKey) != null) 1 else 0
         override suspend fun deleteFor(addonId: String) = rows.keys.filter { it.first == addonId }.onEach { rows.remove(it) }.size
+        override suspend fun upsertAll(entities: List<AddonRefEntity>) { entities.forEach { rows[it.addonId to it.songKey] = it } }
+        override suspend fun getAll(addonId: String, songKeys: List<String>) = songKeys.mapNotNull { rows[addonId to it] }
         override suspend fun deleteOlderThan(addonId: String, before: Long) = 0
     }
 

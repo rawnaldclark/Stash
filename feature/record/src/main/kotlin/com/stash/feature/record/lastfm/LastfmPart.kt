@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.stash.core.ui.theme.StashPurple
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.record.R
 import com.stash.feature.record.imports.ImportState
@@ -160,7 +159,7 @@ fun RecordLastfmPart(
                 Button(
                     onClick = v.act,
                     enabled = !v.blocked,
-                    colors = ButtonDefaults.buttonColors(containerColor = StashPurple, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                 ) { Text(label) }
                 if (v.done) OutlinedButton(onClick = onSeeRecord) { Text(stringResource(R.string.record_lastfm_see)) }
             }
@@ -253,11 +252,11 @@ private fun Progress(p: LastfmProgress?) {
         val part = (p.page.toFloat() / p.pages).coerceIn(0f, 1f)
         LinearProgressIndicator(
             progress = { part },
-            color = StashPurple,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth().semantics { progressBarRangeInfo = ProgressBarRangeInfo(part, 0f..1f) },
         )
     } else {
-        LinearProgressIndicator(color = StashPurple, modifier = Modifier.fillMaxWidth())
+        LinearProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.fillMaxWidth())
     }
 }
 

@@ -1,5 +1,9 @@
 package com.stash.feature.settings
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Box
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import android.widget.Toast
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -153,7 +157,17 @@ fun YourRecordSettingsSection(
         }
     }
     if (lastfmRows != null && viewModel.lastfmConfigured) rows += lastfmRows()
-    if (inMixesRows != null && s.imported) rows += inMixesRows()
+    // The first of them is the switch ("Use your record in mixes"): the row search lands on.
+    if (inMixesRows != null && s.imported) {
+        rows += inMixesRows().mapIndexed { i, row ->
+            if (i == 0) {
+                val marked: @Composable () -> Unit = { Box(modifier = Modifier.settingsTarget(SettingsKey.RECORD_IN_MIXES)) { row() } }
+                marked
+            } else {
+                row
+            }
+        }
+    }
     SettingsGroupCard(rows = rows)
 
     if (confirming) {

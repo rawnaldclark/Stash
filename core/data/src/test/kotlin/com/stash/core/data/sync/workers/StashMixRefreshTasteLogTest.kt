@@ -49,7 +49,7 @@ class StashMixRefreshTasteLogTest {
     private val seedGenerator: MixSeedGenerator = mockk()
     private val playlistDao: PlaylistDao = mockk(relaxed = true)
     private val recipe = StashMixRecipeEntity(id = 1L, name = "Daily Discover", discoveryRatio = 0.85f, targetLength = 40, seedStrategy = "ARTIST_SIMILAR", isBuiltin = true)
-    private val generator = MixGenerator(trackDao, trackTagDao, listeningEventDao, mockk<DiscoveryQueueDao>(relaxed = true), mockk<BlocklistGuard>(relaxed = true), mockk<TrackSkipEventDao>(relaxed = true))
+    private val generator = MixGenerator(trackDao, trackTagDao, listeningEventDao, mockk<DiscoveryQueueDao>(relaxed = true), mockk<BlocklistGuard>(relaxed = true), mockk<TrackSkipEventDao>(relaxed = true), com.stash.core.data.mix.streamSwitch())
 
     @Before fun setUp() {
         ShadowLog.clear()
@@ -72,7 +72,7 @@ class StashMixRefreshTasteLogTest {
             trackDao, generator, seedGenerator, lastFm, mockk<LastFmCredentials> { coEvery { isConfigured } returns true },
             mockk<LastFmSessionPreference> { coEvery { session } returns flowOf(null) }, mockk(relaxed = true), mockk(relaxed = true),
             TagPoolBuilder(lastFm), mockk(relaxed = true) { coEvery { canonicalArtist(any()) } answers { firstArg() }; coEvery { canonicalTitle(any()) } answers { firstArg() } },
-            mockk(relaxed = true),
+            mockk(relaxed = true), mockk<com.stash.core.data.mix.v2.MixPool>(relaxed = true),
             object : RecordMixTaste {
                 override suspend fun current() = taste
             },

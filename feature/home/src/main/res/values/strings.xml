@@ -65,8 +65,7 @@
 
     <!-- Ticker Announcements -->
     <string name="home_ticker_announcement_1">Stash is a community powered open-source project dedicated to the love and growth of music. Thank you to our supporters.</string>
-    <string name="home_ticker_announcement_2">Devs wanted — join the Discord to help build the future of music.</string>
-    <string name="home_ticker_announcement_3">Open source, open to PRs — contributors welcome on GitHub.</string>
+    <string name="home_ticker_announcement_2">Supporting your favorite artists can cost as little as 50¢. On Bandcamp, buying a track is simple and the money goes straight to the artist.</string>
 
     <!-- Components -->
     <string name="home_hero_building_title">Building your Daily Discover…</string>

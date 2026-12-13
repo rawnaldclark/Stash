@@ -42,4 +42,23 @@
     <string name="library_empty_search">Find songs in Search</string>
     <!-- Third button: imports audio files already on the phone. -->
     <string name="library_empty_import">Import from this phone</string>
+
+    <!-- Library sort & filter sheet, under "Sort by": the fifth choice, Songs only. Short. -->
+    <string name="library_sort_genre">Genre</string>
+    <!-- Under the sort choices while Genre is offered. Genres come from Last.fm tags of the artist. -->
+    <string name="library_sort_genre_hint">Genre comes from the artist (Last.fm). A song sits under its artist\'s main genre.</string>
+    <!-- Songs in Genre order: the last section's header, for songs whose artist has no genre (or not found yet). -->
+    <string name="library_genre_none">No genre yet</string>
+    <!-- Under the "No genre yet" header. Most such artists are YouTube channels that re-upload songs. -->
+    <string name="library_genre_none_note">Last.fm has no genre for these artists. Most are channels that upload other people\'s songs, not artists.</string>
+    <!-- Under the "No genre yet" header while Last.fm has not been asked about some of its artists. %1$d = how many. Plain, no apology. -->
+    <plurals name="library_genre_looking_up">
+        <item quantity="one">Still looking up the genre of %1$d artist. It moves into place when it arrives.</item>
+        <item quantity="other">Still looking up genres for %1$d artists. They move into place as they arrive.</item>
+    </plurals>
+    <!-- Screen reader: a genre header in the Songs list. %1$s = genre name, %2$d = number of songs in it. -->
+    <plurals name="library_genre_header_description">
+        <item quantity="one">%1$s, %2$d song</item>
+        <item quantity="other">%1$s, %2$d songs</item>
+    </plurals>
 </resources>

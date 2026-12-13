@@ -50,10 +50,10 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.util.formatDuration
-import com.stash.feature.sync.ManualMatch
-import com.stash.feature.sync.ManualSearch
+import com.stash.data.download.matching.ManualMatch
+import com.stash.data.download.matching.ManualSearch
+import com.stash.data.download.matching.ResyncCandidate
 import com.stash.feature.sync.R
-import com.stash.feature.sync.ResyncCandidate
 
 /**
  * "Find it yourself" (#19), open under a song's row on Failed Matches: a search

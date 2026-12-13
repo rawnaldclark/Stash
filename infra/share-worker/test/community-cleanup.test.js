@@ -11,7 +11,7 @@ const voteRow = (e, postId) => e.COMMUNITY_DB.prepare("INSERT INTO votes (post_i
 test("cleanup drops expired posts and long-removed ones with their votes, and keeps the rest", async () => {
     const e = env();
     const now = Date.now();
-    await seed(e, { id: "EXPIRED0", created: now - 31 * DAY });
+    await seed(e, { id: "EXPIRED0", created: now - 91 * DAY });
     await seed(e, { id: "OLDREMOV", created: now - 3 * DAY, removed: now - 2 * DAY });
     await seed(e, { id: "RESTORAB", created: now - 3 * DAY, removed: now - 2 * HOUR }); // the owner removed it today: restorable
     await seed(e, { id: "TODAYREM", created: now - 2 * HOUR, removed: now - HOUR, removedBy: "poster" }); // kept because its poster took it down only an hour ago; today's limit still counts it, but restore won't undo it
@@ -26,7 +26,7 @@ test("cleanup drops expired posts and long-removed ones with their votes, and ke
 
 test("the cron handler runs cleanup through waitUntil", async () => {
     const e = env();
-    await seed(e, { id: "EXPIRED0", created: Date.now() - 31 * DAY });
+    await seed(e, { id: "EXPIRED0", created: Date.now() - 91 * DAY });
     const pending = [];
     await worker.scheduled({ cron: "17 4 * * *" }, e, { waitUntil: (p) => pending.push(p) });
     assert.equal(pending.length, 3); // fake-d1 is synchronous: without this, fire-and-forget passes too (cleanup, quota prune, stations)

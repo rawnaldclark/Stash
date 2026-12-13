@@ -7,6 +7,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.BulkPlayAction
 import com.stash.core.media.PlayerRepository
 import com.stash.core.model.MusicSource
+import com.stash.core.model.PlaybackSource
 import com.stash.core.model.PlaylistType
 import com.stash.core.model.Track
 import com.stash.core.ui.util.withSearchFilter
@@ -49,6 +50,9 @@ class LikedSongsDetailViewModel @Inject constructor(
 
     private val sourceFilter: MusicSource? =
         savedStateHandle.get<String>("source")?.let { MusicSource.valueOf(it) }
+
+    /** What a queue started here plays from: the Liked list (narrowed to one service, or "ALL"), as the Library tab names it. */
+    private val playingFrom = PlaybackSource.Liked(sourceFilter?.name ?: "ALL")
 
     private val _searchQuery = MutableStateFlow("")
     private val _showSearch = MutableStateFlow(false)
@@ -116,7 +120,7 @@ class LikedSongsDetailViewModel @Inject constructor(
                 val playable = uiState.value.tracks
                 if (playable.isEmpty()) return@launch
                 val index = playable.indexOfFirst { it.id == trackId }.coerceAtLeast(0)
-                playerRepository.setQueue(playable, index)
+                playerRepository.setQueue(playable, index, playingFrom)
             } finally {
                 _tappedTrackId.value = null
             }
@@ -131,7 +135,7 @@ class LikedSongsDetailViewModel @Inject constructor(
             _tappedTrackId.value = shuffled[0].id
             _bulkPlayInFlight.value = BulkPlayAction.SHUFFLE_ALL
             try {
-                playerRepository.setQueue(shuffled, 0)
+                playerRepository.setQueue(shuffled, 0, playingFrom)
             } finally {
                 _tappedTrackId.value = null
                 _bulkPlayInFlight.compareAndSet(BulkPlayAction.SHUFFLE_ALL, null)
@@ -146,7 +150,7 @@ class LikedSongsDetailViewModel @Inject constructor(
             _tappedTrackId.value = playable[0].id
             _bulkPlayInFlight.value = BulkPlayAction.PLAY_ALL
             try {
-                playerRepository.setQueue(playable, 0)
+                playerRepository.setQueue(playable, 0, playingFrom)
             } finally {
                 _tappedTrackId.value = null
                 _bulkPlayInFlight.compareAndSet(BulkPlayAction.PLAY_ALL, null)

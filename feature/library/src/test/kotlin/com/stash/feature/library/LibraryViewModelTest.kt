@@ -314,7 +314,11 @@ class LibraryViewModelTest {
             vm.playAlbum(VIEWS)
             runCurrent()
 
-            verify(playerRepo).setQueue(expected, 0, source = com.stash.core.model.PlaybackSource.Album("Views", "Drake"))
+            verify(playerRepo).setQueue(
+                expected,
+                0,
+                source = com.stash.core.model.PlaybackSource.Album("Views", "Drake", com.stash.core.model.PlaybackSource.savedAlbumId(7L)),
+            )
         }
     }
 

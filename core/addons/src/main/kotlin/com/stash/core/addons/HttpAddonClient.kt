@@ -236,6 +236,7 @@ class HttpAddonClient @Inject constructor(
         DOWNLOAD(TimeoutsMs.DOWNLOAD, Resource.DOWNLOAD, metered = true),
         LYRICS(TimeoutsMs.LYRICS, Resource.LYRICS),
         ALBUM(TimeoutsMs.ALBUM, Resource.ALBUM),
+        TRACK(TimeoutsMs.ALBUM, Resource.TRACK),
         ARTIST(TimeoutsMs.ARTIST, Resource.ARTIST),
         CATALOG(TimeoutsMs.CATALOG, Resource.CATALOG),
         CATALOG_GENRES(TimeoutsMs.CATALOG, Resource.CATALOG),
@@ -567,6 +568,14 @@ class HttpAddonClient @Inject constructor(
         val opts = optionsFor(addon)
         return call(addon, Route.ALBUM, listOf("album", id), emptyList(), paced = false) {
             AddonValidator.album(it, opts).let { a -> a.copy(tracks = a.tracks.map { t -> gateIds(addon.manifest, t) }) }
+        }
+    }
+
+    /** `GET /track/{id}`: one song as `{item: Track}`, for its `albumId`. Null when the add-on answers no item. */
+    suspend fun track(addon: InstalledAddon, id: String): AddonResult<Track?> {
+        val opts = optionsFor(addon)
+        return call(addon, Route.TRACK, listOf("track", id), emptyList(), paced = false) {
+            AddonValidator.resolveResponse(it, opts).item?.let { t -> gateIds(addon.manifest, t) }
         }
     }
 

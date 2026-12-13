@@ -214,7 +214,7 @@ class CommunityHeard internal constructor(
         entries.orEmpty().filterTo(HashSet()) { e -> e.substringAfter(':', "").toLongOrNull()?.let { now - it < KEEP_MS } == true }
 
     companion object {
-        /** A post lives 30 days, and a removed one a day more: a mark is never needed past that. */
-        const val KEEP_MS = 31L * 86_400_000L
+        /** A post lives 90 days, and a removed one a day more: a mark is never needed past that. */
+        const val KEEP_MS = 91L * 86_400_000L
     }
 }

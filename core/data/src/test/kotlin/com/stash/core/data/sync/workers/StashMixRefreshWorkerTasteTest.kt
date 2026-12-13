@@ -76,7 +76,7 @@ class StashMixRefreshWorkerTasteTest {
         return StashMixRefreshWorker(
             appContext, params, recipeDao, playlistDao, discoveryQueueDao, listeningEventDao, trackDao, mixGenerator, seedGenerator,
             lastFmApiClient, lastFmCredentials, sessionPreference, blocklistGuard, trackSkipEventDao, tagPoolBuilder, trackMatcher,
-            downloadNetworkPreference, record,
+            downloadNetworkPreference, io.mockk.mockk(relaxed = true), record,
         )
     }
 

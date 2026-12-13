@@ -19,6 +19,7 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +40,8 @@ fun LibrarySortFilterSheet(
     sortOrder: SortOrder,
     sourceFilter: SourceFilter,
     showDuration: Boolean,
+    /** Genre: Songs only, the one list whose rows have an artist with a genre. */
+    showGenre: Boolean = false,
     /** The SHOW ONLY section: Songs only, the one tab the source filter narrows. */
     showSourceFilter: Boolean = true,
     /** Off for lists that have no play counts (All Songs). */
@@ -60,7 +63,10 @@ fun LibrarySortFilterSheet(
         add(SortOrder.ALPHABETICAL to "A – Z")
         if (showMostPlayed) add(SortOrder.MOST_PLAYED to "Most played")
         if (showDuration) add(SortOrder.DURATION to "Duration")
+        if (showGenre) add(SortOrder.GENRE to stringResource(R.string.library_sort_genre))
     }
+    // A saved Genre sort on a tab that has none reads as the Recently added order it falls back to.
+    val shownSort = if (sortOrder == SortOrder.GENRE && !showGenre) SortOrder.RECENT else sortOrder
     val filters = buildList {
         add("All" to SourceFilter.ALL)
         add("YouTube" to SourceFilter.YOUTUBE)
@@ -85,7 +91,7 @@ fun LibrarySortFilterSheet(
 
             SheetLabel("SORT BY")
             sorts.forEach { (order, label) ->
-                val selected = order == sortOrder
+                val selected = order == shownSort
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -111,6 +117,15 @@ fun LibrarySortFilterSheet(
                         )
                     }
                 }
+            }
+
+            if (showGenre) {
+                Text(
+                    text = stringResource(R.string.library_sort_genre_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 4.dp),
+                )
             }
 
             if (showSourceFilter) {

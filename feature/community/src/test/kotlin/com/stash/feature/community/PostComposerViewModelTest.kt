@@ -74,20 +74,20 @@ class PostComposerViewModelTest {
         coEvery { repo.post(any(), any()) } returns CommunityResult.Rejected("live_limit")
         vm.post("Maya") {}; advanceUntilIdle()
         (vm.state.value as UiState.Ready).let {
-            assertThat(it.error).isEqualTo("You have 5 posts up. Take one down to post again.")
+            assertThat(it.error).isEqualTo("You have 20 posts up. Take one down to post again.")
             assertThat(it.seeMyPosts).isTrue()
             assertThat(it.posting).isFalse()
         }
         coEvery { repo.post(any(), any()) } returns CommunityResult.Rejected("daily_limit")
         vm.post("Maya") {}; advanceUntilIdle()
         (vm.state.value as UiState.Ready).let {
-            assertThat(it.error).isEqualTo("You've posted twice today. Try again tomorrow.")
+            assertThat(it.error).isEqualTo("You've posted 3 times today. Try again tomorrow.")
             assertThat(it.seeMyPosts).isFalse()
         }
     }
 
     @Test fun `the frozen-copy note is the spec's sentence, and one song reads as one`() {
-        assertThat(frozenNote(draft)).isEqualTo("Everyone with Community turned on will see these 42 songs exactly as they are now. Later changes to your playlist won't show. It stays up for 30 days, and you can take it down any time.")
+        assertThat(frozenNote(draft)).isEqualTo("Everyone with Community turned on will see these 42 songs exactly as they are now. Later changes to your playlist won't show. It stays up for 90 days, and you can take it down any time.")
         assertThat(frozenNote(draft.copy(kind = "mix", tracks = draft.tracks.take(1)))).startsWith("Everyone with Community turned on will see this song exactly as it is now. Later changes to your mix won't show.")
     }
 

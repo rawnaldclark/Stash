@@ -1,5 +1,7 @@
 package com.stash.feature.settings
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -75,6 +77,7 @@ internal fun SupporterSection(viewModel: SupporterViewModel = hiltViewModel()) {
         }
         is SupporterRow.Offer -> Row(
             modifier = Modifier
+                .settingsTarget(SettingsKey.SUPPORTER_OFFER)
                 .fillMaxWidth()
                 .heightIn(min = 40.dp)
                 .clickable(role = Role.Button) { open = true },

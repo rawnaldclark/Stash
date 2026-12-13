@@ -10,7 +10,16 @@ sealed class PlaybackSource {
     data class Liked(val filter: String) : PlaybackSource()
     data class Playlist(val playlistId: Long, val name: String) : PlaybackSource()
     data class Artist(val name: String) : PlaybackSource()
-    data class Album(val name: String, val artist: String) : PlaybackSource()
+
+    /**
+     * An album, which [albumId] names so it can be played again from Home's "Your listening": one saved in the
+     * library (Library › Albums) as "SAVED:<its playlist id>" ([savedAlbumId]), one streamed from its page as
+     * "<catalog>:<browse id>" ("YOUTUBE:MPREb_…", [streamedAlbumId]). A playlist page that isn't in the library
+     * (YouTube Music's, Qobuz's) is one too, by its catalog ("YOUTUBE_PLAYLIST:VL…"): it has no library playlist
+     * to be a [Playlist] of, and [artist] is then its maker. Null for the songs the library files under one album
+     * name (the album page opened from a song), found again by [name] and [artist].
+     */
+    data class Album(val name: String, val artist: String, val albumId: String? = null) : PlaybackSource()
     data class Radio(val label: String) : PlaybackSource()
     data object Search : PlaybackSource()
     data object AllSongs : PlaybackSource()
@@ -41,7 +50,7 @@ sealed class PlaybackSource {
         is Liked -> "LIKED|$filter"
         is Playlist -> "PLAYLIST|$playlistId|$name"
         is Artist -> "ARTIST|$name"
-        is Album -> "ALBUM|$name|$artist"
+        is Album -> if (albumId == null) "ALBUM|$name|$artist" else "ALBUM|$name|$artist|$albumId"
         is Radio -> "RADIO|$label"
         is Search -> "SEARCH"
         is AllSongs -> "ALL_SONGS"
@@ -72,6 +81,15 @@ sealed class PlaybackSource {
         }
 
     companion object {
+        /** [Album.albumId] for an album streamed from its page: its catalog ("YOUTUBE", "QOBUZ") and browse id. */
+        fun streamedAlbumId(catalog: String, browseId: String): String = "$catalog:$browseId"
+
+        /** [Album.albumId]'s catalog for an album saved in the library ([savedAlbumId]). */
+        const val SAVED_ALBUM = "SAVED"
+
+        /** [Album.albumId] for an album saved in the library: the playlist row Stash files it as. */
+        fun savedAlbumId(playlistId: Long): String = "$SAVED_ALBUM:$playlistId"
+
         fun deserialize(raw: String?): PlaybackSource {
             if (raw.isNullOrBlank()) return Unknown
             val parts = raw.split("|")
@@ -83,7 +101,7 @@ sealed class PlaybackSource {
                     Playlist(id, parts.getOrElse(2) { "" })
                 }
                 "ARTIST" -> Artist(parts.getOrElse(1) { "" })
-                "ALBUM" -> Album(parts.getOrElse(1) { "" }, parts.getOrElse(2) { "" })
+                "ALBUM" -> Album(parts.getOrElse(1) { "" }, parts.getOrElse(2) { "" }, parts.getOrNull(3)?.takeIf { it.isNotEmpty() })
                 "RADIO" -> Radio(parts.getOrElse(1) { "" })
                 "SEARCH" -> Search
                 "ALL_SONGS" -> AllSongs

@@ -247,4 +247,36 @@ class AutoBrowseTest {
         assertThat(rows.map { it.id }).containsExactly(11L, 12L).inOrder()
         assertThat(oneRowPerSongForAuto(listOf(own, copy, two), emptyList())).hasSize(3)
     }
+
+    // ---- #928: a played item shows the cover kept on the phone ----
+
+    @Test
+    fun `a played item of a downloaded song shows its kept cover and carries its web cover beside it`() {
+        val url = "https://i.scdn.co/image/ab67616d0000b273abc"
+        val kept = "/data/user/0/com.stash.app/files/downloaded_art/art_1.jpg"
+        val song = track(downloaded = true, filePath = "/m/a.flac").copy(albumArtUrl = url, albumArtPath = kept)
+
+        val played = song.toAutoMediaItem().mediaMetadata
+        assertThat(played.artworkUri.toString()).isEqualTo(kept)
+        assertThat(played.extras?.getString(com.stash.core.media.EXTRA_REMOTE_ART_URL)).isEqualTo(url)
+
+        // A tile the car lists keeps the web cover (the car fetches it itself).
+        val tile = song.toAutoMediaItem(tileArt = true).mediaMetadata
+        assertThat(tile.artworkUri?.scheme).isEqualTo("https")
+        assertThat(tile.extras?.getString(com.stash.core.media.EXTRA_REMOTE_ART_URL)).isNull()
+    }
+
+    @Test
+    fun `a played item with no kept cover shows its web cover and carries nothing extra`() {
+        val url = "https://i.scdn.co/image/ab67616d0000b273abc"
+        val played = track().copy(albumArtUrl = url).toAutoMediaItem().mediaMetadata
+        assertThat(played.artworkUri.toString()).isEqualTo(url)
+        assertThat(played.extras?.getString(com.stash.core.media.EXTRA_REMOTE_ART_URL)).isNull()
+
+        // An import: a kept cover and no web one.
+        val kept = "/data/user/0/com.stash.app/files/downloaded_art/art_2.jpg"
+        val imported = track(downloaded = true, filePath = "/m/b.flac").copy(albumArtPath = kept).toAutoMediaItem().mediaMetadata
+        assertThat(imported.artworkUri.toString()).isEqualTo(kept)
+        assertThat(imported.extras?.getString(com.stash.core.media.EXTRA_REMOTE_ART_URL)).isNull()
+    }
 }

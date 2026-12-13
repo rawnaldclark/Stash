@@ -39,6 +39,27 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
+/**
+ * Whether this phone's supporter is covered for playlists from the larger model right now. A donation covers a
+ * month of them (the tip jar's rule); the supporter token itself, which unlocks lossless, does not run out.
+ */
+sealed interface OpusPass {
+    /** Covered: [pass] is what the playlists Worker takes (`X-Stash-Pass`). */
+    data class Ok(val pass: String) : OpusPass
+
+    /** The latest donation covered until [untilSec] (epoch seconds), and that has passed. */
+    data class Lapsed(val untilSec: Long) : OpusPass
+
+    /** The token on this phone is from before the tip jar kept whose it is, or is not one of its own: claim again. */
+    data object Reclaim : OpusPass
+
+    /** No supporter token on this phone. */
+    data object None : OpusPass
+
+    /** The tip jar did not answer; nothing is known. */
+    data object Unknown : OpusPass
+}
+
 /** What a step of the Ko-fi email claim came back with; the Settings sheet words each one. */
 sealed interface ClaimResult {
     /** `start`: a code is on its way (said for every well-formed email, donor or not). */
@@ -163,13 +184,60 @@ class SupporterRepository(
     suspend fun clear() {
         loaded.await()
         _token.value = null
-        store?.let { s -> ioCatching("clear") { s.edit { it.remove(KEY_TOKEN) } } }
+        pass = null
+        store?.let { s -> ioCatching("clear") { s.edit { it.remove(KEY_TOKEN); it.remove(KEY_PASS); it.remove(KEY_PASS_EXP) } } }
     }
 
     private suspend fun save(t: String) {
         loaded.await()
         _token.value = t
-        store?.let { s -> ioCatching("write") { s.edit { it[KEY_TOKEN] = t } } }
+        pass = null
+        store?.let { s -> ioCatching("write") { s.edit { it[KEY_TOKEN] = t; it.remove(KEY_PASS); it.remove(KEY_PASS_EXP) } } }
+    }
+
+    /** The pass in hand and when it runs out (epoch seconds). */
+    @Volatile private var pass: Pair<String, Long>? = null
+
+    /**
+     * This supporter's pass for playlists from the larger model: the one in hand while it holds, else a new one
+     * from the tip jar (`POST /claim/pass`). With [fresh], the one in hand is not trusted (the playlists Worker
+     * just refused it).
+     */
+    suspend fun opusPass(fresh: Boolean = false, nowMs: Long = System.currentTimeMillis()): OpusPass {
+        val token = tokenNow() ?: return OpusPass.None
+        if (!fresh) pass?.takeIf { it.second > nowMs / 1000 + PASS_MARGIN_S }?.let { return OpusPass.Ok(it.first) }
+        return withContext(Dispatchers.IO) {
+            val url = origin?.newBuilder()?.encodedPath(PASS_PATH)?.build() ?: return@withContext OpusPass.Unknown
+            val req = Request.Builder().url(url).header("Accept", "application/json").post(buildJsonObject { put("token", token) }.toString().toRequestBody(JSON_MEDIA)).build()
+            try {
+                httpClient.newCall(req).execute().use { r ->
+                    val body = r.body?.source()?.let { src -> if (src.request(MAX_BODY_BYTES + 1)) null else src.readUtf8() }
+                        ?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+                    val error = (body?.get("error") as? JsonPrimitive)?.content
+                    val given = (body?.get("pass") as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { TOKEN_SHAPE.matches(it) }
+                    val exp = (body?.get("exp") as? JsonPrimitive)?.content?.toLongOrNull()
+                    when {
+                        r.code == 200 && given != null && exp != null -> {
+                            pass = given to exp
+                            store?.let { s -> ioCatching("write") { s.edit { it[KEY_PASS] = given; it[KEY_PASS_EXP] = exp.toString() } } }
+                            OpusPass.Ok(given)
+                        }
+                        r.code == 403 && error == "lapsed" -> {
+                            pass = null
+                            OpusPass.Lapsed((body["until"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0)
+                        }
+                        r.code == 401 -> OpusPass.Reclaim
+                        else -> {
+                            Log.i(TAG, "pass HTTP ${r.code}")
+                            OpusPass.Unknown
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                Log.i(TAG, "pass unreachable (${e.javaClass.simpleName})")
+                OpusPass.Unknown
+            }
+        }
     }
 
     /**
@@ -213,10 +281,16 @@ class SupporterRepository(
 
     private suspend fun load(s: DataStore<Preferences>) {
         try {
-            ioCatching("read") { s.data.first() }?.get(KEY_TOKEN)
+            val stored = ioCatching("read") { s.data.first() }
+            stored?.get(KEY_TOKEN)
                 ?.takeIf { TOKEN_SHAPE.matches(it) }
                 // A claim that finished during the read wins over the disk copy.
-                ?.let { _token.compareAndSet(null, it) }
+                ?.let { t ->
+                    if (_token.compareAndSet(null, t)) {
+                        val exp = stored[KEY_PASS_EXP]?.toLongOrNull()
+                        stored[KEY_PASS]?.takeIf { TOKEN_SHAPE.matches(it) && exp != null }?.let { pass = it to exp!! }
+                    }
+                }
         } finally {
             loaded.complete(Unit)
         }
@@ -237,11 +311,17 @@ class SupporterRepository(
         private const val MAX_BODY_BYTES = 16L * 1024
         internal const val START_PATH = "/claim/email/start"
         internal const val VERIFY_PATH = "/claim/email/verify"
+        internal const val PASS_PATH = "/claim/pass"
+
+        /** A pass this close to running out is replaced before it is used. */
+        private const val PASS_MARGIN_S = 120L
 
         /** Digits in an emailed claim code. */
         const val CODE_LENGTH = 6
 
         private val KEY_TOKEN = stringPreferencesKey("token")
+        private val KEY_PASS = stringPreferencesKey("opus_pass")
+        private val KEY_PASS_EXP = stringPreferencesKey("opus_pass_exp")
 
         /** The token's DataStore file under `files/datastore/`, which settings backups skip. */
         const val DATASTORE_FILE = "supporter.preferences_pb"

@@ -132,7 +132,7 @@ class EnrichmentWorkerBackoffTest {
         assertEquals(library.toSet() - 3L, done)
     }
 
-    private fun tagWorker() = TagEnrichmentWorker(appContext, workerParams, trackDao, trackTagDao, apiClient, credentials, backoff)
+    private fun tagWorker() = TagEnrichmentWorker(appContext, workerParams, trackDao, trackTagDao, apiClient, credentials, backoff, com.stash.core.data.mix.streamSwitch())
 
     private fun infoWorker() =
         TrackInfoEnrichmentWorker(appContext, workerParams, trackDao, apiClient, credentials, sessionPreference, backoff)

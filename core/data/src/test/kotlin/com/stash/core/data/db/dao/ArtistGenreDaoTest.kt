@@ -111,6 +111,60 @@ class ArtistGenreDaoTest {
         assertTrue(dao.missingArtists(limit = 0, now = now).isEmpty())
     }
 
+    /** A song of the library (downloaded) by [artist] that was never listened to. */
+    private suspend fun inLibrary(artist: String, songs: Int = 1, downloaded: Boolean = true) {
+        repeat(songs) {
+            val id = nextTrackId++
+            db.trackDao().insert(
+                TrackEntity(
+                    id = id, title = "Song $id", artist = artist, isDownloaded = downloaded,
+                    canonicalTitle = "song $id", canonicalArtist = artist.lowercase(),
+                ),
+            )
+        }
+    }
+
+    @Test fun `library artists never listened to are fetched too, after the listened ones, most songs first`() = runTest {
+        listened("Listened Once", plays = 1)
+        inLibrary("Few Songs", songs = 1)
+        inLibrary("Many Songs", songs = 3)
+        inLibrary("Listened Once", songs = 5) // also in the library: still one artist, listens come first
+
+        assertEquals(
+            listOf("Listened Once", "Many Songs", "Few Songs"),
+            dao.missingArtists(limit = 300, now = now),
+        )
+    }
+
+    @Test fun `library credits collapse to the primary artist like listened ones`() = runTest {
+        inLibrary("Drake", songs = 1)
+        inLibrary("Drake feat. Rihanna", songs = 1)
+        inLibrary("drake, Future", songs = 1)
+        inLibrary("Earth, Wind & Fire", songs = 1)
+
+        assertEquals(listOf("Drake", "Earth, Wind & Fire"), dao.missingArtists(limit = 300, now = now))
+    }
+
+    @Test fun `songs that are not in the library do not bring their artist in`() = runTest {
+        inLibrary("Just Streamed", songs = 2, downloaded = false) // no file, in no playlist
+
+        assertTrue(dao.missingArtists(limit = 300, now = now).isEmpty())
+    }
+
+    @Test fun `library artists with fresh genres are not fetched again, stale and missing ones are`() = runTest {
+        inLibrary("Fresh", songs = 1)
+        inLibrary("Stale", songs = 1)
+        inLibrary("Never", songs = 1)
+        dao.upsertAll(
+            listOf(
+                row("FRESH", STATUS_TAGGED, fetchedAt = now - TAGGED_REFRESH_MS + 60_000),
+                row("Stale", STATUS_TAGGED, fetchedAt = now - TAGGED_REFRESH_MS - 60_000),
+            ),
+        )
+
+        assertEquals(listOf("Never", "Stale"), dao.missingArtists(limit = 300, now = now))
+    }
+
     @Test fun `tagged artists are not fetched again within the refresh age, whatever the case`() = runTest {
         listened("Drake", plays = 1)
         listened("Future", plays = 1)

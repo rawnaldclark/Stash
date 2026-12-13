@@ -95,6 +95,20 @@ interface TrackTagDao {
     )
     suspend fun findUntaggedDownloadedTrackIds(limit: Int): List<Long>
 
+    /**
+     * As [findUntaggedDownloadedTrackIds] for Stream only, where the library a mix reads is
+     * [TrackDao.getStreamLibrary]: nothing is downloaded there, so without this no song is ever tagged and no
+     * mix can tell what the listener's own songs are.
+     */
+    @Query(
+        "SELECT t.id FROM tracks t WHERE (t.is_downloaded = 1 OR (t.is_streamable = 1 AND " + IN_LIBRARY + """))
+          AND t.id NOT IN (SELECT DISTINCT track_id FROM track_tags)
+        ORDER BY t.date_added DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun findUntaggedStreamLibraryTrackIds(limit: Int): List<Long>
+
     /** Count of tracks that still need enrichment — drives a diagnostics badge. */
     @Query(
         """

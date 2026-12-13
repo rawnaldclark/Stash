@@ -15,6 +15,14 @@ interface AddonRefDao {
     @Upsert
     suspend fun upsert(entity: AddonRefEntity)
 
+    /** Several rows in one transaction (an album page's songs). */
+    @Upsert
+    suspend fun upsertAll(entities: List<AddonRefEntity>)
+
+    /** [songKeys]' rows of [addonId], for a batch that must not write what is already there (at most a few hundred keys). */
+    @Query("SELECT * FROM addon_refs WHERE addon_id = :addonId AND song_key IN (:songKeys)")
+    suspend fun getAll(addonId: String, songKeys: List<String>): List<AddonRefEntity>
+
     /** One song's row of [addonId]: a ref the add-on no longer knows (`not_found` from `/stream`). */
     @Query("DELETE FROM addon_refs WHERE addon_id = :addonId AND song_key = :songKey")
     suspend fun delete(addonId: String, songKey: String): Int

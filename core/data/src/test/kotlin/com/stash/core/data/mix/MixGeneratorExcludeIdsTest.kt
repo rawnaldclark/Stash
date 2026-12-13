@@ -40,6 +40,7 @@ class MixGeneratorExcludeIdsTest {
             discoveryQueueDao,
             blocklistGuard,
             trackSkipEventDao,
+            com.stash.core.data.mix.streamSwitch(),
         )
     }
 

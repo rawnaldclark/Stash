@@ -213,8 +213,8 @@ class NowPlayingWidgetStore @Inject constructor(
                 state = NowPlayingWidgetState(
                     title = track.title.trim(),
                     artist = track.artist.trim(),
-                    // The cover the service's resumed item shows (toAutoMediaItem).
-                    artUrl = (track.albumArtUrl ?: track.albumArtPath)?.takeIf { it.isNotBlank() },
+                    // The cover the service's resumed item shows (toAutoMediaItem): the one kept on the phone first.
+                    artUrl = (track.albumArtPath?.takeIf { it.isNotBlank() } ?: track.albumArtUrl)?.takeIf { it.isNotBlank() },
                     isPlaying = false,
                 ),
             )

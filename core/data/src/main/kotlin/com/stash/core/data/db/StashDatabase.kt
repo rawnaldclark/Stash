@@ -128,6 +128,7 @@ import kotlinx.serialization.json.Json
         com.stash.core.data.db.entity.TrackMergeLogEntity::class,
         com.stash.core.data.db.entity.DuplicateDismissalEntity::class,
         com.stash.core.data.db.entity.SpotifyAccountEntity::class,
+        com.stash.core.data.db.entity.ArtistFamilyEntity::class,
     ],
     version = 84,
     exportSchema = true,
@@ -136,6 +137,8 @@ import kotlinx.serialization.json.Json
 abstract class StashDatabase : RoomDatabase() {
 
     abstract fun trackDao(): TrackDao
+
+    abstract fun listeningSummaryDao(): com.stash.core.data.db.dao.ListeningSummaryDao
 
     abstract fun cloudDao(): com.stash.core.data.db.dao.CloudDao
 
@@ -208,6 +211,10 @@ abstract class StashDatabase : RoomDatabase() {
     abstract fun duplicateDao(): com.stash.core.data.db.dao.DuplicateDao
 
     abstract fun spotifyAccountDao(): com.stash.core.data.db.dao.SpotifyAccountDao
+
+    abstract fun artistFamilyDao(): com.stash.core.data.db.dao.ArtistFamilyDao
+
+    abstract fun recsHistoryDao(): com.stash.core.data.db.dao.RecsHistoryDao
 
     companion object {
         const val DATABASE_NAME = "stash.db"
@@ -2096,6 +2103,36 @@ abstract class StashDatabase : RoomDatabase() {
                 if (!db.hasColumn("lyrics", "credit_provider")) {
                     db.execSQL("ALTER TABLE `lyrics` ADD COLUMN `credit_provider` TEXT")
                 }
+        /**
+         * v81 -> v82, recommendations v2 (design 2026-12-04): the `artist_family` cache, and four columns on
+         * `stash_mix_recipes`. Every existing recipe becomes `algo` 1 (the classic builder), so no mix changes
+         * until it is edited. Nothing else is touched.
+         */
+        val MIGRATION_81_82 = object : Migration(81, 82) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `artist_family` (`artist_key` TEXT NOT NULL, `members_json` TEXT NOT NULL, " +
+                        "`found` INTEGER NOT NULL, `fetched_at` INTEGER NOT NULL, PRIMARY KEY(`artist_key`))",
+                )
+                db.execSQL("ALTER TABLE stash_mix_recipes ADD COLUMN `algo` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE stash_mix_recipes ADD COLUMN `blend` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE stash_mix_recipes ADD COLUMN `seed_tracks_json` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stash_mix_recipes ADD COLUMN `senses_json` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * v82 -> v83, Home's "Your listening" with albums and playlists (owner's option A, 2026-12-10): four
+         * nullable columns on `listening_events` saying what each listen was played from (its kind, id, name and
+         * an album's artist). Every existing listen keeps NULL, which shows as a song as before. Local only:
+         * nothing that syncs or exports listens reads them.
+         */
+        val MIGRATION_82_83 = object : Migration(82, 83) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `listening_events` ADD COLUMN `played_from_kind` TEXT")
+                db.execSQL("ALTER TABLE `listening_events` ADD COLUMN `played_from_id` TEXT")
+                db.execSQL("ALTER TABLE `listening_events` ADD COLUMN `played_from_name` TEXT")
+                db.execSQL("ALTER TABLE `listening_events` ADD COLUMN `played_from_artist` TEXT")
             }
         }
 
@@ -2271,7 +2308,7 @@ abstract class StashDatabase : RoomDatabase() {
                 MIGRATION_79_80,
                 MIGRATION_80_81,
                 MIGRATION_81_82,
-                MIGRATION_82_83
+                MIGRATION_82_83,
                 MIGRATION_83_84,
             )
         }

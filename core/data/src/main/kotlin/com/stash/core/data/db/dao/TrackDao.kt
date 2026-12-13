@@ -71,6 +71,24 @@ data class TrackPathRow(
     @androidx.room.ColumnInfo(name = "file_path") val filePath: String,
 )
 
+/**
+ * A downloaded song's file and its two covers, for the pass that keeps a copy of every downloaded
+ * song's cover on the phone ([TrackDao.downloadedArtAfter]).
+ */
+data class DownloadedArtRow(
+    val id: Long,
+    @androidx.room.ColumnInfo(name = "file_path") val filePath: String,
+    @androidx.room.ColumnInfo(name = "album_art_url") val albumArtUrl: String?,
+    @androidx.room.ColumnInfo(name = "album_art_path") val albumArtPath: String?,
+)
+
+/** One write of [TrackDao.setAlbumArtPaths]: [trackId]'s cover becomes [path] if it is still [checkedPath]. */
+data class AlbumArtPathChange(
+    val trackId: Long,
+    val checkedPath: String?,
+    val path: String?,
+)
+
 /** A downloaded FLAC and the song's known length, for the one-time check for clips ([TrackDao.downloadedFlacsAfter]). */
 data class DownloadedFlacRow(
     val id: Long,
@@ -1049,6 +1067,19 @@ interface TrackDao {
     )
     suspend fun findByCanonicalIdentity(title: String, artist: String): TrackEntity?
 
+    /**
+     * The listener's songs by [artist] as written that YouTube has, the most played first: where a radio starts for
+     * an artist the catalogues don't know (recommendations v2).
+     */
+    @Query(
+        """
+        SELECT title, youtube_id AS videoId FROM tracks
+        WHERE artist = :artist COLLATE NOCASE AND youtube_id IS NOT NULL AND youtube_id != ''
+        ORDER BY play_count DESC, id ASC LIMIT :limit
+        """
+    )
+    suspend fun youtubeVideosByArtist(artist: String, limit: Int): List<TitledVideo>
+
     /** Every row with these canonical words, oldest first (the mirror skips one that already stands for another song). */
     @Query("SELECT * FROM tracks WHERE canonical_title = :title AND canonical_artist = :artist ORDER BY id ASC")
     suspend fun findAllByCanonicalIdentity(title: String, artist: String): List<TrackEntity>
@@ -1931,6 +1962,14 @@ interface TrackDao {
     suspend fun streamableOnlyTracks(): List<TrackEntity>
 
     /**
+     * The songs a mix calls the listener's own in Stream only: the downloaded ones, and the ones the Songs tab
+     * lists ([IN_LIBRARY]) that can be streamed. A song a mix or Daily Discover found is not in the library until
+     * the listener keeps it, so it is not one of these.
+     */
+    @Query("SELECT * FROM tracks t WHERE t.is_downloaded = 1 OR (t.is_streamable = 1 AND " + IN_LIBRARY + ")")
+    suspend fun getStreamLibrary(): List<TrackEntity>
+
+    /**
      * One-shot count of rows that are stream-only — present in the catalog
      * and confirmed streamable by [com.stash.core.data.sync.workers.AvailabilityCheckWorker]
      * but not yet downloaded. Drives the On→Off `StreamingModePrompt` dialog's
@@ -2635,6 +2674,82 @@ interface TrackDao {
      */
     @Query("SELECT COUNT(*) FROM tracks WHERE file_path = :filePath AND id != :trackId")
     suspend fun countOtherTracksWithFilePath(filePath: String, trackId: Long): Int
+
+    /**
+     * How many OTHER tracks record [path] as their cover file. The songs of one album share one
+     * cover file (cloud songs' and downloaded songs' covers are named by their content), so a
+     * song's cover is deleted only with the last song that shows it (#928).
+     */
+    @Query("SELECT COUNT(*) FROM tracks WHERE album_art_path = :path AND id != :trackId")
+    suspend fun countOtherTracksWithArtPath(path: String, trackId: Long): Int
+
+    /**
+     * Downloaded songs after [afterId] (by id, at most [limit]) with their covers, for
+     * the pass that keeps a copy of each one's cover on the phone (#928). [everyRow] false reads only
+     * the songs with no cover file recorded; true reads every downloaded song, to find covers
+     * that have gone missing or live where Android may delete them.
+     */
+    @Query(
+        """
+        SELECT id, file_path, album_art_url, album_art_path FROM tracks
+        WHERE id > :afterId
+          AND is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND file_path != ''
+          AND (:everyRow OR album_art_path IS NULL OR album_art_path = '')
+        ORDER BY id
+        LIMIT :limit
+        """
+    )
+    suspend fun downloadedArtAfter(afterId: Long, limit: Int, everyRow: Boolean): List<DownloadedArtRow>
+
+    /**
+     * How many downloaded songs record no cover file. It changes when a download of any kind
+     * lands, so the cover pass watches it to run after each one (#928).
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM tracks
+        WHERE is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND file_path != ''
+          AND (album_art_path IS NULL OR album_art_path = '')
+        """
+    )
+    fun observeDownloadedWithoutArtCount(): Flow<Int>
+
+    /**
+     * Records [path] (null: none) as [trackId]'s cover file, but only while the row still
+     * records [checkedPath], the cover the pass looked at: anything else that wrote it meanwhile
+     * wins. Returns the rows written, 0 or 1.
+     */
+    @Query("UPDATE tracks SET album_art_path = :path WHERE id = :trackId AND album_art_path IS :checkedPath")
+    suspend fun setAlbumArtPathIf(trackId: Long, checkedPath: String?, path: String?): Int
+
+    /**
+     * [setAlbumArtPathIf] for each change, in one transaction: the library's lists read the
+     * table again once, not once per song. Returns the rows written.
+     */
+    @Transaction
+    suspend fun setAlbumArtPaths(changes: List<AlbumArtPathChange>): Int {
+        var written = 0
+        for (c in changes) written += setAlbumArtPathIf(c.trackId, c.checkedPath, c.path)
+        return written
+    }
+
+    /**
+     * Every cover file in a folder named [dirName] that a song or a playlist records, for the
+     * sweep that deletes the kept covers nothing records any more (#928): a song deleted by a
+     * sweep that doesn't look at covers leaves its cover behind.
+     */
+    @Query(
+        """
+        SELECT album_art_path FROM tracks WHERE album_art_path LIKE '%/' || :dirName || '/%'
+        UNION
+        SELECT art_url FROM playlists WHERE art_url LIKE '%/' || :dirName || '/%'
+        """
+    )
+    suspend fun artPathsIn(dirName: String): List<String>
 
     @Query("UPDATE tracks SET youtube_id = :youtubeId WHERE id = :trackId")
     suspend fun updateYoutubeId(trackId: Long, youtubeId: String)

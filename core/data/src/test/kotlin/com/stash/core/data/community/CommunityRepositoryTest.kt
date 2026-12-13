@@ -252,7 +252,7 @@ class CommunityRepositoryTest {
         val keys = keyStore(existingKey = null)
         val fresh = repository(keys)
         assertThat(fresh.mine()).isEqualTo(CommunityResult.Ok(emptyList<CommunityPost>()))
-        assertThat(fresh.me()).isEqualTo(CommunityResult.Ok(CommunityMe(postsLeftToday = 2, spotsFree = 5, blocked = false)))
+        assertThat(fresh.me()).isEqualTo(CommunityResult.Ok(CommunityMe(postsLeftToday = 3, spotsFree = 20, blocked = false)))
         assertThat(server.requestCount).isEqualTo(0)
         coVerify(exactly = 0) { keys.key() }
     }

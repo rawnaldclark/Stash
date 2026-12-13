@@ -31,6 +31,7 @@ class RadioStationGenerator @Inject constructor(
     suspend fun start(seed: RadioSeed): Pair<RadioSession, List<Track>> = when (seed) {
         is RadioSeed.Artist -> startArtist(seed)
         is RadioSeed.Song -> startSong(seed)
+        is RadioSeed.Many -> start(seed.first()) // v1 knows one seed
     }
 
     private suspend fun startArtist(seed: RadioSeed.Artist): Pair<RadioSession, List<Track>> {
@@ -181,6 +182,7 @@ class RadioStationGenerator @Inject constructor(
             val seedArtistName = when (val s = session.seed) {
                 is RadioSeed.Artist -> s.name
                 is RadioSeed.Song -> s.artist.primaryArtist() // as in startSong: Last.fm knows acts, not credits
+                is RadioSeed.Many -> error("start() turns a Many into its first seed")
             }
             session.remainingNeighbors.addAll(
                 lastFm.getSimilarArtists(seedArtistName, limit = NEIGHBOR_MAX).getOrDefault(emptyList()),

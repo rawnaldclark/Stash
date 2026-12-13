@@ -486,6 +486,15 @@ class InTreeAddonRegistry @Inject constructor(
     suspend fun refresh(force: Boolean = true) = withContext(Dispatchers.IO) { pass(force) }
 
     /**
+     * Reads the manifest of the first-party add-on [id] again, and nobody else's: a link that needs a route a kept manifest
+     * lacks (a stored Tidal manifest from before `album`/`track`). Every other add-on keeps its own schedule (the spec's
+     * minimum between reads), and the retry rounds are left running, unlike [refresh] with `force`.
+     */
+    suspend fun refreshFirstParty(id: String) = withContext(Dispatchers.IO) {
+        pass(force = false, restartRetries = false, only = { it.w.firstParty && it.id == id })
+    }
+
+    /**
      * A list changed: the user added, removed or switched an add-on, their sealed list was read, or
      * the signed config's defaults arrived. A pass that reads what is due, never one that reads
      * everything: at a cold start those three and the first applied config each start a pass within
@@ -545,7 +554,12 @@ class InTreeAddonRegistry @Inject constructor(
         }
     }
 
-    private suspend fun pass(force: Boolean, restartRetries: Boolean = force) = refreshLock.withLock {
+    private suspend fun pass(
+        force: Boolean,
+        restartRetries: Boolean = force,
+        /** Read only the entries this accepts, each regardless of when it was last read. */
+        only: ((Slot) -> Boolean)? = null,
+    ) = refreshLock.withLock {
         // The kept index first, as in [loadPersisted]: whichever pass runs first at a cold start, an
         // add-on Stash turned off is never published from its kept copy, and never asked.
         catalog.awaitLoaded()
@@ -570,7 +584,7 @@ class InTreeAddonRegistry @Inject constructor(
         standing.filter { it.w in mine && it.hold == AddonHold.BLOCKED }.forEach { Log.i(TAG, "blocked add-on not loaded: ${it.id ?: "(no id known)"}") }
         val due = standing.filter { s ->
             s.w in mine && s.w.enabled && s.hold != AddonHold.BLOCKED &&
-                (force || answeredAt[s.w.key].let { it == null || now - it !in 0 until MIN_REFRESH_MS })
+                (only?.invoke(s) ?: (force || answeredAt[s.w.key].let { it == null || now - it !in 0 until MIN_REFRESH_MS }))
         }
         if (restartRetries) {
             // The list changed (or the caller wants everything read): its own retries start over.

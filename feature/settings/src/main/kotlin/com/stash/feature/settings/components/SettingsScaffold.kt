@@ -37,11 +37,15 @@ fun SettingsScaffold(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
+    /** The search entry for this page itself ("Equalizer", "Add-ons"): its title row is the row search lands on. */
+    pageKey: SettingsKey? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val focusHost = rememberSettingsFocusHost(scrollState)
+    ProvideSettingsFocusHost(focusHost) {
     Column(modifier = modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier
+            modifier = (if (pageKey != null) Modifier.settingsTarget(pageKey) else Modifier)
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -62,6 +66,7 @@ fun SettingsScaffold(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .settingsViewport(focusHost)
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp)
                 // Edge to edge under the glass mini player + tab bar.
@@ -69,5 +74,6 @@ fun SettingsScaffold(
             verticalArrangement = Arrangement.spacedBy(SettingsGroupGap),
             content = content,
         )
+    }
     }
 }

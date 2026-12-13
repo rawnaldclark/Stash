@@ -1,5 +1,7 @@
 package com.stash.feature.settings
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,6 +108,7 @@ fun SettingsHomeLayoutScreen(
         onBack = onBack,
         modifier = modifier,
         scrollState = scrollState,
+        pageKey = SettingsKey.HOME_LAYOUT,
     ) {
         Text(
             text = stringResource(R.string.settings_home_layout_desc),
@@ -188,6 +191,7 @@ fun SettingsHomeLayoutScreen(
                 {
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_home_show_liked_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.HOME_SHOW_LIKED),
                         subtitle = stringResource(R.string.settings_home_show_liked_subtitle),
                         checked = uiState.showLikedOnHome,
                         onCheckedChange = viewModel::onShowLikedOnHomeChanged,
@@ -207,6 +211,7 @@ fun SettingsHomeLayoutScreen(
                 {
                     SettingsValueRow(
                         title = stringResource(R.string.settings_mix_rotation_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.MIX_ROTATION),
                         value = rotation.label(),
                         onClick = { showRotationSheet = true },
                     )
@@ -214,6 +219,7 @@ fun SettingsHomeLayoutScreen(
                 {
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_unplayed_mixes_first_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.UNPLAYED_MIXES_FIRST),
                         subtitle = stringResource(R.string.settings_unplayed_mixes_first_subtitle),
                         checked = unplayedFirst,
                         onCheckedChange = rotationViewModel::setUnplayedFirst,

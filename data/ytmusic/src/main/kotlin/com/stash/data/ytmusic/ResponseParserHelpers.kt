@@ -1,5 +1,6 @@
 package com.stash.data.ytmusic
 
+import com.stash.core.model.YouTubeVideoId
 import com.stash.data.ytmusic.model.MusicVideoType
 import com.stash.data.ytmusic.model.TrackSummary
 import kotlinx.serialization.json.JsonArray
@@ -15,8 +16,9 @@ import kotlinx.serialization.json.JsonObject
  * column-walking code into two places.
  *
  * Mostly `internal` (a module-private contract for the `data.ytmusic` parsers).
- * The one exception is [parseListItemSubtitle], public so `:data:download`'s
- * YouTube matcher reads a row's artist and length the same way search does.
+ * The exceptions are [parseListItemSubtitle], public so `:data:download`'s
+ * YouTube matcher reads a row's artist and length the same way search does, and
+ * [albumRowSongVideoId], so its album matcher picks the album recording.
  */
 
 /**
@@ -138,6 +140,45 @@ fun parseListItemSubtitle(runs: JsonArray?): ListItemSubtitle {
             ?.runText()?.takeIf { it.matches(DURATION_REGEX) }
     }
     return ListItemSubtitle(artist, album, parseDurationToSeconds(durationText))
+}
+
+/** The `browseId` prefix of a row's "View song credits" page: `MPTC` + the song's video id. */
+private const val SONG_CREDITS_PREFIX = "MPTC"
+
+/**
+ * The album recording's video id for one row of an album page's tracklist, when the row
+ * plays something else; null when the row already is the album recording or names none.
+ *
+ * Signed out, YouTube Music lists a song that has an official music video by that video
+ * (`MUSIC_VIDEO_TYPE_OMV`, 16:9 art, often another length or a lyric-video cut), while
+ * search lists the album song (`ATV`). The row's "View song credits" item still names
+ * the album song: `browseId = "MPTC" + <ATV id>` (live, 2026-12-09: 277 of 288 rows of
+ * 20 albums were videos, and every one carried a different credits id; the 40 looked up
+ * were each the album's own ATV, with its cover and exactly the row's length). An ATV
+ * row's credits name the row itself.
+ *
+ * Public so `:data:download`'s album matcher reads album rows the same way.
+ */
+fun albumRowSongVideoId(row: JsonObject): String? {
+    val playEndpoint = row.navigatePath(
+        "overlay", "musicItemThumbnailOverlayRenderer", "content",
+        "musicPlayButtonRenderer", "playNavigationEndpoint", "watchEndpoint",
+    )?.asObject()
+    val rowVideoId = row.navigatePath("playlistItemData", "videoId")?.asString()
+        ?: playEndpoint?.get("videoId")?.asString()
+    if (playEndpoint?.watchMusicVideoType() == MusicVideoType.ATV.name) return null
+
+    val songVideoId = row.navigatePath("menu", "menuRenderer", "items")?.asArray().orEmpty()
+        .firstNotNullOfOrNull { item ->
+            item.asObject()
+                ?.navigatePath("menuNavigationItemRenderer", "navigationEndpoint", "browseEndpoint", "browseId")
+                ?.asString()
+                ?.takeIf { it.startsWith(SONG_CREDITS_PREFIX) }
+                ?.removePrefix(SONG_CREDITS_PREFIX)
+        }
+        ?.takeIf { YouTubeVideoId.isValid(it) }
+        ?: return null
+    return songVideoId.takeIf { it != rowVideoId }
 }
 
 /**

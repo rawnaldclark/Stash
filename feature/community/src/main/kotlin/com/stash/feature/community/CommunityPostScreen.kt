@@ -30,8 +30,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -314,7 +312,7 @@ private fun PostBody(
                             contentPadding = PaddingValues(vertical = 12.dp),
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Icon(if (s.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(if (s.liked) com.stash.core.ui.components.LikeIcons.Added else com.stash.core.ui.components.LikeIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(if (s.liked) R.string.community_liked else R.string.community_like))
                         }

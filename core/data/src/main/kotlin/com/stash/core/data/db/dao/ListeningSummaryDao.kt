@@ -1,0 +1,184 @@
+package com.stash.core.data.db.dao
+
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Query
+
+/**
+ * Read-only counts and lists behind "Made for you" ([com.stash.core.data.madeforyou.ListeningSummary]): what the
+ * listener plays, likes, skips and has left alone. A like means what it means everywhere else in the app
+ * ([MirrorDao.likes]): liked in Stash, or in a liked-songs playlist.
+ */
+@Dao
+interface ListeningSummaryDao {
+
+    data class Named(@ColumnInfo(name = "name") val name: String, @ColumnInfo(name = "n") val n: Int)
+
+    data class Song(
+        @ColumnInfo(name = "id") val id: Long,
+        @ColumnInfo(name = "title") val title: String,
+        @ColumnInfo(name = "artist") val artist: String,
+        @ColumnInfo(name = "n") val n: Int,
+        @ColumnInfo(name = "last_at") val last: Long?,
+        @ColumnInfo(name = "art_path") val artPath: String?,
+        @ColumnInfo(name = "art_url") val artUrl: String?,
+    )
+
+    data class Totals(
+        @ColumnInfo(name = "songs") val songs: Int,
+        @ColumnInfo(name = "liked") val liked: Int,
+        @ColumnInfo(name = "plays") val plays: Int,
+        @ColumnInfo(name = "first_play") val firstPlay: Long?,
+        @ColumnInfo(name = "skips") val skips: Int,
+    )
+
+    @Query(
+        """
+        SELECT (SELECT COUNT(*) FROM tracks t WHERE t.is_downloaded = 1 OR $LIKED) AS songs,
+               (SELECT COUNT(*) FROM tracks t WHERE $LIKED) AS liked,
+               (SELECT COUNT(*) FROM listening_events) AS plays,
+               (SELECT MIN(started_at) FROM listening_events) AS first_play,
+               (SELECT COUNT(*) FROM track_skip_events) AS skips
+        """,
+    )
+    suspend fun totals(): Totals
+
+    /** Artists by plays since [since], most played first. */
+    @Query(
+        """
+        SELECT t.artist AS name, COUNT(*) AS n FROM listening_events e JOIN tracks t ON t.id = e.track_id
+        WHERE e.started_at >= :since AND t.artist != '' GROUP BY t.artist COLLATE NOCASE ORDER BY n DESC, name LIMIT :limit
+        """,
+    )
+    suspend fun artistsByPlays(since: Long, limit: Int): List<Named>
+
+    /** Artists by liked songs, most first. */
+    @Query(
+        """
+        SELECT t.artist AS name, COUNT(*) AS n FROM tracks t
+        WHERE $LIKED AND t.artist != '' GROUP BY t.artist COLLATE NOCASE ORDER BY n DESC, name LIMIT :limit
+        """,
+    )
+    suspend fun artistsByLikes(limit: Int): List<Named>
+
+    /** Songs by plays since [since], most played first; `last` is the latest of those plays. */
+    @Query(
+        """
+        SELECT t.id AS id, t.title AS title, t.artist AS artist, COUNT(*) AS n, MAX(e.started_at) AS last_at,
+               t.album_art_path AS art_path, t.album_art_url AS art_url
+        FROM listening_events e JOIN tracks t ON t.id = e.track_id
+        WHERE e.started_at >= :since GROUP BY t.id HAVING n >= :atLeast ORDER BY n DESC, last_at DESC LIMIT :limit
+        """,
+    )
+    suspend fun songsByPlays(since: Long, atLeast: Int, limit: Int): List<Song>
+
+    /** The last plays, newest first (`n` is 1). */
+    @Query(
+        """
+        SELECT t.id AS id, t.title AS title, t.artist AS artist, 1 AS n, e.started_at AS last_at,
+               t.album_art_path AS art_path, t.album_art_url AS art_url
+        FROM listening_events e JOIN tracks t ON t.id = e.track_id ORDER BY e.started_at DESC LIMIT :limit
+        """,
+    )
+    suspend fun lastPlays(limit: Int): List<Song>
+
+    /** Liked songs with plays, none of them since [before]: most played first. */
+    @Query(
+        """
+        SELECT t.id AS id, t.title AS title, t.artist AS artist, COUNT(e.id) AS n, MAX(e.started_at) AS last_at,
+               t.album_art_path AS art_path, t.album_art_url AS art_url
+        FROM tracks t JOIN listening_events e ON e.track_id = t.id
+        WHERE $LIKED GROUP BY t.id HAVING last_at < :before ORDER BY n DESC, last_at DESC LIMIT :limit
+        """,
+    )
+    suspend fun likedNotPlayedSince(before: Long, limit: Int): List<Song>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM tracks t WHERE $LIKED
+          AND EXISTS (SELECT 1 FROM listening_events e WHERE e.track_id = t.id)
+          AND NOT EXISTS (SELECT 1 FROM listening_events e WHERE e.track_id = t.id AND e.started_at >= :before)
+        """,
+    )
+    suspend fun countLikedNotPlayedSince(before: Long): Int
+
+    /** A spread of liked songs never played here (the same ones each time, in no meaningful order). */
+    @Query(
+        """
+        SELECT t.id AS id, t.title AS title, t.artist AS artist, 0 AS n, NULL AS last_at,
+               t.album_art_path AS art_path, t.album_art_url AS art_url
+        FROM tracks t WHERE $LIKED AND NOT EXISTS (SELECT 1 FROM listening_events e WHERE e.track_id = t.id)
+        ORDER BY (t.id * 7919) % 1009, t.id LIMIT :limit
+        """,
+    )
+    suspend fun likedNeverPlayed(limit: Int): List<Song>
+
+    @Query("SELECT COUNT(*) FROM tracks t WHERE $LIKED AND NOT EXISTS (SELECT 1 FROM listening_events e WHERE e.track_id = t.id)")
+    suspend fun countLikedNeverPlayed(): Int
+
+    /** Artists by skips in a song's first [withinMs] since [since]. */
+    @Query(
+        """
+        SELECT t.artist AS name, COUNT(*) AS n FROM track_skip_events s JOIN tracks t ON t.id = s.track_id
+        WHERE s.skipped_at >= :since AND s.position_ms < :withinMs AND t.artist != ''
+        GROUP BY t.artist COLLATE NOCASE HAVING n >= 2 ORDER BY n DESC, name LIMIT :limit
+        """,
+    )
+    suspend fun artistsBySkips(since: Long, withinMs: Long, limit: Int): List<Named>
+
+    /** Songs skipped in their first [withinMs] at least twice since [since]. */
+    @Query(
+        """
+        SELECT t.id AS id, t.title AS title, t.artist AS artist, COUNT(*) AS n, MAX(s.skipped_at) AS last_at,
+               t.album_art_path AS art_path, t.album_art_url AS art_url
+        FROM track_skip_events s JOIN tracks t ON t.id = s.track_id
+        WHERE s.skipped_at >= :since AND s.position_ms < :withinMs GROUP BY t.id HAVING n >= 2 ORDER BY n DESC, last_at DESC LIMIT :limit
+        """,
+    )
+    suspend fun songsBySkips(since: Long, withinMs: Long, limit: Int): List<Song>
+
+    /** Songs liked in Stash since [since], newest like first; `last` is when it was liked, `n` its plays. */
+    @Query(
+        """
+        SELECT t.id AS id, t.title AS title, t.artist AS artist,
+               (SELECT COUNT(*) FROM listening_events e WHERE e.track_id = t.id) AS n, t.stash_liked_at AS last_at,
+               t.album_art_path AS art_path, t.album_art_url AS art_url
+        FROM tracks t WHERE t.stash_liked_at >= :since ORDER BY t.stash_liked_at DESC LIMIT :limit
+        """,
+    )
+    suspend fun likedSince(since: Long, limit: Int): List<Song>
+
+    /** Artists with at least [atLeast] plays and none since [before], most played first: ones the listener left. */
+    @Query(
+        """
+        SELECT t.artist AS name, COUNT(*) AS n FROM listening_events e JOIN tracks t ON t.id = e.track_id
+        WHERE t.artist != '' GROUP BY t.artist COLLATE NOCASE HAVING MAX(e.started_at) < :before AND n >= :atLeast
+        ORDER BY n DESC, name LIMIT :limit
+        """,
+    )
+    suspend fun artistsGoneQuiet(before: Long, atLeast: Int, limit: Int): List<Named>
+
+    /** Plays since [since] by the hour of the listener's day they started in (0..23) and artist. */
+    @Query(
+        """
+        SELECT e.local_minute / 60 AS hour, t.artist AS name, COUNT(*) AS n
+        FROM listening_events e JOIN tracks t ON t.id = e.track_id
+        WHERE e.started_at >= :since AND e.local_minute IS NOT NULL AND t.artist != ''
+        GROUP BY hour, t.artist COLLATE NOCASE
+        """,
+    )
+    suspend fun playsByHour(since: Long): List<HourPlays>
+
+    data class HourPlays(@ColumnInfo(name = "hour") val hour: Int, @ColumnInfo(name = "name") val name: String, @ColumnInfo(name = "n") val n: Int)
+
+    /** The stored genres line of each of [artists] that has one. */
+    @Query("SELECT artist_name AS name, genres AS genres FROM artist_genres WHERE status = 'TAGGED' AND artist_name IN (:artists)")
+    suspend fun genresOf(artists: List<String>): List<ArtistGenres>
+
+    data class ArtistGenres(@ColumnInfo(name = "name") val name: String, @ColumnInfo(name = "genres") val genres: String)
+
+    companion object {
+        const val LIKED = "(t.stash_liked_at IS NOT NULL OR EXISTS (SELECT 1 FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id " +
+            "WHERE pt.track_id = t.id AND pt.removed_at IS NULL AND p.type IN ('LIKED_SONGS', 'STASH_LIKED')))"
+    }
+}

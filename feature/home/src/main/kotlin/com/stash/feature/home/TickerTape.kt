@@ -1,8 +1,10 @@
 package com.stash.feature.home
 
+import com.stash.core.data.tipjar.TickerAnnouncement
+
 /**
  * Content model for the Home supporter ticker: supporter shout-outs woven
- * with station announcements (mission line, dev/contributor calls). Pure
+ * with station announcements (mission line, a nudge to buy music from artists). Pure
  * and separately testable; the composable only styles what this builds.
  */
 internal sealed interface TickerSegment {
@@ -18,12 +20,46 @@ internal sealed interface TickerSegment {
 internal val TICKER_ANNOUNCEMENTS = listOf(
     "Stash is a community powered open-source project dedicated to the " +
         "love and growth of music. Thank you to our supporters.",
-    "Devs wanted — join the Discord to help build the future of music.",
-    "Open source, open to PRs — contributors welcome on GitHub.",
+    "Supporting your favorite artists can cost as little as 50¢. On Bandcamp, " +
+        "buying a track is simple and the money goes straight to the artist.",
 )
 
 /** A shout-out cadence of N supporters between announcements. */
 internal const val ANNOUNCEMENT_EVERY = 3
+
+/** This app's name in an announcement's `apps` filter. */
+internal const val TICKER_APP = "android"
+
+/** The lines the tape carries and the supporter cadence between them. */
+internal data class TickerLines(val texts: List<String>, val every: Int)
+
+/**
+ * Which announcements the tape carries. [remote] is the Worker's list (null = it sent none: old Worker, nothing
+ * fetched yet), which replaces the [builtIn] lines; an empty list means no announcements. Entries are kept when
+ * [today] (`YYYY-MM-DD`, the device's date) is within their from/until (inclusive) and this app is in their `apps`
+ * (no `apps` = every app). [remoteEvery] is used when sent, else [ANNOUNCEMENT_EVERY].
+ */
+internal fun resolveTickerLines(
+    remote: List<TickerAnnouncement>?,
+    remoteEvery: Int?,
+    builtIn: List<String>,
+    today: String,
+    app: String = TICKER_APP,
+): TickerLines {
+    val every = remoteEvery?.takeIf { it > 0 } ?: ANNOUNCEMENT_EVERY
+    if (remote == null) return TickerLines(builtIn, every)
+    val texts = remote
+        .filter { a ->
+            val from = a.from
+            val until = a.until
+            val apps = a.apps
+            (from.isNullOrEmpty() || from <= today) &&
+                (until.isNullOrEmpty() || today <= until) &&
+                (apps == null || app in apps)
+        }
+        .map { it.text }
+    return TickerLines(texts, every)
+}
 
 /**
  * Weaves [announcements] between [shoutouts]: one announcement after every

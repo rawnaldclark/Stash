@@ -1,5 +1,7 @@
 package com.stash.feature.settings
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -66,6 +68,7 @@ fun TuningRow(viewModel: TuningSettingsViewModel = hiltViewModel()) {
 
     SettingsValueRow(
         title = stringResource(R.string.settings_tuning_title),
+        modifier = Modifier.settingsTarget(SettingsKey.TUNING),
         value = if (available) tuningValue(hz) else stringResource(R.string.settings_tuning_value_standard),
         subtitle = when {
             !available -> stringResource(R.string.settings_tuning_unavailable)

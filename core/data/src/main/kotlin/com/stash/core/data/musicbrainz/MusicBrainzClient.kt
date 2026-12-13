@@ -36,6 +36,15 @@ interface MusicBrainzClient {
 
     /** A release with its URL relationships (its Discogs release among them); null on failure. */
     suspend fun releaseUrlRels(releaseId: String): JsonObject?
+
+    /** Artists named like [name] (Lucene search, scored, up to 5); null on failure. For artist families. */
+    suspend fun searchArtists(name: String): JsonObject? = null
+
+    /** An artist with its relationships to other artists (members, bands, performance names); null on failure. */
+    suspend fun artistRels(mbid: String): JsonObject? = null
+
+    /** A recording search with a Lucene [query] the caller has already escaped; null on failure. */
+    suspend fun searchRecordings(query: String, limit: Int = 100): JsonObject? = null
 }
 
 private val HOST_KIND = linkedMapOf(

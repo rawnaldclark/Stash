@@ -1,6 +1,7 @@
 package com.stash.data.download.ytdlp
 
 import android.content.Context
+import android.os.Process
 import android.util.Log
 import com.stash.data.download.YtCookieFiles
 import com.yausername.ffmpeg.FFmpeg
@@ -54,6 +55,22 @@ class YtDlpManager @Inject constructor(
             if (freshened) return
             freshenOp()
             freshened = true
+        }
+    }
+
+    /**
+     * Runs [block] with this thread at [priority] (null: as it is), then gives the thread its own priority back. A
+     * process started meanwhile keeps the priority it was started with.
+     */
+    private inline fun <T> atPriority(priority: Int?, block: () -> T): T {
+        if (priority == null) return block()
+        val tid = Process.myTid()
+        val before = Process.getThreadPriority(tid)
+        Process.setThreadPriority(priority)
+        try {
+            return block()
+        } finally {
+            Process.setThreadPriority(before)
         }
     }
 
@@ -131,6 +148,17 @@ class YtDlpManager @Inject constructor(
     }
 
     /**
+     * The app start's head start on [ensureFreshened], before anything asks for yt-dlp: the same steps, with the
+     * throwaway extraction at background priority. Its python and the QuickJS it starts inherit the priority of the
+     * thread that starts them; at the normal one they held both big cores of a Pixel 5 for seconds.
+     */
+    suspend fun prewarm() {
+        initialize()
+        runFreshenOnce()
+        warmUp(background = true)
+    }
+
+    /**
      * Locates the QuickJS binary in the native library directory.
      * The binary is bundled as libqjs.so in jniLibs/ and extracted by Android
      * to nativeLibraryDir, where it has execute permission (apk_data_file SELinux context).
@@ -156,8 +184,10 @@ class YtDlpManager @Inject constructor(
      * if it fails, the normal extraction path still works fine.
      *
      * Call AFTER [initialize]; if not initialized yet, this no-ops.
+     *
+     * [background]: the extraction runs at [Process.THREAD_PRIORITY_BACKGROUND] (see [prewarm]).
      */
-    suspend fun warmUp() {
+    suspend fun warmUp(background: Boolean = false) {
         if (warmed) return
         if (!initialized) return
         warmMutex.withLock {
@@ -177,8 +207,9 @@ class YtDlpManager @Inject constructor(
                     // null processId for the same reason as the download/preview
                     // paths: a non-null id can collide with a concurrent
                     // execute() of the same video. (#210)
-                    val response = YoutubeDL.getInstance()
-                        .execute(request, null, null)
+                    val response = atPriority(if (background) Process.THREAD_PRIORITY_BACKGROUND else null) {
+                        YoutubeDL.getInstance().execute(request, null, null)
+                    }
                     val dt = System.currentTimeMillis() - t0
                     Log.i(
                         TAG,

@@ -15,6 +15,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.stash.core.common.constants.StashConstants
+import com.stash.core.common.startup.StartupSettled
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.library.TrackSourceRule
@@ -28,6 +29,7 @@ import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrl
 import com.stash.core.media.streaming.StreamUrlCache
 import com.stash.core.media.streaming.YouTubeStreamResolver
+import com.stash.core.media.streaming.busyTimeOverAt
 import com.stash.core.media.streaming.forThisPlayOnly
 import com.stash.core.media.streaming.stashResolveUri
 import com.stash.core.media.streaming.STASH_RESOLVE_SCHEME
@@ -142,6 +144,8 @@ class PlayerRepositoryImpl @Inject constructor(
     // This phone as the remote for Stash on a linked computer, which keeps its own queue: while one is attached, the
     // transport and queue calls go there instead of this phone's player. Null in hand-built tests (never a computer).
     private val computer: com.stash.core.media.computer.ComputerRemote? = null,
+    // The Start a radio sheet's request holder. Null in hand-built tests (a request goes nowhere).
+    private val radioSheet: com.stash.core.media.radio.RadioSheet? = null,
 ) : PlayerRepository {
 
     /**
@@ -246,7 +250,18 @@ class PlayerRepositoryImpl @Inject constructor(
         // session on screen as a paused ghost (#462) — same shape the idle-stop
         // handshake leaves behind — so the mini player has something to show and
         // a play button that reaches resumeLastQueue().
+        //
+        // At a cold start with no playback service up, the ghost goes on screen first, from the
+        // database, and the connect waits for the start to settle (StartupSettled): it creates the
+        // service, its player and media session, on the main thread (~55 ms on a Pixel 5,
+        // 2026-12-12), which landed between Home's first frames, and the ghost waited for it. A
+        // service that comes up meanwhile (Android Auto, a media button) is connected at once by
+        // the sessionAlive collector below; a tap on play connects at once too.
         scope.launch {
+            if (!playbackSessionBus.sessionAlive.value) {
+                seedGhostFromPersistedSession()
+                StartupSettled.await()
+            }
             ensureController()
             seedGhostFromPersistedSession()
         }
@@ -681,6 +696,31 @@ class PlayerRepositoryImpl @Inject constructor(
     private var currentSource: com.stash.core.model.PlaybackSource =
         com.stash.core.model.PlaybackSource.Unknown
 
+    /**
+     * The songs (their queue ids) handed over with [currentSource]: a song among them was played from it
+     * ([playedFrom]). Set wherever [currentSource] is; empty where the source names no songs of its own.
+     */
+    @Volatile
+    private var sourceTrackIds: Set<Long> = emptySet()
+
+    /**
+     * [currentSource] when [trackId] came with it ([sourceTrackIds]), and for a source that isn't an album, a
+     * playlist or the Liked list, when it is in the queue at all (a radio grows, Play Artist adds albums after
+     * its first songs). Unknown for a song added to an album's or a playlist's queue from elsewhere, for a queue
+     * another controller put in the player (Android Auto, a media button's resumption: [currentQueueTracks] is
+     * still ours), and while Listen Together holds the player.
+     */
+    override fun playedFrom(trackId: Long): com.stash.core.model.PlaybackSource {
+        if (listenTogetherOwnsQueue) return com.stash.core.model.PlaybackSource.Unknown
+        val source = currentSource
+        if (trackId in sourceTrackIds) return source
+        val container = source is com.stash.core.model.PlaybackSource.Album ||
+            source is com.stash.core.model.PlaybackSource.Playlist ||
+            source is com.stash.core.model.PlaybackSource.Liked
+        if (!container && currentQueueTracks.any { it.id == trackId }) return source
+        return com.stash.core.model.PlaybackSource.Unknown
+    }
+
     private val _userMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(
         extraBufferCapacity = 4,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
@@ -990,6 +1030,8 @@ class PlayerRepositoryImpl @Inject constructor(
         // A new queue has a new end: its last song may seed a station even if it did before (an album played again).
         autoplayTriedTrackId = null
         currentSource = source
+        // The ids as asked; the build below swaps stream ids for library ids, and names those once it has them.
+        sourceTrackIds = requested.mapTo(HashSet()) { it.id }
         val generation = setQueueGeneration.incrementAndGet()
 
         val controller = ensureController() ?: return
@@ -1011,13 +1053,13 @@ class PlayerRepositoryImpl @Inject constructor(
         // 72,593-song library out of memory, and the player then sent them all to the session
         // and SystemUI. Everything here runs on IO: the identity check, the playability pass
         // (no disk access but the selected song's) and the items.
-        val built = withContext(Dispatchers.IO) {
+        val (queuedIds, built) = withContext(Dispatchers.IO) {
             // Synthetic stream ids (an artist page's or a YouTube album's songs) become library ids,
             // so the saved queue resumes after the app is closed (withQueueIdentity). A real id is a
             // pure check, no DB. Id 0 is left as it was: those callers persist their own tracks.
             val tracks = requested.map { if (it.id == 0L) it else it.withQueueIdentity() }
             val safeStart = startIndex.coerceIn(0, tracks.size - 1)
-            buildInitialQueue(tracks, safeStart, streamOk, shuffleOn)
+            tracks.mapTo(HashSet()) { it.id } to buildInitialQueue(tracks, safeStart, streamOk, shuffleOn)
         }
         // A later setQueue started while this one built (two quick taps, each its own
         // viewModelScope.launch): the first tap's selected-item SAF probe can be the slow one,
@@ -1026,6 +1068,8 @@ class PlayerRepositoryImpl @Inject constructor(
             Log.i(TAG, "setQueue: superseded by a later one while building, dropped")
             return
         }
+        // The songs as the player will name them (library ids), the ids as asked kept too.
+        sourceTrackIds = sourceTrackIds + queuedIds
         val items = built.items
         if (built.playableCount == 0) {
             _userMessages.tryEmit(if (streamOk) "Nothing in this queue is playable right now." else DOWNLOAD_MODE_MESSAGE)
@@ -1677,6 +1721,162 @@ class PlayerRepositoryImpl @Inject constructor(
     }
 
     /**
+     * What [playOtherVersion] last replaced, for [undoOtherVersion]: the slot ([index], [mediaId]), the video it put
+     * there ([videoId]), and the item it took out with the position that one had reached. Main thread.
+     */
+    private class OtherVersionSwap(
+        val index: Int,
+        val mediaId: String,
+        val trackId: Long,
+        val videoId: String,
+        val previous: MediaItem,
+        val previousPositionMs: Long,
+    )
+
+    private var otherVersionSwap: OtherVersionSwap? = null
+
+    /**
+     * A song's slot playing a version [playOtherVersion] put there: what the slot held before the first pick
+     * ([original], for "Back to the original" and for the metadata every pick carries), and the item the last pick
+     * built ([playing], with its URI, which the controller's view of an item may lack: what an Undo of a later pick
+     * puts back).
+     */
+    private class OtherVersionSlot(val original: MediaItem, var playing: MediaItem)
+
+    /** [OtherVersionSlot]s by track id, kept through later picks and undos; the last few songs only. Main thread. */
+    private val otherVersionSlots = object : LinkedHashMap<Long, OtherVersionSlot>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, OtherVersionSlot>?): Boolean =
+            size > MAX_ORIGINAL_VERSIONS
+    }
+
+    /** The video a version [playOtherVersion] put in its slot plays ([EXTRA_OTHER_VERSION]); null for any other item. */
+    private fun MediaItem.otherVersionId(): String? = mediaMetadata.extras?.getString(EXTRA_OTHER_VERSION)
+
+    private fun MediaItem.isOtherVersion(): Boolean = otherVersionId() != null
+
+    /** [trackId]'s slot record, when [current] (the item playing) is the version that record's last pick put there. */
+    private fun otherVersionSlotOf(trackId: Long, current: MediaItem): OtherVersionSlot? {
+        val playing = current.otherVersionId() ?: return null
+        return otherVersionSlots[trackId]?.takeIf { it.playing.otherVersionId() == playing }
+    }
+
+    /**
+     * The controller, when the version of the song playing can change here: the music is this phone's own queue and
+     * its playing slot holds song [trackId]. Not in a Listen Together room (it owns the queue), nor on a linked
+     * browser or computer (each plays its own copy), nor on a Cast speaker: the speaker reloads a slot only when its
+     * media id changes, and a swap keeps the id, so it would go on playing the old version under the new one's name.
+     */
+    private fun otherVersionController(trackId: Long): MediaController? {
+        if (listenTogetherOwnsQueue || playsOnBrowser || computer?.current() != null) return null
+        val controller = controllerDeferred ?: return null
+        if (controller.deviceInfo.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE) return null
+        val id = controller.currentMediaItem?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L) ?: 0L
+        return controller.takeIf { id != 0L && id == trackId && !isScannedTrackId(id) }
+    }
+
+    override suspend fun playOtherVersion(videoId: String, trackId: Long, versionDurationMs: Long): OtherVersionResult {
+        if (!com.stash.core.model.YouTubeVideoId.isValid(videoId)) return OtherVersionResult.Failed
+        val picked = withContext(Dispatchers.Main.immediate) { otherVersionController(trackId)?.currentMediaItem }
+            ?: return OtherVersionResult.NotHere
+        // The same gates as a tap on a song that streams (buildMediaItemForTrack).
+        if (!streamAllowed()) return OtherVersionResult.NotHere
+        if (!connectivity.isConnected()) return OtherVersionResult.Offline
+        if (connectivity.isCellular() && !streamingPreference.streamOnCellular.first()) {
+            return OtherVersionResult.CellularRefused
+        }
+        val extras = picked.mediaMetadata.extras
+        // The YouTube rung only, for exactly this video: the chain would ask the lossless sources first, which match
+        // the song, not the version picked. A song with no library row (a search result) resolves from its own words.
+        val entity = (
+            trackDao.getById(trackId) ?: TrackEntity(
+                id = trackId,
+                title = picked.mediaMetadata.title?.toString().orEmpty(),
+                artist = picked.mediaMetadata.artist?.toString().orEmpty(),
+                durationMs = extras?.getLong(EXTRA_TRACK_DURATION_MS, 0L) ?: 0L,
+            )
+            ).copy(youtubeId = videoId)
+        val stream = try {
+            streamResolver.resolveYouTubeRefresh(entity)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "playOtherVersion: $videoId didn't resolve: ${e.message}")
+            null
+        }?.takeUnless { it.isDash || it.isHls } ?: return OtherVersionResult.Failed
+
+        return withContext(Dispatchers.Main.immediate) {
+            // The resolve took seconds: the same song must still play, in the same slot.
+            val controller = otherVersionController(trackId) ?: return@withContext OtherVersionResult.NotHere
+            val current = controller.currentMediaItem ?: return@withContext OtherVersionResult.NotHere
+            if (current.mediaId != picked.mediaId) return@withContext OtherVersionResult.NotHere
+            val index = controller.currentMediaItemIndex
+            val reached = controller.currentPosition.coerceAtLeast(0L)
+            val start = otherVersionStartMs(reached, versionDurationMs)
+            // A later pick on the slot: the original stays what it was before the first, and what this pick takes
+            // out is the item the last one built (with its URI).
+            val slot = otherVersionSlotOf(trackId, current)
+            val original = slot?.original ?: current
+            val swapped = otherVersionItem(current, original, stream, videoId)
+            otherVersionSlots[trackId] = OtherVersionSlot(original, swapped)
+            otherVersionSwap = OtherVersionSwap(index, current.mediaId, trackId, videoId, slot?.playing ?: current, reached)
+            playInPlace(controller, index, swapped, start)
+            Log.d(TAG, "playOtherVersion: track=$trackId plays $videoId from ${start}ms")
+            OtherVersionResult.Playing(start)
+        }
+    }
+
+    override suspend fun undoOtherVersion(): Boolean = withContext(Dispatchers.Main.immediate) {
+        val swap = otherVersionSwap ?: return@withContext false
+        otherVersionSwap = null
+        val controller = otherVersionController(swap.trackId) ?: return@withContext false
+        val current = controller.currentMediaItem ?: return@withContext false
+        val stillSwapped = controller.currentMediaItemIndex == swap.index &&
+            current.mediaId == swap.mediaId &&
+            current.otherVersionId() == swap.videoId
+        if (!stillSwapped) return@withContext false
+        // The item as it was (a picked version: the one built for it, URI and all); an original the controller shows
+        // without its URI is put back as a placeholder that resolves again (its link is cached, so it comes back).
+        val previous = if (swap.previous.localConfiguration != null) swap.previous else resolvedAgainItem(swap.previous, swap.trackId)
+        playInPlace(controller, swap.index, previous, swap.previousPositionMs)
+        // Back to the slot's own item: no original to go back to any more. Else the earlier pick plays again.
+        if (swap.previous.isOtherVersion()) otherVersionSlots[swap.trackId]?.playing = swap.previous
+        else otherVersionSlots.remove(swap.trackId)
+        Log.d(TAG, "undoOtherVersion: track=${swap.trackId} back to its version at ${swap.previousPositionMs}ms")
+        true
+    }
+
+    override suspend fun otherVersionPlaying(trackId: Long): String? = withContext(Dispatchers.Main.immediate) {
+        val current = otherVersionController(trackId)?.currentMediaItem ?: return@withContext null
+        otherVersionSlotOf(trackId, current)?.let { current.otherVersionId() }
+    }
+
+    override suspend fun restoreOriginalVersion(trackId: Long): Boolean = withContext(Dispatchers.Main.immediate) {
+        val controller = otherVersionController(trackId) ?: return@withContext false
+        val current = controller.currentMediaItem ?: return@withContext false
+        val original = otherVersionSlotOf(trackId, current)?.original ?: return@withContext false
+        otherVersionSlots.remove(trackId)
+        // An Undo still on screen would put a picked version back over the original.
+        if (otherVersionSwap?.trackId == trackId) otherVersionSwap = null
+        // As in undoOtherVersion: one the controller shows without its URI resolves again (its link is cached).
+        val item = if (original.localConfiguration != null) original else resolvedAgainItem(original, trackId)
+        val songMs = original.mediaMetadata.extras?.getLong(EXTRA_TRACK_DURATION_MS, 0L) ?: 0L
+        val position = otherVersionStartMs(controller.currentPosition, songMs)
+        playInPlace(controller, controller.currentMediaItemIndex, item, position)
+        Log.d(TAG, "restoreOriginalVersion: track=$trackId back to its original at ${position}ms")
+        true
+    }
+
+    /**
+     * [item] into slot [index], the one playing, going on from [positionMs], as a song resolved again does
+     * ([resolveAgainAfterRefusal]). Play/pause, the shuffle order and the repeat mode are kept.
+     */
+    private fun playInPlace(controller: MediaController, index: Int, item: MediaItem, positionMs: Long) {
+        replaceMediaItemKeepingShuffle(controller, index, item)
+        controller.seekTo(index, positionMs)
+        if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
+    }
+
+    /**
      * Swap the exact [timelineIndex] chosen by Media3 to the freshly-[resolved]
      * stream after verifying it still holds [next]. This avoids refreshing an
      * earlier duplicate of the same track id. The slot is usually a
@@ -1826,9 +2026,12 @@ class PlayerRepositoryImpl @Inject constructor(
             val generated = found.map { it.withQueueIdentity() }
             val label = when (seed) {
                 is com.stash.core.data.radio.RadioSeed.Artist -> seed.name
+                is com.stash.core.data.radio.RadioSeed.Many -> seed.label
                 is com.stash.core.data.radio.RadioSeed.Song -> seed.title
             }
+            // A station from several things led by the playing song keeps it playing too (the Start a radio sheet).
             val songSeed = seed as? com.stash.core.data.radio.RadioSeed.Song
+                ?: (seed as? com.stash.core.data.radio.RadioSeed.Many)?.songs?.firstOrNull()
             val seedKey = songSeed?.let { trackIdentity(it.title, it.artist) }
             val seedTrack = if (keepCurrent && seedKey != null) generated.firstOrNull { trackIdentity(it.title, it.artist) == seedKey } else null
             val station = listOfNotNull(seedTrack) + generated.filter { it !== seedTrack }
@@ -1869,7 +2072,9 @@ class PlayerRepositoryImpl @Inject constructor(
         // Identify the seed inside firstBatch by normalized title|artist (the seed
         // Song carries both), drop that one, and splice the discoveries around the
         // still-playing current item instead of tearing the player down.
+        // A station from several things led by the playing song keeps it playing too (the Start a radio sheet).
         val songSeed = seed as? com.stash.core.data.radio.RadioSeed.Song
+            ?: (seed as? com.stash.core.data.radio.RadioSeed.Many)?.songs?.firstOrNull()
         if (keepCurrent && songSeed != null && controller.currentMediaItem != null &&
             controller.mediaItemCount > 0
         ) {
@@ -1895,11 +2100,18 @@ class PlayerRepositoryImpl @Inject constructor(
         }
         val seedLabel = when (seed) {
             is com.stash.core.data.radio.RadioSeed.Artist -> seed.name
+            is com.stash.core.data.radio.RadioSeed.Many -> seed.label
             is com.stash.core.data.radio.RadioSeed.Song -> seed.title
         }
         _radioSeedLabel.value = seedLabel
         currentSource = com.stash.core.model.PlaybackSource.Radio(seedLabel)
+        // A station grows: its songs are the ones in the queue ([playedFrom]).
+        sourceTrackIds = emptySet()
         return RadioStartResult.Started
+    }
+
+    override fun requestRadio(from: com.stash.core.media.radio.RadioPick, keepCurrent: Boolean) {
+        radioSheet?.open(from, keepCurrent)
     }
 
     override fun stopRadio() {
@@ -1907,6 +2119,7 @@ class PlayerRepositoryImpl @Inject constructor(
         radioStation = null
         _radioSeedLabel.value = null
         currentSource = com.stash.core.model.PlaybackSource.Unknown
+        sourceTrackIds = emptySet()
     }
 
     /**
@@ -1961,6 +2174,8 @@ class PlayerRepositoryImpl @Inject constructor(
         librarySnapshot = emptyList()
         _radioSeedLabel.value = seed.title
         currentSource = com.stash.core.model.PlaybackSource.Radio(seed.title)
+        // The seed's own listen began under the queue before (the recorder reads it as the song starts).
+        sourceTrackIds = emptySet()
         return AutoplayRadioOutcome.Started
     }
 
@@ -3490,6 +3705,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // queue display whenever this track happens to be in it.
             currentQueueTracks = listOf(track)
             currentSource = com.stash.core.model.PlaybackSource.Unknown
+            sourceTrackIds = emptySet()
             playSingleMediaItem(result.mediaItem)
         }
         return result
@@ -3608,6 +3824,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // queue display falls back to the (one-item) timeline.
             currentQueueTracks = emptyList()
             currentSource = com.stash.core.model.PlaybackSource.Search
+            sourceTrackIds = setOf(trackId)
             playSingleMediaItem(result.mediaItem)
         }
         return result
@@ -3669,6 +3886,7 @@ class PlayerRepositoryImpl @Inject constructor(
                             )
                             .setExtras(Bundle().apply {
                                 putLong(EXTRA_TRACK_ID, track.id)
+                                putRemoteArt(track.albumArtPath ?: track.albumArtUrl, track.albumArtUrl)
                             putSoundCloudMetadata(track.toDomain())
                                 track.youtubeId?.let { putString(EXTRA_TRACK_YOUTUBE_ID, it) }
                                 putTrackOrigin(track.source, track.spotifyUri)
@@ -3777,6 +3995,7 @@ class PlayerRepositoryImpl @Inject constructor(
                         )
                         .setExtras(Bundle().apply {
                             putLong(EXTRA_TRACK_ID, track.id)
+                            putRemoteArt(displayArtUrl, currentArt)
                             putSoundCloudMetadata(track.toDomain())
                             track.youtubeId?.let { putString(EXTRA_TRACK_YOUTUBE_ID, it) }
                             putTrackOrigin(track.source, track.spotifyUri)
@@ -3869,10 +4088,14 @@ class PlayerRepositoryImpl @Inject constructor(
      * Reconnects the controller (and so starts the playback service) ahead of
      * a tap: called when the app comes to the foreground. A no-op while
      * connected; after the service's idle self-stop this is the ~1 s the
-     * first play would otherwise wait.
+     * first play would otherwise wait. The first foreground of a cold start
+     * waits for the start to settle, as init's connect does.
      */
     fun warmUp() {
-        scope.launch { ensureController() }
+        scope.launch {
+            if (!playbackSessionBus.sessionAlive.value) StartupSettled.await()
+            ensureController()
+        }
     }
 
     private suspend fun ensureController(): MediaController? {
@@ -3952,7 +4175,13 @@ class PlayerRepositoryImpl @Inject constructor(
     internal val playerListener = object : Player.Listener { // internal: test seam
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Another song, or this one again: its first load is not a stall (resolveAgainIfBusyFallbackStalls).
+            playedTrackId = null
             val controller = controllerDeferred ?: return
+            // Unless it plays already: a gapless move onto a song read ahead loads nothing first.
+            if (controller.playbackState == Player.STATE_READY) {
+                playedTrackId = controller.currentMediaItem?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L)?.takeIf { it != 0L }
+            }
             noteCurrentItem(controller, reason)
             // The song playing when its add-on left: off it, or repeating it, its slot is put back (review-888 R2-m3).
             if (heldOverTrackId != null) putBackHeldOver(controller, reason)
@@ -4009,12 +4238,20 @@ class PlayerRepositoryImpl @Inject constructor(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            controllerDeferred?.let { updateState(it) }
+            controllerDeferred?.let {
+                updateState(it)
+                resolveAgainIfBusyFallbackStalls(it, playbackState)
+            }
         }
 
-        /** The extractor has read the stream: an add-on stream's badge now says what it found ([withPlayedFormat]). */
+        /**
+         * The extractor has read the stream: an add-on stream's badge now says what it found ([withPlayedFormat]),
+         * and a song whose audio this phone can't decode is found here, the only place it shows ([checkUndecodableSoon]).
+         */
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-            controllerDeferred?.let { updateState(it) }
+            val controller = controllerDeferred ?: return
+            updateState(controller)
+            if (controller.playWhenReady && undecodableAudioFormat(tracks) != null) checkUndecodableSoon()
         }
 
         /**
@@ -4040,11 +4277,16 @@ class PlayerRepositoryImpl @Inject constructor(
          * [PlayerState.playWhenReady] stayed true and the play/pause button kept showing Pause.
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            controllerDeferred?.let { updateState(it) }
+            val controller = controllerDeferred ?: return
+            updateState(controller)
+            // Play on a paused song whose audio can't be decoded: it would only "play" in silence.
+            if (playWhenReady && undecodableAudioFormat(controller.currentTracks) != null) checkUndecodableSoon()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) {
+            // A song whose audio can't be decoded "plays" in silence ([undecodableAudioFormat]): nothing was heard,
+            // so it doesn't end a run of songs that couldn't play, or each one would start the count (and its notice) again.
+            if (isPlaying && controllerDeferred?.let { undecodableAudioFormat(it.currentTracks) } == null) {
                 cascadeGuard.onPlaybackStarted()
             }
             controllerDeferred?.let { updateState(it) }
@@ -4205,6 +4447,9 @@ class PlayerRepositoryImpl @Inject constructor(
                     val failedIndex = controller.currentMediaItemIndex
                     val failedId = current.mediaMetadata.extras
                         ?.getLong(EXTRA_TRACK_ID, -1L)
+                    // Read now: the format the error is about is the failed song's, whatever the player shows later.
+                    val formatError = isUnplayableFormatError(error.errorCode)
+                    val codec = if (formatError) codecToBlame(error.errorCode, controller.currentTracks) else null
                     scope.launch {
                         val recovered = recoverLocalFailureAsStream(
                             controller = controller,
@@ -4219,15 +4464,7 @@ class PlayerRepositoryImpl @Inject constructor(
                                 controller.currentMediaItemIndex == failedIndex &&
                                 (failedId == null || activeId == failedId)
                             ) {
-                                if (cascadeGuard.onLocalSkip(controller.mediaItemCount)) {
-                                    // Every song in the queue failed in a row: stop
-                                    // instead of cycling (see onLocalSkip).
-                                    note("LOCAL: every queued file failed, paused")
-                                    controller.pause()
-                                    _userMessages.tryEmit("None of the songs in this queue can play right now.")
-                                } else {
-                                    controller.recoverOrStop(resume)
-                                }
+                                skipUnplayable(controller, resume, failingTitle, formatError, codec, ::note)
                             }
                         }
                     }
@@ -4325,7 +4562,8 @@ class PlayerRepositoryImpl @Inject constructor(
      * user's order. It goes on from where it was (a resumed session, a seek into it), as the
      * cascade's retry of a song does (review-888 m5). If the player has moved on since (a tap, a
      * skip, a queue edit), the song it shows now is prepared instead, should the error have left
-     * the player stopped (review-888 m4).
+     * the player stopped (review-888 m4). A busy fallback that stalls is resolved again the same
+     * way ([resolveAgainIfBusyFallbackStalls]).
      */
     internal fun resolveAgainAfterRefusal(controller: MediaController, failedItem: MediaItem, failedIndex: Int, trackId: Long) {
         addonStreamCheck?.takeRefusal(trackId)
@@ -4342,6 +4580,48 @@ class PlayerRepositoryImpl @Inject constructor(
         replaceMediaItemKeepingShuffle(controller, failedIndex, resolvedAgainItem(active, trackId))
         controller.seekTo(failedIndex, position)
         controller.prepare()
+    }
+
+    /**
+     * The song the player has played (reached READY on) since it last moved to a song: buffering on
+     * it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
+     */
+    private var playedTrackId: Long? = null
+
+    /**
+     * #1014: a song served on a lossy fallback only because a lossless source was busy
+     * ([com.stash.core.media.streaming.forThisPlayOnly]) kept that stream to its end, however it
+     * played. When the fallback could not keep up (YouTube delivering slower than the song plays),
+     * the song stalled every few seconds long after the busy time was over, Previous only started
+     * the same stream over, and only closing the app (a fresh resolve) ended it.
+     *
+     * Now a stall on such a stream (buffering after it played, the listener wanting sound), once
+     * the busy time is over, puts the song's slot back and resolves it again from where it is
+     * ([resolveAgainAfterRefusal]): the lossless source is asked again. Busy again, the new
+     * fallback waits out its own busy time; before that nothing is done, as the source would only
+     * answer busy. A fallback that plays without stalling plays to its end, as before
+     * ([com.stash.core.media.streaming.BusyLookAhead]).
+     */
+    internal fun resolveAgainIfBusyFallbackStalls(controller: MediaController, playbackState: Int) {
+        val item = controller.currentMediaItem ?: return
+        val trackId = item.mediaMetadata.extras?.getLong(EXTRA_TRACK_ID, 0L)?.takeIf { it != 0L } ?: return
+        if (playbackState == Player.STATE_READY) {
+            playedTrackId = trackId
+            return
+        }
+        if (playbackState != Player.STATE_BUFFERING || !controller.playWhenReady || playedTrackId != trackId) return
+        if (listenTogetherOwnsQueue || playsOnBrowser) return
+        // A stream the slot plays: a placeholder's source resolved it into the cache, or a tap set
+        // that very link. A downloaded song, or a slot holding another link, is not this stream's.
+        val uri = item.localConfiguration?.uri ?: item.requestMetadata.mediaUri ?: return
+        if (uri.scheme != STASH_RESOLVE_SCHEME && uri.scheme != "https" && uri.scheme != "http") return
+        val stream = streamUrlCache.get(trackId) ?: return
+        if (!stream.busyTimeOverAt(System.currentTimeMillis())) return
+        if (uri.scheme != STASH_RESOLVE_SCHEME && uri.toString() != stream.url) return
+        if (!connectivity.isConnected()) return // the network stalls it: no resolve would land
+        Log.i(TAG, "track $trackId stalls on a fallback served while a lossless source was busy, and that time is over: resolving it again")
+        playedTrackId = null
+        resolveAgainAfterRefusal(controller, item, controller.currentMediaItemIndex, trackId)
     }
 
     /**
@@ -4422,6 +4702,97 @@ class PlayerRepositoryImpl @Inject constructor(
         controller.prepare()
         if (resume) controller.play()
         return true
+    }
+
+    /**
+     * Moves past a song that couldn't play and won't from anywhere else (a local file with no stream to fall back on, or
+     * audio this phone can't decode), or pauses once [cascadeGuard] says the run of them has gone on long enough: the
+     * whole queue, or [StreamErrorCascadeGuard.LOCAL_SKIP_LIMIT] in a row. Never without a word when the song's format
+     * was the reason ([formatFailure]): the run's first such skip says so, naming [codec] when the phone can't decode
+     * that format at all (#1018). [note] records the stop in the diagnostics bundle.
+     */
+    private fun skipUnplayable(
+        controller: MediaController,
+        resume: Boolean,
+        title: String?,
+        formatFailure: Boolean,
+        codec: String?,
+        note: (String) -> Unit,
+    ) {
+        val queueSize = controller.mediaItemCount
+        if (cascadeGuard.onLocalSkip(queueSize)) {
+            // A run of songs that couldn't play: stop instead of racing through the queue (see onLocalSkip).
+            val run = cascadeGuard.consecutiveLocalSkipCount
+            note("LOCAL: $run in a row failed, paused")
+            controller.pause()
+            _userMessages.tryEmit(UnplayableMessages.stopped(run, queueSize, codec))
+            return
+        }
+        if (formatFailure && cascadeGuard.firstNoticeInRun()) {
+            _userMessages.tryEmit(UnplayableMessages.skipped(codec, title))
+        }
+        controller.recoverOrStop(resume)
+    }
+
+    /** A [checkUndecodable] is posted and hasn't run yet: the events of one update ask for it once. */
+    private var undecodableCheckPending = false
+
+    /**
+     * Runs [checkUndecodable] on the main looper's next turn, once the update that found the song's tracks (or pressed
+     * play) has reached every listener: acting inside it would move the player on while its other callbacks still
+     * describe the song being left.
+     */
+    private fun checkUndecodableSoon() {
+        if (undecodableCheckPending) return
+        undecodableCheckPending = true
+        scope.launch {
+            undecodableCheckPending = false
+            controllerDeferred?.let { checkUndecodable(it) }
+        }
+    }
+
+    /**
+     * The song the player is on, while it should be playing, has audio this phone can't decode ([undecodableAudioFormat]).
+     * Media3 raises no error for it: it would "play" in silence to its end, and then the next such song (#1018). It is
+     * dealt with as a file that failed to decode: a downloaded song streams instead when it may (as
+     * [recoverLocalFailureAsStream] decides), anything else is skipped, with a word, and a run of them stops
+     * ([skipUnplayable]). A paused one waits: it is checked again when play is pressed.
+     */
+    internal fun checkUndecodable(controller: MediaController) {
+        if (listenTogetherOwnsQueue || playsOnBrowser) return
+        if (!controller.playWhenReady) return
+        val format = undecodableAudioFormat(controller.currentTracks) ?: return
+        val current = controller.currentMediaItem ?: return
+        val codec = codecDisplayName(format)
+        val title = current.mediaMetadata.title?.toString()
+        val scheme = current.localConfiguration?.uri?.scheme
+        val trackId = current.mediaMetadata.extras?.getLong(EXTRA_TRACK_ID, 0L)?.takeIf { it != 0L }
+        val origin = current.mediaMetadata.extras?.getString(EXTRA_STREAM_ORIGIN)
+        val local = classifyPlaybackError(scheme) == PlaybackErrorPolicy.LOCAL_SKIP
+        // No exception exists for it: the diagnostics bundle gets the code Media3 gives a format no decoder takes.
+        fun note(branch: String) = diagnosticsLog.recordError(
+            trackId,
+            PlaybackException("No decoder for ${format.sampleMimeType}", null, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED),
+            branch, origin, scheme,
+        )
+        note(if (local) "UNDECODABLE $codec (stream instead, or skip)" else "UNDECODABLE $codec (skip)")
+        Log.w(TAG, "'$title' has audio this phone can't decode (${format.sampleMimeType}); it is not played in silence")
+        if (!local) {
+            skipUnplayable(controller, resume = true, title, formatFailure = true, codec, ::note)
+            return
+        }
+        val index = controller.currentMediaItemIndex
+        scope.launch {
+            if (recoverLocalFailureAsStream(controller, current, index, resume = true)) return@launch
+            // Still on that song, from that file (no tap or skip since, and no stream put in its place by a check
+            // that overlapped this one): it moves on.
+            val active = controller.currentMediaItem
+            if (controller.currentMediaItemIndex == index && active?.mediaId == current.mediaId &&
+                active.localConfiguration?.uri == current.localConfiguration?.uri
+            ) {
+                skipUnplayable(controller, resume = controller.playWhenReady, title, formatFailure = true, codec, ::note)
+            }
+        }
     }
 
     /**
@@ -5119,6 +5490,7 @@ class PlayerRepositoryImpl @Inject constructor(
             )
             .setExtras(Bundle().apply {
                 putLong(EXTRA_TRACK_ID, id)
+                putRemoteArt(albumArtPath ?: albumArtUrl, albumArtUrl)
                 putSoundCloudMetadata(this@toMediaItem)
                 youtubeId?.let { putString(EXTRA_TRACK_YOUTUBE_ID, it) }
                 if (durationMs > 0) putLong(EXTRA_TRACK_DURATION_MS, durationMs)
@@ -5315,6 +5687,41 @@ internal const val EXTRA_TRACK_SOURCE = "stash_track_source"
 internal const val EXTRA_TRACK_SPOTIFY_URI = "stash_track_spotify_uri"
 
 /**
+ * On an item "Find a better match" put in a song's slot ([PlayerRepository.playOtherVersion]): the video it plays.
+ * The item the slot held before carries none, which is how "Back to the original" and Undo tell the two apart. The
+ * song's own video id ([EXTRA_TRACK_YOUTUBE_ID]) stays as it was: it is the song's identity, not the stream's.
+ */
+internal const val EXTRA_OTHER_VERSION = "stash_other_version"
+
+/** How many songs' originals "Back to the original" keeps ([PlayerRepository.restoreOriginalVersion]). */
+private const val MAX_ORIGINAL_VERSIONS = 16
+
+/**
+ * The item "Find a better match" puts in a song's slot: the slot's own item ([current]: its media id, and its queue
+ * words in the extras, such as the Play next tag) playing [stream], under exactly the [original] item's metadata (the
+ * one the slot held before its first pick): title, artist, album, artwork, and the song's own YouTube id, which Now
+ * Playing, the Like button and the library look the song up by. It is the same song in another version, so nothing
+ * the listener sees changes but the quality line. Marked with the video it plays ([EXTRA_OTHER_VERSION]), and
+ * stamped with [stream]'s format; the stamps of the stream it replaces go.
+ */
+internal fun otherVersionItem(current: MediaItem, original: MediaItem, stream: StreamUrl, videoId: String): MediaItem {
+    val extras = Bundle(current.mediaMetadata.extras ?: Bundle()).apply {
+        com.stash.core.media.streaming.StreamStamp.KEYS.forEach(::remove)
+        remove(EXTRA_SOUNDCLOUD_PREVIEW) // the replaced stream's word too: a YouTube version is never a preview
+        val songVideo = original.mediaMetadata.extras?.getString(EXTRA_TRACK_YOUTUBE_ID)
+        if (songVideo != null) putString(EXTRA_TRACK_YOUTUBE_ID, songVideo) else remove(EXTRA_TRACK_YOUTUBE_ID)
+        putString(EXTRA_OTHER_VERSION, videoId)
+    }
+    return current.playedFrom(
+        Uri.parse(stream.url),
+        original.mediaMetadata.buildUpon()
+            .setExtras(com.stash.core.media.streaming.StreamStamp.onto(extras, stream))
+            .build(),
+        mimeTypeOf(stream),
+    )
+}
+
+/**
  * Puts a song's origin on its MediaItem extras: its stored [source] and, when it has one, its
  * [spotifyUri]. [toTrack] reads them back through [TrackSourceRule].
  */
@@ -5346,6 +5753,19 @@ internal fun rebuiltTrackSource(extras: Bundle?, youtubeId: String?): com.stash.
 
 /** A cloud song's file format, for Now Playing's quality line (its Room row's truth). */
 internal const val EXTRA_CLOUD_FILE_FORMAT = "stash_cloud_file_format"
+
+/**
+ * A song's cover as a web address, when its item's artwork is the cover file kept on the phone
+ * (#928: a downloaded song's cover shows offline from its file). Discord's presence can only show a
+ * web address, so it reads this one ([putRemoteArt]).
+ */
+internal const val EXTRA_REMOTE_ART_URL = "stash_remote_art_url"
+
+/** Puts [url] as [EXTRA_REMOTE_ART_URL] when the item's [artwork] is something else (a file) and [url] is a web address. */
+internal fun Bundle.putRemoteArt(artwork: String?, url: String?) {
+    if (url.isNullOrBlank() || artwork == url) return
+    if (url.startsWith("https://") || url.startsWith("http://")) putString(EXTRA_REMOTE_ART_URL, url)
+}
 
 /**
  * The [com.stash.core.model.Track.id] the queue shows for this item (the repository's rebuilt Track): its [EXTRA_TRACK_ID] when

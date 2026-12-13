@@ -143,6 +143,20 @@ class SyncApiClient @Inject constructor(okHttpClient: OkHttpClient, private val 
     override suspend fun deleteInbox(auth: DeviceAuth, spaceId: String, sendId: String) =
         unit("DELETE", "/v1/spaces/$spaceId/inbox/$sendId", auth)
 
+    // -------------------------------------------------------------------------------------------- playlist covers
+
+    override suspend fun coverList(auth: DeviceAuth, spaceId: String) =
+        call("GET", "/v1/spaces/$spaceId/covers", CoverList.serializer(), auth).notNull()
+
+    override suspend fun putCover(auth: DeviceAuth, spaceId: String, cid: String, env: SyncEnvelope) =
+        call("PUT", "/v1/spaces/$spaceId/covers/$cid", CoverStored.serializer(), auth, SyncJson.encodeToString(SlotBody.serializer(), SlotBody(env))).notNull()
+
+    override suspend fun getCover(auth: DeviceAuth, spaceId: String, cid: String) =
+        call("GET", "/v1/spaces/$spaceId/covers/$cid", CoverGot.serializer(), auth, maxBody = MAX_COVER_BODY).notNull()
+
+    override suspend fun deleteCover(auth: DeviceAuth, spaceId: String, cid: String) =
+        unit("DELETE", "/v1/spaces/$spaceId/covers/$cid", auth)
+
     // -------------------------------------------------------------------------------------------- accounts
 
     private fun inSpace(spaceId: String) = mapOf(SPACE_HEADER to spaceId)
@@ -195,7 +209,8 @@ class SyncApiClient @Inject constructor(okHttpClient: OkHttpClient, private val 
         body: String? = null,
         emptyOk: Boolean = false,
         extra: Map<String, String> = emptyMap(),
-    ): SyncResult<T?> = when (val r = exchange(method, path, auth, body, extra)) {
+        maxBody: Long = Long.MAX_VALUE,
+    ): SyncResult<T?> = when (val r = exchange(method, path, auth, body, extra, maxBody)) {
         is Raw.Failed -> SyncResult.Unreachable(r.cause)
         is Raw.Answer -> when {
             r.code == 204 && emptyOk -> SyncResult.Ok(null)
@@ -214,7 +229,7 @@ class SyncApiClient @Inject constructor(okHttpClient: OkHttpClient, private val 
         class Failed(val cause: String?) : Raw
     }
 
-    private suspend fun exchange(method: String, path: String, auth: DeviceAuth?, body: String?, extra: Map<String, String> = emptyMap()): Raw {
+    private suspend fun exchange(method: String, path: String, auth: DeviceAuth?, body: String?, extra: Map<String, String> = emptyMap(), maxBody: Long = Long.MAX_VALUE): Raw {
         val req = Request.Builder()
             .url(config.baseUrl + path)
             .header("Accept", "application/json")
@@ -223,7 +238,7 @@ class SyncApiClient @Inject constructor(okHttpClient: OkHttpClient, private val 
             .method(method, body?.toRequestBody(JSON) ?: if (method == "POST" || method == "PUT") EMPTY else null)
             .build()
         return try {
-            http.newCall(req).awaitResponse { code, text, headers -> Raw.Answer(code, text, headers["Retry-After"]) }
+            http.newCall(req).awaitResponse(maxBody) { code, text, headers -> Raw.Answer(code, text, headers["Retry-After"]) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -237,6 +252,9 @@ class SyncApiClient @Inject constructor(okHttpClient: OkHttpClient, private val 
 
         /** In which header a member names its space on an account route (the path has no id to carry it). */
         const val SPACE_HEADER = "X-Stash-Space"
+
+        /** The most a cover's answer is read to: its sealed picture (about 400 KB of base64url) and the JSON around it. */
+        const val MAX_COVER_BODY = 600_000L
         val JSON = "application/json".toMediaType()
         val EMPTY: RequestBody = ByteArray(0).toRequestBody(null)
     }
@@ -266,13 +284,23 @@ private fun <T : Any> SyncResult<T?>.notNull(): SyncResult<T> = when (this) {
  * Runs the call on OkHttp's thread and suspends until it answers (as the share client's `await`), passing the headers too
  * (`Retry-After`). Cancelling the caller cancels the call at once, also mid long-poll.
  */
-private suspend fun <T> Call.awaitResponse(read: (code: Int, body: String, headers: Headers) -> T): T =
+private suspend fun <T> Call.awaitResponse(maxBody: Long = Long.MAX_VALUE, read: (code: Int, body: String, headers: Headers) -> T): T =
     suspendCancellableCoroutine { cont ->
         cont.invokeOnCancellation { cancel() }
         enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
 
             override fun onResponse(call: Call, response: Response) =
-                cont.resumeWith(runCatching { response.use { read(it.code, it.body?.string().orEmpty(), it.headers) } })
+                cont.resumeWith(runCatching { response.use { read(it.code, it.readBody(maxBody), it.headers) } })
         })
     }
+
+/** The body as text; an answer over [max] bytes is an I/O failure (read no further), not something held in memory. */
+private fun Response.readBody(max: Long): String {
+    val body = body ?: return ""
+    if (max == Long.MAX_VALUE) return body.string()
+    val source = body.source()
+    source.request(max + 1)
+    if (source.buffer.size > max) throw IOException("answer too large")
+    return source.readUtf8()
+}

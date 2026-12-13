@@ -51,12 +51,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.feature.community.sessions.RowLabel
 import kotlinx.coroutines.launch
 
 /**
  * See all (spec 2026-09-26 §3, redrawn 2026-11-01): Top this week / New / Your posts, `+ Post` in the top bar.
  * Top: this week's posts by votes (every live post when the week has fewer than five: then it says "Top"), Play all
- * / Shuffle (a taste of that chart), the #1 as the hero, then #2 on as ranked rows. New: the same posts newest
+ * / Shuffle (a taste of that chart), the #1 as the hero, then #2 on as ranked rows, then (when the chart is this
+ * week's) every older live post, unranked, under an "Earlier" label; Play all stays the chart only. New: the same posts newest
  * first. Your posts: yours, with how long each has left. Pull to refresh; skeletons while the first
  * list loads; a card with Retry, or one that asks you to post, instead of an empty page.
  */
@@ -155,6 +157,25 @@ fun CommunityScreen(
                                 onVote = { viewModel.vote(r.post, it) },
                                 ownList = segment == Segment.MINE,
                             )
+                        }
+                        // Top's tail: posts older than the week, unranked, under a small label.
+                        if (ui.earlier.isNotEmpty()) {
+                            item(key = "earlier_label") {
+                                RowLabel(
+                                    stringResource(R.string.community_earlier),
+                                    Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp).semantics { heading() },
+                                )
+                            }
+                            items(ui.earlier, key = { it.id }) { post ->
+                                PostListRow(
+                                    rank = null,
+                                    rankWidth = rankWidth,
+                                    post = post,
+                                    now = now,
+                                    onOpen = { onOpenPost(post.id) },
+                                    onVote = { viewModel.vote(post, it) },
+                                )
+                            }
                         }
                     }
                 }

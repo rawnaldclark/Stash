@@ -27,4 +27,8 @@
     <!-- The app's one mode switch, on its chip (Home, artist and album pages) and its two tiles. Online: what isn't downloaded streams. Offline: only downloads play. -->
     <string name="mode_online">Online</string>
     <string name="mode_offline">Offline</string>
+    <!-- TalkBack for the mode control: it can be a bare globe with no word, so each state and the tap say what they mean. -->
+    <string name="mode_cd_online">Online. Songs that aren\'t downloaded stream</string>
+    <string name="mode_cd_offline">Offline. Only downloaded songs play</string>
+    <string name="mode_cd_change">Change mode</string>
 </resources>

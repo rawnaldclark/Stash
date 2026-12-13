@@ -448,4 +448,150 @@
     <!-- The mini player in a session, under the song: the station and that it\'s live. %1$s: the station; %2$d: how many are listening -->
     <string name="mini_session_live">%1$s · LIVE</string>
     <string name="mini_session_live_count">%1$s · LIVE · %2$d</string>
+
+    <!-- Copying lyrics from Now Playing's lyrics view: long-press a line to pick lines (tap or drag to extend), or "Copy lyrics" in the lyrics options menu. -->
+    <string name="np_lyrics_select_action">Select lines to copy</string>
+    <string name="np_lyrics_select_extend">Extend selection to this line</string>
+    <string name="np_lyrics_select_copy">Copy</string>
+    <string name="np_lyrics_select_all">Select all</string>
+    <string name="np_lyrics_select_close">Stop selecting lines</string>
+    <plurals name="np_lyrics_selected_count">
+        <item quantity="one">%1$d line</item>
+        <item quantity="other">%1$d lines</item>
+    </plurals>
+    <plurals name="np_lyrics_copy_selected_cd">
+        <item quantity="one">Copy %1$d selected line</item>
+        <item quantity="other">Copy %1$d selected lines</item>
+    </plurals>
+    <string name="np_lyrics_copy_menu">Copy lyrics</string>
+    <string name="np_lyrics_copy_blocked">The lyrics provider doesn\'t allow copying</string>
+    <!-- Shown only on Android 12 and older; newer versions show their own "Copied" message -->
+    <string name="np_lyrics_copied_all">Lyrics copied</string>
+    <string name="np_lyrics_copied_line">Line copied</string>
+    <!-- ⋮ › Find a better match: the playing song's other versions on YouTube. Picking one plays it in the song's
+         place, from where the song is, for this play only (the library keeps its match). -->
+    <string name="better_match_title">Find a better match</string>
+    <!-- The tag on the menu row: it is about the song that streams now -->
+    <string name="better_match_tag">Streaming</string>
+    <!-- Under the sheet's title. %1$s: the song's own length ("4:49") -->
+    <string name="better_match_header">Your song is %1$s long. Pick the version that sounds right: it plays from where you are, and your queue stays as it is.</string>
+    <!-- The same, when the song's length isn't known -->
+    <string name="better_match_header_no_length">Pick the version that sounds right: it plays from where you are, and your queue stays as it is.</string>
+    <string name="better_match_playing_now">Playing now</string>
+    <string name="better_match_other_versions">Other versions</string>
+    <!-- A version from a release (YouTube Music\'s own audio), or a video (a music video, a live cut, an upload) -->
+    <string name="better_match_song">Song</string>
+    <string name="better_match_video">Video</string>
+    <!-- The mark on the version whose length is nearest the song\'s -->
+    <string name="better_match_closest">Closest</string>
+    <!-- In place of the difference, when a version is within 2 seconds of the song\'s length -->
+    <string name="better_match_same_length">Same length</string>
+    <!-- How much longer or shorter than the song a version is. %1$d: seconds -->
+    <string name="better_match_longer">+%1$d s</string>
+    <string name="better_match_shorter">−%1$d s</string>
+    <string name="better_match_preview">Preview</string>
+    <string name="better_match_stop_preview">Stop preview</string>
+    <!-- The search box under the versions -->
+    <string name="better_match_search_hint">Not here? Search YouTube</string>
+    <string name="better_match_clear">Clear search</string>
+    <string name="better_match_searching">Searching…</string>
+    <string name="better_match_searching_youtube">Searching all of YouTube…</string>
+    <string name="better_match_nothing">No other versions found. Try other words.</string>
+    <string name="better_match_search_failed">Couldn\'t search right now. Check your connection, then try again.</string>
+    <string name="better_match_footnote">Only this song changes. The rest of your queue is untouched.</string>
+    <!-- After a pick. %1$s: where it plays from ("1:32") -->
+    <string name="better_match_now_song">Now playing the song from %1$s</string>
+    <string name="better_match_now_video">Now playing this video from %1$s</string>
+    <string name="better_match_undo">Undo</string>
+    <string name="better_match_undone">Back to the version you had</string>
+    <string name="better_match_undo_failed">Couldn\'t go back: the song has changed.</string>
+    <!-- The row at the sheet's top while a version picked here plays: puts back what the song had before the first
+         pick (its Tidal FLAC, say), from where the song is -->
+    <string name="better_match_back_to_original">Back to the original</string>
+    <string name="better_match_back_to_original_detail">What this song played before you picked a version</string>
+    <!-- After that row is tapped -->
+    <string name="better_match_restored">Back to the original version</string>
+    <string name="better_match_restore_failed">Couldn\'t go back to the original: the song has changed.</string>
+    <string name="better_match_failed">Couldn\'t play that version. Your song keeps playing.</string>
+    <string name="better_match_offline">You\'re offline, so that version can\'t play.</string>
+    <string name="better_match_cellular">Streaming on mobile data is off in Settings.</string>
+    <string name="better_match_preview_failed">Couldn\'t load that preview. Try again.</string>
+
+    <!-- Signal path, the line under the Android step while the music goes out over Bluetooth.
+         %1$s: Bluetooth\'s rate ("48 kHz"); %2$s: the song\'s rate ("44.1 kHz") -->
+    <string name="signal_bt_converted">Your Bluetooth runs at %1$s and this song is %2$s, so Android converts it.</string>
+    <!-- After that line, when Developer options offer the song\'s rate. %1$s: that rate ("44.1 kHz") -->
+    <string name="signal_bt_set_rate">Set Bluetooth to %1$s in Developer options to skip this step.</string>
+    <!-- Bluetooth already runs at the song\'s rate. %1$s: the rate ("44.1 kHz") -->
+    <string name="signal_bt_matched">Bluetooth is set to %1$s, the song\'s own rate, so Android leaves it alone.</string>
+    <!-- Under the Bluetooth step: whatever the rate, Bluetooth re-encodes -->
+    <string name="signal_bt_never_bit_perfect">Bluetooth always re-encodes, so this is never bit-perfect.</string>
+    <!-- Opens Android\'s Developer options -->
+    <string name="signal_bt_open_developer_options">Open developer options</string>
+    <!-- In place of that link while Developer options are off -->
+    <string name="signal_bt_turn_on_developer_options">Developer options stay hidden until you turn them on: Settings › About phone › tap Build number seven times.</string>
+    <!-- Start a radio: the sheet every radio button opens. A station can start from one song, artist or playlist, or from several together. -->
+    <string name="radio_sheet_title">Start a radio</string>
+    <string name="radio_sheet_subtitle">From one song, or a few things together</string>
+    <string name="radio_sheet_close">Close</string>
+    <!-- Section label over the things the station starts from -->
+    <string name="radio_sheet_from">From</string>
+    <string name="radio_sheet_add">Add songs, artists, playlists</string>
+    <string name="radio_sheet_done_adding">Done adding</string>
+    <!-- %1$s: the song, artist or playlist on the chip -->
+    <string name="radio_sheet_remove">Remove %1$s</string>
+    <!-- The three lists to add from -->
+    <string name="radio_sheet_engine">Radio engine</string>
+    <string name="radio_engine_stash">Stash</string>
+    <string name="radio_engine_classic">Stash Classic</string>
+    <string name="radio_engine_youtube_music">YouTube Music</string>
+    <string name="radio_engine_connect_first">Connect YouTube Music in Accounts to use this</string>
+    <string name="radio_sheet_search_hint">Search songs and artists</string>
+    <string name="radio_sheet_search_clear">Clear search</string>
+    <string name="radio_sheet_search_offline">Search needs the internet.</string>
+    <string name="radio_sheet_search_failed">Search didn\'t answer. Try again in a moment.</string>
+    <string name="radio_sheet_search_none">Nothing found for that.</string>
+    <string name="radio_sheet_search_songs">Songs</string>
+    <string name="radio_sheet_search_artists">Artists</string>
+    <string name="radio_sheet_tab_recent">Recent</string>
+    <string name="radio_sheet_tab_playlists">Playlists</string>
+    <string name="radio_sheet_tab_artists">Artists</string>
+    <string name="radio_sheet_nothing_recent">Songs you play show up here.</string>
+    <string name="radio_sheet_no_playlists">No playlists yet.</string>
+    <string name="radio_sheet_no_artists">No artists in your library yet.</string>
+    <!-- Shown when no more can be added. %1$d: the most a station starts from -->
+    <string name="radio_sheet_full">A station starts from up to %1$d things.</string>
+    <!-- Section label over the three choices of how far the station goes from what it starts from -->
+    <string name="radio_sheet_how_far">How far from it</string>
+    <string name="radio_depth_close">Close</string>
+    <string name="radio_depth_close_note">Who you\'d expect</string>
+    <string name="radio_depth_mixed">Mixed</string>
+    <string name="radio_depth_mixed_note">Some known, most new</string>
+    <string name="radio_depth_far">Far out</string>
+    <string name="radio_depth_far_note">Deep cuts</string>
+    <!-- The artists the station draws on most. %1$s: a list of artist names, e.g. "Julee Cruise, Galaxie 500, Mojave 3 and Low" -->
+    <string name="radio_sheet_leans">Leans on %1$s, and more like them</string>
+    <!-- Joins the last two names of a list. %1$s: the names before, comma separated; %2$s: the last name -->
+    <string name="radio_sheet_names_and">%1$s and %2$s</string>
+    <!-- Section label over the station\'s first songs -->
+    <string name="radio_sheet_first_up">First up</string>
+    <string name="radio_sheet_finding">Finding the first songs…</string>
+    <!-- Badge on a song by an artist that isn\'t in the library -->
+    <string name="radio_sheet_new">NEW</string>
+    <!-- Under a first-up song. %1$s: the song\'s artist; %2$s: what the station started from that it is near -->
+    <string name="radio_sheet_near">%1$s · Near %2$s</string>
+    <!-- %1$s: the first seed; %2$d: how many other seeds -->
+    <plurals name="radio_sheet_near_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <string name="radio_sheet_start">Start radio</string>
+    <!-- %1$d: how many things the station starts from (2 or more) -->
+    <string name="radio_sheet_start_from">Start radio from %1$d</string>
+    <!-- The station\'s name in the queue when it started from several things. %1$s: the first; %2$d: how many others -->
+    <plurals name="radio_station_and_more">
+        <item quantity="one">%1$s + %2$d more</item>
+        <item quantity="other">%1$s + %2$d more</item>
+    </plurals>
+    <string name="radio_sheet_empty_playlist">That playlist has no songs to start from.</string>
 </resources>

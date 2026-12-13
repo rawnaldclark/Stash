@@ -1,5 +1,7 @@
 package com.stash.feature.settings
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -74,7 +76,7 @@ fun SettingsLosslessSourcesScreen(
     val sourceProbing by viewModel.sourceProbing.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.onCheckSources() }
 
-    SettingsScaffold(title = stringResource(R.string.settings_lossless_sources_title), onBack = onBack, modifier = modifier) {
+    SettingsScaffold(title = stringResource(R.string.settings_lossless_sources_title), onBack = onBack, modifier = modifier, pageKey = SettingsKey.LOSSLESS_SOURCES) {
         GlassCard {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // ROUTING block — one row per configured lossless path,
@@ -125,6 +127,7 @@ fun SettingsLosslessSourcesScreen(
                         text = stringResource(R.string.settings_qobuz_account_title),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.settingsTarget(SettingsKey.QOBUZ_ACCOUNT),
                     )
                     // Keyed on hasLogin, NOT on the email: a token migrated
                     // from the old paste field has no email, and keying on

@@ -10,6 +10,7 @@ from this folder now (`npm ci`, then `npx wrangler deploy`). Same Worker name, s
 - `GET /health` → `{ "ok": true, "provider": "tidal" }`
 - `GET /search?q=...` with `X-Access-Token` → `{ "tracks": [{ "id": "td:<id>", ... }] }`
 - `GET /stream/td:<id>?client=media3` with `X-Access-Token` → progressive FLAC URL or a signed DASH MPD URL, with the BitChord response fields. Progressive answers (FLAC and AAC) add `expiresAt` (epoch seconds, from Tidal's signed URL) when it is readable; DASH answers carry their expiry as `exp` in the signed URL. `?aac` is one of `1`, `only` or absent; any other value is treated as absent.
+- `GET /album/<id>` and `GET /track/<id>` (`<id>` = `td:<n>` or `<n>`) with `X-Access-Token` → an album and its whole track list, or one track with its album's id: what a pasted Tidal link opens (see "Albums and tracks" below).
 - `GET /quota` with `X-Access-Token` and the signed install headers (below) → today's daily lossless count.
 - Signed `GET /dash/td/<id>.mpd` and `GET /dash/td/<id>/init.mp4` URLs need no header; their HMAC signatures (keyed by the `DASH_SIGNING_KEY` secret, see Deployment) expire after one hour.
 - Admin-only `POST /admin/device/start`, then `POST /admin/device/poll` with `{ "user_code": "..." }` starts and completes the Tidal OAuth device flow; `POST /admin/seats/pkce` adds a web seat (see `?web=mse` below); `GET /admin/seats` and `POST /admin/seats/import` list and copy seats (see "Moving to another account"). These require `X-Access-Token: <ADMIN_TOKEN>`.
@@ -18,7 +19,7 @@ Tidal accounts are linked through the device flow; passwords and OAuth tokens ar
 
 Protective limits mirror the Qobuz relay: 34,667 upstream-answered `/stream` requests/day shared across the pool, 2,000 answered streams/day per network, 2,000 uncached searches/day per network, 40 requests/60 seconds per network for provider/admin routes, and a 6/60 seconds per-network fair share of the seats. The network key is the IPv4 address or IPv6 `/56`, hashed with the private `IP_SALT`; raw IP addresses are not written to D1. `IP_SALT` is required for the daily network cap; without it only the shared global cap and request limiter apply. `/health` is exempt from the request limiter. Apart from the shared daily lossless counter below (which needs the signed install headers), there is no per-install cap: older Tidal app clients send only `X-Access-Token`. Daily quotas (table `tidal_daily_quotas`, key per day):
 
-- `s:<network>`: one unit per `/search` that reaches Tidal (cache miss and a seat taken), checked before a seat is taken; cache hits are free. Over `NETWORK_SEARCH_DAILY_CAP` (default 2,000): `429 {"error":"network_daily_cap"}`, `Retry-After: 3600`. It never touches the stream keys.
+- `s:<network>`: one unit per `/search` that reaches Tidal (cache miss and a seat taken), checked before a seat is taken; cache hits are free. `/album` and `/track` misses count here too, one unit per seat they take. Over `NETWORK_SEARCH_DAILY_CAP` (default 2,000): `429 {"error":"network_daily_cap"}`, `Retry-After: 3600`. It never touches the stream keys.
 - `n:<network>`: one unit per answered `/stream` (200 or definitive track-level 404), cache hit or not. Over `NETWORK_DAILY_CAP`: `429 {"error":"network_daily_cap"}`, `Retry-After: 3600`.
 - `global`: one unit only per `/stream` answered **from Tidal** (cache miss). It protects Tidal, so it gates only cache misses: over `GLOBAL_DAILY_CAP` a miss gets `503 {"error":"global_daily_cap"}`, `Retry-After: 600`, while cached answers keep being served. Cheap cached requests from many networks therefore cannot exhaust it and switch Tidal off.
 
@@ -181,6 +182,38 @@ of its own (it counts in that seat's caps and the network's fair share, not in a
 stream quota) and cached in D1 table `tidal_hires_cache` (migration 0004) for 30 days. D1, not the Cache
 API: `cache.put` is a no-op on `*.workers.dev`. If the lookup fails, `hires` is omitted.
 
+## Albums and tracks (`/album`, `/track`)
+
+What a pasted Tidal link opens. Same admission as `/search` (`X-Access-Token`, `TIDAL_RELAY_PAUSED`, `REQUEST_RL`) and
+metered like a search: a cache hit is free; a miss must fit the network's `s:<network>` count with every unit it may
+spend (a track 1, an album 2), and passes the soft-open window and `UPSTREAM_RL` once, before any seat; it then counts
+one `s:` unit per seat it takes. `UPSTREAM_RL`'s refusal is this network's alone: `429 {"error":"network_busy"}`,
+`Retry-After: 30` (not `/search`'s `503 busy`, which a face reads as the whole pool busy). It never touches the stream
+counters or an install's daily lossless allowance. Ids are 1 to 10 digits; longer ones are `404 not_found` here.
+
+- `GET /album/<n>`: `GET /v1/albums/<n>` and then `GET /v1/albums/<n>/items?limit=100&offset=…` (videos left out). The
+  album call and the first page share one seat (two calls, counted with `bumpSeat`, on the token as refreshed); the
+  second page (a box set past 100 items) takes a seat of its own, counted toward `UPSTREAM_RL` but never refused by it.
+  At most 2 pages, the 200 tracks an album answer may hold (SPEC v1's cap and the web player's): past 200 items the
+  first 200 are answered with `complete: false`. Answer:
+  `{ album: { id: "td:<n>", title, artist, artists[], releaseDate, year, artwork, artworkURL, trackCount, volumeCount,
+  duration, explicit, audioQuality, tags[], type, upc, available }, tracks: [row…], complete }`. Each row is a `/search`
+  row (`id: "td:<n>"`, `title`, `artist`, `album`, `duration` s, `artwork`, `artworkURL`, `format`, `audioQuality`,
+  `bitrate`, `isrc` or null, `explicit` or null) plus `albumId: "td:<n>"`, `trackNumber`, `volumeNumber` (the disc),
+  `available` (false when Tidal says `streamReady` or `allowStreaming` is false, true when it says one is true, null when
+  it says neither) and `tags` (Tidal's `mediaMetadata.tags`). Unknown values are null.
+- `GET /track/<n>`: `GET /v1/tracks/<n>` (the call the hires lookup makes). Answer `{ track: row }`, the row as above
+  with the track's own `albumId`.
+- Misses are `404` with codes of their own, so a client tells them from a relay without these routes (`404
+  not_found`): `album_not_found` / `track_not_found` (Tidal's 404: no such id in `TIDAL_COUNTRY_CODE`'s catalog) and
+  `album_unavailable` / `track_unavailable` (Tidal's 401 `subStatus=4005`, or an album none of whose tracks Tidal lets
+  play here). Errors as `/search`: `503 busy` (a 429 strikes the seat; a refused session takes a strike),
+  `503 upstream_unavailable` (two seats failed at seat level, `Retry-After: 15`), `502 upstream_error` (any other 4xx).
+- Cached in `tidal_response_cache` under `album:<country>:<n>` / `track:<country>:<n>`: a found answer 7 days; an album
+  with any track Tidal does not let play here (a pre-release, a region gap) or read short, and a track that does not
+  play, 6 hours; a miss 1 hour. After a change to the answer's shape, clear them with
+  `DELETE FROM tidal_response_cache WHERE cache_key LIKE 'album:%' OR cache_key LIKE 'track:%'`.
+
 ## Shared response cache
 
 Search results are shared in D1 for five days by country and a SHA-256 digest of the
@@ -217,8 +250,8 @@ FROM tidal_upstream_429_events ORDER BY occurred_at DESC;
 The relay is moving to its own Cloudflare account as the add-on `stash-addon-tidal` (plan: `addons-phase2.md` §2–§3).
 The same relay code runs on both sides for the overlap; whichever side does not hold the seats redirects to the other.
 
-- **`REDIRECT_ORIGIN`** (var, empty by default = serve here). Set to a bare https origin, `/search`, `/stream/*` and
-  `/quota` answer `307` with `Location: <REDIRECT_ORIGIN><same path>?<same query>&via=old`, before the request limiter
+- **`REDIRECT_ORIGIN`** (var, empty by default = serve here). Set to a bare https origin, `/search`, `/stream/*`,
+  `/album/*`, `/track/*` and `/quota` answer `307` with `Location: <REDIRECT_ORIGIN><same path>?<same query>&via=old`, before the request limiter
   and without touching D1. A 307 keeps the method; the app's OkHttp keeps `X-Access-Token` and the `X-Stash-*`
   headers across hosts (it drops only `Authorization`), and the install signature covers `<install>:td:<n>:<ts>`, not
   the host, so it verifies on the other side. `/health`, `/dash/*` (links signed here, at most an hour old) and

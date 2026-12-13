@@ -545,6 +545,27 @@ class NowPlayingViewModelTrackTapTest {
         assertEquals("vid42", seed.ytVideoId)
     }
 
+    @Test fun `the radio button opens the Start a radio sheet on the playing song`() = runTest(dispatcher) {
+        every { musicRepository.observeTrackByYoutubeId(any()) } returns flowOf(null)
+        playerStateFlow.value = playerStateFlow.value.copy(
+            currentTrack = Track(id = 7L, title = "song", artist = "artist", youtubeId = "vid42"),
+        )
+        val vm = newViewModel(mockk(relaxed = true))
+        advanceUntilIdle()
+
+        vm.openRadioSheet()
+
+        val from = slot<com.stash.core.media.radio.RadioPick>()
+        // keepCurrent: the seed is the song playing, so the station carries on from where it is.
+        io.mockk.verify { playerRepository.requestRadio(capture(from), keepCurrent = true) }
+        val song = from.captured as com.stash.core.media.radio.RadioPick.Song
+        assertEquals("song", song.title)
+        assertEquals("artist", song.artist)
+        assertEquals("vid42", song.ytVideoId)
+        // The sheet starts the station; the button itself starts nothing.
+        coVerify(exactly = 0) { playerRepository.startRadio(any(), any()) }
+    }
+
     @Test fun `stopRadio delegates to the player`() = runTest(dispatcher) {
         val vm = newViewModel(mockk(relaxed = true))
         vm.stopRadio()

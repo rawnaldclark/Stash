@@ -67,4 +67,8 @@ data class AlbumDiscoveryUiState(
     val status: AlbumDiscoveryStatus = AlbumDiscoveryStatus.Loading,
     val showDownloadConfirm: Boolean = false,
     val downloadConfirmQueue: List<TrackSummary> = emptyList(),
+    /** Discs the album has: above 1, the page puts a "Disc n" header before each one's songs. */
+    val discCount: Int = 1,
+    /** The song a Tidal link named, as an index into [tracks]: the page scrolls to it once. */
+    val highlightIndex: Int? = null,
 )

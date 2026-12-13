@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,15 +25,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
@@ -81,9 +87,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.prefs.NowPlayingAction
+import com.stash.core.data.prefs.TitleButton
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.ui.components.SheetOptionRow
-import com.stash.core.ui.icons.RadioGlyphState
 import com.stash.core.ui.icons.RadioSignal
 import com.stash.core.ui.icons.RadioSignalGlyph
 
@@ -116,15 +122,7 @@ internal data class ActionVisualState(
      * strings.xml, so the screen resolves them (`cast.playOnLine`); empty only where no label shows (the editor's icon).
      */
     val castLabel: String = "",
-    /**
-     * A station on air may breathe: the player means to play (playWhenReady) and Now Playing is on
-     * screen (not parked under the mini player for its keep-warm span, where it costs no frames).
-     */
-    val radioPlaying: Boolean = false,
 ) {
-    /** How the Signal glyph shows the station: still and ink, still and accent, or breathing. */
-    val radioGlyph: RadioGlyphState
-        get() = RadioGlyphState.of(onAir = radioActive, tuning = radioTuning, playing = radioPlaying)
 }
 
 /** An action's icon and label right now; [active] tints it with the album accent. */
@@ -262,7 +260,7 @@ internal fun NowPlayingTopBar(
                 Box(Modifier.size(CAST_SLOT_DP.dp), contentAlignment = Alignment.Center) { castButton() }
                 return@forEach
             }
-            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, visualState.radioGlyph, onAction)
+            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction)
         }
 
         // ⋮ — always present AND always tappable. While a download is in flight and Download is
@@ -296,7 +294,7 @@ internal fun NowPlayingTopBar(
         }
 
         row.trailing.forEach { action ->
-            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, visualState.radioGlyph, onAction)
+            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction)
         }
     }
 }
@@ -312,7 +310,6 @@ private fun ActionSlot(
     isDownloading: Boolean,
     radioTuning: Boolean,
     radioLock: Boolean,
-    radioGlyph: RadioGlyphState,
     onAction: (NowPlayingAction) -> Unit,
 ) {
     // The toggle fades over 250 ms; the accent itself is taken as it is, so the album colour's own
@@ -321,7 +318,7 @@ private fun ActionSlot(
     val tint = lerp(ink, accent, active)
     when (action) {
         // The radar sweep spins around the Signal glyph while the station is being built (searching for
-        // the signal); once it locks, the glyph's arcs take over and breathe while the station plays.
+        // the signal); once it locks, the glyph just stays lit in the accent.
         NowPlayingAction.RADIO -> Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
             com.stash.feature.nowplaying.ui.RadarSweep(
                 tuning = radioTuning,
@@ -329,7 +326,7 @@ private fun ActionSlot(
                 color = accent,
                 modifier = Modifier.matchParentSize(),
             )
-            TopBarRadio(radioGlyph, v.label, tint, slot) { if (!radioTuning) onAction(action) }
+            TopBarRadio(v.label, tint, slot) { if (!radioTuning) onAction(action) }
         }
         NowPlayingAction.DOWNLOAD -> if (isDownloading) SlotSpinner(slot, ink) else {
             TopBarIcon(v.icon, v.label, tint, slot) { onAction(action) }
@@ -367,7 +364,6 @@ private fun TopBarIcon(
 /** The radio pin: [TopBarIcon]'s slot and ripple around the live Signal glyph. */
 @Composable
 private fun TopBarRadio(
-    state: RadioGlyphState,
     description: String,
     tint: Color,
     slot: Dp,
@@ -384,7 +380,7 @@ private fun TopBarRadio(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        RadioSignalGlyph(state = state, tint = tint, size = 24.dp, contentDescription = description)
+        RadioSignalGlyph(tint = tint, size = 24.dp, contentDescription = description)
     }
 }
 
@@ -420,8 +416,16 @@ internal fun NowPlayingOptionsSheet(
     onAction: (NowPlayingAction) -> Unit,
     onTogglePin: (NowPlayingAction) -> Unit,
     onResetPins: () -> Unit,
+    /** The button beside the title (Settings > Appearance > Button beside the title), edited here in place. */
+    titleButton: TitleButton,
+    onTitleButton: (TitleButton) -> Unit,
     onDismiss: () -> Unit,
     sheetState: androidx.compose.material3.SheetState,
+    /**
+     * "Find a better match", the menu's first row while the song streams on this phone's own queue
+     * ([canFindBetterMatch]); null hides it. Not an action to pin: it is about this song's version, not the player.
+     */
+    onFindBetterMatch: (() -> Unit)? = null,
 ) {
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -445,6 +449,8 @@ internal fun NowPlayingOptionsSheet(
                     accent = accent,
                     onTogglePin = onTogglePin,
                     onResetPins = onResetPins,
+                    titleButton = titleButton,
+                    onTitleButton = onTitleButton,
                     onDone = { editing = false },
                 )
             } else {
@@ -458,6 +464,10 @@ internal fun NowPlayingOptionsSheet(
                         .padding(bottom = 36.dp),
                 ) {
                     SheetHeader(title = "Track Options", action = "Edit", onAction = { editing = true })
+                    onFindBetterMatch?.let { onClick ->
+                        BetterMatchOptionRow(accent = accent, onClick = onClick)
+                        if (menu.isNotEmpty()) Spacer(modifier = Modifier.height(8.dp))
+                    }
                     menu.forEachIndexed { i, action ->
                         if (i > 0) Spacer(modifier = Modifier.height(8.dp))
                         val v = actionVisual(action, visualState)
@@ -466,6 +476,43 @@ internal fun NowPlayingOptionsSheet(
                 }
             }
         }
+    }
+}
+
+/**
+ * The menu's "Find a better match" row: [SheetOptionRow]'s proportions, its icon in the song's accent, and a
+ * "Streaming" tag at the trailing edge (it changes only what streams now, never the library).
+ */
+@Composable
+private fun BetterMatchOptionRow(accent: Color, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Default.FindReplace,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = stringResource(R.string.better_match_title),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(R.string.better_match_tag),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = accent,
+            modifier = Modifier
+                .background(accent.copy(alpha = 0.16f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
     }
 }
 
@@ -493,6 +540,8 @@ private fun PinEditor(
     accent: Color,
     onTogglePin: (NowPlayingAction) -> Unit,
     onResetPins: () -> Unit,
+    titleButton: TitleButton,
+    onTitleButton: (TitleButton) -> Unit,
     onDone: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -554,6 +603,17 @@ private fun PinEditor(
                         onTogglePin(action)
                     }
                 }
+            }
+            // The button beside the title, chosen in the same place as the pins (one of the list, or none).
+            item(key = "h-title") { GroupLabel("Beside the title", Modifier.animateItem().padding(top = 12.dp)) }
+            items(TitleButton.entries, key = { "title-" + it.name }) { choice ->
+                TitleChoiceRow(
+                    choice = choice,
+                    selected = choice == titleButton,
+                    note = choice.action?.let(hiddenReason),
+                    accent = accent,
+                    modifier = Modifier.animateItem(),
+                ) { onTitleButton(choice) }
             }
             if (pins != NowPlayingAction.DefaultPins) {
                 item(key = "reset") {
@@ -643,6 +703,58 @@ private fun PinRow(
             tint = pinTint,
             modifier = Modifier.size(22.dp),
         )
+    }
+}
+
+/** What the editor calls a title-side button (the Settings names, in the editor's words). */
+internal fun titleChoiceLabel(choice: TitleButton): String = when (choice) {
+    TitleButton.SLEEP_TIMER -> "Sleep timer"
+    TitleButton.NONE -> "Nothing"
+    else -> editorLabel(requireNotNull(choice.action))
+}
+
+/**
+ * An editor row for one title-side button, in [PinRow]'s proportions: the button's icon, its name, and a check
+ * at the trailing edge (accent) for the one chosen. The whole row selects, and reads to TalkBack as a radio.
+ */
+@Composable
+private fun TitleChoiceRow(
+    choice: TitleButton,
+    selected: Boolean,
+    note: String?,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onSelect: () -> Unit,
+) {
+    val label = titleChoiceLabel(choice)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val icon = when (choice) {
+        TitleButton.SLEEP_TIMER -> Icons.Filled.Bedtime
+        TitleButton.NONE -> Icons.Filled.Block
+        else -> actionVisual(requireNotNull(choice.action), ActionVisualState()).icon
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .semantics {
+                contentDescription = label
+                stateDescription = if (selected) "Beside the title" else "Not beside the title"
+            }
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = onSurface, modifier = Modifier.size(24.dp))
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(text = label, style = MaterialTheme.typography.bodyLarge, color = onSurface)
+            if (note != null) {
+                Text(text = note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (selected) {
+            Icon(imageVector = Icons.Filled.Check, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+        }
     }
 }
 

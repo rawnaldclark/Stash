@@ -10,7 +10,7 @@ CREATE TABLE posts (
   summary      TEXT NOT NULL,                  -- small JSON for the list: {covers} or {art, artist}
   track_count  INTEGER NOT NULL,
   created_at   INTEGER NOT NULL,               -- ms
-  expires_at   INTEGER NOT NULL,               -- created_at + 30 days
+  expires_at   INTEGER NOT NULL,               -- created_at + 30 days at first; 0010_posts_90_days.sql made it 90
   up           INTEGER NOT NULL DEFAULT 0,     -- counted votes (per-network cap applied)
   down         INTEGER NOT NULL DEFAULT 0,
   removed_at   INTEGER,                        -- ms, when it was taken down or removed

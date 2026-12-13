@@ -7,6 +7,7 @@ import com.stash.core.data.db.dao.DownloadQueueDao
 import com.stash.core.data.db.dao.PlaylistDao
 import com.stash.core.data.db.dao.TrackBlocklistDao
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.db.dao.artUsedByAnotherTrack
 import com.stash.core.data.db.dao.fileUsedByAnotherTrack
 import com.stash.core.data.db.entity.TrackBlocklistEntity
 import com.stash.core.data.db.entity.TrackEntity
@@ -99,7 +100,8 @@ class BlocklistGuard @Inject constructor(
         )
         // Not a file another song still plays from (two rows can share one).
         track.filePath?.takeUnless { trackDao.fileUsedByAnotherTrack(it, track.id) }?.let(fileDeleter::delete)
-        fileDeleter.delete(track.albumArtPath)
+        // Nor a cover another song still shows (an album's songs share one cover file).
+        track.albumArtPath?.takeUnless { trackDao.artUsedByAnotherTrack(it, track.id) }?.let(fileDeleter::delete)
 
         val playlistIds = database.withTransaction {
             val heldBy = playlistDao.playlistIdsForTrack(track.id)

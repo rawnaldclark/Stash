@@ -70,7 +70,29 @@ data class SignalVerdict(
     val stages: List<SignalStage>,
     /** The output device's name ("FiiO KA3", "Phone speaker"), when known. */
     val deviceName: String? = null,
+    /** The Bluetooth link's rate against the song's, when the music goes out over Bluetooth. */
+    val bluetooth: BluetoothRate? = null,
 )
+
+/**
+ * The Bluetooth link's sample rate against the song's, for the line under the Android step. Android's shared mixer
+ * runs at the link's rate and converts every song that isn't at it; Developer options' "Bluetooth audio sample rate"
+ * sets that rate. Whatever it is set to, the Bluetooth codec still re-encodes the sound: never bit-perfect.
+ *
+ * @property linkHz the rate the Bluetooth link (and so Android's mixer) runs at.
+ * @property songHz the song's own rate.
+ * @property settableHz the rate to pick in Developer options so this song isn't converted: the song's own, when that
+ *   setting offers it ([BLUETOOTH_SETTING_RATES]); null when it doesn't, so no setting skips the step.
+ */
+data class BluetoothRate(val linkHz: Int, val songHz: Int, val settableHz: Int?) {
+    /** Android converts this song for Bluetooth. */
+    val converted: Boolean get() = linkHz != songHz
+
+    companion object {
+        /** The rates Android's Developer options offer for Bluetooth audio. */
+        val BLUETOOTH_SETTING_RATES: Set<Int> = setOf(44_100, 48_000, 88_200, 96_000)
+    }
+}
 
 /**
  * The same verdict with the streaming service named at the head of the Source
@@ -97,6 +119,12 @@ object SignalPathExplainer {
 
     /** Title of the first stage: the file or stream the decoder reads. */
     const val SOURCE_TITLE = "Source"
+
+    /** Title of the Android mixer's stage, under which the sheet says why Bluetooth is converted ([SignalVerdict.bluetooth]). */
+    const val ANDROID_TITLE = "Android"
+
+    /** Title of a Bluetooth device's stage. */
+    const val BLUETOOTH_TITLE = "Bluetooth"
 
     /**
      * @param dspActive the EQ or normalization is shaping the sound.
@@ -158,7 +186,7 @@ object SignalPathExplainer {
         val narrowed = mixerBits != null && sourceBits != null && mixerBits < sourceBits
         val matchedNarrowed = output.mixer == MixerPath.MATCHED && narrowed
         stages += SignalStage(
-            title = "Android",
+            title = ANDROID_TITLE,
             detail = when (output.mixer) {
                 MixerPath.BIT_PERFECT -> "Bit-perfect · ${output.mixerFormat?.label ?: ""}".trimEnd(' ', '·')
                 MixerPath.MATCHED -> matchedDetail(output, srcRate, matchedNarrowed)
@@ -205,7 +233,21 @@ object SignalPathExplainer {
             SignalQuality.RESAMPLED -> "Resampled to ${khz(output.mixerSampleRate ?: 0)} by Android"
             SignalQuality.LOSSY -> "Lossy source"
         }
-        return SignalVerdict(quality, headline, stages, output.device?.name)
+        return SignalVerdict(quality, headline, stages, output.device?.name, bluetoothRate(output, srcRate))
+    }
+
+    /**
+     * The Bluetooth link's rate against the song's [songHz]: only on a Bluetooth output through the shared mixer
+     * whose rate is known (that rate is the link's). Null anywhere else.
+     */
+    private fun bluetoothRate(output: OutputPathState, songHz: Int): BluetoothRate? {
+        if (output.device?.kind != OutputDeviceKind.BLUETOOTH || output.mixer != MixerPath.SHARED) return null
+        val linkHz = output.mixerSampleRate?.takeIf { it > 0 } ?: return null
+        return BluetoothRate(
+            linkHz = linkHz,
+            songHz = songHz,
+            settableHz = songHz.takeIf { it in BluetoothRate.BLUETOOTH_SETTING_RATES },
+        )
     }
 
     /**
@@ -245,7 +287,7 @@ object SignalPathExplainer {
 
     private fun deviceTitle(kind: OutputDeviceKind) = when (kind) {
         OutputDeviceKind.USB -> "USB DAC"
-        OutputDeviceKind.BLUETOOTH -> "Bluetooth"
+        OutputDeviceKind.BLUETOOTH -> BLUETOOTH_TITLE
         OutputDeviceKind.WIRED -> "Headphones"
         OutputDeviceKind.SPEAKER -> "Speaker"
         OutputDeviceKind.OTHER -> "Device"

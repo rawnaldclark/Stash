@@ -25,6 +25,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
 
 /**
  * Background enrichment pass: for every downloaded, non-blacklisted track
@@ -54,6 +55,7 @@ class TagEnrichmentWorker @AssistedInject constructor(
     private val lastFmApiClient: LastFmApiClient,
     private val credentials: LastFmCredentials,
     private val backoff: LastFmEnrichmentBackoff,
+    private val streamingPreference: com.stash.core.data.prefs.StreamingPreference,
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
@@ -102,8 +104,10 @@ class TagEnrichmentWorker @AssistedInject constructor(
         // taken newest first, the same failing tracks headed every run and
         // ended it, so no older track was ever tagged.
         val startedAt = System.currentTimeMillis()
+        val streamOnly = streamingPreference.enabled.first()
         val candidates = backoff.candidates(LastFmEnrichmentBackoff.Pass.TAGS, BATCH_SIZE, startedAt) { limit ->
-            trackTagDao.findUntaggedDownloadedTrackIds(limit)
+            // The songs a mix reads as the listener's own (MixGenerator.library): in Stream only, the library's.
+            if (streamOnly) trackTagDao.findUntaggedStreamLibraryTrackIds(limit) else trackTagDao.findUntaggedDownloadedTrackIds(limit)
         }
         if (candidates.isEmpty()) {
             Log.d(TAG, "no untagged tracks — nothing to do")

@@ -41,9 +41,16 @@ object LikesMerge {
      * This device's like changes since [base], all stamped [at]: a liked song with no base record (or a base `on = false`) becomes
      * `on = true`; a base `on = true` song no longer liked becomes `on = false`. An [LikedSong.external] like whose base says
      * `on = false` (a mirrored unlike the phone can't carry out on Spotify / YouTube Music) is not sent back as a like.
+     * [resend] names the external likes this phone itself took back out of the account ("Include likes from Spotify and
+     * YouTube" turned off): once it is on again they are sent as likes though the base says `on = false`.
      * Ops: likes in [liked] order, then unlikes in [base] order.
      */
-    fun <S : SongIdentity> diff(base: List<LikeRec<S>>, liked: List<LikedSong<S>>, at: Hlc): List<LikeRec<S>> {
+    fun <S : SongIdentity> diff(
+        base: List<LikeRec<S>>,
+        liked: List<LikedSong<S>>,
+        at: Hlc,
+        resend: (S) -> Boolean = { false },
+    ): List<LikeRec<S>> {
         val index = SongIndex.of(base.mapIndexed { i, r -> r.s to i })
         val seen = BooleanArray(base.size)
         val ops = mutableListOf<LikeRec<S>>()
@@ -54,7 +61,7 @@ object LikesMerge {
                 continue
             }
             seen[i] = true
-            if (!base[i].on && !l.external) ops += LikeRec(l.s, true, at)
+            if (!base[i].on && (!l.external || resend(l.s))) ops += LikeRec(l.s, true, at)
         }
         base.forEachIndexed { i, r -> if (r.on && !seen[i]) ops += LikeRec(r.s, false, at) }
         return ops

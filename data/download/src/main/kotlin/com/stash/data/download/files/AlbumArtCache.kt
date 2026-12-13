@@ -85,6 +85,18 @@ class AlbumArtCache @Inject constructor(
         }
     }
 
+    /**
+     * The cover for [url] when the cache still has it, never fetched: the file a download of its
+     * album embedded (or, when the bigger variant failed then, the stored cover it embedded instead).
+     * Null when there is none, e.g. after Android emptied `cacheDir`.
+     */
+    fun cachedArt(url: String): File? {
+        if (url.isBlank()) return null
+        val stored = canonicaliseUrl(url)
+        val embed = ArtUrlSizer.forSize(stored, EMBED_PX) ?: stored
+        return sequenceOf(cached(embed), cached(stored)).firstOrNull { it.isFile && it.length() > 0 }
+    }
+
     /** The cover at [stored] (a canonical stored URL): from the cache, else fetched into it. */
     private suspend fun cachedOrFetched(stored: String): File? {
         val embed = ArtUrlSizer.forSize(stored, EMBED_PX) ?: stored

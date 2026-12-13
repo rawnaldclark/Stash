@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The apps the journeys start (package visibility): the benchmark build, and the release app for a check of it. -->
+    <queries>
+        <package android:name="com.stash.app.benchmark" />
+        <package android:name="com.stash.app" />
+    </queries>
+</manifest>

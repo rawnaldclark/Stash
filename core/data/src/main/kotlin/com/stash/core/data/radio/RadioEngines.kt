@@ -52,18 +52,32 @@ class RadioEngines @Inject constructor(
         val attempted = attempt { primary.start(seed) }
         if (attempted != null && attempted.second.isNotEmpty()) return attempted
 
-        // Its own miss is the answer: there is no second graph to ask.
-        if (primary.id == RadioEngineId.STASH) return attempted ?: (emptyStation() to emptyList())
-
-        val fallback = of(RadioEngineId.STASH) ?: return attempted ?: (emptyStation() to emptyList())
-        return attempt { fallback.start(seed) } ?: (emptyStation() to emptyList())
+        // Stash's own engines next, the current one first: a miss in v2 (a seed it can't place) is worth
+        // asking Classic about before telling the listener there is nothing similar.
+        for (id in BUILT_IN) {
+            if (id == primary.id) continue
+            val fallback = of(id) ?: continue
+            val found = attempt { fallback.start(seed) }
+            if (found != null && found.second.isNotEmpty()) return found
+        }
+        return attempted ?: (emptyStation() to emptyList())
     }
+
+    /**
+     * The station [seed] would start, for the Start a radio sheet; null when the engine in use can't show one
+     * (Stash Classic, YouTube Music) or the lookup failed. [start] with the same seed then plays that station.
+     */
+    suspend fun preview(seed: RadioSeed): RadioPreview? =
+        (engineToServe() as? RadioPreviewer)?.let { engine -> attempt { engine.preview(seed) } }
+
+    /** Whether the engine in use can preview a station and reach near or far (the sheet's tiles and First up). */
+    suspend fun canPreview(): Boolean = engineToServe() is RadioPreviewer
 
     /** The engine that should build a station now, or null when nothing is bound. */
     private suspend fun engineToServe(): RadioEngine? {
         val chosen = of(preference.current())
         if (chosen != null && attempt { chosen.available() } == true) return chosen
-        return of(RadioEngineId.STASH) ?: chosen
+        return BUILT_IN.firstNotNullOfOrNull(::of) ?: chosen
     }
 
     /**
@@ -92,5 +106,8 @@ class RadioEngines @Inject constructor(
             RadioEngines(setOf(engine), RadioEnginePreference.Stash)
 
         private const val NO_ENGINE = "No radio engine is bound: the Stash engine must always be in the graph"
+
+        /** Stash's own engines, the current one first: the fallback when the chosen one can't serve. */
+        private val BUILT_IN = listOf(RadioEngineId.STASH, RadioEngineId.CLASSIC)
     }
 }

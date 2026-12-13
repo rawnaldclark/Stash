@@ -1,5 +1,7 @@
 package com.stash.feature.settings
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -49,6 +51,7 @@ internal fun LyricsRecheckRow(
 
     Row(
         modifier = Modifier
+            .settingsTarget(SettingsKey.LYRICS_RECHECK)
             .fillMaxWidth()
             .clickable(enabled = idle, role = Role.Button) { confirming = true }
             .padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV),

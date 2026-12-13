@@ -2,6 +2,7 @@ package com.stash.feature.search
 
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
+import com.stash.core.data.discovery.QobuzAlbumSearch
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.StreamRoutingResult
@@ -9,7 +10,12 @@ import com.stash.core.media.actions.TrackActionsDelegate
 import com.stash.core.media.preview.PreviewState
 import com.stash.core.model.TrackItem
 import com.stash.data.ytmusic.YTMusicApiClient
+import com.stash.data.ytmusic.model.AlbumSource
+import com.stash.data.ytmusic.model.AlbumSummary
+import com.stash.data.ytmusic.model.ArtistSummary
 import com.stash.data.ytmusic.model.SearchAllResults
+import com.stash.data.ytmusic.model.SearchResultSection
+import com.stash.data.ytmusic.model.TrackSummary
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -407,6 +413,7 @@ class SearchViewModelTest {
             on { recent } doReturn kotlinx.coroutines.flow.flowOf(emptyList())
         },
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
+        qobuz: QobuzAlbumSearch = QobuzAlbumSearch { emptyList() },
     ): SearchViewModel = SearchViewModel(
         api = api,
         prefetcher = prefetcher,
@@ -416,7 +423,265 @@ class SearchViewModelTest {
         streamingPreference = streamingPreference,
         recentSearchesStore = recentSearchesStore,
         savedStateHandle = savedStateHandle,
+        qobuzAlbums = qobuz,
     )
+
+    /** A YouTube Music client whose searches answer [all], [songs] and [albums] (a bare mock's filtered searches answer null). */
+    private suspend fun ytApi(
+        all: suspend () -> SearchAllResults = { SearchAllResults(emptyList()) },
+        songs: suspend () -> List<TrackSummary> = { emptyList() },
+        albums: suspend () -> List<AlbumSummary> = { emptyList() },
+    ): YTMusicApiClient = mock<YTMusicApiClient>().also { api ->
+        whenever(api.searchAll(any())).doSuspendableAnswer { all() }
+        whenever(api.searchSongs(any())).doSuspendableAnswer { songs() }
+        whenever(api.searchAlbums(any<String>())).doSuspendableAnswer { albums() }
+    }
+
+    private fun ytSong(id: String, title: String) = TrackSummary(
+        videoId = id, title = title, artist = "Miles Davis", album = "Kind of Blue", durationSeconds = 300.0,
+        thumbnailUrl = "https://lh3.googleusercontent.com/$id", musicVideoType = "ATV",
+    )
+
+    private val ytAnswer = SearchAllResults(
+        sections = listOf(SearchResultSection.Artists(listOf(ArtistSummary("UC1", "Miles Davis", null)))),
+        topAlbum = AlbumSummary("MPREkob", "Kind of Blue", "Miles Davis", null, "1959", releaseType = "Album"),
+    )
+
+    private val qobuzLegacy = AlbumSummary(
+        "0888880696069", "Kind Of Blue (Legacy Edition)", "Miles Davis", null, "1959", AlbumSource.QOBUZ, trackCount = 21,
+    )
+
+    private fun SearchViewModel.results(): List<SearchResultSection> =
+        (uiState.value.status as? SearchStatus.Results)?.sections.orEmpty()
+
+    private fun SearchViewModel.albumIds(): List<String> =
+        results().filterIsInstance<SearchResultSection.Albums>().flatMap { s -> s.albums.map { it.id } }
+
+    private fun SearchViewModel.songIds(): List<String> =
+        results().filterIsInstance<SearchResultSection.Songs>().flatMap { s -> s.tracks.map { it.videoId } }
+
+    // ------------------------------------------------------------------
+    // Three sources: YouTube Music's two searches and Qobuz's albums
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `YouTube's answer shows before Qobuz answers, and Qobuz's albums join it once in`() = runTest {
+        val qobuzGate = CompletableDeferred<List<AlbumSummary>>()
+        val api = ytApi(all = { ytAnswer }, songs = { listOf(ytSong("s1", "So What")) })
+        val vm = newVm(api = api, qobuz = QobuzAlbumSearch { qobuzGate.await() })
+
+        vm.onQueryChanged("kind of blue")
+        advanceTimeBy(400)
+        runCurrent()
+
+        assertEquals(listOf("MPREkob"), vm.albumIds())
+        assertEquals("the songs answered too", listOf("s1"), vm.songIds())
+
+        qobuzGate.complete(listOf(qobuzLegacy))
+        runCurrent()
+        assertEquals(listOf("MPREkob", "0888880696069"), vm.albumIds())
+    }
+
+    @Test
+    fun `Qobuz past its budget is left out and YouTube's results stay`() = runTest {
+        val api = ytApi(all = { ytAnswer })
+        val vm = newVm(api = api, qobuz = QobuzAlbumSearch { kotlinx.coroutines.awaitCancellation() })
+
+        vm.onQueryChanged("kind of blue")
+        advanceTimeBy(400)
+        runCurrent()
+        assertEquals(listOf("MPREkob"), vm.albumIds())
+
+        advanceTimeBy(SearchViewModel.QOBUZ_BUDGET_MS + 100)
+        runCurrent()
+        assertEquals(listOf("MPREkob"), vm.albumIds())
+        assertTrue(vm.uiState.value.status is SearchStatus.Results)
+    }
+
+    @Test
+    fun `Qobuz failing leaves YouTube's results as they are`() = runTest {
+        val api = ytApi(all = { ytAnswer })
+        val vm = newVm(api = api, qobuz = QobuzAlbumSearch { throw java.io.IOException("qobuz down") })
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+
+        assertEquals(listOf("MPREkob"), vm.albumIds())
+        assertTrue(vm.results().any { it is SearchResultSection.Artists })
+    }
+
+    @Test
+    fun `YouTube failing while Qobuz answers shows Qobuz's albums, not the error`() = runTest {
+        val api = ytApi(
+            all = { throw com.stash.data.ytmusic.SearchUnavailableException(statusCode = 503) },
+            songs = { throw com.stash.data.ytmusic.SearchUnavailableException(statusCode = 503) },
+        )
+        val vm = newVm(api = api, qobuz = QobuzAlbumSearch { listOf(qobuzLegacy) })
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+
+        assertEquals(listOf("0888880696069"), vm.albumIds())
+    }
+
+    @Test
+    fun `YouTube failing with Qobuz empty is the error screen`() = runTest {
+        val api = ytApi(
+            all = { throw java.net.UnknownHostException("music.youtube.com") },
+            songs = { throw java.net.UnknownHostException("music.youtube.com") },
+        )
+        val vm = newVm(api = api, qobuz = QobuzAlbumSearch { emptyList() })
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+
+        assertEquals(SearchStatus.Error(SearchErrorCopy.OFFLINE), vm.uiState.value.status)
+    }
+
+    @Test
+    fun `the songs search failing leaves the unfiltered rows in Songs`() = runTest {
+        val row = ytSong("flat1", "So What")
+        val api = ytApi(
+            all = { SearchAllResults(listOf(SearchResultSection.Songs(listOf(row)))) },
+            songs = { throw com.stash.data.ytmusic.SearchUnavailableException(statusCode = 500) },
+        )
+        val vm = newVm(api = api)
+
+        vm.onQueryChanged("so what")
+        advanceUntilIdle()
+
+        assertEquals(listOf("flat1"), vm.songIds())
+    }
+
+    @Test
+    fun `the albums search failing leaves YouTube's albums, and the search succeeds`() = runTest {
+        val api = ytApi(
+            all = { ytAnswer },
+            albums = { throw com.stash.data.ytmusic.SearchUnavailableException(statusCode = 500) },
+        )
+        val vm = newVm(api = api)
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+
+        assertEquals(listOf("MPREkob"), vm.albumIds())
+        assertTrue(vm.uiState.value.status is SearchStatus.Results)
+    }
+
+    @Test
+    fun `an albums search that never answers is left out after the settle wait`() = runTest {
+        val api = ytApi(all = { ytAnswer }, albums = { CompletableDeferred<List<AlbumSummary>>().await() })
+        val vm = newVm(api = api)
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+
+        assertEquals(listOf("MPREkob"), vm.albumIds())
+        assertTrue(vm.uiState.value.status is SearchStatus.Results)
+    }
+
+    @Test
+    fun `an album only the albums-filtered search lists is shown`() = runTest {
+        val box = AlbumSummary("MPREbox", "Kind of Blue Box Set", "Various Artists", null, "2021", releaseType = "Album")
+        val api = ytApi(all = { ytAnswer }, albums = { listOf(box) })
+        val vm = newVm(api = api)
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+
+        assertEquals(setOf("MPREkob", "MPREbox"), vm.albumIds().toSet())
+    }
+
+    @Test
+    fun `a slow songs search settles in once, after YouTube's first answer`() = runTest {
+        val songsGate = CompletableDeferred<List<TrackSummary>>()
+        val api = ytApi(all = { ytAnswer }, songs = { songsGate.await() })
+        val vm = newVm(api = api)
+        val seen = mutableListOf<SearchStatus>()
+        val collect = backgroundScope.launch { vm.uiState.collect { seen += it.status } }
+
+        vm.onQueryChanged("kind of blue")
+        advanceTimeBy(400)
+        runCurrent()
+        assertTrue("first answer shown without the songs", vm.songIds().isEmpty() && vm.albumIds().isNotEmpty())
+
+        songsGate.complete(listOf(ytSong("s1", "So What")))
+        runCurrent()
+        assertEquals(listOf("s1"), vm.songIds())
+        assertEquals("Loading, the first answer, the settled one", 2, seen.count { it is SearchStatus.Results })
+        collect.cancel()
+    }
+
+    @Test
+    fun `a new keystroke cancels the old search, Qobuz's request with it`() = runTest {
+        var qobuzCancelled = false
+        val api = ytApi(all = { ytAnswer })
+        val qobuz = QobuzAlbumSearch { q ->
+            if (q == "kind of") {
+                try { kotlinx.coroutines.awaitCancellation() } finally { qobuzCancelled = true }
+            } else {
+                listOf(qobuzLegacy)
+            }
+        }
+        val vm = newVm(api = api, qobuz = qobuz)
+
+        vm.onQueryChanged("kind of")
+        advanceTimeBy(400)
+        runCurrent()
+        vm.onQueryChanged("kind of blue")
+        advanceTimeBy(400)
+        runCurrent()
+
+        assertTrue("the old Qobuz request was cancelled", qobuzCancelled)
+        assertEquals(listOf("MPREkob", "0888880696069"), vm.albumIds())
+    }
+
+    @Test
+    fun `Qobuz is asked from three letters only`() = runTest {
+        var asked = 0
+        val api = ytApi(all = { ytAnswer })
+        val vm = newVm(api = api, qobuz = QobuzAlbumSearch { asked++; emptyList() })
+
+        vm.onQueryChanged("ki")
+        advanceUntilIdle()
+        assertEquals(0, asked)
+
+        vm.onQueryChanged("kin")
+        advanceUntilIdle()
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun `a query searched before shows at once from the cache`() = runTest {
+        val api = ytApi(all = { ytAnswer })
+        val vm = newVm(api = api)
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+        vm.onQueryChanged("kind of blu")
+        advanceUntilIdle()
+        vm.onQueryChanged("Kind of Blue ")
+        advanceUntilIdle()
+
+        // "kind of blue" and "kind of blu" asked; "Kind of Blue " (any case, spaces) is the first one again.
+        verify(api, org.mockito.kotlin.times(2)).searchAll(any())
+        assertEquals(listOf("MPREkob"), vm.albumIds())
+    }
+
+    @Test
+    fun `a search that lost a source is not kept, and asks again`() = runTest {
+        val api = ytApi(all = { ytAnswer })
+        val vm = newVm(api = api, qobuz = QobuzAlbumSearch { throw java.io.IOException("qobuz down") })
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+        vm.onQueryChanged("kind of blu")
+        advanceUntilIdle()
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+
+        verify(api, org.mockito.kotlin.times(2)).searchAll(eq("kind of blue"))
+    }
 
     private fun sampleTrack(): TrackItem = TrackItem(
         videoId = "vid123",

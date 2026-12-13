@@ -1,5 +1,7 @@
 package com.stash.feature.settings
 
+import com.stash.feature.settings.components.settingsTarget
+import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +74,7 @@ fun SettingsAudioQualityScreen(
         streaming += {
             SettingsToggleRow(
                 title = stringResource(R.string.settings_lossless_title),
+                modifier = Modifier.settingsTarget(SettingsKey.LOSSLESS),
                 // Three-way, because keying "FLAC" on the toggle alone asserted it
                 // for every user with nothing configured (the day-one state).
                 subtitle = when {
@@ -103,6 +106,7 @@ fun SettingsAudioQualityScreen(
             streaming += {
                 SettingsValueRow(
                     title = stringResource(R.string.settings_on_wifi),
+                    modifier = Modifier.settingsTarget(SettingsKey.STREAMING_ON_WIFI),
                     value = uiState.streamingWifiTier.shortLabel(),
                     onClick = { sheet = QualitySheet.WIFI },
                 )
@@ -110,6 +114,7 @@ fun SettingsAudioQualityScreen(
             streaming += {
                 SettingsValueRow(
                     title = stringResource(R.string.settings_on_cellular),
+                    modifier = Modifier.settingsTarget(SettingsKey.STREAMING_ON_CELLULAR),
                     value = if (dataSaver) {
                         stringResource(R.string.settings_save_data_title)
                     } else {
@@ -123,6 +128,7 @@ fun SettingsAudioQualityScreen(
         streaming += {
             SettingsToggleRow(
                 title = stringResource(R.string.settings_save_data_title),
+                modifier = Modifier.settingsTarget(SettingsKey.SAVE_DATA),
                 // One sentence, whatever Lossless is: what it changes and where. The streaming
                 // details (no FLAC with Lossless on, the lowest lossy quality with it off) live in
                 // StreamQualityPolicy; the user needs "smaller on mobile data, downloads unaffected".
@@ -136,6 +142,7 @@ fun SettingsAudioQualityScreen(
             streaming += {
                 SettingsToggleRow(
                     title = stringResource(R.string.settings_prefer_tidal_aac_streaming_title),
+                    modifier = Modifier.settingsTarget(SettingsKey.PREFER_TIDAL_AAC),
                     subtitle = stringResource(R.string.settings_prefer_tidal_aac_streaming_subtitle),
                     checked = preferTidalAacStreaming,
                     onCheckedChange = viewModel::onPreferTidalAacStreamingChanged,
@@ -146,6 +153,7 @@ fun SettingsAudioQualityScreen(
                 streaming += {
                     SettingsToggleRow(
                         title = stringResource(R.string.settings_prefer_cloud_copies_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.PREFER_CLOUD_COPIES),
                         subtitle = stringResource(R.string.settings_prefer_cloud_copies_subtitle),
                         checked = preferCloudCopies,
                         onCheckedChange = viewModel::onPreferCloudCopiesChanged,
@@ -166,6 +174,7 @@ fun SettingsAudioQualityScreen(
         downloads += {
             SettingsValueRow(
                 title = stringResource(R.string.settings_download_quality_title),
+                modifier = Modifier.settingsTarget(SettingsKey.DOWNLOAD_QUALITY),
                 value = stringResource(mode.titleRes()),
                 onClick = { sheet = QualitySheet.DOWNLOAD_MODE },
             )
@@ -174,6 +183,7 @@ fun SettingsAudioQualityScreen(
             downloads += {
                 SettingsValueRow(
                     title = stringResource(R.string.settings_flac_quality_title),
+                    modifier = Modifier.settingsTarget(SettingsKey.FLAC_QUALITY),
                     value = uiState.losslessQualityTier.shortLabel(),
                     onClick = { sheet = QualitySheet.FLAC_TIER },
                 )
@@ -181,6 +191,7 @@ fun SettingsAudioQualityScreen(
             downloads += {
                 SettingsToggleRow(
                     title = stringResource(R.string.settings_auto_flac_upgrade_title),
+                    modifier = Modifier.settingsTarget(SettingsKey.AUTO_FLAC_UPGRADE),
                     subtitle = stringResource(R.string.settings_auto_flac_upgrade_subtitle),
                     checked = autoFlacUpgrade,
                     onCheckedChange = flacViewModel::setAutoEnabled,
@@ -192,6 +203,7 @@ fun SettingsAudioQualityScreen(
             downloads += {
                 SettingsToggleRow(
                     title = stringResource(R.string.settings_lossy_fallback_title),
+                    modifier = Modifier.settingsTarget(SettingsKey.LOSSY_FALLBACK),
                     subtitle = stringResource(
                         if (mode == DownloadMode.AAC) {
                             R.string.settings_lossy_fallback_switch_label_aac
@@ -209,6 +221,7 @@ fun SettingsAudioQualityScreen(
             downloads += {
                 SettingsValueRow(
                     title = stringResource(R.string.settings_youtube_quality_title),
+                    modifier = Modifier.settingsTarget(SettingsKey.YOUTUBE_QUALITY),
                     value = uiState.audioQuality.displayLabel(),
                     onClick = { sheet = QualitySheet.YOUTUBE },
                 )
@@ -297,6 +310,7 @@ fun SettingsAudioQualityScreen(
 private fun TidalAacFallbackRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     SettingsToggleRow(
         title = stringResource(R.string.settings_tidal_aac_fallback_title),
+        modifier = Modifier.settingsTarget(SettingsKey.TIDAL_AAC_FALLBACK),
         subtitle = stringResource(R.string.settings_tidal_aac_fallback_subtitle),
         checked = checked,
         onCheckedChange = onCheckedChange,

@@ -146,6 +146,8 @@ Sorted newest-first. Capped at the 500 most recent entries (bumpable
 via `SUPPORTERS_LIMIT` in `src/supporters.js`). Older supporters keep
 their keys; they just aren't listed.
 
+When the `ticker_announcements` key exists the response also carries `"announcements": [{"id","text","from"?,"until"?,"apps"?}]` and `"every"` (see "Ticker announcements").
+
 ## Migrating off Cloudflare
 
 If you ever want to leave Cloudflare, the Worker code is ~50 lines and
@@ -177,6 +179,37 @@ the signed relay list the Stash app fetches at every cold start. They come
 byte-for-byte from the KV keys `lossless_config` / `lossless_config_sig`, which
 only `infra/lossless-config/scripts/publish-config.mjs` writes. 404 until the
 first publish. Nothing about supporters changes.
+
+## Ticker announcements
+
+The Home ticker weaves supporter shout-outs with announcements ("station" lines). They live in KV key
+`ticker_announcements` and come back inside the supporters response (`GET /`) as `"announcements"` (only the
+entries active today by the Worker's UTC date) and `"every"` (one announcement after every N supporters). While the
+key doesn't exist both fields are left out and every app keeps its built-in lines; once it exists (even as an empty
+list) it replaces them. Android, desktop and the web player all read it; a new line reaches an app on its next
+supporters refresh, with no update.
+
+Manage it with `scripts/announce.mjs` (needs a wrangler login on the main Cloudflare account; checks the namespace
+id against `wrangler.toml`, reads back after every write, prints what the endpoint will serve):
+
+```sh
+cd infra/tipjar-worker
+node scripts/announce.mjs seed                      # once: today's two built-in lines as `mission` and `bandcamp`
+node scripts/announce.mjs list
+node scripts/announce.mjs add "v0.9.140 is out: lossless playlists are faster." --until 2026-12-31
+node scripts/announce.mjs add "Desktop beta is open." --apps desktop --from 2026-12-20 --id desktop-beta
+node scripts/announce.mjs edit desktop-beta "Desktop beta is open to everyone."
+node scripts/announce.mjs move desktop-beta 1       # rotation order = list order
+node scripts/announce.mjs every 4                   # `every off` goes back to the default, 3
+node scripts/announce.mjs remove desktop-beta
+node scripts/announce.mjs preview --app android     # the tape as the app would show it
+```
+
+Rules: plain text, at most 280 characters, no links or markup; ids are lowercase slugs (made from the text when
+`--id` is left out); `--from`/`--until` are inclusive `YYYY-MM-DD` days; `--apps` is `android,desktop,web`
+(left out = all). `edit` can clear a field with `--from none`, `--until none`, `--apps all`. An empty list shows no
+announcements (not the built-in lines). Timing: the edge caches 60 s and KV needs about a minute, then each app picks
+it up when it refreshes (Android on Home foreground after 15 min, desktop and web when they refresh the supporters).
 
 ## stashfm.app early access and the monthly goal
 
@@ -469,6 +502,7 @@ email hash above.
 | `supporter:<time>:<id>` | tip jar webhook; the first rebuild moves each pre-2026-10 entry to `supporter:<time>:legacy-<n>` | One supporter: `{name, amountUsd, message, timestamp}`, also as metadata when it fits | Forever |
 | `supporters` | tip jar webhook and its daily cron, rebuilt from the `supporter:*` keys | The list the app reads (`GET /`): the newest 500, each with the `key` it came from | Until rebuilt |
 | `lossless_config`, `lossless_config_sig` | `infra/lossless-config/scripts/publish-config.mjs` | The signed relay config, served byte for byte | Until replaced |
+| `ticker_announcements` | `scripts/announce.mjs` | The Home ticker announcements and `every`, served inside `GET /` (see "Ticker announcements") | Until replaced |
 | `kofitxn:<id>` | tip jar webhook | `listed` (the supporter's key is written) or `done`: how far this Ko-fi donation got | 60 days |
 
 **`ACCESS_KV`** (the tip jar and the website, `web/wrangler.jsonc`):

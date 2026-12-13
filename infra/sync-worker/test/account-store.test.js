@@ -104,6 +104,8 @@ const SPACE = {
     inbox: { sendId: meta(isDeviceId), toDevice: meta(isDeviceId), fromDevice: meta(isDeviceId), part: meta(isInt), count: meta(isInt), epoch: meta(isInt), serverAt: meta(isTime), body: leaf("ciphertext", json(isSealed)) },
     stagedBy: { id: meta((v) => v === 1), deviceId: meta(isDeviceId) },
     account: { id: meta((v) => v === 1), name: meta(isAccountName), keyEpoch: meta(isInt), attachedAt: meta(isTime), toldAt: meta(isTime), pwChangedAt: meta((v) => v === 0 || isTime(v)) },
+    /** Playlist covers: sealed under keys only the mirror's documents carry (epoch 0), their size and upload time. */
+    covers: { cid: meta(isDeviceId), size: meta(isInt), uploadedAt: meta(isTime), body: leaf("ciphertext", json((v) => isSealed(v) && v.e === 0)) },
 };
 
 /** Every row of every table of a space's storage, walked; returns `path: kind` for each column of each row. */
@@ -151,6 +153,7 @@ test("nothing readable is stored: every field of an account and of its space is 
     await call("PUT", "/slots/now", browser, { env: box(2) });
     await call("PUT", "/slots/queue", phone, { env: box(2, 500) });
     await call("PUT", `/inbox/${laptop.id}/send_0001/0/1`, phone, { env: box(2) });
+    await call("PUT", "/covers/c_AAECAwQFBgcICQoLDA0ODw", browser, { env: box(0, 2000) });
     await call("PUT", "/devices/me/label", laptop, { labelCt: box(2) });
     await call("POST", "/rotate", laptop, { ...rotation(3, all, now), config: box(3) });
     await call("POST", "/log", phone, { env: box(3) }).catch(() => {}); // refused until a snapshot under the new key: nothing to store
