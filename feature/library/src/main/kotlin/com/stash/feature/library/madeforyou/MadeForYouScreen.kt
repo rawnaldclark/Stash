@@ -180,7 +180,12 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
         val covers = when (state.stage) {
             Stage.Result -> state.version?.picks.orEmpty().mapNotNull { it.art }.distinct().take(2)
             // While it is made, the colour follows what was just chosen (every few songs, so it does not flicker).
-            Stage.Building -> state.making.landed.let { l -> listOfNotNull(l.getOrNull((l.size - 1) / 5 * 5)?.art).ifEmpty { state.read?.covers.orEmpty().take(1) } }
+            // Before the first song, a change keeps the colour of the playlist it started from.
+            Stage.Building -> state.making.landed.let { l ->
+                listOfNotNull(l.getOrNull((l.size - 1) / 5 * 5)?.art)
+                    .ifEmpty { listOfNotNull(state.version?.takeIf { state.making.change }?.picks?.firstNotNullOfOrNull { it.art }) }
+                    .ifEmpty { state.read?.covers.orEmpty().take(1) }
+            }
             else -> state.read?.covers.orEmpty().take(3)
         }
         Backdrop(covers)
@@ -688,13 +693,15 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
     val complete = ready && pacer.caughtUp(feed) && pacer.slots >= songs
     // Whole and every song on the list: only then is it Ready (before that, the list is still filling).
     val listFull = ready && pacer.slots >= songs
+    // What it says before the first thought is written down.
+    val reading = if (making.change) "Changing the playlist" else "Reading your Stash"
     val phase = when {
         listFull -> "Ready · ${making.count} songs"
         pacer.slots > 0 -> "Choosing songs"
         story.any { it.entry is Feed.Note && (it.entry as Feed.Note).text.startsWith("A few of those") } -> "Swapping a few"
         story.any { it.entry is Feed.Note && (it.entry as Feed.Note).text.startsWith("Looking") } -> "Looking up songs"
         docked -> "Thinking it through"
-        else -> "Reading your Stash"
+        else -> reading
     }
     val dock by animateFloatAsState(if (docked) 1f else 0f, tween(if (reduced) 0 else 720, easing = FastOutSlowInEasing), label = "dock")
     val fade by animateFloatAsState(if (docked) 1f else 0f, tween(if (reduced) 0 else 350, delayMillis = if (reduced) 0 else 300), label = "fade")
@@ -799,7 +806,7 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
                     Modifier.fillMaxWidth().offset(y = 150.dp + FACE_BIG + 28.dp).padding(horizontal = 28.dp).graphicsLayer { alpha = 1f - dock },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Kick("Reading your Stash")
+                    Kick(reading)
                     Text(note, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp), color = Soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
                 }
             }
