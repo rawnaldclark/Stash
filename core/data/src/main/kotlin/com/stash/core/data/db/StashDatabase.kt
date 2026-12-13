@@ -129,7 +129,7 @@ import kotlinx.serialization.json.Json
         com.stash.core.data.db.entity.DuplicateDismissalEntity::class,
         com.stash.core.data.db.entity.SpotifyAccountEntity::class,
     ],
-    version = 82,
+    version = 84,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -2091,7 +2091,7 @@ abstract class StashDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATION_82_83 = object : Migration(82, 83) {
+        val MIGRATION_83_84 = object : Migration(83, 84) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 if (!db.hasColumn("lyrics", "credit_provider")) {
                     db.execSQL("ALTER TABLE `lyrics` ADD COLUMN `credit_provider` TEXT")
@@ -2271,7 +2271,8 @@ abstract class StashDatabase : RoomDatabase() {
                 MIGRATION_79_80,
                 MIGRATION_80_81,
                 MIGRATION_81_82,
-                MIGRATION_82_83,
+                MIGRATION_82_83
+                MIGRATION_83_84,
             )
         }
     }
