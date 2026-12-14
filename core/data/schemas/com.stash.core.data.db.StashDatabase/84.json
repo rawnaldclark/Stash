@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "database": {
-    "version": 82,
-    "identityHash": "a476b99ea7086ea3b38e08fa0d078d72",
+    "version": 84,
+    "identityHash": "4ffd2f3f720890cb38f5d2c3efd141c8",
     "entities": [
       {
         "tableName": "tracks",
@@ -1247,7 +1247,7 @@
       },
       {
         "tableName": "listening_events",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `track_id` INTEGER NOT NULL, `started_at` INTEGER NOT NULL, `scrobbled` INTEGER NOT NULL, `yt_scrobbled` INTEGER NOT NULL DEFAULT 0, `completed_at` INTEGER, `origin_device` TEXT, `local_day` INTEGER, `local_minute` INTEGER, `listened_ms` INTEGER, FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `track_id` INTEGER NOT NULL, `started_at` INTEGER NOT NULL, `scrobbled` INTEGER NOT NULL, `yt_scrobbled` INTEGER NOT NULL DEFAULT 0, `completed_at` INTEGER, `origin_device` TEXT, `local_day` INTEGER, `local_minute` INTEGER, `listened_ms` INTEGER, `played_from_kind` TEXT, `played_from_id` TEXT, `played_from_name` TEXT, `played_from_artist` TEXT, FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -1304,6 +1304,26 @@
             "fieldPath": "listenedMs",
             "columnName": "listened_ms",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "playedFromKind",
+            "columnName": "played_from_kind",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "playedFromId",
+            "columnName": "played_from_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "playedFromName",
+            "columnName": "played_from_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "playedFromArtist",
+            "columnName": "played_from_artist",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -1455,7 +1475,7 @@
       },
       {
         "tableName": "stash_mix_recipes",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `description` TEXT, `include_tags_csv` TEXT NOT NULL, `exclude_tags_csv` TEXT NOT NULL, `era_start_year` INTEGER, `era_end_year` INTEGER, `affinity_bias` REAL NOT NULL, `discovery_ratio` REAL NOT NULL, `freshness_window_days` INTEGER NOT NULL, `target_length` INTEGER NOT NULL, `is_builtin` INTEGER NOT NULL, `is_active` INTEGER NOT NULL, `playlist_id` INTEGER, `created_at` INTEGER NOT NULL, `last_refreshed_at` INTEGER, `seed_strategy` TEXT NOT NULL DEFAULT 'ARTIST_SIMILAR', `mood_keys_csv` TEXT NOT NULL DEFAULT '', `tag_sample_depth` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`playlist_id`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `description` TEXT, `include_tags_csv` TEXT NOT NULL, `exclude_tags_csv` TEXT NOT NULL, `era_start_year` INTEGER, `era_end_year` INTEGER, `affinity_bias` REAL NOT NULL, `discovery_ratio` REAL NOT NULL, `freshness_window_days` INTEGER NOT NULL, `target_length` INTEGER NOT NULL, `is_builtin` INTEGER NOT NULL, `is_active` INTEGER NOT NULL, `playlist_id` INTEGER, `created_at` INTEGER NOT NULL, `last_refreshed_at` INTEGER, `seed_strategy` TEXT NOT NULL DEFAULT 'ARTIST_SIMILAR', `mood_keys_csv` TEXT NOT NULL DEFAULT '', `tag_sample_depth` INTEGER NOT NULL DEFAULT 0, `algo` INTEGER NOT NULL DEFAULT 1, `blend` INTEGER NOT NULL DEFAULT 0, `seed_tracks_json` TEXT NOT NULL DEFAULT '', `senses_json` TEXT NOT NULL DEFAULT '', FOREIGN KEY(`playlist_id`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "id",
@@ -1568,6 +1588,34 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
+          },
+          {
+            "fieldPath": "algo",
+            "columnName": "algo",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "blend",
+            "columnName": "blend",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "seedTracksJson",
+            "columnName": "seed_tracks_json",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "sensesJson",
+            "columnName": "senses_json",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
           }
         ],
         "primaryKey": {
@@ -3973,11 +4021,47 @@
             "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_spotify_accounts_user_id` ON `${TABLE_NAME}` (`user_id`)"
           }
         ]
+      },
+      {
+        "tableName": "artist_family",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`artist_key` TEXT NOT NULL, `members_json` TEXT NOT NULL, `found` INTEGER NOT NULL, `fetched_at` INTEGER NOT NULL, PRIMARY KEY(`artist_key`))",
+        "fields": [
+          {
+            "fieldPath": "artistKey",
+            "columnName": "artist_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "membersJson",
+            "columnName": "members_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "found",
+            "columnName": "found",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fetchedAt",
+            "columnName": "fetched_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "artist_key"
+          ]
+        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a476b99ea7086ea3b38e08fa0d078d72')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4ffd2f3f720890cb38f5d2c3efd141c8')"
     ]
   }
 }
