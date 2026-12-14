@@ -325,7 +325,8 @@ class DatabaseBackupManager @Inject constructor(
                 //    BEFORE the target is opened.
                 val stagedDb = if (scope.includesDatabase && dbFile.exists()) {
                     stageConsistentSnapshot(dbFile, snapshot)
-                    if (scope.likesOnly) pruneToLikes(snapshot)
+                    // Likes-only already empties the lyrics table; every other scope drops the Spicy rows (Terms §5).
+                    if (scope.likesOnly) pruneToLikes(snapshot) else removeSpicyLyrics(snapshot)
                     snapshot
                 } else null
 
@@ -440,6 +441,30 @@ class DatabaseBackupManager @Inject constructor(
             throw DatabaseIntegrityException(
                 "Your library failed its integrity check, so no backup was written.", e.detail, e,
             )
+        }
+    }
+
+    /**
+     * Spicy Lyrics' terms (§5): what its API returned is never handed out as a file, and a backup is one. Its rows
+     * leave the staged copy (the live database is never written). The songs' fetch stamp goes with them, so a
+     * restored song looks its lyrics up again instead of showing none.
+     */
+    internal fun removeSpicyLyrics(staged: File) {
+        val db = android.database.sqlite.SQLiteDatabase.openDatabase(
+            staged.absolutePath, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE,
+        )
+        try {
+            db.beginTransaction()
+            try {
+                db.execSQL("UPDATE tracks SET lyrics_fetched_at = NULL WHERE id IN (SELECT track_id FROM lyrics WHERE source = 'spicy-lyrics')")
+                db.execSQL("DELETE FROM lyrics WHERE source = 'spicy-lyrics'")
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            db.execSQL("VACUUM")
+        } finally {
+            db.close()
         }
     }
 
