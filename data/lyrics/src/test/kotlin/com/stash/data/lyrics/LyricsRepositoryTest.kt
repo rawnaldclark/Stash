@@ -14,6 +14,7 @@ import com.stash.data.lyrics.source.LyricsSource
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -272,6 +273,48 @@ class LyricsRepositoryTest {
 
         assertEquals(TtmlUpgradeResult.SKIPPED, repo.upgradeToTtml(7L))
         coVerify(exactly = 1) { preference.setTtmlUpgradeCursor(7L) }
+    }
+
+    // ── Spicy Lyrics' terms: the 30-day cap (§7) and the clean-up of what older builds stored (§5) ──
+
+    @Test fun `Spicy rows past 25 days are dropped and their songs fetch again, with no file touched`() = runTest {
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        val sidecar = mockk<LyricsSidecarWriter>(relaxed = true)
+        val cutoff = slot<Long>()
+        coEvery { lyricsDao.spicyTrackIdsFetchedBefore(capture(cutoff)) } returns listOf(4L, 9L)
+        val repo = LyricsRepository(emptyList(), lyricsDao, trackDao, sidecar, clock, appleEnabledPreference())
+
+        assertEquals(2, repo.purgeSpicy())
+
+        assertEquals("under the 30-day cap, with margin", clock.now() - 25L * 24 * 60 * 60 * 1000, cutoff.captured)
+        for (id in listOf(4L, 9L)) {
+            coVerify { lyricsDao.delete(id) }
+            // No stamp: the next play looks the song up again.
+            coVerify { trackDao.setLyricsFetchedAt(id, null) }
+        }
+        coVerify(exactly = 0) { sidecar.deleteSidecars(any(), any()) }
+    }
+
+    @Test fun `the one-time clean-up takes every Spicy row, and its files by the row's own TTML`() = runTest {
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        val sidecar = mockk<LyricsSidecarWriter>(relaxed = true)
+        coEvery { lyricsDao.spicyTrackIdsFetchedBefore(Long.MAX_VALUE) } returns listOf(4L)
+        coEvery { lyricsDao.get(4L) } returns LyricsEntity(
+            trackId = 4L, plainText = "hi", syncedLrc = "[00:01.00]hi", instrumental = false, language = null,
+            source = "spicy-lyrics", sourceLyricsId = "sl-4", fetchedAt = clock.now(), ttml = "<tt>hi</tt>",
+        )
+        val repo = LyricsRepository(emptyList(), lyricsDao, trackDao, sidecar, clock, appleEnabledPreference())
+
+        assertEquals(1, repo.purgeSpicy(maxAgeMs = null, deleteSidecars = true))
+
+        // The files first, while the row still says what was written from it.
+        coVerifyOrder {
+            sidecar.deleteSidecars(4L, "<tt>hi</tt>")
+            lyricsDao.delete(4L)
+            trackDao.setLyricsFetchedAt(4L, null)
+        }
     }
 
     private fun fakeSource(sourceId: String, result: LyricsResult?): LyricsSource = object : LyricsSource {

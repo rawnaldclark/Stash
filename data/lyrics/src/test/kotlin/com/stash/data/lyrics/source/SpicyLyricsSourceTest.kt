@@ -370,6 +370,7 @@ class SpicyLyricsSourceTest {
         val spicy = source()
         fail()
         if (rateLimited) {
+            // A 429 is thrown, so an upgrade pass reports RATE_LIMITED instead of reading it as "no word sync".
             assertThrows(AppleTtmlLyricsSource.HttpStatusException::class.java) { runBlocking { spicy.resolve(query()) } }
         } else {
             assertNull(spicy.resolve(query()))
@@ -379,6 +380,7 @@ class SpicyLyricsSourceTest {
         timeOut = false
         serve(syllable)
         now += SpicyLyricsSource.SKIP_WINDOW_MS - 1
+        // The request isn't sent and the source says so: a walk reads it as a miss, an upgrade pass as PAUSED.
         assertThrows("still inside the window", SpicyLyricsSource.SkippedException::class.java) {
             runBlocking { spicy.resolve(query()) }
         }

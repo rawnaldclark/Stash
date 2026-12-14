@@ -98,13 +98,23 @@ class LyricsSidecarWriter @Inject constructor(
             .onFailure { e -> Log.w(TAG, "Couldn't delete .ttml sidecar for track $trackId", e) }
     }
 
-    /** Deletes the `.ttml` and the `.lrc` Stash wrote beside the song. An `.lrc` goes only when it carries Stash's own `[by:Stash]` line. */
-    suspend fun deleteSidecars(trackId: Long): Unit = withContext(Dispatchers.IO) {
+    /**
+     * Deletes the files an older build wrote beside the song from a Spicy Lyrics row (its Terms §5), and only files
+     * that are Stash's. The `.ttml` goes when it is [ttml] (the row's own, as it was written) or has the shape Stash
+     * builds from a Spicy answer ([SpicyLyricsSource.BUILT_TTML_HEAD]); the `.lrc` goes when it carries Stash's own
+     * `[by:Stash]` line. Any other `.ttml` or `.lrc` (the listener's own, another tool's) is left alone.
+     */
+    suspend fun deleteSidecars(trackId: Long, ttml: String?): Unit = withContext(Dispatchers.IO) {
         val track = trackDao.getById(trackId) ?: return@withContext
         val path = track.filePath ?: return@withContext
-        runCatching { deleteSidecarFile(track, path, "ttml") }
-            .onFailure { e -> Log.w(TAG, "Couldn't delete .ttml sidecar for track $trackId", e) }
-        runCatching { deleteSidecarFile(track, path, "lrc", onlyIfStash = true) }
+        val rowTtml = ttml?.trim()?.takeIf { it.isNotEmpty() }
+        runCatching {
+            deleteSidecarFile(track, path, "ttml") { text ->
+                val file = text.trim()
+                file == rowTtml || file.startsWith(SpicyLyricsSource.BUILT_TTML_HEAD)
+            }
+        }.onFailure { e -> Log.w(TAG, "Couldn't delete .ttml sidecar for track $trackId", e) }
+        runCatching { deleteSidecarFile(track, path, "lrc") { it.contains(STASH_LRC_MARK) } }
             .onFailure { e -> Log.w(TAG, "Couldn't delete .lrc sidecar for track $trackId", e) }
     }
 
@@ -113,30 +123,31 @@ class LyricsSidecarWriter @Inject constructor(
         else writeFilesystemSidecar(path, body, ext)
     }
 
-    private suspend fun deleteSidecarFile(track: TrackEntity, path: String, ext: String, onlyIfStash: Boolean = false) {
-        if (path.startsWith("content://")) deleteSafSidecar(track, ext, onlyIfStash)
-        else deleteFilesystemSidecar(path, ext, onlyIfStash)
+    /** [onlyIf], when given, is asked with the file's text: the file is deleted only when it answers true. */
+    private suspend fun deleteSidecarFile(track: TrackEntity, path: String, ext: String, onlyIf: ((String) -> Boolean)? = null) {
+        if (path.startsWith("content://")) deleteSafSidecar(track, ext, onlyIf)
+        else deleteFilesystemSidecar(path, ext, onlyIf)
     }
 
-    private fun deleteFilesystemSidecar(audioPath: String, ext: String, onlyIfStash: Boolean = false) {
+    private fun deleteFilesystemSidecar(audioPath: String, ext: String, onlyIf: ((String) -> Boolean)? = null) {
         val audio = File(audioPath)
         val parent = audio.parentFile ?: return
         val file = File(parent, "${audio.nameWithoutExtension}.$ext").takeIf { it.exists() } ?: return
-        if (onlyIfStash && !file.readText(Charsets.UTF_8).contains(STASH_LRC_MARK)) return
+        if (onlyIf != null && !onlyIf(file.readText(Charsets.UTF_8))) return
         file.delete()
     }
 
-    private suspend fun deleteSafSidecar(track: TrackEntity, ext: String, onlyIfStash: Boolean = false) {
+    private suspend fun deleteSafSidecar(track: TrackEntity, ext: String, onlyIf: ((String) -> Boolean)? = null) {
         val (tree, segments, baseName) = resolveSafLocation(track) ?: return
         var cursor = tree
         for (segment in segments) {
             cursor = cursor.findFile(segment)?.takeIf { it.isDirectory } ?: return
         }
         val doc = cursor.findFile("$baseName.$ext") ?: return
-        if (onlyIfStash) {
+        if (onlyIf != null) {
             val text = context.contentResolver.openInputStream(doc.uri)
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (!text.contains(STASH_LRC_MARK)) return
+            if (!onlyIf(text)) return
         }
         doc.delete()
     }

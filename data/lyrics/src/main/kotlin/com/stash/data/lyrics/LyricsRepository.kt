@@ -380,14 +380,15 @@ class LyricsRepository @Inject constructor(
     /**
      * Deletes Spicy Lyrics rows older than [maxAgeMs] (all of them when null) and clears their fetch stamp, so the
      * next play fetches again (Terms §7). With [deleteSidecars], the `.lrc`/`.ttml` Stash wrote beside the song go
-     * too (old builds' files). A song's own sync offset is lost with its row. Returns how many rows went.
+     * too (old builds' files; a file that is not Stash's is left, see [LyricsSidecarWriter.deleteSidecars]). A song's
+     * own sync offset is lost with its row. Returns how many rows went.
      */
     suspend fun purgeSpicy(maxAgeMs: Long? = SPICY_MAX_AGE_MS, deleteSidecars: Boolean = false): Int {
         val cutoff = if (maxAgeMs == null) Long.MAX_VALUE else clock.now() - maxAgeMs
         val ids = lyricsDao.spicyTrackIdsFetchedBefore(cutoff)
         for (id in ids) {
             writeLock(id).withLock {
-                if (deleteSidecars) sidecarWriter.deleteSidecars(id)
+                if (deleteSidecars) sidecarWriter.deleteSidecars(id, lyricsDao.get(id)?.ttml)
                 lyricsDao.delete(id)
                 trackDao.setLyricsFetchedAt(id, null)
             }

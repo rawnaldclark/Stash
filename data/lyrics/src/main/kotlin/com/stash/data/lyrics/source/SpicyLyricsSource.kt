@@ -24,17 +24,20 @@ import kotlin.math.roundToLong
  * Syllable -> word-synced TTML (built here, parsed like Apple's), Line -> synced LRC.
  * Static (plain text) is a miss: taking it would stop the walk before LRCLIB and KuGou, which
  * often have the song line-synced.
- * Looks the track up by [LyricsQuery.spotifyTrackId], else its [LyricsQuery.isrc], else an ISRC from
- * lrc.red's search, else an Apple Music id found through iTunes; with none it is a clean miss.
+ * Looks the track up by [LyricsQuery.spotifyTrackId], else its [LyricsQuery.isrc], else the Apple Music id
+ * iTunes Search finds, else an ISRC from lrc.red's search; with none it is a clean miss. The two searches
+ * cost a request, so a first lookup only takes the Apple Music id Apple's source (asked just before) already
+ * found, and searches nothing: lrc.red must never delay LRCLIB (#671). The word-synced upgrade passes, which
+ * run after a song has lyrics ([LyricsQuery.searchForIds]), do search.
  * Blank [apiKey] + default [baseUrl] -> off. Blank [apiKey] + custom [baseUrl] (a proxy that adds the key) -> no auth header.
  *
  * [onDemandOnly]: asked only for a track being played or just downloaded (in its place right after
  * Apple, see `LyricsModule`), and by the word-synced upgrades that ask the on-demand sources (Now
  * Playing's action, "Re-check library", the follow-up after a line-synced answer).
  *
- * Failures: 404 is a plain miss. A 429, 401/403, any other failed status, a transport failure or a
- * 200 that isn't JSON (a Cloudflare challenge page, say) opens a [SKIP_WINDOW_MS] window, so a host in
- * trouble isn't asked again on every song. A 429 and an open window THROW ([AppleTtmlLyricsSource.HttpStatusException] /
+ * Failures: 404 (or a 400 for an id the proxy doesn't take) is a plain miss. A 429, 401/403, any other
+ * failed status, a transport failure or a 200 that isn't JSON (a Cloudflare challenge page, say) opens a
+ * [SKIP_WINDOW_MS] window, so a host in trouble isn't asked again on every song. A 429 and an open window THROW ([AppleTtmlLyricsSource.HttpStatusException] /
  * [SkippedException]): a walk reads that as a miss (an on-demand source can't fail it), an upgrade pass
  * as RATE_LIMITED / PAUSED instead of moving past tracks Spicy never answered. Anything else is a miss.
  */
@@ -68,9 +71,9 @@ class SpicyLyricsSource(
         if (apiKey.isBlank() && baseUrl == DEFAULT_BASE_URL) return@withContext null
         if (skipWindowOpen()) throw SkippedException()
         // Spotify id first (it finds community syncs the other ids can't), then the track's own ISRC,
-        // then an ISRC from lrc.red's search, then an Apple Music id from iTunes. Only the last two cost
-        // a request, and whichever source asks first pays for it: IsrcResolver is shared with lrc.red and
-        // Binimum (which run after this), AppleMusicIdResolver with Apple's source (which runs before it).
+        // then an Apple Music id from iTunes, then an ISRC from lrc.red's search. The last two are
+        // shared: AppleMusicIdResolver with Apple's source (asked just before this one, so its id is
+        // usually remembered already), IsrcResolver with lrc.red and Binimum.
         val (trackId, by) = query.spotifyTrackId?.let { it to "spotify id" }
             ?: normalizeIsrc(query.isrc)?.let { it to "isrc" }
             ?: appleMusicId(query)?.let { it to "apple music id" }
@@ -273,9 +276,7 @@ class SpicyLyricsSource(
         if (n == 0) return null
         val start = body.optDouble("StartTime", 0.0)
         val end = body.optDouble("EndTime", 0.0)
-        return "<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:itunes=\"http://music.apple.com/lyric-ttml-internal\" " +
-            "xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" itunes:timing=\"Word\">" +
-            "<head><metadata><ttm:agent type=\"person\" xml:id=\"v1\"/><ttm:agent type=\"person\" xml:id=\"v2\"/></metadata></head>" +
+        return BUILT_TTML_HEAD +
             "<body dur=\"${ts(end)}\"><div begin=\"${ts(start)}\" end=\"${ts(end)}\">$ps</div></body></tt>"
     }
 
@@ -330,8 +331,18 @@ class SpicyLyricsSource(
 
     companion object {
         const val SOURCE_ID = "spicy-lyrics"
-        /** Also the provider named in the lyrics credit ("Lyrics by Spicy Lyrics"). */
+        /** Also the provider named in the lyrics credit ("Lyrics from Spicy Lyrics") when its own catalogue answered. */
         const val DISPLAY_NAME = "Spicy Lyrics"
+
+        /**
+         * How every TTML built here starts ([buildTtml]). No other source's TTML has this head, so the clean-up of the
+         * files older builds wrote ([com.stash.data.lyrics.sidecar.LyricsSidecarWriter.deleteSidecars]) can tell a
+         * `.ttml` made from a Spicy answer from any other.
+         */
+        internal const val BUILT_TTML_HEAD =
+            "<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:itunes=\"http://music.apple.com/lyric-ttml-internal\" " +
+                "xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" itunes:timing=\"Word\">" +
+                "<head><metadata><ttm:agent type=\"person\" xml:id=\"v1\"/><ttm:agent type=\"person\" xml:id=\"v2\"/></metadata></head>"
         const val DEFAULT_BASE_URL = "https://api.spicylyrics.org"
         private const val TAG = "SpicyLyricsSource"
         internal const val SKIP_WINDOW_MS = 10 * 60_000L
