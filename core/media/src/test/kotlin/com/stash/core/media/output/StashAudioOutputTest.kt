@@ -4,9 +4,11 @@ import android.media.AudioDeviceInfo
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.audio.AudioOutput
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.media.bluetooth.BluetoothCodecController
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.dsp.FloatDspChain
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.ByteArrayOutputStream
@@ -57,6 +59,7 @@ class StashAudioOutputTest {
     }
 
     private val controller = mockk<HiResOutputController>(relaxed = true)
+    private val codecController = mockk<BluetoothCodecController>(relaxed = true)
     private var eq = EqState()
     private var loudness = LoudnessState(enabled = true, currentTrackGainDb = 0f)
 
@@ -82,6 +85,7 @@ class StashAudioOutputTest {
         plan = plan,
         dsp = FloatDspChain({ eq }, { loudness }),
         controller = controller,
+        codecController = codecController,
         session = OutputSession(mainPlayback = true).also { it.speed = speed },
         platformAttributes = mockk(relaxed = true),
         bufferTier = TrackBufferSizing.tierFor(speed),
@@ -99,6 +103,25 @@ class StashAudioOutputTest {
         val buf = floats(0.1f, -0.2f, 0.3f, -0.4f)
         assertThat(out.write(buf, 1, 0L)).isTrue()
         assertThat(inner.lastBuffer).isSameInstanceAs(buf)
+    }
+
+    @Test fun `codec check precedes the first sample and runs again before resume`() {
+        val inner = FakeOutput(capacity = 0)
+        val out = output(inner, SampleFormat.FLOAT, sharedPlan())
+        every { codecController.ensureBeforePlayback() } answers {
+            assertThat(inner.bytes.size()).isEqualTo(0)
+            false // A failed codec restore still allows audio.
+        }
+        val buffer = floats(0.1f, -0.1f)
+        assertThat(out.write(buffer, 1, 0L)).isFalse()
+        inner.capacity = Int.MAX_VALUE
+        assertThat(out.write(buffer, 1, 0L)).isTrue()
+        out.play()
+        verify(exactly = 1) { codecController.ensureBeforePlayback() }
+        out.pause()
+        every { codecController.ensureBeforePlayback() } returns true
+        out.play()
+        verify(exactly = 2) { codecController.ensureBeforePlayback() }
     }
 
     @Test fun `16-bit decoder output is widened to float exactly`() {

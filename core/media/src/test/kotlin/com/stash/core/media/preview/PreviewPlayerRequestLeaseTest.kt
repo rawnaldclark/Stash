@@ -19,6 +19,7 @@ class PreviewPlayerRequestLeaseTest {
         loudnessController = mockk<LoudnessController>(relaxed = true),
         hiResOutputController = mockk<HiResOutputController>(relaxed = true),
         tuningController = mockk<com.stash.core.media.tuning.TuningController>(relaxed = true),
+        codecController = mockk(relaxed = true),
     )
 
     @Test

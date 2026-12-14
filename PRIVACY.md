@@ -7,6 +7,7 @@ The long version, for anyone who wants every detail. The short version is in the
 - No Stash account server, no login, no analytics, no third-party crash reporters. A handful of hosts the project runs are fetched from; none of them ever sees a credential.
 - Cookies stored on-device, encrypted with AES-256-GCM via Google's [Tink](https://developers.google.com/tink). When yt-dlp runs, it gets a temporary copy of your YouTube cookie in a private file only Stash can read, deleted as soon as it's done
 - Your Spotify, YouTube, and Discord credentials are sent to Spotify, YouTube, and Discord respectively and nowhere else — no host in the list below ever sees them
+- Bluetooth codec restore, if you set it up, stores the headset’s Bluetooth address and codec settings on the phone to match the same device on reconnect. This feature sends no Bluetooth data to a server.
 - GPL-3.0-or-later, every line of code is open source
 
 ## Where lossless comes from

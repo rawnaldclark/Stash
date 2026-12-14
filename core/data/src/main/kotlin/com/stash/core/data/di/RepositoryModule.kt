@@ -98,6 +98,10 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindBluetoothCodecPreference(impl: com.stash.core.data.prefs.BluetoothCodecPreferencesManager): com.stash.core.data.prefs.BluetoothCodecPreference
+
+    @Binds
+    @Singleton
     abstract fun bindRecordInMixesPreference(impl: com.stash.core.data.prefs.RecordInMixesPreferencesManager): com.stash.core.data.prefs.RecordInMixesPreference
 
     @Binds

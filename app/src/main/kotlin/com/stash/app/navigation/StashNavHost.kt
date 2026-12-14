@@ -506,8 +506,14 @@ private fun StashNavGraph(
                 onBack = { navController.popBackStack() },
                 onNavigateToEqualizer = { navController.navigate(EqualizerRoute) },
                 onNavigateToLosslessSources = { navController.navigate(SettingsLosslessSourcesRoute) },
+                onNavigateToBluetoothCodec = { navController.navigate(SettingsBluetoothCodecRoute) },
                 viewModel = viewModel,
             )
+        }
+        // Settings › Audio & Quality › Output › Bluetooth codec. Its own view model (the codec controller's
+        // state), so it needs no Settings entry below it, unlike the two pages above.
+        composable<SettingsBluetoothCodecRoute> {
+            com.stash.feature.settings.BluetoothCodecScreen(onBack = { navController.popBackStack() })
         }
         composable<SettingsLosslessSourcesRoute> { backStackEntry ->
             val settingsEntry = remember(backStackEntry) { navController.getBackStackEntry(SettingsRoute) }

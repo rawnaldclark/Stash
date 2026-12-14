@@ -8,6 +8,7 @@ import androidx.media3.exoplayer.audio.AudioOutput
 import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.AudioOutputProvider.OutputConfig
 import androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider
+import com.stash.core.media.bluetooth.BluetoothCodecController
 import com.stash.core.media.equalizer.dsp.FloatDspChain
 
 /**
@@ -20,12 +21,17 @@ import com.stash.core.media.equalizer.dsp.FloatDspChain
  * real AudioTrack carries the planned encoding and the buffer for the player's
  * speed ([trackConfig]). Offload, passthrough and tunneling are not PCM and
  * pass straight through.
+ *
+ * Each stream also gets [BluetoothCodecController]: a main-playback stream's
+ * first write asks it to put the connected headphones back on their saved
+ * codec (see [StashAudioOutput]).
  */
 @OptIn(UnstableApi::class)
 class StashAudioOutputProvider(
     delegate: AudioOutputProvider,
     private val controller: HiResOutputController,
     private val session: OutputSession,
+    private val codecController: BluetoothCodecController,
     private val newDspChain: () -> FloatDspChain,
 ) : ForwardingAudioOutputProvider(delegate) {
 
@@ -70,6 +76,7 @@ class StashAudioOutputProvider(
             plan = plan,
             dsp = newDspChain(),
             controller = controller,
+            codecController = codecController,
             session = session,
             platformAttributes = attributes,
             bufferTier = tier,
