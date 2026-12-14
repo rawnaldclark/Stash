@@ -29,7 +29,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
  * One network walk per song, one store per track: the memory, the join and the single-flight
@@ -143,6 +145,50 @@ class LyricsRepositoryCacheTest {
         assertNull(repo.resolveTransient(query(0L)))
         assertEquals(1, apple.calls.get())
         assertEquals(1, lrclib.calls.get())
+    }
+
+    // The walk runs on another thread, and its answer is filed under the repository's lock. The two
+    // tests below ask twice for a walk that answers at once (the prefetch and a screen), with other
+    // threads keeping that lock busy, and repeat: the filing must be done by the time a lookup returns.
+
+    @Test fun `an answer is in memory the moment the lookup returns`() = runTest {
+        val lrclib = FakeSource("lrclib", null)
+        val repo = repo(lrclib)
+        whileOthersReadTheMemory(repo) {
+            repeat(RACE_ROUNDS) { round ->
+                val q = query(0L, yt = "vid$round")
+                repo.prefetch(q, store = false)
+                assertNull(repo.resolveTransient(q))
+                assertNotNull("round $round", repo.cached(q))
+            }
+        }
+    }
+
+    @Test fun `fresh (Retry) right after an answer never joins the walk that just ended`() = runTest {
+        val lrclib = FakeSource("lrclib", lrcHit)
+        val repo = repo(lrclib)
+        whileOthersReadTheMemory(repo) {
+            repeat(RACE_ROUNDS) { round ->
+                val q = query(0L, yt = "vid$round")
+                repo.prefetch(q, store = false)
+                repo.resolveTransient(q)
+                repo.resolveTransient(q, fresh = true)
+                assertEquals("round $round", 2 * (round + 1), lrclib.calls.get())
+            }
+        }
+    }
+
+    /** Runs [block] while two threads read the memory without a pause, as screens do, so the repository's lock is contended. */
+    private suspend fun whileOthersReadTheMemory(repo: LyricsRepository, block: suspend () -> Unit) {
+        val reading = AtomicBoolean(true)
+        val other = query(0L, yt = "a song nobody asked about")
+        val readers = List(2) { thread(isDaemon = true) { while (reading.get()) repo.cached(other) } }
+        try {
+            block()
+        } finally {
+            reading.set(false)
+            readers.forEach { it.join() }
+        }
     }
 
     @Test fun `a failure is not remembered, so the next ask walks again`() = runTest {
@@ -317,5 +363,10 @@ class LyricsRepositoryCacheTest {
         assertNotNull(watched) // answered while the worker's walk is still stuck
         gate.complete(Unit)
         worker.await()
+    }
+
+    private companion object {
+        /** Enough rounds that an answer filed a moment late is caught at least once. */
+        const val RACE_ROUNDS = 2_000
     }
 }
