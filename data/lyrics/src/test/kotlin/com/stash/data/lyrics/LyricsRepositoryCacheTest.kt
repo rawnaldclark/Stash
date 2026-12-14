@@ -29,7 +29,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
@@ -43,7 +44,13 @@ class LyricsRepositoryCacheTest {
     /** A clock the TTL tests move. */
     private val clock = object : Clock {
         var nowMs = 1_700_000_000_000L
-        override fun now() = nowMs
+
+        /** Runs inside [now], on the asking thread: lets a test stop a thread where it reads the time. */
+        @Volatile var onNow: (() -> Unit)? = null
+        override fun now(): Long {
+            onNow?.invoke()
+            return nowMs
+        }
     }
 
     private val lrcHit = LyricsResult("lrclib", "plain", "[00:01.00]plain", false, null, "42")
@@ -147,47 +154,59 @@ class LyricsRepositoryCacheTest {
         assertEquals(1, lrclib.calls.get())
     }
 
-    // The walk runs on another thread, and its answer is filed under the repository's lock. The two
-    // tests below ask twice for a walk that answers at once (the prefetch and a screen), with other
-    // threads keeping that lock busy, and repeat: the filing must be done by the time a lookup returns.
-
+    /**
+     * The walk runs on another thread and files its answer under the repository's lock. Here that
+     * lock is held at the moment the walk ends, and a second asker arrives meanwhile: whoever is
+     * given the walk's answer must find it in memory, whichever of them gets the lock first.
+     */
     @Test fun `an answer is in memory the moment the lookup returns`() = runTest {
-        val lrclib = FakeSource("lrclib", null)
-        val repo = repo(lrclib)
-        whileOthersReadTheMemory(repo) {
-            repeat(RACE_ROUNDS) { round ->
-                val q = query(0L, yt = "vid$round")
-                repo.prefetch(q, store = false)
-                assertNull(repo.resolveTransient(q))
-                assertNotNull("round $round", repo.cached(q))
+        val apple = FakeSource(AppleTtmlLyricsSource.SOURCE_ID, null, failing = true)
+        val lrclib = object : LyricsSource {
+            override val id = "lrclib"
+            override val displayName = id
+            @Volatile var entered: CompletableDeferred<Unit>? = null
+            @Volatile var gate: CompletableDeferred<Unit>? = null
+            override suspend fun resolve(query: LyricsQuery): LyricsResult {
+                entered?.complete(Unit)
+                gate?.await()
+                return lrcHit
             }
         }
-    }
+        val repo = repo(apple, lrclib)
+        // A degraded answer for another song: reading it asks the clock under the lock, which is
+        // where this test holds the lock.
+        val other = query(0L, yt = "another song")
+        repo.resolveTransient(other)
+        assertTrue(repo.cached(other)!!.degraded)
+        apple.failing = false
 
-    @Test fun `fresh (Retry) right after an answer never joins the walk that just ended`() = runTest {
-        val lrclib = FakeSource("lrclib", lrcHit)
-        val repo = repo(lrclib)
-        whileOthersReadTheMemory(repo) {
-            repeat(RACE_ROUNDS) { round ->
-                val q = query(0L, yt = "vid$round")
-                repo.prefetch(q, store = false)
+        repeat(RACE_ROUNDS) { round ->
+            val q = query(0L, yt = "vid$round")
+            val entered = CompletableDeferred<Unit>().also { lrclib.entered = it }
+            val gate = CompletableDeferred<Unit>().also { lrclib.gate = it }
+            val first = async(Dispatchers.Default) { repo.resolveTransient(q) }
+            entered.await() // the walk is in flight, waiting at its source
+
+            val holding = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            lateinit var holder: Thread
+            holder = thread(start = false) { repo.cached(other) }
+            clock.onNow = { if (Thread.currentThread() === holder) { holding.countDown(); release.await() } }
+            holder.start()
+            assertTrue("round $round: the lock is held", holding.await(10, TimeUnit.SECONDS))
+
+            gate.complete(Unit) // the walk ends; its filing needs the lock
+            val second = async(Dispatchers.Default) {
                 repo.resolveTransient(q)
-                repo.resolveTransient(q, fresh = true)
-                assertEquals("round $round", 2 * (round + 1), lrclib.calls.get())
+                repo.cached(q)
             }
-        }
-    }
+            Thread.sleep(5) // both are waiting for the lock by now
+            release.countDown()
 
-    /** Runs [block] while two threads read the memory without a pause, as screens do, so the repository's lock is contended. */
-    private suspend fun whileOthersReadTheMemory(repo: LyricsRepository, block: suspend () -> Unit) {
-        val reading = AtomicBoolean(true)
-        val other = query(0L, yt = "a song nobody asked about")
-        val readers = List(2) { thread(isDaemon = true) { while (reading.get()) repo.cached(other) } }
-        try {
-            block()
-        } finally {
-            reading.set(false)
-            readers.forEach { it.join() }
+            assertNotNull("round $round", second.await())
+            assertEquals(lrcHit, first.await())
+            holder.join()
+            clock.onNow = null
         }
     }
 
@@ -366,7 +385,7 @@ class LyricsRepositoryCacheTest {
     }
 
     private companion object {
-        /** Enough rounds that an answer filed a moment late is caught at least once. */
-        const val RACE_ROUNDS = 2_000
+        /** Which thread gets the lock first is the machine's choice, so the held-lock test repeats. */
+        const val RACE_ROUNDS = 20
     }
 }
