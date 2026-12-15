@@ -18,9 +18,10 @@ import com.stash.feature.library.SortOrder.RECENTLY_PLAYED
 import org.junit.Test
 
 /**
- * Each Library list's orders (LibrarySorting.kt): every order, ties broken the same way on every
- * read whatever order the rows came in, never-played last, names compared as A–Z does (case
- * ignored), and what each list shows under the sort every list shared before.
+ * Each Library list's orders (LibrarySorting.kt): every order; ties in an order by a name broken
+ * the same way whatever order the rows came in, ties in a song order by a number left in the order
+ * the songs came in; never-played last; names compared as A–Z does (case ignored); and what each
+ * list shows under the sort every list shared before.
  */
 class LibrarySortingTest {
 
@@ -85,7 +86,16 @@ class LibrarySortingTest {
         assertSongOrder(songs, ALBUM, listOf(5, 4, 2, 1, 3))
     }
 
-    @Test fun `songs by most played, never played last, ties by title then id`() {
+    /**
+     * [order] on [songs] as they come, and on them reversed: a number order is a stable sort, so
+     * ties keep the order the songs came in (Songs' database order is itself total).
+     */
+    private fun assertNumberOrder(songs: List<Track>, order: SortOrder, expected: List<Long>, reversed: List<Long>) {
+        assertThat(sortSongs(songs, order).ids()).containsExactlyElementsIn(expected).inOrder()
+        assertThat(sortSongs(songs.reversed(), order).ids()).containsExactlyElementsIn(reversed).inOrder()
+    }
+
+    @Test fun `songs by most played, never played last, ties in the order they came`() {
         val songs = listOf(
             song(1, "b", plays = 3),
             song(2, "a", plays = 0),
@@ -93,7 +103,7 @@ class LibrarySortingTest {
             song(4, "A", plays = 3),
             song(5, "Z", plays = 0),
         )
-        assertSongOrder(songs, MOST_PLAYED, listOf(3, 4, 1, 2, 5))
+        assertNumberOrder(songs, MOST_PLAYED, expected = listOf(3, 1, 4, 2, 5), reversed = listOf(3, 4, 1, 5, 2))
     }
 
     @Test fun `songs by recently played, the latest play first, never played last`() {
@@ -104,7 +114,7 @@ class LibrarySortingTest {
             song(4, "never a"),
             song(5, "same", lastPlayed = 100),
         )
-        assertSongOrder(songs, RECENTLY_PLAYED, listOf(3, 2, 5, 4, 1))
+        assertNumberOrder(songs, RECENTLY_PLAYED, expected = listOf(3, 2, 5, 1, 4), reversed = listOf(3, 5, 2, 4, 1))
     }
 
     @Test fun `songs by duration and by file size, the longest and the biggest first`() {
@@ -113,9 +123,9 @@ class LibrarySortingTest {
             song(2, "a", durationMs = 300, sizeBytes = 5_000),
             song(3, "c", durationMs = 200, sizeBytes = 9_000),
         )
-        assertSongOrder(songs, DURATION, listOf(2, 1, 3))
+        assertNumberOrder(songs, DURATION, expected = listOf(2, 1, 3), reversed = listOf(2, 3, 1))
         // A song not on the phone has no file: last.
-        assertSongOrder(songs, FILE_SIZE, listOf(3, 2, 1))
+        assertNumberOrder(songs, FILE_SIZE, expected = listOf(3, 2, 1), reversed = listOf(3, 2, 1))
     }
 
     // ── Liked ───────────────────────────────────────────────────────────────

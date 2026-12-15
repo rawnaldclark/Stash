@@ -74,10 +74,10 @@ class LibraryViewModelSortTest {
         // "abba" and "ABBA" are one artist, album by album; the song with no artist last.
         ARTIST to listOf(12L, 11L, 14L, 10L, 13L),
         ALBUM to listOf(12L, 14L, 11L, 10L, 13L),
-        // Never played last; the same plays by title.
-        MOST_PLAYED to listOf(14L, 12L, 10L, 11L, 13L),
+        // Never played last. Orders by a number leave ties in the order the songs came in.
+        MOST_PLAYED to listOf(14L, 10L, 12L, 11L, 13L),
         RECENTLY_PLAYED to listOf(12L, 10L, 14L, 11L, 13L),
-        DURATION to listOf(11L, 14L, 12L, 10L, 13L),
+        DURATION to listOf(11L, 14L, 10L, 12L, 13L),
         FILE_SIZE to listOf(12L, 10L, 14L, 11L, 13L),
     )
 

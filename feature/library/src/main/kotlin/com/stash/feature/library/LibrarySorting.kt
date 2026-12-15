@@ -157,16 +157,20 @@ internal val SortOrder.readsPlays: Boolean
 
 // ── Orders ──────────────────────────────────────────────────────────────────
 //
-// Every order ends in a tie-break that no two rows share (an id; a card's exact name), so a list
-// comes out the same on every read whatever order its rows arrived in. Names compare as A–Z does
-// ([alphabeticalOrder]); a blank artist or album sorts after the named ones. Plays and dates are
-// newest/most first with never-played last.
+// Every list comes out the same on every read. Orders by a name end in a tie-break no two rows
+// share (an id; a card's exact name); names compare as A–Z does ([alphabeticalOrder]), and a
+// blank artist or album sorts after the named ones. A song list's orders by a number (plays, last
+// play, length, size) are stable sorts that leave ties in the order the songs came in, which is
+// itself total: Songs' database order (newest first, then id), the like order, an artist page's
+// album order. A title tie-break there cost 288 ms against 37 ms per update under Most played at
+// 66,703 songs (PC JVM, 2026-12-15), where about 70% of songs tie at 0 plays, and every listen
+// re-runs it. Plays and dates are most/newest first, never played last.
 
 /** By [name] as A–Z files it, blank names last. */
 private fun <T> blankLastByName(name: (T) -> String): Comparator<T> =
     compareBy<T> { name(it).isBlank() }.thenBy(alphabeticalOrder, name)
 
-/** Song ties: title, then the row id. */
+/** Ties in a song order by a name: title, then the row id. */
 private val songByTitle: Comparator<Track> =
     compareBy<Track, String>(alphabeticalOrder) { it.title }.thenBy { it.id }
 
@@ -186,10 +190,11 @@ internal fun songComparator(order: SortOrder): Comparator<Track>? = when (order)
     ARTIST -> blankLastByName<Track> { it.artist }.then(blankLastByName { it.album }).then(songByTitle)
     // The album artist keeps two albums of one name apart and an album's features together.
     ALBUM -> blankLastByName<Track> { it.album }.then(blankLastByName { it.albumArtist.ifEmpty { it.artist } }).then(songByTitle)
-    MOST_PLAYED -> compareByDescending<Track> { it.playCount }.then(songByTitle)
-    RECENTLY_PLAYED -> compareBy<Track, Long?>(nullsLast(reverseOrder())) { it.lastPlayed }.then(songByTitle)
-    DURATION -> compareByDescending<Track> { it.durationMs }.then(songByTitle)
-    FILE_SIZE -> compareByDescending<Track> { it.fileSizeBytes }.then(songByTitle)
+    // By a number: ties stay in the order the songs came in (see above).
+    MOST_PLAYED -> compareByDescending<Track> { it.playCount }
+    RECENTLY_PLAYED -> compareByDescending<Track> { it.lastPlayed ?: Long.MIN_VALUE }
+    DURATION -> compareByDescending<Track> { it.durationMs }
+    FILE_SIZE -> compareByDescending<Track> { it.fileSizeBytes }
 }
 
 /** The Songs list in [order]: one sort over the list, or none at all under Recently added and Genre. */
