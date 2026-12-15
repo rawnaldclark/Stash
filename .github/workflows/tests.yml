@@ -215,7 +215,7 @@ jobs:
         run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
 
       - name: Run all unit tests
-        run: ./gradlew testDebugUnitTest --continue --no-daemon
+        run: ./gradlew test --continue --no-daemon
 
       - name: Upload test reports
         if: always()
