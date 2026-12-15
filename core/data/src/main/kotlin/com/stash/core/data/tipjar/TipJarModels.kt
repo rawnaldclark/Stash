@@ -86,15 +86,26 @@ fun cleanAnnouncements(raw: List<TickerAnnouncement>?): List<TickerAnnouncement>
     if (raw == null) return null
     val seen = HashSet<String>()
     return raw.mapNotNull { a ->
-        val text = a.text.trim().take(MAX_ANNOUNCEMENT_CHARS).trim()
+        val text = oneLine(a.text).take(MAX_ANNOUNCEMENT_CHARS).trim()
         if (text.isEmpty()) return@mapNotNull null
         if (a.id.isNotEmpty() && !seen.add(a.id)) return@mapNotNull null
         a.copy(text = text)
     }
 }
 
+/** A run of spaces, line breaks, tabs and other control characters. */
+private val LINE_BREAKS = Regex("""[\s\u0085\u2028\u2029\p{Cc}]+""")
+
+/**
+ * [text] on one line: every run of spaces, line breaks, tabs and other control characters becomes one space, and the ends
+ * are trimmed. The Home ticker is a single line of text, and a line break in one supporter's message (Ko-fi lets a
+ * donor type them) put every supporter after it on a second line that is never drawn: the tape ran blank for most
+ * of its loop and most supporters were never shown.
+ */
+fun oneLine(text: String): String = text.replace(LINE_BREAKS, " ").trim()
+
 fun TipJarPayload.toState(): TipJarState = TipJarState(
-    supporters = supporters,
+    supporters = supporters.map { it.copy(name = oneLine(it.name), message = oneLine(it.message)) },
     announcements = cleanAnnouncements(announcements),
     every = every?.takeIf { it in 1..MAX_EVERY },
 )
