@@ -66,6 +66,9 @@ class MetadataEmbedder @Inject constructor(
     /** Test seam: how long one ffmpeg tag pass may run before it is killed. */
     internal var ffmpegTimeoutSec: Long = FFMPEG_TIMEOUT_SEC
 
+    /** Test seam: the ffmpeg binary to run (the app's bundled one; a test points it at a real ffmpeg). */
+    internal var ffmpegBinary: () -> File? = { resolveFfmpegBinary() }
+
     /**
      * @param patient true for a background re-tag nobody waits on ([MetadataBackfillWorker]): the
      *   catalogue lookup may wait for its turn. A download in flight leaves it false and never
@@ -128,7 +131,7 @@ class MetadataEmbedder @Inject constructor(
                 opusPictureMetadataFile = opusPictureMetadataFile,
                 extraTags = extra,
             )
-            val ffmpegPath = resolveFfmpegBinary()
+            val ffmpegPath = ffmpegBinary()
                 ?: throw IOException("ffmpeg binary not found")
             val pb = ProcessBuilder(listOf(ffmpegPath.absolutePath) + args)
             // Keep stderr separate from stdout so we can log it verbatim on
