@@ -204,10 +204,8 @@ fun LibraryScreen(
     // "On this device" (the folder scan): its own ViewModel, steered by this screen's search and sort.
     val deviceViewModel: AllSongsViewModel = hiltViewModel()
     LaunchedEffect(searchQuery) { deviceViewModel.setQuery(searchQuery) }
-    // The device folders know no Genre order: they stay A-Z while it is the library's choice.
-    LaunchedEffect(state.sortOrder) {
-        deviceViewModel.setSortOrder(if (state.sortOrder == SortOrder.GENRE) SortOrder.ALPHABETICAL else state.sortOrder)
-    }
+    // Its sort is kept with the Library's others (SortList.DEVICE), and only ever one it offers.
+    LaunchedEffect(state.sorts.device) { deviceViewModel.setSortOrder(state.sorts.device) }
     // Library shown (or the app back on screen): with the Genre sort saved, take the genres found
     // since and ask for the rest to be fetched.
     LifecycleResumeEffect(viewModel) {
@@ -352,7 +350,7 @@ fun LibraryScreen(
                 OnThisDeviceTab(
                     viewModel = deviceViewModel,
                     selection = selection,
-                    alphabetical = state.sortOrder == SortOrder.ALPHABETICAL,
+                    alphabetical = state.sorts.device == SortOrder.ALPHABETICAL,
                     onClearSearch = { viewModel.setSearchQuery("") },
                 )
             },
@@ -614,7 +612,7 @@ private fun LibraryContent(
     onShuffleDevice: () -> Unit,
     onTabSelected: (LibraryTab) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
-    onSortOrderChanged: (SortOrder) -> Unit,
+    onSortOrderChanged: (LibraryTab, SortOrder) -> Unit,
     onSourceFilterChanged: (SourceFilter) -> Unit,
     /** Artists' "In your library" choice (Stream only). */
     onLibraryOnlyChanged: (Boolean) -> Unit = {},
@@ -902,12 +900,12 @@ private fun LibraryContent(
 
         // -- Sort & filter sheet (toggled by the header ⇅) --
         if (sortFilterOpen) {
+            // Each tab has its own sort, and offers only the orders its rows have.
+            val sortTab = state.activeTab
             LibrarySortFilterSheet(
-                sortOrder = state.sortOrder,
+                sortOrder = state.sorts[sortTab],
+                sortList = sortTab.sortList,
                 sourceFilter = state.sourceFilter,
-                showDuration = state.activeTab == LibraryTab.TRACKS || state.activeTab == LibraryTab.DEVICE,
-                // Songs only: the other lists are not rows with an artist's genre.
-                showGenre = state.activeTab == LibraryTab.TRACKS,
                 // The source filter narrows Songs only; offered elsewhere it looked broken.
                 showSourceFilter = state.activeTab == LibraryTab.TRACKS,
                 showAvailabilityFilter = state.streamingMode,
@@ -917,9 +915,7 @@ private fun LibraryContent(
                 showLibraryOnly = state.streamingMode && artistsTab,
                 libraryOnly = state.libraryOnly,
                 onLibraryOnlySelected = onLibraryOnlyChanged,
-                // Scanned songs have no play counts.
-                showMostPlayed = state.activeTab != LibraryTab.DEVICE,
-                onSortSelected = onSortOrderChanged,
+                onSortSelected = { order -> onSortOrderChanged(sortTab, order) },
                 onFilterSelected = onSourceFilterChanged,
                 onDismiss = { sortFilterOpen = false },
             )
@@ -965,8 +961,9 @@ private fun LibraryContent(
                 val idx = chipTabs.indexOfFirst { it.second == deepLinkFocusTab }
                 if (idx >= 0) pagerState.scrollToPage(idx)
             }
-            // A–Z order: every page's scrollbar shows a letter bubble while it's dragged.
-            val alphabetical = state.sortOrder == SortOrder.ALPHABETICAL
+            // In an order by name (each page's own sort), its scrollbar shows that name's letter
+            // in a bubble while it's dragged.
+            val sorts = state.sorts
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
@@ -991,7 +988,7 @@ private fun LibraryContent(
                         header = {},
                         noMatch = noMatchMessage("playlists", state.searchQuery),
                         onClearFilters = clearSearch,
-                        alphabetical = alphabetical,
+                        alphabetical = sorts.playlists == SortOrder.ALPHABETICAL,
                     )
                     LibraryTab.TRACKS -> TracksTab(
                         tracks = state.tracks,
@@ -1014,7 +1011,7 @@ private fun LibraryContent(
                         header = libraryHeader,
                         noMatch = noMatchMessage("songs", state.searchQuery, state.sourceFilter),
                         onClearFilters = clearSearchAndFilter,
-                        alphabetical = alphabetical,
+                        sectionName = songSectionName(sorts.songs),
                         onImport = { importPicker.launch(arrayOf("audio/*")) },
                         onOpenSync = onOpenSync,
                         onOpenSearch = onOpenSearch,
@@ -1039,7 +1036,7 @@ private fun LibraryContent(
                         onRemoveDownloadTrack = onRemoveDownloadTrack,
                         noMatch = noMatchMessage("liked songs", state.searchQuery),
                         onClearFilters = clearSearch,
-                        alphabetical = alphabetical,
+                        sectionName = songSectionName(sorts.liked),
                     )
                     LibraryTab.ARTISTS -> ArtistsGrid(
                         artists = state.artists,
@@ -1051,7 +1048,7 @@ private fun LibraryContent(
                         header = {},
                         noMatch = noMatchMessage("artists", state.searchQuery),
                         onClearFilters = clearSearchAndLibraryOnly,
-                        alphabetical = alphabetical,
+                        alphabetical = sorts.artists == SortOrder.ALPHABETICAL,
                     )
                     LibraryTab.ALBUMS -> AlbumsGrid(
                         albums = state.albums,
@@ -1063,7 +1060,7 @@ private fun LibraryContent(
                         header = {},
                         noMatch = noMatchMessage("albums", state.searchQuery),
                         onClearFilters = clearSearch,
-                        alphabetical = alphabetical,
+                        sectionName = albumSectionName(sorts.albums),
                     )
                     LibraryTab.DEVICE -> Unit // shown above, outside the pager
                 }
@@ -1148,8 +1145,8 @@ private fun LikedTab(
     /** Empty-state line when the search emptied the list (see [noMatchMessage]). */
     noMatch: String? = null,
     onClearFilters: () -> Unit = {},
-    /** Sorted A–Z: the scrollbar shows a letter bubble while dragged. */
-    alphabetical: Boolean = false,
+    /** Sorted by this name: the scrollbar shows its letter in a bubble while dragged ([songSectionName]). */
+    sectionName: ((Track) -> String)? = null,
 ) {
     // Sift chips: "All" plus only the origins that actually have likes.
     val sift = buildList {
@@ -1226,10 +1223,8 @@ private fun LikedTab(
         VerticalScrollbar(
             state = listState,
             // The sift row (when shown) is the one item above the likes.
-            sectionLabel = if (alphabetical) {
-                alphabeticalSectionLabel(tracks, leadingItems = if (sift.size > 2) 1 else 0) { it.title }
-            } else {
-                null
+            sectionLabel = sectionName?.let { name ->
+                alphabeticalSectionLabel(tracks, leadingItems = if (sift.size > 2) 1 else 0, name = name)
             },
         )
         // "Now playing ↑/↓" while the playing like is scrolled out of sight.
@@ -2036,8 +2031,8 @@ private fun TracksTab(
     /** Empty-state line when the search or source filter emptied the list (see [noMatchMessage]). */
     noMatch: String? = null,
     onClearFilters: () -> Unit = {},
-    /** Sorted A–Z: the scrollbar shows a letter bubble while dragged. */
-    alphabetical: Boolean = false,
+    /** Sorted by this name: the scrollbar shows its letter in a bubble while dragged ([songSectionName]). */
+    sectionName: ((Track) -> String)? = null,
     // The empty library's ways in (see LibraryEmptyState).
     onImport: () -> Unit = {},
     onOpenSync: () -> Unit = {},
@@ -2150,10 +2145,10 @@ private fun TracksTab(
         }
         VerticalScrollbar(
             state = listState,
-            // Item 0 is the recently-downloaded header. A–Z: the letter; Genre: the genre.
+            // Item 0 is the recently-downloaded header. By a name: its letter; Genre: the genre.
             sectionLabel = when {
                 genreLayout != null -> genreLayout::labelAt
-                alphabetical -> alphabeticalSectionLabel(tracks, leadingItems = 1) { it.title }
+                sectionName != null -> alphabeticalSectionLabel(tracks, leadingItems = 1, name = sectionName)
                 else -> null
             },
         )
@@ -2573,8 +2568,8 @@ private fun AlbumsGrid(
     /** Empty-state line when the search emptied the grid (see [noMatchMessage]). */
     noMatch: String? = null,
     onClearFilters: () -> Unit = {},
-    /** Sorted A–Z: the scrollbar shows a letter bubble while dragged. */
-    alphabetical: Boolean = false,
+    /** Sorted by this name: the scrollbar shows its letter in a bubble while dragged ([albumSectionName]). */
+    sectionName: ((AlbumInfo) -> String)? = null,
 ) {
     if (albums.isEmpty()) {
         Column {
@@ -2666,11 +2661,7 @@ private fun AlbumsGrid(
         VerticalScrollbar(
             state = gridState,
             // Item 0 is the header.
-            sectionLabel = if (alphabetical) {
-                alphabeticalSectionLabel(albums, leadingItems = 1) { it.name }
-            } else {
-                null
-            },
+            sectionLabel = sectionName?.let { name -> alphabeticalSectionLabel(albums, leadingItems = 1, name = name) },
         )
     }
 
