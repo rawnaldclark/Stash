@@ -566,6 +566,61 @@ class NowPlayingViewModelTrackTapTest {
         coVerify(exactly = 0) { playerRepository.startRadio(any(), any()) }
     }
 
+    @Test fun `Radio options opens the sheet on the playing song even when the button would skip it`() = runTest(dispatcher) {
+        every { musicRepository.observeTrackByYoutubeId(any()) } returns flowOf(null)
+        playerStateFlow.value = playerStateFlow.value.copy(
+            currentTrack = Track(id = 7L, title = "song", artist = "artist", youtubeId = "vid42"),
+        )
+        val vm = newViewModel(mockk(relaxed = true))
+        advanceUntilIdle()
+
+        vm.openRadioOptions()
+
+        val from = slot<com.stash.core.media.radio.RadioPick>()
+        io.mockk.verify { playerRepository.openRadioSheet(capture(from), keepCurrent = true) }
+        assertEquals(com.stash.core.media.radio.RadioPick.Song("song", "artist", "vid42"), from.captured)
+        io.mockk.verify(exactly = 0) { playerRepository.requestRadio(any(), any()) }
+    }
+
+    @Test fun `Radio options is offered only while Start radio right away is on`() = runTest(dispatcher) {
+        val atOnce = MutableStateFlow(false)
+        val vm = NowPlayingViewModel(
+            playerRepository = playerRepository,
+            musicRepository = musicRepository,
+            likeCoordinator = likeCoordinator,
+            losslessUpgrader = upgrader,
+            lyricsRepository = lyricsRepository,
+            lyricsPreference = mockk(relaxed = true),
+            nowPlayingPreference = mockk(relaxed = true),
+            lyricsSidecarWriter = mockk(relaxed = true),
+            appContext = appContext,
+            sleepTimerController = mockk(relaxed = true),
+            ytMusicApiClient = mockk(relaxed = true),
+            radioStartPreference = object : com.stash.core.data.prefs.RadioStartPreference {
+                override val atOnce = atOnce
+                override suspend fun setAtOnce(on: Boolean) { atOnce.value = on }
+            },
+        )
+        backgroundScope.launch { vm.radioStartsAtOnce.collect {} }
+        advanceUntilIdle()
+        assertEquals(false, vm.radioStartsAtOnce.value)
+
+        atOnce.value = true
+        advanceUntilIdle()
+
+        assertEquals(true, vm.radioStartsAtOnce.value)
+    }
+
+    @Test fun `the radar sweep follows a station the player is starting at once`() = runTest(dispatcher) {
+        val starting = MutableStateFlow(false)
+        every { playerRepository.radioStarting } returns starting
+        val vm = newViewModel(mockk(relaxed = true))
+
+        assertEquals(false, vm.radioStarting.value)
+        starting.value = true
+        assertEquals(true, vm.radioStarting.value)
+    }
+
     @Test fun `stopRadio delegates to the player`() = runTest(dispatcher) {
         val vm = newViewModel(mockk(relaxed = true))
         vm.stopRadio()
