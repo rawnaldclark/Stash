@@ -234,13 +234,15 @@ class MetadataEmbedder @Inject constructor(
     }
 
     /**
-     * The picture already in [audioFile], written next to it for this pass, when it is an Opus or Ogg
-     * file that has one ([OggCoverReader]); null otherwise. The caller deletes the file.
+     * The picture already in [audioFile], copied to a file in the app's cache folder for this pass
+     * (not beside the song: a process killed mid-pass leaves no stray picture in the music folder),
+     * when it is an Opus or Ogg file that has one ([OggCoverReader]); null otherwise. The caller
+     * deletes the file.
      */
     private suspend fun ownCoverToKeep(audioFile: File): File? {
         if (audioFile.extension.lowercase() !in OPUS_OGG_EXTENSIONS) return null
         val picture = OggCoverReader.read(audioFile) ?: return null
-        return File(audioFile.parent, "${audioFile.nameWithoutExtension}_owncover.jpg").apply { writeBytes(picture) }
+        return File.createTempFile("owncover_", ".jpg", context.cacheDir).apply { writeBytes(picture) }
     }
 
     /**

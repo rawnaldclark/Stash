@@ -241,7 +241,9 @@ class MetadataEmbedderRealFfmpegTest {
 
         assertTrue(coverOf(file)?.contentEquals(art.readBytes()) == true)
         assertEquals(listOf("Again"), tags(file).filter { it.first == "title" }.map { it.second })
-        assertTrue("no picture file left beside it", dir.listFiles()!!.none { it.name.contains("_owncover") })
+        val cache = ApplicationProvider.getApplicationContext<Context>().cacheDir
+        assertTrue("no picture file left behind", cache.listFiles().orEmpty().none { it.name.startsWith("owncover_") })
+        assertTrue("nothing left beside the song", dir.listFiles()!!.none { it.name.contains("owncover") })
     }
 
     @Test fun `a re-tag with a new cover writes the new one`() = runBlocking {

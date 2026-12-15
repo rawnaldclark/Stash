@@ -172,7 +172,7 @@ class DownloadManagerKeptCoverTest {
     }
 
     @Test
-    fun `no cover to be had: the song is saved and nothing is recorded`() = runBlocking {
+    fun `with no cover to be had the song is saved and nothing is recorded`() = runBlocking {
         coEvery { albumArtCache.resolveArt(any()) } returns null
 
         val result = newSubject().downloadTrack(track)
