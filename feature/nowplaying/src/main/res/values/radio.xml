@@ -39,6 +39,10 @@
     <string name="radio_url_hint">Paste an HTTPS stream URL</string>
     <string name="radio_url_help">Use a public HTTPS audio stream or HLS link.</string>
     <string name="radio_popular">Popular on Radio Browser</string>
+    <string name="radio_browse_genres">Choose a genre</string>
+    <string name="radio_browse_countries">Choose a country</string>
+    <string name="radio_browse_languages">Choose a language</string>
+    <string name="radio_no_choices">No suggestions available. Type a search above.</string>
     <string name="radio_results">Radio Browser stations</string>
     <string name="radio_directory_failed">Couldn\'t reach Radio Browser. Try again or use a stream URL.</string>
     <string name="radio_retry">Retry</string>

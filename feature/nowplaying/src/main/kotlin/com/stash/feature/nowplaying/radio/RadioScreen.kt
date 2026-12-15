@@ -14,6 +14,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
@@ -25,9 +26,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -74,6 +78,7 @@ fun RadioScreen(
     var internet by rememberSaveable { mutableStateOf(live != null) }
     var musicQuery by rememberSaveable { mutableStateOf("") }
     var stationQuery by rememberSaveable { mutableStateOf("") }
+    var pickedChoice by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(StationFilter.NAME) }
     var lookup by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf<Track?>(null) }
@@ -99,11 +104,17 @@ fun RadioScreen(
         }
     }
     var retry by remember { mutableIntStateOf(0) }
-    val stations by produceState<Results<InternetStation>>(Results.Loading, internet, filter, stationQuery, retry, solo) {
-        if (internet && solo) {
-            value = Results.Loading
-            if (stationQuery.isNotBlank()) delay(StartRadioViewModel.SEARCH_WAIT_MS)
-            value = Results.of(viewModel.stations(filter, stationQuery))
+    val browsing = filter.canBrowse && stationQuery.isBlank()
+    // Give each search its own result state so a previous filter's rows cannot be tapped while loading.
+    val directory by key(internet, solo, filter, stationQuery, retry) {
+        produceState<DirectoryResults>(DirectoryResults.Loading) {
+            if (!internet || !solo) return@produceState
+            value = if (browsing) {
+                viewModel.choices(filter)?.let { DirectoryResults.Choices(it) }
+            } else {
+                if (!pickedChoice && stationQuery.isNotBlank()) delay(StartRadioViewModel.SEARCH_WAIT_MS)
+                viewModel.stations(filter, stationQuery)?.let { DirectoryResults.Stations(it) }
+            } ?: DirectoryResults.Failed
         }
     }
 
@@ -170,34 +181,58 @@ fun RadioScreen(
 
         if (internet) {
             item("station-search") {
-                Column(Modifier.padding(horizontal = 20.dp)) {
-                    SearchField(stationQuery, { stationQuery = it }, filter.hint())
-                    Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StationFilter.entries.forEach { option ->
-                            FilterChip(
-                                selected = option == filter,
-                                onClick = {
-                                    if (option == StationFilter.URL || filter == StationFilter.URL) stationQuery = ""
-                                    filter = option
-                                },
-                                label = { Text(stringResource(option.label())) },
-                            )
+                StationSearch(
+                    filter = filter,
+                    query = stationQuery,
+                    onQuery = {
+                        stationQuery = it
+                        pickedChoice = false
+                    },
+                    onFilter = { option ->
+                        // Keep manually typed words when switching search fields. A category selection
+                        // belongs to its own list, and a pasted address must never become search text.
+                        if (pickedChoice || option == StationFilter.URL || filter == StationFilter.URL || "://" in stationQuery) {
+                            stationQuery = ""
                         }
-                    }
-                }
+                        pickedChoice = false
+                        filter = option
+                    },
+                )
             }
             if (filter != StationFilter.URL) item {
-                SectionHeader(stringResource(if (stationQuery.isBlank()) R.string.radio_popular else R.string.radio_results))
+                val heading = when {
+                    stationQuery.isNotBlank() -> R.string.radio_results
+                    filter == StationFilter.GENRE -> R.string.radio_browse_genres
+                    filter == StationFilter.COUNTRY -> R.string.radio_browse_countries
+                    filter == StationFilter.LANGUAGE -> R.string.radio_browse_languages
+                    else -> R.string.radio_popular
+                }
+                SectionHeader(stringResource(heading))
             }
-            when (val list = stations) {
-                Results.Loading -> item { Loading() }
-                Results.Failed -> item {
+            when (val list = directory) {
+                DirectoryResults.Loading -> item { Loading() }
+                DirectoryResults.Failed -> item {
                     Note(R.string.radio_directory_failed)
                     TextButton(onClick = { retry++ }, modifier = Modifier.padding(horizontal = 12.dp)) {
                         Text(stringResource(R.string.radio_retry))
                     }
                 }
-                is Results.Ready -> {
+                is DirectoryResults.Choices -> {
+                    if (list.items.isEmpty()) item { Note(R.string.radio_no_choices) }
+                    items(list.items, key = { "choice:$it" }) { choice ->
+                        ListItem(
+                            headlineContent = { Text(choice) },
+                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                            modifier = Modifier.clickable(role = Role.Button) {
+                                focus.clearFocus()
+                                pickedChoice = true
+                                stationQuery = choice
+                                scope.launch { scroll.scrollToItem(0) }
+                            },
+                        )
+                    }
+                }
+                is DirectoryResults.Stations -> {
                     if (list.items.isEmpty()) item {
                         Note(if (filter == StationFilter.URL || "://" in stationQuery) R.string.radio_url_help else R.string.radio_no_stations)
                     }
@@ -333,6 +368,46 @@ private sealed interface Results<out T> {
     data class Ready<T>(val items: List<T>) : Results<T>
     companion object {
         fun <T> of(items: List<T>?): Results<T> = if (items == null) Failed else Ready(items)
+    }
+}
+
+private sealed interface DirectoryResults {
+    data object Loading : DirectoryResults
+    data object Failed : DirectoryResults
+    data class Choices(val items: List<String>) : DirectoryResults
+    data class Stations(val items: List<InternetStation>) : DirectoryResults
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StationSearch(
+    filter: StationFilter,
+    query: String,
+    onQuery: (String) -> Unit,
+    onFilter: (StationFilter) -> Unit,
+) {
+    val requester = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        SearchField(query, onQuery, filter.hint(), Modifier.focusRequester(requester))
+        FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StationFilter.entries.forEach { option ->
+                FilterChip(
+                    selected = option == filter,
+                    onClick = {
+                        if (option != filter) onFilter(option)
+                        if (option.canBrowse) {
+                            focus.clearFocus()
+                        } else {
+                            requester.requestFocus()
+                            keyboard?.show()
+                        }
+                    },
+                    label = { Text(stringResource(option.label())) },
+                )
+            }
+        }
     }
 }
 

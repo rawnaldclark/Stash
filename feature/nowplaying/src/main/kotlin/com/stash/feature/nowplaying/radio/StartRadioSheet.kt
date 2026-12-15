@@ -371,7 +371,12 @@ private fun FullNote(state: StartRadioState) {
 
 /** The picker's online search: songs and artists from the same service the Search tab uses. */
 @Composable
-internal fun SearchField(query: String, onQuery: (String) -> Unit, hint: Int = R.string.radio_sheet_search_hint) {
+internal fun SearchField(
+    query: String,
+    onQuery: (String) -> Unit,
+    hint: Int = R.string.radio_sheet_search_hint,
+    fieldModifier: Modifier = Modifier,
+) {
     val on = MaterialTheme.colorScheme.onSurface
     val prompt = stringResource(hint)
     val keyboard = LocalSoftwareKeyboardController.current
@@ -403,7 +408,7 @@ internal fun SearchField(query: String, onQuery: (String) -> Unit, hint: Int = R
                 cursorBrush = SolidColor(on),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = prompt },
+                modifier = fieldModifier.fillMaxWidth().semantics { contentDescription = prompt },
             )
         }
         if (query.isNotEmpty()) {

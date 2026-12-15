@@ -27,6 +27,14 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+// Radio Browser mixes genres with places and other free-form tags. Keep station count order
+// within each group, with common formats first and all other returned tags still available.
+private val commonFormats = setOf(
+    "pop", "rock", "dance", "classical", "jazz", "electronic", "metal", "country", "hip hop", "hip-hop",
+    "r&b", "oldies", "reggae", "indie", "alternative", "blues", "soul", "folk", "house", "techno", "ambient",
+    "news", "sports", "talk",
+)
+
 internal sealed interface RadioSave {
     data object Liked : RadioSave
     data class Playlist(val id: Long) : RadioSave
@@ -59,6 +67,11 @@ class RadioViewModel @Inject constructor(
 
     internal suspend fun search(text: String): RadioSearchState =
         if (!connectivity.isConnected()) RadioSearchState.Offline else searchRadioPicks(api, connectivity, text)
+
+    internal suspend fun choices(filter: StationFilter) = quietly {
+        val values = directory.choices(filter)
+        if (filter == StationFilter.GENRE) values.sortedBy { it.lowercase() !in commonFormats } else values
+    }
 
     internal suspend fun stations(filter: StationFilter, query: String) = quietly { directory.search(filter, query) }
 

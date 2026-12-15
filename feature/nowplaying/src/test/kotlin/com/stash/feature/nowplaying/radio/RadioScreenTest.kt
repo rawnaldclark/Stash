@@ -4,12 +4,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import com.stash.core.media.radio.InternetStation
 import com.stash.core.media.radio.StationFilter
 import com.stash.core.model.Broadcast
@@ -18,6 +20,7 @@ import com.stash.core.ui.components.PlaylistInfo
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.NowPlayingUiState
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -39,6 +42,7 @@ class RadioScreenTest {
         every { library } returns MutableStateFlow(RadioLibrary(emptyList(), emptyList(), emptyList(), emptySet()))
         every { messages } returns MutableSharedFlow()
         coEvery { stations(any(), any()) } returns emptyList()
+        coEvery { choices(any()) } returns emptyList()
     }
 
     private fun open() {
@@ -66,6 +70,52 @@ class RadioScreenTest {
         rule.waitForIdle()
         verify { vm.tuneIn(station) }
         rule.onNodeWithText("Community sessions").assertDoesNotExist()
+    }
+
+    @Test fun `each blank category shows its own choices and tapping one lists matching stations`() {
+        val filters = listOf(
+            Triple("Genre", StationFilter.GENRE, "Jazz"),
+            Triple("Country", StationFilter.COUNTRY, "Canada"),
+            Triple("Language", StationFilter.LANGUAGE, "English"),
+        )
+        coEvery { vm.stations(StationFilter.NAME, "") } returns
+            listOf(InternetStation("Popular FM", "https://radio.example.org/top"))
+        for ((_, filter, value) in filters) {
+            coEvery { vm.choices(filter) } returns listOf(value)
+            coEvery { vm.stations(filter, value) } returns
+                listOf(InternetStation("$value FM", "https://radio.example.org/$value"))
+        }
+        open()
+        rule.onNodeWithText("Live radio").performClick()
+        rule.onNodeWithText("Popular FM").assertIsDisplayed()
+        for ((label, filter, value) in filters) {
+            rule.onNodeWithText(label).performClick()
+            rule.onNodeWithText("Popular FM").assertDoesNotExist()
+            rule.onNodeWithText(value).assertIsDisplayed().performClick()
+            rule.onNodeWithText("$value FM").assertIsDisplayed()
+            coVerify(exactly = 0) { vm.stations(filter, "") }
+        }
+        rule.onNodeWithText("Name").performClick()
+        rule.onNodeWithContentDescription("Search stations by name").assertIsFocused()
+        rule.onNodeWithText("Popular FM").assertIsDisplayed()
+    }
+
+    @Test fun `typing a name and switching filters searches the active field and clearing restores browsing`() {
+        coEvery { vm.stations(StationFilter.NAME, "Jazz") } returns listOf(InternetStation("Jazz FM", "https://fm.example.org"))
+        coEvery { vm.stations(StationFilter.GENRE, "Jazz") } returns listOf(InternetStation("Blue Note", "https://blue.example.org"))
+        coEvery { vm.choices(StationFilter.GENRE) } returns listOf("Rock")
+        open()
+        rule.onNodeWithText("Live radio").performClick()
+        rule.onNodeWithText("Name").performClick()
+        rule.onNodeWithContentDescription("Search stations by name").assertIsFocused().performTextInput("Jazz")
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("Jazz FM").assertIsDisplayed()
+        rule.onNodeWithText("Genre").performClick()
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("Jazz FM").assertDoesNotExist()
+        rule.onNodeWithText("Blue Note").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Jazz, news, sports…").performTextClearance()
+        rule.onNodeWithText("Rock").assertIsDisplayed()
     }
 
     @Test fun `find song searches the captured broadcast title and saves the confirmed version`() {

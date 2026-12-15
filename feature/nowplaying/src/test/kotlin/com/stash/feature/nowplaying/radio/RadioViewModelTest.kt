@@ -103,6 +103,11 @@ class RadioViewModelTest {
         coVerify(exactly = 0) { music.createPlaylist(any()) }
     }
 
+    @Test fun `genre browsing puts common formats ahead of place tags without dropping niche tags`() = runTest {
+        coEvery { directory.choices(StationFilter.GENRE) } returns listOf("USA", "Pop", "Chiptune", "Jazz")
+        assertThat(vm.choices(StationFilter.GENRE)).containsExactly("Pop", "Jazz", "USA", "Chiptune").inOrder()
+    }
+
     @Test fun `a directory station goes to the live player and never the song engine`() = runTest {
         val fm = InternetStation("FM", "https://radio.example.org/live")
         coEvery { directory.search(StationFilter.GENRE, "jazz") } returns listOf(fm)
