@@ -79,18 +79,23 @@ fun PossibleDuplicatesScreen(
     LaunchedEffect(state.bulkResult) {
         val result = state.bulkResult ?: return@LaunchedEffect
         viewModel.bulkResultShown()
-        val text = when {
+        val counts = when {
+            result.stopped && result.failed > 0 ->
+                context.getString(R.string.settings_duplicates_merge_all_stopped_some_failed, result.merged, result.failed)
             result.stopped -> context.getString(R.string.settings_duplicates_merge_all_stopped, result.merged)
             result.failed > 0 -> context.getString(R.string.settings_duplicates_merge_all_done_some_failed, result.merged, result.failed)
             else -> context.resources.getQuantityString(R.plurals.settings_duplicates_merge_all_done, result.merged, result.merged)
         }
+        // Then why the others didn't merge, in the words their cards use.
+        val text = (listOf(counts) + result.reasons.map { context.getString(notMergedText(it)) }).joinToString(SENTENCE_BREAK)
         snackbarHostState.showSnackbar(text)
     }
 
     if (state.confirmingAll) {
         val covered = state.mergeAllPairs
         val filesGo = covered.count { it.removesAFile }
-        val leftOut = state.pairs.size - covered.size
+        val versionWords = state.pairs.count { it.kind == DuplicateKind.VERSION_WORDS }
+        val cantMerge = state.pairs.size - versionWords - covered.size
         AlertDialog(
             onDismissRequest = viewModel::cancelMergeAll,
             title = { Text(stringResource(R.string.settings_duplicates_merge_all_title)) },
@@ -98,7 +103,8 @@ fun PossibleDuplicatesScreen(
                 val lines = buildList {
                     add(pluralStringResource(R.plurals.settings_duplicates_merge_all_text, covered.size, covered.size))
                     if (filesGo > 0) add(pluralStringResource(R.plurals.settings_duplicates_merge_all_files, filesGo, filesGo))
-                    if (leftOut > 0) add(pluralStringResource(R.plurals.settings_duplicates_merge_all_left_out, leftOut, leftOut))
+                    if (versionWords > 0) add(pluralStringResource(R.plurals.settings_duplicates_merge_all_left_out, versionWords, versionWords))
+                    if (cantMerge > 0) add(pluralStringResource(R.plurals.settings_duplicates_merge_all_cant_merge, cantMerge, cantMerge))
                 }
                 Text(lines.joinToString(DIALOG_PARAGRAPH_BREAK))
             },
@@ -190,6 +196,7 @@ fun PossibleDuplicatesScreen(
                 else -> items(state.pairs, key = { it.key }) { pair ->
                     PairCard(
                         pair = pair,
+                        whyNotMerged = state.whyNotMerged(pair),
                         working = state.bulk != null || pair.key in state.working,
                         onKeep = { viewModel.chooseKeeper(pair.key, it) },
                         onMerge = { viewModel.merge(pair.key) },
@@ -231,9 +238,11 @@ private fun MergeAllProgress(bulk: BulkProgress, onStop: () -> Unit) {
     }
 }
 
+/** One pair; [whyNotMerged], when set, is a line under the two rows saying why it is still here. */
 @Composable
 private fun PairCard(
     pair: PairUi,
+    whyNotMerged: NotMerged?,
     working: Boolean,
     onKeep: (Long) -> Unit,
     onMerge: () -> Unit,
@@ -249,6 +258,14 @@ private fun PairCard(
             )
             KeepRow(track = pair.first, keep = pair.keepId == pair.first.id, mayKeep = pair.mayKeep(pair.first.id), onKeep = onKeep)
             KeepRow(track = pair.second, keep = pair.keepId == pair.second.id, mayKeep = pair.mayKeep(pair.second.id), onKeep = onKeep)
+            whyNotMerged?.let { why ->
+                Text(
+                    text = stringResource(notMergedText(why)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.End,
@@ -314,4 +331,14 @@ private fun kindText(kind: DuplicateKind): Int = when (kind) {
     DuplicateKind.VERSION_WORDS -> R.string.settings_duplicates_kind_version_words
 }
 
+/** Why a pair isn't merging, in plain words: on its card, and after Merge all. */
+private fun notMergedText(why: NotMerged): Int = when (why) {
+    NotMerged.BACKED_UP_TWICE -> R.string.settings_duplicates_why_backed_up_twice
+    NotMerged.KEPT_FILE_MISSING -> R.string.settings_duplicates_kept_file_missing
+    NotMerged.DOWNLOADING -> R.string.settings_duplicates_why_downloading
+    NotMerged.CHANGED -> R.string.settings_duplicates_why_changed
+    NotMerged.ERROR -> R.string.settings_duplicates_why_error
+}
+
 private const val DIALOG_PARAGRAPH_BREAK = "\n\n"
+private const val SENTENCE_BREAK = " "

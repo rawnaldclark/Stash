@@ -36,6 +36,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,7 +81,7 @@ class DiffWorkerMergedAliasTest {
         val gone = row("Starting Over", youtubeId = "otherVideo1")
         val pid = playlist(MusicSource.YOUTUBE, snapshot("Starting Over", youtubeId = "otherVideo1", position = 0))
         db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(playlistId = pid, trackId = gone, position = 0))
-        assertNotNull(TrackMerger(db).merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertTrue(TrackMerger(db).merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE) is TrackMerger.Merged)
         val before = db.trackDao().getById(kept)!!
 
         buildWorker().doWork()
@@ -96,7 +97,7 @@ class DiffWorkerMergedAliasTest {
         val kept = row("Starting Over", spotifyUri = "spotify:track:album1", file = "/music/starting-over.flac")
         val gone = row("Starting Over", spotifyUri = "spotify:track:album2")
         val pid = playlist(MusicSource.SPOTIFY, snapshot("Starting Over", spotifyUri = "spotify:track:album2", position = 3))
-        assertNotNull(TrackMerger(db).merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertTrue(TrackMerger(db).merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE) is TrackMerger.Merged)
 
         buildWorker().doWork()
 

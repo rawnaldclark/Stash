@@ -133,7 +133,7 @@ class PossibleDuplicatesTest {
         val bare = f.song(youtubeId = "bareVideo01")
         val withFile = f.song(youtubeId = "fileVideo01", file = file.path)
 
-        assertEquals(PossibleDuplicates.MergeResult.Refused, duplicates.merge(keeperId = bare, otherId = withFile, confirmed = true))
+        assertEquals(PossibleDuplicates.MergeResult.Refused(MergeRefusal.ONLY_FILE), duplicates.merge(keeperId = bare, otherId = withFile, confirmed = true))
         assertTrue(file.exists())
         assertNotNull(f.row(withFile))
     }
@@ -165,7 +165,7 @@ class PossibleDuplicatesTest {
         val other = f.song(youtubeId = "otherVideo1", file = real.path)
 
         assertEquals(
-            PossibleDuplicates.MergeResult.KeptFileMissing,
+            PossibleDuplicates.MergeResult.Refused(MergeRefusal.KEPT_FILE_MISSING),
             duplicates.merge(keeperId = stale, otherId = other, confirmed = true),
         )
         assertNotNull(f.row(stale))
@@ -192,4 +192,73 @@ class PossibleDuplicatesTest {
         assertFalse(result.removedFile)
         assertTrue(shared.exists())
     }
+
+    /**
+     * The owner's "Merge all stuck at 43": every pair Merge all is offered either merges with its
+     * suggested keeper or is listed with the reason it can't, the very reason the merge then gives;
+     * so after one Merge all, nothing that looks mergeable is left. Run over a library holding every
+     * kind of row that is special to a merge.
+     */
+    @Test fun `every pair offered to merge all either merges with its suggested keeper or is listed with its reason`() = runBlocking {
+        // A download backed up to Google Drive, kept; the other row has no file.
+        val backedUpKept = f.song(title = "Song A", youtubeId = "videoA00001", file = file("a.opus"))
+        f.backUp(backedUpKept)
+        f.song(title = "Song A", youtubeId = "videoA00002")
+        // A download backed up to Google Drive, merged away into a lossless download: its backup moves.
+        val losslessB = f.song(title = "Song B", youtubeId = "videoB00001", file = file("b.flac"), format = "flac")
+        val backedUpGone = f.song(title = "Song B", youtubeId = "videoB00002", file = file("b.opus"))
+        val movedFile = f.backUp(backedUpGone)
+        // Both backed up, each to its own Drive file.
+        f.backUp(f.song(title = "Song C", youtubeId = "videoC00001", file = file("c.flac"), format = "flac"))
+        f.backUp(f.song(title = "Song C", youtubeId = "videoC00002", file = file("c.opus")))
+        // A download running for the row that would go.
+        f.song(title = "Song D", youtubeId = "videoD00001", file = file("d.opus"))
+        f.download(f.stub(title = "Song D"), com.stash.core.model.DownloadStatus.IN_PROGRESS)
+        // The suggested keeper's file is gone from the phone; the other's is there.
+        val missingE = f.song(title = "Song E", youtubeId = "videoE00001", file = java.io.File(tmp.root, "gone-e.flac").path, format = "flac")
+        val presentE = f.song(title = "Song E", youtubeId = "videoE00002", file = file("e.opus"))
+        // Never offered: a real cloud song, a local file, a flagged row, explicit against clean.
+        val cloud = f.cloudSong(title = "Song F")
+        f.stub(title = "Song F")
+        val local = f.song(title = "Song G", source = com.stash.core.model.MusicSource.LOCAL, file = file("g.mp3"))
+        f.stub(title = "Song G")
+        val flagged = f.song(title = "Song H", youtubeId = "videoH00001", file = file("h.opus"), flagged = true)
+        f.stub(title = "Song H")
+        f.song(title = "Song I", youtubeId = "videoI00001", explicit = true, file = file("i.opus"))
+        f.song(title = "Song I", youtubeId = "videoI00002", explicit = false)
+
+        val offered = duplicates.find().filter { it.kind != DuplicateKind.VERSION_WORDS }
+
+        val listed = offered.flatMap { listOf(it.keeper.id, it.other.id) }
+        assertTrue("never offered", listed.none { it == cloud || it == local || it == flagged })
+        assertEquals(listOf("Song A", "Song B", "Song C", "Song D", "Song E"), offered.map { it.keeper.title }.sorted())
+        assertEquals(
+            "the library holds every case",
+            mapOf(
+                "Song A" to null, "Song B" to null, "Song C" to MergeRefusal.BOTH_BACKED_UP,
+                "Song D" to MergeRefusal.DOWNLOAD_RUNNING, "Song E" to MergeRefusal.KEPT_FILE_MISSING,
+            ),
+            offered.associate { it.keeper.title to it.refusal(it.keeper.id) },
+        )
+        val songE = offered.single { it.keeper.title == "Song E" }
+        assertEquals(missingE, songE.keeper.id)
+        assertNull("keeping the copy that is on the phone works", songE.refusal(presentE))
+
+        // Merge all, as the screen runs it: the suggested keeper, a file removed only where it says so.
+        for (pair in offered) {
+            val result = duplicates.merge(keeperId = pair.keeper.id, otherId = pair.other.id, confirmed = pair.removesAFile)
+            when (val expected = pair.refusal(pair.keeper.id)) {
+                null -> assertTrue("${pair.keeper.title} merges, got $result", result is PossibleDuplicates.MergeResult.Merged)
+                else -> assertEquals(pair.keeper.title, PossibleDuplicates.MergeResult.Refused(expected), result)
+            }
+        }
+
+        assertEquals("the backup moved with the merge", movedFile, db.cloudDao().getItemForTrack(losslessB)?.itemId)
+        assertNotNull(db.cloudDao().getItemForTrack(backedUpKept))
+        val left = duplicates.find().filter { it.kind != DuplicateKind.VERSION_WORDS }
+        assertEquals(listOf("Song C", "Song D", "Song E"), left.map { it.keeper.title }.sorted())
+        assertTrue("whatever is left says why", left.all { it.refusal(it.keeper.id) != null })
+    }
+
+    private fun file(name: String): String = tmp.newFile(name).apply { writeBytes(ByteArray(8)) }.path
 }
