@@ -1966,8 +1966,11 @@ interface TrackDao {
      * lists ([IN_LIBRARY]) that can be streamed. A song a mix or Daily Discover found is not in the library until
      * the listener keeps it, so it is not one of these.
      */
-    @Query("SELECT * FROM tracks t WHERE t.is_downloaded = 1 OR (t.is_streamable = 1 AND " + IN_LIBRARY + ")")
-    suspend fun getStreamLibrary(): List<TrackEntity>
+    @Query(
+        "SELECT t.id, t.title, t.artist, t.lastfm_user_playcount, t.lastfm_user_loved FROM tracks t " +
+            "WHERE t.is_downloaded = 1 OR (t.is_streamable = 1 AND " + IN_LIBRARY + ")",
+    )
+    suspend fun getMixPoolStreamLibrary(): List<MixPoolTrack>
 
     /**
      * One-shot count of rows that are stream-only — present in the catalog
@@ -3376,8 +3379,8 @@ interface TrackDao {
     // ── Library candidate pool ──────────────────────────────────────────
 
     /**
-     * v0.9.15: All downloaded tracks — the candidate pool for Stash Mix
-     * recipes. The blocklist is now its own identity-keyed table
+     * v0.9.15: All downloaded tracks, as whole rows (a Stash Mix reads its
+     * candidate pool with [getMixPoolDownloaded] instead). The blocklist is now its own identity-keyed table
      * (`track_blocklist`); blocked tracks have their tracks-row hard
      * deleted by [com.stash.core.data.blocklist.BlocklistGuard.block], so
      * this query needs no AND clause to exclude them. (Renamed from
@@ -3385,6 +3388,14 @@ interface TrackDao {
      */
     @Query("SELECT * FROM tracks WHERE is_downloaded = 1")
     suspend fun getAllDownloaded(): List<TrackEntity>
+
+    /**
+     * Every downloaded song as a mix reads it ([MixPoolTrack]): the candidate pool for Stash Mix recipes.
+     * The same rows as [getAllDownloaded], five columns of them. A mix must not use [getAllDownloaded]:
+     * whole rows of a large library do not fit in memory several times over.
+     */
+    @Query("SELECT id, title, artist, lastfm_user_playcount, lastfm_user_loved FROM tracks WHERE is_downloaded = 1")
+    suspend fun getMixPoolDownloaded(): List<MixPoolTrack>
 
     // ── Protected-playlist cascade helpers ───────────────────────────────
 

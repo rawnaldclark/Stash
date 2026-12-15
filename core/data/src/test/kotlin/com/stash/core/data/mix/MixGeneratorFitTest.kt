@@ -37,7 +37,7 @@ class MixGeneratorFitTest {
         )
         coEvery { listeningEventDao.getPlayCountsSinceWithLatest(any()) } returns emptyList()
         coEvery { listeningEventDao.getTrackIdsPlayedSince(any()) } returns emptyList()
-        coEvery { trackDao.getAllDownloaded() } returns (1L..6L).map { track(it) }
+        trackDao.stubLibrary((1L..6L).map { track(it) })
         coEvery { trackTagDao.getByTracks(any()) } returns
             // 1: both, by its own tags. 2: shoegaze only. 3: dream pop only.
             own(1, "shoegaze" to 1f, "dream pop" to 0.7f, "indie" to 0.4f) +
@@ -106,8 +106,8 @@ class MixGeneratorFitTest {
             streamSwitch(streamOnly = true),
         )
         // Nothing is downloaded; the library lists songs 2 and 3.
-        coEvery { trackDao.getAllDownloaded() } returns emptyList()
-        coEvery { trackDao.getStreamLibrary() } returns listOf(track(2), track(3))
+        coEvery { trackDao.getMixPoolDownloaded() } returns emptyList()
+        trackDao.stubLibrary(listOf(track(2), track(3)), streamOnly = true)
 
         assertEquals(listOf(2L), streaming.fitsInLibrary(recipe(genres = "shoegaze")).map { it.id })
         assertEquals(emptyList<Long>(), generator.fitsInLibrary(recipe(genres = "shoegaze")).map { it.id })
