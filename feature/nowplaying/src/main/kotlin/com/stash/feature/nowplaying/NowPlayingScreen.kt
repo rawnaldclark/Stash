@@ -1169,6 +1169,8 @@ fun NowPlayingScreen(
                 zoom = fullArtZoom,
                 panDpPerS = fullArtPan.dpPerSecond,
                 solidBlend = fullArtBlend == com.stash.core.data.prefs.FullArtBlend.SOLID,
+                // Sessions: the station's name and LIVE line are small type, which needs the deeper shade.
+                topText = inSession,
             )
 
             // The raw navigation-bar inset (never consumed by the scaffold here), so the
