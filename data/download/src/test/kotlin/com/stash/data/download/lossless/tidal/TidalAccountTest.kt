@@ -42,10 +42,15 @@ class TidalAccountTest {
     }
 
     @Test
-    fun `neither the account nor a relay carrying it prints its token`() {
+    fun `an account never prints its token`() {
         val a = TidalAccount("secret-token", 1, "US", 5)
         assertThat(a.toString()).doesNotContain("secret-token")
-        assertThat(com.stash.data.download.lossless.relay.TidalRelay("https://r.example", "relay-token", account = a).toString())
-            .doesNotContain("token")
+    }
+
+    @Test
+    fun `the add-on gets the token and the country, and no country when there is none`() {
+        assertThat(TidalAccountHeaders.of(TidalAccount("t", 1, "DE", null)))
+            .containsExactly("X-Tidal-User-Token", "t", "X-Tidal-User-Country", "DE")
+        assertThat(TidalAccountHeaders.of(TidalAccount("t", 1, null, null))).containsExactly("X-Tidal-User-Token", "t")
     }
 }

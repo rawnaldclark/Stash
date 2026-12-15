@@ -1839,12 +1839,18 @@
 
     <!-- Tidal token -->
     <string name="settings_tidal_account_title">Your Tidal account</string>
-    <string name="settings_tidal_account_desc">Paste your Tidal access token to play from your own subscription instead of Stash\'s shared one. It is sent to Stash\'s Tidal relay with each Tidal request (the relay keeps nothing of it) and cannot be renewed, so you will need to paste a new one when it expires.</string>
+    <string name="settings_tidal_account_desc">Paste your Tidal access token to play from your own subscription instead of Stash\'s shared one. The token is kept encrypted on this phone, and sent to Stash\'s Tidal add-on with each Tidal request. It cannot be renewed, so you will need to paste a new one when it expires.</string>
     <string name="settings_tidal_token_label">Tidal access token</string>
     <string name="settings_tidal_token_hint">A long token that starts with eyJ</string>
     <string name="settings_tidal_account_connected">Connected (token)</string>
-    <string name="settings_tidal_account_rejected">Tidal refused your token. Paste a new one to use your own account again.</string>
+    <string name="settings_tidal_account_rejected">Tidal refused your token. Stash will try it again in a few minutes. If this keeps happening, paste a new one.</string>
     <string name="settings_tidal_account_expired">Your token has expired. Paste a new one to use your own account again.</string>
+    <string name="settings_tidal_error_empty">Paste your Tidal access token.</string>
+    <string name="settings_tidal_error_malformed">That doesn\'t look like a current Tidal access token. It is a long text starting with eyJ, and it may have expired.</string>
+    <string name="settings_tidal_error_rejected">Tidal refused that token. It may be expired or revoked.</string>
+    <string name="settings_tidal_error_no_lossless">That Tidal account has no lossless plan, so Tidal would only serve it AAC.</string>
+    <string name="settings_tidal_error_unreachable">Couldn\'t check that token. Check your connection and try again.</string>
+    <string name="settings_tidal_error_failed">Couldn\'t connect that token. Please try again.</string>
 
     <!-- Stash accounts (optional): the welcome screen. Shown over the listener's own covers. -->
     <string name="account_cd_wordmark">Stash</string>

@@ -38,6 +38,11 @@ sealed interface AddonFailure {
         val preparing: Boolean = false,
         /** A `401` with `WWW-Authenticate: BitChord`: the add-on serves only the genuine BitChord app. */
         val onlyBitChord: Boolean = false,
+        /**
+         * A `403 user_token_refused` from the first-party Tidal add-on: the listener's own Tidal token was refused. About
+         * that token, not the add-on, the install's pass or the song: it never counts against the face.
+         */
+        val userTokenRefused: Boolean = false,
     ) : AddonFailure
 
     /** No answer within the route's time (SPEC.md 3.1). */

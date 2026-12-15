@@ -386,6 +386,68 @@ class HttpAddonClientTest {
         assertThat(signer.signed).containsExactly("quota")
     }
 
+    // ------------------------------------------------------------------------------------------ a listener's own Tidal token
+
+    private val userToken = mapOf("X-Tidal-User-Token" to "eyJ.test.token", "X-Tidal-User-Country" to "DE")
+
+    @Test fun `a listener's own Tidal token goes to a first-party add-on only, on search and stream`() = runBlocking<Unit> {
+        firstParty = true
+        server.enqueue(json(flacCd))
+        server.enqueue(json("""{"tracks":[]}"""))
+        client.stream(addon(), "td:9", lossless, userHeaders = userToken)
+        client.search(addon(), "x", userHeaders = userToken)
+        for (i in 1..2) {
+            val req = server.takeRequest()
+            assertThat(req.getHeader("X-Tidal-User-Token")).isEqualTo("eyJ.test.token")
+            assertThat(req.getHeader("X-Tidal-User-Country")).isEqualTo("DE")
+        }
+        // A link the user added, or any add-on that is not Stash's own, never sees it.
+        firstParty = false
+        server.enqueue(json("""{"tracks":[]}"""))
+        client.search(addon(), "x", userHeaders = userToken)
+        val other = server.takeRequest()
+        assertThat(other.getHeader("X-Tidal-User-Token")).isNull()
+        assertThat(other.getHeader("X-Tidal-User-Country")).isNull()
+    }
+
+    @Test fun `without a listener's token nothing about one is sent`() = runBlocking<Unit> {
+        firstParty = true
+        server.enqueue(json("""{"tracks":[]}"""))
+        client.search(addon(), "x")
+        assertThat(server.takeRequest().getHeader("X-Tidal-User-Token")).isNull()
+    }
+
+    @Test fun `account check reads the answer, signs the call and carries the token`() = runBlocking<Unit> {
+        firstParty = true
+        server.enqueue(json("""{"status":"ok","userId":42,"country":"DE","quality":"HI_RES_LOSSLESS","expiresAt":2000000000}"""))
+        val r = client.accountCheck(addon(), userToken)
+        assertThat((r as AddonResult.Ok).value).isEqualTo(AccountCheck("ok", 42, "DE", "HI_RES_LOSSLESS", 2_000_000_000L))
+        val req = server.takeRequest()
+        assertThat(req.requestUrl!!.encodedPath).isEqualTo("/account/check")
+        assertThat(req.getHeader("X-Tidal-User-Token")).isEqualTo("eyJ.test.token")
+        assertThat(req.getHeader("X-Stash-Auth")).isEqualTo("sig:account")
+    }
+
+    @Test fun `account check is offered to Stash's own add-on only, and sends nothing to any other`() = runBlocking<Unit> {
+        firstParty = false
+        val r = client.accountCheck(addon(), userToken)
+        assertThat((r as AddonResult.Failed).failure).isEqualTo(AddonFailure.NotOffered)
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test fun `a 403 user_token_refused is the token's refusal, not the pass's or the face's`() = runBlocking<Unit> {
+        firstParty = true
+        server.enqueue(json("""{"error":{"code":"user_token_refused","message":"Tidal refused the token"}}""", 403))
+        val failure = (client.accountCheck(addon(), userToken) as AddonResult.Failed).failure as AddonFailure.Refused
+        assertThat(failure.userTokenRefused).isTrue()
+        assertThat(failure.code).isNotEqualTo(ErrorCode.UNAUTHORIZED)
+        // Any other 403, and a 401, are not it.
+        server.enqueue(json("""{"error":{"code":"bad_request","message":"no"}}""", 403))
+        assertThat(((client.accountCheck(addon(), userToken) as AddonResult.Failed).failure as AddonFailure.Refused).userTokenRefused).isFalse()
+        server.enqueue(json("""{"error":{"code":"unauthorized","message":"no"}}""", 401))
+        assertThat(((client.accountCheck(addon(), userToken) as AddonResult.Failed).failure as AddonFailure.Refused).userTokenRefused).isFalse()
+    }
+
     @Test fun `circuit false asks past a paused gate and tells it nothing`() = runBlocking<Unit> {
         gate.admitResult = false
         server.enqueue(json("""{"error":{"code":"unavailable","message":"busy","retryAfter":30}}""", 503))

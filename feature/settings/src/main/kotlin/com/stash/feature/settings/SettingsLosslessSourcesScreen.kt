@@ -276,7 +276,16 @@ fun SettingsLosslessSourcesScreen(
                         tidalConnectError?.let { err ->
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = err,
+                                text = stringResource(
+                                    when (err) {
+                                        SettingsViewModel.TidalConnectError.EMPTY -> R.string.settings_tidal_error_empty
+                                        SettingsViewModel.TidalConnectError.MALFORMED -> R.string.settings_tidal_error_malformed
+                                        SettingsViewModel.TidalConnectError.REJECTED -> R.string.settings_tidal_error_rejected
+                                        SettingsViewModel.TidalConnectError.NO_LOSSLESS -> R.string.settings_tidal_error_no_lossless
+                                        SettingsViewModel.TidalConnectError.UNREACHABLE -> R.string.settings_tidal_error_unreachable
+                                        SettingsViewModel.TidalConnectError.FAILED -> R.string.settings_tidal_error_failed
+                                    },
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )

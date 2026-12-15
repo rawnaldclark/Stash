@@ -26,18 +26,6 @@ const MSE_MAX_MPD_BYTES = 256 * 1024;
 // protects the one web seat from a replay loop, and a fixed seat is picked up within minutes.
 const WEB_FLAC_UNAVAILABLE_TTL = 600;
 
-// ---- Bring-your-own-account lane ---------------------------------------------------------------------------------
-// A listener's own Tidal access token (a JWT), sent per request in X-Tidal-User-Token. The relay builds a throwaway
-// seat from it instead of taking one from the pool: nothing about it is stored (no D1 row, no cache entry, no log),
-// it is never refreshed (no refresh token here: an expired or refused token is the app's cue to reconnect), and its
-// requests skip the pool's protections (daily counter, network caps, soft-open): the account is the listener's own.
-// Only X-Access-Token holders (the app) may use it. See userSeat / openUserLane below.
-const USER_TOKEN_HEADER = "X-Tidal-User-Token";
-const USER_COUNTRY_HEADER = "X-Tidal-User-Country";
-const USER_SEAT_ID = "user";
-const USER_LANE_PATH = /^\/(?:search$|account\/check$|(?:album|track)\/|stream\/)/;
-const JWT_SHAPE = /^[A-Za-z0-9_-]{8,4096}\.[A-Za-z0-9_-]{4,4096}\.[A-Za-z0-9_-]{0,4096}$/;
-
 export default {
   async scheduled(_event, env) {
     const cutoff = new Date((now() - 7 * 86400) * 1000).toISOString().slice(0, 10);
@@ -52,16 +40,6 @@ export default {
     await pruneUsage(env, now()); // the shared daily lossless counter; never throws
   },
   async fetch(request, env) {
-    const lane = await openUserLane(request, env);
-    if (!lane) return handle(request, env);
-    if (lane.denial) return lane.denial;
-    const response = await handle(request, lane.env);
-    // Tidal refused the listener's token somewhere along the way: say so (the app asks them to reconnect), not "busy".
-    return lane.seat.refused ? json({ error: "user_token_rejected" }, 401) : response;
-  },
-};
-
-async function handle(request, env) {
     const url = new URL(request.url);
     if (request.method !== "GET" && request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
     try {
@@ -87,11 +65,6 @@ async function handle(request, env) {
         if (!authorized(request, env.ACCESS_TOKEN)) return unauthorized();
         return await quotaRoute(request, env);
       }
-      if (url.pathname === "/account/check" && request.method === "GET") {
-        if (!authorized(request, env.ACCESS_TOKEN)) return unauthorized();
-        if (!env.USER_SEAT) return json({ error: "user_token_required" }, 400);
-        return await accountCheck(env);
-      }
       const path = decodeURIComponent(url.pathname);
       // A pasted Tidal link: /album/<n> and /track/<n> (td:<n> works too), behind /search's own admission.
       const catalogMatch = path.match(/^\/(album|track)\/(?:td:)?([1-9]\d{0,9})$/);
@@ -103,15 +76,13 @@ async function handle(request, env) {
       const streamMatch = path.match(/^\/stream\/(?:td:)?(\d+)$/);
       if (streamMatch && request.method === "GET") {
         if (!authorized(request, env.ACCESS_TOKEN)) return unauthorized();
-        // The web lanes (?web=1 edge, ?web=mse) run on the pool's own seats; the listener's account has no use for them.
-        if (env.USER_SEAT && (mseMode(url) || url.searchParams.get("web") === "1")) return json({ error: "bad_request" }, 400);
         const webRequest = isWebRequest(url);
         const buildDenial = appBuildDenial(request, env, webRequest);
         if (buildDenial) return buildDenial;
         if (env.TIDAL_RELAY_PAUSED === "1") return paused();
-        const caller = env.USER_SEAT ? {} : installOf(request, env, `td:${streamMatch[1]}`, !webRequest);
+        const caller = installOf(request, env, `td:${streamMatch[1]}`, !webRequest);
         if (caller.denial) return caller.denial;
-        const quota = env.USER_SEAT ? {} : await admitStream(request, env);
+        const quota = await admitStream(request, env);
         if (quota.denial) return quota.denial;
         // The daily counter, shared with the Qobuz relay. Tidal's AAC (?aac=1, ?aac=only) counts like FLAC, and past
         // the cap every mode gets the 429: no uncounted AAC after it.
@@ -123,18 +94,19 @@ async function handle(request, env) {
         const { response, upstream } = await stream(streamMatch[1], request, env, quota, aac);
         // Like Qobuz's answered-mint quota: successful streams and definitive
         // track misses count once per caller request; upstream/account failures do not.
-        if (!env.USER_SEAT && (response.status === 200 || response.status === 404)) await spendStream(request, env, quota, upstream);
+        if (response.status === 200 || response.status === 404) await spendStream(request, env, quota, upstream);
         if (standing) await meterLossless(response, standing);
         return response;
       }
-      const dashMatch = path.match(/^\/dash\/td\/(\d+(?:x\d+)?)(?:\.mpd|\/init\.mp4)$/);
+      const dashMatch = path.match(/^\/dash\/td\/(\d+)(?:\.mpd|\/init\.mp4)$/);
       if (dashMatch && request.method === "GET") return dash(request, dashMatch[1], env, url.pathname.endsWith("/init.mp4"));
       return json({ error: "not_found" }, 404);
     } catch (e) {
       console.error(`request failed: ${e?.name || "Error"}`);
       return json({ error: "upstream_unavailable" }, 503, { "Retry-After": "30" });
     }
-}
+  },
+};
 
 function paused() {
   return json({ error: "tidal_relay_paused" }, 503, { "Retry-After": "600" });
@@ -404,10 +376,10 @@ async function search(url, request, env) {
   const cached = await cachedJson(env, key);
   if (cached) return cached;
   // Cache hits are free; a miss is the only search that costs Tidal, so only a miss is metered.
-  const quota = env.USER_SEAT ? {} : await admitSearch(request, env);
+  const quota = await admitSearch(request, env);
   if (quota.denial) return quota.denial;
-  if (!env.USER_SEAT && await softOpenBlocks(env)) return busy();
-  if (!env.USER_SEAT && !await upstreamAllowed(request, env)) return busy(UPSTREAM_RL_RETRY_AFTER);
+  if (await softOpenBlocks(env)) return busy();
+  if (!await upstreamAllowed(request, env)) return busy(UPSTREAM_RL_RETRY_AFTER);
   const response = await searchUncached(query, country, request, env, () => spendSearch(env, quota));
   if (response.status === 200) await cacheJson(env, key, response, RESPONSE_CACHE_TTL);
   return response;
@@ -545,10 +517,10 @@ async function catalog(kind, id, request, env) {
   if (cached) return cached;
   // As /search: cache hits are free, and a miss is checked against the network's daily searches before any seat, for
   // all the units it may spend (an album: one per page).
-  const quota = env.USER_SEAT ? {} : await admitSearch(request, env, kind === "album" ? ALBUM_MAX_PAGES : 1);
+  const quota = await admitSearch(request, env, kind === "album" ? ALBUM_MAX_PAGES : 1);
   if (quota.denial) return quota.denial;
-  if (!env.USER_SEAT && await softOpenBlocks(env)) return busy();
-  if (!env.USER_SEAT && !await upstreamAllowed(request, env)) {
+  if (await softOpenBlocks(env)) return busy();
+  if (!await upstreamAllowed(request, env)) {
     return json({ error: "network_busy" }, 429, { "Retry-After": String(UPSTREAM_RL_RETRY_AFTER) });
   }
   const onSeat = () => spendSearch(env, quota);
@@ -730,8 +702,8 @@ async function stream(trackId, request, env, quota = {}, aac = aacMode(new URL(r
   // No live web seat at all: the player's cue to stay on AAC (a 503 would make it retry). Never cached, so a seat
   // added through /admin/seats/pkce serves on the next ask.
   if (mse && !await hasLivePkceSeat(env)) return { response: webFlacUnavailable(), upstream: false };
-  if (!env.USER_SEAT && await softOpenBlocks(env)) return { response: busy(), upstream: false };
-  if (!env.USER_SEAT && !await upstreamAllowed(request, env)) return { response: busy(UPSTREAM_RL_RETRY_AFTER), upstream: false };
+  if (await softOpenBlocks(env)) return { response: busy(), upstream: false };
+  if (!await upstreamAllowed(request, env)) return { response: busy(UPSTREAM_RL_RETRY_AFTER), upstream: false };
   const trace = {};
   const response = await streamUncached(trackId, request, env, aac, trace);
   let body;
@@ -859,8 +831,6 @@ async function streamUncached(trackId, request, env, aac = aacMode(new URL(reque
     // album whole minutes later. So it is cooled like a 5xx and the next seat asked; with none left, busy (never
     // cached) and the app asks again later. v2 refuses its own previews (v2Stream).
     if (isPreviewAnswer(info)) {
-      // The listener's own account is the only seat there is: Tidal plays it the preview, so the track is not theirs to stream.
-      if (env.USER_SEAT) return json({ error: "not_available" }, 404);
       if (previewedBy !== null && String(previewedBy) !== String(account.id)) {
         // A second, different seat with only the preview of this track: the track's preview (Tidal plays 30 s of it to
         // anyone), not a second lapsed seat. Resting seats for it would let one phone re-asking the song rest the whole
@@ -1081,7 +1051,6 @@ async function cacheDigest(value) {
 }
 
 async function cachedJson(env, key) {
-  if (env.USER_SEAT) return null; // an answer made for one listener's account is never shared, and a shared one is not theirs
   try {
     const row = await env.DB.prepare("SELECT response_json FROM tidal_response_cache WHERE cache_key=? AND expires_at>? LIMIT 1")
       .bind(key, now()).first();
@@ -1093,7 +1062,6 @@ async function cachedJson(env, key) {
 }
 
 async function cacheJson(env, key, response, ttl) {
-  if (env.USER_SEAT) return;
   try {
     const body = await response.clone().json();
     await env.DB.prepare("INSERT OR REPLACE INTO tidal_response_cache(cache_key,response_json,expires_at) VALUES(?,?,?)")
@@ -1125,8 +1093,6 @@ async function onUpstream429(env, account, endpoint) {
  * the whole pool in a few requests. Only a refresh Tidal rejects as invalid retires a seat.
  */
 async function onSessionRefused(env, account, endpoint) {
-  // The listener's own token was refused (a metadata nicety refusing it proves nothing): the request answers 401.
-  if (account.id === USER_SEAT_ID) { if (endpoint !== "metadata") account.refused = true; return; }
   console.warn(`tidal_session_refused ${JSON.stringify({ account: String(account.id).slice(-4), endpoint })}`);
   await strikeSeat(env, account);
 }
@@ -1138,7 +1104,6 @@ async function onSessionRefused(env, account, endpoint) {
  * cooldown ended more than TIDAL_429_FORGIVE_SECONDS (default 1800) ago starts again at strike 1.
  */
 async function strikeSeat(env, account) {
-  if (account.id === USER_SEAT_ID) return;
   const t = now();
   await env.DB.prepare(`UPDATE tidal_accounts SET
       strikes=CASE WHEN cooling_until<?1-?4 THEN 1 ELSE strikes+1 END,
@@ -1149,7 +1114,6 @@ async function strikeSeat(env, account) {
 }
 
 async function recordUpstream429(env, account, endpoint) {
-  if (account.id === USER_SEAT_ID) return;
   const event = {
     account: String(account.id).slice(-4),
     endpoint,
@@ -1201,7 +1165,7 @@ async function trackHires(trackId, env, request) {
       .bind(String(trackId), now() - HIRES_TTL).first();
     if (row) return row.hires === 1;
     // Over the fair share: hires stays unknown rather than refusing a stream already answered.
-    if (!env.USER_SEAT && !await upstreamAllowed(request, env)) return undefined;
+    if (!await upstreamAllowed(request, env)) return undefined;
     const seat = await takeAccount(env);
     if (!seat) return undefined;
     const account = await refreshIfNeeded(seat, env);
@@ -1275,13 +1239,10 @@ async function streamInfo(trackId, request, env, info, allowAac = false) {
     const manifestExpiry = earliestTidalExpiry(xml);
     const exp = Math.min(now() + 3600, manifestExpiry ? manifestExpiry - 30 : Number.MAX_SAFE_INTEGER);
     if (exp <= now() + STREAM_CACHE_SAFETY) return json({ error: "manifest_expired" }, 503);
-    // The listener's own account keeps its manifests apart from the pool's (`<tag>x<track>`, tag = a hash of their token),
-    // so neither can overwrite or be served the other's.
-    const manifestId = env.USER_SEAT ? `${env.USER_SEAT.tag}x${trackId}` : trackId;
     await env.DB.prepare(`INSERT OR REPLACE INTO tidal_dash_manifests(track_id,manifest_xml,init_url,expires_at) VALUES(?,?,?,?)`)
-      .bind(manifestId, xml, init, exp).run();
+      .bind(trackId, xml, init, exp).run();
     const origin = (env.PUBLIC_HOST || new URL(request.url).origin).replace(/\/$/, "");
-    const mpdPath = `/dash/td/${manifestId}.mpd`;
+    const mpdPath = `/dash/td/${trackId}.mpd`;
     const signedMpd = `${origin}${mpdPath}?exp=${exp}&sig=${await signature(dashKey(env), mpdPath, exp)}`;
     return json({ url: signedMpd, codec: "flac", container: "fmp4", manifest: "dash", bitDepth, sampleRate, bitrate: Math.max(1411, Math.floor(sampleRate * bitDepth * 2 / 1000)) });
   }
@@ -1533,7 +1494,6 @@ function capWindow(env) {
  * spare capacity, so the scarce web seats keep their gap for the web player.
  */
 async function takeAccount(env, { client = "" } = {}) {
-  if (env.USER_SEAT) return env.USER_SEAT; // the listener's own account: no pool, no caps, no pacing gap
   const { hour, day, hourly, daily } = capWindow(env);
   const t = now();
   const gapCutoff = t - positive(env.TIDAL_SEAT_MIN_GAP_SECONDS, 20);
@@ -1551,7 +1511,6 @@ async function takeAccount(env, { client = "" } = {}) {
  * upstream load and restarts the seat's gap. Never throws.
  */
 async function bumpSeat(env, id) {
-  if (id === USER_SEAT_ID) return;
   const { hour, day } = capWindow(env);
   await env.DB.prepare(`UPDATE tidal_accounts SET
       hour_n=CASE WHEN hour_key=?1 THEN hour_n+1 ELSE 1 END,hour_key=?1,
@@ -1707,12 +1666,10 @@ export function networkTag(env, network) {
 }
 
 async function coolAccount(env, id, seconds) {
-  if (id === USER_SEAT_ID) return;
   await env.DB.prepare("UPDATE tidal_accounts SET cooling_until=? WHERE id=? AND state='live'").bind(now() + seconds, id).run();
 }
 
 async function killAccount(env, id, reason) {
-  if (id === USER_SEAT_ID) return;
   await env.DB.prepare("UPDATE tidal_accounts SET state='dead',dead_reason=? WHERE id=?").bind(reason, id).run();
 }
 
@@ -1764,7 +1721,6 @@ function refreshForm(account, env) {
 }
 
 async function refreshIfNeeded(account, env) {
-  if (account.id === USER_SEAT_ID) return account; // never refreshed: Tidal's 401 is the verdict
   if (account.token_expires_at > now() + 120) return account;
   return refreshAccount(account, env);
 }
@@ -1806,74 +1762,6 @@ function tidalHeaders(accessToken, accept) {
   else headers.authorization = `Bearer ${accessToken}`;
   return headers;
 }
-/**
- * The listener's seat from the raw X-Tidal-User-Token value, or null when it is not a JWT. Pure (no clock, no network).
- * `exp` is the token's own expiry claim (epoch seconds, 0 when it has none). `tag` is 15 decimal digits of the token's
- * SHA-256, a stable namespace for the listener's DASH manifests that reveals nothing about the token. Never logged.
- */
-export async function readUserSeat(raw) {
-  if (typeof raw !== "string") return null;
-  const token = raw.trim();
-  if (token.length > 8192 || !JWT_SHAPE.test(token)) return null;
-  let claims;
-  try {
-    const b64 = token.split(".")[1].replaceAll("-", "+").replaceAll("_", "/");
-    claims = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0))));
-  } catch { return null; }
-  if (!claims || typeof claims !== "object" || Array.isArray(claims)) return null;
-  const exp = Number.isSafeInteger(claims.exp) && claims.exp > 0 ? claims.exp : 0;
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
-  let n = 0;
-  for (let i = 0; i < 6; i++) n = n * 256 + digest[i];
-  return { id: USER_SEAT_ID, access_token: token, refresh_token: null, token_expires_at: exp || now() + 3600, client: "user", generation: 0, exp, tag: String(n).padStart(15, "0"), refused: false };
-}
-
-/**
- * The listener's-own-account lane for one request: null when the request carries no X-Tidal-User-Token (or is not a
- * route that uses one), a { denial } when it must be refused, else { env, seat }: a per-request env whose USER_SEAT
- * every seat-taking path answers with instead of the pool. TIDAL_COUNTRY_CODE becomes the listener's own country
- * (X-Tidal-User-Country, from /account/check), since Tidal's catalogue and rights follow the account's country.
- */
-async function openUserLane(request, env) {
-  const raw = request.headers.get(USER_TOKEN_HEADER);
-  if (raw === null) return null;
-  if (!USER_LANE_PATH.test(new URL(request.url).pathname)) return null;
-  if (!authorized(request, env.ACCESS_TOKEN)) return { denial: unauthorized() };
-  const seat = await readUserSeat(raw);
-  if (!seat) return { denial: json({ error: "user_token_invalid" }, 401) };
-  if (seat.exp && seat.exp <= now() + 30) return { denial: json({ error: "user_token_expired" }, 401) };
-  const userEnv = { ...env, USER_SEAT: seat };
-  const country = (request.headers.get(USER_COUNTRY_HEADER) || "").toUpperCase();
-  if (/^[A-Z]{2}$/.test(country)) userEnv.TIDAL_COUNTRY_CODE = country;
-  return { env: userEnv, seat };
-}
-
-/**
- * GET /account/check: is the listener's token good, whose is it, and does the account play lossless. Answers
- * { status: "ok" | "no_lossless", userId, country, quality, expiresAt } or 401 { status: "invalid" }. `quality` is
- * Tidal's highestSoundQuality (null when the subscription lookup fails: then "ok", since nothing says otherwise).
- */
-async function accountCheck(env) {
-  const seat = env.USER_SEAT;
-  let session;
-  try { session = await tidalFetch("/sessions", seat, env); } catch { return json({ error: "upstream_unavailable" }, 503, { "Retry-After": "15" }); }
-  if (session.status === 401 || session.status === 403) return json({ status: "invalid" }, 401);
-  if (session.status === 429) return busy(60);
-  if (!session.ok) return json({ error: "upstream_error" }, 502);
-  const info = await session.json().catch(() => null);
-  const userId = info?.userId;
-  if (!Number.isSafeInteger(userId) || userId <= 0) return json({ error: "upstream_error" }, 502);
-  const country = typeof info.countryCode === "string" && /^[A-Z]{2}$/.test(info.countryCode) ? info.countryCode : null;
-  let quality = null;
-  try {
-    const sub = await tidalFetch(`/users/${userId}/subscription`, seat, env);
-    const body = sub.ok ? await sub.json().catch(() => null) : null;
-    if (typeof body?.highestSoundQuality === "string") quality = body.highestSoundQuality;
-  } catch { /* the tier is a nicety here: the answer stands without it */ }
-  const lossless = quality === null || ["LOSSLESS", "HI_RES", "HI_RES_LOSSLESS"].includes(quality);
-  return json({ status: lossless ? "ok" : "no_lossless", userId, country, quality, expiresAt: seat.exp || null });
-}
-
 function authorized(request, token) { return Boolean(token && request.headers.get("X-Access-Token") && constantTime(request.headers.get("X-Access-Token"), token)); }
 function unauthorized() { return json({ error: "unauthorized" }, 401); }
 function json(data, status = 200, extra = {}) { return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra } }); }

@@ -25,7 +25,7 @@ data class TidalAccountStatus(
     val userId: Long,
     val country: String?,
     val expiresAtSec: Long?,
-    /** Tidal or the relay refused the token: the account is not used until it is replaced. */
+    /** Tidal refused the token a moment ago: the account is paused (and tried again later), or replace the token. */
     val rejected: Boolean,
 ) {
     fun expired(nowSec: Long): Boolean = expiresAtSec != null && expiresAtSec <= nowSec + 60
@@ -36,7 +36,7 @@ interface TidalAccountSource {
     /** The account to use now: null with none connected, with the token expired, or after it was refused. */
     suspend fun usable(nowSec: Long = System.currentTimeMillis() / 1000): TidalAccount?
 
-    /** Tidal or the relay refused [token]: stop using it. A newer token that replaced it is left alone. */
+    /** The add-on says Tidal refused [token]: pause it for a while. A newer token that replaced it is left alone. */
     suspend fun markRejected(token: String)
 
     companion object {
@@ -44,5 +44,16 @@ interface TidalAccountSource {
             override suspend fun usable(nowSec: Long): TidalAccount? = null
             override suspend fun markRejected(token: String) = Unit
         }
+    }
+}
+
+/** The headers a listener's own Tidal account adds to calls to the first-party Tidal add-on. */
+object TidalAccountHeaders {
+    const val TOKEN = "X-Tidal-User-Token"
+    const val COUNTRY = "X-Tidal-User-Country"
+
+    fun of(account: TidalAccount): Map<String, String> = buildMap {
+        put(TOKEN, account.token)
+        account.country?.let { put(COUNTRY, it) }
     }
 }

@@ -661,8 +661,10 @@ class SettingsViewModel @Inject constructor(
     private val _tidalConnecting = MutableStateFlow(false)
     val tidalConnecting: StateFlow<Boolean> = _tidalConnecting
 
-    private val _tidalConnectError = MutableStateFlow<String?>(null)
-    val tidalConnectError: StateFlow<String?> = _tidalConnectError
+    private val _tidalConnectError = MutableStateFlow<TidalConnectError?>(null)
+
+    /** Why the last connect failed, as a reason the screen words from string resources (null: none). */
+    val tidalConnectError: StateFlow<TidalConnectError?> = _tidalConnectError
 
     /** Settings › Lossless sources › Check again: the last check's verdict per ROUTING row id. */
     private val _probe = MutableStateFlow<Map<String, ProbeState>>(emptyMap())
@@ -2222,7 +2224,7 @@ class SettingsViewModel @Inject constructor(
      */
     fun onConnectTidalToken(token: String, onConnected: () -> Unit = {}) {
         if (token.isBlank()) {
-            _tidalConnectError.value = "Paste your Tidal access token."
+            _tidalConnectError.value = TidalConnectError.EMPTY
             return
         }
         viewModelScope.launch {
@@ -2231,24 +2233,23 @@ class SettingsViewModel @Inject constructor(
             try {
                 when (tidalAccountConnector.connectWithToken(token)) {
                     is TidalConnectResult.Success -> onConnected()
-                    TidalConnectResult.Malformed ->
-                        _tidalConnectError.value = "That doesn't look like a current Tidal access token. It is a long text starting with eyJ, and it may have expired."
-                    TidalConnectResult.Rejected ->
-                        _tidalConnectError.value = "Tidal refused that token. It may be expired or revoked."
-                    TidalConnectResult.NoLossless ->
-                        _tidalConnectError.value = "That Tidal account has no lossless plan — Tidal would only serve it AAC."
-                    TidalConnectResult.Error ->
-                        _tidalConnectError.value = "Couldn't check that token. Check your connection and try again."
+                    TidalConnectResult.Malformed -> _tidalConnectError.value = TidalConnectError.MALFORMED
+                    TidalConnectResult.Rejected -> _tidalConnectError.value = TidalConnectError.REJECTED
+                    TidalConnectResult.NoLossless -> _tidalConnectError.value = TidalConnectError.NO_LOSSLESS
+                    TidalConnectResult.Error -> _tidalConnectError.value = TidalConnectError.UNREACHABLE
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _tidalConnectError.value = "Couldn't connect that token. Please try again."
+                _tidalConnectError.value = TidalConnectError.FAILED
             } finally {
                 _tidalConnecting.value = false
             }
         }
     }
+
+    /** Why connecting a Tidal token failed: the screen words each from string resources. */
+    enum class TidalConnectError { EMPTY, MALFORMED, REJECTED, NO_LOSSLESS, UNREACHABLE, FAILED }
 
     /** Disconnect the connected Tidal account: the Tidal rung goes back to Stash's pool. */
     fun onDisconnectTidal() {

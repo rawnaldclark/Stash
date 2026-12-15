@@ -241,6 +241,9 @@ class HttpAddonClient @Inject constructor(
         CATALOG(TimeoutsMs.CATALOG, Resource.CATALOG),
         CATALOG_GENRES(TimeoutsMs.CATALOG, Resource.CATALOG),
         QUOTA(TimeoutsMs.QUOTA, Resource.QUOTA),
+
+        /** `GET /account/check`, first-party Tidal only: not a manifest resource, never gated or counted. */
+        ACCOUNT(TimeoutsMs.QUOTA, null),
     }
 
     // ---------------------------------------------------------------------------------------------- routes
@@ -292,6 +295,7 @@ class HttpAddonClient @Inject constructor(
      */
     suspend fun search(
         addon: InstalledAddon, q: String, limit: Int = 20, paced: Boolean = false, circuit: Boolean = true,
+        userHeaders: Map<String, String> = emptyMap(),
     ): AddonResult<SearchResponse> {
         if (addon.dialect == AddonDialect.MORNYE) {
             return inProcess(addon, Route.SEARCH, paced, circuit) { mornye.search(addon, q.take(200), limit.coerceIn(1, 200)) }
@@ -299,7 +303,7 @@ class HttpAddonClient @Inject constructor(
         val opts = optionsFor(addon)
         val eclipse = addon.dialect == AddonDialect.ECLIPSE
         val params = if (eclipse) listOf("q" to q.take(200)) else listOf("q" to q.take(200), "limit" to limit.coerceIn(1, 200).toString())
-        return call(addon, Route.SEARCH, emptyList(), params, paced = paced, circuit = circuit) {
+        return call(addon, Route.SEARCH, emptyList(), params, paced = paced, circuit = circuit, userHeaders = userHeaders) {
             gateSearch(addon.manifest, if (eclipse) AddonEclipse.searchResponse(it, opts) else AddonValidator.searchResponse(it, opts))
         }
     }
@@ -355,8 +359,9 @@ class HttpAddonClient @Inject constructor(
      */
     suspend fun stream(
         addon: InstalledAddon, id: String, request: StreamRequest, paced: Boolean = false, circuit: Boolean = true,
+        userHeaders: Map<String, String> = emptyMap(),
     ): AddonResult<StreamInfo> =
-        streamLike(addon, Route.STREAM, "stream", id, request, paced, circuit)
+        streamLike(addon, Route.STREAM, "stream", id, request, paced, circuit, userHeaders)
 
     /** `GET /download/{id}` (SPEC.md 4.5): as [stream], for a file the user keeps. Paced by default. */
     suspend fun download(
@@ -428,13 +433,14 @@ class HttpAddonClient @Inject constructor(
 
     private suspend fun streamLike(
         addon: InstalledAddon, route: Route, segment: String, id: String, request: StreamRequest, paced: Boolean, circuit: Boolean,
+        userHeaders: Map<String, String> = emptyMap(),
     ): AddonResult<StreamInfo> {
         if (addon.dialect == AddonDialect.MORNYE) return mornyeStream(addon, route, id, request, paced, circuit)
         val opts = optionsFor(addon)
         val dialect = addon.dialect
         val params = if (dialect == AddonDialect.ECLIPSE) listOf("quality" to qualityParam(addon, request)) else request.queryParameters()
         val ask = suspend {
-            call(addon, route, listOf(segment, id), params, signPayload = id, paced = paced, circuit = circuit) {
+            call(addon, route, listOf(segment, id), params, signPayload = id, paced = paced, circuit = circuit, userHeaders = userHeaders) {
                 val info = when (dialect) {
                     // Never here: streamLike answered a Mornye extension above.
                     AddonDialect.MORNYE -> throw AddonContractException("/dialect", "a Mornye extension is not asked over HTTP")
@@ -603,6 +609,18 @@ class HttpAddonClient @Inject constructor(
      * `GET /quota` (SPEC.md 4.8). Signed for a first-party add-on with the payload `quota`, as the
      * Tidal relay's own `/quota` is (SPEC.md 6, informative): unsigned, it answers 401. [circuit]: as [search].
      */
+    /**
+     * `GET /account/check` on the first-party Tidal add-on, with the listener's own token in [userHeaders]: whose it is,
+     * what plan, when it expires. Signed with this install's pass like a stream. Not offered to any other add-on.
+     */
+    suspend fun accountCheck(addon: InstalledAddon, userHeaders: Map<String, String>): AddonResult<AccountCheck> {
+        if (addon.dialect != AddonDialect.V1 || !trust.isFirstParty(addon.base)) return AddonResult.Failed(AddonFailure.NotOffered)
+        return call(
+            addon, Route.ACCOUNT, listOf("account", "check"), emptyList(),
+            signPayload = "account", paced = false, circuit = false, userHeaders = userHeaders,
+        ) { AccountCheck.parse(it) }
+    }
+
     suspend fun quota(addon: InstalledAddon, circuit: Boolean = true): AddonResult<Quota> =
         call(addon, Route.QUOTA, listOf("quota"), emptyList(), signPayload = QUOTA_PAYLOAD, paced = false, circuit = circuit) {
             AddonValidator.quota(it)
@@ -622,6 +640,7 @@ class HttpAddonClient @Inject constructor(
         signPayload: String? = null,
         paced: Boolean,
         circuit: Boolean = true,
+        userHeaders: Map<String, String> = emptyMap(),
         parse: (JsonElement) -> T,
     ): AddonResult<T> {
         if (route.resource != null && !addon.offers(route.resource)) return AddonResult.Failed(AddonFailure.NotOffered)
@@ -632,7 +651,7 @@ class HttpAddonClient @Inject constructor(
         }
         val path = if (segments.isEmpty()) listOf(route.name.lowercase().replace('_', '-')) else segments
         val withSettings = params + addon.settings.map { (k, v) -> k to v }
-        val result = exchange(addon, addon.base, route, path, withSettings, signPayload, optionsFor(addon)) { element, _ -> parse(element) }
+        val result = exchange(addon, addon.base, route, path, withSettings, signPayload, optionsFor(addon), userHeaders) { element, _ -> parse(element) }
         if (circuit) report(addon.id, result)
         return result
     }
@@ -681,6 +700,7 @@ class HttpAddonClient @Inject constructor(
         params: List<Pair<String, String>>,
         signPayload: String?,
         opts: AddonValidator.Options,
+        userHeaders: Map<String, String> = emptyMap(),
         parse: (JsonElement, String) -> T,
     ): AddonResult<T> {
         val tag = "${addon?.id ?: "manifest"} ${route.name.lowercase()}"
@@ -696,6 +716,9 @@ class HttpAddonClient @Inject constructor(
         val deadline = nowMs() + route.timeoutMs
         val maxBytes = if (route == Route.MANIFEST) MANIFEST_BYTES else Limits.BODY_BYTES
         val firstParty = signPayload != null && trust.isFirstParty(base)
+        // A listener's own account token goes to Stash's own add-on only, and only to the origin it was asked of:
+        // never to a link the user added, never along a redirect to another host.
+        val userHeadersAllowed = userHeaders.isNotEmpty() && trust.isFirstParty(base)
         val client = if (opts.publicOnly) publicHttp else http
         val eclipse = addon?.dialect == AddonDialect.ECLIPSE
         var redirects = 0
@@ -712,6 +735,7 @@ class HttpAddonClient @Inject constructor(
                 if (sameOrigin && addon != null && token != null && addon.manifest.auth?.token == TokenPlacement.HEADER) {
                     builder.header(Auth.HEADER_NAME, token)
                 }
+                if (sameOrigin && userHeadersAllowed) userHeaders.forEach { (k, v) -> builder.header(k, v) }
                 val signed = sameOrigin && firstParty && signer.sign(builder, signPayload!!)
                 val remaining = deadline - nowMs()
                 if (remaining <= 0) return AddonResult.Failed(AddonFailure.Timeout)
@@ -827,6 +851,7 @@ class HttpAddonClient @Inject constructor(
             retryAfterSec = info?.retryAfter ?: header ?: topLevel,
             quota = info?.quota,
             onlyBitChord = reply.code == 401 && reply.wwwAuthenticate?.trim()?.startsWith("BitChord", ignoreCase = true) == true,
+            userTokenRefused = reply.code == 403 && reply.body?.contains(USER_TOKEN_REFUSED) == true,
         )
     }
 
@@ -910,6 +935,13 @@ class HttpAddonClient @Inject constructor(
 
         /** The first-party skew answer's header (SPEC.md 6, informative): the server's clock, epoch seconds. */
         const val SERVER_TIME_HEADER = "X-Stash-Server-Time"
+
+        /**
+         * The body code of a `403` from the first-party Tidal add-on that means the listener's own Tidal token (not the
+         * install's pass, not the song) was refused by Tidal: expired, revoked, or not an account that can play. Kept
+         * apart from `401` (which lets this install's pass go) and from `400` (a face that stops reading our calls).
+         */
+        const val USER_TOKEN_REFUSED = "user_token_refused"
 
         /** What a first-party `/quota` is signed over (SPEC.md 6, informative). */
         const val QUOTA_PAYLOAD = "quota"

@@ -58,18 +58,26 @@ class TidalAccountStore internal constructor(
         val userId: Long,
         val country: String? = null,
         val exp: Long? = null,
-        val rejected: Boolean = false,
+        /** Epoch seconds until which the account is not offered after a refusal; 0 = not refused. */
+        val rejectedUntil: Long = 0,
     )
+
+    /** The clock, epoch seconds; a seam for tests. */
+    internal var clock: () -> Long = { System.currentTimeMillis() / 1000 }
 
     private val key = stringPreferencesKey("sealed")
     private val json = Json { ignoreUnknownKeys = true }
 
     /** What Settings shows: null when no account is connected. Never carries the token. */
-    val status: Flow<TidalAccountStatus?> = store.data.map { read(it[key])?.let { s -> TidalAccountStatus(s.userId, s.country, s.exp, s.rejected) } }
+    val status: Flow<TidalAccountStatus?> = store.data.map {
+        read(it[key])?.let { s -> TidalAccountStatus(s.userId, s.country, s.exp, rejected = s.rejectedUntil > clock()) }
+    }
 
     override suspend fun usable(nowSec: Long): TidalAccount? {
         val s = read(store.data.first()[key]) ?: return null
-        if (s.rejected) return null
+        // A refusal pauses the account rather than ending it: one a track or a region caused mends itself, and a token
+        // that really is dead is simply asked about once every REJECTED_PAUSE_SEC, and refused again.
+        if (s.rejectedUntil > nowSec) return null
         val account = TidalAccount(s.token, s.userId, s.country, s.exp)
         return account.takeUnless { it.expired(nowSec) }
     }
@@ -83,8 +91,9 @@ class TidalAccountStore internal constructor(
     override suspend fun markRejected(token: String) {
         store.edit { p ->
             val s = read(p[key]) ?: return@edit
-            if (s.token != token || s.rejected) return@edit
-            p[key] = Base64.getEncoder().encodeToString(sealer.seal(json.encodeToString(Stored.serializer(), s.copy(rejected = true)).toByteArray(Charsets.UTF_8)))
+            if (s.token != token || s.rejectedUntil > clock()) return@edit
+            val paused = s.copy(rejectedUntil = clock() + REJECTED_PAUSE_SEC)
+            p[key] = Base64.getEncoder().encodeToString(sealer.seal(json.encodeToString(Stored.serializer(), paused).toByteArray(Charsets.UTF_8)))
         }
     }
 
@@ -104,7 +113,9 @@ class TidalAccountStore internal constructor(
         }
     }
 
-    private companion object {
-        const val TAG = "TidalAccountStore"
+    companion object {
+        /** How long a refused account is left alone before it is tried again. */
+        const val REJECTED_PAUSE_SEC = 15 * 60L
+        private const val TAG = "TidalAccountStore"
     }
 }

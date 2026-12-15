@@ -43,20 +43,7 @@ import okhttp3.OkHttpClient
  * server from Settings rather than the owner-hosted one from the signed config; only the
  * owner's relay gets install headers and counts the daily lossless allowance.
  */
-data class TidalRelay(
-    val base: String,
-    val token: String?,
-    val userOwned: Boolean = false,
-    /**
-     * The listener's own Tidal account, sent to this relay with every request (`X-Tidal-User-Token`) so it plays them
-     * from their subscription instead of the shared pool. Not the user's own server ([userOwned] stays false: it is
-     * still Stash's relay), but no install headers and no daily allowance, as the relay does not count it.
-     */
-    val account: com.stash.data.download.lossless.tidal.TidalAccount? = null,
-) {
-    /** Never the access token or the account's. */
-    override fun toString(): String = "TidalRelay(userOwned=$userOwned, account=${account != null})"
-}
+data class TidalRelay(val base: String, val token: String?, val userOwned: Boolean = false)
 
 /**
  * The signed runtime config. A config from before 2026-11 may still carry `relays` (the retired

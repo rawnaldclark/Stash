@@ -98,9 +98,6 @@ class SourceProbe @Inject constructor(
         if (route is TidalWires.Route.Relay && route.relay.userOwned) {
             return reachStrict(route.relay.base, route.relay.token)
         }
-        // The listener's own Tidal account: outside Stash's allowance too. It is usable while its token is (an expired or
-        // refused one is not routed at all), so there is no pool to ping.
-        if (route is TidalWires.Route.Relay && route.relay.account != null) return ProbeState.Ready
         // Stash's Tidal: the signed allowance read. False = no answer that proves the host, key and signature.
         if (!allowanceRead.refreshNow()) return ProbeState.NotAnswering
         quota.awaitLoaded()
