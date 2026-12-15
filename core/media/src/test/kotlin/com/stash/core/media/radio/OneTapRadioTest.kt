@@ -6,13 +6,14 @@ import com.stash.core.model.RadioStartResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 /**
  * A radio button with "Start radio right away" off and on ([OneTapRadio]). The presses run on the test's own
- * scheduler: nothing here waits on a clock or a thread.
+ * scheduler, in its background scope, which [runCurrent] runs (advanceUntilIdle leaves background work alone):
+ * nothing here waits on a clock or a thread.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OneTapRadioTest {
@@ -39,7 +40,7 @@ class OneTapRadioTest {
         val radio = radio()
 
         radio.press(song, keepCurrent = true)
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(sheets).containsExactly(song to true)
         assertThat(starts).isEmpty()
@@ -51,7 +52,7 @@ class OneTapRadioTest {
         val radio = radio()
 
         radio.press(song, keepCurrent = true)
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(starts).containsExactly(RadioSeed.Song("Alison", "Slowdive", "v1") to true)
         assertThat(sheets).isEmpty()
@@ -63,7 +64,7 @@ class OneTapRadioTest {
         val radio = radio()
 
         radio.press(artist, keepCurrent = false)
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(starts).containsExactly(RadioSeed.Artist("Slowdive", "UC1") to false)
         assertThat(sheets).isEmpty()
@@ -74,7 +75,7 @@ class OneTapRadioTest {
         val radio = radio()
 
         radio.press(playlist, keepCurrent = false)
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(sheets).containsExactly(playlist to false)
         assertThat(starts).isEmpty()
@@ -88,7 +89,7 @@ class OneTapRadioTest {
         for (failure in failures) {
             answer = { failure }
             radio.press(song, keepCurrent = false)
-            advanceUntilIdle()
+            runCurrent()
         }
 
         assertThat(told).containsExactlyElementsIn(failures).inOrder()
@@ -101,12 +102,12 @@ class OneTapRadioTest {
         answer = { throw IllegalStateException("engine") }
 
         radio.press(song, keepCurrent = false)
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(told).containsExactly(RadioStartResult.NoStation)
         answer = { RadioStartResult.Started }
         radio.press(artist, keepCurrent = false)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(starts).hasSize(2)
     }
 
@@ -117,22 +118,22 @@ class OneTapRadioTest {
         answer = { built.await() }
 
         radio.press(song, keepCurrent = true)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(radio.starting.value).isTrue()
 
         radio.press(artist, keepCurrent = false) // a second button, while the first station builds
         radio.press(song, keepCurrent = true) // the same one again
-        advanceUntilIdle()
+        runCurrent()
         assertThat(starts).hasSize(1)
         assertThat(sheets).isEmpty()
 
         built.complete(RadioStartResult.Started)
-        advanceUntilIdle()
+        runCurrent()
         assertThat(radio.starting.value).isFalse()
         assertThat(told).isEmpty()
 
         radio.press(artist, keepCurrent = false) // and once it is built, a press starts again
-        advanceUntilIdle()
+        runCurrent()
         assertThat(starts).hasSize(2)
     }
 
@@ -142,7 +143,7 @@ class OneTapRadioTest {
 
         radio.press(song, keepCurrent = false)
         radio.press(song, keepCurrent = false) // before the first has run at all
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(starts).hasSize(1)
     }
@@ -157,7 +158,7 @@ class OneTapRadioTest {
         )
 
         radio.press(song, keepCurrent = false)
-        advanceUntilIdle()
+        runCurrent()
 
         assertThat(sheets).containsExactly(song to false)
         assertThat(starts).isEmpty()
