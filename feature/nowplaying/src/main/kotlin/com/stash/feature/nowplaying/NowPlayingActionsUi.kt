@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Sensors
@@ -122,6 +123,8 @@ internal data class ActionVisualState(
      * strings.xml, so the screen resolves them (`cast.playOnLine`); empty only where no label shows (the editor's icon).
      */
     val castLabel: String = "",
+    /** View Artist's words, from strings.xml (`R.string.np_action_view_artist`); empty only where no label shows. */
+    val viewArtistLabel: String = "",
 ) {
 }
 
@@ -165,6 +168,7 @@ internal fun actionVisual(action: NowPlayingAction, s: ActionVisualState, pinned
     NowPlayingAction.SHARE -> ActionVisual(Icons.Default.Share, "Share song")
     NowPlayingAction.POST_TO_COMMUNITY -> ActionVisual(Icons.Default.Public, "Post to Community")
     NowPlayingAction.VIEW_ALBUM -> ActionVisual(Icons.Default.Album, "View Album")
+    NowPlayingAction.VIEW_ARTIST -> ActionVisual(Icons.Default.Person, s.viewArtistLabel)
     // Shows the speed when it isn't 1x, and Tuning when it isn't 440 (both live in its sheet).
     NowPlayingAction.PLAYBACK_SPEED -> ActionVisual(
         Icons.Default.Speed,
@@ -186,10 +190,12 @@ internal fun actionVisual(action: NowPlayingAction, s: ActionVisualState, pinned
 
 /**
  * The pin editor's name for an action: what it is, not its current state ("Radio", not "Stop radio"). Play on's is
- * `R.string.play_on_title` (the editor row reads it), so it has none here.
+ * `R.string.play_on_title` and View Artist's `R.string.np_action_view_artist` (the editor row reads them), so they
+ * have none here.
  */
 internal fun editorLabel(action: NowPlayingAction): String = when (action) {
     NowPlayingAction.CAST -> ""
+    NowPlayingAction.VIEW_ARTIST -> ""
     NowPlayingAction.RADIO -> "Radio"
     NowPlayingAction.LYRICS -> "Lyrics"
     NowPlayingAction.QUEUE -> "Queue"
@@ -653,8 +659,12 @@ private fun PinRow(
     modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
-    // Play on's name comes from strings.xml (Remote v2); the others are still words here.
-    val label = if (action == NowPlayingAction.CAST) stringResource(R.string.play_on_title) else editorLabel(action)
+    // Play on's and View Artist's names come from strings.xml; the others are still words here.
+    val label = when (action) {
+        NowPlayingAction.CAST -> stringResource(R.string.play_on_title)
+        NowPlayingAction.VIEW_ARTIST -> stringResource(R.string.np_action_view_artist)
+        else -> editorLabel(action)
+    }
     val onSurface = MaterialTheme.colorScheme.onSurface
     val pinTint by animateColorAsState(
         when {
