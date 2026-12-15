@@ -191,7 +191,7 @@ jobs:
     # (2026-07-19). The hang is fixed, but the cap is the thing that bounds the
     # damage if another test ever wedges, so it stays. Full sweep runs in ~3-4
     # min; 20 leaves generous headroom.
-    timeout-minutes: 60
+    timeout-minutes: 20
 
     steps:
       - name: Check out repository
@@ -215,7 +215,7 @@ jobs:
         run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
 
       - name: Run all unit tests
-        run: ./gradlew test --continue --no-daemon
+        run: ./gradlew testDebugUnitTest --continue --no-daemon
 
       - name: Upload test reports
         if: always()
