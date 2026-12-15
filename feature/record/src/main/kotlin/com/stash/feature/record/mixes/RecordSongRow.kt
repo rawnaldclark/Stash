@@ -250,7 +250,7 @@ internal fun menuSong(song: MixSong, cover: String?, i: Int): MenuSong = MenuSon
 /**
  * The app's song menu (core:ui `TrackOptionsSheet`, as History's rows open it) for a song of the record, wired the way a Search
  * result's is: Play next, Add to queue, Start radio and Save to playlist each find or make the song's row first
- * ([RecordSongActions]). Not here: Post to Community (it would post a song that may have no row yet), Share (its links need the
+ * ([RecordSongActions]); View Album and View Artist look the page up by the song's words (`LocalMusicPages`). Not here: Post to Community (it would post a song that may have no row yet), Share (its links need the
  * song's ids, which a history song doesn't have), Download (a record's song is never downloaded unasked), Delete.
  */
 @OptIn(ExperimentalMaterial3Api::class)
