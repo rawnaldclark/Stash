@@ -31,10 +31,11 @@
         <item quantity="other">Downloading %d songs again: they saved as short clips</item>
     </plurals>
 
-    <!-- The bottom bar's five tabs. Short: five sit side by side under their icons. -->
+    <!-- Keep the bottom bar labels short so they fit under their icons. -->
     <string name="nav_home">Home</string>
     <string name="nav_library">Library</string>
     <string name="nav_search">Search</string>
+    <string name="nav_radio">Radio</string>
     <string name="nav_sync">Sync</string>
     <string name="nav_settings">Settings</string>
 </resources>

@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.db.dao.TrackDao
-import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.prefs.RadioDepthPreference
 import com.stash.core.data.prefs.RadioEnginePreference
 import com.stash.core.data.radio.RadioEngineId
@@ -24,10 +23,7 @@ import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.feature.nowplaying.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -206,41 +202,16 @@ class StartRadioViewModel @Inject constructor(
                 return@launch
             }
             _state.update { it.copy(search = RadioSearchState.Searching) }
-            val result = coroutineScope {
-                val songs = async { quietly { api.searchSongs(text) } }
-                val all = async { quietly { api.searchAll(text) } }
-                songs.await() to all.await()
-            }
-            val (songs, all) = result
-            _state.update {
-                it.copy(
-                    search = if (songs == null && all == null) {
-                        if (connectivity.isConnected()) RadioSearchState.Failed else RadioSearchState.Offline
-                    } else {
-                        RadioSearchState.Results(songs.orEmpty().toSongPicks(), all?.toArtistPicks().orEmpty())
-                    },
-                )
-            }
+            val result = searchRadioPicks(api, connectivity, text)
+            _state.update { it.copy(search = result) }
         }
     }
 
     private suspend fun loadPicker() {
-        val recent = quietly { trackDao.getRecentlyPlayed(RECENT_SONGS).map { it.toDomain() } }.orEmpty()
-            .filter { it.title.isNotBlank() && it.artist.isNotBlank() }
-            .map { RadioPick.Song(it.title, it.artist, it.youtubeId, it.albumArtPath ?: it.albumArtUrl) }
-            .distinctBy { it.key }
-        val playlists = quietly { music.getAllPlaylists().first() }.orEmpty()
-            .filter { it.isActive && it.trackCount > 0 }
-            .map { RadioPick.Playlist(it.id, it.name, it.artUrl) }
-        val artists = quietly { music.getAllArtists().first() }.orEmpty()
-        libraryArtists = artists.map { ArtistKey.of(it.artist) }.toSet()
+        val library = radioLibrary(music, trackDao)
+        libraryArtists = library.artistKeys
         _state.update {
-            it.copy(
-                recent = recent,
-                playlists = playlists,
-                artists = artists.sortedByDescending { a -> a.trackCount }.take(ARTISTS)
-                    .map { a -> RadioPick.Artist(a.artist, artUrl = a.artUrl) },
-            )
+            it.copy(recent = library.recent, playlists = library.playlists, artists = library.artists)
         }
     }
 
@@ -361,14 +332,6 @@ class StartRadioViewModel @Inject constructor(
     }
 
     fun dismiss() = sheet.close()
-
-    private suspend inline fun <T> quietly(block: () -> T): T? = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        null
-    }
 
     companion object {
         /** The most things a station starts from: the engine weighs up to 8 seed artists, and chips past two rows crowd the sheet. */

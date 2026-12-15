@@ -41,6 +41,7 @@ Stash has no account server, but it isn't a two-service app either. This is ever
 
 ### Spotify and YouTube
 
+- **Live radio** — opening Live radio loads popular stations from Radio Browser (`de1.api.radio-browser.info`). It receives your station searches and filters. A direct stream URL goes only to the streaming hosts. When you tune in, those hosts see your IP address. **Find song** sends the title supplied by the station and your edits to YouTube Music to look up recordings. No audio is sent for identification.
 - **Spotify** (`accounts.`, `open.`, `api-partner.`, `api.spotify.com`, `www.spotify.com`, `clienttoken.spotify.com`): sign-in and library sync. Two optional features, both off by default, also write to your account: mirroring your likes, and auto-saving songs you play often to your Liked Songs.
 - **YouTube and YouTube Music** (`music.youtube.com`, `www.youtube.com`, and Google's OAuth endpoints if you use the Google sign-in): library sync, search, artist and album pages, artist photos, and the audio itself via yt-dlp. Two optional features, both off by default, also write to your account: mirroring your likes, and sending your plays to your YouTube Music history. Each play is reported to the tracking address that comes back in YouTube's player response.
 - **`m.youtube.com`**: the YouTube sign-in window.

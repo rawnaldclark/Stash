@@ -471,6 +471,8 @@ class NowPlayingViewModel @Inject constructor(
     /** Stop the active radio station. */
     fun stopRadio() = playerRepository.stopRadio()
 
+    fun stopBroadcast() = playerRepository.stopBroadcast()
+
     // ── Playback speed (session-only; lives in PlayerRepository) ──
     val playbackSpeed: StateFlow<Float> = playerRepository.playbackSpeed
 
@@ -1073,6 +1075,7 @@ class NowPlayingViewModel @Inject constructor(
                     isBuffering = state.isBuffering,
                     playWhenReady = state.playWhenReady,
                     source = state.source,
+                    broadcast = state.broadcast,
                 )
             }
         }.launchIn(viewModelScope)

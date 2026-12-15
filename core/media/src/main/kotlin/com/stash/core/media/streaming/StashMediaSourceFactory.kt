@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.media.radio.isBroadcast
 
 /**
  * Player-wide [MediaSource.Factory] that routes **only YouTube-origin streaming
@@ -300,6 +301,7 @@ class StashMediaSourceFactory(
      * stream cache, see [StreamingMediaSourceFactory.createUncachedDataSourceFactory].
      */
     fun dataSourceFactoryFor(mediaItem: MediaItem): DataSource.Factory {
+        if (mediaItem.isBroadcast) return addonSourceFactory ?: refusedDataSourceFactory
         if (mediaItem.localConfiguration?.uri?.isRefusedStream() == true) return refusedDataSourceFactory
         if (mediaItem.localConfiguration?.uri?.scheme == STASH_RESOLVE_SCHEME) return lazyDataSourceFactory
         if (mediaItem.localConfiguration?.uri?.scheme == com.stash.core.model.STASH_CLOUD_SCHEME) {
@@ -346,7 +348,7 @@ class StashMediaSourceFactory(
             "http", "https" -> {
                 val isManifest = uri.path?.endsWith(".mpd") == true || isDashStream(mediaItem)
                 if (!isManifest) return null
-                return CastDash(uri.toString(), dashHttpFor(isAddonOrigin(mediaItem)))
+                return CastDash(uri.toString(), dashHttpFor(mediaItem.isBroadcast || isAddonOrigin(mediaItem)))
             }
             else -> return null
         }
@@ -373,6 +375,9 @@ class StashMediaSourceFactory(
     }
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+        // Station directories and pasted links are untrusted. Use the same public-only HTTPS
+        // client for the initial stream, redirects and HLS segments, with the Download mode gate.
+        if (mediaItem.isBroadcast) return (addonFactory ?: refusedFactory).createMediaSource(mediaItem)
         // Placeholder items (full-timeline queue) resolve in the DataSource
         // layer — checked first because they carry no http(s) scheme for the
         // predicates below to match.

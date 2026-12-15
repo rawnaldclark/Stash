@@ -1,6 +1,7 @@
 package com.stash.core.media
 
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
@@ -12,6 +13,7 @@ import com.stash.core.data.radio.RadioStationGenerator
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.sync.TrackIdentityEvents
 import com.stash.core.media.streaming.ConnectivityMonitor
+import com.stash.core.media.radio.InternetStation
 import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrlCache
 import com.stash.core.model.RadioStartResult
@@ -23,6 +25,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
@@ -72,6 +75,46 @@ class PlayerRepositoryRadioTest {
     }
 
     private fun track(id: Long) = Track(id = id, title = "t$id", artist = "a", youtubeId = "v$id", isStreamable = true)
+
+    @org.robolectric.annotation.Config(sdk = [34])
+    @Test fun `live titles change in place and the station never becomes a library song`() = runTest {
+        every { connectivity.isConnected() } returns true
+        every { controller.deviceInfo } returns androidx.media3.common.DeviceInfo.Builder(
+            androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_LOCAL,
+        ).build()
+        val result = repo.tuneIn(InternetStation("Jazz FM", "https://radio.example.org/live")) as StreamRoutingResult.Item
+        val item = result.mediaItem
+        verify { controller.setMediaItem(item) }
+        assertThat(item.mediaMetadata.title).isNull()
+        every { controller.currentMediaItem } returns item
+        every { controller.playerError } returns null
+        for (title in listOf("A - First", "B - Next")) {
+            val meta = MediaMetadata.Builder().setTitle(title).build()
+            every { controller.mediaMetadata } returns meta
+            repo.playerListener.onMediaMetadataChanged(meta)
+            val state = repo.playerState.value
+            assertThat(state.broadcast?.station).isEqualTo("Jazz FM")
+            assertThat(state.broadcast?.nowPlaying).isEqualTo(title)
+            assertThat(state.currentTrack).isNull()
+            assertThat(state.queue).isEmpty()
+        }
+        repo.stopBroadcast()
+        verify { controller.clearMediaItems() }
+    }
+
+    @org.robolectric.annotation.Config(sdk = [34])
+    @Test fun `a live stream respects connectivity, mobile data and Download mode before changing the queue`() = runTest {
+        val station = InternetStation("FM", "https://radio.example.org/live")
+        every { connectivity.isConnected() } returns false
+        assertThat(repo.tuneIn(station)).isEqualTo(StreamRoutingResult.NoConnectivity)
+        every { connectivity.isConnected() } returns true
+        every { connectivity.isCellular() } returns true
+        every { streamingPreference.streamOnCellular } returns flowOf(false)
+        assertThat(repo.tuneIn(station)).isEqualTo(StreamRoutingResult.CellularRefused)
+        coEvery { streamingPreference.current() } returns false
+        assertThat(repo.tuneIn(station)).isEqualTo(StreamRoutingResult.DownloadMode)
+        verify(exactly = 0) { controller.setMediaItem(any()) }
+    }
 
     @Test fun `startRadio refuses in Download mode, which plays only what is on the phone`() = runTest {
         // A station is songs found online. (From 2026-09-17 to 2026-10-29 it started anyway.)
