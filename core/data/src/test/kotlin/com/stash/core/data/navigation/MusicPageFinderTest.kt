@@ -13,9 +13,15 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
@@ -23,6 +29,7 @@ import java.io.IOException
  * Where "View Artist" and "View Album" lead: the online page a lookup finds; else the library's own page when the
  * library has songs of it; else nothing (the app says it couldn't find it). Download mode never looks up.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MusicPageFinderTest {
 
     private var streamOnly = true
@@ -182,5 +189,53 @@ class MusicPageFinderTest {
     @Test fun `a song with no album opens nothing and asks nobody`() = runTest {
         assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(song.copy(album = "")))
         coVerify(exactly = 0) { api.resolveAlbum(any(), any()) }
+    }
+
+    // ── a lookup that never answers (virtual time: nothing here waits) ─────────────────────────
+
+    @Test fun `an artist lookup that never answers falls back to the library's page when its time is up`() = runTest {
+        coEvery { api.resolveArtistOfSong(any(), any()) } coAnswers { awaitCancellation() }
+        librarySongs(artist = 2, album = 0)
+
+        assertEquals(MusicPage.LibraryArtist("My Bloody Valentine"), finder.artistPage(song))
+        assertEquals(MusicPageFinder.ONLINE_LOOKUP_MS, testScheduler.currentTime)
+    }
+
+    @Test fun `an album lookup that never answers falls back the same way, to nothing when the library has none`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } coAnswers { awaitCancellation() }
+        librarySongs(artist = 0, album = 0)
+
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(song))
+        assertEquals(MusicPageFinder.ONLINE_LOOKUP_MS, testScheduler.currentTime)
+    }
+
+    @Test fun `the time limit covers the whole artist lookup, not each request`() = runTest {
+        val half = MusicPageFinder.ONLINE_LOOKUP_MS / 2
+        coEvery { api.resolveArtistOfSong(any(), any()) } coAnswers { delay(half); null }
+        coEvery { api.resolveArtist(any()) } coAnswers { delay(half + 1); mbv }
+        librarySongs(artist = 1, album = 0)
+
+        assertEquals(MusicPage.LibraryArtist("My Bloody Valentine"), finder.artistPage(song))
+    }
+
+    @Test fun `a slow answer inside the time limit still opens the online page`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } coAnswers { delay(MusicPageFinder.ONLINE_LOOKUP_MS - 1); loveless }
+        librarySongs(artist = 0, album = 1)
+
+        assertEquals(MusicPage.OnlineAlbum("MPRE_l", "Loveless", "http://c", "My Bloody Valentine"), finder.albumPage(song))
+        verify(exactly = 0) { library.getTracksByAlbum(any(), any()) }
+    }
+
+    @Test fun `a lookup cancelled by its caller stays cancelled, it is no fallback`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } coAnswers { awaitCancellation() }
+        librarySongs(artist = 0, album = 1)
+
+        val asking = launch { finder.albumPage(song) }
+        runCurrent()
+        asking.cancel()
+        runCurrent()
+
+        assertTrue(asking.isCancelled)
+        verify(exactly = 0) { library.getTracksByAlbum(any(), any()) }
     }
 }

@@ -9,6 +9,7 @@ import com.stash.core.model.SCANNED_UNKNOWN_ARTIST
 import com.stash.data.ytmusic.YTMusicApiClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -40,7 +41,7 @@ sealed interface MusicPage {
  * itself (two acts can share a name), then by name; the album by name, narrowed to its artist. When that finds nothing
  * (the phone is offline, or the catalog has no match) it falls back to the library's own page if the library lists
  * songs of it, which in Download mode means downloaded songs. In Download mode (fully offline) it never goes online:
- * straight to the library's page.
+ * straight to the library's page. A lookup that hasn't answered within [ONLINE_LOOKUP_MS] counts as finding nothing.
  *
  * A song credited to several artists opens its first act ([pageArtist]).
  */
@@ -53,7 +54,7 @@ class MusicPageFinder @Inject constructor(
     suspend fun artistPage(song: MusicPageQuery): MusicPage {
         val name = pageArtist(song.artist, song.albumArtist)
         if (name.isBlank() || name == SCANNED_UNKNOWN_ARTIST) return MusicPage.NotFound(MusicPage.Kind.ARTIST)
-        val online = if (onlineAllowed()) onlineArtist(song, name) else null
+        val online = if (onlineAllowed()) withTimeoutOrNull(ONLINE_LOOKUP_MS) { onlineArtist(song, name) } else null
         return online ?: libraryPageOr(MusicPage.LibraryArtist(name), MusicPage.Kind.ARTIST) {
             musicRepository.getTracksByArtist(name).first().isNotEmpty()
         }
@@ -64,7 +65,7 @@ class MusicPageFinder @Inject constructor(
         if (album.isEmpty()) return MusicPage.NotFound(MusicPage.Kind.ALBUM)
         // The album's own artist, else the song's: what the lookup has always been narrowed to.
         val artist = song.albumArtist.ifBlank { song.artist }.trim()
-        val online = if (onlineAllowed()) onlineAlbum(album, artist) else null
+        val online = if (onlineAllowed()) withTimeoutOrNull(ONLINE_LOOKUP_MS) { onlineAlbum(album, artist) } else null
         // The library page matches its artist by credit, so a collaboration's first act lists the whole album.
         val libraryArtist = artist.primaryArtist()
         return online ?: libraryPageOr(MusicPage.LibraryAlbum(album, libraryArtist), MusicPage.Kind.ALBUM) {
@@ -98,12 +99,24 @@ class MusicPageFinder @Inject constructor(
         return MusicPage.OnlineAlbum(found.id, found.title, found.thumbnailUrl, artist)
     }
 
-    /** [block]'s answer, or null when it failed (offline, a broken answer): the caller falls back. */
+    /**
+     * [block]'s answer, or null when it failed (offline, a broken answer): the caller falls back. A cancel goes on up,
+     * the time limit's included: [withTimeoutOrNull] turns its own into "nothing found".
+     */
     private suspend fun <T> askSafely(block: suspend () -> T?): T? = try {
         block()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         null
+    }
+
+    internal companion object {
+        /**
+         * The most the online part of a lookup may take (all its requests together). A network that never answers
+         * would otherwise leave the tap waiting for good, and every later View Artist and View Album behind it; past
+         * this the library's page opens, as when the lookup fails.
+         */
+        const val ONLINE_LOOKUP_MS = 6_000L
     }
 }
