@@ -394,6 +394,23 @@ class SessionLifeTest {
         assertThat(vm.feed.value.lines.last().who).isEqualTo("mh")
     }
 
+    @Test fun `every face the room sends back counts, however close together`() = runTest(dispatcher) {
+        // Three of this phone's own, a third of a second apart: the app drops none of them. (The room itself passes a
+        // socket one reaction a second, REACT_GAP_MS in infra/share-worker/src/listen-room.js, so taps that fast never
+        // all come back: the feed counts what the room saw, as the floaters over the cover do.)
+        state.value = room()
+        val vm = SessionLifeViewModel(controller).also { it.clock = { testScheduler.currentTime } }; runCurrent()
+        repeat(3) {
+            reactions.tryEmit(ServerMessage.Reaction("me", "k:love")); runCurrent()
+            advanceTimeBy(300); runCurrent()
+        }
+        assertThat(lines(vm)).containsExactly(FeedLine.Reacted("Rawn", "k:love", count = 3))
+        // And in one instant, after four other people's faces have shut the gate for new lines.
+        ('a'..'d').forEach { reactions.tryEmit(ServerMessage.Reaction("m$it", "k:yay")); runCurrent() }
+        repeat(3) { reactions.tryEmit(ServerMessage.Reaction("me", "k:love")); runCurrent() }
+        assertThat(lines(vm).last()).isEqualTo(FeedLine.Reacted("Rawn", "k:love", count = 6))
+    }
+
     @Test fun `faces in a private room, and after the session, add nothing to the feed`() = runTest(dispatcher) {
         state.value = room(session = null)
         val vm = SessionLifeViewModel(controller); runCurrent()
