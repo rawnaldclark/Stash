@@ -43,7 +43,7 @@ internal class OneTapRadio(
         scope.launch {
             try {
                 val seed = from.toSeed()
-                if (seed == null || !quietly { atOnce() }.orFalse()) {
+                if (seed == null || quietly { atOnce() } != true) {
                     openSheet(from, keepCurrent)
                     return@launch
                 }
@@ -56,8 +56,6 @@ internal class OneTapRadio(
             }
         }
     }
-
-    private fun Boolean?.orFalse(): Boolean = this ?: false
 
     /** An unreadable switch is off, and a start that throws is a station that didn't start. */
     private suspend inline fun <T> quietly(block: () -> T): T? = try {

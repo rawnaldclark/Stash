@@ -337,7 +337,7 @@ class PlayerRepositoryRadioTest {
      * work runs first, on relaxed stores (as PlayerRepositoryAutoplayRadioTest's does), with the service up so the
      * controller stays.
      */
-    private fun pressablePlayer(atOnce: Boolean, sheet: RadioSheet): PlayerRepositoryImpl = PlayerRepositoryImpl(
+    private fun pressablePlayer(startsAtOnce: Boolean, sheet: RadioSheet): PlayerRepositoryImpl = PlayerRepositoryImpl(
         context = ApplicationProvider.getApplicationContext(),
         playbackStateStore = playbackStateStore,
         musicRepository = mockk(relaxed = true) { every { trackDeletions } returns MutableSharedFlow() },
@@ -352,7 +352,7 @@ class PlayerRepositoryRadioTest {
         playbackSessionBus = PlaybackSessionBus().apply { onServiceCreated() },
         radioSheet = sheet,
         radioStartPreference = object : RadioStartPreference {
-            override val atOnce = flowOf(atOnce)
+            override val atOnce = flowOf(startsAtOnce)
             override suspend fun setAtOnce(on: Boolean) = Unit
         },
     ).also {
@@ -368,7 +368,7 @@ class PlayerRepositoryRadioTest {
 
     @Test fun `a radio button opens the sheet when Start radio right away is off`() = runTest {
         val sheet = RadioSheet()
-        val player = pressablePlayer(atOnce = false, sheet = sheet)
+        val player = pressablePlayer(startsAtOnce = false, sheet = sheet)
 
         player.requestRadio(pressed, keepCurrent = true)
         runMain()
@@ -379,7 +379,7 @@ class PlayerRepositoryRadioTest {
 
     @Test fun `with Start radio right away on, a radio button starts the station at once and opens no sheet`() = runTest {
         val sheet = RadioSheet()
-        val player = pressablePlayer(atOnce = true, sheet = sheet)
+        val player = pressablePlayer(startsAtOnce = true, sheet = sheet)
         coEvery { radioGenerator.start(any()) } returns (mockk<RadioSession>(relaxed = true) to listOf(track(1), track(2)))
 
         player.requestRadio(pressed, keepCurrent = false)
@@ -393,7 +393,7 @@ class PlayerRepositoryRadioTest {
     }
 
     @Test fun `a station that didn't start is told in a toast, in the sheet's own words`() = runTest {
-        val player = pressablePlayer(atOnce = true, sheet = RadioSheet())
+        val player = pressablePlayer(startsAtOnce = true, sheet = RadioSheet())
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val messages = mutableListOf<String>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { player.userMessages.collect { messages += it } }
@@ -414,7 +414,7 @@ class PlayerRepositoryRadioTest {
 
     @Test fun `with Start radio right away on, a playlist still opens the sheet`() = runTest {
         val sheet = RadioSheet()
-        val player = pressablePlayer(atOnce = true, sheet = sheet)
+        val player = pressablePlayer(startsAtOnce = true, sheet = sheet)
         val playlist = RadioPick.Playlist(3L, "Shoegaze")
 
         player.requestRadio(playlist, keepCurrent = false)
@@ -426,7 +426,7 @@ class PlayerRepositoryRadioTest {
 
     @Test fun `presses while the station is built do nothing, and it shows as starting`() = runTest {
         val sheet = RadioSheet()
-        val player = pressablePlayer(atOnce = true, sheet = sheet)
+        val player = pressablePlayer(startsAtOnce = true, sheet = sheet)
         val built = CompletableDeferred<Pair<RadioSession, List<Track>>>()
         coEvery { radioGenerator.start(any()) } coAnswers { built.await() }
 
@@ -445,7 +445,7 @@ class PlayerRepositoryRadioTest {
 
     @Test fun `the sheet opens by itself whatever the switch says`() = runTest {
         val sheet = RadioSheet()
-        val player = pressablePlayer(atOnce = true, sheet = sheet)
+        val player = pressablePlayer(startsAtOnce = true, sheet = sheet)
 
         player.openRadioSheet(pressed, keepCurrent = true)
 

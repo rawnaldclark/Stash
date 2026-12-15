@@ -583,7 +583,7 @@ class NowPlayingViewModelTrackTapTest {
     }
 
     @Test fun `Radio options is offered only while Start radio right away is on`() = runTest(dispatcher) {
-        val atOnce = MutableStateFlow(false)
+        val saved = MutableStateFlow(false)
         val vm = NowPlayingViewModel(
             playerRepository = playerRepository,
             musicRepository = musicRepository,
@@ -597,15 +597,15 @@ class NowPlayingViewModelTrackTapTest {
             sleepTimerController = mockk(relaxed = true),
             ytMusicApiClient = mockk(relaxed = true),
             radioStartPreference = object : com.stash.core.data.prefs.RadioStartPreference {
-                override val atOnce = atOnce
-                override suspend fun setAtOnce(on: Boolean) { atOnce.value = on }
+                override val atOnce = saved
+                override suspend fun setAtOnce(on: Boolean) { saved.value = on }
             },
         )
         backgroundScope.launch { vm.radioStartsAtOnce.collect {} }
         advanceUntilIdle()
         assertEquals(false, vm.radioStartsAtOnce.value)
 
-        atOnce.value = true
+        saved.value = true
         advanceUntilIdle()
 
         assertEquals(true, vm.radioStartsAtOnce.value)
