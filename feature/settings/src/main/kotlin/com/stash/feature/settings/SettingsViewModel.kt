@@ -153,6 +153,8 @@ class SettingsViewModel @Inject constructor(
     private val autoplayRadioPreference: com.stash.core.data.prefs.AutoplayRadioPreference,
     private val radioEnginePreference: com.stash.core.data.prefs.RadioEnginePreference,
     private val radioEngines: com.stash.core.data.radio.RadioEngines,
+    private val radioStartPreference: com.stash.core.data.prefs.RadioStartPreference,
+    private val radioDepthPreference: com.stash.core.data.prefs.RadioDepthPreference,
     private val headphonePreference: com.stash.core.data.prefs.HeadphonePreference,
     private val databaseBackupManager: DatabaseBackupManager,
     private val listenBrainzPreference: com.stash.core.data.listenbrainz.ListenBrainzPreference,
@@ -512,6 +514,30 @@ class SettingsViewModel @Inject constructor(
 
     fun onRadioEngineChange(engine: com.stash.core.data.radio.RadioEngineId) {
         viewModelScope.launch { radioEnginePreference.setEngine(engine) }
+    }
+
+    /** "Start radio right away": a radio button starts the station from the saved engine and reach, no sheet. Off by default. */
+    val radioStartAtOnce: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        radioStartPreference.atOnce.stateIn(
+            viewModelScope,
+            kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
+            false,
+        )
+
+    fun onRadioStartAtOnceToggle(enabled: Boolean) {
+        viewModelScope.launch { radioStartPreference.setAtOnce(enabled) }
+    }
+
+    /** How far a Stash station reaches: the same saved choice as the Start a radio sheet's Close / Mixed / Far out. */
+    val radioReach: kotlinx.coroutines.flow.StateFlow<com.stash.core.data.radio.v2.RadioDepth> =
+        radioDepthPreference.depths.stateIn(
+            viewModelScope,
+            kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
+            com.stash.core.data.radio.v2.RadioDepth.DEFAULT,
+        )
+
+    fun onRadioReachChange(reach: com.stash.core.data.radio.v2.RadioDepth) {
+        viewModelScope.launch { radioDepthPreference.setDepth(reach) }
     }
 
     val crossfadeEnabled: kotlinx.coroutines.flow.StateFlow<Boolean> =
