@@ -89,6 +89,17 @@ data class AlbumArtPathChange(
     val path: String?,
 )
 
+/**
+ * A song as a picker's card shows it ([TrackDao.searchSongCards]): its words and its two covers, nothing else, so
+ * a search over a very large library reads a handful of short rows.
+ */
+data class SongCardRow(
+    val artist: String,
+    val title: String,
+    @androidx.room.ColumnInfo(name = "album_art_path") val albumArtPath: String?,
+    @androidx.room.ColumnInfo(name = "album_art_url") val albumArtUrl: String?,
+)
+
 /** A downloaded FLAC and the song's known length, for the one-time check for clips ([TrackDao.downloadedFlacsAfter]). */
 data class DownloadedFlacRow(
     val id: Long,
@@ -2453,6 +2464,33 @@ interface TrackDao {
         """
     )
     fun searchDownloaded(query: String): Flow<List<TrackEntity>>
+
+    /**
+     * Songs for a picker that searches while the listener types: the same songs [search] finds for [query] (the
+     * blocklist and the Download switch's rule, via [includeStreamable], are the same), without the rows whose
+     * artist or title is blank, most played first, at most [limit] of them, and only the columns a card shows.
+     * Bounded in the query itself, so a common word in a library of tens of thousands of songs still reads
+     * [limit] short rows. [query] must be a safe MATCH ([com.stash.core.data.db.ftsPrefixMatch]).
+     */
+    @Query(
+        """
+        SELECT tracks.artist AS artist, tracks.title AS title,
+               tracks.album_art_path AS album_art_path, tracks.album_art_url AS album_art_url
+        FROM tracks
+        JOIN tracks_fts ON tracks.rowid = tracks_fts.rowid
+        LEFT JOIN track_blocklist bl
+            ON bl.canonical_key = (tracks.canonical_artist || '|' || tracks.canonical_title)
+            OR (bl.spotify_uri IS NOT NULL AND bl.spotify_uri = tracks.spotify_uri)
+            OR (bl.youtube_id  IS NOT NULL AND bl.youtube_id  = tracks.youtube_id)
+        WHERE tracks_fts MATCH :query
+          AND bl.canonical_key IS NULL
+          AND (tracks.is_downloaded = 1 OR (:includeStreamable AND tracks.is_streamable = 1))
+          AND TRIM(tracks.artist) != '' AND TRIM(tracks.title) != ''
+        ORDER BY tracks.play_count DESC, tracks.title COLLATE NOCASE, tracks.id
+        LIMIT :limit
+        """
+    )
+    fun searchSongCards(query: String, includeStreamable: Boolean, limit: Int): Flow<List<SongCardRow>>
 
     // ── Count / storage queries ─────────────────────────────────────────
 

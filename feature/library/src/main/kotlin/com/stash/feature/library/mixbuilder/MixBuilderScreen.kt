@@ -25,9 +25,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,7 +40,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,6 +78,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -87,11 +93,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.stash.core.data.mix.MixRecipeForm
+import com.stash.core.data.mix.v2.Seed
 import com.stash.core.ui.ambient.atmosphereBackground
 import com.stash.core.ui.components.StashSwitch
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
 import com.stash.core.ui.theme.StashTheme
+import com.stash.feature.library.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -613,67 +621,29 @@ private fun SongsPane(state: MixBuilderUiState, vm: MixBuilderViewModel) {
             modifier = Modifier.padding(vertical = 12.dp),
         )
     } else {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-            SeedTab.entries.forEach { tab ->
-                val on = tab == state.seedTab
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .semantics { selected = on }
-                        .clickable(role = Role.Tab) { vm.setSeedTab(tab) }
-                        .padding(end = 20.dp, top = 6.dp, bottom = 4.dp),
-                ) {
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Normal),
-                        color = if (on) MaterialTheme.colorScheme.onBackground else StashTheme.extendedColors.textTertiary,
-                    )
-                    Box(
-                        Modifier
-                            .padding(top = 6.dp)
-                            .width(32.dp)
-                            .height(2.dp)
-                            .background(if (on) Color.White else Color.Transparent),
-                    )
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            if (form.seeds.isNotEmpty()) {
-                Text(
-                    text = "${form.seeds.size} of ${MixRecipeForm.MAX_SEEDS}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
+        // Picked by the same loose key picking compares, so a song spelled a little differently on another
+        // tab or in the results still shows as picked.
+        val picked = remember(form.seeds) { state.pickedKeys }
+        val onToggle: (SeedSong) -> Unit = { vm.toggleSeed(it.seed) }
+        SeedSearchBox(query = state.seedQuery, onQuery = vm::setSeedQuery, modifier = Modifier.padding(top = 8.dp))
+        if (state.seedQuery.isNotBlank()) {
+            // The results take the tabs' place; clearing the box brings the tabs back.
+            val results = state.seedResults
+            when {
+                results == null -> Spacer(Modifier.height(140.dp))
+                results.isEmpty() -> Text(
+                    text = stringResource(R.string.mix_seeds_search_none),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StashTheme.extendedColors.textTertiary,
+                    modifier = Modifier.padding(vertical = 12.dp),
                 )
+                else -> SeedSongRow(results, picked, state.seedsFull, onToggle)
             }
+        } else {
+            SeedTabs(state, onTab = vm::setSeedTab, picked = picked, onToggle = onToggle)
         }
-        val offered = state.seedSongs[state.seedTab]
-        when {
-            offered == null -> Spacer(Modifier.height(140.dp))
-            offered.isEmpty() -> Text(
-                text = "Nothing here yet.",
-                style = MaterialTheme.typography.bodySmall,
-                color = StashTheme.extendedColors.textTertiary,
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-            else -> {
-                val picked = form.seeds.mapTo(HashSet()) { it.artist to it.title }
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier
-                        .padding(top = 12.dp)
-                        .fillMaxWidth(),
-                ) {
-                    items(offered, key = { it.artist + "\u0000" + it.title }) { song ->
-                        SeedSongCard(
-                            song = song,
-                            selected = (song.artist to song.title) in picked,
-                            onClick = { vm.toggleSeed(song.seed) },
-                            modifier = Modifier.width(108.dp),
-                        )
-                    }
-                }
-            }
-        }
+        // Every pick, wherever it was made (another tab, a search, the mix being edited), with its remove.
+        PickedSongs(form.seeds, onRemove = vm::removeSeed)
     }
     PaneHeader("Yours or new", Modifier.padding(top = 12.dp))
     Segments(
@@ -681,6 +651,169 @@ private fun SongsPane(state: MixBuilderUiState, vm: MixBuilderViewModel) {
         selected = SHARES.indices.minBy { abs(SHARES[it].second - form.discoveryRatio) },
         onSelect = { vm.setDiscoveryRatio(SHARES[it].second) },
     )
+}
+
+/**
+ * The search box over the songs: the Library search box's look (a glass field with a search icon and a clear
+ * button), in this screen's field colours. Searches the listener's own songs.
+ */
+@Composable
+private fun SeedSearchBox(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+    val extendedColors = StashTheme.extendedColors
+    val keyboard = LocalSoftwareKeyboardController.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp)),
+        color = extendedColors.glassBackground,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, extendedColors.glassBorder),
+    ) {
+        TextField(
+            value = query,
+            onValueChange = onQuery,
+            placeholder = { Text(stringResource(R.string.mix_seeds_search_hint), color = extendedColors.textTertiary) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = extendedColors.textTertiary) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQuery("") }) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.mix_seeds_search_clear),
+                            tint = extendedColors.textTertiary,
+                        )
+                    }
+                }
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            colors = fieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** Most played / Recent / Liked, and the open tab's songs. */
+@Composable
+private fun SeedTabs(
+    state: MixBuilderUiState,
+    onTab: (SeedTab) -> Unit,
+    picked: Set<String>,
+    onToggle: (SeedSong) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        SeedTab.entries.forEach { tab ->
+            val on = tab == state.seedTab
+            Column(
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .semantics { selected = on }
+                    .clickable(role = Role.Tab) { onTab(tab) }
+                    .padding(end = 20.dp, top = 6.dp, bottom = 4.dp),
+            ) {
+                Text(
+                    text = tab.label,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Normal),
+                    color = if (on) MaterialTheme.colorScheme.onBackground else StashTheme.extendedColors.textTertiary,
+                )
+                Box(
+                    Modifier
+                        .padding(top = 6.dp)
+                        .width(32.dp)
+                        .height(2.dp)
+                        .background(if (on) Color.White else Color.Transparent),
+                )
+            }
+        }
+    }
+    val offered = state.seedSongs[state.seedTab]
+    when {
+        offered == null -> Spacer(Modifier.height(140.dp))
+        offered.isEmpty() -> Text(
+            text = "Nothing here yet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = StashTheme.extendedColors.textTertiary,
+            modifier = Modifier.padding(vertical = 12.dp),
+        )
+        else -> SeedSongRow(offered, picked, state.seedsFull, onToggle)
+    }
+}
+
+/**
+ * A row of song cards to pick from: a tab's songs or the search results. Sideways, so the page still scrolls as one
+ * column. With five picked ([full]), a card not picked is dimmed and can't be picked; a picked one can still come out.
+ */
+@Composable
+private fun SeedSongRow(songs: List<SeedSong>, picked: Set<String>, full: Boolean, onToggle: (SeedSong) -> Unit) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth(),
+    ) {
+        items(songs, key = { it.key }) { song ->
+            val isPicked = song.key in picked
+            SeedSongCard(
+                song = song,
+                selected = isPicked,
+                enabled = isPicked || !full,
+                onClick = { onToggle(song) },
+                modifier = Modifier.width(108.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The picks so far, as chips with a remove each, and how many of the five are used: every pick stays in sight and
+ * can come out, also one from another tab, a search, or the mix being edited. Nothing until the first pick.
+ */
+@Composable
+private fun PickedSongs(seeds: List<Seed>, onRemove: (Seed) -> Unit) {
+    if (seeds.isEmpty()) return
+    PaneHeader(stringResource(R.string.mix_seeds_picked), Modifier.padding(top = 16.dp)) {
+        Text(
+            text = stringResource(R.string.mix_seeds_picked_count, seeds.size, MixRecipeForm.MAX_SEEDS),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+        seeds.forEach { seed ->
+            // The recipe line's chip, with the radio sheet's remove: the button is the 48 dp touch target.
+            Surface(shape = RoundedCornerShape(24.dp), color = Color.White.copy(alpha = 0.12f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 18.dp)) {
+                    Column(Modifier.widthIn(max = 180.dp)) {
+                        Text(
+                            text = seed.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = seed.artist,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(onClick = { onRemove(seed) }) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.mix_seeds_remove, seed.title, seed.artist),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 // -- The footer -----------------------------------------------------------------------------------------
@@ -1000,11 +1133,15 @@ private fun GenreTileCard(
     }
 }
 
-/** One of the listener's songs, offered as a "sounds like" pick. */
+/**
+ * One of the listener's songs, offered as a "sounds like" pick. Not [enabled] (five already picked): dimmed, as the
+ * radio sheet dims a pick it can't take.
+ */
 @Composable
 private fun SeedSongCard(
     song: SeedSong,
     selected: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1012,8 +1149,8 @@ private fun SeedSongCard(
     // Not clipped: the round corner would cut the first letter of the artist's line.
     Column(
         modifier = modifier
-            .semantics { this.selected = selected }
-            .clickable(role = Role.Button, onClick = onClick),
+            .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
+            .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
     ) {
         Box(
             Modifier

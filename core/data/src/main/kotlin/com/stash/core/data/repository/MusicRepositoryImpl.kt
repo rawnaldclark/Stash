@@ -446,6 +446,15 @@ class MusicRepositoryImpl @Inject constructor(
         }.map { entities -> entities.map { it.toDomain() } }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun searchSongCards(query: String, limit: Int): Flow<List<com.stash.core.data.db.dao.SongCardRow>> {
+        val match = com.stash.core.data.db.ftsPrefixMatch(query) ?: return flowOf(emptyList())
+        // The mode's songs, as search above: Online, songs that stream too; Offline, only what is on the phone.
+        return streamingPreference.enabled.flatMapLatest { streamOnly ->
+            trackDao.searchSongCards(match, includeStreamable = streamOnly, limit = limit)
+        }
+    }
+
     override suspend fun findByYoutubeIds(videoIds: Collection<String>): List<Track> =
         videoIds.mapNotNull { trackDao.findByYoutubeId(it)?.toDomain() }
 
