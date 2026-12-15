@@ -160,7 +160,6 @@ class LibraryViewModelAlbumsTest {
         localImportCoordinator = mock { on { state } doReturn MutableStateFlow<LocalImportState>(LocalImportState.Idle) },
         streamingPreference = mock { on { enabled } doReturn flowOf(streaming) },
         flacUpgradeEnqueuer = mock(),
-        ytMusicApiClient = mock(),
         libraryPreferencesStore = mock {
             onBlocking { getSortOrder() } doReturn SortOrder.RECENT
             onBlocking { getSourceFilter() } doReturn SourceFilter.ALL

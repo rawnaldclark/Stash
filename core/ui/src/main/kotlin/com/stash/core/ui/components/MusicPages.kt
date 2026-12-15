@@ -4,6 +4,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.stash.core.common.pageArtist
 import com.stash.core.model.MusicPageQuery
 import com.stash.core.model.SCANNED_UNKNOWN_ARTIST
+import com.stash.core.model.Track
+import com.stash.core.model.toPageQuery
 
 /**
  * Opens a song's artist or album page from a menu ("View Artist", "View Album"). The app's scaffold provides one for
@@ -18,6 +20,14 @@ interface MusicPages {
 
 /** The app's [MusicPages]; null (a preview, a test) hides every View Artist and View Album entry. */
 val LocalMusicPages = staticCompositionLocalOf<MusicPages?> { null }
+
+/** A [TrackOptionsSheet]'s View Album: opens the track's album page, then [andThen] (closing the menu). Null without pages. */
+fun MusicPages?.viewAlbumOf(andThen: () -> Unit = {}): ((Track) -> Unit)? =
+    this?.let { pages -> { track -> pages.viewAlbum(track.toPageQuery()); andThen() } }
+
+/** A [TrackOptionsSheet]'s View Artist: opens the track's artist page, then [andThen] (closing the menu). Null without pages. */
+fun MusicPages?.viewArtistOf(andThen: () -> Unit = {}): ((Track) -> Unit)? =
+    this?.let { pages -> { track -> pages.viewArtist(track.toPageQuery()); andThen() } }
 
 /**
  * Whether a menu shows "View Album" and "View Artist" for a song: only when the song names one to open, and not on

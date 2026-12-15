@@ -61,4 +61,6 @@
         <item quantity="one">%1$s, %2$d song</item>
         <item quantity="other">%1$s, %2$d songs</item>
     </plurals>
+    <!-- Library > Albums, an album's long-press menu: opens the page of the album's artist. -->
+    <string name="library_album_view_artist">View Artist</string>
 </resources>

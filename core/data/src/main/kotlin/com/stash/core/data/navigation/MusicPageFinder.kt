@@ -82,9 +82,11 @@ class MusicPageFinder @Inject constructor(
         if (askSafely { hasSongs() } == true) page else MusicPage.NotFound(kind)
 
     private suspend fun onlineArtist(song: MusicPageQuery, name: String): MusicPage? {
-        // The song's own artist first; a song with no video id kept is found the way playback finds it.
+        // The song's own artist first; a song with no video id kept is found the way playback finds it. No song at all
+        // (an album's artist): by name only.
         val ofSong = askSafely {
-            val id = song.videoId?.takeIf { it.isNotBlank() } ?: ytMusicApiClient.searchCanonicalVideoId(name, song.title)
+            val id = song.videoId?.takeIf { it.isNotBlank() }
+                ?: song.title.takeIf { it.isNotBlank() }?.let { ytMusicApiClient.searchCanonicalVideoId(name, it) }
             id?.let { ytMusicApiClient.resolveArtistOfSong(it, name) }
         }
         val artist = ofSong ?: askSafely { ytMusicApiClient.resolveArtist(name) } ?: return null

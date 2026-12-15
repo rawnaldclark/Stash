@@ -116,6 +116,15 @@ class MusicPageFinderTest {
         verify { library.getTracksByArtist("Drake") }
     }
 
+    @Test fun `an album's artist, with no song to read it from, is looked up by name only`() = runTest {
+        coEvery { api.resolveArtist("My Bloody Valentine") } returns mbv
+
+        val albumOnly = MusicPageQuery(title = "", artist = "My Bloody Valentine", album = "Loveless")
+        assertEquals("UC_mbv", (finder.artistPage(albumOnly) as MusicPage.OnlineArtist).id)
+        coVerify(exactly = 0) { api.searchCanonicalVideoId(any(), any(), any()) }
+        coVerify(exactly = 0) { api.resolveArtistOfSong(any(), any()) }
+    }
+
     @Test fun `a song with no artist, or the scanner's stand-in, opens nothing and asks nobody`() = runTest {
         assertEquals(MusicPage.NotFound(MusicPage.Kind.ARTIST), finder.artistPage(song.copy(artist = " ")))
         assertEquals(MusicPage.NotFound(MusicPage.Kind.ARTIST), finder.artistPage(song.copy(artist = SCANNED_UNKNOWN_ARTIST)))
