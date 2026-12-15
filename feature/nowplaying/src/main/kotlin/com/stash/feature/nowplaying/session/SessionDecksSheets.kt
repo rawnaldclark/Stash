@@ -61,7 +61,7 @@ internal fun deckStanding(ui: DecksUi): String? = when (ui.place) {
 }
 
 /**
- * The decks card (mockup: Decks), under the crowd while the decks are open: who is on, in the order of their turns,
+ * The decks card (mockup: Decks), in the open room while the decks are open: who is on, in the order of their turns,
  * with NOW and NEXT; then the open seats and the line.
  */
 @OptIn(ExperimentalLayoutApi::class)

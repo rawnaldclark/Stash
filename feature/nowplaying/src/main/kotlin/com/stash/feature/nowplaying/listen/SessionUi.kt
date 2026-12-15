@@ -260,13 +260,13 @@ fun LivePill(pausedLocally: Boolean, accent: Color, ink: Color, onRejoin: () -> 
             modifier
                 .clip(shape)
                 .border(1.dp, accent, shape)
-                .clickable(onClickLabel = "Rejoin the room", onClick = onRejoin)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = androidx.compose.ui.res.stringResource(R.string.room_rejoin), onClick = onRejoin)
                 .padding(horizontal = 10.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Default.Refresh, contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(4.dp))
-            Text("BACK TO LIVE", style = label)
+            Text(androidx.compose.ui.res.stringResource(R.string.room_back_to_live), style = label)
         }
     } else {
         Row(
@@ -275,7 +275,7 @@ fun LivePill(pausedLocally: Boolean, accent: Color, ink: Color, onRejoin: () -> 
         ) {
             Box(Modifier.size(6.dp).background(accent, CircleShape))
             Spacer(Modifier.width(5.dp))
-            Text("LIVE", style = label)
+            Text(androidx.compose.ui.res.stringResource(R.string.room_live), style = label)
         }
     }
 }
