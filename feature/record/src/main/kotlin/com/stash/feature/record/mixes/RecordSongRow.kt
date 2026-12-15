@@ -53,6 +53,9 @@ import com.stash.core.ui.components.LocalPostToCommunity
 import com.stash.core.ui.components.PlaylistInfo
 import com.stash.core.ui.components.SaveToPlaylistSheet
 import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.theme.StashTextPrimary
 import com.stash.core.ui.theme.StashTextSecondary
@@ -254,6 +257,8 @@ internal fun menuSong(song: MixSong, cover: String?, i: Int): MenuSong = MenuSon
 @Composable
 internal fun RecordSongMenu(open: MenuSong?, actions: RecordSongActions, onDismiss: () -> Unit) {
     var saving by remember { mutableStateOf<MenuSong?>(null) }
+    // View Album / View Artist by the song's words, as any song menu opens them (a record's song may have no row).
+    val musicPages = LocalMusicPages.current
     if (open != null) {
         ModalBottomSheet(
             onDismissRequest = onDismiss,
@@ -268,6 +273,8 @@ internal fun RecordSongMenu(open: MenuSong?, actions: RecordSongActions, onDismi
                     onAddToQueue = { actions.addToQueue(open.song); onDismiss() },
                     onStartRadio = { actions.startRadio(open.song); onDismiss() },
                     onSaveToPlaylist = { saving = open; onDismiss() },
+                    onViewAlbum = musicPages.viewAlbumOf(onDismiss),
+                    onViewArtist = musicPages.viewArtistOf(onDismiss),
                     onDismiss = onDismiss,
                 )
             }

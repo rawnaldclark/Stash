@@ -1,5 +1,7 @@
 package com.stash.feature.nowplaying.ui
 
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -616,6 +618,8 @@ fun QueueBottomSheet(
     // ── Per-track options, opened over the queue by a row's ⋮ ────────────────
     // Queue-appropriate subset: Add-to-Queue and Delete are omitted (the track
     // is already queued; swipe removes it), so those rows don't render.
+    // View Album / View Artist close the queue too: the page opens behind it (the player, if open, steps aside).
+    val musicPages = com.stash.core.ui.components.LocalMusicPages.current
     menuTrack?.let { t ->
         val menuSheetState = rememberModalBottomSheetState()
         ModalBottomSheet(
@@ -631,6 +635,8 @@ fun QueueBottomSheet(
                 onDismiss = { menuTrack = null },
                 onStartRadio = onStartRadio?.let { cb -> { track: Track -> cb(track); menuTrack = null } },
                 onShare = onShare?.let { cb -> { track: Track -> cb(track); menuTrack = null } },
+                onViewAlbum = musicPages.viewAlbumOf { menuTrack = null; onDismiss() },
+                onViewArtist = musicPages.viewArtistOf { menuTrack = null; onDismiss() },
                 onDownload = onToggleDownload?.let { cb -> { track: Track -> cb(track); menuTrack = null } },
                 onRemoveDownload = onToggleDownload?.let { cb -> { track: Track -> cb(track); menuTrack = null } },
             )
