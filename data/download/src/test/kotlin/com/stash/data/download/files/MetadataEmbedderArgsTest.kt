@@ -288,6 +288,30 @@ class MetadataEmbedderArgsTest {
     }
 
     /**
+     * ffmpeg reads an Ogg file's cover comment as a picture stream, and the `.ogg` muxer takes it by default
+     * and fails. Opus and Ogg map the audio alone, after every input (with the sidecar too).
+     */
+    @Test fun `opus and ogg argv map the audio alone after every input`() {
+        val metaFile = File.createTempFile("picmeta", ".ffmetadata").apply { writeText(";FFMETADATA1\n") }
+        for (ext in listOf("opus", "ogg")) {
+            for (sidecar in listOf(null, metaFile)) {
+                val args = MetadataEmbedder.buildFfmpegArgs(
+                    audioFile = File("/tmp/in.$ext"),
+                    outputFile = File("/tmp/out.$ext"),
+                    track = Track(id = 1, title = "T", artist = "A"),
+                    albumArtFile = null,
+                    appVersion = versionProvider,
+                    opusPictureMetadataFile = sidecar,
+                )
+                val maps = args.indices.filter { args[it] == "-map" }.map { args[it + 1] }
+                assertEquals("$ext sidecar=${sidecar != null}", listOf("0:a"), maps)
+                assertTrue("-map comes after the last -i", args.indexOf("-map") > args.lastIndexOf("-i"))
+            }
+        }
+        metaFile.delete()
+    }
+
+    /**
      * A `.webm` (a remux that failed) refuses an attached picture, which failed the whole pass and left
      * YouTube's tags: it gets the tags alone, container-level, and no picture of either kind.
      */

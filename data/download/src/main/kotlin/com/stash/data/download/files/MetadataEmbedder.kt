@@ -486,6 +486,14 @@ class MetadataEmbedder @Inject constructor(
                 add("-map_metadata:s:a:0"); add("1:g")
             }
 
+            // ffmpeg reads the cover in an Ogg or Opus file's comments as a picture stream. The `.ogg` muxer
+            // takes that stream by default and cannot hold it ("Unsupported codec id", exit -22), so a re-tag
+            // of a Vorbis file that had a cover failed outright. Only the audio goes through: the cover goes
+            // back in as a comment. After every `-i`, since `-map` is an output option.
+            if (outputExt in OPUS_OGG_EXTENSIONS) {
+                add("-map"); add("0:a")
+            }
+
             add(tagFlag); add("title=${sanitize(track.title)}")
             add(tagFlag); add("artist=${sanitize(track.artist)}")
 
