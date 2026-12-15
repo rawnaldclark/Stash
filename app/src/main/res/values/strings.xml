@@ -42,4 +42,7 @@
          and no songs of it in the library either. -->
     <string name="music_page_artist_not_found">Couldn\'t find this artist</string>
     <string name="music_page_album_not_found">Couldn\'t find this album</string>
+    <!-- Shown while a View Artist / View Album lookup is taking a while; taken down when it answers. -->
+    <string name="music_page_looking_artist">Looking up the artist…</string>
+    <string name="music_page_looking_album">Looking up the album…</string>
 </resources>
