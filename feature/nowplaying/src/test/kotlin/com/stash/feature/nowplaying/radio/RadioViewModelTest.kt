@@ -8,6 +8,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.social.LikeCoordinator
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.radio.InternetStation
+import com.stash.core.media.radio.RadioFavourites
 import com.stash.core.media.radio.RadioPick
 import com.stash.core.media.radio.StationDirectory
 import com.stash.core.media.radio.StationFilter
@@ -41,7 +42,10 @@ class RadioViewModelTest {
     private val player = mockk<PlayerRepository>(relaxed = true)
     private val api = mockk<YTMusicApiClient>()
     private val directory = mockk<StationDirectory>()
-    private val vm = RadioViewModel(music, dao, player, likes, api, mockk(), directory)
+    private val favourites = mockk<RadioFavourites>(relaxUnitFun = true) {
+        every { stations } returns flowOf(emptyList())
+    }
+    private val vm = RadioViewModel(music, dao, player, likes, api, mockk(), directory, favourites)
 
     @Before fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
@@ -106,6 +110,15 @@ class RadioViewModelTest {
     @Test fun `genre browsing puts common formats ahead of place tags without dropping niche tags`() = runTest {
         coEvery { directory.choices(StationFilter.GENRE) } returns listOf("USA", "Pop", "Chiptune", "Jazz")
         assertThat(vm.choices(StationFilter.GENRE)).containsExactly("Pop", "Jazz", "USA", "Chiptune").inOrder()
+    }
+
+    @Test fun `starring a station only changes the station registry`() = runTest {
+        val station = InternetStation("City FM", "https://city.example.org/fm")
+        vm.setFavourite(station, true)
+        advanceUntilIdle()
+        coVerify { favourites.setFavourite(station, true) }
+        coVerify(exactly = 0) { player.tuneIn(any()) }
+        coVerify(exactly = 0) { likes.setLiked(any(), any()) }
     }
 
     @Test fun `a directory station goes to the live player and never the song engine`() = runTest {

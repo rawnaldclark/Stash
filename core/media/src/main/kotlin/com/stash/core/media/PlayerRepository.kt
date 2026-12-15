@@ -299,6 +299,9 @@ interface PlayerRepository {
     suspend fun tuneIn(station: com.stash.core.media.radio.InternetStation): StreamRoutingResult =
         StreamRoutingResult.NotAvailable
 
+    /** The live station, independent of the song title currently sent by the broadcaster. */
+    val currentStation: Flow<com.stash.core.media.radio.InternetStation?> get() = kotlinx.coroutines.flow.flowOf(null)
+
     fun stopBroadcast() {}
 
     /** Live label of the active station's seed (null when no station). */

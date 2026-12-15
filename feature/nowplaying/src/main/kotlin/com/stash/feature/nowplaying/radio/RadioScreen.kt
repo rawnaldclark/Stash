@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -72,6 +76,8 @@ fun RadioScreen(
     viewModel: RadioViewModel = hiltViewModel(),
 ) {
     val library by viewModel.library.collectAsStateWithLifecycle()
+    val favourites by viewModel.favourites.collectAsStateWithLifecycle(initialValue = emptyList())
+    val favouriteUrls = remember(favourites) { favourites.mapTo(mutableSetOf()) { it.url } }
     val live = player.broadcast
     val song = player.currentTrack
     val solo = LocalListenTogetherRole.current == ListenTogetherRole.NONE
@@ -104,11 +110,12 @@ fun RadioScreen(
         }
     }
     var retry by remember { mutableIntStateOf(0) }
+    val showingFavourites = filter == StationFilter.FAVOURITES
     val browsing = filter.canBrowse && stationQuery.isBlank()
     // Give each search its own result state so a previous filter's rows cannot be tapped while loading.
     val directory by key(internet, solo, filter, stationQuery, retry) {
         produceState<DirectoryResults>(DirectoryResults.Loading) {
-            if (!internet || !solo) return@produceState
+            if (!internet || !solo || showingFavourites) return@produceState
             value = if (browsing) {
                 viewModel.choices(filter)?.let { DirectoryResults.Choices(it) }
             } else {
@@ -139,7 +146,14 @@ fun RadioScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(18.dp)).padding(14.dp),
                 ) {
                     if (live != null) {
-                        Text(live.station, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        val current by viewModel.currentStation.collectAsStateWithLifecycle(initialValue = null)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(live.station, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary)
+                            current?.takeIf { it.name == live.station }?.let { station ->
+                                StationStar(station, station.url in favouriteUrls, viewModel::setFavourite)
+                            }
+                        }
                         Text(
                             when {
                                 live.failed -> stringResource(R.string.radio_stream_failed)
@@ -191,7 +205,9 @@ fun RadioScreen(
                     onFilter = { option ->
                         // Keep manually typed words when switching search fields. A category selection
                         // belongs to its own list, and a pasted address must never become search text.
-                        if (pickedChoice || option == StationFilter.URL || filter == StationFilter.URL || "://" in stationQuery) {
+                        if (pickedChoice || showingFavourites || option == StationFilter.FAVOURITES ||
+                            option == StationFilter.URL || filter == StationFilter.URL || "://" in stationQuery
+                        ) {
                             stationQuery = ""
                         }
                         pickedChoice = false
@@ -201,6 +217,7 @@ fun RadioScreen(
             }
             if (filter != StationFilter.URL) item {
                 val heading = when {
+                    showingFavourites -> R.string.radio_saved_stations
                     stationQuery.isNotBlank() -> R.string.radio_results
                     filter == StationFilter.GENRE -> R.string.radio_browse_genres
                     filter == StationFilter.COUNTRY -> R.string.radio_browse_countries
@@ -209,7 +226,15 @@ fun RadioScreen(
                 }
                 SectionHeader(stringResource(heading))
             }
-            when (val list = directory) {
+            // Favourites are searchable even when Radio Browser is unavailable. Never send the
+            // local query or a saved stream URL to the station directory.
+            val visible = if (showingFavourites) {
+                val text = stationQuery.trim()
+                DirectoryResults.Stations(favourites.filter {
+                    it.name.contains(text, ignoreCase = true) || it.detail.contains(text, ignoreCase = true)
+                })
+            } else directory
+            when (val list = visible) {
                 DirectoryResults.Loading -> item { Loading() }
                 DirectoryResults.Failed -> item {
                     Note(R.string.radio_directory_failed)
@@ -234,7 +259,12 @@ fun RadioScreen(
                 }
                 is DirectoryResults.Stations -> {
                     if (list.items.isEmpty()) item {
-                        Note(if (filter == StationFilter.URL || "://" in stationQuery) R.string.radio_url_help else R.string.radio_no_stations)
+                        Note(when {
+                            showingFavourites && favourites.isEmpty() -> R.string.radio_no_favourites
+                            showingFavourites -> R.string.radio_no_favourite_matches
+                            filter == StationFilter.URL || "://" in stationQuery -> R.string.radio_url_help
+                            else -> R.string.radio_no_stations
+                        })
                     }
                     items(list.items, key = { it.url }) { station ->
                         ListItem(
@@ -243,7 +273,12 @@ fun RadioScreen(
                                 Text(station.detail, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }),
                             leadingContent = { Icon(RadioSignal.Icon, null, tint = MaterialTheme.colorScheme.primary) },
-                            trailingContent = { Icon(Icons.Default.PlayArrow, null) },
+                            trailingContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.PlayArrow, null)
+                                    StationStar(station, station.url in favouriteUrls, viewModel::setFavourite)
+                                }
+                            },
                             modifier = Modifier.clickable(role = Role.Button) {
                                 focus.clearFocus()
                                 viewModel.tuneIn(station)
@@ -397,7 +432,7 @@ private fun StationSearch(
                     selected = option == filter,
                     onClick = {
                         if (option != filter) onFilter(option)
-                        if (option.canBrowse) {
+                        if (option.canBrowse || option == StationFilter.FAVOURITES) {
                             focus.clearFocus()
                         } else {
                             requester.requestFocus()
@@ -416,6 +451,7 @@ private fun StationFilter.label() = when (this) {
     StationFilter.GENRE -> R.string.radio_genre
     StationFilter.COUNTRY -> R.string.radio_country
     StationFilter.LANGUAGE -> R.string.radio_language
+    StationFilter.FAVOURITES -> R.string.radio_favourites
     StationFilter.URL -> R.string.radio_url
 }
 
@@ -424,7 +460,35 @@ private fun StationFilter.hint() = when (this) {
     StationFilter.GENRE -> R.string.radio_genre_hint
     StationFilter.COUNTRY -> R.string.radio_country_hint
     StationFilter.LANGUAGE -> R.string.radio_language_hint
+    StationFilter.FAVOURITES -> R.string.radio_favourites_hint
     StationFilter.URL -> R.string.radio_url_hint
+}
+
+@Composable
+private fun StationStar(
+    station: InternetStation,
+    favourite: Boolean,
+    onChange: (InternetStation, Boolean) -> Unit,
+) {
+    IconToggleButton(
+        checked = favourite,
+        onCheckedChange = { onChange(station, it) },
+        modifier = Modifier.size(48.dp),
+    ) {
+        // Keep the selected star white and visible on light themes too.
+        val contrast = favourite && MaterialTheme.colorScheme.surface.luminance() > 0.25f
+        Icon(
+            imageVector = if (favourite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+            contentDescription = stringResource(
+                if (favourite) R.string.radio_remove_favourite else R.string.radio_add_favourite,
+                station.name,
+            ),
+            tint = if (favourite) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(34.dp)
+                .background(if (contrast) Color.Black.copy(alpha = 0.62f) else Color.Transparent, CircleShape)
+                .padding(5.dp),
+        )
+    }
 }
 
 @Composable

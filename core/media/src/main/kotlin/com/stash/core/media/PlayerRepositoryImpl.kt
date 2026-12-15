@@ -2017,6 +2017,12 @@ class PlayerRepositoryImpl @Inject constructor(
         return true
     }
 
+    // A controller can omit localConfiguration. Match the original station by media ID rather than
+    // persisting stream URLs in session metadata or guessing from a possibly duplicated name.
+    private var lastTuned: Pair<String, InternetStation>? = null
+    private val _currentStation = MutableStateFlow<InternetStation?>(null)
+    override val currentStation = _currentStation.asStateFlow()
+
     override suspend fun tuneIn(station: InternetStation): StreamRoutingResult {
         if (InternetStation.direct(station.url) == null) return StreamRoutingResult.NotAvailable
         if (!streamAllowed()) return StreamRoutingResult.DownloadMode
@@ -2035,6 +2041,7 @@ class PlayerRepositoryImpl @Inject constructor(
         currentQueueTracks = emptyList()
         resetPlayHistory()
         cascadeGuard.onUserTransport()
+        lastTuned = item.mediaId to station
         controller.setMediaItem(item)
         controller.prepare()
         controller.play()
@@ -2044,6 +2051,8 @@ class PlayerRepositoryImpl @Inject constructor(
     override fun stopBroadcast() {
         val controller = controllerDeferred ?: return
         if (controller.currentMediaItem?.isBroadcast != true) return
+        lastTuned = null
+        _currentStation.value = null
         controller.stop()
         controller.clearMediaItems()
     }
@@ -4199,6 +4208,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // #462: the kept snapshot becomes a paused ghost, or the reconnect's first
             // (empty) refresh wipes it and the app reopens to "Not Playing".
             if (_playerState.value.broadcast != null) {
+                _currentStation.value = null
                 _playerState.value = PlayerState()
             } else if (_playerState.value.currentTrack != null) {
                 ghostSession = true
@@ -5122,6 +5132,7 @@ class PlayerRepositoryImpl @Inject constructor(
             ghostSession = false
         }
         val live = controller.currentMediaItem
+        _currentStation.value = lastTuned?.takeIf { it.first == live?.mediaId }?.second
         if (live?.isBroadcast == true) {
             val metadata = controller.mediaMetadata
             val failed = controller.playerError != null || controller.playbackState == Player.STATE_ENDED

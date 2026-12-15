@@ -82,7 +82,8 @@ class PlayerRepositoryRadioTest {
         every { controller.deviceInfo } returns androidx.media3.common.DeviceInfo.Builder(
             androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_LOCAL,
         ).build()
-        val result = repo.tuneIn(InternetStation("Jazz FM", "https://radio.example.org/live")) as StreamRoutingResult.Item
+        val station = InternetStation("Jazz FM", "https://radio.example.org/live", "Jazz", hls = true)
+        val result = repo.tuneIn(station) as StreamRoutingResult.Item
         val item = result.mediaItem
         verify { controller.setMediaItem(item) }
         assertThat(item.mediaMetadata.title).isNull()
@@ -93,12 +94,14 @@ class PlayerRepositoryRadioTest {
             every { controller.mediaMetadata } returns meta
             repo.playerListener.onMediaMetadataChanged(meta)
             val state = repo.playerState.value
+            assertThat(repo.currentStation.value).isEqualTo(station)
             assertThat(state.broadcast?.station).isEqualTo("Jazz FM")
             assertThat(state.broadcast?.nowPlaying).isEqualTo(title)
             assertThat(state.currentTrack).isNull()
             assertThat(state.queue).isEmpty()
         }
         repo.stopBroadcast()
+        assertThat(repo.currentStation.value).isNull()
         verify { controller.clearMediaItems() }
     }
 

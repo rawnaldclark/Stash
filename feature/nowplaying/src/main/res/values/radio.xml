@@ -31,6 +31,14 @@
     <string name="radio_genre">Genre</string>
     <string name="radio_country">Country</string>
     <string name="radio_language">Language</string>
+    <string name="radio_favourites">Favourites</string>
+    <string name="radio_favourites_hint">Search favourite stations</string>
+    <string name="radio_saved_stations">Saved stations</string>
+    <string name="radio_add_favourite">Add %1$s to Favourites</string>
+    <string name="radio_remove_favourite">Remove %1$s from Favourites</string>
+    <string name="radio_no_favourites">Tap the star beside a station to save it here.</string>
+    <string name="radio_no_favourite_matches">No favourite stations match your search.</string>
+    <string name="radio_favourites_failed">Couldn\'t access your favourite stations. Try again.</string>
     <string name="radio_url">Stream URL</string>
     <string name="radio_name_hint">Search stations by name</string>
     <string name="radio_genre_hint">Jazz, news, sports…</string>

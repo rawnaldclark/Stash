@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -38,9 +40,18 @@ class RadioScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val first = Track(id = 7, title = "First", artist = "Band")
     private val player = mutableStateOf(NowPlayingUiState(currentTrack = first, userPlaylists = listOf(PlaylistInfo(2, "Keepers", 1))))
+    private val saved = MutableStateFlow<List<InternetStation>>(emptyList())
+    private val active = MutableStateFlow<InternetStation?>(null)
     private val vm = mockk<RadioViewModel>(relaxUnitFun = true) {
         every { library } returns MutableStateFlow(RadioLibrary(emptyList(), emptyList(), emptyList(), emptySet()))
         every { messages } returns MutableSharedFlow()
+        every { favourites } returns saved
+        every { currentStation } returns active
+        every { setFavourite(any(), any()) } answers {
+            val station = firstArg<InternetStation>()
+            saved.value = if (secondArg<Boolean>()) listOf(station) + saved.value
+                else saved.value.filterNot { it.url == station.url }
+        }
         coEvery { stations(any(), any()) } returns emptyList()
         coEvery { choices(any()) } returns emptyList()
     }
@@ -70,6 +81,73 @@ class RadioScreenTest {
         rule.waitForIdle()
         verify { vm.tuneIn(station) }
         rule.onNodeWithText("Community sessions").assertDoesNotExist()
+    }
+
+    @Test fun `the star adds and removes a station without starting playback`() {
+        val coast = InternetStation("Coast FM", "https://radio.example.org/live")
+        coEvery { vm.stations(StationFilter.NAME, "") } returns listOf(coast)
+        open()
+        rule.onNodeWithText("Live radio").performClick()
+        rule.onNodeWithContentDescription("Add Coast FM to Favourites").assertIsOff().performClick()
+        rule.onNodeWithContentDescription("Remove Coast FM from Favourites").assertIsOn()
+        rule.onNodeWithText("Favourites").performClick()
+        rule.onNodeWithText("Coast FM").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Remove Coast FM from Favourites").assertIsOn().performClick()
+        rule.onNodeWithText("Tap the star beside a station to save it here.").assertIsDisplayed()
+        rule.onNodeWithText("Name").performClick()
+        rule.onNodeWithContentDescription("Add Coast FM to Favourites").assertIsOff()
+        verify(exactly = 0) { vm.tuneIn(any()) }
+    }
+
+    @Test fun `favourites search and tune locally even when the directory is unavailable`() {
+        val coast = InternetStation("Coast FM", "https://coast.example.org/live", "Jazz", hls = true)
+        saved.value = listOf(coast, InternetStation("Other FM", "https://other.example.org/fm"))
+        coEvery { vm.stations(StationFilter.NAME, "") } returns null
+        open()
+        rule.onNodeWithText("Live radio").performClick()
+        rule.onNodeWithText("Favourites").performClick()
+        rule.onNodeWithContentDescription("Search favourite stations").performTextInput("coast")
+        rule.onNodeWithText("Other FM").assertDoesNotExist()
+        rule.onNodeWithText("Coast FM").performClick()
+        rule.waitForIdle()
+        verify { vm.tuneIn(coast) }
+        coVerify(exactly = 0) { vm.stations(StationFilter.FAVOURITES, any()) }
+        coVerify(exactly = 0) { vm.choices(StationFilter.FAVOURITES) }
+        rule.onNodeWithText("Name").performClick()
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("coast").assertDoesNotExist()
+        coVerify(exactly = 0) { vm.stations(any(), "coast") }
+    }
+
+    @Test fun `the same stream stays starred across filters and a namesake stays hollow`() {
+        val coast = InternetStation("Coast FM", "https://coast.example.org/live", "Jazz")
+        saved.value = listOf(coast)
+        coEvery { vm.choices(StationFilter.LANGUAGE) } returns listOf("English")
+        coEvery { vm.stations(StationFilter.LANGUAGE, "English") } returns listOf(
+            coast.copy(detail = "English"),
+            coast.copy(url = "https://other.example.org/live", detail = "English"),
+        )
+        open()
+        rule.onNodeWithText("Live radio").performClick()
+        rule.onNodeWithText("Language").performClick()
+        rule.onNodeWithText("English").performClick()
+        rule.onNodeWithContentDescription("Remove Coast FM from Favourites").assertIsOn()
+        rule.onNodeWithContentDescription("Add Coast FM to Favourites").assertIsOff()
+        rule.onNodeWithText("Favourites").performClick()
+        rule.onNodeWithText("Coast FM").assertIsDisplayed()
+        rule.onNodeWithText("Jazz").assertIsDisplayed()
+    }
+
+    @Test fun `the playing card stars the station independently of track changes`() {
+        val coast = InternetStation("Coast FM", "https://radio.example.org/live")
+        active.value = coast
+        player.value = player.value.copy(currentTrack = null, broadcast = Broadcast("Coast FM", "First", false))
+        open()
+        rule.onNodeWithContentDescription("Add Coast FM to Favourites").performClick()
+        rule.runOnIdle { player.value = player.value.copy(broadcast = Broadcast("Coast FM", "Next", false)) }
+        rule.onNodeWithContentDescription("Remove Coast FM from Favourites").assertIsOn()
+        verify { vm.setFavourite(coast, true) }
+        verify(exactly = 0) { vm.tuneIn(any()) }
     }
 
     @Test fun `each blank category shows its own choices and tapping one lists matching stations`() {

@@ -8,6 +8,7 @@ import com.stash.core.data.social.LikeCoordinator
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.StreamRoutingResult
 import com.stash.core.media.radio.InternetStation
+import com.stash.core.media.radio.RadioFavourites
 import com.stash.core.media.radio.RadioPick
 import com.stash.core.media.radio.StationDirectory
 import com.stash.core.media.radio.StationFilter
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 // Radio Browser mixes genres with places and other free-form tags. Keep station count order
@@ -50,11 +52,17 @@ class RadioViewModel @Inject constructor(
     private val api: YTMusicApiClient,
     private val connectivity: ConnectivityMonitor,
     private val directory: StationDirectory,
+    private val favouriteStore: RadioFavourites,
 ) : ViewModel() {
     private val _library = MutableStateFlow<RadioLibrary?>(null)
     internal val library = _library.asStateFlow()
     private val _messages = MutableSharedFlow<Int>(extraBufferCapacity = 1)
     internal val messages = _messages.asSharedFlow()
+    internal val favourites = favouriteStore.stations.catch {
+        _messages.emit(R.string.radio_favourites_failed)
+        emit(emptyList())
+    }
+    internal val currentStation get() = player.currentStation
     private var loading: Job? = null
     private var tuning: Job? = null
 
@@ -74,6 +82,13 @@ class RadioViewModel @Inject constructor(
     }
 
     internal suspend fun stations(filter: StationFilter, query: String) = quietly { directory.search(filter, query) }
+
+    internal fun setFavourite(station: InternetStation, favourite: Boolean) {
+        viewModelScope.launch {
+            quietly { favouriteStore.setFavourite(station, favourite) }
+                ?: _messages.emit(R.string.radio_favourites_failed)
+        }
+    }
 
     internal fun tuneIn(station: InternetStation) {
         tuning?.cancel()

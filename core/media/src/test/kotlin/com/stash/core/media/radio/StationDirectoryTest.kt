@@ -60,7 +60,9 @@ class StationDirectoryTest {
     }
 
     @Test fun `pasted stream URLs never reach any directory endpoint`() = runBlocking {
-        for (filter in StationFilter.entries) {
+        assertThat(directory.search(StationFilter.FAVOURITES, "private")).isEmpty()
+        assertThat(directory.choices(StationFilter.FAVOURITES)).isEmpty()
+        for (filter in StationFilter.entries - StationFilter.FAVOURITES) {
             val stream = "https://radio.example.org/feed?key=private"
             assertThat(directory.search(filter, stream).single().url).isEqualTo(stream)
         }

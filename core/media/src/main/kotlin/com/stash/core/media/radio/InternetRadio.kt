@@ -6,6 +6,7 @@ import androidx.media3.common.MimeTypes
 import com.stash.core.addons.AddonValidator
 import com.stash.core.model.Broadcast
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 /** Directory entries and pasted station addresses go through the same checks, including on redirects at playback. */
+@Serializable
 data class InternetStation(val name: String, val url: String, val detail: String = "", val hls: Boolean = false) {
     companion object {
         fun direct(input: String): InternetStation? {
@@ -35,7 +37,7 @@ data class InternetStation(val name: String, val url: String, val detail: String
 }
 
 enum class StationFilter(internal val browsePath: String? = null) {
-    NAME, GENRE("tags"), COUNTRY("countries"), LANGUAGE("languages"), URL;
+    NAME, GENRE("tags"), COUNTRY("countries"), LANGUAGE("languages"), FAVOURITES, URL;
 
     val canBrowse: Boolean get() = browsePath != null
 }
@@ -65,6 +67,7 @@ class StationDirectory @Inject constructor(private val client: OkHttpClient) {
     /** A direct address, including its query string, never goes to the directory. */
     suspend fun search(filter: StationFilter, query: String): List<InternetStation> {
         val text = query.trim()
+        if (filter == StationFilter.FAVOURITES) return emptyList()
         if (filter == StationFilter.URL || "://" in text) return listOfNotNull(InternetStation.direct(text))
         if (filter.canBrowse && text.isBlank()) return emptyList()
         val url = directoryBase.newBuilder().addPathSegments("stations/search")
@@ -85,7 +88,7 @@ class StationDirectory @Inject constructor(private val client: OkHttpClient) {
                             it.replaceFirstChar { c -> c.titlecase() }
                         })
                     }
-                    StationFilter.URL -> error("Direct URLs are handled locally")
+                    StationFilter.FAVOURITES, StationFilter.URL -> error("Local filters do not query Radio Browser")
                 }
             }.build()
         return fetch(url) { parseStations(it, filter, text) }
