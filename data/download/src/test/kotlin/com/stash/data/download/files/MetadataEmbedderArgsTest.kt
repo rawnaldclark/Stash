@@ -287,6 +287,28 @@ class MetadataEmbedderArgsTest {
         assertTrue("artist=Evil" in args.zipMetadataValues())
     }
 
+    /**
+     * A `.webm` (a remux that failed) refuses an attached picture, which failed the whole pass and left
+     * YouTube's tags: it gets the tags alone, container-level, and no picture of either kind.
+     */
+    @Test fun `webm argv writes the tags at container level and no picture`() {
+        val art = File.createTempFile("art", ".jpg").apply { writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte())) }
+        val args = MetadataEmbedder.buildFfmpegArgs(
+            audioFile = File("/tmp/in.webm"),
+            outputFile = File("/tmp/out.webm"),
+            track = Track(id = 1, title = "T", artist = "A"),
+            albumArtFile = art,
+            appVersion = versionProvider,
+        )
+        assertFalse(args.contains("attached_pic"))
+        assertFalse(args.contains(art.absolutePath))
+        assertFalse(args.zipMetadataValues().any { it.startsWith("METADATA_BLOCK_PICTURE=") })
+        assertFalse("container-level tags in Matroska", args.contains("-metadata:s:a:0"))
+        assertTrue("title=T" in args.zipMetadataValues())
+        assertTrue("Exactly one -i flag", args.count { it == "-i" } == 1)
+        art.delete()
+    }
+
     // Pairs every `-metadata` flag with the value that follows it.
     private fun List<String>.zipMetadataValues(): List<String> {
         val result = mutableListOf<String>()

@@ -20,12 +20,16 @@ import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
 /**
- * The tag arguments through a REAL ffmpeg (skipped where there is none on the PATH; CI installs one).
+ * The tag arguments through a REAL ffmpeg (skipped where there is no ffmpeg and ffprobe on the PATH, which
+ * includes CI's runner as of Dec 2026: its reports list these tests as skipped).
  *
  * What it guards: a YouTube file carries `GENRE=Music` and `DATE=20160406` (yt-dlp's), and the catalogue's genre and
  * year must REPLACE them, leaving one genre and one date, with the other tags (and the cover) kept. For Opus that only
  * works with the tags on the audio stream: container-level `-metadata` is ignored when the stream already has
  * Vorbis comments. The app bundles ffmpeg 7.0.1; this was checked on 7.0.1 and 8.1 by hand as well.
+ *
+ * The end-to-end cases run the embedder itself (its own cover handling, its sidecar) against the PATH's ffmpeg:
+ * an Opus or Ogg file's cover must survive a re-tag that has no cover to give.
  */
 @RunWith(RobolectricTestRunner::class)
 class MetadataEmbedderRealFfmpegTest {
@@ -225,5 +229,47 @@ class MetadataEmbedderRealFfmpegTest {
 
         assertTrue("the re-tag kept the big cover, byte for byte", coverOf(file)?.contentEquals(art.readBytes()) == true)
         assertEquals(listOf("Idioteque"), tags(file).filter { it.first == "title" }.map { it.second })
+    }
+
+    @Test fun `re-tagging an Ogg Vorbis file with no new cover keeps its cover`() = runBlocking {
+        val embedder = embedder()
+        val file = source("ogg", "libvorbis")
+        val art = jpeg()
+        embedder.embedMetadata(file, track, art)
+
+        embedder.embedMetadata(file, track.copy(title = "Again"), null)
+
+        assertTrue(coverOf(file)?.contentEquals(art.readBytes()) == true)
+        assertEquals(listOf("Again"), tags(file).filter { it.first == "title" }.map { it.second })
+        assertTrue("no picture file left beside it", dir.listFiles()!!.none { it.name.contains("_owncover") })
+    }
+
+    @Test fun `a re-tag with a new cover writes the new one`() = runBlocking {
+        val embedder = embedder()
+        val file = source("opus", "libopus")
+        embedder.embedMetadata(file, track, jpeg())
+        val newer = bigJpeg()
+
+        embedder.embedMetadata(file, track, newer)
+
+        assertTrue(coverOf(file)?.contentEquals(newer.readBytes()) == true)
+    }
+
+    @Test fun `a webm left by a failed remux gets the catalogue's tags, its old ones replaced`() = runBlocking {
+        val embedder = embedder()
+        val webm = File(dir, "dl_2_abcd.webm")
+        run(
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "libopus",
+            "-metadata", "title=Idioteque (Official Video)", "-metadata", "artist=RadioheadVEVO", "-metadata", "genre=Music",
+            webm.absolutePath,
+        )
+
+        // With a cover to give: a webm takes none, and the pass no longer fails over it.
+        embedder.embedMetadata(webm, track, jpeg())
+
+        val all = tags(webm)
+        assertEquals("$all", listOf("Idioteque"), all.filter { it.first == "title" }.map { it.second })
+        assertEquals("$all", listOf("Radiohead"), all.filter { it.first == "artist" }.map { it.second })
+        assertEquals(0, videoStreams(webm))
     }
 }

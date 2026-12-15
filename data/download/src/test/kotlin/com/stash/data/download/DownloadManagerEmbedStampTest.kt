@@ -8,6 +8,7 @@ import com.stash.core.data.lastfm.LastFmCredentials
 import com.stash.core.model.QualityTier
 import com.stash.core.model.Track
 import com.stash.data.download.files.AlbumArtCache
+import com.stash.data.download.files.DownloadedArtRecorder
 import com.stash.data.download.files.FileOrganizer
 import com.stash.data.download.files.MetadataEmbedder
 import com.stash.data.download.jiosaavn.JioSaavnResolver
@@ -87,7 +88,7 @@ class DownloadManagerEmbedStampTest {
     private val losslessHealthGate: com.stash.data.download.lossless.LosslessSourceHealthGate =
         mockk(relaxed = true)
 
-    private fun newSubject(): DownloadManager = DownloadManager(
+    private fun newSubject(downloadedArt: DownloadedArtRecorder? = null): DownloadManager = DownloadManager(
         downloadExecutor = downloadExecutor,
         searchExecutor = searchExecutor,
         albumMatchExecutor = albumMatchExecutor,
@@ -115,6 +116,7 @@ class DownloadManagerEmbedStampTest {
         // Every fetched file counts as audio here; DownloadManagerJunkBodyTest checks the gate.
         localFileOps = mockk<com.stash.core.data.files.LocalFileOps> { every { acceptDownloadOrDelete(any()) } returns true },
         losslessQuota = com.stash.data.download.lossless.quota.LosslessQuota.inMemory(),
+        downloadedArt = downloadedArt,
     )
 
     private fun stubTrack(): Track = Track(
@@ -316,5 +318,85 @@ class DownloadManagerEmbedStampTest {
 
         assertTrue("expected Success despite stamp failure, got $result", result is TrackDownloadResult.Success)
         assertEquals(committed.filePath, (result as TrackDownloadResult.Success).filePath)
+    }
+
+    // ---- the cover kept with the file, the source's cover for a blank row, a failed tag pass ----
+
+    private val keptPath = "/data/files/downloaded_art/art_abc.jpg"
+
+    private fun recorder() = DownloadedArtRecorder(mockk(relaxed = true), mockk(relaxed = true), trackDao, albumArtCache)
+
+    /** A lossless match with its own cover; the finalizer answers [result]. */
+    private fun arrangeLossless(result: TrackFinalizer.FinalizeResult, rowArtUrl: String?): io.mockk.CapturingSlot<Track> {
+        val tempDir = File.createTempFile("tmp", "").apply { delete(); mkdirs() }
+        coEvery { fileOrganizer.getTempDir() } returns tempDir
+        coEvery { trackDao.getById(42L) } returns com.stash.core.data.db.entity.TrackEntity(
+            id = 42L, title = "Sample", artist = "Sample Artist", album = "Sample Album", albumArtUrl = rowArtUrl,
+        )
+        coEvery { losslessRegistry.resolve(any()) } returns stubSourceResult(tempDir).copy(coverArtUrl = "https://catalog/cover.jpg")
+        coEvery { losslessUrlDownloader.download(any(), any(), any()) } answers {
+            Result.success(secondArg<File>().apply { parentFile?.mkdirs(); writeText("fake-flac-bytes") })
+        }
+        val finalizedTrack = slot<Track>()
+        coEvery { trackFinalizer.finalizeFile(any(), capture(finalizedTrack), any()) } returns result
+        return finalizedTrack
+    }
+
+    private val committedFlac = FileOrganizer.CommittedTrack(filePath = "/library/Sample Artist/Sample.flac", sizeBytes = 1234L)
+
+    @Test
+    fun `a lossless download records the cover it kept with the file`() = runTest {
+        arrangeLossless(TrackFinalizer.FinalizeResult.Success(committedFlac, meta = null, keptArtPath = keptPath), rowArtUrl = "https://row/cover.jpg")
+
+        val result = newSubject(recorder()).tryLosslessDownload(stubTrack())
+
+        assertTrue("expected Success, got $result", result is TrackDownloadResult.Success)
+        coVerify(exactly = 1) { trackDao.setAlbumArtPath(42L, keptPath) }
+    }
+
+    @Test
+    fun `a lossless download for a row with no cover address embeds the source's cover`() = runTest {
+        val finalizedTrack = arrangeLossless(TrackFinalizer.FinalizeResult.Success(committedFlac, meta = null), rowArtUrl = null)
+
+        newSubject(recorder()).tryLosslessDownload(stubTrack())
+
+        assertEquals("https://catalog/cover.jpg", finalizedTrack.captured.albumArtUrl)
+    }
+
+    @Test
+    fun `a lossless download keeps the row's own cover address for the file`() = runTest {
+        val finalizedTrack = arrangeLossless(TrackFinalizer.FinalizeResult.Success(committedFlac, meta = null), rowArtUrl = "https://row/cover.jpg")
+
+        newSubject(recorder()).tryLosslessDownload(stubTrack())
+
+        assertEquals("https://row/cover.jpg", finalizedTrack.captured.albumArtUrl)
+    }
+
+    @Test
+    fun `a lossless download whose tag pass failed is saved but not marked done`() = runTest {
+        arrangeLossless(TrackFinalizer.FinalizeResult.Success(committedFlac, meta = null, tagged = false, keptArtPath = keptPath), rowArtUrl = null)
+
+        val result = newSubject(recorder()).tryLosslessDownload(stubTrack())
+
+        assertTrue("expected Success, got $result", result is TrackDownloadResult.Success)
+        coVerify(exactly = 0) { trackDao.setMetadataEmbeddedAt(any(), any()) }
+        coVerify(exactly = 1) { trackDao.setAlbumArtPath(42L, keptPath) }
+    }
+
+    @Test
+    fun `an AAC download records its kept cover and leaves a failed tag pass unmarked`() = runTest {
+        arrangeJioSaavnVariant(QualityTier.MAX, measuredKbps = 313)
+        coEvery { trackFinalizer.finalizeFile(any(), any(), any()) } returns TrackFinalizer.FinalizeResult.Success(
+            FileOrganizer.CommittedTrack(filePath = "/library/Sample Artist/Sample.m4a", sizeBytes = 1234L),
+            meta = null,
+            tagged = false,
+            keptArtPath = keptPath,
+        )
+
+        val result = newSubject(recorder()).tryJioSaavnDownload(stubTrack().copy(durationMs = 200_000L))
+
+        assertTrue("expected Success, got $result", result is TrackDownloadResult.Success)
+        coVerify(exactly = 1) { trackDao.setAlbumArtPath(42L, keptPath) }
+        coVerify(exactly = 0) { trackDao.setMetadataEmbeddedAt(any(), any()) }
     }
 }

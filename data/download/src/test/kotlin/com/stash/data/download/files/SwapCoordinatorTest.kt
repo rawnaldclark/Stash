@@ -886,4 +886,59 @@ class SwapCoordinatorTest {
             )
         }
     }
+
+    // ---- the replacement's cover, kept on the phone with the new file ----
+
+    private fun coordinatorKeepingCovers(store: DownloadedArtStore) = SwapCoordinator(
+        downloadExecutor = downloadExecutor,
+        fileOrganizer = fileOrganizer,
+        qualityPrefs = qualityPrefs,
+        trackDao = trackDao,
+        blocklistGuard = blocklistGuard,
+        localFileOps = localFileOps,
+        trackIdentityEvents = trackIdentityEvents,
+        audioExtractor = audioExtractor,
+        metadataEmbedder = metadataEmbedder,
+        albumArtCache = albumArtCache,
+        journal = journal,
+        downloadedArt = DownloadedArtRecorder(
+            store,
+            object : EmbedArtScaler() {
+                override suspend fun fit(bytes: ByteArray, maxPx: Int) = Fitted(bytes, 1200)
+            },
+            trackDao,
+            albumArtCache,
+        ),
+    )
+
+    @Test
+    fun `a swap keeps the replacement's cover and records it with the new file`() = runTest {
+        stubSuccessfulDownload()
+        val cover = tmp.newFile("cover.jpg").apply { writeText("new video's cover") }
+        val asked = io.mockk.slot<com.stash.core.model.Track>()
+        coEvery { albumArtCache.resolveArt(capture(asked)) } returns cover
+        val store = DownloadedArtStore(File(tmp.newFolder("files"), DownloadedArtStore.DIR_NAME))
+
+        coordinatorKeepingCovers(store).performSwap(trackId = 7L, newVideoId = "vid12345678")
+
+        // The row has no cover address: the new video's own thumbnail, not nothing.
+        assertEquals("https://i.ytimg.com/vi/vid12345678/maxresdefault.jpg", asked.captured.albumArtUrl)
+        coVerify { metadataEmbedder.embedMetadata(any(), any(), cover) }
+        val kept = io.mockk.slot<String>()
+        coVerify(exactly = 1) { trackDao.setAlbumArtPath(7L, capture(kept)) }
+        assertEquals(store.dir, File(kept.captured).parentFile)
+        assertEquals("new video's cover", File(kept.captured).readText())
+    }
+
+    @Test
+    fun `a swap that doesn't finish records no cover`() = runTest {
+        stubSuccessfulDownload()
+        coEvery { albumArtCache.resolveArt(any()) } returns tmp.newFile("cover2.jpg").apply { writeText("c") }
+        coEvery { trackDao.completeSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns 0
+        val store = DownloadedArtStore(File(tmp.newFolder("files2"), DownloadedArtStore.DIR_NAME))
+
+        coordinatorKeepingCovers(store).performSwap(trackId = 7L, newVideoId = "vid12345678")
+
+        coVerify(exactly = 0) { trackDao.setAlbumArtPath(any(), any()) }
+    }
 }
