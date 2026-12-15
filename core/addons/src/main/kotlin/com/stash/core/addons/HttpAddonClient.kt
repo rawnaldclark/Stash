@@ -242,7 +242,7 @@ class HttpAddonClient @Inject constructor(
         CATALOG_GENRES(TimeoutsMs.CATALOG, Resource.CATALOG),
         QUOTA(TimeoutsMs.QUOTA, Resource.QUOTA),
 
-        /** `GET /account/check`, first-party Tidal only: not a manifest resource, never gated or counted. */
+        /** `GET /account/refresh`, first-party Tidal only: not a manifest resource, never gated or counted. */
         ACCOUNT(TimeoutsMs.QUOTA, null),
     }
 
@@ -610,15 +610,18 @@ class HttpAddonClient @Inject constructor(
      * Tidal relay's own `/quota` is (SPEC.md 6, informative): unsigned, it answers 401. [circuit]: as [search].
      */
     /**
-     * `GET /account/check` on the first-party Tidal add-on, with the listener's own token in [userHeaders]: whose it is,
-     * what plan, when it expires. Signed with this install's pass like a stream. Not offered to any other add-on.
+     * `GET /account/refresh` on the first-party Tidal add-on: trades the listener's own Tidal refresh token (in a
+     * header, never a URL) for a short-lived access token, and says whose account it is and what plan it has. The
+     * add-on holds the OAuth client credentials the exchange needs; the phone never does. Signed with this install's
+     * pass like a stream. Not offered to any other add-on.
      */
-    suspend fun accountCheck(addon: InstalledAddon, userHeaders: Map<String, String>): AddonResult<AccountCheck> {
+    suspend fun accountRefresh(addon: InstalledAddon, refreshToken: String): AddonResult<AccountGrant> {
         if (addon.dialect != AddonDialect.V1 || !trust.isFirstParty(addon.base)) return AddonResult.Failed(AddonFailure.NotOffered)
         return call(
-            addon, Route.ACCOUNT, listOf("account", "check"), emptyList(),
-            signPayload = "account", paced = false, circuit = false, userHeaders = userHeaders,
-        ) { AccountCheck.parse(it) }
+            addon, Route.ACCOUNT, listOf("account", "refresh"), emptyList(),
+            signPayload = "account", paced = false, circuit = false,
+            userHeaders = mapOf(USER_REFRESH_HEADER to refreshToken),
+        ) { AccountGrant.parse(it) }
     }
 
     suspend fun quota(addon: InstalledAddon, circuit: Boolean = true): AddonResult<Quota> =
@@ -942,6 +945,9 @@ class HttpAddonClient @Inject constructor(
          * apart from `401` (which lets this install's pass go) and from `400` (a face that stops reading our calls).
          */
         const val USER_TOKEN_REFUSED = "user_token_refused"
+
+        /** The header that carries the listener's own Tidal refresh token to `/account/refresh`, and to nothing else. */
+        const val USER_REFRESH_HEADER = "X-Tidal-User-Refresh"
 
         /** What a first-party `/quota` is signed over (SPEC.md 6, informative). */
         const val QUOTA_PAYLOAD = "quota"

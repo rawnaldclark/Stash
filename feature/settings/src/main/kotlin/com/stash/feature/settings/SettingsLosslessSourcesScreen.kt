@@ -238,15 +238,14 @@ fun SettingsLosslessSourcesScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     val account = tidalAccount
-                    val nowSec = System.currentTimeMillis() / 1000
-                    val needsToken = account == null || account.rejected || account.expired(nowSec)
+                    val needsToken = account == null || account.paused
                     if (account != null) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = when {
-                                account.rejected -> stringResource(R.string.settings_tidal_account_rejected)
-                                account.expired(nowSec) -> stringResource(R.string.settings_tidal_account_expired)
-                                else -> stringResource(R.string.settings_tidal_account_connected)
+                            text = if (account.paused) {
+                                stringResource(R.string.settings_tidal_account_rejected)
+                            } else {
+                                stringResource(R.string.settings_tidal_account_connected)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (needsToken) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
