@@ -10,6 +10,7 @@ import com.stash.core.media.equalizer.dsp.PitchStage
 import com.stash.core.media.tuning.TuningController
 import com.stash.core.media.tuning.TuningEngine
 import com.stash.core.media.equalizer.EqController
+import com.stash.core.media.equalizer.EqPlan
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessController
 import com.stash.core.media.equalizer.LoudnessState
@@ -97,7 +98,7 @@ class HiResOutputControllerTest {
         channelCount = 2,
         streamSampleRate = 48_000,
         plan = plan,
-        dsp = FloatDspChain({ EqState() }, { LoudnessState() }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
+        dsp = FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
         controller = controller,
         session = OutputSession(mainPlayback),
         platformAttributes = mockk(relaxed = true),

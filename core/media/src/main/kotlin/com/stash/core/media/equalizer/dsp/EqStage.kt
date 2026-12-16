@@ -1,12 +1,16 @@
 package com.stash.core.media.equalizer.dsp
 
 import com.stash.core.media.equalizer.EqMath
-import com.stash.core.media.equalizer.EqState
+import com.stash.core.media.equalizer.EqPlan
 import kotlin.math.pow
 
 /**
  * The equalizer as it plays: the pre-gain (the automatic room and the listener's preamp, [EqMath.preGainDb]), then
  * the five bands and the bass shelf, in double precision.
+ *
+ * **Finished numbers only.** It is handed an [EqPlan], the settings already worked out off the playback thread (the
+ * room is a search along the curve): taking a change here is reading seven numbers, and the glide below. Nothing on
+ * this thread searches or allocates.
  *
  * **A change glides, in eq.rs's order** (`transition`/`steps`), so no moment is louder than the room allows:
  *  1. a pre-gain that falls goes first ([Phase.PRE_DOWN]), to the lower of the two;
@@ -77,12 +81,8 @@ internal class EqStage {
     private var bank = Biquads(EqMath.FILTERS, 1)
     private val scratch = DoubleArray(5)
 
-    /** The settings last asked for (identity, then content: a new [EqState] arrives with every slider event). */
-    private var asked: EqState? = null
-    private var askedGains = FloatArray(0)
-    private var askedBass = Float.NaN
-    private var askedPreamp = Float.NaN
-    private var askedEnabled = false
+    /** The plan last asked for: a new one arrives with every slider event, its numbers often the same. */
+    private var asked: EqPlan? = null
 
     /** The pre-gain playing now, in dB (tests). */
     internal val gainDb: Double get() = gain
@@ -101,26 +101,22 @@ internal class EqStage {
         tailFrames = (sampleRate * TAIL_MS / 1000).coerceAtLeast(1)
         for (i in 0 until EqMath.FILTERS) held[i] = EqMath.holds(sampleRate.toDouble(), hzOf(i))
         bank = Biquads(EqMath.FILTERS, channels)
-        asked = null
-        askedGains = FloatArray(0)
+        asked = null // the pre-gain is the plan's for this rate: read again
     }
 
     /**
-     * Takes [eq] as what to play; a change starts a move there (in eq.rs's order), or, while one is in flight, is
-     * where the next one goes. Cheap when nothing changed.
+     * Takes [plan] as what to play; a change starts a move there (in eq.rs's order), or, while one is in flight, is
+     * where the next one goes. Reads numbers, compares them, copies them: no search, no allocation.
      */
-    fun setTarget(eq: EqState) {
-        if (eq === asked) return
-        asked = eq
-        val gains = eq.gainsDb
-        if (eq.enabled == askedEnabled && gains.contentEquals(askedGains) && eq.bassBoostDb == askedBass && eq.preampDb == askedPreamp) return
-        askedEnabled = eq.enabled
-        askedGains = gains.copyOf()
-        askedBass = eq.bassBoostDb
-        askedPreamp = eq.preampDb
-        for (i in 0 until EqMath.BAND_HZ.size) wanted[i] = if (eq.enabled) gains.getOrElse(i) { 0f }.toDouble() else 0.0
-        wanted[EqMath.FILTERS - 1] = if (eq.enabled) eq.bassBoostDb.toDouble() else 0.0
-        wantedGain = EqMath.preGainDb(eq, rate)
+    fun setTarget(plan: EqPlan) {
+        if (plan === asked) return
+        asked = plan
+        val gain = plan.preGainDbAt(rate)
+        var same = gain == wantedGain
+        for (i in 0 until EqMath.FILTERS) if (plan.filterDb(i) != wanted[i]) same = false
+        if (same) return
+        for (i in 0 until EqMath.FILTERS) wanted[i] = plan.filterDb(i)
+        wantedGain = gain
         pending = true
         if (phase == Phase.IDLE) startMove()
     }
@@ -182,8 +178,23 @@ internal class EqStage {
         )
     }
 
-    private fun anyFalls() = (0 until EqMath.FILTERS).any { target[it] < now[it] }
-    private fun anyRises() = (0 until EqMath.FILTERS).any { target[it] > now[it] }
+    // Plain loops here and below: a range's any/maxOf would allocate on the playback thread.
+    private fun anyFalls(): Boolean {
+        for (i in 0 until EqMath.FILTERS) if (target[i] < now[i]) return true
+        return false
+    }
+
+    private fun anyRises(): Boolean {
+        for (i in 0 until EqMath.FILTERS) if (target[i] > now[i]) return true
+        return false
+    }
+
+    /** The most any filter moves from [from] to [target], down ([down]) or up, in dB. */
+    private fun largestMove(down: Boolean): Double {
+        var most = 0.0
+        for (i in 0 until EqMath.FILTERS) most = maxOf(most, if (down) from[i] - target[i] else target[i] - from[i])
+        return most
+    }
 
     private fun startPhase(next: Phase) {
         phase = next
@@ -198,8 +209,8 @@ internal class EqStage {
         val span = when (next) {
             Phase.PRE_DOWN -> gain - low
             Phase.PRE_UP -> targetGain - gain
-            Phase.FALL -> (0 until EqMath.FILTERS).maxOf { maxOf(from[it] - target[it], 0.0) }
-            Phase.RISE -> (0 until EqMath.FILTERS).maxOf { maxOf(target[it] - from[it], 0.0) }
+            Phase.FALL -> largestMove(down = true)
+            Phase.RISE -> largestMove(down = false)
             Phase.IDLE -> 0.0
         }
         phaseFrames = (glideFrames * (span / FULL_GLIDE_DB)).toInt().coerceIn(minGlideFrames, glideFrames)

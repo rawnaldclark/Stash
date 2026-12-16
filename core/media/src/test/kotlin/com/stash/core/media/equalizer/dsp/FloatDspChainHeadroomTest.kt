@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.equalizer.plansOf
 import com.stash.core.media.tuning.SongShift
 import com.stash.core.model.TuningMath
 import org.junit.Test
@@ -65,7 +66,7 @@ class FloatDspChainHeadroomTest {
     }
 
     private fun chain(headroom: Boolean = true, tuned: Boolean = true, channels: Int = 1) =
-        FloatDspChain({ eq }, { loudness }, { hz }, PitchStageFactory { _, ch -> DelayStage(ch) }, song).apply {
+        FloatDspChain(plansOf { eq }, { loudness }, { hz }, PitchStageFactory { _, ch -> DelayStage(ch) }, song).apply {
             headroomWhileTuned = headroom
             configure(RATE, channels)
             if (tuned) engageTuning(true)

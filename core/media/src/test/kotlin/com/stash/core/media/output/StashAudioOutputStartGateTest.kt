@@ -4,7 +4,7 @@ import android.media.AudioDeviceInfo
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.audio.AudioOutput
 import com.google.common.truth.Truth.assertThat
-import com.stash.core.media.equalizer.EqState
+import com.stash.core.media.equalizer.EqPlan
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.dsp.FixedDelayFakeStage
 import com.stash.core.media.equalizer.dsp.FloatDspChain
@@ -81,7 +81,7 @@ class StashAudioOutputStartGateTest {
             inner = track, inFormat = SampleFormat.FLOAT, outFormat = plan.trackFormat, channelCount = CH,
             streamSampleRate = RATE, plan = plan,
             dsp = FloatDspChain(
-                { EqState() }, { LoudnessState(enabled = true, currentTrackGainDb = 0f) }, { hz },
+                { EqPlan.OFF }, { LoudnessState(enabled = false) }, { hz },
                 PitchStageFactory { _, ch -> FixedDelayFakeStage(ch, LATENCY).also { stages += it } },
                 session.shift,
             ),

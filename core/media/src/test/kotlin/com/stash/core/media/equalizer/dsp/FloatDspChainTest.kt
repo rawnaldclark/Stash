@@ -3,6 +3,7 @@ package com.stash.core.media.equalizer.dsp
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.equalizer.plansOf
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.log10
@@ -14,8 +15,10 @@ import org.junit.Test
 class FloatDspChainTest {
 
     private var eq = EqState()
-    private var loudness = LoudnessState(enabled = true, currentTrackGainDb = 0f)
-    private val chain = FloatDspChain({ eq }, { loudness })
+
+    /** Loudness off: these look at the equalizer (with loudness on, the limiter's delay is in the path too). */
+    private var loudness = LoudnessState(enabled = false)
+    private val chain = FloatDspChain(plansOf { eq }, { loudness })
 
     private fun sine(freq: Double, sr: Int, frames: Int, ch: Int, amp: Float = 0.25f): FloatArray {
         val out = FloatArray(frames * ch)
@@ -34,9 +37,13 @@ class FloatDspChainTest {
 
     private fun db(ratio: Double) = 20 * log10(ratio)
 
-    @Test fun `defaults are inactive - loudness on but unmeasured touches nothing`() {
+    @Test fun `defaults - loudness on but unmeasured changes no sample, and keeps only the limiter's delay in the path`() {
+        loudness = LoudnessState(enabled = true, currentTrackGainDb = 0f)
         chain.configure(44_100, 2)
         assertThat(dspActivation(eq, loudness).any).isFalse()
+        assertThat(dspActivation(eq, loudness).guard).isTrue()
+        assertThat(chain.isActive()).isTrue()
+        loudness = LoudnessState(enabled = false)
         assertThat(chain.isActive()).isFalse()
     }
 
@@ -46,12 +53,14 @@ class FloatDspChainTest {
         assertThat(chain.isActive()).isFalse()
     }
 
-    @Test fun `a track loudness turns down is a gain alone - one that it lifts wants the limiter`() {
-        loudness = loudness.copy(currentTrackGainDb = -6f)
-        assertThat(dspActivation(eq, loudness).loudness).isTrue()
-        assertThat(dspActivation(eq, loudness).guard).isFalse()
-        loudness = loudness.copy(currentTrackGainDb = 3f)
-        assertThat(dspActivation(eq, loudness).guard).isTrue()
+    @Test fun `the limiter follows the settings - loudness on wants it for every song whatever its gain, a cut alone never`() {
+        for (gain in floatArrayOf(-6f, 0f, 3f)) {
+            assertThat(dspActivation(eq, LoudnessState(enabled = true, currentTrackGainDb = gain)).guard).isTrue()
+            assertThat(dspActivation(eq, LoudnessState(enabled = false, currentTrackGainDb = gain)).guard).isFalse()
+        }
+        assertThat(dspActivation(EqState(enabled = true, preampDb = -6f), loudness).guard).isFalse()
+        assertThat(dspActivation(EqState(enabled = true, bassBoostDb = 3f), loudness).guard).isTrue()
+        assertThat(dspActivation(EqState(enabled = false, bassBoostDb = 3f), loudness).guard).isFalse()
     }
 
     @Test fun `plus 6 dB band at its centre frequency lifts a sine 6 dB over the rest - all of it played 7 dB down`() {
@@ -146,8 +155,7 @@ class FloatDspChainTest {
         assertThat(input.all { it.isFinite() }).isTrue()
     }
 
-    @Test fun `a cut adds no latency - an impulse comes out on the same frame`() {
-        loudness = loudness.copy(currentTrackGainDb = -6f)
+    @Test fun `a preamp cut adds no latency - an impulse comes out on the same frame`() {
         eq = EqState(enabled = true, preampDb = -3f)
         chain.configure(48_000, 1)
         val s = FloatArray(64).also { it[10] = 0.5f }

@@ -116,7 +116,7 @@ class StashRenderersFactory(
             .setAudioOutputProvider(
                 StashAudioOutputProvider(audioTrackProvider, hiResOutputController, outputSession) {
                     FloatDspChain(
-                        eqState = { eqController.state.value },
+                        eqPlan = { eqController.plan.value }, // worked out off this thread
                         loudnessState = {
                             // This player's own song gain (see OutputSession.trackGainDb).
                             val shared = loudnessController.state.value

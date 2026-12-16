@@ -1,6 +1,7 @@
 package com.stash.core.media.equalizer.dsp
 
 import com.stash.core.media.equalizer.EqMath
+import com.stash.core.media.equalizer.EqPlan
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.tuning.SongShift
@@ -29,15 +30,16 @@ data class DspActivation(
     val loudness: Boolean,
     /** Tuning's pitch stage is in the path (a reference other than 440 Hz). */
     val tuning: Boolean = false,
-    /** Loudness lifts this song (a positive gain): something [GuardStage] watches. */
-    val loudnessLifts: Boolean = false,
+    /** Loudness normalization is switched on, whatever this song's gain: any song may be lifted. */
+    val loudnessOn: Boolean = false,
 ) {
     /**
-     * Something upstream can push a peak over full scale, so the limiter ([GuardStage]) is wanted: the curve shapes
-     * the sound (its room keeps it under, the limiter is the net), or loudness lifts the song. A cut alone (the
-     * preamp, loudness turning a song down) cannot, and leaves the limiter and its delay out of the path.
+     * The settings let something push a peak over full scale, so the limiter ([GuardStage]) and its delay are in the
+     * path: the curve shapes the sound (its room keeps it under, the limiter is the net), or loudness normalization
+     * is on (any song may be lifted). Settings only, never a song's own gain, so the delay does not move from one song
+     * to the next. A preamp cut alone cannot lift a peak, and leaves them out.
      */
-    val guard: Boolean get() = eq || bass || loudnessLifts
+    val guard: Boolean get() = eq || bass || loudnessOn
 
     /** True when any stage would alter a single sample. */
     val any: Boolean get() = preamp || eq || bass || loudness || tuning
@@ -51,8 +53,11 @@ fun dspActivation(eq: EqState, loudness: LoudnessState, tuning: Boolean = false)
     // already at the target) gets 0 dB — no reason to touch a single sample.
     loudness = loudness.enabled && loudness.currentTrackGainDb != 0f,
     tuning = tuning,
-    loudnessLifts = loudness.enabled && loudness.currentTrackGainDb > 0f,
+    loudnessOn = loudness.enabled,
 )
+
+/** [DspActivation.guard] for [plan] and [loudness], allocating nothing (the playback thread asks on every write). */
+internal fun guardWanted(plan: EqPlan, loudness: LoudnessState): Boolean = plan.shapes || loudness.enabled
 
 /**
  * Stash's equalizer, bass boost, loudness normalization and limiter as one
@@ -80,12 +85,16 @@ fun dspActivation(eq: EqState, loudness: LoudnessState, tuning: Boolean = false)
  * ([EqMath.preGainDb]: the highest point plus 1 dB, or the listener's own
  * bigger cut) goes in front of it as a pre-gain, the same for every song, and
  * a change glides in eq.rs's order (pre-gain down first, then the filters,
- * then the pre-gain up) so no moment is louder than the room allows. Behind
- * it, and behind loudness, [LookAheadLimiter] is the safety net, wanted only
- * while the curve shapes the sound or loudness lifts a song
- * ([DspActivation.guard]); its delay glides in and out under a playing song
- * ([GuardStage]). With the equalizer off, no lift from loudness and Tuning at
- * 440, nothing is in the path: no limiter, no delay, not a sample touched.
+ * then the pre-gain up) so no moment is louder than the room allows. The room
+ * comes worked out ([EqPlan], off this thread): nothing here searches the curve.
+ * Behind it, and behind loudness, [LookAheadLimiter] is the safety net, in the
+ * path while the settings say a peak may be pushed up: a curve that shapes
+ * the sound, or loudness normalization on ([DspActivation.guard]). Never a
+ * song's own gain: its delay is the same for every song, so a gapless join
+ * never moves it, and it changes under a playing song only when the listener
+ * changes a setting (a 15 ms crossfade: [GuardStage]). With the equalizer off,
+ * loudness off and Tuning at 440, nothing is in the path: no limiter, no
+ * delay, not a sample touched.
  *
  * **A song's shift never moves while it plays.** How far a song sits from the
  * 440 grid is asked once, at the first frame of its play ([SongShift.cents]),
@@ -114,11 +123,13 @@ fun dspActivation(eq: EqState, loudness: LoudnessState, tuning: Boolean = false)
  * was making lets go, within a second.)
  *
  * State is sampled once per [process] call through the suppliers (a volatile
- * StateFlow read), so a pref change lands within one chunk (~46 ms).
+ * StateFlow read), so a pref change lands within one chunk (~46 ms) of being
+ * worked out (the equalizer's a few ms after the change: [EqPlan]).
  * Not thread-safe: one instance per output, used on the playback thread.
  */
 class FloatDspChain(
-    private val eqState: () -> EqState,
+    /** The equalizer's settings, worked out ([EqPlan]): read on every buffer, never worked out here. */
+    private val eqPlan: () -> EqPlan,
     private val loudnessState: () -> LoudnessState,
     /** Tuning's reference (A4, Hz); 440 keeps the pitch stage out. */
     private val tuningHz: () -> Float = { TuningMath.STANDARD_HZ },
@@ -168,7 +179,8 @@ class FloatDspChain(
 
     /**
      * How far behind its input the audio coming out is, in frames: the pitch stage's delay and the limiter's while
-     * they are in the path (the limiter's mid-glide while it slides in or out: [GuardStage]); 0 with neither.
+     * they are in the path (the limiter's from the start of a fade in to the end of a fade out: [GuardStage]); 0
+     * with neither.
      */
     val latencyFrames: Int
         get() {
@@ -185,7 +197,7 @@ class FloatDspChain(
     private val eqStage = EqStage()
     private val loudness = GainRamp()
 
-    /** The one limiter, and its delay's glide in and out ([GuardStage]). */
+    /** The one limiter, and its delay's crossfade in and out ([GuardStage]). */
     private val guard = GuardStage()
 
     /**
@@ -250,23 +262,29 @@ class FloatDspChain(
         // What comes next is asked for its own offset (the same one, when it is the same song after a seek).
         songBound = false
         draining = 0
-        eqStage.setTarget(eqState())
+        eqStage.setTarget(eqPlan())
         eqStage.snap()
         loudness.snapTo(loudnessTarget(loudnessState()))
     }
 
     /**
      * Frames of this stream went to the output without passing through here (nothing was active, or
-     * the stream is bit-perfect): it has started, so the limiter's delay can only glide in from now on.
+     * the stream is bit-perfect): it has started, so the limiter's delay can only fade in from now on.
      */
     fun bypassed() = guard.bypassed()
 
-    /** True when [process] would change the signal right now (cheap; per write). */
+    /**
+     * True when [process] would change the signal right now, or the settings want the limiter's delay in the
+     * path ([DspActivation.guard]: from a stream's first frame, so it never has to fade in under a song). Cheap,
+     * nothing allocated: asked on every write.
+     */
     fun isActive(): Boolean {
         if (!isConfigured) return false
         if (tuningEngaged) return true
-        val act = dspActivation(eqState(), loudnessState())
-        return act.any || eqStage.inPath || loudness.isActive || guard.inPath
+        val plan = eqPlan()
+        val ld = loudnessState()
+        // DspActivation.any (loudness's own gain is inside loudness.enabled), and the guard.
+        return plan.cuts || guardWanted(plan, ld) || eqStage.inPath || loudness.isActive || guard.inPath
     }
 
     /**
@@ -337,7 +355,7 @@ class FloatDspChain(
      */
     fun process(samples: FloatArray, frames: Int, tail: Boolean = false) {
         if (!isConfigured || frames <= 0) return
-        val eq = eqState()
+        val plan = eqPlan()
         val ld = loudnessState()
         // A sample that is not a number is taken as silence, whichever stages are in: it would poison a filter's
         // state, or reach the output as it is behind a gain alone (finite samples are not touched).
@@ -373,19 +391,21 @@ class FloatDspChain(
         }
 
         // The room and the preamp, the five bands and the bass shelf, gliding to any change in eq.rs's order.
-        eqStage.setTarget(eq)
+        eqStage.setTarget(plan)
         eqStage.process(samples, 0, frames)
 
         loudness.setTarget(loudnessTarget(ld))
         if (loudness.isActive) loudness.apply(samples, frames, channels)
 
-        // The limiter is wanted while the curve shapes the sound (gliding to flat included) or loudness lifts the song.
-        val wanted = eqStage.shaping || (ld.enabled && ld.currentTrackGainDb > 0f) || loudness.current > 1f
+        // The limiter limits while something can push this song's peaks up: the curve (gliding to flat included),
+        // or loudness lifting it. That follows the song and costs nothing to change. Its delay follows the settings
+        // only (the curve, loudness switched on): a song's own gain never moves it.
+        val limit = eqStage.shaping || (ld.enabled && ld.currentTrackGainDb > 0f) || loudness.current > 1f
         if (tuningEngaged && headroomWhileTuned) {
             // Tuning's limiter is in from the stream's start: the equalizer's net is the same one.
-            applyTunedHeadroom(samples, frames, wanted)
+            applyTunedHeadroom(samples, frames, limit)
         } else {
-            guard.process(samples, 0, frames, wanted, frozen = tail)
+            guard.process(samples, 0, frames, wanted = guardWanted(plan, ld) || limit, limit = limit, frozen = tail)
         }
     }
 

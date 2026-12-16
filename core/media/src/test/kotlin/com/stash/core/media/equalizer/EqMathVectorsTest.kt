@@ -222,7 +222,7 @@ class EqMathVectorsTest {
     @Test fun `the burst through the Android chain as it plays - the Bass Boost preset, each sample to 1e-6`() {
         val run = v["burst"]["runs"].list.first { it["case"].s == "android-preset-bass" }
         val eq = EqState(enabled = true, gainsDb = floatArrayOf(5f, 3f, 0f, 0f, 0f))
-        val chain = FloatDspChain({ eq }, { LoudnessState(enabled = false) })
+        val chain = FloatDspChain(plansOf { eq }, { LoudnessState(enabled = false) })
         chain.configure(48_000, 1)
         val x = burstInput()
         // Its stream starts with the equalizer on: the limiter's look-ahead is in from the first frame, a delay the

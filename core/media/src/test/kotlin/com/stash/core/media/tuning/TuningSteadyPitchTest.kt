@@ -1,7 +1,7 @@
 package com.stash.core.media.tuning
 
 import com.google.common.truth.Truth.assertThat
-import com.stash.core.media.equalizer.EqState
+import com.stash.core.media.equalizer.EqPlan
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.dsp.FloatDspChain
 import com.stash.core.media.equalizer.dsp.PitchStage
@@ -72,7 +72,7 @@ class TuningSteadyPitchTest {
         private var offset = 1_000L
 
         private fun newChain() = FloatDspChain(
-            { EqState() }, { LoudnessState(enabled = true, currentTrackGainDb = 0f) }, { hz },
+            { EqPlan.OFF }, { LoudnessState(enabled = false) }, { hz },
             PitchStageFactory { _, _ -> TapeStage(LATENCY).also { stages += it } }, hold,
         ).apply {
             configure(RATE, 1)

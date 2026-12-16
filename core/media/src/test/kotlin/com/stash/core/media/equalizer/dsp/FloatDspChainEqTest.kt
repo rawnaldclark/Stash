@@ -6,7 +6,10 @@ import com.stash.core.media.equalizer.EqMath
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.PresetCatalog
+import com.stash.core.media.equalizer.plansOf
+import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -14,8 +17,9 @@ import kotlin.math.sin
 
 /**
  * The equalizer of phase 1 as the listener meets it: boosts that never distort (the room in front of the curve, the
- * limiter idle behind it), moves that never click (a dragged slider, a preset, the EQ switched on and off), and with
- * the EQ off, nothing in the path at all.
+ * limiter idle behind it), moves that never click (a dragged slider, a preset, the EQ switched on and off), a delay
+ * that only a setting moves (never a song joining the next), nothing searched or allocated on the playback thread,
+ * and with the EQ and loudness off, nothing in the path at all.
  */
 class FloatDspChainEqTest {
 
@@ -31,7 +35,7 @@ class FloatDspChainEqTest {
     private var eq = EqState()
     private var loudness = LoudnessState(enabled = true, currentTrackGainDb = 0f)
 
-    private fun chain(channels: Int = 2) = FloatDspChain({ eq }, { loudness }).apply { configure(RATE, channels) }
+    private fun chain(channels: Int = 2) = FloatDspChain(plansOf { eq }, { loudness }).apply { configure(RATE, channels) }
 
     /**
      * Runs interleaved [x] through in [BUFFER]-frame buffers; [before] is called ahead of each with its first frame,
@@ -69,8 +73,9 @@ class FloatDspChainEqTest {
      * The 4 kHz high-pass residual of [GuardStageTest]: of a 100 Hz tone, nothing; of a click or a zipper, plenty.
      * Measured on eq-calc's models, a 0.25 tone, a move landing on the tone's worst phase: a 6 dB pre-gain move over
      * 30 ms in a straight line 5.9e-5, eased (as EqStage moves) 7.7e-6; a drag of 50 steps 3.7e-5 straight, 1.2e-5
-     * eased; the limiter's delay gliding in 3.2e-6. Clicks: coefficients changed once a buffer, as the old chain did,
-     * 2.4e-4; the delay put in at once 1.6e-3. [CLICK_FREE] sits between what EqStage does and a straight line.
+     * eased; the limiter's delay crossfaded in (equal power, eased, 15 ms) 5.1e-6. Clicks: coefficients changed once a
+     * buffer, as the old chain did, 2.4e-4; the delay put in at once 1.6e-3. [CLICK_FREE] sits between what EqStage
+     * does and a straight line.
      */
     private fun clickResidual(y: FloatArray, from: Int = 200): Double {
         fun hp(x: DoubleArray, q: Double): DoubleArray {
@@ -178,8 +183,9 @@ class FloatDspChainEqTest {
         // for the level the room and the band move through.
         val steepest = amplitude * 2 * PI * hz / RATE
         for (i in 1 until l.size) assertWithMessage("$hz Hz frame $i").that(abs(l[i] - l[i - 1]).toDouble()).isAtMost(steepest * 1.05)
-        // Nothing broadband: the high-passed residual stays where an eased glide leaves it.
-        val residual = clickResidual(l)
+        // Nothing broadband: the high-passed residual stays where an eased glide leaves it. (From 50 ms in: the tone
+        // starts at once, and with loudness on the limiter's delay is in from the first frame, so it starts there.)
+        val residual = clickResidual(l, from = RATE / 20)
         assertWithMessage("$hz Hz: high-passed residual $residual").that(residual).isLessThan(CLICK_FREE)
         // The room followed the finger: no further behind than the step just asked and the move in flight (the
         // model: the band itself within 0.48 dB). Restarting the order at each step, it fell 12 dB behind.
@@ -194,6 +200,7 @@ class FloatDspChainEqTest {
 
     private fun onAndOff(phase: Double) {
         eq = EqState()
+        loudness = LoudnessState(enabled = false) // the EQ alone: its limiter fades in and out with it
         val c = chain()
         val x = sine(100.0, seconds = 9.0, amplitude = 0.25f, phase = phase)
         val on = RATE // a second in
@@ -203,7 +210,7 @@ class FloatDspChainEqTest {
         }
         val residual = clickResidual(left(y))
         assertWithMessage("phase $phase: high-passed residual $residual").that(residual).isLessThan(CLICK_FREE)
-        // Off for a few seconds: the room has come back up, the filters have rung out, the limiter's delay has glided
+        // Off for a few seconds: the room has come back up, the filters have rung out, the limiter's delay has faded
         // out. Nothing is in the path, and what goes through is the input, bit for bit.
         assertThat(c.isActive()).isFalse()
         assertThat(c.latencyFrames).isEqualTo(0)
@@ -213,12 +220,12 @@ class FloatDspChainEqTest {
 
     // ── Off is off ───────────────────────────────────────────────────────────────────────────────────────────────
 
-    @Test fun `with the EQ off, the bass off and no lift from loudness, nothing is in the path - bit for bit`() {
+    @Test fun `with the EQ off, the bass off and loudness off, nothing is in the path - bit for bit`() {
         val x = sine(60.0, seconds = 1.0, amplitude = 1f)
         for ((name, settings) in listOf(
-            "off" to (EqState() to LoudnessState(enabled = true, currentTrackGainDb = 0f)),
+            "off" to (EqState() to LoudnessState(enabled = false)),
             "off, with a curve set" to (EqState(enabled = false, gainsDb = BASS_PRESET, bassBoostDb = 15f) to LoudnessState(enabled = false)),
-            "on but flat, preamp up" to (EqState(enabled = true, preampDb = 6f) to LoudnessState(enabled = true, currentTrackGainDb = 0f)),
+            "on but flat, a positive preamp saved" to (EqState(enabled = true, preampDb = 6f) to LoudnessState(enabled = false, currentTrackGainDb = 4f)),
         )) {
             eq = settings.first
             loudness = settings.second
@@ -230,14 +237,94 @@ class FloatDspChainEqTest {
         }
     }
 
-    @Test fun `a cut alone - preamp or loudness turning a song down - brings no limiter and no delay`() {
+    @Test fun `a preamp cut alone brings no limiter and no delay`() {
         eq = EqState(enabled = true, preampDb = -4f)
-        loudness = LoudnessState(enabled = true, currentTrackGainDb = -5f)
+        loudness = LoudnessState(enabled = false)
         val c = chain()
         val x = FloatArray(2 * 2_000).also { it[200] = 0.5f; it[201] = 0.5f }
         val y = c.run(x)
         assertThat(c.latencyFrames).isEqualTo(0)
         assertThat(y.indexOfFirst { it != 0f }).isEqualTo(200) // the same frame
+    }
+
+    @Test fun `loudness on as a setting brings the delay from the stream's first frame - a song it leaves at 0 dB is delayed, not touched`() {
+        loudness = LoudnessState(enabled = true, currentTrackGainDb = 0f)
+        val c = chain()
+        assertThat(c.isActive()).isTrue() // the output stage runs it from the first frame: nothing to fade in later
+        val x = sine(1_000.0, seconds = 0.5, amplitude = 1f)
+        val y = c.run(x)
+        val lag = c.latencyFrames
+        assertThat(lag).isGreaterThan(0)
+        for (i in 0 until x.size - 2 * lag) assertThat(y[i + 2 * lag]).isEqualTo(x[i]) // over −1 dBFS and not limited
+    }
+
+    // ── Only a setting moves the delay ───────────────────────────────────────────────────────────────────────────
+
+    @Test fun `a gapless join from a loud song to a quiet one loudness lifts never moves the delay`() {
+        val loud = LoudnessState(enabled = true, currentTrackGainDb = -6f)
+        val quiet = LoudnessState(enabled = true, currentTrackGainDb = 6f)
+        loudness = loud
+        val c = chain()
+        val x = sine(440.0, seconds = 2.0, amplitude = 0.2f)
+        val join = RATE // the next song's first frame: the player hands this stream its gain from here
+        val latencies = ArrayList<Int>()
+        val y = c.run(x) { frame ->
+            if (frame > 0) latencies += c.latencyFrames
+            loudness = if (frame < join) loud else quiet
+        }
+        val lag = c.latencyFrames
+        assertThat(lag).isGreaterThan(0)
+        assertThat(latencies.distinct()).containsExactly(lag) // every buffer, the join's included
+        // The loud song turned down, the quiet one lifted (after loudness's own 15 ms ramp), both exactly the delay late.
+        val down = FloatDspChain.dbToLinear(-6f)
+        val up = FloatDspChain.dbToLinear(6f)
+        val ramp = RATE * GainRamp.RAMP_MS / 1000
+        val l = left(y)
+        val xl = left(x)
+        for (i in lag until join) assertWithMessage("frame $i").that(l[i]).isEqualTo(xl[i - lag] * down)
+        for (i in join + ramp + lag until l.size) assertWithMessage("frame $i").that(l[i]).isEqualTo(xl[i - lag] * up)
+        assertThat(c.limitedFrames).isEqualTo(0L)
+    }
+
+    @Test fun `with loudness off a join never adds a delay - whatever the next song's gain`() {
+        val x = sine(440.0, seconds = 2.0, amplitude = 0.2f)
+        val join = RATE
+        for ((name, settings) in listOf("nothing on" to EqState(), "a preamp cut on" to EqState(enabled = true, preampDb = -3f))) {
+            eq = settings
+            loudness = LoudnessState(enabled = false, currentTrackGainDb = -6f)
+            val c = chain()
+            val latencies = ArrayList<Int>()
+            val active = ArrayList<Boolean>()
+            val y = c.run(x) { frame ->
+                loudness = LoudnessState(enabled = false, currentTrackGainDb = if (frame < join) -6f else 6f)
+                latencies += c.latencyFrames
+                active += c.isActive()
+            }
+            assertWithMessage(name).that(latencies.distinct()).containsExactly(0)
+            assertWithMessage(name).that(active.distinct()).containsExactly(settings.enabled)
+            val g = if (settings.enabled) FloatDspChain.dbToLinear(-3f) else 1f
+            for (i in x.indices) assertWithMessage("$name, sample $i").that(y[i]).isWithin(1e-6f).of(x[i] * g)
+        }
+    }
+
+    // ── Nothing searched, nothing allocated on the playback thread ─────────────────────────────────────────────
+
+    @Test fun `taking changes, the playback thread searches no curve and allocates nothing`() {
+        // In a JVM of its own (ChainAllocationCheck says why); the same java, the tests' classpath, in an argument
+        // file (a classpath this long is over what a Windows command line takes; forward slashes: in an argument
+        // file a backslash is an escape).
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        val args = File.createTempFile("chain-allocation", ".args").apply { deleteOnExit() }
+        args.writeText("-cp\n\"" + System.getProperty("java.class.path").replace('\\', '/') + "\"\n" + ChainAllocationCheck::class.java.name + "\n")
+        val child = ProcessBuilder(java, "@" + args.path).redirectErrorStream(true).start()
+        val output = child.inputStream.bufferedReader().readText()
+        assertWithMessage(output).that(child.waitFor()).isEqualTo(0)
+        assumeTrue("this JVM does not count a thread's allocations", !output.contains("UNSUPPORTED"))
+        val result = Regex("ALLOCATED=(-?\\d+) SEARCHES=(\\d+) CHANGES=(\\d+)").find(output)
+        assertWithMessage(output).that(result).isNotNull()
+        val (allocated, searches, changes) = result!!.destructured
+        assertWithMessage("bytes allocated taking $changes changes").that(allocated.toLong()).isEqualTo(0L)
+        assertWithMessage("curves searched taking $changes changes").that(searches.toLong()).isEqualTo(0L)
     }
 
     @Test fun `loudness lifting a song brings the limiter, as a net - it stays idle under the true-peak cap`() {

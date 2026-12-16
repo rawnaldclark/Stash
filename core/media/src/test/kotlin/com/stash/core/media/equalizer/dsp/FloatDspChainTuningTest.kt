@@ -1,6 +1,7 @@
 package com.stash.core.media.equalizer.dsp
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.media.equalizer.EqPlan
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.tuning.SongShift
@@ -12,7 +13,7 @@ class FloatDspChainTuningTest {
     private var hz = 440f
     private val stages = mutableListOf<FixedDelayFakeStage>()
     private fun chain(factory: PitchStageFactory = PitchStageFactory { _, ch -> FixedDelayFakeStage(ch, 4).also { stages += it } }) =
-        FloatDspChain({ EqState() }, { LoudnessState(enabled = true, currentTrackGainDb = 0f) }, { hz }, factory, song)
+        FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, { hz }, factory, song)
 
     /** What the hold would answer for the play the next frame belongs to: 0 is a standard recording. */
     private var songCents = 0f

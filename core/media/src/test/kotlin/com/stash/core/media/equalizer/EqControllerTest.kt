@@ -7,11 +7,14 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -58,6 +61,20 @@ class EqControllerTest {
     assertThat(ctrl.state.value.gainsDb[0]).isEqualTo(12f)
     ctrl.setBandGain(0, -100f)
     assertThat(ctrl.state.value.gainsDb[0]).isEqualTo(-12f)
+  }
+
+  @Test fun `the plan follows the settings, worked out off the main thread`() = runTest(dispatcher) {
+    coEvery { store.read() } returns EqState()
+    val ctrl = EqController(store, migration)
+    ctrl.awaitInit()
+    val bass = EqState(enabled = true, bassBoostDb = 9f)
+    ctrl.setBassBoostDb(9f)
+    ctrl.setEnabled(true)
+    val plan = withContext(Dispatchers.Default) {
+      withTimeout(10_000) { ctrl.plan.first { it.state == bass } }
+    }
+    assertThat(plan.shapes).isTrue()
+    assertThat(plan.preGainDbAt(48_000)).isWithin(1e-9).of(EqMath.preGainDb(bass, 48_000))
   }
 
   @Test fun `setPreset updates gains from catalog`() = runTest(dispatcher) {

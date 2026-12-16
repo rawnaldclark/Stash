@@ -15,7 +15,9 @@ import kotlinx.coroutines.launch
 
 /**
  * The single writer of [EqState]. UI emits events here; the output stage's
- * [com.stash.core.media.equalizer.dsp.FloatDspChain] reads [state] on every buffer.
+ * [com.stash.core.media.equalizer.dsp.FloatDspChain] reads [plan] on every buffer:
+ * the same settings worked out into finished numbers ([EqPlan]) on a background
+ * thread, so the playback thread never searches the curve for its room.
  *
  * Construction performs a synchronous (`runBlocking`) read from disk so
  * the controller is fully restored before any DSP chain is built —
@@ -35,6 +37,15 @@ class EqController @Inject constructor(
   private val _state = MutableStateFlow(EqState())
   val state: StateFlow<EqState> = _state.asStateFlow()
 
+  private val _plan = MutableStateFlow(EqPlan.OFF)
+
+  /**
+   * [state] worked out for playback ([EqPlan.of]: the room is a search along the curve), on a background thread,
+   * a few milliseconds behind it. A run of changes (a dragged slider) is worked out as fast as it can be: the
+   * latest each time, the ones that came meanwhile skipped.
+   */
+  val plan: StateFlow<EqPlan> = _plan.asStateFlow()
+
   private var pendingWrite: Job? = null
   @Volatile private var initDone = false
 
@@ -52,6 +63,10 @@ class EqController @Inject constructor(
       migration.migrateIfNeeded()
       _state.value = store.read()
       initDone = true
+    }
+    // A StateFlow's collector is conflated: one that is still busy is handed only the latest settings next.
+    CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+      _state.collect { _plan.value = EqPlan.of(it) }
     }
   }
 

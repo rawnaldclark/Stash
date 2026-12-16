@@ -146,17 +146,8 @@ internal class LookAheadLimiter {
      *   go as it would after one hit ([FAST_RELEASE_MS], the slow stage too: about half a second from a deep
      *   reduction) and the new frames are only turned down by it, never held to the ceiling; once it is all the
      *   way back they go through untouched, bit for bit.
-     * @param gains when given, the gain each frame came out with (1 at rest), from index 0: what a delay that is
-     *   still gliding into place applies to the frames it reads ([GuardStage]).
      */
-    fun process(
-        samples: FloatArray,
-        frames: Int,
-        channels: Int,
-        from: Int = 0,
-        limit: Boolean = true,
-        gains: FloatArray? = null,
-    ) {
+    fun process(samples: FloatArray, frames: Int, channels: Int, from: Int = 0, limit: Boolean = true) {
         if (channels != this.channels || delayFrames == 0) return
         var i = from * channels
         for (f in 0 until frames) {
@@ -207,7 +198,6 @@ internal class LookAheadLimiter {
                 gain = (sumB / half).toFloat().coerceAtMost(1f)
             }
             meanAt = (meanAt + 1) % half
-            if (gains != null) gains[f] = if (atRest == REST) 1f else gain
             if (atRest != REST && gain < 1f) reducedFrames++
 
             val slot = lineAt / channels
