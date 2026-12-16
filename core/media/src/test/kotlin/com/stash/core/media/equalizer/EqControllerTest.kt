@@ -71,6 +71,19 @@ class EqControllerTest {
     assertThat(ctrl.state.value.bands[0]).isEqualTo(-12.0)
   }
 
+  @Test fun `a band moved away from a look makes it custom, and moved back shows the look again`() = runTest(dispatcher) {
+    val ctrl = controller(EqState(on = true))
+    ctrl.pickLook("warm")
+    ctrl.setBand(0, 2.5)
+    assertThat(ctrl.state.value.look).isNull()
+    ctrl.setBand(0, 2.0)
+    assertThat(ctrl.state.value.look).isEqualTo("warm")
+    // Bands dragged onto Flat show Flat, whatever was chosen before.
+    ctrl.pickLook("bass")
+    for (i in 0 until 10) ctrl.setBand(i, 0.0)
+    assertThat(ctrl.state.value.look).isEqualTo(EqLooks.FLAT_ID)
+  }
+
   @Test fun `a band set to what it is leaves the look chosen`() = runTest(dispatcher) {
     val ctrl = controller(EqState(on = true))
     ctrl.pickLook("bass")

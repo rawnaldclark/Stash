@@ -87,13 +87,14 @@ class EqController @Inject constructor(
     fun setOn(on: Boolean) = update { it.copy(on = on) }
 
     /**
-     * Band [index] to [db] (to the 0.5 dB grid, within ±12). A band that moves makes the look custom (no look chosen);
-     * the same value again (a drag inside one step) leaves it.
+     * Band [index] to [db] (to the 0.5 dB grid, within ±12). A band that moves makes the look custom (no look chosen),
+     * unless the bands land exactly on a look ([EqLooks.shown]); the same value again (a drag inside one step) leaves it.
      */
     fun setBand(index: Int, db: Double) = update { s ->
         val v = EqState.bandsWithin(listOf(db)).first()
-        if (s.bands[index] == v) s
-        else s.copy(bands = s.bands.toMutableList().also { it[index] = v }, look = null)
+        if (s.bands[index] == v) return@update s
+        val bands = s.bands.toMutableList().also { it[index] = v }
+        s.copy(bands = bands, look = EqLooks.shown(bands, s.look, s.looks))
     }
 
     /** Bass to [db] (to the 0.5 dB grid, within ±6). The look stays: a look is the ten bands only. */
@@ -132,9 +133,10 @@ class EqController @Inject constructor(
         if (clean.isEmpty()) s else s.copy(looks = s.looks.map { if (it.id == id) it.copy(name = clean) else it })
     }
 
-    /** Deletes the saved look [id]. Chosen, the bands stay as they are and the look becomes custom. */
+    /** Deletes the saved look [id]. Chosen, the bands stay as they are and the look is what they show ([EqLooks.shown]). */
     fun deleteLook(id: String) = update { s ->
-        s.copy(looks = s.looks.filterNot { it.id == id }, look = s.look.takeIf { it != id })
+        val looks = s.looks.filterNot { it.id == id }
+        s.copy(looks = looks, look = if (s.look == id) EqLooks.shown(s.bands, null, looks) else s.look)
     }
 
     /** "Hold to compare": [held] while the finger is down. Never kept. */

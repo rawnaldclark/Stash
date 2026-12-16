@@ -29,6 +29,15 @@ object EqLooks {
     /** The built-in look whose bands are exactly [bands], or null (the migration's rule: an old Flat is Flat). */
     fun matching(bands: List<Double>): String? = builtIn.firstOrNull { sameBands(it.bands, bands) }?.id
 
+    /**
+     * The look shown for [bands] (eq-vectors `looks.shown`): [chosen], the one chosen last, while its bands are still
+     * exactly these; else the first built-in, then saved, look with exactly these bands; else null (custom).
+     */
+    fun shown(bands: List<Double>, chosen: String?, saved: List<Look>): String? {
+        chosen?.let { id -> find(id, saved)?.takeIf { sameBands(it.bands, bands) }?.let { return id } }
+        return (builtIn + saved).firstOrNull { sameBands(it.bands, bands) }?.id
+    }
+
     /** Equal band for band, as numbers (0 and −0 alike, which a list's own equals tells apart). */
     fun sameBands(a: List<Double>, b: List<Double>): Boolean = a.size == b.size && a.indices.all { a[it] == b[it] }
 

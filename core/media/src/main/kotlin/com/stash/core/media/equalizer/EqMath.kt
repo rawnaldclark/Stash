@@ -327,7 +327,15 @@ object EqMath {
      * gains play at every rate. Sliders all at 0 give gains all exactly 0.
      */
     fun solve(targets: DoubleArray): DoubleArray {
+        val g = solveRounds(targets).last()
+        for (j in g.indices) g[j] = g[j].coerceIn(-SOLVED_LIMIT_DB, SOLVED_LIMIT_DB)
+        return g
+    }
+
+    /** [solve]'s gains after each of its [SOLVE_ROUNDS] rounds, before the clamp (eq-vectors `gains_by_round`). */
+    internal fun solveRounds(targets: DoubleArray): List<DoubleArray> {
         require(targets.size == BAND_HZ.size) { "${targets.size} targets" }
+        val rounds = ArrayList<DoubleArray>(SOLVE_ROUNDS)
         val g = targets.copyOf()
         val sin = DoubleArray(BAND_HZ.size) { sin(2.0 * PI * BAND_HZ[it] / SOLVE_RATE) }
         val cos = DoubleArray(BAND_HZ.size) { cos(2.0 * PI * BAND_HZ[it] / SOLVE_RATE) }
@@ -340,9 +348,9 @@ object EqMath {
                 heard[j] = sum
             }
             for (j in BAND_HZ.indices) g[j] = g[j] + targets[j] - heard[j]
+            rounds += g.copyOf()
         }
-        for (j in g.indices) g[j] = g[j].coerceIn(-SOLVED_LIMIT_DB, SOLVED_LIMIT_DB)
-        return g
+        return rounds
     }
 
     /** The curve's filters: the ten bands at [solved] gains, then Bass and Treble (each there at 0 dB too). */
