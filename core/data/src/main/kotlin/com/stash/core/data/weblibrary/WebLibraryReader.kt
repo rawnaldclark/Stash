@@ -2,6 +2,7 @@ package com.stash.core.data.weblibrary
 
 import com.stash.core.data.weblink.handoff.HandoffWire
 import com.stash.core.data.weblink.handoff.WireSong
+import com.stash.core.data.weblink.merge.LikeOrigins
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.decodeFromStream
@@ -19,8 +20,11 @@ import java.io.InputStream
 /** Why a file or a send can't be imported, in the words the screen shows. */
 class WebLibraryReadException(message: String) : Exception(message)
 
-/** A like from the file: the song (identity worked out again here, never taken from the file) and when it was liked. */
-data class ImportedLike(val song: WireSong, val likedAt: Long)
+/**
+ * A like from the file: the song (identity worked out again here, never taken from the file) and when it was liked. [likedOn]:
+ * where the file says it is liked (`liked_on`, read as sync-v1 §7.1 rule 2 reads `likedOn`); null when the file doesn't say.
+ */
+data class ImportedLike(val song: WireSong, val likedAt: Long, val likedOn: List<String>? = null)
 
 /** A playlist from the file, its songs in order. [follow] marks a shared mix someone else owns. */
 data class ImportedPlaylist(
@@ -230,7 +234,7 @@ object WebLibraryReader {
         val likes = (root["likes"] as? JsonArray).orEmpty().take(MAX_LIKES).mapNotNull { l ->
             val o = l as? JsonObject ?: return@mapNotNull null
             val song = HandoffWire.readSong(o["item"]) ?: return@mapNotNull null
-            ImportedLike(song, o.time("likedAt") ?: song.addedAt ?: now)
+            ImportedLike(song, o.time("likedAt") ?: song.addedAt ?: now, LikeOrigins.read(o["liked_on"]))
         }
 
         val seen = HashSet<String>()
