@@ -35,6 +35,9 @@ private const val BATCH_NEVER_MATCH = "\u0000__stash_never_match__"
  * @property artUrl  A stable non-null album art URL among them (MAX), or null.
  * @property albumArtist  Album-artist credit, as stored ("" when untagged).
  * @property downloadedCount  How many of [trackCount] are downloaded.
+ * @property latestDateAdded  The newest of those tracks' `date_added` (epoch millis).
+ * @property totalPlays  Their `play_count`s added up.
+ * @property lastPlayed  The latest of their `last_played`, null when none was ever played.
  */
 data class ArtistSummary(
     val artist: String,
@@ -43,6 +46,9 @@ data class ArtistSummary(
     val artUrl: String?,
     val albumArtist: String = "",
     val downloadedCount: Int = 0,
+    val latestDateAdded: Long = 0L,
+    val totalPlays: Int = 0,
+    val lastPlayed: Long? = null,
 )
 
 /**
@@ -791,7 +797,8 @@ interface TrackDao {
         WHERE bl.canonical_key IS NULL
           -- A cloud song is the user's own library even before it's downloaded (spec 2026-10-19).
           AND (t.is_downloaded = 1 OR t.source = 'CLOUD')
-        ORDER BY t.date_added DESC
+        -- Songs added together (one sync) share a date: the later row first, the same on every read.
+        ORDER BY t.date_added DESC, t.id DESC
         """
     )
     fun getLibraryByDateAdded(): Flow<List<LibraryTrackRow>>
@@ -806,7 +813,7 @@ interface TrackDao {
         "SELECT " + LIBRARY_ROW_COLUMNS + """
         FROM tracks t
         WHERE """ + IN_LIBRARY + """
-        ORDER BY t.date_added DESC
+        ORDER BY t.date_added DESC, t.id DESC
         """
     )
     fun getLibraryWithOnlineByDateAdded(): Flow<List<LibraryTrackRow>>
@@ -841,7 +848,7 @@ interface TrackDao {
            OR album_artist = :artist
            OR artist LIKE '%' || :artist || '%'
            OR album_artist LIKE '%' || :artist || '%')
-        ORDER BY album ASC, title ASC
+        ORDER BY album ASC, title ASC, id ASC
         """,
     )
     fun getByArtist(artist: String, includeNotDownloaded: Boolean, libraryOnly: Boolean): Flow<List<TrackEntity>>
@@ -1713,6 +1720,21 @@ interface TrackDao {
         """
     )
     suspend fun markTuningFailed(id: Long, now: Long)
+
+    /**
+     * [updateTuning], only while the track has no measurement at all: a reading taken as the song played must not
+     * replace one of the whole file that landed first. The number of rows written (0 or 1).
+     */
+    @Query(
+        """
+        UPDATE tracks
+        SET tuning_cents = :cents,
+            tuning_confidence = :confidence,
+            tuning_measured_at = :now
+        WHERE id = :id AND tuning_measured_at IS NULL
+        """
+    )
+    suspend fun updateTuningIfUnmeasured(id: Long, cents: Float, confidence: Float, now: Long): Int
 
     /** Forgets a track's tuning, so it is measured again ("Measure again", or a replaced file). */
     @Query(
@@ -2602,6 +2624,10 @@ interface TrackDao {
      * aggregate takes whichever row SQLite visits last, so the artist card's
      * art changed as songs were added and went blank whenever that row had
      * none. MAX skips NULLs and is stable.
+     *
+     * The Artists tab's sorts read the newest song, the plays and the latest play from the same
+     * pass (Recently added, Most played, Recently played). The plays change on every listen; the
+     * Library skips such an emission unless its Artists sort reads them.
      */
     @Transaction
     @Query(
@@ -2611,7 +2637,10 @@ interface TrackDao {
                COUNT(*) AS trackCount,
                SUM(is_downloaded) AS downloadedCount,
                SUM(duration_ms) AS totalDurationMs,
-               MAX(album_art_url) AS artUrl
+               MAX(album_art_url) AS artUrl,
+               MAX(date_added) AS latestDateAdded,
+               SUM(play_count) AS totalPlays,
+               MAX(last_played) AS lastPlayed
         FROM tracks t
         WHERE (is_downloaded = 1 OR source = 'CLOUD' OR :includeNotDownloaded)
           AND (:libraryOnly = 0 OR (""" + IN_LIBRARY + """))
@@ -2745,6 +2774,29 @@ interface TrackDao {
     suspend fun downloadedArtAfter(afterId: Long, limit: Int, everyRow: Boolean): List<DownloadedArtRow>
 
     /**
+     * Downloaded songs after [afterId] (by id, at most [limit]) that keep a cover in a folder named
+     * [dirName] and whose cover address is not a YouTube video's thumbnail: the songs whose kept
+     * cover may still be the video's frame though the row has an album cover since (a lossless match,
+     * a sync). The cover pass checks each kept picture's shape and keeps the album cover instead.
+     */
+    @Query(
+        """
+        SELECT id, file_path, album_art_url, album_art_path FROM tracks
+        WHERE id > :afterId
+          AND is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND file_path != ''
+          AND album_art_path LIKE '%/' || :dirName || '/%'
+          AND album_art_url IS NOT NULL
+          AND album_art_url != ''
+          AND album_art_url NOT LIKE '%i.ytimg.com%'
+        ORDER BY id
+        LIMIT :limit
+        """
+    )
+    suspend fun downloadedArtToRepairAfter(afterId: Long, limit: Int, dirName: String): List<DownloadedArtRow>
+
+    /**
      * How many downloaded songs record no cover file. It changes when a download of any kind
      * lands, so the cover pass watches it to run after each one (#928).
      */
@@ -2791,6 +2843,45 @@ interface TrackDao {
         """
     )
     suspend fun artPathsIn(dirName: String): List<String>
+
+    /**
+     * The cover files in a folder named [dirName] that downloaded songs record, each once: the cover
+     * pass's start checks they are all still there before it decides to read every song (#928).
+     */
+    @Query(
+        """
+        SELECT DISTINCT album_art_path FROM tracks
+        WHERE is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND file_path != ''
+          AND album_art_path LIKE '%/' || :dirName || '/%'
+        """
+    )
+    suspend fun downloadedArtPathsIn(dirName: String): List<String>
+
+    /**
+     * How many downloaded songs record a cover file outside a folder named [dirName] (an older
+     * import's in `cacheDir`, a cloud song's): the songs only a pass that reads every song looks at (#928).
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM tracks
+        WHERE is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND file_path != ''
+          AND album_art_path LIKE '/%'
+          AND album_art_path NOT LIKE '%/' || :dirName || '/%'
+        """
+    )
+    suspend fun countDownloadedArtOutside(dirName: String): Int
+
+    /**
+     * Records [path] as [trackId]'s cover file: the cover its download just embedded, kept on the
+     * phone with the file (DownloadedArtRecorder). It replaces whatever was recorded: the kept copy
+     * is the cover of the file now on the phone. Returns the rows written, 0 or 1.
+     */
+    @Query("UPDATE tracks SET album_art_path = :path WHERE id = :trackId")
+    suspend fun setAlbumArtPath(trackId: Long, path: String): Int
 
     @Query("UPDATE tracks SET youtube_id = :youtubeId WHERE id = :trackId")
     suspend fun updateYoutubeId(trackId: Long, youtubeId: String)

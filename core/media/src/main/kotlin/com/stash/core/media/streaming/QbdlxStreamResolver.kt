@@ -73,6 +73,7 @@ class QbdlxStreamResolver @Inject constructor(
             sampleRateHz = result.format.sampleRateHz.takeIf { it > 0 },
             bitrateKbps = result.format.bitrateKbps.takeIf { it > 0 },
             coverArtUrl = result.coverArtUrl?.takeIf { it.isNotBlank() },
+            catalog = result.catalog,
             origin = ORIGIN,
         )
     }

@@ -85,6 +85,24 @@ class DuplicateCleanupTest {
         assertEquals(TrackMergeLogEntity.REASON_AUTO_MERGE, db.duplicateDao().recentLog(1).single().reason)
     }
 
+    @Test fun `a stub whose twin is a download backed up to Google Drive is merged, and the backup stays`() = runBlocking {
+        val hand = f.song(youtubeId = "Ikn6Z2fxMs4", file = "/music/starting-over.flac", format = "flac")
+        val driveFile = f.backUp(hand)
+        val stub = f.stub(plays = 1)
+        val mix = f.playlist("Daily Discover", type = PlaylistType.STASH_MIX)
+        f.member(mix, stub, position = 4)
+
+        val summary = cleanup.run()
+
+        assertEquals(1, summary.merged)
+        assertEquals(0, summary.skipped)
+        assertNull(f.row(stub))
+        assertEquals(4, f.link(mix, hand)!!.position)
+        assertEquals(1, f.row(hand)!!.playCount)
+        assertEquals(driveFile, db.cloudDao().getItemForTrack(hand)?.itemId)
+        assertEquals("DONE", db.cloudDao().getUpload(hand)?.state)
+    }
+
     @Test fun `nine stubs of one song become one row`() = runBlocking {
         val hand = f.song(youtubeId = "Ikn6Z2fxMs4", file = "/music/starting-over.flac")
         val mix = f.playlist("Daily Discover", type = PlaylistType.STASH_MIX)

@@ -95,6 +95,37 @@ class MetadataEmbeddingIntegrationTest {
         Unit
     }
 
+    /**
+     * A re-tag with no cover to give (the background backfill, a lookup pass) must keep an Opus
+     * file's cover: on this phone's ffmpeg, and read back by this phone's own reader. Written for a
+     * device; the same case runs on the JVM against a desktop ffmpeg (MetadataEmbedderRealFfmpegTest).
+     */
+    @Test fun aReTagWithNoCoverKeepsTheOpusCover() = runBlocking {
+        val source = copyAssetToCache("sample_opus.opus")
+        val track = Track(id = 1, title = "Test Title", artist = "Test Artist", album = "Test Album")
+        embedder.embedMetadata(source, track, artFile)
+        val first = pictureOf(source)
+        assertNotNull("the download's tag pass put the cover in", first)
+
+        val result = embedder.embedMetadata(source, track.copy(title = "Re-tagged"), null)
+
+        MediaMetadataRetriever().apply {
+            setDataSource(result.absolutePath)
+            assertEquals("Re-tagged", extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE))
+            release()
+        }
+        assertTrue("the re-tag kept the cover", pictureOf(result)?.contentEquals(first) == true)
+    }
+
+    private fun pictureOf(file: File): ByteArray? = MediaMetadataRetriever().run {
+        try {
+            setDataSource(file.absolutePath)
+            embeddedPicture
+        } finally {
+            release()
+        }
+    }
+
     @Test fun embedsTagsAndArtIntoM4a() = runBlocking {
         verifyRoundTrip("sample_m4a.m4a")
     }

@@ -69,6 +69,9 @@ import coil3.request.ImageRequest
 import com.stash.core.common.primaryArtist
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.model.RepeatMode
+import com.stash.core.model.shownArt
+import com.stash.core.model.shownArtist
+import com.stash.core.model.shownTitle
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.LocalListenTogetherRole
 import com.stash.core.ui.components.chromeGlass
@@ -258,7 +261,7 @@ fun MiniPlayer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        val artModel = track?.albumArtPath ?: track?.albumArtUrl
+                        val artModel = track?.shownArt
                         val coverShape = RoundedCornerShape(6.dp)
                         // Hidden while the sheet is open: the travelling cover is it, in flight.
                         val artLayer = if (sheet == null) Modifier else Modifier.graphicsLayer {
@@ -315,16 +318,16 @@ fun MiniPlayer(
                             // ("Metro Boomin, Travis Scott" → "Metro Boomin").
                             // remember keeps the split off the hot path: this
                             // composable recomposes on every progress tick.
-                            val artist = remember(track?.artist) { track?.artist?.primaryArtist() }
+                            val artist = remember(track?.shownArtist) { track?.shownArtist?.primaryArtist() }
                             val playOnLine = com.stash.feature.nowplaying.cast.playOnLine(playOn)
                             Text(
                                 // Playing elsewhere, the artist joins the title ("Pink + White · Frank Ocean") so the
                                 // device line fits the card's two lines.
                                 text = if (playOnLine == null || artist.isNullOrBlank()) {
-                                    androidx.compose.ui.text.AnnotatedString(track?.title ?: "")
+                                    androidx.compose.ui.text.AnnotatedString(track?.shownTitle ?: "")
                                 } else {
                                     androidx.compose.ui.text.buildAnnotatedString {
-                                        append(track?.title ?: "")
+                                        append(track?.shownTitle ?: "")
                                         withStyle(
                                             androidx.compose.ui.text.SpanStyle(
                                                 fontWeight = FontWeight.Normal,

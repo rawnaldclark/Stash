@@ -77,11 +77,18 @@ class MirrorVectorsTest {
 
     private fun hlc(h: Hlc) = buildJsonArray { add(JsonPrimitive(h.wall)); add(JsonPrimitive(h.counter)); add(JsonPrimitive(h.device)) }
 
+    /** A view like as the web's test writes it: `likedOn` only when known. */
+    private fun likeOut(l: ViewLike): JsonElement = buildJsonObject {
+        put("s", HandoffWire.songJson(l.s))
+        put("on", l.on)
+        put("at", hlc(l.at))
+        put("seq", l.seq)
+        l.likedOn?.let { o -> putJsonArray("likedOn") { o.forEach { add(JsonPrimitive(it)) } } }
+    }
+
     /** The view as the web's test writes it. */
     private fun out(view: SpaceView): JsonElement = buildJsonObject {
-        putJsonArray("likes") {
-            view.likes.forEach { l -> add(buildJsonObject { put("s", HandoffWire.songJson(l.s)); put("on", l.on); put("at", hlc(l.at)); put("seq", l.seq) }) }
-        }
+        putJsonArray("likes") { view.likes.forEach { add(likeOut(it)) } }
         putJsonArray("plays") {
             view.plays.forEach { p -> add(buildJsonObject { put("s", HandoffWire.songJson(p.s)); put("playedAt", p.playedAt); put("device", p.device); put("seq", p.seq) }) }
         }
@@ -124,8 +131,46 @@ class MirrorVectorsTest {
         }
     }
 
+    /** Each batch of a `likes` case applied in turn to an empty view, read as the wire reads it. */
+    private fun applied(batches: JsonElement?): SpaceView {
+        var view = SpaceView()
+        for (step in arr(batches)) {
+            val b = obj(step)
+            val device = b["device"]!!.jsonPrimitive.content
+            val doc = buildJsonObject { put("kind", "stash-mirror-ops"); put("v", 1); put("device", device); put("ops", b["ops"]!!) }
+            val ops = MirrorWire.readOps(doc.toString()).ops
+            view = MirrorView.applyBatch(view, device, b["seq"]!!.jsonPrimitive.long, ops, b["fromPhone"]!!.jsonPrimitive.content == "true")
+        }
+        return view
+    }
+
+    @Test fun `likes - the view batch by batch (sync-v1 7_1 rule 4)`() {
+        val cases = arr(obj(v["likes"])["view"])
+        for (c in cases) {
+            val got = JsonArray(applied(obj(c)["batches"]).likes.map(::likeOut))
+            com.google.common.truth.Truth.assertWithMessage(obj(c)["name"].toString()).that(got).isEqualTo(obj(c)["expect"])
+        }
+        assertThat(cases).hasSize(3)
+    }
+
+    @Test fun `likes - a view rebuilt from a snapshot keeps the origins it had (rule 9)`() {
+        val cases = arr(obj(v["likes"])["rebuild"])
+        for (c in cases) {
+            val prev = applied(obj(c)["batches"])
+            val st = MirrorWire.readState(obj(c)["snapshot"].toString())
+            val got = JsonArray(MirrorView.fromState(st, prev).likes.map(::likeOut))
+            com.google.common.truth.Truth.assertWithMessage(obj(c)["name"].toString()).that(got).isEqualTo(obj(c)["expect"])
+        }
+        assertThat(cases).hasSize(2)
+    }
+
+    @Test fun `the read cases of origins ran`() {
+        assertThat(arr(obj(v["ops"])["read"])).hasSize(2)
+        assertThat(arr(obj(v["state"])["read"])).hasSize(2)
+    }
+
     companion object {
         /** Pinned on both sides (stash-player `vectors.test.ts` `VECTOR_SHA256`): change both repos together, or neither. */
-        const val MIRROR_SHA256 = "c07eb95fc9f1efaf27d592ca0c561800c4e89aa62f2577a10fcdeffa6bf79dfb"
+        const val MIRROR_SHA256 = "440d9eb46ffbe8a7439fe4cad0e02ab414919963f41949b4aa9f5024af4b8194"
     }
 }

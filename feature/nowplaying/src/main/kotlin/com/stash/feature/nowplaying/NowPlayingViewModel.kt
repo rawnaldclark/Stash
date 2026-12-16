@@ -1816,8 +1816,11 @@ internal fun overlayDisplayTrack(
     // non-default codec.
     val hasRealFormat = streamFormat.streamOrigin != null ||
         (streamFormat.fileFormat.isNotBlank() && streamFormat.fileFormat != "opus")
+    // What the song shows while it plays (the catalog's own title and cover for the audio being heard) is known
+    // to the player alone, never to Room: carried over for the same song, streamed or a downloaded file.
+    val shown = if (idMatches) baseTrack.copy(playingAs = streamFormat.playingAs) else baseTrack
     return if (cameFromStreamResolver && idMatches && hasRealFormat) {
-        baseTrack.copy(
+        shown.copy(
             fileFormat = streamFormat.fileFormat,
             bitsPerSample = streamFormat.bitsPerSample ?: baseTrack.bitsPerSample,
             sampleRateHz = streamFormat.sampleRateHz ?: baseTrack.sampleRateHz,
@@ -1826,7 +1829,7 @@ internal fun overlayDisplayTrack(
             // Room), so always overlay from the active item when streaming.
             streamOrigin = streamFormat.streamOrigin,
         )
-    } else baseTrack
+    } else shown
 }
 
 /**

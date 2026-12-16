@@ -55,6 +55,21 @@ class SortAndFilterTest {
     }
 
     @Test
+    fun `ties go by title, then row id, whatever order the rows came in`() {
+        val rows = listOf(
+            row(4, "b", duration = 10, modified = 100),
+            row(3, "Apple", duration = 10, modified = 100),
+            row(2, "apple", duration = 10, modified = 100),
+            row(1, "c", duration = 99, modified = 50),
+        )
+        for (input in listOf(rows, rows.reversed())) {
+            assertThat(ids(sortAndFilter(input, SortOrder.ALPHABETICAL, ""))).containsExactly(2L, 3L, 4L, 1L).inOrder()
+            assertThat(ids(sortAndFilter(input, SortOrder.RECENT, ""))).containsExactly(2L, 3L, 4L, 1L).inOrder()
+            assertThat(ids(sortAndFilter(input, SortOrder.DURATION, ""))).containsExactly(1L, 2L, 3L, 4L).inOrder()
+        }
+    }
+
+    @Test
     fun `most played is not offered here and leaves the order alone`() {
         val rows = listOf(row(2, "b"), row(1, "a"))
         assertThat(ids(sortAndFilter(rows, SortOrder.MOST_PLAYED, ""))).containsExactly(2L, 1L).inOrder()

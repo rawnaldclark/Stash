@@ -13,6 +13,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * mono into a block; full blocks go to a background thread, where the same estimator that measured the file reads
  * them. Every few seconds of audio the reading so far is passed to [onReading]. [restart] begins again: a new song,
  * or a new factor on the same one. When the background thread falls behind, blocks are dropped, never queued up.
+ *
+ * A measurement can be told what it is for at its [restart] (which play of which song it hears): each of its
+ * readings carries that ([Reading.of]), so one that arrives after the next song began is still known for the song
+ * it heard.
  */
 class TuningMonitor(
     private val executor: Executor = sharedExecutor,
@@ -22,31 +26,37 @@ class TuningMonitor(
      * @param cents the output's offset from the 440 grid, -50 until +50.
      * @param confidence as the estimator gives it.
      * @param seconds how much audio the reading rests on.
+     * @param of what the measurement was started for ([restart]); null when nobody said.
      */
-    data class Reading(val cents: Double, val confidence: Double, val seconds: Double) {
+    data class Reading(val cents: Double, val confidence: Double, val seconds: Double, val of: Any? = null) {
         val measured: Boolean get() = confidence >= TuningEstimator.MIN_CONFIDENCE
     }
 
-    /** Bumped by [restart]; work from an older one is thrown away. */
-    @Volatile private var generation = 0
+    /** One measurement: replaced by [restart]; work for an older one is thrown away. */
+    private class Generation(val of: Any?)
+
+    @Volatile private var generation = Generation(null)
 
     // The playback thread's.
     private var block = FloatArray(BLOCK)
     private var filled = 0
     private var blockRate = 0
-    private var blockGeneration = -1
+    private var blockGeneration: Generation? = null
     private val queued = AtomicInteger(0)
 
     // The background thread's.
     private var meter: TuningEstimator.Meter? = null
     private var meterRate = 0
-    private var meterGeneration = -1
+    private var meterGeneration: Generation? = null
     private var fed = 0L
     private var sinceReport = 0
 
-    /** Forgets what was heard: the next audio is a new measurement. Any thread. */
-    fun restart() {
-        generation++
+    /** What the measurement under way was started for ([restart]); null when nobody said. */
+    val measuring: Any? get() = generation.of
+
+    /** Forgets what was heard: the next audio is a new measurement, for [of] when given. Any thread. */
+    fun restart(of: Any? = null) {
+        generation = Generation(of)
         onReading(this, null)
     }
 
@@ -54,7 +64,7 @@ class TuningMonitor(
     fun offer(samples: FloatArray, frames: Int, channels: Int, sampleRate: Int) {
         if (channels <= 0 || sampleRate <= 0) return
         val now = generation
-        if (now != blockGeneration || sampleRate != blockRate) {
+        if (now !== blockGeneration || sampleRate != blockRate) {
             filled = 0
             blockGeneration = now
             blockRate = sampleRate
@@ -75,10 +85,10 @@ class TuningMonitor(
         }
     }
 
-    private fun feed(samples: FloatArray, sampleRate: Int, of: Int) {
+    private fun feed(samples: FloatArray, sampleRate: Int, of: Generation) {
         try {
-            if (of != generation) return
-            if (meter == null || meterGeneration != of || meterRate != sampleRate) {
+            if (of !== generation) return
+            if (meter == null || meterGeneration !== of || meterRate != sampleRate) {
                 meter = TuningEstimator.Meter(sampleRate)
                 meterGeneration = of
                 meterRate = sampleRate
@@ -94,7 +104,7 @@ class TuningMonitor(
             if (sinceReport >= REPORT_SECONDS * sampleRate) {
                 sinceReport = 0
                 val r = m.result()
-                if (of == generation) onReading(this, Reading(r.cents, r.confidence, fed.toDouble() / sampleRate))
+                if (of === generation) onReading(this, Reading(r.cents, r.confidence, fed.toDouble() / sampleRate, of.of))
             }
         } finally {
             queued.decrementAndGet()

@@ -104,8 +104,9 @@ class DefaultSessionCatalog @Inject constructor(
             return@withContext shared.copy(artUrl = shared.artUrl ?: shown ?: youtubeCover(shared.youtubeId))
         }
         // Radio and search rows can carry synthetic ids with no Room row: fall back to the metadata.
-        val title = item.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() } ?: return@withContext null
-        val artist = item.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() } ?: return@withContext null
+        // The song's own words (the room finds the music by them), not a catalog's it may be showing.
+        val title = com.stash.core.media.streaming.PlayingAs.rowTitle(item.mediaMetadata)?.toString()?.takeIf { it.isNotBlank() } ?: return@withContext null
+        val artist = com.stash.core.media.streaming.PlayingAs.rowArtist(item.mediaMetadata)?.toString()?.takeIf { it.isNotBlank() } ?: return@withContext null
         val youtubeId = extras?.getString(EXTRA_TRACK_YOUTUBE_ID)
         SharedTrack(
             title = title,

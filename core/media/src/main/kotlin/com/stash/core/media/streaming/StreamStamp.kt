@@ -24,7 +24,9 @@ import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_STREAM_
  *   the slot, the queue copied to the new master after a fade): the origin and the DASH word send an
  *   add-on's manifest, at whatever path, to the add-on media client, never the default HTTP source;
  * - the add-on put-back, which finds the slots holding a set-aside add-on's link by their origin;
- * - Now Playing's quality line.
+ * - Now Playing's quality line;
+ * - what the slot shows while it plays ([PlayingAs]): the catalog's own title, artist, album and
+ *   cover, when a catalog Stash trusts answered the stream.
  */
 internal object StreamStamp {
 
@@ -32,7 +34,7 @@ internal object StreamStamp {
     val KEYS: List<String> = listOf(
         EXTRA_STREAM_CODEC, EXTRA_STREAM_BIT_DEPTH, EXTRA_STREAM_SAMPLE_RATE, EXTRA_STREAM_BITRATE, EXTRA_STREAM_ORIGIN, EXTRA_STREAM_DASH,
         EXTRA_STREAM_SONG_MS,
-    )
+    ) + PlayingAs.STREAM_KEYS
 
     /**
      * [extras], changed in place and returned, stamped with [stream]: what it is (codec, bit depth,
@@ -48,6 +50,7 @@ internal object StreamStamp {
         stream.origin?.let { putString(EXTRA_STREAM_ORIGIN, it) }
         if (stream.isDash) putBoolean(EXTRA_STREAM_DASH, true) else remove(EXTRA_STREAM_DASH)
         stream.songMs?.let { putLong(EXTRA_STREAM_SONG_MS, it) } ?: remove(EXTRA_STREAM_SONG_MS)
+        PlayingAs.stampOnto(this, stream)
     }
 
     /** [item] stamped with [stream], as a new item: [item]'s own extras are left as they were. */

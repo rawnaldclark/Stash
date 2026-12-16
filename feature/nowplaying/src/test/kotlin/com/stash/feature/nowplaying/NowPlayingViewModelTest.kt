@@ -13,6 +13,8 @@ import com.stash.core.model.PlayerState
 import com.stash.core.model.RadioStartResult
 import com.stash.core.model.Track
 import com.stash.core.model.UpgradeResult
+import com.stash.core.model.shownArt
+import com.stash.core.model.shownTitle
 import com.stash.data.lyrics.LyricsRepository
 import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.model.ArtistSummary
@@ -203,6 +205,53 @@ class NowPlayingCodecOverlayTest {
         )
 
         assertEquals("opus", result?.fileFormat)
+    }
+
+    /**
+     * While a catalog's audio plays, Now Playing draws the catalog's words and cover, but the song stays the
+     * row: its id and YouTube id (what the like state, sharing, the menu and the queue key on) and its own
+     * title, artist and cover. Only [Track.playingAs] rides over it.
+     */
+    @Test fun `a catalog shown while it plays rides over the row, which keeps its identity`() {
+        val row = Track(
+            id = 7L, title = "Song (Official Video)", artist = "ArtistVEVO", album = "",
+            albumArtUrl = "https://i.ytimg.com/vi/abc/hqdefault.jpg", youtubeId = "abc", fileFormat = "opus",
+        )
+        val catalog = com.stash.core.model.CatalogDetails("Song (Live)", "Artist", "Live at Wembley", "https://tidal/cover.jpg")
+        val fromPlayer = streamTrack(id = 7L, fileFormat = "flac", origin = "tidal", bits = 16, youtubeId = "abc")
+            .copy(playingAs = catalog)
+
+        val result = overlayDisplayTrack(isHttpStreaming = true, streamFormat = fromPlayer, baseTrack = row)!!
+
+        assertEquals(7L, result.id)
+        assertEquals("abc", result.youtubeId)
+        assertEquals("Song (Official Video)", result.title)
+        assertEquals("ArtistVEVO", result.artist)
+        assertEquals("https://i.ytimg.com/vi/abc/hqdefault.jpg", result.albumArtUrl)
+        assertEquals(catalog, result.playingAs)
+        // What the screen draws: the catalog's own words for the audio heard, the live version named as such.
+        assertEquals("Song (Live)", result.shownTitle)
+        assertEquals("https://tidal/cover.jpg", result.shownArt)
+        assertEquals("flac", result.fileFormat)
+    }
+
+    @Test fun `a downloaded catalog file's words ride over its row too, with the row's own format`() {
+        // A marked FLAC (no stream origin): the format is the row's truth, the words the file's catalog.
+        val row = Track(id = 9L, title = "song", artist = "artist", fileFormat = "flac", isDownloaded = true)
+        val catalog = com.stash.core.model.CatalogDetails("Song", "Artist", "Album")
+        val fromPlayer = streamTrack(id = 9L, fileFormat = "opus", origin = null).copy(playingAs = catalog)
+
+        val result = overlayDisplayTrack(isHttpStreaming = false, streamFormat = fromPlayer, baseTrack = row)!!
+
+        assertEquals(row.copy(playingAs = catalog), result)
+    }
+
+    @Test fun `another song's shown words never ride over the row`() {
+        val row = Track(id = 9L, title = "mine", artist = "me")
+        val other = streamTrack(id = 10L, fileFormat = "flac", origin = "tidal")
+            .copy(playingAs = com.stash.core.model.CatalogDetails("Theirs", "Them"))
+
+        assertEquals(row, overlayDisplayTrack(isHttpStreaming = true, streamFormat = other, baseTrack = row))
     }
 
     @Test fun `null base track returns null`() {

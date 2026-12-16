@@ -69,6 +69,18 @@ sealed interface SongTuningLine {
 }
 
 /**
+ * The tuning this play of the song named [key] goes by: [stored] (its row), unless the play that is running
+ * ([held]) was fixed on something else when it started. A play that began with no reading stays "not measured"
+ * though the row has since been filled in, and one that began on a reading shows that reading.
+ */
+internal fun playedAs(stored: SongTuning, held: TuningController.HeldShift?, key: String): SongTuning = when {
+    held == null || held.key != key -> stored
+    !held.measured -> SongTuning.NotMeasured
+    stored is SongTuning.NoPitch -> stored
+    else -> SongTuning.Measured(held.cents)
+}
+
+/**
  * What the output measures as while a retuned song plays (spec §3.4): the pitch it landed on, and how far that is
  * from the reference.
  */
@@ -111,10 +123,22 @@ class NowPlayingTuningViewModel @Inject constructor(
         .map { it.currentTrack }
         .distinctUntilChanged { a, b -> a?.id == b?.id && a?.filePath == b?.filePath }
 
-    /** What Tuning did to the song that's playing. */
+    /**
+     * What Tuning did to the song that's playing: what this play of it is shifted by, which was fixed when it
+     * started ([TuningController.heldShift]). A reading that lands while the song plays is for its next play.
+     */
     val songLine: StateFlow<SongTuningLine> = current
-        .flatMapLatest { track -> if (track == null || track.id <= 0) flowOf(SongTuning.NotMeasured) else songTunings.observe(track.id) }
-        .combine(referenceHz) { song, hz -> SongTuningLine.of(hz, song) }
+        .flatMapLatest { track ->
+            if (track == null || track.id <= 0) flowOf<Pair<SongTuning, String?>>(SongTuning.NotMeasured to null)
+            else songTunings.observe(track.id).map<SongTuning, Pair<SongTuning, String?>> { it to track.id.toString() }
+        }
+        .let { songs ->
+            combine(songs, tuning.heldShift, referenceHz) { (stored, key), held, hz ->
+                // At standard pitch nothing is shifted: the line is only about the recording.
+                val song = if (key == null || !TuningMath.isRetuned(hz)) stored else playedAs(stored, held, key)
+                SongTuningLine.of(hz, song)
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SongTuningLine.None)
 
     /** Whether the playing song has a file on this phone to measure: only then is "Measure again" offered. */
@@ -134,7 +158,7 @@ class NowPlayingTuningViewModel @Inject constructor(
 
     fun set(hz: Float) = tuning.setReferenceHz(TuningMath.sanitize(hz))
 
-    /** Measures the playing song's file again and stores what it reads; playback follows the new reading. */
+    /** Measures the playing song's file again and stores what it reads; the song's next play is shifted by it. */
     fun measureAgain() {
         if (_measuring.value) return
         val id = currentId() ?: return

@@ -1107,6 +1107,11 @@
         <item quantity="one">%1$d pair with different version words is left out: only you can tell those apart.</item>
         <item quantity="other">%1$d pairs with different version words are left out: only you can tell those apart.</item>
     </plurals>
+    <!-- In the Merge all question: pairs that can't be merged right now; each of their cards has a line saying why. -->
+    <plurals name="settings_duplicates_merge_all_cant_merge">
+        <item quantity="one">%1$d pair that can\'t be merged now is left out. Its card says why.</item>
+        <item quantity="other">%1$d pairs that can\'t be merged now are left out. Each card says why.</item>
+    </plurals>
     <string name="settings_duplicates_merge_all_yes">Merge all</string>
     <string name="settings_duplicates_merge_all_progress">Merging %1$d of %2$d</string>
     <string name="settings_duplicates_merge_all_stop">Stop</string>
@@ -1116,6 +1121,12 @@
     </plurals>
     <string name="settings_duplicates_merge_all_done_some_failed">Merged %1$d. %2$d couldn\'t be merged.</string>
     <string name="settings_duplicates_merge_all_stopped">Stopped. Merged %1$d.</string>
+    <string name="settings_duplicates_merge_all_stopped_some_failed">Stopped. Merged %1$d. %2$d couldn\'t be merged.</string>
+    <!-- Why a pair is still listed: a line on its card, and after Merge all, following "Merged 40. 4 couldn't be merged." Each is a whole sentence. -->
+    <string name="settings_duplicates_why_backed_up_twice">Both are backed up to Google Drive as separate files, so they can\'t be merged.</string>
+    <string name="settings_duplicates_why_downloading">A download is still running. Try again when it\'s done.</string>
+    <string name="settings_duplicates_why_changed">A song changed since the list was read.</string>
+    <string name="settings_duplicates_why_error">Something went wrong while merging.</string>
     <string name="settings_library_health_section_lyrics">Lyrics</string>
     <string name="settings_library_health_fetch_lyrics_title">Fetch lyrics</string>
     <string name="settings_library_health_fetch_lyrics_queued_desc">Queued, waiting for a suitable connection. Tap to start now on any network.</string>

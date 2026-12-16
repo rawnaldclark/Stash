@@ -163,7 +163,8 @@ class YtLibraryCanonicalizer @Inject constructor(
             canonicalTitle = trackMatcher.canonicalTitle(atvTitle),
             canonicalArtist = trackMatcher.canonicalArtist(atvArtist),
             album = best.album,
-            albumArtUrl = best.thumbnailUrl,
+            // Null keeps the row's (the query's COALESCE): a video frame never goes over an album cover.
+            albumArtUrl = best.thumbnailUrl?.takeIf { com.stash.core.common.ArtUrlUpgrader.syncMayReplace(track.albumArtUrl, it) },
             durationMs = atvDurationMs,
         )
 

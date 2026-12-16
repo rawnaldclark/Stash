@@ -164,6 +164,7 @@ class TidalAacResolver @Inject constructor(
                 sourceTrackId = stream.trackId,
                 coverArtUrl = stream.coverArtUrl,
                 isDash = false,
+                catalog = stream.catalog,
             ),
         )
     }

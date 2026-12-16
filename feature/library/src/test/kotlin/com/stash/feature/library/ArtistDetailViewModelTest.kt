@@ -275,6 +275,107 @@ class ArtistDetailViewModelTest {
     }
 
     // ------------------------------------------------------------------
+    // The page's sort
+    // ------------------------------------------------------------------
+
+    /** The page's query order (album, then title): the Album sort. */
+    private val pageSongs = listOf(
+        Track(id = 1L, title = "Zulu", artist = "Artist", album = "A", playCount = 2, dateAdded = 300),
+        Track(id = 2L, title = "alpha", artist = "Artist", album = "B", playCount = 0, dateAdded = 100),
+        Track(id = 3L, title = "Bravo", artist = "Artist", album = "B", playCount = 9, dateAdded = 300),
+    )
+
+    private fun sortStore(saved: SortOrder? = null): LibraryPreferencesStore = mock {
+        onBlocking { getSortOrder(SortList.ARTIST_PAGE) } doReturn saved
+    }
+
+    private fun sortedVm(store: LibraryPreferencesStore?, playerRepo: PlayerRepository = playerRepoMock()) = buildVm(
+        playerRepository = playerRepo,
+        musicRepository = mock {
+            on { getTracksByArtist(any()) } doReturn flowOf(pageSongs)
+            on { getPickablePlaylists() } doReturn flowOf(emptyList())
+        },
+        libraryPreferencesStore = store,
+    )
+
+    @Test
+    fun the_page_lists_in_each_of_its_orders() = runTest {
+        val vm = sortedVm(sortStore())
+        backgroundScope.launch { vm.uiState.collect {} }
+        val expected = mapOf(
+            SortOrder.ALBUM to listOf(1L, 2L, 3L),
+            SortOrder.ALPHABETICAL to listOf(2L, 3L, 1L),
+            SortOrder.MOST_PLAYED to listOf(3L, 1L, 2L),
+            // The same date: the later row first.
+            SortOrder.RECENT to listOf(3L, 1L, 2L),
+        )
+        assertEquals(SortList.ARTIST_PAGE.options.toSet(), expected.keys)
+
+        for ((order, ids) in expected) {
+            vm.setSortOrder(order)
+            runCurrent()
+            val state = vm.uiState.value
+            assertEquals("$order", order, state.sortOrder)
+            assertEquals("$order", ids, state.tracks.map { it.id })
+        }
+    }
+
+    @Test
+    fun the_page_opens_in_the_saved_order_never_showing_another_first() = runTest {
+        val vm = sortedVm(sortStore(saved = SortOrder.MOST_PLAYED))
+        val seen = mutableListOf<List<Long>>()
+        backgroundScope.launch { vm.uiState.collect { if (!it.isLoading) seen += it.tracks.map { t -> t.id } } }
+        runCurrent()
+
+        assertEquals(listOf(listOf(3L, 1L, 2L)), seen)
+        assertEquals(SortOrder.MOST_PLAYED, vm.uiState.value.sortOrder)
+    }
+
+    @Test
+    fun the_page_opens_by_album_with_nothing_saved() = runTest {
+        val vm = sortedVm(sortStore(saved = null))
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+
+        assertEquals(SortOrder.ALBUM, vm.uiState.value.sortOrder)
+        assertEquals(listOf(1L, 2L, 3L), vm.uiState.value.tracks.map { it.id })
+    }
+
+    @Test
+    fun a_saved_order_the_page_does_not_offer_opens_by_album() = runTest {
+        // Songs' File size was never an artist page order.
+        val vm = sortedVm(sortStore(saved = SortOrder.FILE_SIZE))
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+
+        assertEquals(SortOrder.ALBUM, vm.uiState.value.sortOrder)
+    }
+
+    @Test
+    fun a_pick_is_saved_for_every_artist_page() = runTest {
+        val store = sortStore()
+        val vm = sortedVm(store)
+
+        vm.setSortOrder(SortOrder.RECENT)
+        runCurrent()
+
+        verify(store).setSortOrder(SortList.ARTIST_PAGE, SortOrder.RECENT)
+    }
+
+    @Test
+    fun a_tapped_song_queues_the_page_in_its_shown_order() = runTest {
+        val playerRepo = playerRepoMock()
+        val vm = sortedVm(sortStore(saved = SortOrder.ALPHABETICAL), playerRepo)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+
+        vm.playTrack(1L)
+        runCurrent()
+
+        verify(playerRepo).setQueue(eq(listOf(pageSongs[1], pageSongs[2], pageSongs[0])), eq(2), any())
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -320,11 +421,13 @@ class ArtistDetailViewModelTest {
             mapOf("artistName" to "Artist"),
         ),
         connectivityMonitor: ConnectivityMonitor = mock { on { isConnected() } doReturn true },
+        libraryPreferencesStore: LibraryPreferencesStore? = null,
     ): ArtistDetailViewModel = ArtistDetailViewModel(
         savedStateHandle = savedStateHandle,
         musicRepository = musicRepository,
         playerRepository = playerRepository,
         artistImageDao = artistImageDao,
         connectivityMonitor = connectivityMonitor,
+        libraryPreferencesStore = libraryPreferencesStore,
     )
 }
