@@ -62,7 +62,6 @@ import com.stash.feature.search.MoodScreen
 import com.stash.feature.search.SearchScreen
 import com.stash.feature.settings.BlockedSongsScreen
 import com.stash.feature.settings.SettingsHubScreen
-import com.stash.feature.settings.equalizer.EqualizerScreen
 import com.stash.feature.settings.libraryhealth.LibraryHealthScreen
 import com.stash.feature.sync.FailedDownloadsScreen
 import com.stash.feature.sync.DownloadManagementScreen
@@ -97,6 +96,8 @@ fun StashNavHost(
     // LocalPostToCommunity over every screen and the player; the screens here open the picker.
     posting: CommunityPosting = rememberCommunityPosting(),
 ) {
+    // The Sound sheet (the equalizer), over whatever is showing: Settings' Equalizer rows open it in place.
+    val openSound = com.stash.core.ui.components.LocalOpenSound.current
     val host: CommunityHostViewModel = hiltViewModel()
     // Community turned off (spec §3: nothing Community anywhere): a tab can restore a Community screen it saved
     // while it was on, so leave any that's showing. null is "not read yet": a restored one stays until the switch is
@@ -472,9 +473,10 @@ private fun StashNavGraph(
                     navController.navigate(SettingsAppearanceRoute)
                     navController.navigate(SettingsHomeLayoutRoute)
                 },
+                // Through Audio & Quality, where its row is, the Sound sheet over it.
                 onOpenEqualizer = {
                     navController.navigate(SettingsAudioQualityRoute)
-                    navController.navigate(EqualizerRoute)
+                    openSound?.invoke() ?: navController.navigate(EqualizerRoute)
                 },
                 onOpenAddons = { navController.navigate(SettingsAddonsRoute) },
                 // Through Library & Storage, where its row is, so Back from a search hit lands there.
@@ -504,7 +506,7 @@ private fun StashNavGraph(
                 androidx.hilt.navigation.compose.hiltViewModel(settingsEntry)
             com.stash.feature.settings.SettingsAudioQualityScreen(
                 onBack = { navController.popBackStack() },
-                onNavigateToEqualizer = { navController.navigate(EqualizerRoute) },
+                onNavigateToEqualizer = { openSound?.invoke() ?: navController.navigate(EqualizerRoute) },
                 onNavigateToLosslessSources = { navController.navigate(SettingsLosslessSourcesRoute) },
                 viewModel = viewModel,
             )
@@ -663,11 +665,11 @@ private fun StashNavGraph(
             )
         }
 
+        // The Equalizer is the Sound sheet now: a link to its old screen opens the sheet over the screen it came from.
         composable<EqualizerRoute> {
-            AboveChrome {
-                EqualizerScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                )
+            LaunchedEffect(Unit) {
+                navController.popBackStack()
+                openSound?.invoke()
             }
         }
 
