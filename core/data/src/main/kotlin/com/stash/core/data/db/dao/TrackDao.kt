@@ -2806,6 +2806,45 @@ interface TrackDao {
     )
     suspend fun artPathsIn(dirName: String): List<String>
 
+    /**
+     * The cover files in a folder named [dirName] that downloaded songs record, each once: the cover
+     * pass's start checks they are all still there before it decides to read every song (#928).
+     */
+    @Query(
+        """
+        SELECT DISTINCT album_art_path FROM tracks
+        WHERE is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND file_path != ''
+          AND album_art_path LIKE '%/' || :dirName || '/%'
+        """
+    )
+    suspend fun downloadedArtPathsIn(dirName: String): List<String>
+
+    /**
+     * How many downloaded songs record a cover file outside a folder named [dirName] (an older
+     * import's in `cacheDir`, a cloud song's): the songs only a pass that reads every song looks at (#928).
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM tracks
+        WHERE is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND file_path != ''
+          AND album_art_path LIKE '/%'
+          AND album_art_path NOT LIKE '%/' || :dirName || '/%'
+        """
+    )
+    suspend fun countDownloadedArtOutside(dirName: String): Int
+
+    /**
+     * Records [path] as [trackId]'s cover file: the cover its download just embedded, kept on the
+     * phone with the file (DownloadedArtRecorder). It replaces whatever was recorded: the kept copy
+     * is the cover of the file now on the phone. Returns the rows written, 0 or 1.
+     */
+    @Query("UPDATE tracks SET album_art_path = :path WHERE id = :trackId")
+    suspend fun setAlbumArtPath(trackId: Long, path: String): Int
+
     @Query("UPDATE tracks SET youtube_id = :youtubeId WHERE id = :trackId")
     suspend fun updateYoutubeId(trackId: Long, youtubeId: String)
 

@@ -95,7 +95,7 @@ class FailedMatchesApproveVideoIdTest {
         Dispatchers.resetMain()
     }
 
-    private fun makeVm(): FailedMatchesViewModel {
+    private fun makeVm(downloadedArt: com.stash.data.download.files.DownloadedArtRecorder? = null): FailedMatchesViewModel {
         val unmatched = UnmatchedTrackView(
             id = 1L, trackId = 1L, title = "Title", artist = "Artist",
             albumArtUrl = null, createdAt = 0L, rejectedVideoId = null,
@@ -109,6 +109,7 @@ class FailedMatchesApproveVideoIdTest {
             downloadQueueDao, swapCoordinator, blocklistGuard,
             mockk(relaxed = true) { every { acceptDownloadOrDelete(any()) } returns true },
             trackIdentityEvents, albumMatchExecutor, mockk(relaxed = true),
+            downloadedArt = downloadedArt,
         )
     }
 
@@ -245,5 +246,32 @@ class FailedMatchesApproveVideoIdTest {
         val after = vm.approvedDownloads.value
         assertEquals(before.waiting, after.waiting)
         assertEquals(during.done + 1, after.done)
+    }
+
+    /** Nothing in an approval embeds a cover: the song's own (else the video's) is kept on the phone with it. */
+    @Test fun `an approved download keeps the song's cover on the phone`() = runTest {
+        coEvery { downloadExecutor.download(any(), any(), any(), any(), any()) } returns
+            DownloadResult.Success(java.io.File("approve_dQw4w9WgXcQ.opus"))
+        val recorder = mockk<com.stash.data.download.files.DownloadedArtRecorder>(relaxed = true)
+        val vm = makeVm(recorder)
+        vm.approvedDownloadScope = backgroundScope
+
+        vm.approveMatch(trackId = 1L, queueEntryId = 1L, candidate = candidate("dQw4w9WgXcQ"))
+        settle()
+
+        coVerify(exactly = 1) {
+            recorder.fetchAndKeepFor(1L, "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg")
+        }
+    }
+
+    @Test fun `a failed approval keeps no cover`() = runTest {
+        val recorder = mockk<com.stash.data.download.files.DownloadedArtRecorder>(relaxed = true)
+        val vm = makeVm(recorder)
+        vm.approvedDownloadScope = backgroundScope
+
+        vm.approveMatch(trackId = 1L, queueEntryId = 1L, candidate = candidate("dQw4w9WgXcQ"))
+        settle()
+
+        coVerify(exactly = 0) { recorder.fetchAndKeepFor(any(), any()) }
     }
 }

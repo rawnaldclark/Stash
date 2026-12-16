@@ -80,7 +80,9 @@ class SearchDownloadCoordinatorEmbedStampTest {
         "stash-search-stamp-test-${System.nanoTime()}",
     ).also { it.mkdirs() }
 
-    private fun newSubject(): SearchDownloadCoordinator = SearchDownloadCoordinator(
+    private fun newSubject(
+        downloadedArt: com.stash.data.download.files.DownloadedArtRecorder? = null,
+    ): SearchDownloadCoordinator = SearchDownloadCoordinator(
         registry = registry,
         previewCache = previewCache,
         httpDataSourceFactory = httpDataSourceFactory,
@@ -102,6 +104,7 @@ class SearchDownloadCoordinatorEmbedStampTest {
         lyricsFetchTrigger = lyricsFetchTrigger,
         qualityPrefs = qualityPrefs,
         losslessQuota = com.stash.data.download.lossless.quota.LosslessQuota.inMemory(),
+        downloadedArt = downloadedArt,
     )
 
     @Before
@@ -226,5 +229,47 @@ class SearchDownloadCoordinatorEmbedStampTest {
             "Drake",
             trackSlot.captured.albumArtist,
         )
+    }
+
+    // ---- the cover kept with the file; a failed tag pass ----
+
+    private val item = TrackItem(
+        videoId = "vid42abcdef",
+        title = "Sample",
+        artist = "Sample Artist",
+        durationSeconds = 200.0,
+        thumbnailUrl = null,
+    )
+
+    private val committedOpus = CommittedTrack(filePath = "/library/Sample Artist/Sample.opus", sizeBytes = 4096L)
+
+    private fun recorder() = com.stash.data.download.files.DownloadedArtRecorder(
+        mockk(relaxed = true), mockk(relaxed = true), trackDao, mockk(relaxed = true),
+    )
+
+    @Test
+    fun `a search download records the cover it kept, and a result with no thumbnail embeds the video's`() = runTest {
+        arrangeYtDlpSuccess()
+        val trackSlot = slot<Track>()
+        coEvery { trackFinalizer.finalizeFile(any(), capture(trackSlot), any(), any()) } returns
+            TrackFinalizer.FinalizeResult.Success(committedOpus, null, keptArtPath = "/files/downloaded_art/art_1.jpg")
+
+        newSubject(recorder()).download(item).toList()
+
+        assertEquals("https://i.ytimg.com/vi/vid42abcdef/maxresdefault.jpg", trackSlot.captured.albumArtUrl)
+        coVerify(exactly = 1) { trackDao.setAlbumArtPath(7L, "/files/downloaded_art/art_1.jpg") }
+    }
+
+    @Test
+    fun `a search download whose tag pass failed is saved, not marked done, and still gets lyrics`() = runTest {
+        arrangeYtDlpSuccess()
+        coEvery { trackFinalizer.finalizeFile(any(), any(), any(), any()) } returns
+            TrackFinalizer.FinalizeResult.Success(committedOpus, null, tagged = false)
+
+        newSubject(recorder()).download(item).toList()
+
+        coVerify(exactly = 1) { trackDao.markAsDownloaded(7L, any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { trackDao.setMetadataEmbeddedAt(any(), any()) }
+        coVerify(exactly = 1) { lyricsFetchTrigger.enqueueFor(7L) }
     }
 }

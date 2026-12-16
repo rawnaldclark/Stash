@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.media3.common.PlaybackException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.data.db.dao.DownloadQueueDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.dao.UnmatchedTrackView
@@ -148,6 +149,8 @@ class FailedMatchesViewModel @Inject constructor(
     private val albumMatchExecutor: AlbumMatchExecutor,
     private val ytMusicApi: YTMusicApiClient,
     @param:ApplicationContext private val context: Context? = null,
+    /** Keeps an approved download's cover as the song's cover on the phone. */
+    private val downloadedArt: com.stash.data.download.files.DownloadedArtRecorder? = null,
 ) : ViewModel() {
 
     companion object {
@@ -804,6 +807,9 @@ class FailedMatchesViewModel @Inject constructor(
             trackId = trackId,
         )
         trackDao.markAsDownloaded(trackId, committed.filePath, committed.sizeBytes)
+        // Nothing here embeds a cover (the file keeps yt-dlp's tags until the background re-tag), so
+        // the song's cover is fetched and kept on the phone now: the row's own, else the video's.
+        downloadedArt?.fetchAndKeepFor(trackId, ArtUrlUpgrader.youTubeThumbnail(candidate.videoId))
         return true
     }
 

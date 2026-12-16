@@ -66,6 +66,9 @@ class MetadataEmbedder @Inject constructor(
     /** Test seam: how long one ffmpeg tag pass may run before it is killed. */
     internal var ffmpegTimeoutSec: Long = FFMPEG_TIMEOUT_SEC
 
+    /** Test seam: the ffmpeg binary to run (the app's bundled one; a test points it at a real ffmpeg). */
+    internal var ffmpegBinary: () -> File? = { resolveFfmpegBinary() }
+
     /**
      * @param patient true for a background re-tag nobody waits on ([MetadataBackfillWorker]): the
      *   catalogue lookup may wait for its turn. A download in flight leaves it false and never
@@ -91,6 +94,7 @@ class MetadataEmbedder @Inject constructor(
         )
         var backupFile: File? = null
         var opusPictureMetadataFile: File? = null
+        var ownCoverFile: File? = null
 
         // The catalogue lookup is the one place before ffmpeg where a cancel can land (it suspends),
         // so it runs before anything is written to disk: a cancelled download leaves no sidecar.
@@ -114,6 +118,12 @@ class MetadataEmbedder @Inject constructor(
         }
 
         try {
+            // An Opus or Ogg file's cover is one of its Vorbis comments, and a tag pass rewrites them: a re-tag
+            // with no cover to give (the backfill, a lookup pass, when the art can't be had) dropped it. The
+            // file's own picture goes back in instead. MP3, M4A and FLAC keep theirs through `-c copy`.
+            val art = albumArtFile?.takeIf { it.isFile && it.length() > 0 }
+                ?: ownCoverToKeep(audioFile).also { ownCoverFile = it }
+
             // Issue #118: realistic album art (300–500KB JPEG → 400–700KB base64)
             // can push a single argv entry near or past Linux's MAX_ARG_STRLEN
             // (~128KB on most kernels), and when ffmpeg's exec() truncates that
@@ -121,14 +131,14 @@ class MetadataEmbedder @Inject constructor(
             // come back null. For Opus/Ogg we route the picture block through
             // a sidecar ffmetadata file whenever the base64 would be large, so
             // argv stays small regardless of cover size.
-            opusPictureMetadataFile = prepareOpusPictureMetadataFile(audioFile, outputFile, albumArtFile)
+            opusPictureMetadataFile = prepareOpusPictureMetadataFile(audioFile, outputFile, art)
 
             val args = buildFfmpegArgs(
-                audioFile, outputFile, track, albumArtFile, appVersion,
+                audioFile, outputFile, track, art, appVersion,
                 opusPictureMetadataFile = opusPictureMetadataFile,
                 extraTags = extra,
             )
-            val ffmpegPath = resolveFfmpegBinary()
+            val ffmpegPath = ffmpegBinary()
                 ?: throw IOException("ffmpeg binary not found")
             val pb = ProcessBuilder(listOf(ffmpegPath.absolutePath) + args)
             // Keep stderr separate from stdout so we can log it verbatim on
@@ -217,9 +227,22 @@ class MetadataEmbedder @Inject constructor(
             throw e
         } finally {
             opusPictureMetadataFile?.delete()
+            ownCoverFile?.delete()
         }
 
         EmbedReport(audioFile, asked.busy)
+    }
+
+    /**
+     * The picture already in [audioFile], copied to a file in the app's cache folder for this pass
+     * (not beside the song: a process killed mid-pass leaves no stray picture in the music folder),
+     * when it is an Opus or Ogg file that has one ([OggCoverReader]); null otherwise. The caller
+     * deletes the file.
+     */
+    private suspend fun ownCoverToKeep(audioFile: File): File? {
+        if (audioFile.extension.lowercase() !in OPUS_OGG_EXTENSIONS) return null
+        val picture = OggCoverReader.read(audioFile) ?: return null
+        return File.createTempFile("owncover_", ".jpg", context.cacheDir).apply { writeBytes(picture) }
     }
 
     /**
@@ -381,6 +404,9 @@ class MetadataEmbedder @Inject constructor(
         // Containers that don't support ffmpeg's `-disposition:v:0 attached_pic`
         // mapping (mux fails with exit 234). Tag writing still works for these.
         private val OPUS_OGG_EXTENSIONS = setOf("opus", "ogg")
+
+        // Containers that take tags but no cover (see buildFfmpegArgs).
+        private val NO_PICTURE_EXTENSIONS = setOf("webm")
         private val MP4_EXTENSIONS = setOf("m4a", "mp4", "m4b", "aac")
 
         // Issue #118 threshold: max base64 length we'll inline into argv before
@@ -421,10 +447,17 @@ class MetadataEmbedder @Inject constructor(
             // a base64-encoded FLAC Picture block, passed via -metadata. All
             // other containers (M4A, MP3, FLAC) keep using the attached_pic
             // stream mapping. Fixes rawnaldclark/Stash#95.
+            //
+            // A `.webm` (a YouTube download whose remux to `.opus` failed) takes no picture at all: its muxer
+            // refuses an attached picture ("Only VP8 or VP9 or AV1 video ... are supported for WebM"), which
+            // failed the whole pass and left YouTube's tags, and Android reads no cover from it either. It
+            // gets the tags alone, container-level like Matroska's own; its cover is the one the download
+            // keeps on the phone (DownloadedArtRecorder).
             val outputExt = outputFile.extension.lowercase()
-            val supportsAttachedPic = outputExt !in OPUS_OGG_EXTENSIONS
-            val hasArt = albumArtFile != null && albumArtFile.exists() && albumArtFile.length() > 0
-            val useMetadataFileFallback = !supportsAttachedPic && opusPictureMetadataFile != null
+            val takesPicture = outputExt !in NO_PICTURE_EXTENSIONS
+            val supportsAttachedPic = outputExt !in OPUS_OGG_EXTENSIONS && takesPicture
+            val hasArt = takesPicture && albumArtFile != null && albumArtFile.exists() && albumArtFile.length() > 0
+            val useMetadataFileFallback = outputExt in OPUS_OGG_EXTENSIONS && opusPictureMetadataFile != null
 
             // Ogg and Opus files carry their tags (Vorbis comments) on the audio stream. When the source already
             // has some, ffmpeg's muxer writes THOSE and ignores container-level `-metadata`: a file yt-dlp tagged
@@ -432,7 +465,7 @@ class MetadataEmbedder @Inject constructor(
             // stream-level `-metadata:s:a:0 key=value` replaces the key whatever its case (GENRE or genre: one
             // comment is left, not two) and keeps the stream's other tags. Checked with ffmpeg 7.0.1, the version
             // the app bundles, and 8.1. MP3, M4A and FLAC take container-level tags and keep `-metadata`.
-            val tagFlag = if (supportsAttachedPic) "-metadata" else "-metadata:s:a:0"
+            val tagFlag = if (outputExt in OPUS_OGG_EXTENSIONS) "-metadata:s:a:0" else "-metadata"
 
             if (supportsAttachedPic && hasArt) {
                 add("-i"); add(albumArtFile.absolutePath)
@@ -451,6 +484,14 @@ class MetadataEmbedder @Inject constructor(
                 add("-i"); add(opusPictureMetadataFile.absolutePath)
                 add("-map_metadata:s:a:0"); add("0:s:a:0")
                 add("-map_metadata:s:a:0"); add("1:g")
+            }
+
+            // ffmpeg reads the cover in an Ogg or Opus file's comments as a picture stream. The `.ogg` muxer
+            // takes that stream by default and cannot hold it ("Unsupported codec id", exit -22), so a re-tag
+            // of a Vorbis file that had a cover failed outright. Only the audio goes through: the cover goes
+            // back in as a comment. After every `-i`, since `-map` is an output option.
+            if (outputExt in OPUS_OGG_EXTENSIONS) {
+                add("-map"); add("0:a")
             }
 
             add(tagFlag); add("title=${sanitize(track.title)}")
@@ -494,7 +535,7 @@ class MetadataEmbedder @Inject constructor(
             //
             // Skipped when the caller routed the picture through a sidecar
             // ffmetadata file (issue #118 — large base64 blocks overflow argv).
-            if (!supportsAttachedPic && hasArt && !useMetadataFileFallback) {
+            if (outputExt in OPUS_OGG_EXTENSIONS && hasArt && !useMetadataFileFallback) {
                 try {
                     val pictureBlock = FlacPictureBlock.build(albumArtFile.readBytes())
                     val base64Block = Base64.encodeToString(pictureBlock, Base64.NO_WRAP)

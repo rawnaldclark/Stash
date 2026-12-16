@@ -58,7 +58,26 @@ class DownloadedArtKeeperTest {
             val dir = "/${firstArg<String>()}/"
             rows.values.mapNotNull { it.albumArtPath }.filter { dir in it.replace('\\', '/') }
         }
+        coEvery { trackDao.downloadedArtPathsIn(any()) } answers {
+            val dir = "/${firstArg<String>()}/"
+            rows.values.mapNotNull { it.albumArtPath }.filter { dir in it.replace('\\', '/') }.distinct()
+        }
+        coEvery { trackDao.countDownloadedArtOutside(any()) } answers {
+            val dir = "/${firstArg<String>()}/"
+            rows.values.mapNotNull { it.albumArtPath }.count { File(it).isAbsolute && dir !in it.replace('\\', '/') }
+        }
         every { trackDao.observeDownloadedWithoutArtCount() } returns count
+    }
+
+    private fun keeper(looksPerPass: Int = DownloadedArtKeeper.LOOKS_PER_PASS) = DownloadedArtKeeper(
+        trackDao, store, sources, cacheDir, passGapMs = 10_000, startDelayMs = 5_000,
+        looksPerPass = looksPerPass, networkSettleMs = 30_000,
+    )
+
+    /** The network goes to [network], as Android's callback would tell it. */
+    private fun networkIs(network: Network) {
+        sources.network = network
+        sources.networkChanges.value = network
     }
 
     private fun song(id: Long, url: String? = null, path: String? = null) {
@@ -77,6 +96,7 @@ class DownloadedArtKeeperTest {
         val embedded = mutableMapOf<String, ByteArray>()
         val remote = mutableMapOf<String, ByteArray>()
         var network = Network.UNMETERED
+        val networkChanges = MutableStateFlow(Network.UNMETERED)
         val embeddedReads = mutableListOf<String>()
         val fetches = mutableListOf<String>()
 
@@ -95,6 +115,8 @@ class DownloadedArtKeeperTest {
             EmbedArtScaler.Fitted(bytes, String(bytes).substringAfter('@', "0").toIntOrNull() ?: 0)
 
         override fun network() = network
+
+        override fun networkChanges() = networkChanges
 
         override suspend fun fetched(trackId: Long, url: String): ByteArray? {
             fetches += url
@@ -263,14 +285,172 @@ class DownloadedArtKeeperTest {
         assertThat(rows[2]?.albumArtPath).isEqualTo("content://media/external/images/2")
     }
 
-    @Test fun `the start's pass reads every song, later ones only the songs with no cover file`() = runTest {
-        song(1, url = "u1")
-        sources.cached["u1"] = pic("cover", 1200)
+    @Test fun `with nothing to repair, the start's pass reads only the songs with no cover file`() = runTest {
+        song(1, url = "u1", path = store.save(pic("kept", 1200))!!)
+        song(2, url = "u2")
+        sources.cached["u2"] = pic("cover", 1200)
+
+        keeper.runPass()
+        keeper.runPass()
+
+        assertThat(everyRowReads).containsExactly(false, false).inOrder()
+        assertThat(coverOf(2)).isEqualTo("cover@1200")
+    }
+
+    @Test fun `a kept cover that has gone makes the start's pass read every song, and only that one`() = runTest {
+        val gone = File(store.save(pic("gone", 1200))!!)
+        song(1, url = "u1", path = gone.absolutePath)
+        gone.delete()
+        sources.cached["u1"] = pic("again", 1200)
 
         keeper.runPass()
         keeper.runPass()
 
         assertThat(everyRowReads).containsExactly(true, false).inOrder()
+        assertThat(coverOf(1)).isEqualTo("again@1200")
+    }
+
+    @Test fun `a cover file outside the store makes the start's pass read every song`() = runTest {
+        val old = File(cacheDir, "albumart/local_1.jpg").apply { parentFile!!.mkdirs(); writeBytes(pic("import", 600)) }
+        song(1, path = old.absolutePath)
+
+        keeper.runPass()
+        keeper.runPass()
+
+        assertThat(everyRowReads).containsExactly(true, false).inOrder()
+        assertThat(isKept(1)).isTrue()
+    }
+
+    // ---- bounded work per pass ----
+
+    @Test fun `a pass reads at most its share of audio files, and the next goes on from there`() = runTest {
+        val keeper = keeper(looksPerPass = 2)
+        for (id in 1L..5L) {
+            song(id, url = "u$id")
+            sources.embedded["/music/$id.opus"] = pic("e$id", 1200)
+        }
+
+        assertThat(keeper.runPass()).isEqualTo(2)
+        assertThat(sources.embeddedReads).hasSize(2)
+        assertThat(keeper.runPass()).isEqualTo(2)
+        assertThat(keeper.runPass()).isEqualTo(1)
+
+        assertThat(sources.embeddedReads).containsExactly(
+            "/music/1.opus", "/music/2.opus", "/music/3.opus", "/music/4.opus", "/music/5.opus",
+        ).inOrder()
+        assertThat((1L..5L).map { coverOf(it) }).containsExactly("e1@1200", "e2@1200", "e3@1200", "e4@1200", "e5@1200").inOrder()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `a pass that stopped at its share runs again a gap later, with no download to wake it`() = runTest {
+        val keeper = keeper(looksPerPass = 2)
+        for (id in 1L..5L) {
+            song(id, url = "u$id")
+            sources.embedded["/music/$id.opus"] = pic("e$id", 1200)
+        }
+
+        keeper.start(backgroundScope)
+        advanceTimeBy(5_001)
+        assertThat(rows.values.count { it.albumArtPath != null }).isEqualTo(2)
+        advanceTimeBy(10_000)
+        assertThat(rows.values.count { it.albumArtPath != null }).isEqualTo(4)
+        advanceTimeBy(10_000)
+        assertThat(rows.values.count { it.albumArtPath != null }).isEqualTo(5)
+        assertThat(sources.embeddedReads).hasSize(5)
+    }
+
+    // ---- a connection coming back ----
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `a song that found nothing offline is looked at again once a network stays up, and not before`() = runTest {
+        val keeper = keeper()
+        networkIs(Network.NONE)
+        song(1, url = "u1")
+        sources.remote["u1"] = pic("remote1", 1200)
+
+        keeper.start(backgroundScope)
+        advanceTimeBy(5_001)
+        assertThat(sources.embeddedReads).containsExactly("/music/1.opus")
+        assertThat(rows[1]?.albumArtPath).isNull()
+
+        // A download lands, still offline: its song is looked at, the waiting one is not.
+        song(2, url = "u2")
+        sources.remote["u2"] = pic("remote2", 1200)
+        count.value = 1
+        advanceTimeBy(10_000)
+        assertThat(sources.embeddedReads).containsExactly("/music/1.opus", "/music/2.opus")
+        assertThat(sources.fetches).isEmpty()
+
+        networkIs(Network.UNMETERED)
+        advanceTimeBy(29_000)
+        assertThat(sources.fetches).isEmpty()
+
+        advanceTimeBy(1_001)
+        assertThat(sources.fetches).containsExactly("u1", "u2")
+        assertThat(coverOf(1)).isEqualTo("remote1@1200")
+        assertThat(coverOf(2)).isEqualTo("remote2@1200")
+        // Their files were read once: they hold no picture.
+        assertThat(sources.embeddedReads).hasSize(2)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `a network that drops before it settles brings no retry, the next one that stays up does`() = runTest {
+        val keeper = keeper()
+        networkIs(Network.NONE)
+        song(1, url = "u1")
+        sources.remote["u1"] = pic("remote", 1200)
+        keeper.start(backgroundScope)
+        advanceTimeBy(5_001)
+
+        networkIs(Network.UNMETERED)
+        advanceTimeBy(20_000)
+        networkIs(Network.NONE)
+        advanceTimeBy(60_000)
+        assertThat(sources.fetches).isEmpty()
+
+        networkIs(Network.UNMETERED)
+        advanceTimeBy(30_001)
+        assertThat(sources.fetches).containsExactly("u1")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `on mobile data the retry fetches only what has no picture on the phone`() = runTest {
+        val keeper = keeper()
+        networkIs(Network.NONE)
+        song(1, url = "u1")
+        song(2, url = "u2")
+        sources.remote["u1"] = pic("remote1", 1200)
+        sources.remote["u2"] = pic("remote2", 1200)
+        keeper.start(backgroundScope)
+        advanceTimeBy(5_001)
+        assertThat(rows.values.all { it.albumArtPath == null }).isTrue()
+
+        // Meanwhile a small cover of song 2's album reached the phone.
+        sources.cached["u2"] = pic("small2", 640)
+        networkIs(Network.METERED)
+        advanceTimeBy(30_001)
+
+        assertThat(sources.fetches).containsExactly("u1")
+        assertThat(coverOf(1)).isEqualTo("remote1@1200")
+        assertThat(coverOf(2)).isEqualTo("small2@640")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `a song that found nothing with the network up, or has no address, waits for the next start`() = runTest {
+        val keeper = keeper()
+        song(1, url = "u1") // the fetch fails online
+        song(2) // no address to fetch
+        keeper.start(backgroundScope)
+        advanceTimeBy(5_001)
+        assertThat(sources.fetches).containsExactly("u1")
+
+        networkIs(Network.NONE)
+        advanceTimeBy(1_000)
+        networkIs(Network.UNMETERED)
+        advanceTimeBy(60_000)
+
+        assertThat(sources.fetches).containsExactly("u1")
+        assertThat(sources.embeddedReads).hasSize(2)
     }
 
     @Test fun `a row written meanwhile keeps what was written to it`() = runTest {

@@ -170,4 +170,71 @@ class TrackFinalizerTest {
         withOwed.finalizeFile(File.createTempFile("src", ".opus"), stubTrack().copy(id = 9), AudioFormat(codec = "opus", bitrateKbps = 0))
         assertEquals(1, store.entries().size)
     }
+
+    // ---- what the caller records: the tag pass's result, the cover kept on the phone ----
+
+    private fun keepingCovers(): Pair<TrackFinalizer, com.stash.data.download.files.DownloadedArtRecorder> {
+        val recorder = mockk<com.stash.data.download.files.DownloadedArtRecorder>()
+        coEvery { recorder.keep(any()) } answers { firstArg<File?>()?.let { "/files/downloaded_art/art_${it.name}" } }
+        return TrackFinalizer(metadataEmbedder, fileOrganizer, audioExtractor, albumArtCache, artRecorder = recorder) to recorder
+    }
+
+    private fun committing() {
+        coEvery {
+            fileOrganizer.commitDownload(any(), any(), any(), any(), any(), any())
+        } returns FileOrganizer.CommittedTrack("/library/Drake/x.opus", 100)
+        coEvery { audioExtractor.extract(any()) } returns null
+    }
+
+    @Test fun `the embedded cover is kept and handed back, with the tag pass marked done`() = runTest {
+        val (subject, recorder) = keepingCovers()
+        val art = File.createTempFile("art", ".jpg")
+        coEvery { albumArtCache.resolveArt(any()) } returns art
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } answers {
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
+        }
+        committing()
+
+        val result = subject.finalizeFile(File.createTempFile("src", ".opus"), stubTrack(), AudioFormat(codec = "opus", bitrateKbps = 0))
+
+        result as TrackFinalizer.FinalizeResult.Success
+        assertTrue(result.tagged)
+        assertEquals("/files/downloaded_art/art_${art.name}", result.keptArtPath)
+        coVerify(exactly = 1) { recorder.keep(art) }
+        art.delete()
+    }
+
+    @Test fun `a failed tag pass still saves the song and keeps its cover, marked not done`() = runTest {
+        val (subject, _) = keepingCovers()
+        val art = File.createTempFile("art", ".jpg")
+        coEvery { albumArtCache.resolveArt(any()) } returns art
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } throws java.io.IOException("ffmpeg exited 1")
+        committing()
+
+        val result = subject.finalizeFile(File.createTempFile("src", ".opus"), stubTrack(), AudioFormat(codec = "opus", bitrateKbps = 0))
+
+        result as TrackFinalizer.FinalizeResult.Success
+        assertEquals(false, result.tagged)
+        assertEquals("/files/downloaded_art/art_${art.name}", result.keptArtPath)
+        art.delete()
+    }
+
+    @Test fun `the cover address the caller hands in is the one fetched`() = runTest {
+        val (subject, _) = keepingCovers()
+        var asked: Track? = null
+        coEvery { albumArtCache.resolveArt(any()) } answers { asked = firstArg(); null }
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } answers {
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
+        }
+        committing()
+
+        val result = subject.finalizeFile(
+            File.createTempFile("src", ".opus"),
+            stubTrack().copy(albumArtUrl = "https://catalog/cover.jpg"),
+            AudioFormat(codec = "opus", bitrateKbps = 0),
+        )
+
+        assertEquals("https://catalog/cover.jpg", asked?.albumArtUrl)
+        assertNull("no cover: nothing kept", (result as TrackFinalizer.FinalizeResult.Success).keptArtPath)
+    }
 }

@@ -97,6 +97,23 @@ class SoundCloudDownloadsTest {
         assertFalse(retry.exists())
     }
 
+    @Test fun `the cover the file was given is recorded, and a row with none gets SoundCloud's artwork`() = runTest {
+        coEvery { client.track("123", any()) } returns metadata().copy(artworkUrl = "https://i1.sndcdn.com/artworks-x-t500x500.jpg")
+        coEvery { client.stream("123", any()) } returns SoundCloudStream("https://cf-media.sndcdn.com/full", "audio/mp4", true, false)
+        val output = temp.newFile("art.m4a").also { it.writeBytes(ByteArray(10000)) }
+        every { files.getTempDir() } returns temp.root
+        coEvery { executor.downloadSoundCloud(any(), any(), any(), any(), any()) } returns DownloadResult.Success(output)
+        coEvery { probe.extract(any()) } returns AudioMetadata(180000, 160, "aac")
+        val handed = slot<Track>()
+        coEvery { finalizer.finalizeFile(output, capture(handed), any(), any()) } returns TrackFinalizer.FinalizeResult.Success(
+            FileOrganizer.CommittedTrack("/music/Remix.m4a", 10000), null, keptArtPath = "/files/downloaded_art/art_9.jpg")
+
+        assertEquals(TrackDownloadResult.Success("/music/Remix.m4a"), downloader().download(track) {})
+
+        assertEquals("https://i1.sndcdn.com/artworks-x-t500x500.jpg", handed.captured.albumArtUrl)
+        coVerify(exactly = 1) { dao.setAlbumArtPath(9, "/files/downloaded_art/art_9.jpg") }
+    }
+
     @Test fun `length gate rejects unknown truncated and overlong audio`() {
         assertFalse(SoundCloudDownloads.fullLength(30000, 180000))
         assertFalse(SoundCloudDownloads.fullLength(180000, 0))

@@ -24,6 +24,8 @@ import com.stash.data.download.DownloadExecutor
 import com.stash.data.download.DownloadResult
 import com.stash.data.download.clipAt
 import com.stash.data.download.DownloadManager
+import com.stash.data.download.files.withArtFallback
+import com.stash.data.download.files.youTubeCoverFor
 import com.stash.data.download.jiosaavn.JioSaavnResolver
 import com.stash.data.download.jiosaavn.toJioSaavnKbps
 import com.stash.data.download.lossless.AudioFormat
@@ -129,6 +131,8 @@ class SearchDownloadCoordinator @Inject constructor(
      * lossless rung skipped the relays, so the song has not shown it has no FLAC.
      */
     private val losslessQuota: LosslessQuota,
+    /** Records the cover a download embedded, kept on the phone, in the song's row. */
+    private val downloadedArt: com.stash.data.download.files.DownloadedArtRecorder? = null,
 ) {
     // App-lifetime scope. Class is @Singleton.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -633,7 +637,8 @@ class SearchDownloadCoordinator @Inject constructor(
 
         val finalized = trackFinalizer.finalizeFile(
             sourceFile = tempFile,
-            track = track.toDomainStub(existingTrackId(track)),
+            // A result with no thumbnail takes the source's own cover for the file.
+            track = track.toDomainStub(existingTrackId(track)).withArtFallback(match.coverArtUrl),
             format = match.format,
         )
 
@@ -652,7 +657,7 @@ class SearchDownloadCoordinator @Inject constructor(
                 // the stamp's resolved trackId so we don't repeat findByYoutubeId.
                 // If the stamp lookup failed (returned null), skip lyrics too —
                 // we have no stable id to key the worker on.
-                stampEmbeddedAt(track.videoId)?.let { lyricsFetchTrigger.enqueueFor(it) }
+                stampEmbeddedAt(track.videoId, finalized.tagged)?.let { lyricsFetchTrigger.enqueueFor(it) }
             }
         }
 
@@ -796,7 +801,8 @@ class SearchDownloadCoordinator @Inject constructor(
         val format = AudioFormat(codec = "opus", bitrateKbps = 0)
         val finalized = trackFinalizer.finalizeFile(
             sourceFile = tempFile,
-            track = track.toDomainStub(existingTrackId(track)),
+            // A result with no thumbnail takes the video's own for the file.
+            track = track.toDomainStub(existingTrackId(track)).withArtFallback(youTubeCoverFor(url)),
             format = format,
         )
 
@@ -805,7 +811,7 @@ class SearchDownloadCoordinator @Inject constructor(
             outcome = persistFinalizedTrack(track, format, finalized, track.thumbnailUrl)
             if (outcome is TrackFinalizer.FinalizeResult.Success) {
                 // v0.9.36 lyrics integration: parity with the lossless branch.
-                stampEmbeddedAt(track.videoId)?.let { lyricsFetchTrigger.enqueueFor(it) }
+                stampEmbeddedAt(track.videoId, finalized.tagged)?.let { lyricsFetchTrigger.enqueueFor(it) }
             }
         }
         return outcome
@@ -824,11 +830,19 @@ class SearchDownloadCoordinator @Inject constructor(
      * `findByYoutubeId` lookup. Returns null when the row isn't found OR
      * the DAO call threw — both cases mean we couldn't establish a stable
      * trackId, so the lyrics enqueue must also be skipped.
+     *
+     * [tagged] false (the tag pass failed): the row is found but not stamped, so
+     * the background re-tag tries the file again (once per app version, then
+     * marks it for good); lyrics are enqueued all the same.
      */
-    private suspend fun stampEmbeddedAt(videoId: String): Long? {
+    private suspend fun stampEmbeddedAt(videoId: String, tagged: Boolean): Long? {
         return runCatching {
             val trackId = trackDao.findByYoutubeIdOrAlias(videoId)?.id ?: return null
-            trackDao.setMetadataEmbeddedAt(trackId, System.currentTimeMillis())
+            if (tagged) {
+                trackDao.setMetadataEmbeddedAt(trackId, System.currentTimeMillis())
+            } else {
+                Log.w(TAG, "track $trackId: its tag pass failed; left for the background re-tag")
+            }
             trackId
         }.onFailure { e ->
             if (e is CancellationException) throw e
@@ -947,6 +961,8 @@ class SearchDownloadCoordinator @Inject constructor(
         check(updated == 1) {
             "Track disappeared before download state could be persisted: trackId=$trackId"
         }
+        // The cover the file was given, kept on the phone: recorded with the file.
+        downloadedArt?.record(trackId, finalized.keptArtPath)
         finalized.meta?.let { meta ->
             // Only write probed values when the probe succeeded and reported
             // a real codec. "unknown" indicates MediaMetadataRetriever returned

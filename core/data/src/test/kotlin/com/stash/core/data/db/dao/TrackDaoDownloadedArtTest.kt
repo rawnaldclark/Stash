@@ -152,4 +152,38 @@ class TrackDaoDownloadedArtTest {
             "/data/files/downloaded_art/art_c.jpg",
         )
     }
+
+    @Test fun `the start's check reads the kept covers downloaded songs record, once each`() = runTest {
+        dao.insert(track(1, path = "/data/files/downloaded_art/art_a.jpg"))
+        dao.insert(track(2, path = "/data/files/downloaded_art/art_a.jpg"))
+        dao.insert(track(3, path = "/data/files/downloaded_art/art_b.jpg", downloaded = false, filePath = null))
+        dao.insert(track(4, path = "/data/cache/albumart/local_1.jpg"))
+        dao.insert(track(5))
+
+        assertThat(dao.downloadedArtPathsIn("downloaded_art")).containsExactly("/data/files/downloaded_art/art_a.jpg")
+    }
+
+    @Test fun `the start's check counts downloaded songs whose cover file is elsewhere`() = runTest {
+        dao.insert(track(1, path = "/data/files/downloaded_art/art_a.jpg"))
+        dao.insert(track(2, path = "/data/cache/albumart/local_1.jpg"))
+        dao.insert(track(3, path = "/data/files/cloud_art/c.jpg"))
+        dao.insert(track(4, path = "/data/cache/albumart/x.jpg", downloaded = false, filePath = null))
+        dao.insert(track(5, path = "content://media/external/images/5"))
+        dao.insert(track(6, path = ""))
+        dao.insert(track(7))
+
+        assertThat(dao.countDownloadedArtOutside("downloaded_art")).isEqualTo(2)
+    }
+
+    @Test fun `a download records its kept cover whatever the row had`() = runTest {
+        dao.insert(track(1))
+        dao.insert(track(2, path = "/data/cache/albumart/old.jpg"))
+
+        assertThat(dao.setAlbumArtPath(1, "/data/files/downloaded_art/art_a.jpg")).isEqualTo(1)
+        assertThat(dao.setAlbumArtPath(2, "/data/files/downloaded_art/art_a.jpg")).isEqualTo(1)
+        assertThat(dao.setAlbumArtPath(99, "/data/files/downloaded_art/art_a.jpg")).isEqualTo(0)
+
+        assertThat(dao.getById(1)?.albumArtPath).isEqualTo("/data/files/downloaded_art/art_a.jpg")
+        assertThat(dao.getById(2)?.albumArtPath).isEqualTo("/data/files/downloaded_art/art_a.jpg")
+    }
 }

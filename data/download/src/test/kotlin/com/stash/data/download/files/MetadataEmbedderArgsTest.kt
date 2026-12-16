@@ -287,6 +287,52 @@ class MetadataEmbedderArgsTest {
         assertTrue("artist=Evil" in args.zipMetadataValues())
     }
 
+    /**
+     * ffmpeg reads an Ogg file's cover comment as a picture stream, and the `.ogg` muxer takes it by default
+     * and fails. Opus and Ogg map the audio alone, after every input (with the sidecar too).
+     */
+    @Test fun `opus and ogg argv map the audio alone after every input`() {
+        val metaFile = File.createTempFile("picmeta", ".ffmetadata").apply { writeText(";FFMETADATA1\n") }
+        for (ext in listOf("opus", "ogg")) {
+            for (sidecar in listOf(null, metaFile)) {
+                val args = MetadataEmbedder.buildFfmpegArgs(
+                    audioFile = File("/tmp/in.$ext"),
+                    outputFile = File("/tmp/out.$ext"),
+                    track = Track(id = 1, title = "T", artist = "A"),
+                    albumArtFile = null,
+                    appVersion = versionProvider,
+                    opusPictureMetadataFile = sidecar,
+                )
+                val maps = args.indices.filter { args[it] == "-map" }.map { args[it + 1] }
+                assertEquals("$ext sidecar=${sidecar != null}", listOf("0:a"), maps)
+                assertTrue("-map comes after the last -i", args.indexOf("-map") > args.lastIndexOf("-i"))
+            }
+        }
+        metaFile.delete()
+    }
+
+    /**
+     * A `.webm` (a remux that failed) refuses an attached picture, which failed the whole pass and left
+     * YouTube's tags: it gets the tags alone, container-level, and no picture of either kind.
+     */
+    @Test fun `webm argv writes the tags at container level and no picture`() {
+        val art = File.createTempFile("art", ".jpg").apply { writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte())) }
+        val args = MetadataEmbedder.buildFfmpegArgs(
+            audioFile = File("/tmp/in.webm"),
+            outputFile = File("/tmp/out.webm"),
+            track = Track(id = 1, title = "T", artist = "A"),
+            albumArtFile = art,
+            appVersion = versionProvider,
+        )
+        assertFalse(args.contains("attached_pic"))
+        assertFalse(args.contains(art.absolutePath))
+        assertFalse(args.zipMetadataValues().any { it.startsWith("METADATA_BLOCK_PICTURE=") })
+        assertFalse("container-level tags in Matroska", args.contains("-metadata:s:a:0"))
+        assertTrue("title=T" in args.zipMetadataValues())
+        assertTrue("Exactly one -i flag", args.count { it == "-i" } == 1)
+        art.delete()
+    }
+
     // Pairs every `-metadata` flag with the value that follows it.
     private fun List<String>.zipMetadataValues(): List<String> {
         val result = mutableListOf<String>()
