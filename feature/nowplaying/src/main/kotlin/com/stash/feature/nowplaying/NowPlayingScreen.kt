@@ -579,6 +579,10 @@ fun NowPlayingScreen(
     } else {
         androidx.activity.compose.BackHandler(enabled = reading) { viewModel.onDismissLyrics() }
     }
+    // Sessions: the room is a panel on this screen (the pull-up room). Where it is and which of its sheets is up;
+    // Back lowers a raised room first, so this comes after the lyrics' Back above.
+    val sessionUi = com.stash.feature.nowplaying.session.rememberSessionUiState()
+    com.stash.feature.nowplaying.session.SessionUiEffects(sessionUi, session = room?.takeIf { it.session != null }?.code, sheet = sheet)
 
     // What the sheet's progress moves, all read in layers: the controls fade in over the last
     // quarter while rising 24dp; the big cover shows only at FULL (the travelling cover carries it
@@ -648,8 +652,7 @@ fun NowPlayingScreen(
             }
         }
     }
-    // Not in a station's session: the room has its own, smaller cover (Sessions).
-    val fullArtOn = fullArtPref == true && fullArtPages.isNotEmpty() && room?.session == null
+    val fullArtOn = fullArtPref == true && fullArtPages.isNotEmpty()
     // The square art's pages and full art's line up (front, back, inside) when the back is known.
     val pagesLineUp = coverArt?.back != null
     // The holder only (no colour read here): each reader takes its colour where it draws, so the
@@ -675,6 +678,16 @@ fun NowPlayingScreen(
     val sessionsOn = goLive?.available == true
     val inSession = room?.session != null
     val hostingSession = inSession && room?.isHost == true
+    // The heart, beside the title and in the lyrics header. In a session a save is also told to the room
+    // ("9 saved this") and kept for the recap; taking it back tells nobody.
+    val sessionSaved = if (inSession) com.stash.feature.nowplaying.session.rememberSessionSaved() else null
+    val canSave = track != null && !track.isScannedSong && track.stashLikedAt == null
+    val onLikeTap: () -> Unit = remember(viewModel, sessionSaved, canSave) {
+        {
+            if (canSave) sessionSaved?.invoke()
+            viewModel.onLikeTap()
+        }
+    }
     val actionCtx = remember(room != null, inSession, hostingSession, sessionsOn, casting, postToCommunity != null, isDownloaded, castSupported, hasBrowser, onBrowser, isScannedSong, isCloudSong, isSoundCloudSong, isPreview, streams) {
         ActionContext(
             inRoom = room != null,
@@ -752,9 +765,9 @@ fun NowPlayingScreen(
                     is ListenTogetherState.Connecting -> Unit
                     ListenTogetherState.Idle -> showStartTogether = true
                 }
-                // The first time, the sheet that names the station; after that, one tap. On the air it opens the
-                // session's sheet (End session).
-                NowPlayingAction.GO_LIVE -> if (hostingSession) showSession = true else goLive?.begin?.invoke()
+                // The first time, the sheet that names the station; after that, one tap. On the air it pulls up
+                // the room (End session is in the top bar's menu).
+                NowPlayingAction.GO_LIVE -> if (hostingSession) sessionUi.panel.open() else goLive?.begin?.invoke()
                 NowPlayingAction.SAVE_TO_PLAYLIST -> showSaveSheet = true
                 NowPlayingAction.SHARE -> shareRequested = viewModel.onShareCurrent()
                 NowPlayingAction.POST_TO_COMMUNITY ->
@@ -1160,12 +1173,25 @@ fun NowPlayingScreen(
                 zoom = fullArtZoom,
                 panDpPerS = fullArtPan.dpPerSecond,
                 solidBlend = fullArtBlend == com.stash.core.data.prefs.FullArtBlend.SOLID,
+                // Sessions: the station's name and LIVE line are small type, which needs the deeper shade.
+                topText = inSession,
             )
 
             // The raw navigation-bar inset (never consumed by the scaffold here), so the
             // controls sit above the gesture handle or the 3-button bar and do not move
             // while the screen slides away.
             val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            // Sessions: the closed room's height at the foot, which the layout below leaves free for it (the room
+            // is drawn over this screen by SessionLayer). A short screen or large text gets the smaller peek.
+            val roomPeek = if (inSession) {
+                val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+                com.stash.feature.nowplaying.session.RoomPanelMath.peekDp(configuration.screenHeightDp, configuration.fontScale).dp
+            } else {
+                0.dp
+            }
+            val playing = uiState.playWhenReady || uiState.isPlaying
+            // In a session a listener has pause and Request where the host has the transport.
+            val guestControls = room?.let { com.stash.feature.nowplaying.session.guestControls(it) }
 
             // -- Progress + transport: one piece, shared by both modes. In lyrics mode it glides
             // from under the title to the bottom edge (a shared element, see ModeBounds). --
@@ -1181,9 +1207,12 @@ fun NowPlayingScreen(
                         seekable = !isListener,
                         modifier = Modifier.fillMaxWidth(),
                         center = {
-                            if (isListener) {
+                            // LIVE for whoever is with the room (a session's host while their music plays),
+                            // BACK TO LIVE for a listener who paused on this phone: a tap rejoins.
+                            val pill = com.stash.feature.nowplaying.session.livePill(room, playing)
+                            if (pill != com.stash.feature.nowplaying.session.LivePillUi.NONE) {
                                 com.stash.feature.nowplaying.listen.LivePill(
-                                    pausedLocally = room.pausedLocally,
+                                    pausedLocally = pill == com.stash.feature.nowplaying.session.LivePillUi.BACK_TO_LIVE,
                                     accent = chrome.accent,
                                     ink = npInk(),
                                     onRejoin = together::rejoin,
@@ -1202,8 +1231,17 @@ fun NowPlayingScreen(
                     Spacer(modifier = Modifier.height(spacing.progressToControls.dp))
 
                     // -- Playback controls -- the same row for host and listener, so a role change
-                    // doesn't move anything; a listener's skip slots are simply empty.
-                    PlaybackControls(
+                    // doesn't move anything; a listener's skip slots are simply empty. A session's listener
+                    // has their own row, as tall: pause, and the button that asks for a song.
+                    if (guestControls != null) {
+                        com.stash.feature.nowplaying.session.SessionGuestControls(
+                            controls = guestControls,
+                            playing = playing,
+                            buffering = uiState.isBuffering && playing,
+                            onPlayPause = viewModel::onPlayPauseClick,
+                            ui = sessionUi,
+                        )
+                    } else PlaybackControls(
                         // The player's intent, not isPlaying (false while buffering): the button shows
                         // Pause, and pauses, while a stream stalls. A paused buffer shows Play, not a spinner.
                         isPlaying = uiState.playWhenReady || uiState.isPlaying,
@@ -1217,56 +1255,15 @@ fun NowPlayingScreen(
                         onCycleRepeatMode = viewModel::onCycleRepeatMode,
                         // In a session: shuffle and repeat do nothing there, so React takes their place.
                         onReact = if (room != null) together::react else null,
+                        // A session's host: React pulls up the room, where every face and phrase is.
+                        onOpenReact = if (inSession) sessionUi.panel::open else null,
                         canSkip = !isListener,
                     )
                 }
             }
 
-            // Sessions: a station's session has its own room in place of the player's content (UX spec 2026-11-20 §4).
-            // The host keeps the player's own controls there.
-            if (room?.session != null) {
-                com.stash.feature.nowplaying.session.SessionRoom(
-                    room = room,
-                    song = com.stash.feature.nowplaying.session.RoomSong(
-                        title = track?.title ?: room.track?.title.orEmpty(),
-                        artist = track?.artist ?: room.track?.artist.orEmpty(),
-                        art = artModel,
-                        durationMs = uiState.durationMs,
-                        playing = uiState.playWhenReady || uiState.isPlaying,
-                        progress = { progressFraction(playerPosition.value, uiState.durationMs) },
-                        elapsedMs = { playerPosition.value },
-                        // An All Songs file can't be liked (no library row): no heart.
-                        liked = track?.takeUnless { it.isScannedSong }?.let { it.stashLikedAt != null },
-                        album = track?.album,
-                    ),
-                    reactions = together.reactions,
-                    animate = ambientAnimationEnabled,
-                    onCollapse = onDismiss,
-                    onReact = together::react,
-                    onRejoin = together::rejoin,
-                    onLike = viewModel::onLikeTap,
-                    onSeek = viewModel::onSeekTo,
-                    onEnd = together::end,
-                    onGoToArtist = viewModel::onTrackInfoTapped,
-                    hostControls = { openTray ->
-                        PlaybackControls(
-                            isPlaying = uiState.playWhenReady || uiState.isPlaying,
-                            isBuffering = uiState.isBuffering && (uiState.playWhenReady || uiState.isPlaying),
-                            shuffleEnabled = uiState.shuffleEnabled,
-                            repeatMode = uiState.repeatMode,
-                            onPlayPauseClick = viewModel::onPlayPauseClick,
-                            onSkipNext = viewModel::onSkipNext,
-                            onSkipPrevious = viewModel::onSkipPrevious,
-                            onToggleShuffle = viewModel::onToggleShuffle,
-                            onCycleRepeatMode = viewModel::onCycleRepeatMode,
-                            onReact = together::react,
-                            onOpenReact = openTray,
-                            canSkip = true,
-                        )
-                    },
-                    modifier = Modifier.then(controlsLayer).statusBarsPadding().padding(bottom = navBarInset),
-                )
-            } else Column(modifier = Modifier.fillMaxSize().padding(bottom = navBarInset)) {
+            // Sessions: the player stays the player, standing on the closed room at its foot ([roomPeek]).
+            Column(modifier = Modifier.fillMaxSize().padding(bottom = navBarInset + roomPeek)) {
                 // -- Top row: dismiss, then cast, the pinned actions, ⋮ and (pinned) queue. It stays
                 // put while the art and the lyrics swap beneath it. --
                 Column(
@@ -1277,7 +1274,22 @@ fun NowPlayingScreen(
                         .padding(horizontal = spacing.sidePadding.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    WithAlbumChrome { topChrome ->
+                    // Sessions: the station, LIVE and the session's menu take the row; the song's own actions
+                    // are behind "Song options" there.
+                    if (inSession) {
+                        com.stash.feature.nowplaying.session.SessionTopBar(
+                            room = room,
+                            playing = playing,
+                            hasSong = track != null,
+                            fullArt = if (hasArt) fullArtOn else null,
+                            dismissDescription = if (reading) "Back to the cover" else androidx.compose.ui.res.stringResource(R.string.room_collapse),
+                            onDismiss = if (reading) viewModel::onDismissLyrics else onDismiss,
+                            ui = sessionUi,
+                            onSongOptions = { showOptionsSheet = true },
+                            onToggleFullArt = viewModel::onToggleFullArt,
+                            dismissModifier = Modifier.focusRequester(dismissFocus),
+                        )
+                    } else WithAlbumChrome { topChrome ->
                         NowPlayingTopBar(
                             fit = rowFit,
                             visualState = visualState,
@@ -1306,7 +1318,7 @@ fun NowPlayingScreen(
                             onToggleFullArt = viewModel::onToggleFullArt,
                         )
                     }
-                    if (room != null) {
+                    if (room != null && !inSession) {
                         com.stash.feature.nowplaying.listen.SessionBar(
                             room = room,
                             onClick = { showSession = true },
@@ -1446,7 +1458,8 @@ fun NowPlayingScreen(
                                         // gestures (skip, seek, turn over) wait under it.
                                         if (fullArtOn && !reading) com.stash.feature.nowplaying.ui.FullArtSwipe(fullArt)
                                     }
-                                    if (room != null) {
+                                    // A private room's notices; a session's room has its feed.
+                                    if (room != null && !inSession) {
                                         // "Maya joined", "Sam added Xtal": over the art, so the layout never shifts. Outside the
                                         // box above: Full art (on by default) makes that box invisible, and the chip with it.
                                         com.stash.feature.nowplaying.listen.SessionEventChip(together.events, room.myId, Modifier.align(Alignment.TopCenter).then(controlsLayer))
@@ -1468,7 +1481,7 @@ fun NowPlayingScreen(
                                         resolvingArtist = resolvingArtist,
                                         onTrackInfoTapped = viewModel::onTrackInfoTapped,
                                         isLiked = uiState.currentTrack?.stashLikedAt != null,
-                                        onLikeTap = viewModel::onLikeTap,
+                                        onLikeTap = onLikeTap,
                                         alignStart = alignStart,
                                         // The sleep timer's time left hangs under the moon, beside the
                                         // artist line: the line keeps clear of it while one runs.
@@ -1523,7 +1536,10 @@ fun NowPlayingScreen(
                                         }
                                     }
 
-                                    if (room != null) com.stash.feature.nowplaying.listen.PickLine(room)
+                                    // Whose pick the room's song is: a session's chip, a private room's line.
+                                    if (room != null) {
+                                        if (inSession) com.stash.feature.nowplaying.session.SessionPick(room) else com.stash.feature.nowplaying.listen.PickLine(room)
+                                    }
 
                                     Spacer(modifier = Modifier.height(spacing.infoToProgress.dp))
 
@@ -1531,9 +1547,10 @@ fun NowPlayingScreen(
 
                                     // "Up next · Title — Artist": a tap opens the queue, or the session
                                     // in a room (whose Up next is the room's). Art view only: lyrics
-                                    // mode keeps the bottom for the lyrics.
-                                    Spacer(modifier = Modifier.height(spacing.controlsToUpNext.dp))
-                                    UpNextLine(
+                                    // mode keeps the bottom for the lyrics. Not in a station's session:
+                                    // Up next is in the room there, and the line's height goes to the cover.
+                                    if (!inSession) Spacer(modifier = Modifier.height(spacing.controlsToUpNext.dp))
+                                    if (!inSession) UpNextLine(
                                         peek = if (room != null) {
                                             roomUpNextPeek(room.queue)
                                         } else {
@@ -1624,7 +1641,7 @@ fun NowPlayingScreen(
                                     if (uiState.currentTrack?.isScannedSong != true) {
                                         com.stash.core.ui.components.LikeButton(
                                             isLiked = headerLiked,
-                                            onTap = { viewModel.onLikeTap() },
+                                            onTap = { onLikeTap() },
                                             unlikedTint = headerInk.copy(alpha = 0.7f),
                                             likedTint = chrome.accent,
                                             likedInk = chrome.onAccent,
@@ -1673,8 +1690,45 @@ fun NowPlayingScreen(
                 }
             }
             if (room != null && room.session == null) com.stash.feature.nowplaying.listen.FloatingReactions(together.reactions, animate = ambientAnimationEnabled, modifier = Modifier.fillMaxSize().then(controlsLayer))
+            // Sessions: the reactions rising over the cover, and the room as a panel at the foot. Over everything
+            // of the player's, so a raised room covers it; it comes and goes with the controls as the sheet moves.
+            if (inSession) {
+                com.stash.feature.nowplaying.session.SessionLayer(
+                    room = room,
+                    playing = playing,
+                    ui = sessionUi,
+                    peek = roomPeek,
+                    navInset = navBarInset,
+                    reactions = together.reactions,
+                    animate = ambientAnimationEnabled,
+                    // Over the cover; in lyrics mode there is none, and they rise from the room's edge.
+                    coverArea = { if (reading) androidx.compose.ui.geometry.Rect.Zero else artBounds ?: androidx.compose.ui.geometry.Rect.Zero },
+                    onReact = together::react,
+                    modifier = controlsLayer,
+                )
+            }
             com.stash.feature.nowplaying.ui.PageZoomLayer(pageZoom)
         }
+    }
+
+    // Sessions: what the room opens (requests, the decks, everyone here, the song's card…), beside this screen's
+    // own sheets so they wear the app's theme rather than full art's.
+    if (inSession) {
+        com.stash.feature.nowplaying.session.SessionSheets(
+            room = room,
+            ui = sessionUi,
+            song = com.stash.feature.nowplaying.session.SessionSong(
+                title = track?.title ?: room.track?.title.orEmpty(),
+                artist = track?.artist ?: room.track?.artist.orEmpty(),
+                album = track?.album,
+                art = artModel,
+                // An All Songs file can't be liked (no library row): no heart.
+                liked = track?.takeUnless { it.isScannedSong }?.let { it.stashLikedAt != null },
+            ),
+            onLike = onLikeTap,
+            onGoToArtist = viewModel::onTrackInfoTapped,
+            onEnd = together::end,
+        )
     }
 
     if (showOptionsSheet && track != null) WithAlbumChrome { sheetChrome ->

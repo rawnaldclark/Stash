@@ -112,6 +112,61 @@ internal fun panCrop(
     }
 }
 
+/** Full art's shade under the top row: how dark (black's alpha) at the top of the screen, and how far down it runs. */
+internal const val TOP_SHADE = 0.38f
+internal const val TOP_SHADE_DP = 170f
+
+/**
+ * The shade under a top row that carries small type (a session's station name and its LIVE line): this dark from
+ * the top of the screen to the row's foot. White type, the row's quieter line (white at two thirds) and LIVE's
+ * pink all keep 4.5:1 on it over a white page, where [TOP_SHADE], made for the row's icons, leaves them about 2:1.
+ */
+internal const val TOP_SHADE_TEXT = 0.72f
+
+/** The top row under the status bar: its 48 dp of buttons and the 4 dp above and below them. */
+internal const val TOP_ROW_DP = 56f
+
+/** The row's two lines of type at font scale 1 (24 sp and 16 sp): past the buttons' 48 dp, large text makes the row taller. */
+private const val TOP_ROW_TYPE_SP = 40f
+
+/** How far below the row the type's shade runs out. */
+internal const val TOP_SHADE_FALL_DP = 104f
+private const val TOP_SHADE_FALL_STEPS = 6
+
+/**
+ * Full art's shade under the top row, in black: [heightDp] tall from the top of the screen, as [stops] of how far
+ * down it (0 to 1) and how dark there.
+ */
+internal class TopShade(val heightDp: Float, val stops: List<Pair<Float, Float>>) {
+    /** How dark [dp] below the top of the screen. */
+    fun alphaAt(dp: Float): Float {
+        val at = (dp / heightDp).coerceIn(0f, 1f)
+        val next = stops.indexOfFirst { it.first >= at }.coerceAtLeast(1)
+        val (a, b) = stops[next - 1] to stops[next]
+        val span = b.first - a.first
+        return if (span <= 0f) b.second else a.second + (b.second - a.second) * ((at - a.first) / span).coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * The shade under the top row on a screen whose status bar is [statusBarDp] tall. Under the player's own row of
+ * icons, [TOP_SHADE] falling away over [TOP_SHADE_DP]. With [text] in the row, [TOP_SHADE_TEXT] held through the
+ * status bar and the row (taller at a large [fontScale]), then eased out over [TOP_SHADE_FALL_DP] so it ends
+ * without an edge.
+ */
+internal fun topShade(statusBarDp: Float, text: Boolean, fontScale: Float = 1f): TopShade {
+    if (!text) return TopShade(TOP_SHADE_DP, listOf(0f to TOP_SHADE, 1f to 0f))
+    val row = max(TOP_ROW_DP, TOP_ROW_DP - 48f + TOP_ROW_TYPE_SP * fontScale)
+    val hold = statusBarDp.coerceAtLeast(0f) + row
+    val height = hold + TOP_SHADE_FALL_DP
+    val fall = (0..TOP_SHADE_FALL_STEPS).map { i ->
+        val p = i / TOP_SHADE_FALL_STEPS.toFloat()
+        // Slow at both ends: down by smoothstep.
+        (hold + TOP_SHADE_FALL_DP * p) / height to TOP_SHADE_TEXT * (1f - p * p * (3f - 2f * p))
+    }
+    return TopShade(height, listOf(0f to TOP_SHADE_TEXT) + fall)
+}
+
 /** [a] to [b] by [t]. */
 internal fun lerpRect(a: Rect, b: Rect, t: Float): Rect = Rect(
     a.left + (b.left - a.left) * t,
