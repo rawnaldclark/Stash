@@ -50,6 +50,14 @@ android {
             isIncludeAndroidResources = true
         }
     }
+
+    // The device-test APK (connectedDebugAndroidTest): the same OSGi manifest clash as the app's (Bouncy Castle and
+    // jspecify both carry it; nothing on Android reads it).
+    packaging {
+        resources {
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
 }
 
 dependencies {
