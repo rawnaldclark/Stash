@@ -31,9 +31,11 @@ class SyncMergeVectorsTest {
     private fun song(e: JsonElement) = songs.getValue(e.s)
     private fun name(s: SongRef) = names[s] ?: "?$s"
 
-    private fun like(e: JsonElement) = LikeRec(song(e["s"]), e["on"].jsonPrimitive.boolean, hlcOf(e["at"])!!)
-    private fun likeOut(r: LikeRec<SongRef>) = Triple(name(r.s), r.on, r.at)
-    private fun likeExpect(e: JsonElement) = Triple(e["s"].s, e["on"].jsonPrimitive.boolean, hlcOf(e["at"])!!)
+    /** A record as the vectors write it: `likedOn` read as the wire reads it (sync-v1 §7.1 rule 2). */
+    private fun like(e: JsonElement) = LikeRec(song(e["s"]), e["on"].jsonPrimitive.boolean, hlcOf(e["at"])!!, LikeOrigins.read(e["likedOn"]))
+    private fun likeOut(r: LikeRec<SongRef>) = listOf(name(r.s), r.on, r.at, r.likedOn)
+    private fun likeExpect(e: JsonElement) =
+        listOf(e["s"].s, e["on"].jsonPrimitive.boolean, hlcOf(e["at"])!!, if (e.has("likedOn")) e["likedOn"].list.map { it.s } else null)
 
     @Test fun `the vector files are the pinned ones`() {
         assertThat(SyncVectors.sha256(SyncVectors.bytes("merge-vectors.json"))).isEqualTo(SyncVectors.MERGE_SHA256)
@@ -48,11 +50,28 @@ class SyncMergeVectorsTest {
     }
 
     @Test fun `likes - diff`() {
+        var withOwns = 0
         for (c in v["likes"]["diff"].list) {
-            val liked = c["liked"].list.map { LikedSong(song(it["s"]), it.has("external") && it["external"].jsonPrimitive.boolean) }
-            val got = LikesMerge.diff(c["base"].list.map(::like), liked, hlcOf(c["at"])!!).map(::likeOut)
+            val liked = c["liked"].list.map {
+                LikedSong(song(it["s"]), it.has("external") && it["external"].jsonPrimitive.boolean, LikeOrigins.read(it["likedOn"]))
+            }
+            val owns = if (c.has("owns")) c["owns"].list.map { it.s }.toSet().also { withOwns++ } else null
+            val got = LikesMerge.diff(c["base"].list.map(::like), liked, hlcOf(c["at"])!!, owns = owns).map(::likeOut)
             assertWithMessage(c["name"].s).that(got).isEqualTo(c["expect"].list.map(::likeExpect))
         }
+        assertThat(withOwns).isGreaterThan(0) // the `owns` cases ran
+    }
+
+    @Test fun `likes - fill`() {
+        for (c in v["likes"]["fill"].list) {
+            val got = LikesMerge.fill(c["state"].list.map(::like), c["reads"].list.map(::like)).recs.map(::likeOut)
+            assertWithMessage(c["name"].s).that(got).isEqualTo(c["expect"].list.map(::likeExpect))
+        }
+    }
+
+    @Test fun `likes - every case of the file ran`() {
+        val l = v["likes"]
+        assertThat(listOf(l["apply"].list.size, l["diff"].list.size, l["fill"].list.size)).containsExactly(25, 30, 7).inOrder()
     }
 
     private fun play(e: JsonElement) = PlayRec(song(e["s"]), e["playedAt"].l, if (e.has("origin")) e["origin"].s else null)

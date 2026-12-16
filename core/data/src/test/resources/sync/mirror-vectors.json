@@ -1,7 +1,7 @@
 {
 	"kind": "stash-sync-mirror-vectors",
 	"v": 1,
-	"note": "Mirror documents and rules of sync-v1 §5.2–5.4 and §7.4 (phase 6). config/ops/state \"read\": a reader reads `doc` and writes it back; the result must equal `expect` (key order aside). \"wait\": whose `joined` mark a device waits for before its first merge of likes (null: none; \"anyBrowser\": the first browser's). \"view\": `applyBatch` of each batch in order (the view after it), then `sinceFilter` of the final view. Read with now = 1 (a song's addedAt is not on the wire). Frozen: see \"Test vectors\".",
+	"note": "Mirror documents and rules of sync-v1 §5.2–5.4 and §7.4 (phase 6). config/ops/state \"read\": a reader reads `doc` and writes it back; the result must equal `expect` (key order aside). \"wait\": whose `joined` mark a device waits for before its first merge of likes (null: none; \"anyBrowser\": the first browser's). \"view\": `applyBatch` of each batch in order (the view after it), then `sinceFilter` of the final view. Read with now = 1 (a song's addedAt is not on the wire). Frozen: see \"Test vectors\". likedOn (sync-v1 §7.1 \"Where a like was made\"): \"likes.view\": from an empty view, each batch applied in turn (as \"view\"); \"expect\" is the view's likes after the last, each with \"likedOn\" when known. \"likes.rebuild\": the view after \"batches\", rebuilt from \"snapshot\" (read as state.read reads it) and filled from the view it had (§7.1 rule 9); \"expect\" is its likes.",
 	"config": {
 		"read": [
 			{
@@ -508,6 +508,335 @@
 						}
 					]
 				}
+			},
+			{
+				"name": "likedOn on like ops: known names, each once, in order; anything but an array is unknown; ignored on an unlike",
+				"doc": {
+					"kind": "stash-mirror-ops",
+					"v": 1,
+					"device": "d_PhoneAAAAAAAAAAA",
+					"ops": [
+						{
+							"t": "like",
+							"s": {
+								"title": "Pink + White",
+								"artist": "Frank Ocean",
+								"isrc": "USUM71607009"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								0,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"youtube",
+								"stash",
+								"youtube"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Ivy",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								1,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"soundcloud",
+								"youtube",
+								"spotify",
+								"stash"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Nights",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								2,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"tidal",
+								"Spotify",
+								"spotify",
+								3,
+								null,
+								{
+									"x": 1
+								}
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Solo",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								3,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"tidal"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Halo",
+								"artist": "Beyoncé"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								4,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": []
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Godspeed",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								5,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": "stash"
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Pink + White",
+								"artist": "Frank Ocean",
+								"isrc": "USUM71607009"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								6,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": null
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Ivy",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								7,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": {
+								"0": "stash"
+							}
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Nights",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								8,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Solo",
+								"artist": "Frank Ocean"
+							},
+							"on": false,
+							"at": [
+								1760100000000,
+								9,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"stash"
+							]
+						}
+					]
+				},
+				"expect": {
+					"kind": "stash-mirror-ops",
+					"v": 1,
+					"device": "d_PhoneAAAAAAAAAAA",
+					"ops": [
+						{
+							"t": "like",
+							"s": {
+								"title": "Pink + White",
+								"artist": "Frank Ocean",
+								"isrc": "USUM71607009"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								0,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"stash",
+								"youtube"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Ivy",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								1,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"stash",
+								"spotify",
+								"youtube",
+								"soundcloud"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Nights",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								2,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"spotify"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Solo",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								3,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": []
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Halo",
+								"artist": "Beyoncé"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								4,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": []
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Godspeed",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								5,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Pink + White",
+								"artist": "Frank Ocean",
+								"isrc": "USUM71607009"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								6,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Ivy",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								7,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Nights",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								8,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						},
+						{
+							"t": "like",
+							"s": {
+								"title": "Solo",
+								"artist": "Frank Ocean"
+							},
+							"on": false,
+							"at": [
+								1760100000000,
+								9,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						}
+					]
+				}
 			}
 		]
 	},
@@ -715,6 +1044,170 @@
 							"device": "d_PhoneAAAAAAAAAAA"
 						}
 					]
+				}
+			},
+			{
+				"name": "likedOn on snapshot likes: read as on ops",
+				"doc": {
+					"kind": "stash-mirror-state",
+					"v": 1,
+					"uptoSeq": 40,
+					"likes": [
+						{
+							"s": {
+								"title": "Pink + White",
+								"artist": "Frank Ocean",
+								"isrc": "USUM71607009"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								0,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"spotify",
+								"stash",
+								"spotify"
+							]
+						},
+						{
+							"s": {
+								"title": "Ivy",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								1,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						},
+						{
+							"s": {
+								"title": "Nights",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								2,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": "youtube"
+						},
+						{
+							"s": {
+								"title": "Solo",
+								"artist": "Frank Ocean"
+							},
+							"on": false,
+							"at": [
+								1760100000000,
+								3,
+								"d_BrowserAAAAAAAAA"
+							],
+							"likedOn": [
+								"stash"
+							]
+						},
+						{
+							"s": {
+								"title": "Halo",
+								"artist": "Beyoncé"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								4,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"tidal"
+							]
+						}
+					],
+					"plays": [],
+					"playsClearedBefore": 0,
+					"playlists": [],
+					"joined": []
+				},
+				"expect": {
+					"kind": "stash-mirror-state",
+					"v": 1,
+					"uptoSeq": 40,
+					"likes": [
+						{
+							"s": {
+								"title": "Pink + White",
+								"artist": "Frank Ocean",
+								"isrc": "USUM71607009"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								0,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"stash",
+								"spotify"
+							]
+						},
+						{
+							"s": {
+								"title": "Ivy",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								1,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						},
+						{
+							"s": {
+								"title": "Nights",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								2,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						},
+						{
+							"s": {
+								"title": "Solo",
+								"artist": "Frank Ocean"
+							},
+							"on": false,
+							"at": [
+								1760100000000,
+								3,
+								"d_BrowserAAAAAAAAA"
+							]
+						},
+						{
+							"s": {
+								"title": "Halo",
+								"artist": "Beyoncé"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								4,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": []
+						}
+					],
+					"plays": [],
+					"playsClearedBefore": 0,
+					"playlists": [],
+					"joined": []
 				}
 			}
 		]
@@ -1823,6 +2316,817 @@
 					"playlists": {},
 					"joined": []
 				}
+			}
+		]
+	},
+	"likes": {
+		"view": [
+			{
+				"name": "added with their origins; a newer record replaces them; an unlike drops them",
+				"batches": [
+					{
+						"device": "d_PhoneAAAAAAAAAAA",
+						"seq": 1,
+						"fromPhone": true,
+						"ops": [
+							{
+								"t": "like",
+								"s": {
+									"title": "Pink + White",
+									"artist": "Frank Ocean",
+									"isrc": "USUM71607009"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									0,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"stash",
+									"youtube"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Ivy",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									1,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"spotify"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Nights",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									2,
+									"d_PhoneAAAAAAAAAAA"
+								]
+							}
+						]
+					},
+					{
+						"device": "d_BrowserAAAAAAAAA",
+						"seq": 2,
+						"fromPhone": false,
+						"ops": [
+							{
+								"t": "like",
+								"s": {
+									"title": "Pink + White",
+									"artist": "Frank Ocean",
+									"isrc": "USUM71607009"
+								},
+								"on": false,
+								"at": [
+									1760100000000,
+									3,
+									"d_BrowserAAAAAAAAA"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Ivy",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									4,
+									"d_BrowserAAAAAAAAA"
+								],
+								"likedOn": [
+									"stash",
+									"spotify"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Nights",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									5,
+									"d_BrowserAAAAAAAAA"
+								],
+								"likedOn": [
+									"stash"
+								]
+							}
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": {
+							"title": "Pink + White",
+							"artist": "Frank Ocean",
+							"isrc": "USUM71607009"
+						},
+						"on": false,
+						"at": [
+							1760100000000,
+							3,
+							"d_BrowserAAAAAAAAA"
+						],
+						"seq": 2
+					},
+					{
+						"s": {
+							"title": "Ivy",
+							"artist": "Frank Ocean"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							4,
+							"d_BrowserAAAAAAAAA"
+						],
+						"seq": 2,
+						"likedOn": [
+							"stash",
+							"spotify"
+						]
+					},
+					{
+						"s": {
+							"title": "Nights",
+							"artist": "Frank Ocean"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							5,
+							"d_BrowserAAAAAAAAA"
+						],
+						"seq": 2,
+						"likedOn": [
+							"stash"
+						]
+					}
+				]
+			},
+			{
+				"name": "the same stamp fills a missing likedOn and keeps the record's seq; it never clears or changes one",
+				"batches": [
+					{
+						"device": "d_PhoneAAAAAAAAAAA",
+						"seq": 1,
+						"fromPhone": true,
+						"ops": [
+							{
+								"t": "like",
+								"s": {
+									"title": "Pink + White",
+									"artist": "Frank Ocean",
+									"isrc": "USUM71607009"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									0,
+									"d_PhoneAAAAAAAAAAA"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Ivy",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									1,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"youtube"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Nights",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									2,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"spotify"
+								]
+							}
+						]
+					},
+					{
+						"device": "d_PhoneAAAAAAAAAAA",
+						"seq": 2,
+						"fromPhone": true,
+						"ops": [
+							{
+								"t": "like",
+								"s": {
+									"title": "Pink + White",
+									"artist": "Frank Ocean",
+									"isrc": "USUM71607009"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									0,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"soundcloud"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Ivy",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									1,
+									"d_PhoneAAAAAAAAAAA"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Nights",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									2,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"stash"
+								]
+							}
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": {
+							"title": "Pink + White",
+							"artist": "Frank Ocean",
+							"isrc": "USUM71607009"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							0,
+							"d_PhoneAAAAAAAAAAA"
+						],
+						"seq": 1,
+						"likedOn": [
+							"soundcloud"
+						]
+					},
+					{
+						"s": {
+							"title": "Ivy",
+							"artist": "Frank Ocean"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							1,
+							"d_PhoneAAAAAAAAAAA"
+						],
+						"seq": 1,
+						"likedOn": [
+							"youtube"
+						]
+					},
+					{
+						"s": {
+							"title": "Nights",
+							"artist": "Frank Ocean"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							2,
+							"d_PhoneAAAAAAAAAAA"
+						],
+						"seq": 1,
+						"likedOn": [
+							"spotify"
+						]
+					}
+				]
+			},
+			{
+				"name": "a newer record without likedOn leaves it unknown; an older one changes nothing",
+				"batches": [
+					{
+						"device": "d_PhoneAAAAAAAAAAA",
+						"seq": 1,
+						"fromPhone": true,
+						"ops": [
+							{
+								"t": "like",
+								"s": {
+									"title": "Pink + White",
+									"artist": "Frank Ocean",
+									"isrc": "USUM71607009"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									5,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"stash",
+									"youtube"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Ivy",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									6,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"youtube"
+								]
+							}
+						]
+					},
+					{
+						"device": "d_BrowserAAAAAAAAA",
+						"seq": 2,
+						"fromPhone": false,
+						"ops": [
+							{
+								"t": "like",
+								"s": {
+									"title": "Pink + White",
+									"artist": "Frank Ocean",
+									"isrc": "USUM71607009"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									7,
+									"d_BrowserAAAAAAAAA"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Ivy",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									1,
+									"d_BrowserAAAAAAAAA"
+								],
+								"likedOn": [
+									"stash"
+								]
+							}
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": {
+							"title": "Pink + White",
+							"artist": "Frank Ocean",
+							"isrc": "USUM71607009"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							7,
+							"d_BrowserAAAAAAAAA"
+						],
+						"seq": 2
+					},
+					{
+						"s": {
+							"title": "Ivy",
+							"artist": "Frank Ocean"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							6,
+							"d_PhoneAAAAAAAAAAA"
+						],
+						"seq": 1,
+						"likedOn": [
+							"youtube"
+						]
+					}
+				]
+			}
+		],
+		"rebuild": [
+			{
+				"name": "a snapshot without likedOn keeps the view's for the same record; a newer record, and the snapshot's own likedOn, stand",
+				"batches": [
+					{
+						"device": "d_PhoneAAAAAAAAAAA",
+						"seq": 1,
+						"fromPhone": true,
+						"ops": [
+							{
+								"t": "like",
+								"s": {
+									"title": "Pink + White",
+									"artist": "Frank Ocean",
+									"isrc": "USUM71607009"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									0,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"stash",
+									"youtube"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Ivy",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									1,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"spotify"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Nights",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									2,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"soundcloud"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Solo",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									3,
+									"d_PhoneAAAAAAAAAAA"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Godspeed",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									4,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"stash"
+								]
+							}
+						]
+					}
+				],
+				"snapshot": {
+					"kind": "stash-mirror-state",
+					"v": 1,
+					"uptoSeq": 5,
+					"likes": [
+						{
+							"s": {
+								"title": "Pink + White",
+								"artist": "Frank Ocean",
+								"isrc": "USUM71607009"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								0,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						},
+						{
+							"s": {
+								"title": "Ivy",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								6,
+								"d_BrowserAAAAAAAAA"
+							]
+						},
+						{
+							"s": {
+								"title": "Nights",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								2,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"stash"
+							]
+						},
+						{
+							"s": {
+								"title": "Solo",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								3,
+								"d_PhoneAAAAAAAAAAA"
+							],
+							"likedOn": [
+								"stash"
+							]
+						},
+						{
+							"s": {
+								"title": "Halo",
+								"artist": "Beyoncé"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								7,
+								"d_BrowserAAAAAAAAA"
+							],
+							"likedOn": [
+								"stash"
+							]
+						}
+					],
+					"plays": [],
+					"playsClearedBefore": 0,
+					"playlists": [],
+					"joined": []
+				},
+				"expect": [
+					{
+						"s": {
+							"title": "Pink + White",
+							"artist": "Frank Ocean",
+							"isrc": "USUM71607009"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							0,
+							"d_PhoneAAAAAAAAAAA"
+						],
+						"seq": 5,
+						"likedOn": [
+							"stash",
+							"youtube"
+						]
+					},
+					{
+						"s": {
+							"title": "Ivy",
+							"artist": "Frank Ocean"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							6,
+							"d_BrowserAAAAAAAAA"
+						],
+						"seq": 5
+					},
+					{
+						"s": {
+							"title": "Nights",
+							"artist": "Frank Ocean"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							2,
+							"d_PhoneAAAAAAAAAAA"
+						],
+						"seq": 5,
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": {
+							"title": "Solo",
+							"artist": "Frank Ocean"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							3,
+							"d_PhoneAAAAAAAAAAA"
+						],
+						"seq": 5,
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": {
+							"title": "Halo",
+							"artist": "Beyoncé"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							7,
+							"d_BrowserAAAAAAAAA"
+						],
+						"seq": 5,
+						"likedOn": [
+							"stash"
+						]
+					}
+				]
+			},
+			{
+				"name": "the view's record is found by sameSong; the snapshot's keeps its own song; an unlike takes nothing",
+				"batches": [
+					{
+						"device": "d_PhoneAAAAAAAAAAA",
+						"seq": 1,
+						"fromPhone": true,
+						"ops": [
+							{
+								"t": "like",
+								"s": {
+									"title": "Pink + White",
+									"artist": "Frank Ocean",
+									"isrc": "USUM71607009"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									0,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"stash",
+									"spotify"
+								]
+							},
+							{
+								"t": "like",
+								"s": {
+									"title": "Ivy",
+									"artist": "Frank Ocean"
+								},
+								"on": true,
+								"at": [
+									1760100000000,
+									1,
+									"d_PhoneAAAAAAAAAAA"
+								],
+								"likedOn": [
+									"youtube"
+								]
+							}
+						]
+					}
+				],
+				"snapshot": {
+					"kind": "stash-mirror-state",
+					"v": 1,
+					"uptoSeq": 3,
+					"likes": [
+						{
+							"s": {
+								"title": "Pink + White",
+								"artist": "Frank Ocean"
+							},
+							"on": true,
+							"at": [
+								1760100000000,
+								0,
+								"d_PhoneAAAAAAAAAAA"
+							]
+						},
+						{
+							"s": {
+								"title": "Ivy",
+								"artist": "Frank Ocean"
+							},
+							"on": false,
+							"at": [
+								1760100000000,
+								2,
+								"d_BrowserAAAAAAAAA"
+							]
+						}
+					],
+					"plays": [],
+					"playsClearedBefore": 0,
+					"playlists": [],
+					"joined": []
+				},
+				"expect": [
+					{
+						"s": {
+							"title": "Pink + White",
+							"artist": "Frank Ocean"
+						},
+						"on": true,
+						"at": [
+							1760100000000,
+							0,
+							"d_PhoneAAAAAAAAAAA"
+						],
+						"seq": 3,
+						"likedOn": [
+							"stash",
+							"spotify"
+						]
+					},
+					{
+						"s": {
+							"title": "Ivy",
+							"artist": "Frank Ocean"
+						},
+						"on": false,
+						"at": [
+							1760100000000,
+							2,
+							"d_BrowserAAAAAAAAA"
+						],
+						"seq": 3
+					}
+				]
 			}
 		]
 	}

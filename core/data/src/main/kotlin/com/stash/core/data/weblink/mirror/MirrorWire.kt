@@ -4,6 +4,8 @@ import com.stash.core.data.weblink.handoff.HandoffWire
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.data.weblink.merge.FirstMerge
 import com.stash.core.data.weblink.merge.Follow
+import com.stash.core.data.weblink.merge.LikeOrigins
+import com.stash.core.data.weblink.merge.LikeState
 import com.stash.core.model.weblink.Hlc
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -89,7 +91,8 @@ data class MirrorConfig(
 
 /** One op of a `stash-mirror-ops` batch (sync-v1 §5.3). */
 sealed interface MirrorOp {
-    data class Like(val s: WireSong, val on: Boolean, val at: Hlc) : MirrorOp
+    /** [likedOn]: where the like was made (sync-v1 §7.1), only on `on = true`; null unknown. */
+    data class Like(val s: WireSong, override val on: Boolean, override val at: Hlc, override val likedOn: List<String>? = null) : MirrorOp, LikeState
     data class Play(val s: WireSong, val playedAt: Long) : MirrorOp
     data class ClearPlays(val before: Long, val at: Hlc, val all: Boolean = false) : MirrorOp
 
@@ -137,7 +140,7 @@ data class MirrorState(
      */
     val covers: List<CoverIn>? = null,
 ) {
-    data class StateLike(val s: WireSong, val on: Boolean, val at: Hlc)
+    data class StateLike(val s: WireSong, override val on: Boolean, override val at: Hlc, override val likedOn: List<String>? = null) : LikeState
     data class StatePlay(val s: WireSong, val playedAt: Long, val device: String)
     data class StatePl(val id: String, val name: String, val items: List<WireSong>?, val follow: Follow?, val ro: Boolean, val at: Hlc, val hash: String)
 }
@@ -312,6 +315,10 @@ object MirrorWire {
 
     // ---------------------------------------------------------------------------------------- ops
 
+    /** `likedOn` as written (sync-v1 §7.1 rule 3): only on a like, only when known (an empty list included), in order. */
+    private fun likedOnJson(on: Boolean, likedOn: List<String>?): JsonArray? =
+        likedOn?.takeIf { on }?.let { o -> buildJsonArray { LikeOrigins.originsIn(o).forEach { add(it) } } }
+
     private fun readOp(e: JsonElement): MirrorOp? {
         val o = e as? JsonObject ?: return null
         return when (o.str("t")) {
@@ -319,7 +326,7 @@ object MirrorWire {
                 val s = HandoffWire.readSong(o["s"]) ?: return null
                 val at = readHlc(o["at"]) ?: return null
                 val on = o.bool("on") ?: return null
-                MirrorOp.Like(s, on, at)
+                MirrorOp.Like(s, on, at, if (on) LikeOrigins.read(o["likedOn"]) else null)
             }
             "play" -> {
                 val s = HandoffWire.readSong(o["s"]) ?: return null
@@ -374,6 +381,7 @@ object MirrorWire {
                 put("s", HandoffWire.songJson(o.s))
                 put("on", o.on)
                 put("at", hlcJson(o.at))
+                likedOnJson(o.on, o.likedOn)?.let { put("likedOn", it) }
             }
             is MirrorOp.Play -> {
                 put("t", "play")
@@ -434,7 +442,7 @@ object MirrorWire {
             val s = HandoffWire.readSong(o["s"]) ?: return@mapNotNull null
             val at = readHlc(o["at"]) ?: return@mapNotNull null
             val on = o.bool("on") ?: return@mapNotNull null
-            MirrorState.StateLike(s, on, at)
+            MirrorState.StateLike(s, on, at, if (on) LikeOrigins.read(o["likedOn"]) else null)
         }
         val plays = (d["plays"] as? JsonArray).orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
@@ -476,7 +484,14 @@ object MirrorWire {
         put("v", VERSION)
         put("uptoSeq", st.uptoSeq)
         putJsonArray("likes") {
-            st.likes.forEach { l -> addJsonObject { put("s", HandoffWire.songJson(l.s)); put("on", l.on); put("at", hlcJson(l.at)) } }
+            st.likes.forEach { l ->
+                addJsonObject {
+                    put("s", HandoffWire.songJson(l.s))
+                    put("on", l.on)
+                    put("at", hlcJson(l.at))
+                    likedOnJson(l.on, l.likedOn)?.let { put("likedOn", it) }
+                }
+            }
         }
         putJsonArray("plays") {
             st.plays.forEach { p -> addJsonObject { put("s", HandoffWire.songJson(p.s)); put("playedAt", p.playedAt); put("device", p.device) } }
