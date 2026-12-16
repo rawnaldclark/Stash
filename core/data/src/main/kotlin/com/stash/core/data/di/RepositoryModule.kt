@@ -74,6 +74,10 @@ abstract class RepositoryModule {
     @Singleton
     abstract fun bindRadioDepthPreference(impl: RadioEnginePreferencesManager): com.stash.core.data.prefs.RadioDepthPreference
 
+    @Binds
+    @Singleton
+    abstract fun bindRadioStartPreference(impl: RadioEnginePreferencesManager): com.stash.core.data.prefs.RadioStartPreference
+
     /** The Stash engine (v2) is always in the graph: it is what [RadioEngines.active] falls back to first. */
     @Binds
     @IntoSet
