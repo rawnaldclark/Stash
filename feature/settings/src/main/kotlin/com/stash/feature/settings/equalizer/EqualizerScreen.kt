@@ -299,7 +299,8 @@ fun EqualizerScreen(
                     Slider(
                         value = state.preampDb,
                         onValueChange = viewModel::onPreampChanged,
-                        valueRange = -12f..12f,
+                        // Only a cut: the equalizer makes the room for its boosts itself.
+                        valueRange = -12f..0f,
                         enabled = state.enabled,
                         modifier = Modifier.weight(1f),
                         colors = eqSliderColors(),

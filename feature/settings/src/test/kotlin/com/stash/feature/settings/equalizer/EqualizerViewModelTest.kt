@@ -60,6 +60,16 @@ class EqualizerViewModelTest {
     assertThat(vm.uiState.value.activePresetId).isEqualTo("rock")
   }
 
+  @Test fun `a positive preamp saved before reads as 0 - the slider only cuts`() = runTest {
+    val vm = newVm()
+    state.value = EqState(enabled = true, preampDb = 6f)
+    advanceUntilIdle()
+    assertThat(vm.uiState.value.preampDb).isEqualTo(0f)
+    state.value = EqState(enabled = true, preampDb = -4.5f)
+    advanceUntilIdle()
+    assertThat(vm.uiState.value.preampDb).isEqualTo(-4.5f)
+  }
+
   @Test fun `onToggle calls controller setEnabled`() {
     val vm = newVm()
     vm.onToggle(true)

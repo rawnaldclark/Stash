@@ -63,6 +63,18 @@ class EqControllerTest {
     assertThat(ctrl.state.value.gainsDb[0]).isEqualTo(-12f)
   }
 
+  @Test fun `setPreampDb only cuts - -12 to 0 dB, since the equalizer makes its own room`() = runTest(dispatcher) {
+    coEvery { store.read() } returns EqState()
+    val ctrl = EqController(store, migration)
+    ctrl.awaitInit()
+    ctrl.setPreampDb(6f)
+    assertThat(ctrl.state.value.preampDb).isEqualTo(0f)
+    ctrl.setPreampDb(-20f)
+    assertThat(ctrl.state.value.preampDb).isEqualTo(-12f)
+    ctrl.setPreampDb(-3.5f)
+    assertThat(ctrl.state.value.preampDb).isEqualTo(-3.5f)
+  }
+
   @Test fun `the plan follows the settings, worked out off the main thread`() = runTest(dispatcher) {
     coEvery { store.read() } returns EqState()
     val ctrl = EqController(store, migration)

@@ -83,7 +83,8 @@ class EqController @Inject constructor(
     s.copy(gainsDb = newGains, presetId = "custom")
   }
 
-  fun setPreampDb(dB: Float) = update { it.copy(preampDb = dB.coerceIn(-12f, 12f)) }
+  /** −12 to 0 dB: the equalizer makes its own room for the boosts, so a positive preamp would do nothing. */
+  fun setPreampDb(dB: Float) = update { it.copy(preampDb = dB.coerceIn(-12f, 0f)) }
 
   fun setBassBoostDb(dB: Float) = update { it.copy(bassBoostDb = dB.coerceIn(0f, 15f)) }
 

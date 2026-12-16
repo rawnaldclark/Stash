@@ -76,7 +76,8 @@ class EqualizerViewModel @Inject constructor(
     EqUiState(
       enabled = s.enabled,
       gainsDb = s.gainsDb,
-      preampDb = s.preampDb,
+      // −12 to 0: a positive preamp saved before (or in a preset) does nothing, and reads as 0.
+      preampDb = s.preampDb.coerceAtMost(0f),
       bassBoostDb = s.bassBoostDb,
       activePresetId = s.presetId,
       allPresets = PresetCatalog.allFor(s.customPresets),
