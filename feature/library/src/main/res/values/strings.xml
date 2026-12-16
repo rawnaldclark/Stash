@@ -61,4 +61,17 @@
         <item quantity="one">%1$s, %2$d song</item>
         <item quantity="other">%1$s, %2$d songs</item>
     </plurals>
+
+    <!-- Mix builder, question "Start from songs?": the hint in the search box above the song tabs. It searches the listener's own songs. -->
+    <string name="mix_seeds_search_hint">Search your songs</string>
+    <!-- Screen reader: the X in that search box, which empties it (the song tabs come back). -->
+    <string name="mix_seeds_search_clear">Clear search</string>
+    <!-- Where the search results go when none of the listener's songs match what was typed. -->
+    <string name="mix_seeds_search_none">None of your songs match</string>
+    <!-- Heading over the songs picked so far (shown as chips, each with a remove button). -->
+    <string name="mix_seeds_picked">Picked</string>
+    <!-- Beside that heading: how many songs are picked out of the most allowed. %1$d = picked, %2$d = most allowed (5). Example: "2 of 5". -->
+    <string name="mix_seeds_picked_count">%1$d of %2$d</string>
+    <!-- Screen reader: the X on a picked song's chip, which takes it out of the picks. %1$s = song title, %2$s = artist. -->
+    <string name="mix_seeds_remove">Remove %1$s by %2$s</string>
 </resources>
