@@ -190,7 +190,7 @@ class AllSongsViewModel @Inject constructor(
         val queue = songs.value
         val index = queue.indexOfFirst { it.id == trackId }
         if (index < 0) return
-        viewModelScope.launch { player.setQueue(queue, index, PlaybackSource.AllSongs) }
+        viewModelScope.launch { player.playSongFromList(queue, index, PlaybackSource.AllSongs) }
     }
 
     fun shuffle() {

@@ -59,4 +59,13 @@ class AutoplayRadioTest {
         val s = PlayerState(currentTrack = file, queue = listOf(file), currentIndex = 0, isPlaying = true)
         assertThat(shouldAutoplayRadio(true, false, false, s, null)).isFalse()
     }
+
+    @Test fun `a tagged local file needs an explicit radio tap and a usable artist`() {
+        val file = track(scannedTrackId(1)).copy(youtubeId = null)
+        val playing = state(1, 0).copy(currentTrack = file, queue = listOf(file))
+        assertThat(shouldAutoplayRadio(true, false, false, playing, null)).isFalse()
+        assertThat(shouldAutoplayRadio(false, false, false, playing, null, tapped = true)).isTrue()
+        val unknown = playing.copy(currentTrack = file.copy(artist = "Unknown Artist"))
+        assertThat(shouldAutoplayRadio(false, false, false, unknown, null, tapped = true)).isFalse()
+    }
 }

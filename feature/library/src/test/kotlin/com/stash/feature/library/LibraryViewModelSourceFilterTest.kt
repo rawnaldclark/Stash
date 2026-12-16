@@ -92,7 +92,7 @@ class LibraryViewModelSourceFilterTest {
         vm.playTrack(downloadedFlac, list)
         dispatcher.scheduler.advanceUntilIdle()
 
-        verify(playerRepo).setQueue(list, 2, source = PlaybackSource.Library)
+        verify(playerRepo).playSongFromList(list, 2, source = PlaybackSource.Library)
     }
 
     @Test fun download_mode_tap_on_downloaded_row_queues_only_downloaded_rows() = runTest {
@@ -103,7 +103,7 @@ class LibraryViewModelSourceFilterTest {
         vm.playTrack(downloadedFlac, list)
         dispatcher.scheduler.advanceUntilIdle()
 
-        verify(playerRepo).setQueue(listOf(downloadedOpus, downloadedFlac), 1, source = PlaybackSource.Library)
+        verify(playerRepo).playSongFromList(listOf(downloadedOpus, downloadedFlac), 1, source = PlaybackSource.Library)
     }
 
     // ── harness (mirrors LibraryViewModelSortTest) ────────────────────────

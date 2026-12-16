@@ -79,6 +79,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_stream_on_cellular_title), SettingsPage.PLAYBACK, listOf("mobile data", "5g", "lte"), key = SettingsKey.STREAM_ON_CELLULAR),
         // The mode's names before 2026-11-01 stay findable: "stream only", "download mode".
         SettingsSearchEntry(s(R.string.settings_search_online_or_offline), SettingsPage.PLAYBACK, listOf("stream only", "download mode", "mode"), key = SettingsKey.ONLINE_OR_OFFLINE),
+        SettingsSearchEntry(s(R.string.settings_song_tap_radio_title), SettingsPage.PLAYBACK, listOf("song radio", "all songs", "home", "search", "popular tracks"), key = SettingsKey.SONG_TAP_RADIO),
         SettingsSearchEntry(s(R.string.settings_autoplay_radio_title), SettingsPage.PLAYBACK, listOf("endless", "keep playing", "continue"), key = SettingsKey.AUTOPLAY_RADIO),
         SettingsSearchEntry(s(R.string.settings_crossfade_title), SettingsPage.PLAYBACK, listOf("fade", "gapless", "transition"), key = SettingsKey.CROSSFADE),
         SettingsSearchEntry(s(R.string.settings_headphone_resume_on_reconnect_title), SettingsPage.PLAYBACK, listOf("bluetooth", "earbuds", "unplug", "auto play", "dac"), key = SettingsKey.HEADPHONE_RESUME),

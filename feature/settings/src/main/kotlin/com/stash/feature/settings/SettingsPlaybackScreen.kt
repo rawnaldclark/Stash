@@ -73,6 +73,7 @@ fun SettingsPlaybackScreen(
     val isDebuggableBuild = remember(context) {
         context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
     }
+    val songTapRadio by viewModel.songTapRadio.collectAsStateWithLifecycle()
     val autoplayRadioEnabled by viewModel.autoplayRadioEnabled.collectAsStateWithLifecycle()
     val radioEngine by viewModel.radioEngine.collectAsStateWithLifecycle()
     val radioEngineOptions by viewModel.radioEngineOptions.collectAsStateWithLifecycle()
@@ -177,6 +178,15 @@ fun SettingsPlaybackScreen(
                         subtitle = stringResource(R.string.settings_autoplay_radio_desc),
                         checked = autoplayRadioEnabled,
                         onCheckedChange = viewModel::onAutoplayRadioToggle,
+                    )
+                }
+                add {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_song_tap_radio_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.SONG_TAP_RADIO),
+                        subtitle = stringResource(R.string.settings_song_tap_radio_desc),
+                        checked = songTapRadio,
+                        onCheckedChange = viewModel::onSongTapRadioToggle,
                     )
                 }
                 // Which engine "Start radio" and autoplay use. Sits with autoplay because it

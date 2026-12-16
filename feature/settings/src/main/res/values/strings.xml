@@ -644,6 +644,8 @@
     <string name="settings_streaming_unavailable">Streaming is unavailable in this build.</string>
     <string name="settings_autoplay_radio_title">Autoplay radio</string>
     <string name="settings_autoplay_radio_desc">A radio keeps playing when the queue ends</string>
+    <string name="settings_song_tap_radio_title">Start song radio on tap</string>
+    <string name="settings_song_tap_radio_desc">Tap a song in All Songs, Home, Search or an artist’s popular tracks to start radio. Albums, playlists and liked songs keep their usual queues.</string>
     <string name="settings_radio_engine_title">Radio engine</string>
     <string name="settings_radio_engine_desc">Where Start radio and autoplay find their songs</string>
     <string name="settings_radio_engine_youtube_music">YouTube Music</string>

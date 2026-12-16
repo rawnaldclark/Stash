@@ -422,7 +422,8 @@ class PlayerRepositoryImpl @Inject constructor(
             kotlinx.coroutines.flow.combine(playerState, autoplayRadioPreference.enabled) { state, on -> state to on }
                 .collect { (state, on) ->
                     if (listenTogetherOwnsQueue) return@collect
-                    if (!shouldAutoplayRadio(on, radioActive, libraryShuffleActive, state, autoplayTriedTrackId)) return@collect
+                    val tapped = tapRadioSeedId != null && state.currentTrack?.id == tapRadioSeedId && state.queue.size == 1
+                    if (!shouldAutoplayRadio(on, radioActive, libraryShuffleActive, state, autoplayTriedTrackId, tapped)) return@collect
                     // Mobile data with Stream on cellular off: a station could not play, so none is built (as in Download mode).
                     // Not marked tried: back on Wi-Fi, the next state change starts it.
                     if (connectivity.isCellular() && !streamingPreference.streamOnCellular.first()) return@collect
@@ -604,6 +605,8 @@ class PlayerRepositoryImpl @Inject constructor(
     @Volatile
     private var libraryShuffleActive: Boolean = false
 
+    // Only the selected song can use the tap setting. Later manual additions use queue-end autoplay.
+    private var tapRadioSeedId: Long? = null
     /** The last track autoplay tried to seed a radio from, so a miss is not retried every tick. */
     @Volatile private var autoplayTriedTrackId: Long? = null
 
@@ -971,6 +974,15 @@ class PlayerRepositoryImpl @Inject constructor(
         ensureController()?.seekTo(positionMs)
     }
 
+    override suspend fun playSongFromList(
+        tracks: List<Track>,
+        startIndex: Int,
+        source: com.stash.core.model.PlaybackSource,
+    ) {
+        if (computer?.setQueue(tracks, startIndex, source) == true) return
+        setQueueInternal(tracks, startIndex, startPositionMs = 0L, source = source, songTap = true)
+    }
+
     override suspend fun setQueue(
         tracks: List<Track>,
         startIndex: Int,
@@ -999,10 +1011,11 @@ class PlayerRepositoryImpl @Inject constructor(
         source: com.stash.core.model.PlaybackSource = com.stash.core.model.PlaybackSource.Unknown,
         play: Boolean = true,
         restore: Boolean = false,
+        songTap: Boolean = false,
     ) {
         queueBuildsInFlight.incrementAndGet()
         try {
-            setQueueBuilding(tracks, startIndex, startPositionMs, source, play, restore)
+            setQueueBuilding(tracks, startIndex, startPositionMs, source, play, restore, songTap)
         } finally {
             queueBuildsInFlight.decrementAndGet()
         }
@@ -1017,6 +1030,7 @@ class PlayerRepositoryImpl @Inject constructor(
         play: Boolean,
         /** A saved session coming back ([loadPlan], [loadGhost]): the only queue that may take a window back. */
         restore: Boolean,
+        songTap: Boolean,
     ) {
         // Any explicit setQueue (playlist tap, single-song play, etc.) leaves
         // library-shuffle mode behind. Snapshot is cleared so a stale Track
@@ -1029,6 +1043,7 @@ class PlayerRepositoryImpl @Inject constructor(
         _radioSeedLabel.value = null
         // A new queue has a new end: its last song may seed a station even if it did before (an album played again).
         autoplayTriedTrackId = null
+        tapRadioSeedId = null
         currentSource = source
         // The ids as asked; the build below swaps stream ids for library ids, and names those once it has them.
         sourceTrackIds = requested.mapTo(HashSet()) { it.id }
@@ -1040,6 +1055,16 @@ class PlayerRepositoryImpl @Inject constructor(
         // over its whole order here, not by Media3 over the window.
         val shuffleOn = controller.shuffleModeEnabled
         val streamOk = streamAllowed()
+
+        // An explicit tap can turn the song into a one-item queue. The existing autoplay
+        // watcher then appends discoveries without restarting it or racing manual additions.
+        val tapped = requested.getOrNull(startIndex)
+        val seed = if (songTap && tapped != null && streamOk && !listenTogetherOwnsQueue &&
+            autoplayRadioPreference.songTapRadio.first() && connectivity.isConnected() &&
+            !mobileDataBlocksStreams() && controller.repeatMode == Player.REPEAT_MODE_OFF &&
+            (!tapped.isScannedSong || tapped.hasRadioTags())
+        ) tapped else null
+        val selection = if (seed == null) requested else listOf(seed)
 
         // Full timeline up to QUEUE_WINDOW_SIZE playable songs: EVERY playable track becomes a
         // MediaItem now. Downloaded → file://; stream → stash-resolve:// placeholder resolved
@@ -1057,7 +1082,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // Synthetic stream ids (an artist page's or a YouTube album's songs) become library ids,
             // so the saved queue resumes after the app is closed (withQueueIdentity). A real id is a
             // pure check, no DB. Id 0 is left as it was: those callers persist their own tracks.
-            val tracks = requested.map { if (it.id == 0L) it else it.withQueueIdentity() }
+            val tracks = selection.map { if (it.id == 0L) it else it.withQueueIdentity() }
             val safeStart = startIndex.coerceIn(0, tracks.size - 1)
             tracks.mapTo(HashSet()) { it.id } to buildInitialQueue(tracks, safeStart, streamOk, shuffleOn)
         }
@@ -1069,7 +1094,7 @@ class PlayerRepositoryImpl @Inject constructor(
             return
         }
         // The songs as the player will name them (library ids), the ids as asked kept too.
-        sourceTrackIds = sourceTrackIds + queuedIds
+        sourceTrackIds = if (seed == null) sourceTrackIds + queuedIds else queuedIds + seed.id
         val items = built.items
         if (built.playableCount == 0) {
             _userMessages.tryEmit(if (streamOk) "Nothing in this queue is playable right now." else DOWNLOAD_MODE_MESSAGE)
@@ -1108,6 +1133,7 @@ class PlayerRepositoryImpl @Inject constructor(
         // Asked every time a window is made (the service may be a new one); "off" only when one
         // ends, so ordinary queues send nothing.
         if (window != null || hadWindow) setKeepTimelineOrder(controller, window != null)
+        tapRadioSeedId = if (seed != null) items.single().queueTrackId() else null
         controller.setMediaItems(items, built.startSlot, startPositionMs)
         // After Listen Together the user's queue comes back paused and unprepared, like the cold-start
         // ghost: nothing resolves until they press play (Media3 prepares an idle player on play).
@@ -2134,6 +2160,7 @@ class PlayerRepositoryImpl @Inject constructor(
      * back changes nothing there; the station still waits after the last song. Called from the watcher only.
      */
     private suspend fun autoplayRadioAfter(seed: Track): AutoplayRadioOutcome {
+        val generation = setQueueGeneration.get()
         val controller = ensureController() ?: return AutoplayRadioOutcome.PlayerNotReady
         // A station is songs found online: Download mode plays only what is on the phone.
         if (!streamAllowed()) return AutoplayRadioOutcome.DownloadMode
@@ -2160,6 +2187,7 @@ class PlayerRepositoryImpl @Inject constructor(
             return AutoplayRadioOutcome.MobileData
         }
         // No suspension from here to the append: the queue checked is the queue changed.
+        if (generation != setQueueGeneration.get()) return AutoplayRadioOutcome.QueueMovedOn
         if (!stationStillFollows(controller, seed)) {
             giveBackAutoplayTry(seed)
             return AutoplayRadioOutcome.QueueMovedOn
@@ -3735,7 +3763,31 @@ class PlayerRepositoryImpl @Inject constructor(
             val state = controller.playbackState
             val activeStates = setOf(Player.STATE_BUFFERING, Player.STATE_READY)
             if (currentId == targetMediaId && state in activeStates) {
-                return StreamRoutingResult.Item(controller.currentMediaItem!!)
+                val playing = controller.currentMediaItem!!
+                // A Search tap can change the context of the same song. Keep its playback
+                // position and do not touch an existing station or a duplicate tap.
+                if (!radioActive && tapRadioSeedId != trackId && !listenTogetherOwnsQueue &&
+                    autoplayRadioPreference.songTapRadio.first() && streamAllowed() && connectivity.isConnected() &&
+                    !mobileDataBlocksStreams() && controller.repeatMode == Player.REPEAT_MODE_OFF &&
+                    controller.currentMediaItem?.mediaId == targetMediaId
+                ) {
+                    setQueueGeneration.incrementAndGet()
+                    libraryShuffleActive = false
+                    librarySnapshot = emptyList()
+                    dropWindow("song radio from Search")
+                    resetPlayHistory()
+                    currentSource = com.stash.core.model.PlaybackSource.Search
+                    sourceTrackIds = setOf(trackId)
+                    currentQueueTracks = listOfNotNull(currentQueueTracks.firstOrNull { it.id == trackId })
+                    autoplayTriedTrackId = null
+                    tapRadioSeedId = trackId
+                    val index = controller.currentMediaItemIndex
+                    if (index + 1 < controller.mediaItemCount) controller.removeMediaItems(index + 1, controller.mediaItemCount)
+                    if (index > 0) controller.removeMediaItems(0, index)
+                    controller.play()
+                    updateState(controller)
+                }
+                return StreamRoutingResult.Item(playing)
             }
         }
 
@@ -4031,6 +4083,7 @@ class PlayerRepositoryImpl @Inject constructor(
      * under a stale "Radio: X" label.
      */
     private suspend fun playSingleMediaItem(mediaItem: MediaItem) {
+        setQueueGeneration.incrementAndGet()
         libraryShuffleActive = false
         librarySnapshot = emptyList()
         radioActive = false
@@ -4038,8 +4091,10 @@ class PlayerRepositoryImpl @Inject constructor(
         _radioSeedLabel.value = null
         autoplayTriedTrackId = null // a new queue, as in setQueueBuilding
         val controller = ensureController() ?: return
+        val tapRadio = autoplayRadioPreference.songTapRadio.first() && !listenTogetherOwnsQueue
         dropWindow("a single song replaced the queue")
         resetPlayHistory()
+        tapRadioSeedId = if (tapRadio) mediaItem.queueTrackId() else null
         controller.setMediaItem(mediaItem)
         controller.prepare()
         controller.play()

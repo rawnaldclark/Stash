@@ -796,13 +796,13 @@ class LibraryViewModel @Inject constructor(
             }
             val index = playable.indexOfFirst { it.id == track.id }
             if (index >= 0) {
-                playerRepository.setQueue(playable, index, source = com.stash.core.model.PlaybackSource.Library)
+                playerRepository.playSongFromList(playable, index, source = com.stash.core.model.PlaybackSource.Library)
             } else {
                 // The tapped track isn't in the surrounding list (the Recently
                 // Added rail is its own query, so a streamable track can be absent
                 // from the Songs list). Play it on its own rather than no-op — a
                 // tap that does nothing is the bug being fixed here.
-                playerRepository.setQueue(listOf(track), 0, source = com.stash.core.model.PlaybackSource.Library)
+                playerRepository.playSongFromList(listOf(track), 0, source = com.stash.core.model.PlaybackSource.Library)
             }
         }
     }

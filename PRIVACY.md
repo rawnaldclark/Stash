@@ -22,6 +22,8 @@ When no lossless source can serve a song, it streams in AAC or Opus instead, and
 
 ## What Stash talks to
 
+**Start song radio on tap** is off by default. When enabled, tapping a song can send its title and artist to the selected radio service to find similar music. This includes tagged files in All Songs. Stash does not upload the audio file for this lookup.
+
 Stash has no account server, but it isn't a two-service app either. Everything the official release APK can reach, and what for. A build you make yourself from a plain checkout reaches strictly less: it has no Last.fm keys or proxy and no Tidal relay config.
 
 - **Spotify** (`accounts.`, `open.`, `api-partner.`, `api.spotify.com`, `www.spotify.com`, `clienttoken.spotify.com`) — sign-in and library sync. Two optional features, both off by default, also write to your account: mirroring your likes, and auto-saving songs you play often to your Liked Songs.
