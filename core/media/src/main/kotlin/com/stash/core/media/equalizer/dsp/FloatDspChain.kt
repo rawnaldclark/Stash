@@ -39,7 +39,14 @@ data class DspActivation(
      * The limiter guards upstream gain; it rides along with any active stage. With Tuning that
      * includes the small peak overshoot a phase vocoder can add.
      */
-    val limiter: Boolean get() = preamp || eq || bass || loudness || tuning
+    val limiter: Boolean get() = limiter(tuningLimitsItself = false)
+
+    /**
+     * As [limiter], where Tuning may have its own ([FloatDspChain.headroomWhileTuned]): that one
+     * takes over what a shift adds, so this one is not in for Tuning's sake.
+     */
+    fun limiter(tuningLimitsItself: Boolean): Boolean =
+        preamp || eq || bass || loudness || (tuning && !tuningLimitsItself)
 
     /** True when any stage would alter a single sample. */
     val any: Boolean get() = limiter
@@ -88,7 +95,20 @@ fun dspActivation(eq: EqState, loudness: LoudnessState, tuning: Boolean = false)
  * listener moving the reference (432 to 444) changes the ratio of a song that
  * is playing.
  *
- * Order: Tuning → preamp → 5-band EQ → bass shelf → loudness gain → limiter.
+ * Order: Tuning → preamp → 5-band EQ → bass shelf → loudness gain → (room → look-ahead
+ * limiter, while shifting) → limiter.
+ *
+ * **Headroom while shifting** ([headroomWhileTuned], set for every stream that plays): a
+ * tempo-keeping pitch shift grows back the peaks a loud master's limiting took off (2 to 5 dB
+ * on real masters). While the audio coming out of the pitch stage is shifted (a ratio other
+ * than 1), the level is taken down by [TUNED_HEADROOM_DB], the same for every song, and
+ * [LookAheadLimiter] brings down what still goes over, without clipping. Both follow the
+ * audio, not the input: at a gapless join they switch where the next song comes out of the
+ * stage. Its look-ahead is a delay, and part of [latencyFrames] while Tuning is in the path.
+ * Not shifting (Tuning off, or a play at a ratio of exactly 1) neither touches a sample, and
+ * the old limiter no longer rides along on Tuning's account: the output is the Tuning-off
+ * output, delayed, sample for sample. (Coming from a shifted song, the room eases out over
+ * [GainRamp.RAMP_MS] and a reduction the limiter was making lets go, within a second.)
  *
  * State is sampled once per [process] call through the suppliers (a volatile
  * StateFlow read), so a pref change lands within one chunk (~46 ms).
@@ -143,8 +163,9 @@ class FloatDspChain(
     var tuningEngaged = false
         private set
 
-    /** The pitch stage's delay while it is in the path, else 0. */
-    val latencyFrames: Int get() = if (tuningEngaged) tuner?.latencyFrames ?: 0 else 0
+    /** The delay of the pitch stage, and of the limiter that goes with it, while they are in the path; else 0. */
+    val latencyFrames: Int
+        get() = if (tuningEngaged) (tuner?.latencyFrames ?: 0) + (if (headroomWhileTuned) tunedLimiter.delayFrames else 0) else 0
 
     /**
      * The reference this stream is retuned to right now, or null when it isn't (no stage, or a
@@ -157,6 +178,30 @@ class FloatDspChain(
     private var eqBank = BiquadBank(BAND_FREQS.size, 1)
     private var bassBank = BiquadBank(1, 1)
     private val limiter = SoftLimiter()
+
+    /**
+     * Room for what a pitch shift does to a loud master's peaks (see the class comment). Set once, before
+     * [configure], by what builds the chain for a stream that plays
+     * ([com.stash.core.media.output.StashAudioOutputProvider]): the limiter's delay must not appear or vanish under
+     * a stream.
+     */
+    var headroomWhileTuned = false
+    private val tunedLimiter = LookAheadLimiter()
+    private val tunedRoom = GainRamp()
+    private var tunedRoomSet = false
+
+    /** The room is in: what comes out of the pitch stage now is shifted. */
+    private var roomOn = false
+
+    /** The look-ahead limiter limits what goes into it now: anything that may be shifted. */
+    private var limitOn = false
+
+    /**
+     * A change of [roomOn] and [limitOn] to [shiftedNext], due this many frames from the start of the next
+     * [process] (where the next song's first frame comes out of the stage); 0 when none is due.
+     */
+    private var shiftSwitchIn = 0
+    private var shiftedNext = false
 
     private var appliedGains = FloatArray(0)
     private var appliedBassDb = Float.NaN
@@ -182,6 +227,8 @@ class FloatDspChain(
         preamp.configure(sampleRate)
         loudness.configure(sampleRate)
         limiter.configure(sampleRate)
+        tunedLimiter.configure(sampleRate, channels)
+        tunedRoom.configure(sampleRate)
         reset()
     }
 
@@ -193,6 +240,9 @@ class FloatDspChain(
         eqBank.reset()
         bassBank.reset()
         limiter.reset()
+        tunedLimiter.reset()
+        tunedRoomSet = false
+        shiftSwitchIn = 0
         if (tuningEngaged) tuner?.reset()
         // What comes next is asked for its own offset (the same one, when it is the same song after a seek).
         songBound = false
@@ -244,6 +294,9 @@ class FloatDspChain(
         stage.setFactor(TuningMath.factor(tunerHz, tunerCents))
         songBound = false
         draining = 0
+        tunedLimiter.reset()
+        tunedRoomSet = false
+        shiftSwitchIn = 0
         monitor?.restart()
         tuningEngaged = true
     }
@@ -298,7 +351,9 @@ class FloatDspChain(
             val hz = TuningMath.sanitize(tuningHz())
             if (hz != tunerHz) {
                 tunerHz = hz
-                stage.setFactor(TuningMath.factor(tunerHz, tunerCents))
+                val factor = TuningMath.factor(tunerHz, tunerCents)
+                stage.setFactor(factor)
+                shiftComesOut(factor != 1f, inPlace = true)
                 monitor?.restart() // what was heard was at the old factor
             }
             stage.process(samples, frames)
@@ -334,9 +389,58 @@ class FloatDspChain(
         loudness.setTarget(loudnessTarget(ld))
         if (loudness.isActive) loudness.apply(samples, frames, channels)
 
+        val tunedHeadroom = tuningEngaged && headroomWhileTuned
+        if (tunedHeadroom) applyTunedHeadroom(samples, frames)
+
         // The limiter stays in until its gain reduction has released, so
-        // switching the boost stages off can't step the level.
-        if (act.limiter || limiter.isEngaged) limiter.process(samples, frames, channels)
+        // switching the boost stages off can't step the level. Tuning's own
+        // limiter has taken over what a shift adds: past it nothing is over this
+        // one's threshold, and at a ratio of 1 nothing grows.
+        if (act.limiter(tuningLimitsItself = tunedHeadroom) || limiter.isEngaged) limiter.process(samples, frames, channels)
+    }
+
+    /**
+     * What goes into the pitch stage from here is [shifted] or not. The room and the limiter go to that where
+     * it comes out, [PitchStage.latencyFrames] from here: at a join, where the next song's first frame is heard,
+     * so a song is turned down (or left alone) from its own first frame, not from the last one's last fifth of
+     * a second.
+     *
+     * @param inPlace the one stage takes the new ratio now (songs within [JOIN_ON_ONE_STAGE_CENTS], the reference
+     *   moved): what it still holds of before comes out at the new ratio too, so the limiter takes that on at
+     *   once. A hand-over plays it out at its own ratio, as it was limited.
+     */
+    private fun shiftComesOut(shifted: Boolean, inPlace: Boolean) {
+        // A switch still on its way (a song shorter than the stage's delay) may be shifted audio yet to come out.
+        if (shiftSwitchIn > 0 && shiftedNext) limitOn = true
+        if (inPlace && shifted) limitOn = true
+        shiftedNext = shifted
+        shiftSwitchIn = (tuner?.latencyFrames ?: 0).coerceAtLeast(1)
+    }
+
+    /** The room, then the look-ahead limiter, on what comes out of the pitch stage (see the class comment). */
+    private fun applyTunedHeadroom(samples: FloatArray, frames: Int) {
+        var at = 0
+        while (at < frames) {
+            val n = if (shiftSwitchIn > 0) minOf(shiftSwitchIn, frames - at) else frames - at
+            val room = if (roomOn) TUNED_ROOM else 1f
+            if (tunedRoomSet) {
+                tunedRoom.setTarget(room)
+            } else {
+                // A stream starts at its level; a change under it is eased.
+                tunedRoom.snapTo(room)
+                tunedRoomSet = true
+            }
+            if (tunedRoom.isActive) tunedRoom.apply(samples, at, n, channels)
+            tunedLimiter.process(samples, n, channels, from = at, limit = limitOn)
+            at += n
+            if (shiftSwitchIn > 0) {
+                shiftSwitchIn -= n
+                if (shiftSwitchIn == 0) {
+                    roomOn = shiftedNext
+                    limitOn = shiftedNext
+                }
+            }
+        }
     }
 
     /** The first frame of a stream (or the first after a flush): its play's offset is asked, and held. */
@@ -344,7 +448,12 @@ class FloatDspChain(
         boundSerial = serial
         songBound = true
         tunerCents = song.cents()
-        stage.setFactor(TuningMath.factor(tunerHz, tunerCents))
+        val factor = TuningMath.factor(tunerHz, tunerCents)
+        stage.setFactor(factor)
+        // The stage is empty: what comes out of it from here is this song's (after its delay of silence).
+        roomOn = factor != 1f
+        limitOn = roomOn
+        shiftSwitchIn = 0
         monitor?.restart()
         // The song's own measurement carries on across a seek inside it: only a new play starts a new one.
         if (songMonitor != null && songMonitor.measuring != serial) songMonitor.restart(serial)
@@ -382,6 +491,7 @@ class FloatDspChain(
         if (gap < JOIN_ON_ONE_STAGE_CENTS) {
             // The same ratio or nearly (an album's songs, two with no reading): the stage carries on.
             current.setFactor(factor)
+            shiftComesOut(factor != 1f, inPlace = true)
             return
         }
         val next = other ?: runCatching { pitchStages.create(sampleRate, channels) }.getOrNull()
@@ -391,8 +501,10 @@ class FloatDspChain(
             other = null
             draining = 0
             current.setFactor(factor)
+            shiftComesOut(factor != 1f, inPlace = true)
             return
         }
+        shiftComesOut(factor != 1f, inPlace = false)
         // (A join inside the last one's 200 ms cuts that older tail short: a song that brief has no tail to speak of.)
         next.reset()
         next.setFactor(factor)
@@ -462,11 +574,14 @@ internal class GainRamp {
         step = (target - current) / remaining
     }
 
-    fun apply(samples: FloatArray, frames: Int, channels: Int) {
-        var i = 0
+    fun apply(samples: FloatArray, frames: Int, channels: Int) = apply(samples, 0, frames, channels)
+
+    /** As [apply], on the [frames] frames from frame [from] on. */
+    fun apply(samples: FloatArray, from: Int, frames: Int, channels: Int) {
+        var i = from * channels
         if (remaining == 0) {
             val g = current
-            val n = frames * channels
+            val n = i + frames * channels
             while (i < n) { samples[i] *= g; i++ }
             return
         }
