@@ -29,6 +29,12 @@ enum class BitPerfectMiss {
     TUNING,
 
     /**
+     * The equalizer shapes every sample: on this DAC it was asked once and told "Use equalizer"
+     * ([com.stash.core.media.equalizer.EqDacGate]), so it wins over bit-perfect as Tuning does.
+     */
+    EQUALIZER,
+
+    /**
      * Held off for a Listen Together session, whose drift correction nudges
      * the speed all session long (see [HiResOutputController.setBitPerfectHeld]).
      */
@@ -91,6 +97,8 @@ object MixerSelection {
      *   every speed, so the session's speed nudges never change the plan.
      * - [tuned] (Tuning away from 440 Hz) rewrites every sample, so it plans
      *   rate matching too: the song's own rate, in float, never resampled.
+     * - [equalizer] (the equalizer shapes the sound on this output) rewrites
+     *   every sample too, and plans rate matching the same way.
      */
     fun choose(
         options: List<MixerOption>,
@@ -100,6 +108,7 @@ object MixerSelection {
         speed: Float,
         bitPerfectHeld: Boolean = false,
         tuned: Boolean = false,
+        equalizer: Boolean = false,
     ): MixerDecision {
         if (mode == HiResOutputMode.STANDARD) return MixerDecision.Shared(MixerDecision.Reason.MODE_STANDARD)
         val atRate = options.filter { it.sampleRate == sampleRate && it.format != null }
@@ -113,7 +122,7 @@ object MixerSelection {
         } else {
             null
         }
-        if (bp != null && speed == 1f && !tuned && !bitPerfectHeld) return MixerDecision.Configure(bp, trackFormat = bp.format!!)
+        if (bp != null && speed == 1f && !tuned && !equalizer && !bitPerfectHeld) return MixerDecision.Configure(bp, trackFormat = bp.format!!)
 
         val shared = atRate
             .filter { !it.bitPerfect }
@@ -130,6 +139,7 @@ object MixerSelection {
             !wantBitPerfect -> null
             bp == null -> BitPerfectMiss.NOT_OFFERED
             tuned -> BitPerfectMiss.TUNING
+            equalizer -> BitPerfectMiss.EQUALIZER
             bitPerfectHeld -> BitPerfectMiss.LISTEN_TOGETHER
             else -> BitPerfectMiss.SPEED
         }

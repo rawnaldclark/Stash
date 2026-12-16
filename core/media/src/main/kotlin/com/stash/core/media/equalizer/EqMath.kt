@@ -26,7 +26,9 @@ import kotlin.math.sqrt
  *  - the room is that highest point plus [MARGIN_DB], or an explicit preamp's cut when that asks for more; nothing
  *    when nothing is raised (no more than [RAISED_ABOVE_DB]); a positive preamp is never applied ([roomDb]).
  *
- * Android's own curve ([bandsOf]) and how its manual preamp combines with the room ([preGainDb]) are at the end.
+ * Stash's own curve is at the end: ten graphic bands whose gains are solved so each slider is what you hear at its
+ * centre ([solve]), Bass and Treble shelves, the room ([preGainDb]) and the level "Hold to compare" plays at
+ * ([compareLevelDb]); then v1's five bands, kept for the migration.
  */
 object EqMath {
 
@@ -266,55 +268,154 @@ object EqMath {
         return if (peak > RAISED_ABOVE_DB) max(room, peak + MARGIN_DB) else room
     }
 
-    // ── Android's equalizer ─────────────────────────────────────────────────────────────────────────────────────
+    // ── Stash's equalizer (stash-eq v2: the Sound sheet) ───────────────────────────────────────────────────────────
 
-    /** Android's five bands (the old platform EQ's), each a peak of Q [BAND_Q]. */
-    val BAND_HZ: DoubleArray = doubleArrayOf(60.0, 230.0, 910.0, 3_600.0, 14_000.0)
-    const val BAND_Q = 1.0
+    /** The ten graphic bands, an octave apart (ISO's, from 31.25 Hz), each a peak of Q [BAND_Q]. */
+    val BAND_HZ: DoubleArray = doubleArrayOf(31.25, 62.5, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0)
 
-    /** Android's bass boost: a low shelf at this frequency and Q, 0 to +15 dB. Gentle (Q under 1/√2): no bump. */
-    const val BASS_HZ = 100.0
-    const val BASS_Q = 0.7
+    /** √2: a band an octave wide, so ten of them make a curve with no holes between their centres. */
+    const val BAND_Q = 1.4142135623730951
 
-    /** How many filters Android's curve has: the five bands, then the bass shelf. */
-    const val FILTERS = 6
+    /** How far a band's slider goes either way, in dB, and its step. */
+    const val BAND_RANGE_DB = 12.0
+    const val STEP_DB = 0.5
 
-    /** Android's curve as filters: the five bands in order, then the bass shelf (at 0 dB when not raised). */
-    fun bandsOf(gainsDb: FloatArray, bassDb: Float): List<Band> =
-        List(BAND_HZ.size) { i -> Band(Kind.PEAK, BAND_HZ[i], Width.Q(BAND_Q), gainsDb.getOrElse(i) { 0f }.toDouble()) } +
-            Band(Kind.LOW_SHELF, BASS_HZ, Width.Q(BASS_Q), bassDb.toDouble())
+    /** How many times the gains are corrected toward the sliders ([solve]), at what rate, and the most a gain may be. */
+    const val SOLVE_ROUNDS = 8
+    const val SOLVE_RATE = 48_000.0
+    const val SOLVED_LIMIT_DB = 18.0
 
-    /** True when the equalizer shapes nothing: off, or every band and the bass at 0 dB. */
-    fun curveIsFlat(eq: EqState): Boolean =
-        !eq.enabled || (eq.gainsDb.all { it == 0f } && eq.bassBoostDb == 0f)
+    /** Bass: a low shelf at this frequency; Treble: a high shelf at this one. Both [TONE_Q] (the desktop's 0.71). */
+    const val BASS_HZ = 105.0
+    const val TREBLE_HZ = 6_000.0
+    const val TONE_Q = 0.71
+
+    /** How far Bass and Treble go either way, in dB (by [STEP_DB]). */
+    const val TONE_RANGE_DB = 6.0
+
+    /** How many filters the curve has: the ten bands in order, then the bass shelf, then the treble shelf. */
+    const val FILTERS = 12
+    const val BASS_FILTER = 10
+    const val TREBLE_FILTER = 11
 
     /**
-     * The room the curve alone takes, in dB: its highest point plus [MARGIN_DB] when anything is raised, else 0.
-     * What the Equalizer screen's line says ("Plays 4.2 dB quieter so boosts never distort").
+     * The grid the compare level is averaged over ([compareLevelDb]): 1/12 octave from 20 Hz, 120 points, up to
+     * 19.3 kHz, at [SOLVE_RATE]. The shared vectors' `grid_hz`.
      */
-    fun autoRoomDb(eq: EqState): Double =
-        if (curveIsFlat(eq)) 0.0 else roomDb(bandsOf(eq.gainsDb, eq.bassBoostDb))
+    val GRID_HZ: DoubleArray = DoubleArray(120) { 20.0 * 2.0.pow(it / 12.0) }
+
+    /** Filter [i]'s kind, frequency and Q ([FILTERS] of them: the bands, Bass, Treble). */
+    fun filterKind(i: Int): Kind = when (i) {
+        BASS_FILTER -> Kind.LOW_SHELF
+        TREBLE_FILTER -> Kind.HIGH_SHELF
+        else -> Kind.PEAK
+    }
+
+    fun filterHz(i: Int): Double = when (i) {
+        BASS_FILTER -> BASS_HZ
+        TREBLE_FILTER -> TREBLE_HZ
+        else -> BAND_HZ[i]
+    }
+
+    fun filterQ(i: Int): Double = if (i < BAND_HZ.size) BAND_Q else TONE_Q
 
     /**
-     * The gain, in dB (0 or below), that goes in front of Android's curve in a stream of [rate] Hz: the automatic room
-     * and the listener's own preamp together, by one rule.
-     *
-     * **The rule** is eq.rs's [roomFor], with the manual preamp as its explicit preamp: the cut is the larger of the
-     * curve's room (its highest point plus 1 dB) and the listener's own cut, and a positive preamp is not applied. So
-     *  - the cut is never less than the room: nothing the curve raises can go over full scale;
-     *  - a listener who asks for more cut than the room gets it (−8 dB against a room of 5.2 plays 8 dB down), and a
-     *    cut inside the room adds nothing (−3 against 5.2 plays 5.2 down: a preamp set by hand to make room for the
-     *    same boost is not counted twice);
-     *  - a positive preamp would only bring the clipping back. Android's curve is unity at 0 Hz and at half the rate
-     *    (its bands are peaks, its shelf only lifts), so there is never room above it: a positive preamp does nothing.
-     *
-     * The same for every song of a rate in [RATES], so levels stay steady from one song to the next.
+     * The filter gains that make each band's slider what you hear at its centre (the shared spec §1). Ten peaks an
+     * octave apart overlap: all ten at +6 dB sound +8.8 dB at the centres. So, from g = the sliders [targets], 8 times
+     * over: the curve of the ten peaks (gains g, at 48 kHz, all ten) is read at each centre, and each gain moves by how
+     * far its centre is off its slider (all from the same reading). Then each is held to ±[SOLVED_LIMIT_DB]. The same
+     * gains play at every rate. Sliders all at 0 give gains all exactly 0.
      */
-    fun preGainDb(eq: EqState, rate: Int? = null): Double {
-        if (!eq.enabled) return 0.0
-        if (curveIsFlat(eq)) return minOf(eq.preampDb.toDouble(), 0.0)
-        val room = roomFor(bandsOf(eq.gainsDb, eq.bassBoostDb), eq.preampDb.toDouble(), rate?.toDouble())
+    fun solve(targets: DoubleArray): DoubleArray {
+        require(targets.size == BAND_HZ.size) { "${targets.size} targets" }
+        val g = targets.copyOf()
+        val sin = DoubleArray(BAND_HZ.size) { sin(2.0 * PI * BAND_HZ[it] / SOLVE_RATE) }
+        val cos = DoubleArray(BAND_HZ.size) { cos(2.0 * PI * BAND_HZ[it] / SOLVE_RATE) }
+        val heard = DoubleArray(BAND_HZ.size)
+        repeat(SOLVE_ROUNDS) {
+            val filters = Array(BAND_HZ.size) { biquad(Band(Kind.PEAK, BAND_HZ[it], Width.Q(BAND_Q), g[it]), SOLVE_RATE) }
+            for (j in BAND_HZ.indices) {
+                var sum = 0.0
+                for (f in filters) sum += f.dbAtAngle(sin[j], cos[j])
+                heard[j] = sum
+            }
+            for (j in BAND_HZ.indices) g[j] = g[j] + targets[j] - heard[j]
+        }
+        for (j in g.indices) g[j] = g[j].coerceIn(-SOLVED_LIMIT_DB, SOLVED_LIMIT_DB)
+        return g
+    }
+
+    /** The curve's filters: the ten bands at [solved] gains, then Bass and Treble (each there at 0 dB too). */
+    fun filtersOf(solved: DoubleArray, bassDb: Double, trebleDb: Double): List<Band> =
+        List(BAND_HZ.size) { i -> Band(Kind.PEAK, BAND_HZ[i], Width.Q(BAND_Q), solved[i]) } +
+            Band(Kind.LOW_SHELF, BASS_HZ, Width.Q(TONE_Q), bassDb) +
+            Band(Kind.HIGH_SHELF, TREBLE_HZ, Width.Q(TONE_Q), trebleDb)
+
+    /** [state]'s curve as filters ([solve] on its sliders), whether it is on or not. */
+    fun filtersOf(state: EqState): List<Band> =
+        filtersOf(solve(state.bands.toDoubleArray()), state.bass, state.treble)
+
+    /** True when [state] shapes nothing: off, or every band, Bass and Treble at 0 dB. */
+    fun curveIsFlat(state: EqState): Boolean =
+        !state.on || (state.bands.all { it == 0.0 } && state.bass == 0.0 && state.treble == 0.0)
+
+    /**
+     * The room [state]'s curve takes, in dB: its highest point plus [MARGIN_DB] when anything is raised, else 0 (off,
+     * flat, cuts only). What the line under the curve says ("Plays 4.2 dB quieter so boosts never distort").
+     */
+    fun autoRoomDb(state: EqState): Double = if (curveIsFlat(state)) 0.0 else roomDb(filtersOf(state))
+
+    /** The gain in front of [state]'s curve in a stream of [rate] Hz, in dB (0 or below): the room, cut. */
+    fun preGainDb(state: EqState, rate: Int? = null): Double {
+        if (curveIsFlat(state)) return 0.0
+        val room = roomFor(filtersOf(state), 0.0, rate?.toDouble())
         return if (room == 0.0) 0.0 else -room // no room is 0, not −0
+    }
+
+    /**
+     * How loud [filters] behind a pre-gain of −[roomDb] play pink-ish music, in dB (0 or below): the mean power of the
+     * curve over [GRID_HZ] at [SOLVE_RATE] (equal weight per octave), as a level. "Hold to compare" plays the song flat
+     * at this level, so the equalizer off and on are heard at the same loudness and louder never wins. Never above 0:
+     * never louder than the source.
+     */
+    fun compareLevelDb(filters: List<Band>, roomDb: Double): Double {
+        var power = 0.0
+        for (hz in GRID_HZ) power += 10.0.pow((responseDb(filters, hz, SOLVE_RATE) - roomDb) / 10.0)
+        val level = 10.0 * log10(power / GRID_HZ.size)
+        return if (level >= 0.0) 0.0 else level
+    }
+
+    /** [compareLevelDb] for [state] (0 when it shapes nothing). */
+    fun compareLevelDb(state: EqState): Double =
+        if (curveIsFlat(state)) 0.0 else filtersOf(state).let { compareLevelDb(it, roomDb(it)) }
+
+    /** [value] to the nearest [STEP_DB], a half away from 0 (as eq.rs's `f64::round`); never −0. */
+    fun toStep(value: Double): Double {
+        val halves = kotlin.math.floor(kotlin.math.abs(value) * 2.0 + 0.5)
+        return (if (value < 0.0) -halves else halves) / 2.0 + 0.0
+    }
+
+    // ── Android's old equalizer (stash-eq v1, kept to migrate from) ──────────────────────────────────────────────
+
+    /** v1's five bands (the old platform EQ's), each a peak of Q [V1_BAND_Q]. */
+    val V1_BAND_HZ: DoubleArray = doubleArrayOf(60.0, 230.0, 910.0, 3_600.0, 14_000.0)
+    const val V1_BAND_Q = 1.0
+
+    /** v1's bass boost: a low shelf at this frequency and Q, 0 to +15 dB. */
+    const val V1_BASS_HZ = 100.0
+    const val V1_BASS_Q = 0.7
+
+    /** v1's curve as filters: the five bands in order, then the bass shelf (at 0 dB when not raised). */
+    fun v1BandsOf(gainsDb: FloatArray, bassDb: Float): List<Band> =
+        List(V1_BAND_HZ.size) { i -> Band(Kind.PEAK, V1_BAND_HZ[i], Width.Q(V1_BAND_Q), gainsDb.getOrElse(i) { 0f }.toDouble()) } +
+            Band(Kind.LOW_SHELF, V1_BASS_HZ, Width.Q(V1_BASS_Q), bassDb.toDouble())
+
+    /** v1's pre-gain rule (the room and its manual preamp), for the v1 vectors. */
+    fun v1PreGainDb(eq: EqStateV1, rate: Int? = null): Double {
+        if (!eq.enabled) return 0.0
+        if (eq.gainsDb.all { it == 0f } && eq.bassBoostDb == 0f) return minOf(eq.preampDb.toDouble(), 0.0)
+        val room = roomFor(v1BandsOf(eq.gainsDb, eq.bassBoostDb), eq.preampDb.toDouble(), rate?.toDouble())
+        return if (room == 0.0) 0.0 else -room
     }
 
     /** How many times this thread has searched a curve ([peakAt]): tests, "the playback thread never does". */

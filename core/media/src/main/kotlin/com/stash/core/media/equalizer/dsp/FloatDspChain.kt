@@ -23,10 +23,10 @@ internal const val JOIN_ON_ONE_STAGE_CENTS = 3f
  * output is untouched.
  */
 data class DspActivation(
-    /** The listener's own preamp cuts (a positive preamp is never applied: [EqMath.preGainDb]). */
-    val preamp: Boolean,
+    /** A graphic band is away from 0 dB (the equalizer on). */
     val eq: Boolean,
-    val bass: Boolean,
+    /** Bass or Treble is away from 0 dB (the equalizer on). */
+    val tone: Boolean,
     val loudness: Boolean,
     /** Tuning's pitch stage is in the path (a reference other than 440 Hz). */
     val tuning: Boolean = false,
@@ -37,18 +37,17 @@ data class DspActivation(
      * The settings let something push a peak over full scale, so the limiter ([GuardStage]) and its delay are in the
      * path: the curve shapes the sound (its room keeps it under, the limiter is the net), or loudness normalization
      * is on (any song may be lifted). Settings only, never a song's own gain, so the delay does not move from one song
-     * to the next. A preamp cut alone cannot lift a peak, and leaves them out.
+     * to the next.
      */
-    val guard: Boolean get() = eq || bass || loudnessOn
+    val guard: Boolean get() = eq || tone || loudnessOn
 
     /** True when any stage would alter a single sample. */
-    val any: Boolean get() = preamp || eq || bass || loudness || tuning
+    val any: Boolean get() = eq || tone || loudness || tuning
 }
 
 fun dspActivation(eq: EqState, loudness: LoudnessState, tuning: Boolean = false) = DspActivation(
-    preamp = eq.enabled && eq.preampDb < 0f,
-    eq = eq.enabled && eq.gainsDb.any { it != 0f },
-    bass = eq.enabled && eq.bassBoostDb != 0f,
+    eq = eq.on && eq.bands.any { it != 0.0 },
+    tone = eq.on && (eq.bass != 0.0 || eq.treble != 0.0),
     // Normalization is "on" by default, but a track it hasn't measured (or one
     // already at the target) gets 0 dB — no reason to touch a single sample.
     loudness = loudness.enabled && loudness.currentTrackGainDb != 0f,
@@ -60,7 +59,7 @@ fun dspActivation(eq: EqState, loudness: LoudnessState, tuning: Boolean = false)
 internal fun guardWanted(plan: EqPlan, loudness: LoudnessState): Boolean = plan.shapes || loudness.enabled
 
 /**
- * Stash's equalizer, bass boost, loudness normalization and limiter as one
+ * Stash's equalizer (ten bands, Bass and Treble), loudness normalization and limiter as one
  * float chain, run by the output stage on interleaved float PCM in place.
  *
  * Replaces the old per-stage Media3 AudioProcessors, which could only work on
@@ -82,8 +81,8 @@ internal fun guardWanted(plan: EqPlan, loudness: LoudnessState): Boolean = plan.
  * isn't there at all, so the samples pass untouched and it costs nothing.
  *
  * **The equalizer never distorts a boost** ([EqStage]): its curve's room
- * ([EqMath.preGainDb]: the highest point plus 1 dB, or the listener's own
- * bigger cut) goes in front of it as a pre-gain, the same for every song, and
+ * ([EqMath.preGainDb]: the highest point plus 1 dB) goes in front of it as a
+ * pre-gain, the same for every song, and
  * a change glides in eq.rs's order (pre-gain down first, then the filters,
  * then the pre-gain up) so no moment is louder than the room allows. The room
  * comes worked out ([EqPlan], off this thread): nothing here searches the curve.
@@ -106,7 +105,8 @@ internal fun guardWanted(plan: EqPlan, loudness: LoudnessState): Boolean = plan.
  * listener moving the reference (432 to 444) changes the ratio of a song that
  * is playing.
  *
- * Order: Tuning → pre-gain (room and preamp) → 5-band EQ → bass shelf → loudness gain →
+ * Order: Tuning → pre-gain (the room, or while comparing the compare level) → 10 bands → bass shelf →
+ * treble shelf → loudness gain →
  * (Tuning's room, while shifting) → look-ahead limiter.
  *
  * **Headroom while shifting** ([headroomWhileTuned], set for every stream that plays): a
@@ -284,7 +284,7 @@ class FloatDspChain(
         val plan = eqPlan()
         val ld = loudnessState()
         // DspActivation.any (loudness's own gain is inside loudness.enabled), and the guard.
-        return plan.cuts || guardWanted(plan, ld) || eqStage.inPath || loudness.isActive || guard.inPath
+        return guardWanted(plan, ld) || eqStage.inPath || loudness.isActive || guard.inPath
     }
 
     /**
@@ -390,7 +390,7 @@ class FloatDspChain(
             monitor?.offer(samples, frames, channels, sampleRate)
         }
 
-        // The room and the preamp, the five bands and the bass shelf, gliding to any change in eq.rs's order.
+        // The room, the ten bands, Bass and Treble, gliding to any change in eq.rs's order.
         eqStage.setTarget(plan)
         eqStage.process(samples, 0, frames)
 

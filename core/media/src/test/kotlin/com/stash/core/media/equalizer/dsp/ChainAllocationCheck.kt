@@ -33,13 +33,20 @@ internal object ChainAllocationCheck {
         val thread = Thread.currentThread().id
         val allocated = { read.invoke(bean, thread) as Long }
 
-        // A drag up and back down (every glide phase: the pre-gain down and up, bands falling and rising), then the
-        // EQ off past the limiter's hold and on again (its delay filling, fading in, fading out). Worked out ahead,
-        // as EqController does off the playback thread.
+        // A drag up and back down (every glide phase: the pre-gain down and up, bands falling and rising), "Hold to
+        // compare" held and let go, then the EQ off past the limiter's hold and on again (its delay filling, fading in,
+        // fading out). Worked out ahead, as EqController does off the playback thread.
         val drag = List(49) {
-            EqState(enabled = true, gainsDb = floatArrayOf(it * 0.25f, -3f, 0f, 2f, 0f), bassBoostDb = (it % 4).toFloat(), preampDb = -(it % 7).toFloat())
+            EqState(
+                on = true,
+                bands = listOf(it * 0.25, -3.0, 0.0, 2.0, 0.0, 0.0, 1.0, 0.0, -2.0, 0.0),
+                bass = (it % 4).toDouble(),
+                treble = -(it % 7).toDouble() / 2,
+            )
         }
-        val plans = (drag + drag.reversed() + List(130) { EqState() }).map { EqPlan.of(it) }.toTypedArray()
+        val held = List(20) { EqPlan.of(drag.last(), comparing = it < 10) }
+        val plans = (drag.map { EqPlan.of(it) } + held + drag.reversed().map { EqPlan.of(it) } + List(130) { EqPlan.of(EqState()) })
+            .toTypedArray()
         var plan = plans[0]
         val off = LoudnessState(enabled = false)
         val chain = FloatDspChain({ plan }, { off }).apply { configure(RATE, 2) }

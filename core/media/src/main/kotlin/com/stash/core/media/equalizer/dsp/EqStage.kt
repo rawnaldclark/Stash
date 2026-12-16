@@ -5,19 +5,19 @@ import com.stash.core.media.equalizer.EqPlan
 import kotlin.math.pow
 
 /**
- * The equalizer as it plays: the pre-gain (the automatic room and the listener's preamp, [EqMath.preGainDb]), then
- * the five bands and the bass shelf, in double precision.
+ * The equalizer as it plays: the pre-gain (the automatic room, [EqMath.preGainDb], or while comparing the compare
+ * level), then the ten bands, the bass shelf and the treble shelf, in double precision.
  *
  * **Finished numbers only.** It is handed an [EqPlan], the settings already worked out off the playback thread (the
- * room is a search along the curve): taking a change here is reading seven numbers, and the glide below. Nothing on
- * this thread searches or allocates.
+ * bands' gains are solved and the room is a search along the curve): taking a change here is reading thirteen
+ * numbers, and the glide below. Nothing on this thread searches or allocates.
  *
  * **A change glides, in eq.rs's order** (`transition`/`steps`), so no moment is louder than the room allows:
  *  1. a pre-gain that falls goes first ([Phase.PRE_DOWN]), to the lower of the two;
  *  2. then the filters whose gain falls ([Phase.FALL]);
  *  3. then those whose gain rises ([Phase.RISE]);
  *  4. then a pre-gain that rises ([Phase.PRE_UP]).
- * A peak's dB and a gentle shelf's (Android's is Q 0.7) only grow with its gain at every frequency, and the dBs add,
+ * A peak's dB and a gentle shelf's (Bass and Treble are Q 0.71) only grow with its gain at every frequency, and the dBs add,
  * so while the filters move the curve stays under the higher of where it was and where it goes, and the pre-gain,
  * at the lower of the two, covers both.
  *
@@ -99,7 +99,7 @@ internal class EqStage {
         glideFrames = (sampleRate * GLIDE_MS / 1000).coerceAtLeast(1)
         minGlideFrames = (sampleRate * MIN_GLIDE_MS / 1000).coerceIn(1, glideFrames)
         tailFrames = (sampleRate * TAIL_MS / 1000).coerceAtLeast(1)
-        for (i in 0 until EqMath.FILTERS) held[i] = EqMath.holds(sampleRate.toDouble(), hzOf(i))
+        for (i in 0 until EqMath.FILTERS) held[i] = EqMath.holds(sampleRate.toDouble(), EqMath.filterHz(i))
         bank = Biquads(EqMath.FILTERS, channels)
         asked = null // the pre-gain is the plan's for this rate: read again
     }
@@ -302,13 +302,9 @@ internal class EqStage {
             bank.identity(i)
             return
         }
-        val kind = if (i < EqMath.BAND_HZ.size) EqMath.Kind.PEAK else EqMath.Kind.LOW_SHELF
-        val q = if (i < EqMath.BAND_HZ.size) EqMath.BAND_Q else EqMath.BASS_Q
-        EqMath.coefficients(kind, hzOf(i), q, db, rate.toDouble(), scratch)
+        EqMath.coefficients(EqMath.filterKind(i), EqMath.filterHz(i), EqMath.filterQ(i), db, rate.toDouble(), scratch)
         if (glide) bank.glideTo(i, scratch, blockFrames) else bank.set(i, scratch)
     }
-
-    private fun hzOf(i: Int): Double = if (i < EqMath.BAND_HZ.size) EqMath.BAND_HZ[i] else EqMath.BASS_HZ
 
     companion object {
         /** The filters are worked out again every this many frames while a gain glides. */

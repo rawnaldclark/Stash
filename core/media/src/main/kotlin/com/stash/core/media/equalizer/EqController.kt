@@ -11,119 +11,156 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /**
- * The single writer of [EqState]. UI emits events here; the output stage's
- * [com.stash.core.media.equalizer.dsp.FloatDspChain] reads [plan] on every buffer:
- * the same settings worked out into finished numbers ([EqPlan]) on a background
- * thread, so the playback thread never searches the curve for its room.
+ * The single writer of [EqState]. The Sound sheet calls it; the output stage's
+ * [com.stash.core.media.equalizer.dsp.FloatDspChain] reads [plan] on every buffer: the same settings worked out into
+ * finished numbers ([EqPlan]: the bands' gains solved, the room found) on a background thread, so the playback thread
+ * never does either.
  *
- * Construction performs a synchronous (`runBlocking`) read from disk so
- * the controller is fully restored before any DSP chain is built —
- * the Hilt graph guarantees ordering by declaring controller as a
- * constructor dependency of the processors. This is what kills the
- * legacy init race.
+ * What plays is [heard]: the settings with the switch as the output has it ([EqDacGate]: on a DAC that can play
+ * bit-perfect, its own answer). "Hold to compare" ([setComparing]) is held here too, never kept.
  *
- * Persistence is debounced 200 ms so slider drags don't flood DataStore;
- * [flush] is called from app `onPause` to force an immediate write.
+ * The saved settings are read (after [EqMigration] brings older ones to v2) off the constructor: until they land, the
+ * equalizer is off, which a DSP stage that reads [plan] per buffer takes within one buffer. Persistence is debounced
+ * 200 ms so a dragged band doesn't flood DataStore; [flush] is called from app `onPause` to force an immediate write.
  */
 @Singleton
 class EqController @Inject constructor(
-  private val store: EqStore,
-  private val migration: EqMigration,
+    private val store: EqStore,
+    private val migration: EqMigration,
+    private val dacGate: EqDacGate,
 ) {
-  private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-  private val _state = MutableStateFlow(EqState())
-  val state: StateFlow<EqState> = _state.asStateFlow()
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val _state = MutableStateFlow(EqState())
 
-  private val _plan = MutableStateFlow(EqPlan.OFF)
+    /** The settings, as the Sound sheet shows and edits them. */
+    val state: StateFlow<EqState> = _state.asStateFlow()
 
-  /**
-   * [state] worked out for playback ([EqPlan.of]: the room is a search along the curve), on a background thread,
-   * a few milliseconds behind it. A run of changes (a dragged slider) is worked out as fast as it can be: the
-   * latest each time, the ones that came meanwhile skipped.
-   */
-  val plan: StateFlow<EqPlan> = _plan.asStateFlow()
+    private val _comparing = MutableStateFlow(false)
 
-  private var pendingWrite: Job? = null
-  @Volatile private var initDone = false
+    /** "Hold to compare" is held. */
+    val comparing: StateFlow<Boolean> = _comparing.asStateFlow()
 
-  init {
-    // Load persisted state OFF the constructor. Blocking disk I/O in a
-    // constructor is an anti-pattern here for two concrete reasons: Hilt may
-    // build this @Singleton on the main thread (the playback graph often
-    // initialises on main), making the read main-thread I/O; and a corrupt
-    // DataStore would throw *during construction*, crashing the DI graph with
-    // no recovery. The DSP stages sample state.value reactively per audio
-    // buffer and rebuild coefficients on change (see FloatDspChain), so the
-    // brief window of default (flat) EQ before the load lands is inaudible
-    // and self-correcting. [awaitInit] keeps tests deterministic.
-    scope.launch {
-      migration.migrateIfNeeded()
-      _state.value = store.read()
-      initDone = true
+    private val _heard = MutableStateFlow(EqState())
+
+    /** The settings as the output plays them: [state] with its switch as [EqDacGate.plays] has it. */
+    val heard: StateFlow<EqState> = _heard.asStateFlow()
+
+    private val _plan = MutableStateFlow(EqPlan.OFF)
+
+    /**
+     * [heard] worked out for playback ([EqPlan.of]: the solve and the room's search), comparing or not, on a background
+     * thread, a few milliseconds behind it. A run of changes (a dragged band) is worked out as fast as it can be: the
+     * latest each time, the ones that came meanwhile skipped.
+     */
+    val plan: StateFlow<EqPlan> = _plan.asStateFlow()
+
+    private var pendingWrite: Job? = null
+    @Volatile private var initDone = false
+
+    init {
+        scope.launch {
+            migration.migrateIfNeeded()
+            _state.value = store.read()
+            initDone = true
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            combine(_state, _comparing, dacGate.dac, dacGate.answers) { s, held, dac, answers ->
+                val heard = s.copy(on = EqDacGate.plays(s.on, dac, dac?.let { answers[it.key] }))
+                heard to held
+            }.conflate().collect { (heard, held) ->
+                _heard.value = heard
+                _plan.value = EqPlan.of(heard, comparing = held)
+            }
+        }
     }
-    // A StateFlow's collector is conflated: one that is still busy is handed only the latest settings next.
-    CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-      _state.collect { _plan.value = EqPlan.of(it) }
+
+    /** Test helper. */
+    internal suspend fun awaitInit() {
+        while (!initDone) delay(1)
     }
-  }
 
-  /** Test helper. */
-  internal suspend fun awaitInit() {
-    while (!initDone) delay(1)
-  }
+    fun setOn(on: Boolean) = update { it.copy(on = on) }
 
-  fun setEnabled(enabled: Boolean) = update { it.copy(enabled = enabled) }
-
-  fun setBandGain(bandIndex: Int, dB: Float) = update { s ->
-    val clamped = dB.coerceIn(-12f, 12f)
-    val newGains = s.gainsDb.copyOf().also { it[bandIndex] = clamped }
-    s.copy(gainsDb = newGains, presetId = "custom")
-  }
-
-  /** −12 to 0 dB: the equalizer makes its own room for the boosts, so a positive preamp would do nothing. */
-  fun setPreampDb(dB: Float) = update { it.copy(preampDb = dB.coerceIn(-12f, 0f)) }
-
-  fun setBassBoostDb(dB: Float) = update { it.copy(bassBoostDb = dB.coerceIn(0f, 15f)) }
-
-  fun setPreset(id: String) = update { s ->
-    val preset = PresetCatalog.byId(id) ?: s.customPresets.firstOrNull { it.id == id }
-    if (preset == null) s
-    else s.copy(presetId = id, gainsDb = preset.gainsDb.copyOf(), preampDb = preset.preampDb)
-  }
-
-  fun saveCurrentAsPreset(name: String) = update { s ->
-    val newPreset = NamedPreset(
-      id = "u_" + System.currentTimeMillis(),
-      name = name,
-      gainsDb = s.gainsDb.copyOf(),
-      preampDb = s.preampDb,
-    )
-    s.copy(customPresets = s.customPresets + newPreset, presetId = newPreset.id)
-  }
-
-  fun deleteCustomPreset(id: String) = update { s ->
-    s.copy(customPresets = s.customPresets.filterNot { it.id == id })
-  }
-
-  /** Force an immediate persist — call from app pause/stop. */
-  suspend fun flush() {
-    pendingWrite?.cancel()
-    store.write(_state.value)
-  }
-
-  private fun update(transform: (EqState) -> EqState) {
-    _state.value = transform(_state.value)
-    pendingWrite?.cancel()
-    pendingWrite = scope.launch {
-      delay(DEBOUNCE_MS)
-      store.write(_state.value)
+    /**
+     * Band [index] to [db] (to the 0.5 dB grid, within ±12). A band that moves makes the look custom (no look chosen);
+     * the same value again (a drag inside one step) leaves it.
+     */
+    fun setBand(index: Int, db: Double) = update { s ->
+        val v = EqState.bandsWithin(listOf(db)).first()
+        if (s.bands[index] == v) s
+        else s.copy(bands = s.bands.toMutableList().also { it[index] = v }, look = null)
     }
-  }
 
-  companion object {
-    private const val DEBOUNCE_MS = 200L
-  }
+    /** Bass to [db] (to the 0.5 dB grid, within ±6). The look stays: a look is the ten bands only. */
+    fun setBass(db: Double) = update { it.copy(bass = EqState.toneWithin(db)) }
+
+    /** Treble to [db] (to the 0.5 dB grid, within ±6). */
+    fun setTreble(db: Double) = update { it.copy(treble = EqState.toneWithin(db)) }
+
+    /** The look [id] (built in or saved): its ten bands; Bass and Treble stay. An unknown id changes nothing. */
+    fun pickLook(id: String) = update { s ->
+        val look = EqLooks.find(id, s.looks) ?: return@update s
+        s.copy(bands = EqState.bandsWithin(look.bands), look = id)
+    }
+
+    /** Bands, Bass and Treble to 0; the look Flat. */
+    fun reset() = update { it.copy(bands = EqState.FLAT, bass = 0.0, treble = 0.0, look = EqLooks.FLAT_ID) }
+
+    /**
+     * Saves the ten bands as a look named [name] (trimmed, at most [EqLooks.NAME_MAX] characters) and chooses it.
+     * Null, and nothing saved, for a blank name or when [EqLooks.MAX_SAVED] are saved already.
+     */
+    fun saveLook(name: String): Look? {
+        val clean = name.trim().take(EqLooks.NAME_MAX)
+        val s = _state.value
+        if (clean.isEmpty() || s.looks.size >= EqLooks.MAX_SAVED) return null
+        var id = "u_" + System.currentTimeMillis()
+        while (s.looks.any { it.id == id } || EqLooks.builtIn(id) != null) id += "_"
+        val look = Look(id, clean, s.bands)
+        update { it.copy(looks = it.looks + look, look = id) }
+        return look
+    }
+
+    /** Renames the saved look [id] to [name] (trimmed, at most [EqLooks.NAME_MAX]); a blank name changes nothing. */
+    fun renameLook(id: String, name: String) = update { s ->
+        val clean = name.trim().take(EqLooks.NAME_MAX)
+        if (clean.isEmpty()) s else s.copy(looks = s.looks.map { if (it.id == id) it.copy(name = clean) else it })
+    }
+
+    /** Deletes the saved look [id]. Chosen, the bands stay as they are and the look becomes custom. */
+    fun deleteLook(id: String) = update { s ->
+        s.copy(looks = s.looks.filterNot { it.id == id }, look = s.look.takeIf { it != id })
+    }
+
+    /** "Hold to compare": [held] while the finger is down. Never kept. */
+    fun setComparing(held: Boolean) {
+        _comparing.value = held
+    }
+
+    /** Force an immediate persist — call from app pause/stop. */
+    suspend fun flush() {
+        pendingWrite?.cancel()
+        store.write(_state.value)
+    }
+
+    private fun update(transform: (EqState) -> EqState) {
+        val before = _state.value
+        val after = transform(before)
+        if (after == before) return
+        _state.value = after
+        pendingWrite?.cancel()
+        pendingWrite = scope.launch {
+            delay(DEBOUNCE_MS)
+            store.write(_state.value)
+        }
+    }
+
+    companion object {
+        private const val DEBOUNCE_MS = 200L
+    }
 }

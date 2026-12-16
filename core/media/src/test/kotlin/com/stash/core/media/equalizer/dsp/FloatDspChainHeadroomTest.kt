@@ -111,7 +111,7 @@ class FloatDspChainHeadroomTest {
         assertThat(x.maxOf { abs(it) }).isGreaterThan(SoftLimiter.THRESHOLD) // something the old limiter would have taken off
         for (settings in listOf(
             EqState() to LoudnessState(enabled = false),
-            EqState(enabled = true, preampDb = 4f, gainsDb = floatArrayOf(3f, -2f, 0f, 1.5f, 6f), bassBoostDb = 5f) to
+            EqState(on = true, bands = listOf(3.0, -2.0, 0.0, 1.5, 6.0, 0.0, 2.0, 0.0, -1.0, 0.0), bass = 5.0, treble = 1.5) to
                 LoudnessState(enabled = true, currentTrackGainDb = -3.5f),
         )) {
             eq = settings.first
@@ -126,7 +126,7 @@ class FloatDspChainHeadroomTest {
             // Tuning off, the equaliser has the same limiter (its look-ahead in from the stream's start: the delay
             // that stays is the stage's alone); with no equaliser, nothing.
             val more = lag - off.latencyFrames
-            assertThat(more).isEqualTo(if (eq.enabled) STAGE_DELAY else lag)
+            assertThat(more).isEqualTo(if (eq.on) STAGE_DELAY else lag)
             for (i in 0 until x.size - more) {
                 assertWithMessage("frame $i with $settings").that(a[i + more]).isEqualTo(b[i])
             }
@@ -247,7 +247,7 @@ class FloatDspChainHeadroomTest {
     }
 
     @Test fun `with Tuning off none of it is in the path - the equaliser's sound is as it was, bit for bit`() {
-        eq = EqState(enabled = true, preampDb = 9f, gainsDb = floatArrayOf(4f, 0f, -3f, 2f, 5f), bassBoostDb = 6f)
+        eq = EqState(on = true, bands = listOf(4.0, 0.0, -3.0, 2.0, 5.0, 0.0, 0.0, 1.0, 0.0, -2.0), bass = 6.0, treble = -1.0)
         loudness = LoudnessState(enabled = true, currentTrackGainDb = 2.5f)
         val x = loud()
         val with = chain(headroom = true, tuned = false)
@@ -266,7 +266,7 @@ class FloatDspChainHeadroomTest {
     }
 
     @Test fun `the equaliser's boost goes through the same limiter while tuned - no clipping there either`() {
-        eq = EqState(enabled = true, gainsDb = floatArrayOf(12f, 0f, 0f, 0f, 0f), bassBoostDb = 15f)
+        eq = EqState(on = true, bands = listOf(12.0, 12.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), bass = 6.0)
         val c = chain()
         val y = c.run(tone(0.8f, seconds = 2.0, hz = 60.0))
         assertThat(y.maxOf { abs(it) }).isAtMost(LookAheadLimiter.CEILING)
