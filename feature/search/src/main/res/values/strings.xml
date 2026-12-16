@@ -44,4 +44,8 @@
     <string name="search_section_songs">Songs</string>
     <string name="search_section_artists">Artists</string>
     <string name="search_section_albums">Albums</string>
+    <!-- A song's ⋮ menu in Search, on an artist's page and on an album's page: opens the page of the song's album, or
+         of its artist (the first one credited on a collaboration). -->
+    <string name="search_track_view_album">View Album</string>
+    <string name="search_track_view_artist">View Artist</string>
 </resources>

@@ -241,6 +241,8 @@ fun AlbumDiscoveryScreen(
                                 onAddToQueue = { vm.onAddToQueue(trackItem) },
                                 onStartRadio = { vm.onStartRadio(trackItem) },
                                 onAddToPlaylist = { vm.onRequestAddToPlaylist(trackItem) },
+                                // A playlist shown here holds songs of many albums: each offers its own.
+                                onAlbumPage = !vm.isPlaylistPage,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             )
                         }

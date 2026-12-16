@@ -30,6 +30,11 @@ enum class NowPlayingAction {
     SHARE,
     POST_TO_COMMUNITY,
     VIEW_ALBUM,
+    /**
+     * The song's artist page (the first act credited on a collaboration), as a menu row next to View Album. Pins are
+     * saved by name, so a new value needs no migration; not in [DefaultPins].
+     */
+    VIEW_ARTIST,
     PLAYBACK_SPEED,
     /**
      * Settings › Audio & Quality's streaming switches (Lossless, Save Data, Prefer Tidal AAC) in a

@@ -134,6 +134,11 @@ import coil3.compose.rememberAsyncImagePainter
 import com.stash.core.model.Playlist
 import com.stash.core.model.PlaylistType
 import com.stash.core.ui.components.MadePlaylistCover
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.MusicPageLinks
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
+import com.stash.core.model.MusicPageQuery
 import com.stash.core.ui.components.isMadeForYou
 import com.stash.core.model.Track
 import com.stash.core.ui.ambient.LocalAlbumChrome
@@ -176,7 +181,6 @@ fun LibraryScreen(
     /** A playlist made for the listener opens on its own page, where it can be changed. */
     onOpenMadeForYou: (Long) -> Unit = onNavigateToPlaylist,
     onNavigateToArtist: (String) -> Unit = {},
-    onNavigateToRemoteAlbum: (albumId: String, name: String, artUrl: String?, artistName: String) -> Unit = { _, _, _, _ -> },
     onSelectionModeChanged: (Boolean) -> Unit = {},
     // An empty library's ways in (see LibraryEmptyState): the Sync tab, the Search tab, and
     // Settings › Accounts to connect a service.
@@ -268,12 +272,6 @@ fun LibraryScreen(
         onDispose { viewModel.commitPendingDownloadRemoval() }
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.albumNavEvents.collect { a ->
-            onNavigateToRemoteAlbum(a.albumId, a.name, a.artUrl, a.artistName)
-        }
-    }
-    
 
     val followedPlaylistIds by viewModel.followedPlaylistIds.collectAsStateWithLifecycle()
     // Derived lists are remembered: this screen recomposes on every keystroke of the search.
@@ -315,7 +313,6 @@ fun LibraryScreen(
             onTogglePlaylistPinned = viewModel::togglePlaylistPinned,
             onTogglePlaylistOnHome = viewModel::togglePlaylistOnHome,
             onPlayArtist = onNavigateToArtist,
-            onViewAlbum = viewModel::onViewAlbumTapped,
             onAddArtistToQueue = viewModel::addArtistToQueue,
             onDeleteArtist = viewModel::deleteArtist,
             onPlayAlbum = viewModel::playAlbum,
@@ -637,7 +634,6 @@ private fun LibraryContent(
     onRemovePlaylistImage: (Long) -> Unit,
     onTogglePlaylistPinned: (Playlist) -> Unit,
     onTogglePlaylistOnHome: (Playlist) -> Unit,
-    onViewAlbum: (Track) -> Unit,
     onPlayArtist: (String) -> Unit,
     onAddArtistToQueue: (String) -> Unit,
     onDeleteArtist: (String) -> Unit,
@@ -1000,7 +996,6 @@ private fun LibraryContent(
                         onAddToQueue = onAddToQueue,
                         onStartRadio = onStartRadio,
                         onDeleteTrack = onDeleteTrack,
-                        onViewAlbum = onViewAlbum,
                         anyServiceConnected = anyServiceConnected,
                         selection = selection,
                         userPlaylists = userPlaylists,
@@ -1239,6 +1234,7 @@ private fun LikedTab(
     }
 
     // ── Context-menu bottom sheet (shared component) ────────────────────
+    val musicPages = LocalMusicPages.current
     selectedTrack?.let { track ->
         val sheetState = rememberModalBottomSheetState()
         ModalBottomSheet(
@@ -1254,6 +1250,8 @@ private fun LikedTab(
                 onSaveToPlaylist = { trackToSave = it; selectedTrack = null },
                 onDismiss = { selectedTrack = null },
                 onShare = { trackToShare = it; selectedTrack = null },
+                onViewAlbum = musicPages.viewAlbumOf { selectedTrack = null },
+                onViewArtist = musicPages.viewArtistOf { selectedTrack = null },
                 onDownload = { onDownloadTrack(it.id); selectedTrack = null },
                 onRemoveDownload = { onRemoveDownloadTrack(it); selectedTrack = null },
                 onDelete = { trackToDelete = it; selectedTrack = null },
@@ -2019,7 +2017,6 @@ private fun TracksTab(
     onAddToQueue: (Track) -> Unit,
     onStartRadio: (Track) -> Unit,
     onDeleteTrack: (Track, Boolean) -> Unit,
-    onViewAlbum: (Track) -> Unit,
     anyServiceConnected: Boolean,
     selection: SelectionState,
     userPlaylists: List<com.stash.core.ui.components.PlaylistInfo>,
@@ -2180,6 +2177,7 @@ private fun TracksTab(
     }
 
     // ── Context-menu bottom sheet (shared component) ────────────────────
+    val musicPages = LocalMusicPages.current
     selectedTrack?.let { track ->
         val sheetState = rememberModalBottomSheetState()
         ModalBottomSheet(
@@ -2195,7 +2193,8 @@ private fun TracksTab(
                 onSaveToPlaylist = { trackToSave = it; selectedTrack = null },
                 onDismiss = { selectedTrack = null },
                 onShare = { trackToShare = it; selectedTrack = null },
-                onViewAlbum = { onViewAlbum(it); selectedTrack = null },
+                onViewAlbum = musicPages.viewAlbumOf { selectedTrack = null },
+                onViewArtist = musicPages.viewArtistOf { selectedTrack = null },
                 onDownload = { onDownloadTrack(it.id); selectedTrack = null },
                 onRemoveDownload = { onRemoveDownloadTrack(it); selectedTrack = null },
                 onDelete = { trackToDelete = it; selectedTrack = null },
@@ -2666,6 +2665,7 @@ private fun AlbumsGrid(
     }
 
     // ── Context-menu bottom sheet ───────────────────────────────────────
+    val musicPages = LocalMusicPages.current
     selectedAlbum?.let { album ->
         val sheetState = rememberModalBottomSheetState()
         ModalBottomSheet(
@@ -2714,6 +2714,18 @@ private fun AlbumsGrid(
                     selectedAlbum = null
                 },
             )
+            // The album's artist page, as a song's View Artist opens it (online, else this library's own).
+            val albumArtistPage = MusicPageQuery(title = "", artist = album.artist, album = album.name)
+            if (musicPages != null && MusicPageLinks.showArtist(albumArtistPage)) {
+                BottomSheetActionRow(
+                    icon = Icons.Default.Person,
+                    label = stringResource(R.string.library_album_view_artist),
+                    onClick = {
+                        musicPages.viewArtist(albumArtistPage)
+                        selectedAlbum = null
+                    },
+                )
+            }
             // Save to Google Drive: only while Drive is connected; the album's downloads go.
             com.stash.core.ui.components.LocalSaveToCloud.current?.let { save ->
                 BottomSheetActionRow(

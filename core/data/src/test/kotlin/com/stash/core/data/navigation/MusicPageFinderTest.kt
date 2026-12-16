@@ -1,0 +1,241 @@
+package com.stash.core.data.navigation
+
+import com.stash.core.data.prefs.StreamingPreference
+import com.stash.core.data.repository.MusicRepository
+import com.stash.core.model.MusicPageQuery
+import com.stash.core.model.SCANNED_UNKNOWN_ARTIST
+import com.stash.core.model.Track
+import com.stash.data.ytmusic.YTMusicApiClient
+import com.stash.data.ytmusic.model.AlbumSummary
+import com.stash.data.ytmusic.model.ArtistSummary
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+/**
+ * Where "View Artist" and "View Album" lead: the online page a lookup finds; else the library's own page when the
+ * library has songs of it; else nothing (the app says it couldn't find it). Download mode never looks up.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MusicPageFinderTest {
+
+    private var streamOnly = true
+    private val streaming = mockk<StreamingPreference> { coEvery { current() } answers { streamOnly } }
+    private val api = mockk<YTMusicApiClient>()
+    private val library = mockk<MusicRepository>()
+    private val finder = MusicPageFinder(api, streaming, library)
+
+    private val song = MusicPageQuery(
+        title = "Sometimes",
+        artist = "My Bloody Valentine",
+        album = "Loveless",
+        videoId = "vid1",
+    )
+    private val mbv = ArtistSummary(id = "UC_mbv", name = "My Bloody Valentine", avatarUrl = "http://a")
+    private val loveless = AlbumSummary(id = "MPRE_l", title = "Loveless", artist = "My Bloody Valentine", thumbnailUrl = "http://c", year = null)
+
+    private fun librarySongs(artist: Int, album: Int) {
+        every { library.getTracksByArtist(any()) } returns flowOf(List(artist) { Track(id = it + 1L, title = "t", artist = "a") })
+        every { library.getTracksByAlbum(any(), any()) } returns flowOf(List(album) { Track(id = it + 1L, title = "t", artist = "a") })
+    }
+
+    // ── the fallback rule, artist ────────────────────────────────────────────────────────────
+
+    @Test fun `online, the artist the lookup finds opens, and the library is not asked`() = runTest {
+        coEvery { api.resolveArtistOfSong("vid1", "My Bloody Valentine") } returns mbv
+        librarySongs(artist = 3, album = 3)
+
+        assertEquals(MusicPage.OnlineArtist("UC_mbv", "My Bloody Valentine", "http://a", focusAlbum = "Loveless"), finder.artistPage(song))
+        verify(exactly = 0) { library.getTracksByArtist(any()) }
+    }
+
+    @Test fun `the song's own artist missing, the name search's artist opens`() = runTest {
+        coEvery { api.resolveArtistOfSong(any(), any()) } returns null
+        coEvery { api.resolveArtist("My Bloody Valentine") } returns mbv
+
+        assertEquals("UC_mbv", (finder.artistPage(song) as MusicPage.OnlineArtist).id)
+    }
+
+    @Test fun `offline with the artist's songs in the library, the library's artist page opens`() = runTest {
+        coEvery { api.resolveArtistOfSong(any(), any()) } throws IOException("no network")
+        coEvery { api.resolveArtist(any()) } throws IOException("no network")
+        librarySongs(artist = 2, album = 0)
+
+        assertEquals(MusicPage.LibraryArtist("My Bloody Valentine"), finder.artistPage(song))
+    }
+
+    @Test fun `offline with none of the artist's songs in the library, nothing opens`() = runTest {
+        coEvery { api.resolveArtistOfSong(any(), any()) } throws IOException("no network")
+        coEvery { api.resolveArtist(any()) } throws IOException("no network")
+        librarySongs(artist = 0, album = 0)
+
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ARTIST), finder.artistPage(song))
+    }
+
+    @Test fun `online but the catalog has no such artist, the library's page opens`() = runTest {
+        coEvery { api.resolveArtistOfSong(any(), any()) } returns null
+        coEvery { api.resolveArtist(any()) } returns null
+        librarySongs(artist = 1, album = 0)
+
+        assertEquals(MusicPage.LibraryArtist("My Bloody Valentine"), finder.artistPage(song))
+    }
+
+    @Test fun `Download mode never looks the artist up`() = runTest {
+        streamOnly = false
+        librarySongs(artist = 4, album = 0)
+
+        assertEquals(MusicPage.LibraryArtist("My Bloody Valentine"), finder.artistPage(song))
+        coVerify(exactly = 0) { api.resolveArtistOfSong(any(), any()) }
+        coVerify(exactly = 0) { api.resolveArtist(any()) }
+        coVerify(exactly = 0) { api.searchCanonicalVideoId(any(), any(), any()) }
+    }
+
+    @Test fun `Download mode with nothing on the phone opens nothing, still without a lookup`() = runTest {
+        streamOnly = false
+        librarySongs(artist = 0, album = 0)
+
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ARTIST), finder.artistPage(song))
+        coVerify(exactly = 0) { api.resolveArtist(any()) }
+    }
+
+    @Test fun `a collaboration opens its first credited act, online and in the library`() = runTest {
+        val collab = song.copy(artist = "Drake, 21 Savage", videoId = null)
+        coEvery { api.searchCanonicalVideoId("Drake", "Sometimes", any()) } returns null
+        coEvery { api.resolveArtist("Drake") } returns ArtistSummary("UC_d", "Drake", null)
+        assertEquals("UC_d", (finder.artistPage(collab) as MusicPage.OnlineArtist).id)
+
+        streamOnly = false
+        librarySongs(artist = 1, album = 0)
+        assertEquals(MusicPage.LibraryArtist("Drake"), finder.artistPage(collab))
+        verify { library.getTracksByArtist("Drake") }
+    }
+
+    @Test fun `an album's artist, with no song to read it from, is looked up by name only`() = runTest {
+        coEvery { api.resolveArtist("My Bloody Valentine") } returns mbv
+
+        val albumOnly = MusicPageQuery(title = "", artist = "My Bloody Valentine", album = "Loveless")
+        assertEquals("UC_mbv", (finder.artistPage(albumOnly) as MusicPage.OnlineArtist).id)
+        coVerify(exactly = 0) { api.searchCanonicalVideoId(any(), any(), any()) }
+        coVerify(exactly = 0) { api.resolveArtistOfSong(any(), any()) }
+    }
+
+    @Test fun `a song with no artist, or the scanner's stand-in, opens nothing and asks nobody`() = runTest {
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ARTIST), finder.artistPage(song.copy(artist = " ")))
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ARTIST), finder.artistPage(song.copy(artist = SCANNED_UNKNOWN_ARTIST)))
+        coVerify(exactly = 0) { api.resolveArtist(any()) }
+    }
+
+    // ── the fallback rule, album ─────────────────────────────────────────────────────────────
+
+    @Test fun `online, the album the lookup finds opens, narrowed to the album's artist`() = runTest {
+        coEvery { api.resolveAlbum("Loveless", "My Bloody Valentine") } returns loveless
+        librarySongs(artist = 0, album = 5)
+
+        assertEquals(MusicPage.OnlineAlbum("MPRE_l", "Loveless", "http://c", "My Bloody Valentine"), finder.albumPage(song))
+        verify(exactly = 0) { library.getTracksByAlbum(any(), any()) }
+    }
+
+    @Test fun `a compilation's album is looked up under its own artist`() = runTest {
+        coEvery { api.resolveAlbum("Now 35", "Various Artists") } returns loveless.copy(id = "MPRE_n")
+        val track = song.copy(artist = "The Weeknd", album = "Now 35", albumArtist = "Various Artists")
+
+        assertEquals("MPRE_n", (finder.albumPage(track) as MusicPage.OnlineAlbum).id)
+    }
+
+    @Test fun `offline with the album's songs in the library, the library's album page opens`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } throws IOException("no network")
+        librarySongs(artist = 0, album = 2)
+
+        assertEquals(MusicPage.LibraryAlbum("Loveless", "My Bloody Valentine"), finder.albumPage(song))
+    }
+
+    @Test fun `offline with none of the album's songs in the library, nothing opens`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } throws IOException("no network")
+        librarySongs(artist = 0, album = 0)
+
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(song))
+    }
+
+    @Test fun `Download mode never looks the album up`() = runTest {
+        streamOnly = false
+        librarySongs(artist = 0, album = 1)
+
+        assertEquals(MusicPage.LibraryAlbum("Loveless", "My Bloody Valentine"), finder.albumPage(song))
+        coVerify(exactly = 0) { api.resolveAlbum(any(), any()) }
+    }
+
+    @Test fun `a collaboration's album page in the library lists the album under its first act`() = runTest {
+        streamOnly = false
+        librarySongs(artist = 0, album = 1)
+
+        val collab = song.copy(artist = "Drake, 21 Savage", album = "Her Loss")
+        assertEquals(MusicPage.LibraryAlbum("Her Loss", "Drake"), finder.albumPage(collab))
+        verify { library.getTracksByAlbum("Her Loss", "Drake") }
+    }
+
+    @Test fun `a song with no album opens nothing and asks nobody`() = runTest {
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(song.copy(album = "")))
+        coVerify(exactly = 0) { api.resolveAlbum(any(), any()) }
+    }
+
+    // ── a lookup that never answers (virtual time: nothing here waits) ─────────────────────────
+
+    @Test fun `an artist lookup that never answers falls back to the library's page when its time is up`() = runTest {
+        coEvery { api.resolveArtistOfSong(any(), any()) } coAnswers { awaitCancellation() }
+        librarySongs(artist = 2, album = 0)
+
+        assertEquals(MusicPage.LibraryArtist("My Bloody Valentine"), finder.artistPage(song))
+        assertEquals(MusicPageFinder.ONLINE_LOOKUP_MS, testScheduler.currentTime)
+    }
+
+    @Test fun `an album lookup that never answers falls back the same way, to nothing when the library has none`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } coAnswers { awaitCancellation() }
+        librarySongs(artist = 0, album = 0)
+
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(song))
+        assertEquals(MusicPageFinder.ONLINE_LOOKUP_MS, testScheduler.currentTime)
+    }
+
+    @Test fun `the time limit covers the whole artist lookup, not each request`() = runTest {
+        val half = MusicPageFinder.ONLINE_LOOKUP_MS / 2
+        coEvery { api.resolveArtistOfSong(any(), any()) } coAnswers { delay(half); null }
+        coEvery { api.resolveArtist(any()) } coAnswers { delay(half + 1); mbv }
+        librarySongs(artist = 1, album = 0)
+
+        assertEquals(MusicPage.LibraryArtist("My Bloody Valentine"), finder.artistPage(song))
+    }
+
+    @Test fun `a slow answer inside the time limit still opens the online page`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } coAnswers { delay(MusicPageFinder.ONLINE_LOOKUP_MS - 1); loveless }
+        librarySongs(artist = 0, album = 1)
+
+        assertEquals(MusicPage.OnlineAlbum("MPRE_l", "Loveless", "http://c", "My Bloody Valentine"), finder.albumPage(song))
+        verify(exactly = 0) { library.getTracksByAlbum(any(), any()) }
+    }
+
+    @Test fun `a lookup cancelled by its caller stays cancelled, it is no fallback`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } coAnswers { awaitCancellation() }
+        librarySongs(artist = 0, album = 1)
+
+        val asking = launch { finder.albumPage(song) }
+        runCurrent()
+        asking.cancel()
+        runCurrent()
+
+        assertTrue(asking.isCancelled)
+        verify(exactly = 0) { library.getTracksByAlbum(any(), any()) }
+    }
+}

@@ -69,6 +69,9 @@ import com.stash.core.ui.components.NowPlayingJumpChip
 import com.stash.core.ui.components.SearchFilterBar
 import com.stash.core.ui.components.SourceIndicator
 import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
 import com.stash.core.ui.selection.SelectionAction
 import com.stash.core.ui.selection.removeDownloadsNeedsConfirm
@@ -305,6 +308,7 @@ fun LikedSongsDetailScreen(
     }
 
     // ── Track options bottom sheet ───────────────────────────────────────
+    val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
         ModalBottomSheet(
             onDismissRequest = { selectedTrack = null },
@@ -344,6 +348,8 @@ fun LikedSongsDetailScreen(
                     selectedTrack = null
                 },
                 onShare = { trackToShare = it; selectedTrack = null },
+                onViewAlbum = musicPages.viewAlbumOf { selectedTrack = null },
+                onViewArtist = musicPages.viewArtistOf { selectedTrack = null },
             )
         }
     }
