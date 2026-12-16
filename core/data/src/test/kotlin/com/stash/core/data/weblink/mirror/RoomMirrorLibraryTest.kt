@@ -164,7 +164,10 @@ class RoomMirrorLibraryTest {
         assertThat(lib.likeServices()).containsExactly("spotify", "youtube")
 
         // A like from another device without `stash` (sync-v1 §7.1 rule 7): the Stash like goes, the Spotify list keeps the song.
+        val digest = db.mirrorDao().likesDigest()
         val w = lib.setLikes(on = emptyList(), off = listOf(song("Heart and Spotify"), song("Spotify only")), at = 100)
+        // No like came or went, but where one is liked did: the change signal sees it (a run sends the new origins).
+        assertThat(db.mirrorDao().likesDigest()).isNotEqualTo(digest)
         assertThat(w.unliked.map { it.first.title }).containsExactly("Heart and Spotify")
         assertThat(lib.likes().associate { it.s.title to it.likedOn }).containsExactly(
             "Heart and Spotify", listOf("spotify"),
