@@ -1369,7 +1369,10 @@ private fun SupporterTicker(
     LaunchedEffect(tapeActive) {
         if (!tapeActive) return@LaunchedEffect
         while (true) {
+            // A step on a frame, then the loop sleeps until just before the next one is due
+            // (TAPE_STEP_WAIT_MS): about 30 steps a second, not one every frame.
             withFrameMillis { nowMs = System.currentTimeMillis() }
+            kotlinx.coroutines.delay(TAPE_STEP_WAIT_MS)
         }
     }
     val velocityPxPerSec = with(LocalDensity.current) { TickerSpeedPerSec.toPx() }

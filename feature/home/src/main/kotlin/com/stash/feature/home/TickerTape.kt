@@ -30,6 +30,16 @@ internal const val ANNOUNCEMENT_EVERY = 3
 /** This app's name in an announcement's `apps` filter. */
 internal const val TICKER_APP = "android"
 
+/**
+ * How long the Home tape's loop sleeps after each step: the next step lands on the first frame after it, about 33 ms
+ * after the last one on a 60, 90 or 120 Hz screen, so the tape takes about 30 steps a second (about 1.3 dp each at
+ * its speed) instead of one every frame. Every step redraws the whole Home screen, and the glass under the mini
+ * player and the tab bar blurs it again. Measured on a Pixel 5 (90 Hz), on top of the phone sitting on its launcher:
+ * a step every frame cost about 550 to 780 mA, about 30 steps a second about 0 to 160 mA (2026-12-15). A loop that
+ * wakes every frame without drawing still cost about 260 mA: the sleep is what saves it.
+ */
+internal const val TAPE_STEP_WAIT_MS = 25L
+
 /** The lines the tape carries and the supporter cadence between them. */
 internal data class TickerLines(val texts: List<String>, val every: Int)
 
