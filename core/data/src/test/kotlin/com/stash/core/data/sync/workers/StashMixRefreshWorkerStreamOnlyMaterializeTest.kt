@@ -19,6 +19,7 @@ import com.stash.core.data.lastfm.LastFmCredentials
 import com.stash.core.data.lastfm.LastFmSessionPreference
 import com.stash.core.data.mix.MixGenerator
 import com.stash.core.data.mix.MixSeedGenerator
+import com.stash.core.data.mix.stubLibrary
 import com.stash.core.data.mix.TagPoolBuilder
 import com.stash.core.data.prefs.DownloadNetworkPreference
 import com.stash.core.data.sync.TrackMatcher
@@ -303,12 +304,14 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
     private val libraryIds = (1L..10L).toList()
 
     private fun realGenerator(): MixGenerator {
-        coEvery { trackDao.getAllDownloaded() } returns libraryIds.map {
-            TrackEntity(
-                id = it, title = "Mine $it", artist = "Me",
-                canonicalTitle = "mine $it", canonicalArtist = "me", isDownloaded = true,
-            )
-        }
+        trackDao.stubLibrary(
+            libraryIds.map {
+                TrackEntity(
+                    id = it, title = "Mine $it", artist = "Me",
+                    canonicalTitle = "mine $it", canonicalArtist = "me", isDownloaded = true,
+                )
+            },
+        )
         return MixGenerator(
             trackDao, mockk(relaxed = true), listeningEventDao, discoveryQueueDao,
             blocklistGuard, trackSkipEventDao,
@@ -347,7 +350,7 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
         assertEquals(40, linked.toSet().size)
         assertTrue("every place is a find", linked.all { it in finds })
         assertTrue("no download is linked", linked.none { it in libraryIds })
-        coVerify(exactly = 0) { trackDao.getAllDownloaded() }
+        coVerify(exactly = 0) { trackDao.getMixPoolDownloaded() }
     }
 
     @Test fun `all recommendations - 12 finds make a 12-song mix, no downloads top it up`() = runTest {
@@ -357,7 +360,7 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
 
         assertEquals(12, linked.size)
         assertEquals(finds.toSet(), linked.toSet())
-        coVerify(exactly = 0) { trackDao.getAllDownloaded() }
+        coVerify(exactly = 0) { trackDao.getMixPoolDownloaded() }
     }
 
     // ── A song with several DONE queue rows ────────────────────────────────

@@ -87,7 +87,7 @@ class LibraryViewModelLikedOrderTest {
         val vm = buildVm()
         vm.likedTracks.first { it.size == 4 }
 
-        vm.setSortOrder(SortOrder.ALPHABETICAL)
+        vm.setSortOrder(LibraryTab.LIKED, SortOrder.ALPHABETICAL)
 
         val titles = vm.likedTracks.first { it.first().title == "Apple" }.map { it.title }
         assertThat(titles).containsExactly("Apple", "Mango", "Plum", "Zebra").inOrder()

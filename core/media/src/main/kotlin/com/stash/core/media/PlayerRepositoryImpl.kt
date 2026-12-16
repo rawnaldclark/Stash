@@ -147,6 +147,9 @@ class PlayerRepositoryImpl @Inject constructor(
     private val computer: com.stash.core.media.computer.ComputerRemote? = null,
     // The Start a radio sheet's request holder. Null in hand-built tests (a request goes nowhere).
     private val radioSheet: com.stash.core.media.radio.RadioSheet? = null,
+    // "Start radio right away" (Settings > Playback). Off in hand-built tests: a radio button opens the sheet.
+    private val radioStartPreference: com.stash.core.data.prefs.RadioStartPreference =
+        com.stash.core.data.prefs.RadioStartPreference.Off,
 ) : PlayerRepository {
 
     /**
@@ -2115,7 +2118,25 @@ class PlayerRepositoryImpl @Inject constructor(
         return RadioStartResult.Started
     }
 
+    /**
+     * Every radio button's press ([requestRadio]): the sheet, or with "Start radio right away" on, the station at once.
+     * A station that didn't start says why in a toast, in the same words the sheet uses.
+     */
+    private val oneTapRadio = com.stash.core.media.radio.OneTapRadio(
+        scope = scope,
+        atOnce = { radioStartPreference.atOnce.first() },
+        openSheet = { from, keepCurrent -> radioSheet?.open(from, keepCurrent) },
+        start = { seed, keepCurrent -> startRadio(seed, keepCurrent) },
+        tell = { result -> RadioStarter.failureMessage(result)?.let { _userMessages.tryEmit(context.getString(it)) } },
+    )
+
+    override val radioStarting: StateFlow<Boolean> get() = oneTapRadio.starting
+
     override fun requestRadio(from: com.stash.core.media.radio.RadioPick, keepCurrent: Boolean) {
+        oneTapRadio.press(from, keepCurrent)
+    }
+
+    override fun openRadioSheet(from: com.stash.core.media.radio.RadioPick, keepCurrent: Boolean) {
         radioSheet?.open(from, keepCurrent)
     }
 

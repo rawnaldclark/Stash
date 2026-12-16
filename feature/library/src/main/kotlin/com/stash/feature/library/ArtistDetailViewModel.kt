@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -33,7 +34,8 @@ import javax.inject.Inject
  * @property tracks                 The artist's songs (every one in Stream only, the
  *                                  downloaded ones in Download; see
  *                                  [MusicRepository.getTracksByArtist]), filtered by
- *                                  [searchQuery] when non-empty.
+ *                                  [searchQuery] when non-empty, in [sortOrder]: the
+ *                                  order a tapped song's queue follows too.
  * @property isLoading              True while the initial data load is in progress.
  * @property currentlyPlayingTrackId The ID of the currently-playing track, used
  *                                   to highlight the active row.
@@ -42,6 +44,8 @@ import javax.inject.Inject
  * @property photoUrl               The artist's cached official photo
  *                                  (`artist_images`), or null to fall back to
  *                                  the gradient initial header.
+ * @property sortOrder              The order [tracks] are in ([SortList.ARTIST_PAGE]): one
+ *                                  saved choice for every artist page.
  */
 data class ArtistDetailUiState(
     val artistName: String = "",
@@ -51,6 +55,7 @@ data class ArtistDetailUiState(
     val searchQuery: String = "",
     val showSearch: Boolean = false,
     val photoUrl: String? = null,
+    val sortOrder: SortOrder = SortList.ARTIST_PAGE.default,
 )
 
 /**
@@ -72,6 +77,8 @@ class ArtistDetailViewModel @Inject constructor(
     private val connectivityMonitor: ConnectivityMonitor,
     /** Start radio from a song's menu, and the artist page's radio (null in tests that don't need it). */
     private val radioStarter: com.stash.core.media.RadioStarter? = null,
+    /** Where the page's sort is saved (null in tests that don't need it: Album, never saved). */
+    private val libraryPreferencesStore: LibraryPreferencesStore? = null,
 ) : ViewModel() {
 
     /** The artist name extracted from the navigation route arguments. */
@@ -81,6 +88,37 @@ class ArtistDetailViewModel @Inject constructor(
 
     private val _searchQuery = MutableStateFlow("")
     private val _showSearch = MutableStateFlow(false)
+
+    /**
+     * The page's sort; null until the saved one is read, so the songs are never shown in one order
+     * and then jump to another. A pick made before the read lands wins over it.
+     */
+    private val _sortOrder = MutableStateFlow(
+        if (libraryPreferencesStore == null) SortList.ARTIST_PAGE.default else null,
+    )
+
+    init {
+        libraryPreferencesStore?.let { store ->
+            viewModelScope.launch {
+                val saved = try {
+                    store.getSortOrder(SortList.ARTIST_PAGE)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null // An unreadable preferences file: the page's own order, not a page stuck loading.
+                }
+                _sortOrder.compareAndSet(null, SortList.ARTIST_PAGE.resolve(saved))
+            }
+        }
+    }
+
+    /** Sort the page (and every artist page after it) by [order]. */
+    fun setSortOrder(order: SortOrder) {
+        _sortOrder.value = order
+        libraryPreferencesStore?.let { store ->
+            viewModelScope.launch { store.setSortOrder(SortList.ARTIST_PAGE, order) }
+        }
+    }
 
     private val _tappedTrackId = MutableStateFlow<Long?>(null)
     val tappedTrackId: StateFlow<Long?> = _tappedTrackId.asStateFlow()
@@ -112,17 +150,20 @@ class ArtistDetailViewModel @Inject constructor(
      *    filtered through [withSearchFilter] for live search.
      * 2. Player state changes (to highlight the currently-playing track)
      * 3. Search query and visibility state
+     * 4. The page's sort, applied here, upstream of the player state: a player event doesn't re-sort.
      */
     val uiState: StateFlow<ArtistDetailUiState> = combine(
-        musicRepository.getTracksByArtist(artistName).withSearchFilter(_searchQuery),
+        musicRepository.getTracksByArtist(artistName).withSearchFilter(_searchQuery)
+            .combine(_sortOrder.filterNotNull()) { tracks, order -> sortArtistPage(tracks, order) to order },
         playerRepository.shownState,
         _searchQuery,
         _showSearch,
         artistImageDao.observeByName(artistName.primaryArtist()),
-    ) { tracks, playerState, query, showSearch, photo ->
+    ) { (tracks, order), playerState, query, showSearch, photo ->
         ArtistDetailUiState(
             artistName = artistName,
             tracks = tracks,
+            sortOrder = order,
             isLoading = false,
             currentlyPlayingTrackId = playerState.currentTrack?.id,
             searchQuery = query,

@@ -29,6 +29,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.common.constants.StashConstants
 import com.stash.core.data.radio.RadioEngineId
+import com.stash.core.data.radio.v2.RadioDepth
+import com.stash.core.media.R as MediaR
 import com.stash.core.ui.R as UiR
 import com.stash.feature.settings.R
 import com.stash.feature.settings.components.SettingsChoice
@@ -77,6 +79,12 @@ fun SettingsPlaybackScreen(
     val radioEngine by viewModel.radioEngine.collectAsStateWithLifecycle()
     val radioEngineOptions by viewModel.radioEngineOptions.collectAsStateWithLifecycle()
     var radioEngineSheetOpen by remember { mutableStateOf(false) }
+    val radioStartAtOnce by viewModel.radioStartAtOnce.collectAsStateWithLifecycle()
+    val radioReach by viewModel.radioReach.collectAsStateWithLifecycle()
+    var radioReachSheetOpen by remember { mutableStateOf(false) }
+    // Reach is Stash's own: the other engines have no such choice (the Start a radio sheet hides it for them too). A
+    // build with one engine has only Stash's, whatever an older choice says.
+    val reachApplies = radioEngine == RadioEngineId.STASH || radioEngineOptions.size <= 1
     val crossfadeEnabled by viewModel.crossfadeEnabled.collectAsStateWithLifecycle()
     val crossfadeDurationMs by viewModel.crossfadeDurationMs.collectAsStateWithLifecycle()
     val headphoneResumeOnReconnect by viewModel.headphoneResumeOnReconnect.collectAsStateWithLifecycle()
@@ -186,9 +194,33 @@ fun SettingsPlaybackScreen(
                     add {
                         SettingsValueRow(
                             title = stringResource(R.string.settings_radio_engine_title),
+                            // A search for Radio reach lands here while another engine is chosen: this is why it's hidden.
+                            modifier = if (reachApplies) Modifier else Modifier.settingsTarget(SettingsKey.RADIO_REACH),
                             subtitle = stringResource(R.string.settings_radio_engine_desc),
                             value = stringResource(radioEngine.labelRes()),
                             onClick = { radioEngineSheetOpen = true },
+                        )
+                    }
+                }
+                // Every radio button starts the station at once, with the engine above and the reach below. Shown with
+                // one engine too: it is about the sheet, not the choice of engine.
+                add {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_radio_start_at_once_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.RADIO_START_AT_ONCE),
+                        subtitle = stringResource(R.string.settings_radio_start_at_once_desc),
+                        checked = radioStartAtOnce,
+                        onCheckedChange = viewModel::onRadioStartAtOnceToggle,
+                    )
+                }
+                if (reachApplies) {
+                    add {
+                        SettingsValueRow(
+                            title = stringResource(R.string.settings_radio_reach_title),
+                            modifier = Modifier.settingsTarget(SettingsKey.RADIO_REACH),
+                            subtitle = stringResource(R.string.settings_radio_reach_desc),
+                            value = stringResource(radioReach.labelRes()),
+                            onClick = { radioReachSheetOpen = true },
                         )
                     }
                 }
@@ -300,6 +332,33 @@ fun SettingsPlaybackScreen(
             onDismiss = { radioEngineSheetOpen = false },
         )
     }
+
+    if (radioReachSheetOpen) {
+        SettingsChoiceSheet(
+            title = stringResource(R.string.settings_radio_reach_title),
+            // The Start a radio sheet's own words for the three (core:media's strings, shared by both).
+            choices = RadioDepth.entries.map { reach ->
+                SettingsChoice(value = reach, title = stringResource(reach.labelRes()), subtitle = stringResource(reach.noteRes()))
+            },
+            selected = radioReach,
+            onSelect = viewModel::onRadioReachChange,
+            onDismiss = { radioReachSheetOpen = false },
+        )
+    }
+}
+
+@StringRes
+private fun RadioDepth.labelRes(): Int = when (this) {
+    RadioDepth.CLOSE -> MediaR.string.radio_depth_close
+    RadioDepth.MIXED -> MediaR.string.radio_depth_mixed
+    RadioDepth.FAR -> MediaR.string.radio_depth_far
+}
+
+@StringRes
+private fun RadioDepth.noteRes(): Int = when (this) {
+    RadioDepth.CLOSE -> MediaR.string.radio_depth_close_note
+    RadioDepth.MIXED -> MediaR.string.radio_depth_mixed_note
+    RadioDepth.FAR -> MediaR.string.radio_depth_far_note
 }
 
 @StringRes

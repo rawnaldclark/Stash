@@ -2,6 +2,12 @@ package com.stash.core.data.library.duplicates
 
 import com.stash.core.common.TrackCanonical
 import com.stash.core.data.db.StashDatabase
+import com.stash.core.data.db.entity.CloudAccountEntity
+import com.stash.core.data.db.entity.CloudFolderEntity
+import com.stash.core.data.db.entity.CloudItemEntity
+import com.stash.core.data.db.entity.CloudUploadEntity
+import com.stash.core.data.db.entity.CloudUploadOrigin
+import com.stash.core.data.db.entity.CloudUploadState
 import com.stash.core.data.db.entity.DiscoveryQueueEntity
 import com.stash.core.data.db.entity.DownloadQueueEntity
 import com.stash.core.data.db.entity.ListeningEventEntity
@@ -10,6 +16,7 @@ import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.StashMixRecipeEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.db.entity.TrackSkipEventEntity
+import com.stash.core.model.CloudProvider
 import com.stash.core.model.DownloadStatus
 import com.stash.core.model.MusicSource
 import com.stash.core.model.PlaylistType
@@ -86,8 +93,66 @@ internal class DuplicateFixtures(private val db: StashDatabase) {
 
     suspend fun link(playlistId: Long, trackId: Long): PlaylistTrackCrossRef? = db.playlistDao().getCrossRef(playlistId, trackId)
 
+    private var driveAccountId: Long? = null
+
+    /**
+     * A connected Google Drive account with its "Saved from Stash" folder row and its picks row, as
+     * Settings makes them. One per fixture: returns the same account id every time.
+     */
+    suspend fun driveAccount(): Long {
+        driveAccountId?.let { return it }
+        val dao = db.cloudDao()
+        val account = dao.insertAccount(
+            CloudAccountEntity(provider = CloudProvider.GOOGLE_DRIVE.id, remoteId = "me", displayName = "Me", connectedAt = 0L),
+        )
+        dao.insertFolder(CloudFolderEntity(accountId = account, itemId = UPLOADS_FOLDER, name = "Saved from Stash", path = "Stash", addedAt = 0L))
+        dao.insertFolder(CloudFolderEntity(accountId = account, itemId = PICKS_FOLDER, name = "Picked in Google Drive", path = "", addedAt = 0L))
+        return account.also { driveAccountId = it }
+    }
+
+    /**
+     * [trackId]'s download backed up to Google Drive as file [driveFileId], left the way the
+     * uploader leaves it: an upload row, the link to the Drive file (`CloudDao.linkUpload`: the
+     * `cloud_items` row the Drive scan knows that file by), then the upload marked DONE.
+     */
+    suspend fun backUp(trackId: Long, driveFileId: String = "driveFile$trackId"): String {
+        val dao = db.cloudDao()
+        val account = driveAccount()
+        val folder = dao.getFolders(account).first { it.itemId == UPLOADS_FOLDER }
+        dao.putUpload(
+            CloudUploadEntity(
+                trackId = trackId, accountId = account, state = CloudUploadState.QUEUED.name,
+                origin = CloudUploadOrigin.BACKUP.name, queuedAt = 1L, updatedAt = 1L,
+            ),
+        )
+        val linked = dao.linkUpload(trackId, driveItem(trackId, account, folder.id, driveFileId))
+        check(linked) { "the Drive file already belongs to another song" }
+        dao.finishUpload(trackId, CloudUploadState.DONE.name, driveFileId, null, 3L)
+        return driveFileId
+    }
+
+    /** A real cloud song: a CLOUD row that plays the Drive file [driveFileId] the user picked. */
+    suspend fun cloudSong(title: String = TITLE, driveFileId: String = "pickedFile1"): Long {
+        val dao = db.cloudDao()
+        val account = driveAccount()
+        val folder = dao.getFolders(account).first { it.itemId == PICKS_FOLDER }
+        val id = song(title = title, source = MusicSource.CLOUD)
+        dao.insertItem(driveItem(id, account, folder.id, driveFileId))
+        return id
+    }
+
+    private fun driveItem(trackId: Long, account: Long, folderId: Long, driveFileId: String) = CloudItemEntity(
+        trackId = trackId, accountId = account, folderId = folderId, itemId = driveFileId, name = "$driveFileId.opus",
+        relativePath = "", parentItemId = null, cTag = "md5of$driveFileId", eTag = null, size = 1_000L,
+        mimeType = "audio/ogg", seenGeneration = 0L, scannedAt = 2L,
+    )
+
     companion object {
         const val TITLE = "Starting Over"
         const val ARTIST = "LSD and the Search for God"
+
+        /** Google Drive's folder rows: songs Stash saved there, and files the user picked. */
+        const val UPLOADS_FOLDER = "stash-uploads"
+        const val PICKS_FOLDER = "picked"
     }
 }

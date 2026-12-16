@@ -30,22 +30,20 @@ import com.stash.core.ui.components.CrispChipRow
 /**
  * The single Library "sort & filter" sheet (spec §2) — absorbs the two old
  * permanent chip rows. Sort options apply live; the source/FLAC filter uses the
- * shared [CrispChipRow]. Duration is offered only when the Songs chip is active
- * ([showDuration]). Artists and Albums in Stream only get a SHOW row instead
- * ([showLibraryOnly]): Everything, or only the songs in your library.
+ * shared [CrispChipRow]. The sorts are [sortList]'s own ([SortList.options]): each
+ * list offers only orders its rows have, under its own names. Artists in Stream only
+ * get a SHOW row too ([showLibraryOnly]): Everything, or only the songs in your
+ * library. An artist's page opens it with the sorts alone.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibrarySortFilterSheet(
     sortOrder: SortOrder,
-    sourceFilter: SourceFilter,
-    showDuration: Boolean,
-    /** Genre: Songs only, the one list whose rows have an artist with a genre. */
-    showGenre: Boolean = false,
+    /** Whose sorts the sheet offers, and under which names. */
+    sortList: SortList,
+    sourceFilter: SourceFilter = SourceFilter.ALL,
     /** The SHOW ONLY section: Songs only, the one tab the source filter narrows. */
     showSourceFilter: Boolean = true,
-    /** Off for lists that have no play counts (All Songs). */
-    showMostPlayed: Boolean = true,
     showAvailabilityFilter: Boolean = false,
     /** The SHOW section: Artists and Albums in Stream only, Everything or In your library. */
     showLibraryOnly: Boolean = false,
@@ -54,19 +52,13 @@ fun LibrarySortFilterSheet(
     libraryOnly: Boolean = false,
     onLibraryOnlySelected: (Boolean) -> Unit = {},
     onSortSelected: (SortOrder) -> Unit,
-    onFilterSelected: (SourceFilter) -> Unit,
+    onFilterSelected: (SourceFilter) -> Unit = {},
     onDismiss: () -> Unit,
+    title: String = stringResource(R.string.library_sort_sheet_title),
     sheetState: SheetState = rememberModalBottomSheetState(),
 ) {
-    val sorts = buildList {
-        add(SortOrder.RECENT to "Recently added")
-        add(SortOrder.ALPHABETICAL to "A – Z")
-        if (showMostPlayed) add(SortOrder.MOST_PLAYED to "Most played")
-        if (showDuration) add(SortOrder.DURATION to "Duration")
-        if (showGenre) add(SortOrder.GENRE to stringResource(R.string.library_sort_genre))
-    }
-    // A saved Genre sort on a tab that has none reads as the Recently added order it falls back to.
-    val shownSort = if (sortOrder == SortOrder.GENRE && !showGenre) SortOrder.RECENT else sortOrder
+    val sorts = sortList.options.map { it to stringResource(sortList.labelRes(it)) }
+    val showGenre = SortOrder.GENRE in sortList.options
     val filters = buildList {
         add("All" to SourceFilter.ALL)
         add("YouTube" to SourceFilter.YOUTUBE)
@@ -84,14 +76,14 @@ fun LibrarySortFilterSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(modifier = Modifier.padding(bottom = 28.dp)) {
             Text(
-                text = "Sort & filter",
+                text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
             )
 
-            SheetLabel("SORT BY")
+            SheetLabel(stringResource(R.string.library_sort_by))
             sorts.forEach { (order, label) ->
-                val selected = order == shownSort
+                val selected = order == sortOrder
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

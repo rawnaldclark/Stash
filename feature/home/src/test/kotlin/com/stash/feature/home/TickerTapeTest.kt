@@ -10,19 +10,110 @@ class TickerTapeTest {
         TickerSegment.Shoutout(name = "S$it", amount = "$$it", message = "m$it")
     }
 
+    private fun kinds(tape: List<TickerSegment>) =
+        tape.map { if (it is TickerSegment.Announcement) it.text else "s" }
+
     @Test
     fun `announcement lands after every third supporter, cycling`() {
         val tape = buildTickerSegments(
-            shoutouts(7),
+            shoutouts(9),
             announcements = listOf("A", "B", "C"),
             every = 3,
         )
-        val kinds = tape.map { if (it is TickerSegment.Announcement) it.text else "s" }
-        // 3 supporters, A, 3 supporters, B, 1 supporter, then C appended so
-        // the full station voice rides every cycle.
-        assertThat(kinds)
-            .containsExactly("s", "s", "s", "A", "s", "s", "s", "B", "s", "C")
+        assertThat(kinds(tape))
+            .containsExactly("s", "s", "s", "A", "s", "s", "s", "B", "s", "s", "s", "C")
             .inOrder()
+    }
+
+    @Test
+    fun `nine supporters and two lines give each line twice, spread evenly`() {
+        // The owner's report: three slots used to read mission, Bandcamp, mission, and the last
+        // mission met the first one again at the wrap. A second round evens it out.
+        val tape = buildTickerSegments(shoutouts(9), announcements = listOf("M", "B"), every = 3)
+        assertThat(kinds(tape))
+            .containsExactly("s", "s", "M", "s", "s", "B", "s", "s", "M", "s", "s", "s", "B")
+            .inOrder()
+    }
+
+    @Test
+    fun `a cadence under one counts as one`() {
+        val tape = buildTickerSegments(shoutouts(2), announcements = listOf("A"), every = 0)
+        assertThat(kinds(tape)).containsExactly("s", "A", "s", "A").inOrder()
+    }
+
+    @Test
+    fun `a repeated text counts once`() {
+        val tape = buildTickerSegments(shoutouts(3), announcements = listOf("A", "A", "B"), every = 3)
+        val texts = tape.filterIsInstance<TickerSegment.Announcement>().map { it.text }
+        assertThat(texts).containsExactly("A", "B").inOrder()
+    }
+
+    /**
+     * Every combination the server could send (any number of lines, any cadence) against a supporter
+     * list from empty to longer than a few rounds. Failures are collected so one run names them all.
+     */
+    @Test
+    fun `the weave is fair for every supporter count, line count and cadence`() {
+        val failures = mutableListOf<String>()
+        for (supporters in 0..12) for (lineCount in 1..4) for (every in 1..5) {
+            val lines = (1..lineCount).map { "L$it" }
+            val tape = buildTickerSegments(shoutouts(supporters), lines, every)
+            val case = "supporters=$supporters lines=$lineCount every=$every tape=${kinds(tape)}"
+            weaveFailure(tape, shoutouts(supporters), lines, every)?.let { failures += "$case: $it" }
+        }
+        assertThat(failures).isEmpty()
+    }
+
+    @Test
+    fun `no lines means no announcements, at any cadence`() {
+        for (supporters in 0..12) for (every in 1..5) {
+            val tape = buildTickerSegments(shoutouts(supporters), emptyList(), every)
+            assertThat(tape).containsExactlyElementsIn(shoutouts(supporters)).inOrder()
+        }
+    }
+
+    /** The first rule [tape] breaks, or null when it keeps them all. */
+    private fun weaveFailure(
+        tape: List<TickerSegment>,
+        expectedShoutouts: List<TickerSegment.Shoutout>,
+        lines: List<String>,
+        every: Int,
+    ): String? {
+        if (tape.filterIsInstance<TickerSegment.Shoutout>() != expectedShoutouts) {
+            return "shout-outs missing, doubled or out of order"
+        }
+        val said = tape.filterIsInstance<TickerSegment.Announcement>().map { it.text }
+        if (said.any { it !in lines }) return "an unknown line"
+        val counts = lines.map { line -> said.count { it == line } }
+        if (counts.distinct().size != 1 || counts.first() == 0) return "unequal counts per loop $counts"
+        // The tape loops: a segment's neighbour after the last one is the first one.
+        if (tape.size > 1 && tape.indices.any { i ->
+                val a = tape[i]
+                a is TickerSegment.Announcement && a == tape[(i + 1) % tape.size]
+            }
+        ) {
+            return "a line sits right next to itself"
+        }
+        if (lines.size > 1 && said.indices.any { said[it] == said[(it + 1) % said.size] }) {
+            return "a line follows itself (with only shout-outs between), wrap included"
+        }
+        // Shout-outs between each announcement and the next, across the wrap.
+        val gaps = run {
+            val runs = mutableListOf<Int>()
+            var current = 0
+            tape.forEach { if (it is TickerSegment.Announcement) { runs += current; current = 0 } else current++ }
+            // The run before the first announcement continues the run after the last one.
+            runs[0] += current
+            runs
+        }
+        if (gaps.any { it > every }) return "more than $every supporters between announcements: gaps $gaps"
+        if (gaps.max() - gaps.min() > 1) return "announcements bunched: gaps $gaps"
+        // The fewest whole rounds: one round fewer would leave some gap over the cadence.
+        val needed = maxOf(1, (expectedShoutouts.size + every - 1) / every)
+        if (said.size > lines.size && said.size - lines.size >= needed) {
+            return "more rounds than the cadence needs (${said.size} lines said, $needed needed)"
+        }
+        return null
     }
 
     @Test
@@ -114,5 +205,31 @@ class TickerTapeTest {
     @Test
     fun `a zero cadence falls back to the default`() {
         assertThat(resolveTickerLines(null, 0, builtIn, "2026-12-12").every).isEqualTo(ANNOUNCEMENT_EVERY)
+    }
+
+    /**
+     * The tape's loop: a step on a frame (the callback runs [lateMs] after the frame), then a sleep of
+     * [TAPE_STEP_WAIT_MS], then a step on the first frame after it. Steps a second over 10 s, on a screen refreshing
+     * [hz] times a second.
+     */
+    private fun stepsPerSecond(hz: Double, lateMs: Double): Double {
+        val frame = 1000.0 / hz
+        var at = 0.0
+        var steps = 0
+        while (at < 10_000.0) {
+            val awake = at + lateMs + TAPE_STEP_WAIT_MS
+            at = Math.ceil(awake / frame) * frame
+            steps++
+        }
+        return steps / 10.0
+    }
+
+    @Test
+    fun `the tape takes about 30 steps a second on common screens, not one every frame`() {
+        for (hz in listOf(60.0, 90.0, 120.0, 144.0)) {
+            for (late in listOf(0.5, 2.0, 4.0)) {
+                assertThat(stepsPerSecond(hz, late)).isIn(com.google.common.collect.Range.closed(24.0, 41.0))
+            }
+        }
     }
 }

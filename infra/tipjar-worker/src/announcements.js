@@ -34,7 +34,7 @@ export function textProblem(text) {
     if (t.length > MAX_TEXT) return `text is ${t.length} characters; the limit is ${MAX_TEXT}`;
     if (/[<>]/.test(t)) return "text can't contain < or > (plain text only, no markup)";
     if (/(https?:\/\/|www\.)/i.test(t)) return "text can't contain links (plain text only)";
-    if (/[\u0000-\u001f\u007f]/.test(t)) return "text can't contain control characters or line breaks";
+    if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(t)) return "text can't contain control characters or line breaks";
     return null;
 }
 

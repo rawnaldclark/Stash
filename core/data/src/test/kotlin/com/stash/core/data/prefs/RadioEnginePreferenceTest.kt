@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import com.stash.core.data.radio.RadioEngineId
+import com.stash.core.data.radio.v2.RadioDepth
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -49,6 +50,9 @@ class RadioEnginePreferenceTest {
     fun a_stashWhenNothingStored() = runTest {
         assertEquals(RadioEngineId.STASH, prefs.engine.first())
         assertEquals(RadioEngineId.STASH, prefs.current())
+        // "Start radio right away" ships off: a radio button opens the sheet until the listener says otherwise.
+        assertEquals(false, prefs.atOnce.first())
+        assertEquals(RadioDepth.DEFAULT, prefs.depths.first())
     }
 
     @Test
@@ -67,5 +71,22 @@ class RadioEnginePreferenceTest {
     fun c_anUnknownStoredKeyReadsAsTheDefault() = runTest {
         context.radioEngineDataStore.edit { it[stringPreferencesKey("radio_engine")] = "engine_from_the_future" }
         assertEquals(RadioEnginePreferencesManager.DEFAULT, prefs.current())
+    }
+
+    @Test
+    fun d_startRightAwayRoundTrips() = runTest {
+        prefs.setAtOnce(true)
+        assertEquals(true, prefs.atOnce.first())
+        prefs.setAtOnce(false)
+        assertEquals(false, prefs.atOnce.first())
+    }
+
+    /** Settings' Radio reach row shows what the Start a radio sheet saved, and the sheet reads what Settings saves. */
+    @Test
+    fun e_theReachIsOneSavedChoice() = runTest {
+        prefs.setDepth(RadioDepth.FAR)
+        assertEquals(RadioDepth.FAR, prefs.depths.first())
+        assertEquals(RadioDepth.FAR, prefs.depth())
+        prefs.setDepth(RadioDepth.DEFAULT)
     }
 }

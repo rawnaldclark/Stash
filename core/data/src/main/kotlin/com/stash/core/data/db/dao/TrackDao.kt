@@ -35,6 +35,9 @@ private const val BATCH_NEVER_MATCH = "\u0000__stash_never_match__"
  * @property artUrl  A stable non-null album art URL among them (MAX), or null.
  * @property albumArtist  Album-artist credit, as stored ("" when untagged).
  * @property downloadedCount  How many of [trackCount] are downloaded.
+ * @property latestDateAdded  The newest of those tracks' `date_added` (epoch millis).
+ * @property totalPlays  Their `play_count`s added up.
+ * @property lastPlayed  The latest of their `last_played`, null when none was ever played.
  */
 data class ArtistSummary(
     val artist: String,
@@ -43,6 +46,9 @@ data class ArtistSummary(
     val artUrl: String?,
     val albumArtist: String = "",
     val downloadedCount: Int = 0,
+    val latestDateAdded: Long = 0L,
+    val totalPlays: Int = 0,
+    val lastPlayed: Long? = null,
 )
 
 /**
@@ -87,6 +93,17 @@ data class AlbumArtPathChange(
     val trackId: Long,
     val checkedPath: String?,
     val path: String?,
+)
+
+/**
+ * A song as a picker's card shows it ([TrackDao.searchSongCards]): its words and its two covers, nothing else, so
+ * a search over a very large library reads a handful of short rows.
+ */
+data class SongCardRow(
+    val artist: String,
+    val title: String,
+    @androidx.room.ColumnInfo(name = "album_art_path") val albumArtPath: String?,
+    @androidx.room.ColumnInfo(name = "album_art_url") val albumArtUrl: String?,
 )
 
 /** A downloaded FLAC and the song's known length, for the one-time check for clips ([TrackDao.downloadedFlacsAfter]). */
@@ -780,7 +797,8 @@ interface TrackDao {
         WHERE bl.canonical_key IS NULL
           -- A cloud song is the user's own library even before it's downloaded (spec 2026-10-19).
           AND (t.is_downloaded = 1 OR t.source = 'CLOUD')
-        ORDER BY t.date_added DESC
+        -- Songs added together (one sync) share a date: the later row first, the same on every read.
+        ORDER BY t.date_added DESC, t.id DESC
         """
     )
     fun getLibraryByDateAdded(): Flow<List<LibraryTrackRow>>
@@ -795,7 +813,7 @@ interface TrackDao {
         "SELECT " + LIBRARY_ROW_COLUMNS + """
         FROM tracks t
         WHERE """ + IN_LIBRARY + """
-        ORDER BY t.date_added DESC
+        ORDER BY t.date_added DESC, t.id DESC
         """
     )
     fun getLibraryWithOnlineByDateAdded(): Flow<List<LibraryTrackRow>>
@@ -830,7 +848,7 @@ interface TrackDao {
            OR album_artist = :artist
            OR artist LIKE '%' || :artist || '%'
            OR album_artist LIKE '%' || :artist || '%')
-        ORDER BY album ASC, title ASC
+        ORDER BY album ASC, title ASC, id ASC
         """,
     )
     fun getByArtist(artist: String, includeNotDownloaded: Boolean, libraryOnly: Boolean): Flow<List<TrackEntity>>
@@ -1966,8 +1984,11 @@ interface TrackDao {
      * lists ([IN_LIBRARY]) that can be streamed. A song a mix or Daily Discover found is not in the library until
      * the listener keeps it, so it is not one of these.
      */
-    @Query("SELECT * FROM tracks t WHERE t.is_downloaded = 1 OR (t.is_streamable = 1 AND " + IN_LIBRARY + ")")
-    suspend fun getStreamLibrary(): List<TrackEntity>
+    @Query(
+        "SELECT t.id, t.title, t.artist, t.lastfm_user_playcount, t.lastfm_user_loved FROM tracks t " +
+            "WHERE t.is_downloaded = 1 OR (t.is_streamable = 1 AND " + IN_LIBRARY + ")",
+    )
+    suspend fun getMixPoolStreamLibrary(): List<MixPoolTrack>
 
     /**
      * One-shot count of rows that are stream-only — present in the catalog
@@ -2454,6 +2475,33 @@ interface TrackDao {
     )
     fun searchDownloaded(query: String): Flow<List<TrackEntity>>
 
+    /**
+     * Songs for a picker that searches while the listener types: the same songs [search] finds for [query] (the
+     * blocklist and the Download switch's rule, via [includeStreamable], are the same), without the rows whose
+     * artist or title is blank, most played first, at most [limit] of them, and only the columns a card shows.
+     * Bounded in the query itself, so a common word in a library of tens of thousands of songs still reads
+     * [limit] short rows. [query] must be a safe MATCH ([com.stash.core.data.db.ftsPrefixMatch]).
+     */
+    @Query(
+        """
+        SELECT tracks.artist AS artist, tracks.title AS title,
+               tracks.album_art_path AS album_art_path, tracks.album_art_url AS album_art_url
+        FROM tracks
+        JOIN tracks_fts ON tracks.rowid = tracks_fts.rowid
+        LEFT JOIN track_blocklist bl
+            ON bl.canonical_key = (tracks.canonical_artist || '|' || tracks.canonical_title)
+            OR (bl.spotify_uri IS NOT NULL AND bl.spotify_uri = tracks.spotify_uri)
+            OR (bl.youtube_id  IS NOT NULL AND bl.youtube_id  = tracks.youtube_id)
+        WHERE tracks_fts MATCH :query
+          AND bl.canonical_key IS NULL
+          AND (tracks.is_downloaded = 1 OR (:includeStreamable AND tracks.is_streamable = 1))
+          AND TRIM(tracks.artist) != '' AND TRIM(tracks.title) != ''
+        ORDER BY tracks.play_count DESC, tracks.title COLLATE NOCASE, tracks.id
+        LIMIT :limit
+        """
+    )
+    fun searchSongCards(query: String, includeStreamable: Boolean, limit: Int): Flow<List<SongCardRow>>
+
     // ── Count / storage queries ─────────────────────────────────────────
 
     /**
@@ -2561,6 +2609,10 @@ interface TrackDao {
      * aggregate takes whichever row SQLite visits last, so the artist card's
      * art changed as songs were added and went blank whenever that row had
      * none. MAX skips NULLs and is stable.
+     *
+     * The Artists tab's sorts read the newest song, the plays and the latest play from the same
+     * pass (Recently added, Most played, Recently played). The plays change on every listen; the
+     * Library skips such an emission unless its Artists sort reads them.
      */
     @Transaction
     @Query(
@@ -2570,7 +2622,10 @@ interface TrackDao {
                COUNT(*) AS trackCount,
                SUM(is_downloaded) AS downloadedCount,
                SUM(duration_ms) AS totalDurationMs,
-               MAX(album_art_url) AS artUrl
+               MAX(album_art_url) AS artUrl,
+               MAX(date_added) AS latestDateAdded,
+               SUM(play_count) AS totalPlays,
+               MAX(last_played) AS lastPlayed
         FROM tracks t
         WHERE (is_downloaded = 1 OR source = 'CLOUD' OR :includeNotDownloaded)
           AND (:libraryOnly = 0 OR (""" + IN_LIBRARY + """))
@@ -3438,8 +3493,8 @@ interface TrackDao {
     // ── Library candidate pool ──────────────────────────────────────────
 
     /**
-     * v0.9.15: All downloaded tracks — the candidate pool for Stash Mix
-     * recipes. The blocklist is now its own identity-keyed table
+     * v0.9.15: All downloaded tracks, as whole rows (a Stash Mix reads its
+     * candidate pool with [getMixPoolDownloaded] instead). The blocklist is now its own identity-keyed table
      * (`track_blocklist`); blocked tracks have their tracks-row hard
      * deleted by [com.stash.core.data.blocklist.BlocklistGuard.block], so
      * this query needs no AND clause to exclude them. (Renamed from
@@ -3447,6 +3502,14 @@ interface TrackDao {
      */
     @Query("SELECT * FROM tracks WHERE is_downloaded = 1")
     suspend fun getAllDownloaded(): List<TrackEntity>
+
+    /**
+     * Every downloaded song as a mix reads it ([MixPoolTrack]): the candidate pool for Stash Mix recipes.
+     * The same rows as [getAllDownloaded], five columns of them. A mix must not use [getAllDownloaded]:
+     * whole rows of a large library do not fit in memory several times over.
+     */
+    @Query("SELECT id, title, artist, lastfm_user_playcount, lastfm_user_loved FROM tracks WHERE is_downloaded = 1")
+    suspend fun getMixPoolDownloaded(): List<MixPoolTrack>
 
     // ── Protected-playlist cascade helpers ───────────────────────────────
 

@@ -19,12 +19,10 @@ import com.stash.core.model.MusicSource
  * or a re-recording are never one song here either.
  *
  * Never merged, whatever the user picks: a row flagged as a wrong match (its file plays another
- * song), a local file, a cloud song, a SoundCloud upload.
+ * song), a local file, a cloud song, a SoundCloud upload. Every reason a pair can't be merged is
+ * named by [refusal] ([MergeRefusal]).
  */
 object DuplicateRules {
-
-    /** Sources whose rows are their own origin and are never merged into anything. */
-    private val NEVER_MERGED = setOf(MusicSource.LOCAL, MusicSource.CLOUD, MusicSource.SOUNDCLOUD)
 
     /** File formats that are lossless: a download in one of these is the better copy. */
     private val LOSSLESS_FORMATS = setOf("flac", "alac", "wav", "aiff")
@@ -42,16 +40,54 @@ object DuplicateRules {
     fun isIdentified(row: TrackEntity): Boolean = !row.youtubeId.isNullOrBlank() || !row.spotifyUri.isNullOrBlank()
 
     /** Whether [row] may take part in a merge at all, on either side. */
-    fun mayMerge(row: TrackEntity): Boolean =
-        !row.matchFlagged && row.source !in NEVER_MERGED && row.soundCloudId == null
+    fun mayMerge(row: TrackEntity): Boolean = rowRefusal(row) == null
+
+    /**
+     * Why [row] may never take part in a merge, or null when it may: flagged as a wrong match, a local
+     * file, a cloud song, a SoundCloud upload.
+     *
+     * A real cloud song is told by its source (CLOUD), not by a `cloud_items` row: since "Save to
+     * Google Drive" / "Back up my downloads" (v62), a download backed up to Drive has a `cloud_items`
+     * row too, the link that tells the Drive scan its copy is this song. Such a download merges like
+     * any other ([refusal] only stops two backed-up rows); a CLOUD row never does.
+     */
+    fun rowRefusal(row: TrackEntity): MergeRefusal? = when {
+        row.matchFlagged -> MergeRefusal.FLAGGED
+        row.source == MusicSource.LOCAL -> MergeRefusal.LOCAL_FILE
+        row.source == MusicSource.CLOUD -> MergeRefusal.CLOUD_SONG
+        row.source == MusicSource.SOUNDCLOUD || row.soundCloudId != null -> MergeRefusal.SOUNDCLOUD
+        else -> null
+    }
 
     /** Two known explicit flags that differ are two songs; unknown on either side agrees. */
     fun explicitAgree(a: TrackEntity, b: TrackEntity): Boolean =
         a.explicit == null || b.explicit == null || a.explicit == b.explicit
 
     /** Both [a] and [b] may be merged, with each other: two rows, both mergeable, explicit flags agreeing. */
-    fun mayMergePair(a: TrackEntity, b: TrackEntity): Boolean =
-        a.id != b.id && mayMerge(a) && mayMerge(b) && explicitAgree(a, b)
+    fun mayMergePair(a: TrackEntity, b: TrackEntity): Boolean = pairRefusal(a, b) == null
+
+    /** Why [a] and [b] may never be merged with each other, either way round, or null ([mayMergePair]). */
+    fun pairRefusal(a: TrackEntity, b: TrackEntity): MergeRefusal? = when {
+        a.id == b.id -> MergeRefusal.SAME_ROW
+        else -> rowRefusal(a) ?: rowRefusal(b) ?: MergeRefusal.EXPLICIT_VS_CLEAN.takeUnless { explicitAgree(a, b) }
+    }
+
+    /**
+     * Why [loser] can't be merged into [keeper] now, or null when it can: the one rule behind finding
+     * pairs, merging them and the cleanup ([MergeRefusal]). In order: [pairRefusal]; the loser holds
+     * the song's only file; the kept file is missing from the phone ([MergeFacts.keptFileMissing]);
+     * both rows are backed up to Google Drive; a download is running for the loser.
+     *
+     * A backup link on one side only is no reason: the merge keeps the kept row's link, or moves the
+     * loser's to the kept row ([TrackMerger]).
+     */
+    fun refusal(keeper: TrackEntity, loser: TrackEntity, facts: MergeFacts): MergeRefusal? = pairRefusal(keeper, loser) ?: when {
+        holdsFile(loser) && !holdsFile(keeper) -> MergeRefusal.ONLY_FILE
+        facts.keptFileMissing -> MergeRefusal.KEPT_FILE_MISSING
+        facts.keeperLinked && facts.loserLinked -> MergeRefusal.BOTH_BACKED_UP
+        facts.loserDownloading -> MergeRefusal.DOWNLOAD_RUNNING
+        else -> null
+    }
 
     /**
      * Whether [a] and [b] are certainly one song (see [DuplicateRules]): [mayMergePair], the same

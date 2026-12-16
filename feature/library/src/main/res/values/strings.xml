@@ -43,7 +43,37 @@
     <!-- Third button: imports audio files already on the phone. -->
     <string name="library_empty_import">Import from this phone</string>
 
-    <!-- Library sort & filter sheet, under "Sort by": the fifth choice, Songs only. Short. -->
+    <!-- The Library's sort & filter sheet: its title, then the heading over the sort choices (small capitals). -->
+    <string name="library_sort_sheet_title">Sort &amp; filter</string>
+    <string name="library_sort_by">SORT BY</string>
+    <!-- The same sheet on an artist's page, which has only the sort choices. -->
+    <string name="library_sort_sheet_title_sort_only">Sort</string>
+    <!-- Screen reader: the button on an artist's page that opens the sort choices. -->
+    <string name="library_sort_artist_page_button">Sort songs</string>
+    <!-- Sort choices. Each list offers only some of them. Short. -->
+    <!-- Newest first: when the song, playlist or album came into the library (for an artist, their newest song). -->
+    <string name="library_sort_recently_added">Recently added</string>
+    <!-- Liked songs only: the newest like first. -->
+    <string name="library_sort_recently_liked">Recently liked</string>
+    <!-- Playlists, artists and albums by name. -->
+    <string name="library_sort_a_to_z">A – Z</string>
+    <!-- Songs by title (song lists also offer Artist and Album, so "A – Z" would not say by what). -->
+    <string name="library_sort_title">Title</string>
+    <string name="library_sort_artist">Artist</string>
+    <string name="library_sort_album">Album</string>
+    <!-- The most plays first (for an artist, all their songs' plays). -->
+    <string name="library_sort_most_played">Most played</string>
+    <!-- The latest play first; never played last. -->
+    <string name="library_sort_recently_played">Recently played</string>
+    <!-- A song's length, the longest first. -->
+    <string name="library_sort_duration">Duration</string>
+    <!-- Artists: all their songs' lengths added up, the longest first. -->
+    <string name="library_sort_total_length">Total length</string>
+    <!-- The biggest file first. -->
+    <string name="library_sort_file_size">File size</string>
+    <!-- Playlists, artists and albums with the most songs first. -->
+    <string name="library_sort_most_songs">Most songs</string>
+    <!-- Library sort & filter sheet, under "Sort by": the last choice, Songs only. Short. -->
     <string name="library_sort_genre">Genre</string>
     <!-- Under the sort choices while Genre is offered. Genres come from Last.fm tags of the artist. -->
     <string name="library_sort_genre_hint">Genre comes from the artist (Last.fm). A song sits under its artist\'s main genre.</string>
@@ -61,4 +91,17 @@
         <item quantity="one">%1$s, %2$d song</item>
         <item quantity="other">%1$s, %2$d songs</item>
     </plurals>
+
+    <!-- Mix builder, question "Start from songs?": the hint in the search box above the song tabs. It searches the listener's own songs. -->
+    <string name="mix_seeds_search_hint">Search your songs</string>
+    <!-- Screen reader: the X in that search box, which empties it (the song tabs come back). -->
+    <string name="mix_seeds_search_clear">Clear search</string>
+    <!-- Where the search results go when none of the listener's songs match what was typed. -->
+    <string name="mix_seeds_search_none">None of your songs match</string>
+    <!-- Heading over the songs picked so far (shown as chips, each with a remove button). -->
+    <string name="mix_seeds_picked">Picked</string>
+    <!-- Beside that heading: how many songs are picked out of the most allowed. %1$d = picked, %2$d = most allowed (5). Example: "2 of 5". -->
+    <string name="mix_seeds_picked_count">%1$d of %2$d</string>
+    <!-- Screen reader: the X on a picked song's chip, which takes it out of the picks. %1$s = song title, %2$s = artist. -->
+    <string name="mix_seeds_remove">Remove %1$s by %2$s</string>
 </resources>
