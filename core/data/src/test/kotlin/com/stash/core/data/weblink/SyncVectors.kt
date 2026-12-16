@@ -19,7 +19,7 @@ import java.security.MessageDigest
  * repos and both pins together, or neither.
  */
 internal object SyncVectors {
-    const val MERGE_SHA256 = "569dccd0eb15fcca844eb308a6be1ad66e495c7241c094326bcfb220d8dbdc93"
+    const val MERGE_SHA256 = "e00f585d6a6dc5a53ea046501621bb23b06b3aa98e2cd2901543d95eee397f01"
     const val CRYPTO_SHA256 = "b1a8f7a5a77ebc1212b8628c0906ef650c778634e809c5ee9439ccff116beb88"
 
     fun bytes(name: String): ByteArray =

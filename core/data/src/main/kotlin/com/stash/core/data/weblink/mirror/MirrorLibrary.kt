@@ -65,10 +65,19 @@ data class LocalVersion(
  * from here, never fed to mixes). Only a browser's live changes go further, on this phone's own switches ([PhoneOnward]).
  */
 interface MirrorLibrary {
-    /** Liked songs, newest like first; [LikedSong.external]: liked only through a Spotify / YouTube Music Liked Songs playlist. */
+    /**
+     * Liked songs, newest like first, each with where it is liked ([LikedSong.likedOn], sync-v1 §7.1 rule 7: `stash` for a Stash
+     * like, and each service whose Liked Songs list holds it); [LikedSong.external]: liked only through a service's list.
+     */
     suspend fun likes(): List<LikedSong<WireSong>>
 
-    /** Likes [on] as Stash likes (at [at]); unlikes [off] (only a Stash like can be cleared). Says what it changed. */
+    /** The services whose Liked Songs list this phone syncs (`spotify`, `youtube`, `soundcloud`): with `stash`, the origins it decides (`owns`). */
+    suspend fun likeServices(): Set<String>
+
+    /**
+     * Likes [on] as Stash likes (at [at]); clears the Stash likes of [off] (only a Stash like can be cleared: a service's list is
+     * never touched). Says what it changed.
+     */
     suspend fun setLikes(on: List<WireSong>, off: List<WireSong>, at: Long): LikeWrite
 
     /**
