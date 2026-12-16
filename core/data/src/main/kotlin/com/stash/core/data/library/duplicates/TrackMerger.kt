@@ -36,13 +36,19 @@ import kotlinx.serialization.json.put
  *    failed) goes with the loser.
  *  - **Caches**: lyrics, tags, Spotify resolution, cloud upload state and sync-undo snapshots move
  *    unless the keeper has its own.
+ *  - **Google Drive backup**: a download backed up to Drive is linked to its Drive copy by a
+ *    `cloud_items` row. The keeper's link stays. A loser's link moves to the keeper (which then has
+ *    none of its own), and the keeper's upload row is set to agree with it, so the Drive scan keeps
+ *    knowing that copy as this song and the uploader never sends a second one. The move is in the
+ *    merge log.
  *  - **Aliases and "Not a duplicate"** marks of the loser move to the keeper.
  *
- * Refused (returns null, nothing written): the same row twice, a missing row, a pair
- * [DuplicateRules.mayMergePair] rejects (a flagged wrong match, explicit against clean, a local
- * file, a cloud song, a SoundCloud upload), a cloud item on either side, a download running for the
- * loser right now (its file would land on a deleted row), or a loser holding a file the keeper
- * doesn't have (the song's only file would be lost; the caller picks that row as the keeper).
+ * Refused ([Refused], nothing written) for every reason [DuplicateRules.refusal] names
+ * ([MergeRefusal]): the same row twice, a missing row, a flagged wrong match, explicit against
+ * clean, a local file, a real cloud song, a SoundCloud upload, a loser holding a file the keeper
+ * doesn't have (the song's only file would be lost; the caller picks that row as the keeper), both
+ * rows backed up to Drive, or a download running for the loser right now (its file would land on a
+ * deleted row).
  *
  * No undo: a merge is reversible only by hand, from its [TrackMergeLogEntity] line (the loser's
  * columns, its memberships and the counts that moved). An undo replayed days later would have to
@@ -52,7 +58,10 @@ class TrackMerger @Inject constructor(
     private val database: StashDatabase,
 ) {
 
-    /** What one merge did. */
+    /** What one merge did: [Merged], or [Refused] with nothing written. */
+    sealed interface Outcome
+
+    /** Merged. */
     data class Merged(
         /** The row that stays, as written. */
         val kept: TrackEntity,
@@ -62,31 +71,49 @@ class TrackMerger @Inject constructor(
         val memberships: Int,
         val plays: Int,
         val skips: Int,
-    )
+    ) : Outcome
+
+    /** Not merged, and nothing changed, for [reason]. */
+    data class Refused(val reason: MergeRefusal) : Outcome
 
     /**
      * Merges row [loserId] into row [keeperId] (see [TrackMerger]).
      *
      * @param reason the merge log's reason ([TrackMergeLogEntity.REASON_AUTO_MERGE] or
      *   [TrackMergeLogEntity.REASON_USER_MERGE]).
-     * @return what was merged, or null when the merge was refused and nothing changed.
+     * @return what was merged, or why it was refused (nothing changed then).
      */
-    suspend fun merge(keeperId: Long, loserId: Long, reason: String, now: Long = System.currentTimeMillis()): Merged? =
+    suspend fun merge(keeperId: Long, loserId: Long, reason: String, now: Long = System.currentTimeMillis()): Outcome =
         database.withTransaction { mergeInTransaction(keeperId, loserId, reason, now) }
 
+    /**
+     * Why [loser] can't be merged into [keeper] now, or null when it can: [DuplicateRules.refusal]
+     * with what the database knows beyond the two rows. [keptFileMissing] is the caller's look at the
+     * files (Possible duplicates); the merge itself never reads files.
+     */
+    internal suspend fun refusal(keeper: TrackEntity, loser: TrackEntity, keptFileMissing: Boolean = false): MergeRefusal? =
+        DuplicateRules.refusal(keeper, loser, facts(keeper.id, loser.id).copy(keptFileMissing = keptFileMissing))
+
+    private suspend fun facts(keeperId: Long, loserId: Long): MergeFacts {
+        val dao = database.duplicateDao()
+        return MergeFacts(
+            keeperLinked = dao.cloudItemCount(keeperId) > 0,
+            loserLinked = dao.cloudItemCount(loserId) > 0,
+            loserDownloading = dao.runningDownloadCount(loserId) > 0,
+        )
+    }
+
     /** [merge]'s body; the caller holds the transaction (the cleanup batches many merges into one). */
-    internal suspend fun mergeInTransaction(keeperId: Long, loserId: Long, reason: String, now: Long): Merged? {
+    internal suspend fun mergeInTransaction(keeperId: Long, loserId: Long, reason: String, now: Long): Outcome {
         val trackDao = database.trackDao()
         val dao = database.duplicateDao()
-        if (keeperId == loserId) return null
-        val keeper = trackDao.getById(keeperId) ?: return null
-        val loser = trackDao.getById(loserId) ?: return null
-        if (!DuplicateRules.mayMergePair(keeper, loser)) return refused(keeper, loser, "not mergeable")
-        if (DuplicateRules.holdsFile(loser) && !DuplicateRules.holdsFile(keeper)) {
-            return refused(keeper, loser, "the loser holds the only file")
-        }
-        if (dao.cloudItemCount(keeperId) + dao.cloudItemCount(loserId) > 0) return refused(keeper, loser, "cloud song")
-        if (dao.runningDownloadCount(loserId) > 0) return refused(keeper, loser, "a download is running for the loser")
+        if (keeperId == loserId) return refused(keeperId, loserId, MergeRefusal.SAME_ROW)
+        val keeper = trackDao.getById(keeperId) ?: return refused(keeperId, loserId, MergeRefusal.MISSING_ROW)
+        val loser = trackDao.getById(loserId) ?: return refused(keeperId, loserId, MergeRefusal.MISSING_ROW)
+        val facts = facts(keeperId, loserId)
+        DuplicateRules.refusal(keeper, loser, facts)?.let { return refused(keeperId, loserId, it) }
+        // A loser backed up to Google Drive, into a keeper that isn't (both is refused above).
+        val movedBackup = if (facts.loserLinked) dao.cloudItemIdOf(loserId) else null
 
         // Playlists first, while both rows exist.
         val loserMemberships = dao.membershipsOf(loserId)
@@ -115,7 +142,9 @@ class TrackMerger @Inject constructor(
         val discovery = dao.moveDiscoveryRows(loserId, keeperId)
         dao.moveLyrics(loserId, keeperId)
         dao.moveTags(loserId, keeperId)
+        if (facts.loserLinked) dao.moveCloudLink(loserId, keeperId)
         dao.moveCloudUploads(loserId, keeperId)
+        if (facts.loserLinked) dao.uploadFollowsLink(keeperId, now)
         dao.moveSpotifyResolution(loserId, keeperId)
         dao.dropSpotifyResolution(loserId)
         dao.moveUndoMemberships(loserId, keeperId)
@@ -146,7 +175,7 @@ class TrackMerger @Inject constructor(
                 removedTrackId = loserId,
                 title = loser.title,
                 artist = loser.artist,
-                detail = mergeDetail(keeper, loser, loserMemberships, plays, skips, discovery, downloads, aliases).toString(),
+                detail = mergeDetail(keeper, loser, loserMemberships, plays, skips, discovery, downloads, aliases, movedBackup).toString(),
             ),
         )
         // The loser goes before the keeper takes its ids: the video and Spotify columns are UNIQUE.
@@ -159,9 +188,9 @@ class TrackMerger @Inject constructor(
         return Merged(kept = merged, removed = loser, memberships = loserMemberships.size, plays = plays, skips = skips)
     }
 
-    private fun refused(keeper: TrackEntity, loser: TrackEntity, why: String): Merged? {
-        Log.i(TAG, "not merging ${loser.id} into ${keeper.id}: $why")
-        return null
+    private fun refused(keeperId: Long, loserId: Long, why: MergeRefusal): Refused {
+        Log.i(TAG, "not merging $loserId into $keeperId: $why")
+        return Refused(why)
     }
 
     companion object {
@@ -179,6 +208,8 @@ class TrackMerger @Inject constructor(
             discovery: Int,
             downloads: Int,
             aliases: List<TrackAliasEntity>,
+            /** The Drive file of the loser's backup link, when that link moved to the keeper. */
+            movedBackup: String? = null,
         ): JsonObject = buildJsonObject {
             put("removed", rowDetail(loser))
             put(
@@ -218,6 +249,8 @@ class TrackMerger @Inject constructor(
                 },
             )
             put("aliases", buildJsonArray { aliases.forEach { add(kotlinx.serialization.json.JsonPrimitive("${it.kind}:${it.value}")) } })
+            // Undo by hand: the link now on the kept row was the removed row's.
+            if (movedBackup != null) put("drive_backup_moved", movedBackup)
         }
 
         /** The columns of [row] the merge log keeps: who it was, what identified it, its file, its plays and likes. */
