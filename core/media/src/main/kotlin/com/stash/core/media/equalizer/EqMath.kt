@@ -188,6 +188,7 @@ object EqMath {
      * by golden section (a narrow shelf's bump falls between them). A filter the rate cannot hold is left out.
      */
     fun peakAt(bands: List<Band>, rate: Double): Double {
+        searches.get()[0]++
         val held = bands.filter { holds(rate, it.hz) }
         val filters = held.map { biquad(it, rate) }
         val at = { hz: Double ->
@@ -315,6 +316,10 @@ object EqMath {
         val room = roomFor(bandsOf(eq.gainsDb, eq.bassBoostDb), eq.preampDb.toDouble(), rate?.toDouble())
         return if (room == 0.0) 0.0 else -room // no room is 0, not −0
     }
+
+    /** How many times this thread has searched a curve ([peakAt]): tests, "the playback thread never does". */
+    internal val searchesOnThisThread: Long get() = searches.get()[0]
+    private val searches = ThreadLocal.withInitial { LongArray(1) }
 
     private const val LN_2 = 0.6931471805599453
 
