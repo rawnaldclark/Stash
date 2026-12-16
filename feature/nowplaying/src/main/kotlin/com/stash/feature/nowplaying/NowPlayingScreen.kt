@@ -109,6 +109,10 @@ import coil3.compose.AsyncImage
 import com.stash.core.model.RepeatMode
 import com.stash.core.model.isFlac
 import com.stash.core.model.isScannedSong
+import com.stash.core.model.shownAlbum
+import com.stash.core.model.shownArt
+import com.stash.core.model.shownArtist
+import com.stash.core.model.shownTitle
 import com.stash.core.ui.components.SaveToPlaylistSheet
 import com.stash.core.ui.components.SheetOptionRow
 import com.stash.core.ui.theme.LocalIsAmoledTheme
@@ -600,7 +604,7 @@ fun NowPlayingScreen(
 
     // The album colours come from LocalAlbumChrome (the app-wide palette the mini player wears
     // too), not from the art this screen loads; both covers share one decode (rememberNpArtRequest).
-    val artModel: Any? = track?.albumArtPath ?: track?.albumArtUrl
+    val artModel: Any? = track?.shownArt
     // Full art's pages: the front (the square art's own decode), then the back and the pages
     // inside as far as they're known.
     val frontRequest = com.stash.feature.nowplaying.ui.rememberNpArtRequest(artModel)
@@ -612,8 +616,8 @@ fun NowPlayingScreen(
         val nextTrack = q.getOrNull(i + 1) ?: q.firstOrNull()?.takeIf { wrap && q.size > 1 && i == q.lastIndex }
         val previousTrack = q.getOrNull(i - 1) ?: q.lastOrNull()?.takeIf { wrap && q.size > 1 && i == 0 }
         com.stash.feature.nowplaying.ui.PrefetchNeighbourArt(
-            previous = previousTrack?.let { it.albumArtPath ?: it.albumArtUrl },
-            next = nextTrack?.let { it.albumArtPath ?: it.albumArtUrl },
+            previous = previousTrack?.shownArt,
+            next = nextTrack?.shownArt,
         )
     }
     val npContext = androidx.compose.ui.platform.LocalContext.current
@@ -1224,8 +1228,8 @@ fun NowPlayingScreen(
                 com.stash.feature.nowplaying.session.SessionRoom(
                     room = room,
                     song = com.stash.feature.nowplaying.session.RoomSong(
-                        title = track?.title ?: room.track?.title.orEmpty(),
-                        artist = track?.artist ?: room.track?.artist.orEmpty(),
+                        title = track?.shownTitle ?: room.track?.title.orEmpty(),
+                        artist = track?.shownArtist ?: room.track?.artist.orEmpty(),
                         art = artModel,
                         durationMs = uiState.durationMs,
                         playing = uiState.playWhenReady || uiState.isPlaying,
@@ -1233,7 +1237,7 @@ fun NowPlayingScreen(
                         elapsedMs = { playerPosition.value },
                         // An All Songs file can't be liked (no library row): no heart.
                         liked = track?.takeUnless { it.isScannedSong }?.let { it.stashLikedAt != null },
-                        album = track?.album,
+                        album = track?.shownAlbum,
                     ),
                     reactions = together.reactions,
                     animate = ambientAnimationEnabled,
@@ -1396,8 +1400,9 @@ fun NowPlayingScreen(
                                         ) { faceModifier ->
                                             val front: @Composable (Modifier) -> Unit = { m ->
                                                 AlbumArtSection(
-                                                    albumArtUrl = track?.albumArtUrl,
-                                                    albumArtPath = track?.albumArtPath,
+                                                    // One cover: the one shown for the audio playing (shownArt).
+                                                    albumArtUrl = track?.shownArt,
+                                                    albumArtPath = null,
                                                     zoom = pageZoom,
                                                     modifier = m,
                                                 )
@@ -1565,7 +1570,7 @@ fun NowPlayingScreen(
                             // -- Lyrics mode: the web's phone layout. A compact header, the lyrics
                             // filling the middle, progress + transport at the bottom. --
                             Column(modifier = Modifier.fillMaxSize()) {
-                                val displayArtist = remember(track) { track?.artist?.primaryArtist().orEmpty() }
+                                val displayArtist = remember(track) { track?.shownArtist?.primaryArtist().orEmpty() }
                                 // The header reads only these settled values (not uiState itself), and
                                 // its enter/exit modifiers are remembered, so the 250ms position tick
                                 // that recomposes this screen skips the header and its marquees.
@@ -1597,7 +1602,7 @@ fun NowPlayingScreen(
                                             modifier = artShared.then(heroLayer(isCurrentMode = reading, cornerDp = CompactCoverCornerDp)),
                                         )
                                     },
-                                    title = track?.title.orEmpty(),
+                                    title = track?.shownTitle.orEmpty(),
                                     artist = displayArtist,
                                     ink = headerInk,
                                     modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 8.dp),
@@ -1952,7 +1957,7 @@ private fun TitleLine(
         // FLAC and the bit depth, so the badge said it twice.
         val spacing = com.stash.feature.nowplaying.ui.LocalNpSpacing.current
         Text(
-            text = track?.title ?: "Not Playing",
+            text = track?.shownTitle ?: "Not Playing",
             // Size, line height and tracking all set here (NpSpacingDefaults): the line height is
             // applied even to this one line, which the theme's style never did.
             style = androidx.compose.material3.LocalTextStyle.current.merge(spacing.titleStyle()),
@@ -1999,15 +2004,15 @@ private fun ArtistLine(
     // ("Metro Boomin, Travis Scott" → "Metro Boomin"), and
     // remember the split — this Text recomposes with every
     // player-state change.
-    val displayArtist = remember(track) { track?.artist?.primaryArtist() }
+    val displayArtist = remember(track) { track?.shownArtist?.primaryArtist() }
     val spacing = com.stash.feature.nowplaying.ui.LocalNpSpacing.current
     Text(
         text = buildString {
             if (track != null && displayArtist != null) {
                 append(displayArtist)
-                if (track.album.isNotBlank()) {
+                if (track.shownAlbum.isNotBlank()) {
                     append(" • ")
-                    append(track.album)
+                    append(track.shownAlbum)
                 }
             }
         },
