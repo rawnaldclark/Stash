@@ -87,6 +87,53 @@ class TidalClientCacheTest {
         assertThat(searches.get() to streams.get()).isEqualTo(1 to 2)
     }
 
+    /**
+     * What a song that played from Tidal before is shown as the moment it starts, before its stream is
+     * found: read from the match kept on the phone, never asked of any server, so no allowance is spent.
+     */
+    @Test fun `the cached match says what Tidal calls the song, with no request`() = runBlocking {
+        assertThat(client.cachedMatch(query)).isNull() // nothing kept yet, and nothing asked to find out
+        assertThat(server.requestCount).isEqualTo(0)
+        searchReply = {
+            ok("""{"tracks":[{"id":"td:1","title":"Get Lucky (Radio Edit)","artist":"Daft Punk","album":"Get Lucky","duration":248,"audioQuality":"LOSSLESS","isrc":"USQX91300108","artwork":"https://tidal.example/cover.jpg"}]}""")
+        }
+        client.lookup(query)
+        val asked = server.requestCount
+
+        val shown = client.cachedMatch(query)!!
+
+        assertThat(shown.title).isEqualTo("Get Lucky (Radio Edit)") // Tidal's own words, its version kept
+        assertThat(shown.artist).isEqualTo("Daft Punk")
+        assertThat(shown.album).isEqualTo("Get Lucky")
+        assertThat(shown.coverArtUrl).isEqualTo("https://tidal.example/cover.jpg")
+        assertThat(server.requestCount).isEqualTo(asked)
+    }
+
+    @Test fun `the cached match names nothing a lookup would not play`() = runBlocking {
+        // A lossless miss: nothing for a FLAC play, the match for an AAC one.
+        streamReply = { MockResponse().setResponseCode(404).setBody("""{"error":"lossless_unavailable"}""") }
+        client.lookup(query)
+        assertThat(client.cachedMatch(query)).isNull()
+        assertThat(client.cachedMatch(query, allowAac = true)?.title).isEqualTo("Get Lucky")
+
+        // A match past its 30 days is asked again by a lookup: not shown from the cache.
+        now += TidalClient.MATCH_TTL_MS
+        assertThat(client.cachedMatch(query, allowAac = true)).isNull()
+    }
+
+    @Test fun `a busy pool shows no cached match until it is free again`() = runBlocking {
+        client.lookup(query)
+        assertThat(client.cachedMatch(query)).isNotNull()
+
+        // Another song's search answers busy for 15 s: a play now would not reach Tidal.
+        searchReply = { MockResponse().setResponseCode(503).setHeader("Retry-After", "15").setBody("""{"error":"busy"}""") }
+        client.lookup(query.copy(title = "Harder Better Faster Stronger", isrc = null))
+        assertThat(client.cachedMatch(query)).isNull()
+
+        now += 15_000
+        assertThat(client.cachedMatch(query)).isNotNull()
+    }
+
     @Test fun `a cached no-match makes no request at all`() = runBlocking {
         searchReply = { ok("""{"tracks":[]}""") }
         assertThat(client.lookup(query)).isEqualTo(TidalLookup.NoMatch)

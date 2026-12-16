@@ -640,6 +640,8 @@ class SearchDownloadCoordinator @Inject constructor(
             // A result with no thumbnail takes the source's own cover for the file.
             track = track.toDomainStub(existingTrackId(track)).withArtFallback(match.coverArtUrl),
             format = match.format,
+            // As a library download does: the catalog's own details and cover in the file.
+            catalog = com.stash.data.download.files.CatalogFileTags.of(match.sourceId, match.catalog),
         )
 
         // TrackFinalizer success proves only that the file was committed.

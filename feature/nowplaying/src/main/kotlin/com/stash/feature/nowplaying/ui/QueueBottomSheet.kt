@@ -84,6 +84,9 @@ import coil3.compose.AsyncImage
 import com.stash.core.common.primaryArtist
 import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Track
+import com.stash.core.model.shownArt
+import com.stash.core.model.shownArtist
+import com.stash.core.model.shownTitle
 import com.stash.core.ui.components.DragAutoScrollEdge
 import com.stash.core.ui.components.DragAutoScrollMaxStep
 import com.stash.core.ui.components.DragPickUpHaptic
@@ -450,7 +453,7 @@ fun QueueBottomSheet(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
-                                        text = track.title,
+                                        text = track.shownTitle,
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -466,7 +469,7 @@ fun QueueBottomSheet(
                                     text = if (dimmed) {
                                         phoneOnlyLabel
                                     } else {
-                                        remember(track.artist) { track.artist.primaryArtist() }
+                                        remember(track.shownArtist) { track.shownArtist.primaryArtist() }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -724,7 +727,7 @@ private fun CurrentTrackRow(track: Track, accentColor: Color) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    track.title,
+                    track.shownTitle,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = accentColor,
@@ -740,7 +743,7 @@ private fun CurrentTrackRow(track: Track, accentColor: Color) {
                 )
             }
             Text(
-                remember(track.artist) { track.artist.primaryArtist() },
+                remember(track.shownArtist) { track.shownArtist.primaryArtist() },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -754,7 +757,7 @@ private fun CurrentTrackRow(track: Track, accentColor: Color) {
 
 @Composable
 private fun QueueTrackArt(track: Track) {
-    val artUrl = track.albumArtPath ?: track.albumArtUrl
+    val artUrl = track.shownArt
     Box(
         modifier = Modifier
             .size(48.dp)

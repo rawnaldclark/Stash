@@ -952,8 +952,10 @@ class DiffWorker @AssistedInject constructor(
                 }
             }
 
+            // A YouTube video's thumbnail never goes back over an album cover the row has (a lossless
+            // match's, Spotify's): see [com.stash.core.common.ArtUrlUpgrader.syncMayReplace].
             val snapshotArt = snapshot.albumArtUrl
-            if (!snapshotArt.isNullOrBlank() && snapshotArt != batchTrack.entity.albumArtUrl) {
+            if (snapshotArt != null && com.stash.core.common.ArtUrlUpgrader.syncMayReplace(batchTrack.entity.albumArtUrl, snapshotArt)) {
                 trackDao.updateAlbumArtUrl(existingTrack.id, snapshotArt)
                 batchTrack.entity = batchTrack.entity.copy(albumArtUrl = snapshotArt)
             }
@@ -1016,7 +1018,7 @@ class DiffWorker @AssistedInject constructor(
                 }
 
                 val snapshotArt = snapshot.albumArtUrl
-                if (!snapshotArt.isNullOrBlank() && snapshotArt != batchTrack.entity.albumArtUrl) {
+                if (snapshotArt != null && com.stash.core.common.ArtUrlUpgrader.syncMayReplace(batchTrack.entity.albumArtUrl, snapshotArt)) {
                     batchTrack.entity = batchTrack.entity.copy(albumArtUrl = snapshotArt)
                 }
                 newOccurrences.add(batchTrack to snapshot)

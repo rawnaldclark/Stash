@@ -67,18 +67,31 @@ class TrackFinalizer @Inject constructor(
         track: Track,
         format: AudioFormat,
         embedMetadata: Boolean = true,
+        /**
+         * What the catalog the file came from says it is, for a download from one Stash trusts
+         * ([com.stash.data.download.files.CatalogFileTags.of] a match's source and its
+         * [com.stash.data.download.lossless.SourceResult.catalog]). The file is then tagged with the
+         * catalog's title, artist and album, and embeds (and keeps) the catalog's cover, whatever
+         * cover the row has: a row still holding a YouTube video frame no longer puts that frame in
+         * a FLAC. The file is still FILED under the row's own words ([track]), and the row is not
+         * renamed.
+         */
+        catalog: com.stash.data.download.files.CatalogFileTags? = null,
     ): FinalizeResult = try {
         var lookupBusy = false
         var tagged = false
         var art: File? = null
         if (embedMetadata) {
-            art = runCatching { albumArtCache.resolveArt(track) }
+            val catalogCover = catalog?.details?.coverArtUrl?.takeIf { it.isNotBlank() }?.let { track.copy(albumArtUrl = it) }
+            suspend fun resolve(of: Track): File? = runCatching { albumArtCache.resolveArt(of) }
                 .onFailure { e ->
                     if (e is CancellationException) throw e
                     Log.w(TAG, "art resolve failed: ${e.message}")
                 }
                 .getOrNull()
-            runCatching { metadataEmbedder.embedMetadataReporting(sourceFile, track, art) }
+            // The catalog's cover first; the row's own when the catalog has none or it can't be fetched.
+            art = catalogCover?.let { resolve(it) } ?: resolve(track)
+            runCatching { metadataEmbedder.embedMetadataReporting(sourceFile, track, art, catalog = catalog) }
                 .onSuccess {
                     lookupBusy = it.lookupBusy
                     tagged = true

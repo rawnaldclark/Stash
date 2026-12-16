@@ -1,6 +1,7 @@
 package com.stash.data.download.lossless.qobuz
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.model.MusicSource
 import com.stash.data.download.lossless.TrackQuery
 import com.stash.data.download.lossless.forLibrarySource
@@ -249,6 +250,32 @@ class QobuzCandidateMatcherTest {
         // "Song (Live)" took the studio "Song" at 1.0 and "Song - Live" at 0.5, even at equal lengths.
         assertThat(score("Song - Live", "Song", queryDurationMs = 200_000, candDurationSec = 200)).isLessThan(QobuzCandidateMatcher.MIN_CONFIDENCE)
         assertThat(score("Song (Live)", "Song", queryDurationMs = 200_000, candDurationSec = 200)).isLessThan(QobuzCandidateMatcher.MIN_CONFIDENCE)
+    }
+
+    /**
+     * The catalog match is what a song is shown as while it plays (its own title, cover), so a match of
+     * another version would name the wrong recording on the lock screen. One table over the versions the
+     * owner named: each, as a title word or in the catalog's version field, never stands in for the plain
+     * song, nor the plain song for it, at the same length; the version matches itself; a remaster is the
+     * same recording.
+     */
+    @Test fun `no version stands in for another, in either direction`() {
+        val versions = listOf("Live", "Remix", "Acoustic", "Sped Up", "Taylor's Version", "A COLORS SHOW", "Fcukers Remix", "Slowed + Reverb")
+        for (v in versions) {
+            val inTitle = "Song ($v)"
+            val asSuffix = "Song - $v"
+            fun s(query: String, cand: String, candVersion: String? = null) =
+                score(query, cand, candVersion = candVersion, queryDurationMs = 200_000, candDurationSec = 200)
+            assertWithMessage("studio row, $v candidate in the title").that(s("Song", inTitle)).isLessThan(QobuzCandidateMatcher.MIN_CONFIDENCE)
+            assertWithMessage("studio row, $v candidate as a suffix").that(s("Song", asSuffix)).isLessThan(QobuzCandidateMatcher.MIN_CONFIDENCE)
+            assertWithMessage("studio row, $v in the version field").that(s("Song", "Song", candVersion = v)).isLessThan(QobuzCandidateMatcher.MIN_CONFIDENCE)
+            assertWithMessage("$v row, studio candidate").that(s(inTitle, "Song")).isLessThan(QobuzCandidateMatcher.MIN_CONFIDENCE)
+            assertWithMessage("$v row, $v candidate").that(s(inTitle, inTitle)).isAtLeast(QobuzCandidateMatcher.MIN_CONFIDENCE)
+        }
+        // The same recording, reissued: matches either way.
+        assertThat(score("Song", "Song (Remastered 2011)", queryDurationMs = 200_000, candDurationSec = 200)).isEqualTo(1.0f)
+        assertThat(score("Song - Remastered 2011", "Song", queryDurationMs = 200_000, candDurationSec = 200))
+            .isAtLeast(QobuzCandidateMatcher.MIN_CONFIDENCE)
     }
 
     @Test fun `a YouTube row's video length does not reject the album cut`() {
