@@ -147,6 +147,32 @@ class RoomMirrorLibraryTest {
         assertThat(onward.likes).containsExactly(idOf("New one") to true, idOf("New one") to false).inOrder()
     }
 
+    @Test fun `each like says where it is liked, the services with a Liked Songs list are the ones it decides, and a cleared heart stays on its list`() = runTest {
+        val spotifyLiked = db.playlistDao().insert(PlaylistEntity(name = "Liked Songs", source = MusicSource.SPOTIFY, sourceId = "spotify_liked", type = PlaylistType.LIKED_SONGS))
+        // An empty list still says this phone syncs that service's likes.
+        db.playlistDao().insert(PlaylistEntity(name = "Liked Music", source = MusicSource.YOUTUBE, sourceId = "yt_liked", type = PlaylistType.LIKED_SONGS))
+        db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(playlistId = spotifyLiked, trackId = track("Heart and Spotify", stashLiked = true), position = 0))
+        db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(playlistId = spotifyLiked, trackId = track("Spotify only"), position = 1))
+        track("Heart only", stashLiked = true)
+        track("Not liked")
+
+        assertThat(lib.likes().associate { it.s.title to (it.likedOn to it.external) }).containsExactly(
+            "Heart and Spotify", listOf("stash", "spotify") to false,
+            "Spotify only", listOf("spotify") to true,
+            "Heart only", listOf("stash") to false,
+        )
+        assertThat(lib.likeServices()).containsExactly("spotify", "youtube")
+
+        // A like from another device without `stash` (sync-v1 §7.1 rule 7): the Stash like goes, the Spotify list keeps the song.
+        val w = lib.setLikes(on = emptyList(), off = listOf(song("Heart and Spotify"), song("Spotify only")), at = 100)
+        assertThat(w.unliked.map { it.first.title }).containsExactly("Heart and Spotify")
+        assertThat(lib.likes().associate { it.s.title to it.likedOn }).containsExactly(
+            "Heart and Spotify", listOf("spotify"),
+            "Spotify only", listOf("spotify"),
+            "Heart only", listOf("stash"),
+        )
+    }
+
     @Test fun `a browser's live play under an hour old is owed to YouTube history while that is on, and nothing else is`() = runTest {
         val onward = Onward(historySince = NOW - 10 * HOUR)
         val lib = sendingLib(onward)

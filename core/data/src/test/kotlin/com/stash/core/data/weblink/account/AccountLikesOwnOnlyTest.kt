@@ -69,12 +69,15 @@ class AccountLikesOwnOnlyTest {
         suspend fun sync(): MirrorRun = engine.sync().also { clock += 1_000 }
 
         /** Every like op this phone wrote that is still in the log, in order: title to on. */
-        suspend fun sentLikes(): List<Pair<String, Boolean>> {
+        suspend fun sentLikes(): List<Pair<String, Boolean>> = sentOps().map { it.s.title to it.on }
+
+        /** Every like op this phone wrote that is still in the log, in order. */
+        suspend fun sentOps(): List<MirrorOp.Like> {
             val sp = store.space()!!
             return server.spaces.getValue(sp.spaceId).log.filter { it.device == me }.flatMap {
                 val k = SyncCrypto.dataKey(sp.keyFor(it.env.e)!!, sp.spaceId)
                 MirrorWire.readOps(SyncCrypto.open(k, sp.spaceId, SyncCrypto.Place.LOG, it.env)).ops
-            }.filterIsInstance<MirrorOp.Like>().map { it.s.title to it.on }
+            }.filterIsInstance<MirrorOp.Like>()
         }
     }
 
@@ -268,7 +271,9 @@ class AccountLikesOwnOnlyTest {
         assertThat(b.lib.likedTitles()).containsExactly("Own")
     }
 
-    @Test fun `signing in with it off never turns a Spotify-only like into a Stash heart`() = runTest {
+    @Test fun `signing in with it off never turns a Spotify-only like into a Stash heart on the strength of an unknown record`() = runTest {
+        // The other phone is on an app from before origins: its record of Imported says nothing about where it was made.
+        b.lib.unknownOrigins = true
         b.lib.like(song("Imported"))
         b.lib.like(song("Z"))
         assertThat(b.accounts.create(NAME, PASSWORD, false)).isEqualTo(AccountResult.Ok)
@@ -284,6 +289,45 @@ class AccountLikesOwnOnlyTest {
         assertThat(a.lib.likedTitles()).containsExactly("Own", "Imported", "Z")
         // Its record is the other phone's: this phone sends nothing about it.
         assertThat(a.sentLikes().map { it.first }).doesNotContain("Imported")
+    }
+
+    @Test fun `signing in with it off, a heart made on another phone is a heart here too, and nothing is sent about it`() = runTest {
+        b.lib.like(song("Imported")) // a Stash like there, saying so (sync-v1 §7.1)
+        assertThat(b.accounts.create(NAME, PASSWORD, false)).isEqualTo(AccountResult.Ok)
+        b.sync()
+        a.include = false
+        a.lib.like(song("Own"))
+        a.lib.like(song("Imported"), external = true)
+        assertThat(a.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(AccountResult.Ok)
+        a.accounts.firstSync()
+        a.engine.status.value.question?.let { a.engine.answer(FirstMergeChoice.COMBINE, it) }
+        a.sync()
+        assertThat(a.lib.originsOf("Imported")).containsExactly("stash", "spotify").inOrder()
+        // With the switch off the services are left out: the heart is already the account's, so nothing goes about it.
+        assertThat(a.sentLikes().map { it.first }).doesNotContain("Imported")
+    }
+
+    @Test fun `origins - off sends a Stash like also on Spotify as stash alone, and on again names Spotify again`() = runTest {
+        a.lib.likeOn(song("Both"), "stash", "spotify")
+        a.lib.like(song("Imported"), external = true)
+        aCreates()
+        a.sync()
+        a.include = false
+        a.sync()
+        a.include = true
+        a.sync()
+        a.sync()
+        assertThat(a.sentOps().map { Triple(it.s.title, it.on, it.likedOn) }).containsExactly(
+            Triple("Imported", true, listOf("spotify")),
+            Triple("Both", true, listOf("stash", "spotify")),
+            Triple("Both", true, listOf("stash")),
+            Triple("Imported", false, null),
+            Triple("Imported", true, listOf("spotify")),
+            Triple("Both", true, listOf("stash", "spotify")),
+        ).inOrder()
+        // The other phone of the account sees the heart and where else it is liked; never the withdrawn one as a heart.
+        bSignsIn()
+        assertThat(b.lib.likedTitles()).containsExactly("Both")
     }
 
     @Test fun `a second phone with it on does not send back what the first took out`() = runTest {

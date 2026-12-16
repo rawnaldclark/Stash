@@ -17,6 +17,7 @@ import com.stash.core.data.weblink.handoff.HandoffSongMatcher
 import com.stash.core.data.weblink.handoff.MirrorIdentities
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.data.weblink.merge.Follow
+import com.stash.core.data.weblink.merge.LikeOrigins
 import com.stash.core.data.weblink.merge.LikedSong
 import com.stash.core.data.weblink.merge.PlayRec
 import com.stash.core.data.weblink.merge.PlaysMerge
@@ -125,11 +126,22 @@ class RoomMirrorLibrary internal constructor(
 
     override suspend fun likes(): List<LikedSong<WireSong>> = io {
         val seen = HashSet<Long>()
-        dao.likes().mapNotNull { r ->
+        val rows = dao.likes()
+        // Where each is liked (sync-v1 §7.1 rule 7): the export's reading of the same lists (Send to computer's `liked_on`).
+        val places = HashMap<Long, MutableList<String>>()
+        for (p in database.webLibraryExportDao().likePlaces()) {
+            val place = p.place ?: continue
+            places.getOrPut(p.trackId) { ArrayList(2) }.add(place)
+        }
+        rows.mapNotNull { r ->
             if (!seen.add(r.song.id)) return@mapNotNull null
-            wire(r.song)?.let { LikedSong(it, external = !r.stash) }
+            val here = places[r.song.id].orEmpty()
+            val origins = LikeOrigins.originsIn(if (r.stash) here + LikeOrigins.STASH else here.filter { it != LikeOrigins.STASH })
+            wire(r.song)?.let { LikedSong(it, external = !r.stash, likedOn = origins) }
         }
     }
+
+    override suspend fun likeServices(): Set<String> = io { LikeOrigins.originsIn(dao.likeServices().filterNotNull()).toSet() }
 
     override suspend fun setLikes(on: List<WireSong>, off: List<WireSong>, at: Long): LikeWrite = io {
         val newLikes = ArrayList<Pair<WireSong, Long>>()

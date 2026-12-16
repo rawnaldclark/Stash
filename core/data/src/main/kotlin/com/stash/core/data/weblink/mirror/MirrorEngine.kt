@@ -16,7 +16,9 @@ import com.stash.core.data.weblink.WebLinkCopy
 import com.stash.core.data.weblink.WebLinkRepository
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.data.weblink.merge.FirstMerge
+import com.stash.core.data.weblink.merge.LikeOrigins
 import com.stash.core.data.weblink.merge.LikeRec
+import com.stash.core.data.weblink.merge.LikeState
 import com.stash.core.data.prefs.MirrorLikesPreference
 import com.stash.core.data.weblink.merge.LikesMerge
 import com.stash.core.data.weblink.merge.LikedSong
@@ -295,10 +297,14 @@ class MirrorEngine internal constructor(
             val all = lib.likes()
             // Liked here only through a service's list counts as liked: keeping it never makes it a Stash like (a heart).
             val liked = SongIndex.of(all.map { it.s to true })
-            val keep = c.r.baseLikes.filter { it.on && !liked.has(it.s) }.map { it.s }
-            if (keep.isNotEmpty()) lib.setLikes(keep, emptyList(), wall(c))
+            val keep = c.r.baseLikes.filter { it.on && !liked.has(it.s) }
+            // A Stash like in the space (its origins have `stash`, unknown counts) is kept as one here. One liked there only on a
+            // service (sync-v1 §7.1) never becomes a Stash like: it is kept in the space as it is ([MirrorRecord.keptLikes]).
+            val hearts = keep.filter { LikeOrigins.hearted(it.likedOn) }.map { it.s }
+            if (hearts.isNotEmpty()) lib.setLikes(hearts, emptyList(), wall(c))
+            c.r.keptLikes = unionSongs(c.r.keptLikes, keep.filter { !LikeOrigins.hearted(it.likedOn) }.map { it.s })
             // The imported likes whose unlikes were held stay in the account while the switch is off.
-            val carried = SongIndex.of(mirrorLikes(c, all).map { it.s to true })
+            val carried = SongIndex.of(carriedLikes(c, all).map { it.s to true })
             val base = baseIndex(c)
             val stay = all.filter { it.external && !carried.has(it.s) && base.find(it.s)?.let { b -> b.on && b.at.device == c.me } == true }.map { it.s }
             c.r.externalKept = unionSongs(c.r.externalKept, stay)
@@ -708,7 +714,16 @@ class MirrorEngine internal constructor(
 
     // -------------------------------------------------------------------------------------------- pull
 
-    private fun likeRecs(r: MirrorRecord) = r.baseLikes.map { LikeRec(it.s, it.on, it.at) }
+    private fun likeRecs(r: MirrorRecord) = r.baseLikes.map { LikeRec(it.s, it.on, it.at, it.likedOn) }
+
+    /** A base record that says what [o] says: `likedOn` only on a like that has one. */
+    private fun baseLike(s: WireSong, o: LikeState) = BaseLike(s, o.on, o.at, o.likedOn?.takeIf { o.on })
+
+    /**
+     * The origins this phone decides (sync-v1 §7.1 rule 7, `owns`): `stash`, and each service whose Liked Songs list it syncs.
+     * A base record's other origins are another device's word, which this phone's diff keeps.
+     */
+    private suspend fun owns(): Set<String> = setOf(LikeOrigins.STASH) + lib.likeServices()
 
     private fun baseIndex(c: Ctx): SongIndex<BaseLike> = SongIndex.of(c.r.baseLikes.map { it.s to it })
 
@@ -752,6 +767,10 @@ class MirrorEngine internal constructor(
      * account holds as liked by another device (the listener liked them there too: this phone must neither send nor unlike
      * them) and those the listener chose to keep ([MirrorRecord.externalKept]).
      *
+     * Origins (sync-v1 §7.1 rule 7): while the switch is off, the services' names are left out of the songs carried (a Stash like
+     * goes as `stash` alone); a song carried only because another device liked it, or kept by the listener, keeps its base
+     * record's origins, so nothing is sent for it.
+     *
      * Known limit: "last written by this phone" is not "liked only on this phone". A second phone's own heart on a song the
      * account already holds never re-stamps the record, so turning the switch off here can clear that heart on the other phone.
      */
@@ -759,16 +778,44 @@ class MirrorEngine internal constructor(
         if (!ownLikesOnly(c)) return all
         val base = baseIndex(c)
         val kept = SongIndex.of(c.r.externalKept.map { it to true })
-        return all.filter { l ->
-            !l.external || kept.has(l.s) || base.find(l.s)?.let { it.on && it.at.device != c.me } == true
+        return all.mapNotNull { l ->
+            when {
+                !l.external -> l.copy(likedOn = l.likedOn?.filter { it == LikeOrigins.STASH })
+                kept.has(l.s) -> l.copy(likedOn = base.find(l.s)?.takeIf { it.on }?.likedOn)
+                else -> base.find(l.s)?.takeIf { it.on && it.at.device != c.me }?.let { b -> l.copy(likedOn = b.likedOn) }
+            }
         }
     }
 
-    /** Songs this phone changed (likes) since the base and hasn't sent: a remote op read in the same run doesn't undo them. */
+    /**
+     * What this phone's diff carries: [mirrorLikes], and the songs the listener kept in the space when their unlikes were held
+     * ([MirrorRecord.keptLikes]) while nothing here holds them, as liked with their base record's origins (nothing goes for them).
+     */
+    private fun carriedLikes(c: Ctx, all: List<LikedSong<WireSong>>): List<LikedSong<WireSong>> {
+        val carried = mirrorLikes(c, all)
+        if (c.r.keptLikes.isEmpty()) return carried
+        val here = SongIndex.of(all.map { it.s to true })
+        val base = baseIndex(c)
+        val kept = c.r.keptLikes.mapNotNull { s ->
+            if (here.has(s)) null else base.find(s)?.takeIf { it.on }?.let { b -> LikedSong(s, external = true, likedOn = b.likedOn) }
+        }
+        return carried + kept
+    }
+
+    /**
+     * Songs this phone changed (likes) since the base and hasn't sent: a remote op read in the same run doesn't undo them. What the
+     * library here holds of a song is its Stash like, so a change is one of liked or not, or of the heart: a song whose service
+     * origins alone moved (a Spotify sync added it to its list) still takes a remote heart or unlike in the same run.
+     */
     private suspend fun pendingLikes(c: Ctx): SongIndex<Boolean>? {
         if (!joinedNow(c, Kind.LIKES) || !c.cfg.likes.dir.phoneSends) return null
-        val diff = LikesMerge.diff(likeRecs(c.r), mirrorLikes(c, lib.likes()), Hlc(0, 0, c.me), resendFn(c))
-        return SongIndex.of(diff.map { it.s to true })
+        val diff = LikesMerge.diff(likeRecs(c.r), carriedLikes(c, lib.likes()), Hlc(0, 0, c.me), resendFn(c), owns())
+        val base = baseIndex(c)
+        val changed = diff.filter { op ->
+            val b = base.find(op.s)
+            b == null || b.on != op.on || LikeOrigins.hearted(b.likedOn) != LikeOrigins.hearted(op.likedOn)
+        }
+        return SongIndex.of(changed.map { it.s to true })
     }
 
     /**
@@ -792,6 +839,10 @@ class MirrorEngine internal constructor(
         }
         if (r.covers.upto < r.seen) {
             catchUpCovers(c)
+            records.save(r)
+        }
+        if (r.likesUpto < r.seen) {
+            catchUpLikes(c)
             records.save(r)
         }
         for (page in 0 until 1_000) {
@@ -862,6 +913,8 @@ class MirrorEngine internal constructor(
         }
         // Covers kept up to here only when they were up to the entry before: a catch-up cut short reads on from where it got to.
         if (r.covers.upto >= r.seen) r.covers.upto = maxOf(r.covers.upto, e.seq)
+        // Likes' origins too (sync-v1 §7.1 rule 10): kept up to here only when they were up to the entry before.
+        if (r.likesUpto >= r.seen) r.likesUpto = maxOf(r.likesUpto, e.seq)
         r.seen = e.seq
     }
 
@@ -878,6 +931,8 @@ class MirrorEngine internal constructor(
         if (key == null) {
             // Under a key from before this phone had it: it goes on from after it, with a gap there.
             if (meta.uptoSeq !in r.gaps) r.gaps = r.gaps + meta.uptoSeq
+            // Nothing of it can be read again for its likes' origins either: the catch-up, if it was done, stays done.
+            if (r.likesUpto >= r.seen) r.likesUpto = maxOf(r.seen, meta.uptoSeq)
             r.seen = maxOf(r.seen, meta.uptoSeq)
             r.snapUpto = meta.uptoSeq
             return
@@ -885,13 +940,16 @@ class MirrorEngine internal constructor(
         val st = MirrorWire.readState(SyncCrypto.openParts(key, c.sp.spaceId, { i, n -> SyncCrypto.Place.snapshot(meta.uptoSeq, i, n) }, envs))
         if (st.uptoSeq != meta.uptoSeq) throw Offline(UNFINISHED)
         val wasDeleted = deletedIn(r.view)
-        r.view = MirrorView.fromState(st)
+        // The view it had fills the origins a snapshot from a device that predates them left out (sync-v1 §7.1 rule 9).
+        r.view = MirrorView.fromState(st, r.view)
         comeBack(c, wasDeleted)
         snapshotCovers(c, st)
         r.covers.upto = st.uptoSeq
+        r.likesUpto = st.uptoSeq
         val cfg = c.cfg
         if (joinedNow(c, Kind.LIKES) && cfg.likes.dir.phoneApplies && st.uptoSeq > cfg.likes.since) {
-            applyLikeOps(c, st.likes.map { MirrorOp.Like(it.s, it.on, it.at) })
+            // The likes as the view now holds them: the snapshot's, with the origins the view kept.
+            applyLikeOps(c, r.view.likes.map { MirrorOp.Like(it.s, it.on, it.at, it.likedOn) })
         }
         if (joinedNow(c, Kind.PLAYS) && cfg.plays.dir.phoneApplies && st.uptoSeq > cfg.plays.since) {
             if (st.playsClearedBefore > r.clearMark) {
@@ -965,34 +1023,46 @@ class MirrorEngine internal constructor(
     }
 
     /**
-     * Remote like ops: the base takes the newer stamp; the library follows, except songs changed here and not sent yet. [live]:
-     * a browser's ops read from the log after its own first merge: what the library took from them is noted for [sendLive]. A
-     * first merge, a snapshot or a release of held unlikes never is.
+     * Remote like ops: the base takes the newer stamp (`on` and the origins together); the same record read again only fills
+     * origins it lacks (sync-v1 §7.1 rule 4). The library follows, except songs changed here and not sent yet (rule 7): a like with
+     * `stash` (unknown counts as `stash`) is a Stash like here; a like without `stash`, and an unlike, clear the Stash like here only
+     * (a service's list is never touched); a fill without `stash` clears it too (it was taken as a Stash like while its origins
+     * were unknown). [live]: a browser's ops read from the log after its own first merge: what the library took from them is
+     * noted for [sendLive]. A first merge, a snapshot or a release of held unlikes never is.
      */
     private suspend fun applyLikeOps(c: Ctx, ops: List<MirrorOp.Like>, live: Boolean = false) {
         val recs = c.r.baseLikes.toMutableList()
         val idx = SongIndex.of(recs.mapIndexed { i, x -> x.s to i })
         val touched = LinkedHashMap<Int, WireSong>()
+        val filled = LinkedHashMap<Int, WireSong>()
         for (op in ops) {
             var i = idx.find(op.s)
             if (i == null) {
                 i = recs.size
                 idx.add(op.s, i)
-                recs += BaseLike(op.s, op.on, op.at)
-            } else if (op.at > recs[i].at) {
-                recs[i] = BaseLike(recs[i].s, op.on, op.at)
+                recs += baseLike(op.s, op)
             } else {
-                continue
+                when (LikesMerge.over(recs[i], op)) {
+                    LikesMerge.Over.REPLACE -> recs[i] = baseLike(recs[i].s, op)
+                    LikesMerge.Over.FILL -> {
+                        recs[i] = recs[i].copy(likedOn = op.likedOn)
+                        if (c.pendingLikes?.has(op.s) != true) filled[i] = op.s
+                        continue
+                    }
+                    null -> continue
+                }
             }
             if (c.pendingLikes?.has(op.s) != true) touched[i] = op.s
         }
-        val on = touched.filterKeys { recs[it].on }.values.toList()
-        val off = touched.filterKeys { !recs[it].on }.values.toList()
+        val on = touched.filterKeys { recs[it].on && LikeOrigins.hearted(recs[it].likedOn) }.values.toList()
+        val off = touched.filterKeys { !recs[it].on || !LikeOrigins.hearted(recs[it].likedOn) }.values +
+            filled.filterKeys { it !in touched && !LikeOrigins.hearted(recs[it].likedOn) }.values
         // The library first: the base says these are applied only once they are. A base moved before a write that failed
         // reads, on the next run, as this phone having undone them, and sends the opposite to every device (review M1).
         val wrote = if (on.isNotEmpty() || off.isNotEmpty()) lib.setLikes(on, off, wall(c)) else LikeWrite()
         c.r.baseLikes = recs
         if (live) noteLive(c, ops, wrote, touched.entries.associate { (i, s) -> s to recs[i].at })
+        // Only a Stash like can be one this phone couldn't hold: a service-only like here is liked (or not) on its service.
         settleUnheld(c, on)
     }
 
@@ -1045,7 +1115,7 @@ class MirrorEngine internal constructor(
         val missing = on.filter { !held.has(it) }
         if (missing.isEmpty()) return
         val miss = SongIndex.of(missing.map { it to true })
-        c.r.baseLikes = c.r.baseLikes.map { if (it.on && miss.has(it.s)) it.copy(on = false) else it }
+        c.r.baseLikes = c.r.baseLikes.map { if (it.on && miss.has(it.s)) it.copy(on = false, likedOn = null) else it }
         Log.w(TAG, "${missing.size} mirrored like(s) couldn't be held here")
     }
 
@@ -1366,21 +1436,38 @@ class MirrorEngine internal constructor(
             return
         }
         val at = wall(c)
-        val taken = there.filter { !hereIdx.has(it) }
+        // The space's likes are written as they are received (sync-v1 §7.1 rule 7): one with `stash` (unknown counts) is a Stash
+        // like here; one without makes nothing of a song this phone doesn't hold. Of a song held on both sides, Combine makes a
+        // Stash like when the space's origins are known and have `stash` and here has none (the union; an unknown record keeps
+        // this phone's own, so its own service likes sent before origins never come back to it as hearts); Use theirs takes the
+        // space's: a Stash like when they have `stash`, the Stash like cleared when they don't. A service's list is never touched.
+        val thereOn = view.likes.filter { it.on }
+        val taken = thereOn.filter { !hereIdx.has(it.s) && LikeOrigins.hearted(it.likedOn) }.map { it.s }
+        val both = thereOn.mapNotNull { v -> hereIdx.find(v.s)?.let { h -> v to h } }
         when (choice) {
-            FirstMergeChoice.COMBINE -> lib.setLikes(taken, emptyList(), at)
-            FirstMergeChoice.THEIRS -> lib.setLikes(taken, here.filter { !thereIdx.has(it.s) }.map { it.s }, at)
+            FirstMergeChoice.COMBINE -> {
+                val hearts = both.filter { (v, h) -> h.external && v.likedOn?.contains(LikeOrigins.STASH) == true }.map { it.first.s }
+                lib.setLikes(taken + hearts, emptyList(), at)
+            }
+            FirstMergeChoice.THEIRS -> {
+                val hearts = both.filter { (v, h) -> h.external && LikeOrigins.hearted(v.likedOn) }.map { it.first.s }
+                val cleared = both.filter { (v, h) -> !h.external && !LikeOrigins.hearted(v.likedOn) }.map { it.first.s }
+                lib.setLikes(taken + hearts, here.filter { !thereIdx.has(it.s) }.map { it.s } + cleared, at)
+            }
             // The library stays; the diff sends this phone's likes and an unlike for each extra there. Confirmed with red counts
             // and a second tap: the mass-removal hold must not catch it (R-N3).
             FirstMergeChoice.MINE -> r.allowRemovals = true
         }
-        r.baseLikes = view.likes.map { BaseLike(it.s, it.on, it.at) }
+        r.baseLikes = view.likes.map { baseLike(it.s, it) }
+        r.keptLikes = emptyList()
         if (choice != FirstMergeChoice.MINE) settleUnheld(c, taken)
         if (choice == FirstMergeChoice.THEIRS) {
-            // Liked here only through Spotify / YouTube Music: a mirror can't un-like there, so they stay liked here, and the base
-            // says `on: false` so they aren't sent back as likes (sync-v1 §7.1).
+            // Liked here through a service's list (Spotify, YouTube Music, SoundCloud), also once its Stash like is cleared: a
+            // mirror can't un-like there, so they stay liked here, and the base says `on: false` so they aren't sent back as likes
+            // (sync-v1 §7.1).
             val stamp = Hlc.tick(c.r.last, at, c.me).also { c.r.last = it }
-            r.baseLikes = r.baseLikes + hereAll.filter { it.external && !thereIdx.has(it.s) }.map { BaseLike(it.s, false, stamp) }
+            val stays = hereAll.filter { l -> !thereIdx.has(l.s) && (l.external || l.likedOn.orEmpty().any { it != LikeOrigins.STASH }) }
+            r.baseLikes = r.baseLikes + stays.map { BaseLike(it.s, false, stamp) }
         }
         joinedKind(c, Kind.LIKES)
         r.question = null
@@ -1587,6 +1674,102 @@ class MirrorEngine internal constructor(
         }
         if (st != null) snapshotCovers(c, st) else cv.hold = true
         cv.upto = maxOf(cv.upto, meta.uptoSeq)
+    }
+
+    /**
+     * Where the likes came from, for what this phone read without keeping it (sync-v1 §7.1 rule 10: a record saved before likes
+     * kept their origins): the log from `likesUpto` to `seen` again, for `like` ops alone, through the snapshot when the log was
+     * compacted meanwhile, each page a fill ([fillLikesFrom]: never a newer or older record, never a song not held) of the base,
+     * the library and the view. What can't be read again (a key this phone no longer holds, a batch or a snapshot that won't open
+     * or read) is passed over: its likes stay as they are. Saved after each page. It never stops the run: on a failure other than
+     * a key to settle or a sign-out, it waits for the next run where it got to.
+     */
+    private suspend fun catchUpLikes(c: Ctx) {
+        val r = c.r
+        try {
+            var pages = 0
+            while (pages++ < MAX_PAGES && r.likesUpto < r.seen) {
+                val before = r.likesUpto
+                val res = api.logAfter(c.auth, c.sp.spaceId, r.likesUpto)
+                if (res is SyncResult.Error && res.code == SyncErrorCode.SNAPSHOT) {
+                    c.info = api.space(c.auth, c.sp.spaceId).get()
+                    val meta = c.info.snapshot?.takeIf { it.parts > 0 } ?: throw ApiError(res)
+                    catchUpLikesSnapshot(c, meta)
+                    records.save(r)
+                    if (r.likesUpto == before) break // the service and the snapshot disagree: the next run
+                    continue
+                }
+                val page = res.get()
+                val reads = ArrayList<MirrorOp.Like>()
+                var upto = r.likesUpto
+                for (e in page.entries) {
+                    if (e.seq <= upto) continue
+                    if (e.seq > r.seen) {
+                        upto = r.seen // everything up to `seen` is read
+                        break
+                    }
+                    val key = dataKey(c, e.env.e)
+                    if (key != null) {
+                        try {
+                            val batch = MirrorWire.readOps(SyncCrypto.open(key, c.sp.spaceId, SyncCrypto.Place.LOG, e.env))
+                            if (batch.device == e.device) {
+                                batch.ops.filterIsInstance<MirrorOp.Like>().filterTo(reads) { !Hlc.fromTheFuture(it.at, e.serverAt) }
+                            }
+                        } catch (x: MirrorWireException) {
+                            // passed over: its likes stay as they are
+                        } catch (x: SyncCryptoException) {
+                            // passed over
+                        }
+                    }
+                    upto = e.seq
+                }
+                fillLikesFrom(c, reads)
+                r.likesUpto = maxOf(r.likesUpto, upto)
+                if (!page.more || page.entries.isEmpty()) r.likesUpto = maxOf(r.likesUpto, r.seen) // the log has no more
+                records.save(r)
+                if (r.likesUpto == before) break // a page that moved nothing: the next run, not the same page again
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (stopsTheRun(e)) throw e
+            Log.w(TAG, "likes' origins catch-up stopped at ${r.likesUpto}: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** A snapshot read for its likes' origins alone ([catchUpLikes]). One that won't open or read is passed over. */
+    private suspend fun catchUpLikesSnapshot(c: Ctx, meta: SnapshotMeta) {
+        val st = try {
+            fetchSnapshot(c, meta)
+        } catch (e: MirrorWireException) {
+            null
+        } catch (e: SyncCryptoException) {
+            null
+        }
+        if (st != null) fillLikesFrom(c, st.likes.map { MirrorOp.Like(it.s, it.on, it.at, it.likedOn) })
+        c.r.likesUpto = maxOf(c.r.likesUpto, minOf(meta.uptoSeq, c.r.seen))
+    }
+
+    /**
+     * The fill of sync-v1 §7.1 rules 4 and 10 from like records read again: the base, then the library (those the base filled, when
+     * likes come here, except songs changed here and not sent: a filled record without `stash` clears the Stash like it was taken
+     * as while its origins were unknown; one with `stash` already is one), then the view. The library first, so the base never
+     * holds origins the library missed.
+     */
+    private suspend fun fillLikesFrom(c: Ctx, reads: List<MirrorOp.Like>) {
+        if (reads.none { it.on && it.likedOn != null }) return
+        val r = c.r
+        val recs = reads.map { LikeRec.of(it.s, it) }
+        val base = LikesMerge.fill(likeRecs(r), recs)
+        if (base.filled.isNotEmpty() && joinedNow(c, Kind.LIKES) && c.cfg.likes.dir.phoneApplies) {
+            val off = base.filled.map { base.recs[it] }
+                .filter { c.pendingLikes?.has(it.s) != true && !LikeOrigins.hearted(it.likedOn) }
+                .map { it.s }
+            if (off.isNotEmpty()) lib.setLikes(emptyList(), off, wall(c))
+        }
+        r.baseLikes = base.recs.map { baseLike(it.s, it) }
+        val view = MirrorView.fillViewLikes(r.view.likes, recs)
+        if (view.filled.isNotEmpty()) r.view = r.view.copy(likes = view.recs)
     }
 
     /** The space's snapshot, read and opened; null when it is under a key this phone never held. */
@@ -1904,7 +2087,13 @@ class MirrorEngine internal constructor(
         val likesUnknown = c.info.account != null && c.includeExternal == null
         if (joinedNow(c, Kind.LIKES) && cfg.likes.dir.phoneSends && !likesUnknown) {
             val all = lib.likes()
-            val liked = mirrorLikes(c, all)
+            // Kept in the space by the listener while nothing here holds them: only while that is still so, and the space likes them.
+            if (r.keptLikes.isNotEmpty()) {
+                val here = SongIndex.of(all.map { it.s to true })
+                val base = baseIndex(c)
+                r.keptLikes = r.keptLikes.filter { !here.has(it) && base.find(it)?.on == true }
+            }
+            val liked = carriedLikes(c, all)
             pruneWithdrawn(c)
             val carried = SongIndex.of(liked.map { it.s to true })
             // Imported likes left out because the switch is off: the unlikes among the ops take them out of the account.
@@ -1917,7 +2106,10 @@ class MirrorEngine internal constructor(
                     r.externalWithdrawn = r.externalWithdrawn.filter { still.has(it) }
                 }
             }
-            var likeOps = LikesMerge.diff(likeRecs(r), liked, at, resendFn(c))
+            // With origins (sync-v1 §7.1 rule 6): a song whose origins here aren't its base record's goes again, still liked. The
+            // first run after origins came sends this phone's earlier service-only likes once more with them (the relabel): likes,
+            // never counted by the hold below, cut into batches by [send] as any push is, and in the base once each batch lands.
+            var likeOps = LikesMerge.diff(likeRecs(r), liked, at, resendFn(c), owns())
             // One run that would remove a big part of the likes is held for the listener to confirm (N7).
             val offs = likeOps.count { !it.on }
             val offsExternal = if (withdrawn == null) 0 else likeOps.count { !it.on && withdrawn.has(it.s) }
@@ -1932,7 +2124,7 @@ class MirrorEngine internal constructor(
                 r.heldExternal = 0
                 withdrawnNow = withdrawn
             }
-            ops += likeOps.map { MirrorOp.Like(it.s, it.on, it.at) }
+            ops += likeOps.map { MirrorOp.Like(it.s, it.on, it.at, it.likedOn) }
         }
         var ownHere: Set<String>? = null
         if (joinedNow(c, Kind.PLAYS) && cfg.plays.dir.phoneSends) {
@@ -2023,7 +2215,7 @@ class MirrorEngine internal constructor(
             send(c, ops) { batch ->
                 val likes = batch.filterIsInstance<MirrorOp.Like>()
                 if (likes.isNotEmpty()) {
-                    r.baseLikes = LikesMerge.apply(likeRecs(r), likes.map { LikeRec(it.s, it.on, it.at) }).map { BaseLike(it.s, it.on, it.at) }
+                    r.baseLikes = LikesMerge.apply(likeRecs(r), likes.map { LikeRec.of(it.s, it) }).map { baseLike(it.s, it) }
                     // An imported like sent as an unlike is remembered, so switching back on sends it as a like again.
                     withdrawnNow?.let { w ->
                         val gone = likes.filter { !it.on && w.has(it.s) }.map { it.s }
