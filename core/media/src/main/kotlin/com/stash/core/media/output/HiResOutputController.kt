@@ -110,6 +110,8 @@ class OutputSession(
      * [HiResOutputController.bitPerfectEngaged].
      */
     val mainPlayback: Boolean,
+    /** The clock a starting song's wait for its tuning reading is counted on; the tests hand in their own. */
+    nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     /** What the player's decoder is being fed (from AnalyticsListener.onAudioInputFormatChanged). */
     @Volatile var source: SourceFormat? = null
@@ -126,18 +128,17 @@ class OutputSession(
      */
     @Volatile var trackGainDb: Float? = null
 
-    /**
-     * How far THIS player's current song sits from the 440 grid, in cents, as measured (true tuning): Tuning
-     * shifts by the chosen reference over the song's own tuning. 0 for a standard recording and for a song with
-     * no reading. Per player for the reason [trackGainDb] is: a crossfade plays two songs at once.
-     */
-    @Volatile var tuningCents: Float = 0f
+    /** Which song the frames this player writes belong to, to the frame; fed by its renderers and its sink. */
+    val songs = com.stash.core.media.tuning.SongStreams()
 
     /**
-     * True while this player's song has no stored reading and is being measured as it plays
-     * ([com.stash.core.media.tuning.LiveTuning]): its audio goes to the song monitor.
+     * How far THIS player's current song sits from the 440 grid (true tuning), fixed at the song's first frame
+     * and held to its last: Tuning shifts by the chosen reference over the song's own tuning. Per player for
+     * the reason [trackGainDb] is: a crossfade plays two songs at once, each at its own. Until the playback
+     * service gives it somewhere to read from ([com.stash.core.media.tuning.SongShiftHold.readings]) every
+     * song is a standard recording, as in the previews.
      */
-    @Volatile var tuningLive: Boolean = false
+    val shift = com.stash.core.media.tuning.SongShiftHold(songs, nowMs = nowMs)
 }
 
 /**

@@ -47,6 +47,7 @@ class LoudnessMeasurerDeferralTest {
     }
 
     private val createdTempFiles = mutableListOf<File>()
+    private val tunings = mockk<SongTunings>(relaxed = true)
 
     @After
     fun cleanup() {
@@ -61,7 +62,7 @@ class LoudnessMeasurerDeferralTest {
     fun `on battery ffmpeg never runs and the row is left for the backfill worker`() {
         val bridge = SignallingBridge()
         val trackDao = mockk<TrackDao>(relaxed = true)
-        val measurer = LoudnessMeasurer(bridge, trackDao, FakeCharging(charging = false))
+        val measurer = LoudnessMeasurer(bridge, trackDao, FakeCharging(charging = false), tunings)
 
         measurer.measureAndPersistInBackground(trackId = 7L, file = tempFile())
 
@@ -75,10 +76,21 @@ class LoudnessMeasurerDeferralTest {
     }
 
     @Test
+    fun `a finished download's tuning is measured there and then, on battery too`() {
+        val file = tempFile()
+        val measurer = LoudnessMeasurer(SignallingBridge(), mockk(relaxed = true), FakeCharging(charging = false), tunings)
+
+        measurer.measureAndPersistInBackground(trackId = 7L, file = file)
+
+        // The new file's reading replaces whatever the row held: that described another recording.
+        io.mockk.verify(exactly = 1) { tunings.measureSoon(7L, file, replace = true) }
+    }
+
+    @Test
     fun `on power the measurement still runs at download time`() {
         val bridge = SignallingBridge(NORMAL_SUMMARY)
         val trackDao = mockk<TrackDao>(relaxed = true)
-        val measurer = LoudnessMeasurer(bridge, trackDao, FakeCharging(charging = true))
+        val measurer = LoudnessMeasurer(bridge, trackDao, FakeCharging(charging = true), tunings)
 
         measurer.measureAndPersistInBackground(trackId = 7L, file = tempFile())
 
