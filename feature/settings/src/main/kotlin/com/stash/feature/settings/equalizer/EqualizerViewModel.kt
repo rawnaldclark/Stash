@@ -5,14 +5,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.audio.LoudnessProgressStore
 import com.stash.core.media.equalizer.EqController
+import com.stash.core.media.equalizer.EqMath
+import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessController
 import com.stash.core.media.equalizer.NamedPreset
 import com.stash.core.media.equalizer.PresetCatalog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -78,6 +83,22 @@ class EqualizerViewModel @Inject constructor(
     )
   }.stateIn(viewModelScope, SharingStarted.Eagerly, EqUiState())
 
+  /**
+   * The dB the line under the curve names ("Plays 4.2 dB quieter so boosts never distort"); 0 hides it. Worked
+   * out off the main thread (the curve's highest point is sought at four rates), only when the curve or the preamp
+   * moves.
+   */
+  val roomLineDb: StateFlow<Double> = controller.state
+    .map { s -> RoomInputs(s.enabled, s.gainsDb.toList(), s.bassBoostDb, s.preampDb) }
+    .distinctUntilChanged()
+    .map { roomLineDb(it.toState()) }
+    .flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0.0)
+
+  private data class RoomInputs(val enabled: Boolean, val gains: List<Float>, val bass: Float, val preamp: Float) {
+    fun toState() = EqState(enabled = enabled, gainsDb = gains.toFloatArray(), bassBoostDb = bass, preampDb = preamp)
+  }
+
   val loudnessUiState: StateFlow<LoudnessUiState> = combine(
     loudnessController.state,
     loudnessProgressStore.flow,
@@ -118,4 +139,14 @@ class EqualizerViewModel @Inject constructor(
   fun onFirstRunNoticeDismissed() {
     viewModelScope.launch { loudnessFirstRunStore.markShown() }
   }
+}
+
+/**
+ * The room the line under the curve names, in dB: the curve's own room ([EqMath.autoRoomDb]) when it is what sets the
+ * level, else 0 (no line). When the listener's preamp cuts deeper than the room, the preamp they set is what plays
+ * (see [EqMath.preGainDb]) and its slider already says so.
+ */
+internal fun roomLineDb(state: EqState): Double {
+  val room = EqMath.autoRoomDb(state)
+  return if (room > 0.0 && room > -state.preampDb) room else 0.0
 }

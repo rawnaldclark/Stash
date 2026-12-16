@@ -175,6 +175,17 @@ fun EqualizerScreen(
                     bassBoostDb = state.bassBoostDb,
                 )
 
+                // The one line of truth about the room the boosts take (none while bit-perfect bypasses the EQ).
+                val roomDb by viewModel.roomLineDb.collectAsStateWithLifecycle()
+                if (state.enabled && !bitPerfect && roomDb > 0.0) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.settings_equalizer_room_line, "%.1f".format(roomDb)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
                 Spacer(Modifier.height(12.dp))
 
                 BandSliderRow(

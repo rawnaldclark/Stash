@@ -83,6 +83,24 @@ class EqualizerViewModelTest {
     assertThat(emitted.backfillTotal).isEqualTo(20)
   }
 
+  @Test fun `the line under the curve names the room the boosts take - and only when the room is what plays`() {
+    val bass = floatArrayOf(5f, 3f, 0f, 0f, 0f)
+    assertThat(roomLineDb(EqState(enabled = true, gainsDb = bass))).isWithin(1e-6).of(6.224089230775205)
+    // A preamp cut inside the room changes nothing: the room is what plays.
+    assertThat(roomLineDb(EqState(enabled = true, gainsDb = bass, preampDb = -3f))).isWithin(1e-6).of(6.224089230775205)
+    // A deeper cut of the listener's own plays instead, and its slider says so: no line.
+    assertThat(roomLineDb(EqState(enabled = true, gainsDb = bass, preampDb = -8f))).isEqualTo(0.0)
+    // Nothing raised, or off: no room, no line.
+    assertThat(roomLineDb(EqState(enabled = true, gainsDb = floatArrayOf(-3f, 0f, 0f, 0f, -6f)))).isEqualTo(0.0)
+    assertThat(roomLineDb(EqState(enabled = false, gainsDb = bass))).isEqualTo(0.0)
+  }
+
+  @Test fun `the room line follows the curve`() = runTest {
+    val vm = newVm()
+    state.value = EqState(enabled = true, bassBoostDb = 15f)
+    assertThat(vm.roomLineDb.first { it > 0.0 }).isWithin(1e-6).of(16.0)
+  }
+
   @Test fun `onLoudnessToggle calls loudness controller setEnabled`() {
     val vm = newVm()
     vm.onLoudnessToggle(false)

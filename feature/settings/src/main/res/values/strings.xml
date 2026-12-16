@@ -1150,6 +1150,8 @@
     <string name="settings_equalizer_loudness_first_run_message">Loudness normalization is on. Tracks will sound more consistent as your library is measured in the background.</string>
     <string name="settings_equalizer_bit_perfect_bypassed">Bypassed: bit-perfect output is on, so your DAC gets the music untouched. Switch Hi-Res output to \"Match USB DAC\" in Audio &amp; Quality to use the EQ.</string>
     <string name="settings_equalizer_section_5band_eq">5-Band EQ</string>
+    <!-- Under the EQ curve when the equalizer turns the music down to leave room for its boosts. %1$s is a number of dB with one decimal, e.g. "4.2". -->
+    <string name="settings_equalizer_room_line">Plays %1$s dB quieter so boosts never distort</string>
     <string name="settings_equalizer_section_bass_boost">Bass Boost</string>
     <string name="settings_equalizer_section_loudness">Loudness Normalization</string>
     <string name="settings_equalizer_loudness_desc">Plays every track at a consistent volume.</string>
