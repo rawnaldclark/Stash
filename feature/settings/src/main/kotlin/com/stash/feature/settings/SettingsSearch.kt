@@ -80,6 +80,8 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         // The mode's names before 2026-11-01 stay findable: "stream only", "download mode".
         SettingsSearchEntry(s(R.string.settings_search_online_or_offline), SettingsPage.PLAYBACK, listOf("stream only", "download mode", "mode"), key = SettingsKey.ONLINE_OR_OFFLINE),
         SettingsSearchEntry(s(R.string.settings_autoplay_radio_title), SettingsPage.PLAYBACK, listOf("endless", "keep playing", "continue"), key = SettingsKey.AUTOPLAY_RADIO),
+        SettingsSearchEntry(s(R.string.settings_radio_start_at_once_title), SettingsPage.PLAYBACK, listOf("one tap", "skip", "radio sheet", "quick", "instant", "default radio"), key = SettingsKey.RADIO_START_AT_ONCE),
+        SettingsSearchEntry(s(R.string.settings_radio_reach_title), SettingsPage.PLAYBACK, listOf("depth", "close", "mixed", "far out", "deep cuts", "discovery"), key = SettingsKey.RADIO_REACH),
         SettingsSearchEntry(s(R.string.settings_crossfade_title), SettingsPage.PLAYBACK, listOf("fade", "gapless", "transition"), key = SettingsKey.CROSSFADE),
         SettingsSearchEntry(s(R.string.settings_headphone_resume_on_reconnect_title), SettingsPage.PLAYBACK, listOf("bluetooth", "earbuds", "unplug", "auto play", "dac"), key = SettingsKey.HEADPHONE_RESUME),
         SettingsSearchEntry(s(R.string.settings_lyrics_section), SettingsPage.PLAYBACK, listOf("lrc", "synced", "karaoke", "apple music"), key = SettingsKey.LYRICS),

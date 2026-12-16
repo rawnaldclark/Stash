@@ -89,6 +89,17 @@ data class AlbumArtPathChange(
     val path: String?,
 )
 
+/**
+ * A song as a picker's card shows it ([TrackDao.searchSongCards]): its words and its two covers, nothing else, so
+ * a search over a very large library reads a handful of short rows.
+ */
+data class SongCardRow(
+    val artist: String,
+    val title: String,
+    @androidx.room.ColumnInfo(name = "album_art_path") val albumArtPath: String?,
+    @androidx.room.ColumnInfo(name = "album_art_url") val albumArtUrl: String?,
+)
+
 /** A downloaded FLAC and the song's known length, for the one-time check for clips ([TrackDao.downloadedFlacsAfter]). */
 data class DownloadedFlacRow(
     val id: Long,
@@ -1966,8 +1977,11 @@ interface TrackDao {
      * lists ([IN_LIBRARY]) that can be streamed. A song a mix or Daily Discover found is not in the library until
      * the listener keeps it, so it is not one of these.
      */
-    @Query("SELECT * FROM tracks t WHERE t.is_downloaded = 1 OR (t.is_streamable = 1 AND " + IN_LIBRARY + ")")
-    suspend fun getStreamLibrary(): List<TrackEntity>
+    @Query(
+        "SELECT t.id, t.title, t.artist, t.lastfm_user_playcount, t.lastfm_user_loved FROM tracks t " +
+            "WHERE t.is_downloaded = 1 OR (t.is_streamable = 1 AND " + IN_LIBRARY + ")",
+    )
+    suspend fun getMixPoolStreamLibrary(): List<MixPoolTrack>
 
     /**
      * One-shot count of rows that are stream-only — present in the catalog
@@ -2453,6 +2467,33 @@ interface TrackDao {
         """
     )
     fun searchDownloaded(query: String): Flow<List<TrackEntity>>
+
+    /**
+     * Songs for a picker that searches while the listener types: the same songs [search] finds for [query] (the
+     * blocklist and the Download switch's rule, via [includeStreamable], are the same), without the rows whose
+     * artist or title is blank, most played first, at most [limit] of them, and only the columns a card shows.
+     * Bounded in the query itself, so a common word in a library of tens of thousands of songs still reads
+     * [limit] short rows. [query] must be a safe MATCH ([com.stash.core.data.db.ftsPrefixMatch]).
+     */
+    @Query(
+        """
+        SELECT tracks.artist AS artist, tracks.title AS title,
+               tracks.album_art_path AS album_art_path, tracks.album_art_url AS album_art_url
+        FROM tracks
+        JOIN tracks_fts ON tracks.rowid = tracks_fts.rowid
+        LEFT JOIN track_blocklist bl
+            ON bl.canonical_key = (tracks.canonical_artist || '|' || tracks.canonical_title)
+            OR (bl.spotify_uri IS NOT NULL AND bl.spotify_uri = tracks.spotify_uri)
+            OR (bl.youtube_id  IS NOT NULL AND bl.youtube_id  = tracks.youtube_id)
+        WHERE tracks_fts MATCH :query
+          AND bl.canonical_key IS NULL
+          AND (tracks.is_downloaded = 1 OR (:includeStreamable AND tracks.is_streamable = 1))
+          AND TRIM(tracks.artist) != '' AND TRIM(tracks.title) != ''
+        ORDER BY tracks.play_count DESC, tracks.title COLLATE NOCASE, tracks.id
+        LIMIT :limit
+        """
+    )
+    fun searchSongCards(query: String, includeStreamable: Boolean, limit: Int): Flow<List<SongCardRow>>
 
     // ── Count / storage queries ─────────────────────────────────────────
 
@@ -3376,8 +3417,8 @@ interface TrackDao {
     // ── Library candidate pool ──────────────────────────────────────────
 
     /**
-     * v0.9.15: All downloaded tracks — the candidate pool for Stash Mix
-     * recipes. The blocklist is now its own identity-keyed table
+     * v0.9.15: All downloaded tracks, as whole rows (a Stash Mix reads its
+     * candidate pool with [getMixPoolDownloaded] instead). The blocklist is now its own identity-keyed table
      * (`track_blocklist`); blocked tracks have their tracks-row hard
      * deleted by [com.stash.core.data.blocklist.BlocklistGuard.block], so
      * this query needs no AND clause to exclude them. (Renamed from
@@ -3385,6 +3426,14 @@ interface TrackDao {
      */
     @Query("SELECT * FROM tracks WHERE is_downloaded = 1")
     suspend fun getAllDownloaded(): List<TrackEntity>
+
+    /**
+     * Every downloaded song as a mix reads it ([MixPoolTrack]): the candidate pool for Stash Mix recipes.
+     * The same rows as [getAllDownloaded], five columns of them. A mix must not use [getAllDownloaded]:
+     * whole rows of a large library do not fit in memory several times over.
+     */
+    @Query("SELECT id, title, artist, lastfm_user_playcount, lastfm_user_loved FROM tracks WHERE is_downloaded = 1")
+    suspend fun getMixPoolDownloaded(): List<MixPoolTrack>
 
     // ── Protected-playlist cascade helpers ───────────────────────────────
 

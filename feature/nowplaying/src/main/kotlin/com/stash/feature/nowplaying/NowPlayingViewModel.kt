@@ -127,6 +127,9 @@ class NowPlayingViewModel @Inject constructor(
     // While this phone is the remote for Stash on a linked computer, Now Playing shows what the computer plays. Tests
     // leave it null (never a computer).
     private val computer: com.stash.core.media.computer.ComputerRemote? = null,
+    // "Start radio right away" (Settings > Playback): the ⋮ menu then offers Radio options. Tests leave it off.
+    private val radioStartPreference: com.stash.core.data.prefs.RadioStartPreference =
+        com.stash.core.data.prefs.RadioStartPreference.Off,
 ) : ViewModel() {
 
     /** What Now Playing shows: the attached computer's state while there is one, else this phone's player's. */
@@ -354,19 +357,38 @@ class NowPlayingViewModel @Inject constructor(
     val radioTuning: StateFlow<Boolean> = _radioTuning.asStateFlow()
 
     /**
-     * The radio button: opens the Start a radio sheet on the playing song. The station starts from the sheet, and
-     * because the seed is the song that is playing, it carries on from where the song is.
+     * A station a radio button started at once is being built ("Start radio right away",
+     * [PlayerRepository.radioStarting]): the radar sweep turns for it as for [radioTuning].
+     */
+    val radioStarting: StateFlow<Boolean> get() = playerRepository.radioStarting
+
+    /** "Start radio right away" is on: the radio button skips the sheet, so the ⋮ menu offers Radio options. */
+    val radioStartsAtOnce: StateFlow<Boolean> = radioStartPreference.atOnce
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+    /**
+     * The radio button: opens the Start a radio sheet on the playing song, or with "Start radio right away" on starts
+     * the station at once ([PlayerRepository.requestRadio]). Because the seed is the song that is playing, the station
+     * carries on from where the song is.
      */
     fun openRadioSheet() {
-        val track = _uiState.value.currentTrack ?: return
-        playerRepository.requestRadio(
-            com.stash.core.media.radio.RadioPick.Song(
-                title = track.title,
-                artist = track.artist,
-                ytVideoId = track.youtubeId,
-                artUrl = track.albumArtPath ?: track.albumArtUrl,
-            ),
-            keepCurrent = true,
+        val pick = playingRadioPick() ?: return
+        playerRepository.requestRadio(pick, keepCurrent = true)
+    }
+
+    /** Radio options (the radio button's long press, the ⋮ menu's row): the Start a radio sheet on the playing song, always. */
+    fun openRadioOptions() {
+        val pick = playingRadioPick() ?: return
+        playerRepository.openRadioSheet(pick, keepCurrent = true)
+    }
+
+    private fun playingRadioPick(): com.stash.core.media.radio.RadioPick.Song? {
+        val track = _uiState.value.currentTrack ?: return null
+        return com.stash.core.media.radio.RadioPick.Song(
+            title = track.title,
+            artist = track.artist,
+            ytVideoId = track.youtubeId,
+            artUrl = track.albumArtPath ?: track.albumArtUrl,
         )
     }
 

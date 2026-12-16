@@ -259,7 +259,11 @@ fun NowPlayingScreen(
     val isDownloadingCurrent by viewModel.isDownloadingCurrent.collectAsStateWithLifecycle()
     val exportingLyricsTrackId by viewModel.exportingLyricsTrackId.collectAsStateWithLifecycle()
     val radioLabel by viewModel.radioSeedLabel.collectAsStateWithLifecycle()
-    val radioTuning by viewModel.radioTuning.collectAsStateWithLifecycle()
+    val radioTapTuning by viewModel.radioTuning.collectAsStateWithLifecycle()
+    // A radio button's station started at once ("Start radio right away") tunes the same way, wherever it was pressed.
+    val radioStarting by viewModel.radioStarting.collectAsStateWithLifecycle()
+    val radioTuning = radioTapTuning || radioStarting
+    val radioStartsAtOnce by viewModel.radioStartsAtOnce.collectAsStateWithLifecycle()
     // One-shot lock pulse: fires on the tuning→active transition. Also pulses
     // when the screen re-opens with a station already live — reads as "station
     // is active", not a bug. Keys on real state changes, not recomposition.
@@ -1291,6 +1295,8 @@ fun NowPlayingScreen(
                             onDismiss = if (reading) viewModel::onDismissLyrics else onDismiss,
                             onMoreClick = { showOptionsSheet = true },
                             onAction = onPinnedAction,
+                            // Holding the radio button opens the Start a radio sheet even when a tap skips it.
+                            onLongAction = { action -> if (action == NowPlayingAction.RADIO) viewModel.openRadioOptions() },
                             dismissModifier = Modifier.focusRequester(dismissFocus),
                             castButton = {
                                 com.stash.feature.nowplaying.cast.CastButton(
@@ -1699,6 +1705,12 @@ fun NowPlayingScreen(
             // Streaming on this phone's own queue only: a downloaded song keeps Flag as Wrong Match (below) as its fix.
             onFindBetterMatch = if (canFindBetterMatch(actionCtx, onComputer = playOn.computer != null)) {
                 { showOptionsSheet = false; showBetterMatch = true }
+            } else {
+                null
+            },
+            // With "Start radio right away" on, the radio button skips the sheet: this row is the way to it.
+            onRadioOptions = if (radioStartsAtOnce && !radioTuning && isActionAvailable(NowPlayingAction.RADIO, actionCtx)) {
+                { showOptionsSheet = false; viewModel.openRadioOptions() }
             } else {
                 null
             },

@@ -8,7 +8,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -229,6 +231,7 @@ internal fun editorLabel(action: NowPlayingAction): String = when (action) {
  *   Download pin, or ⋮ when Download isn't in the row, so it isn't a silent job.
  * @param fullArt Whether the full art layout is on, for its toggle left of ⋮; null for no toggle
  *   (no art to show).
+ * @param onLongAction A long press on a pinned action; only Radio has one (Radio options).
  */
 @Composable
 internal fun NowPlayingTopBar(
@@ -247,6 +250,7 @@ internal fun NowPlayingTopBar(
     dismissModifier: Modifier = Modifier,
     fullArt: Boolean? = null,
     onToggleFullArt: () -> Unit = {},
+    onLongAction: (NowPlayingAction) -> Unit = {},
 ) {
     val slot = fit.slotDp.dp
     val row = fit.row
@@ -266,7 +270,7 @@ internal fun NowPlayingTopBar(
                 Box(Modifier.size(CAST_SLOT_DP.dp), contentAlignment = Alignment.Center) { castButton() }
                 return@forEach
             }
-            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction)
+            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction, onLongAction)
         }
 
         // ⋮ — always present AND always tappable. While a download is in flight and Download is
@@ -300,7 +304,7 @@ internal fun NowPlayingTopBar(
         }
 
         row.trailing.forEach { action ->
-            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction)
+            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction, onLongAction)
         }
     }
 }
@@ -317,6 +321,7 @@ private fun ActionSlot(
     radioTuning: Boolean,
     radioLock: Boolean,
     onAction: (NowPlayingAction) -> Unit,
+    onLongAction: (NowPlayingAction) -> Unit,
 ) {
     // The toggle fades over 250 ms; the accent itself is taken as it is, so the album colour's own
     // crossfade isn't chased by a second tween every frame.
@@ -332,7 +337,12 @@ private fun ActionSlot(
                 color = accent,
                 modifier = Modifier.matchParentSize(),
             )
-            TopBarRadio(v.label, tint, slot) { if (!radioTuning) onAction(action) }
+            TopBarRadio(
+                description = v.label,
+                tint = tint,
+                slot = slot,
+                onLongClick = { if (!radioTuning) onLongAction(action) },
+            ) { if (!radioTuning) onAction(action) }
         }
         NowPlayingAction.DOWNLOAD -> if (isDownloading) SlotSpinner(slot, ink) else {
             TopBarIcon(v.icon, v.label, tint, slot) { onAction(action) }
@@ -367,21 +377,25 @@ private fun TopBarIcon(
     }
 }
 
-/** The radio pin: [TopBarIcon]'s slot and ripple around the live Signal glyph. */
+/** The radio pin: [TopBarIcon]'s slot and ripple around the live Signal glyph. A long press is Radio options. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TopBarRadio(
     description: String,
     tint: Color,
     slot: Dp,
+    onLongClick: () -> Unit,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .size(slot)
-            .clickable(
+            .combinedClickable(
                 interactionSource = null,
                 indication = ripple(bounded = false, radius = slot / 2),
                 role = Role.Button,
+                onLongClickLabel = stringResource(R.string.np_radio_options),
+                onLongClick = onLongClick,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
@@ -432,6 +446,11 @@ internal fun NowPlayingOptionsSheet(
      * ([canFindBetterMatch]); null hides it. Not an action to pin: it is about this song's version, not the player.
      */
     onFindBetterMatch: (() -> Unit)? = null,
+    /**
+     * "Radio options", the Start a radio sheet, while Settings' "Start radio right away" makes the radio button skip
+     * it; null hides it. Right after Start radio when that is in the menu, else last. Not an action to pin.
+     */
+    onRadioOptions: (() -> Unit)? = null,
 ) {
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -478,11 +497,20 @@ internal fun NowPlayingOptionsSheet(
                         if (i > 0) Spacer(modifier = Modifier.height(8.dp))
                         val v = actionVisual(action, visualState)
                         SheetOptionRow(icon = v.icon, label = v.label, onClick = { onAction(action) })
+                        if (action == NowPlayingAction.RADIO) onRadioOptions?.let { RadioOptionsRow(it) }
                     }
+                    if (NowPlayingAction.RADIO !in menu) onRadioOptions?.let { RadioOptionsRow(it, first = menu.isEmpty()) }
                 }
             }
         }
     }
+}
+
+/** The menu's "Radio options" row: an ordinary [SheetOptionRow] with the radio's glyph. */
+@Composable
+private fun RadioOptionsRow(onClick: () -> Unit, first: Boolean = false) {
+    if (!first) Spacer(modifier = Modifier.height(8.dp))
+    SheetOptionRow(icon = RadioSignal.Icon, label = stringResource(R.string.np_radio_options), onClick = onClick)
 }
 
 /**

@@ -567,14 +567,9 @@
     <string name="radio_sheet_no_artists">No artists in your library yet.</string>
     <!-- Shown when no more can be added. %1$d: the most a station starts from -->
     <string name="radio_sheet_full">A station starts from up to %1$d things.</string>
-    <!-- Section label over the three choices of how far the station goes from what it starts from -->
+    <!-- Section label over the three choices of how far the station goes from what it starts from (core:media's
+         radio_depth_*, which Settings > Playback shows too) -->
     <string name="radio_sheet_how_far">How far from it</string>
-    <string name="radio_depth_close">Close</string>
-    <string name="radio_depth_close_note">Who you\'d expect</string>
-    <string name="radio_depth_mixed">Mixed</string>
-    <string name="radio_depth_mixed_note">Some known, most new</string>
-    <string name="radio_depth_far">Far out</string>
-    <string name="radio_depth_far_note">Deep cuts</string>
     <!-- The artists the station draws on most. %1$s: a list of artist names, e.g. "Julee Cruise, Galaxie 500, Mojave 3 and Low" -->
     <string name="radio_sheet_leans">Leans on %1$s, and more like them</string>
     <!-- Joins the last two names of a list. %1$s: the names before, comma separated; %2$s: the last name -->
@@ -592,6 +587,9 @@
         <item quantity="other">%1$s and %2$d more</item>
     </plurals>
     <string name="radio_sheet_start">Start radio</string>
+    <!-- Now Playing's way to the Start a radio sheet while Settings' "Start radio right away" is on: the ⋮ menu row, and
+         what a long press on the radio button does (read out by TalkBack) -->
+    <string name="np_radio_options">Radio options</string>
     <!-- %1$d: how many things the station starts from (2 or more) -->
     <string name="radio_sheet_start_from">Start radio from %1$d</string>
     <!-- The station\'s name in the queue when it started from several things. %1$s: the first; %2$d: how many others -->

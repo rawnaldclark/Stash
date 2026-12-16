@@ -117,6 +117,14 @@ interface MusicRepository {
     fun search(query: String): Flow<List<Track>>
 
     /**
+     * For a picker that searches while the listener types (the mix builder's "Start from songs?"): the library's
+     * songs, as the mode shows it like [search], whose words include every word of [query], the last one as the
+     * start of a word. At most [limit], most played first, as the few columns a song card needs: the limit is in
+     * the query, so a large library never loads more than that. Empty when [query] has no word to look for.
+     */
+    fun searchSongCards(query: String, limit: Int): Flow<List<com.stash.core.data.db.dao.SongCardRow>>
+
+    /**
      * Look up multiple [Track] rows by their YouTube videoId in one call.
      *
      * Returns only the subset of [videoIds] that resolve to an existing row;

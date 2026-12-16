@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stash.core.data.db.dao.SongCardRow
 import com.stash.core.data.db.dao.StashMixRecipeDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
@@ -20,6 +21,7 @@ import com.stash.core.data.sync.workers.StashDiscoveryWorker
 import com.stash.core.data.sync.workers.StashMixRefreshWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -40,7 +42,13 @@ enum class SeedTab(val label: String) { MostPlayed("Most played"), Recent("Recen
 /** One of the listener's songs offered as a "sounds like" pick. */
 data class SeedSong(val artist: String, val title: String, val cover: String?) {
     val seed: Seed get() = Seed(artist, title)
+
+    /** The loose key picking compares ([songKey]): a card is picked when a pick has the same key. */
+    val key: String = SongKey.of(artist, title)
 }
+
+/** One song for comparing picks: "Song", "SONG" and "Song (Remastered)" by the same artist are one pick. */
+private fun Seed.songKey(): String = SongKey.of(artist, title)
 
 /** How two genres are mixed: decided by Stash from how many songs are both. */
 enum class FitMode { Plain, Both, Turns }
@@ -76,7 +84,19 @@ data class MixBuilderUiState(
     val decadeCovers: Map<Int, List<String>> = emptyMap(),
     /** The question on screen. */
     val step: MixStep = MixStep.Genre,
-) { val canSave: Boolean get() = form.isValid }
+    /** What is typed in the "Start from songs?" search box; while it has text, results take the tabs' place. */
+    val seedQuery: String = "",
+    /** The listener's songs that match [seedQuery], once searched; null before the first answer, or with too little typed. */
+    val seedResults: List<SeedSong>? = null,
+) {
+    val canSave: Boolean get() = form.isValid
+
+    /** True when [MixRecipeForm.MAX_SEEDS] songs are picked: one must come out before another goes in. */
+    val seedsFull: Boolean get() = form.seeds.size >= MixRecipeForm.MAX_SEEDS
+
+    /** The picks' keys, the same ones picking compares: a card is picked when its [SeedSong.key] is here. */
+    val pickedKeys: Set<String> get() = form.seeds.mapTo(HashSet()) { it.songKey() }
+}
 
 @HiltViewModel
 class MixBuilderViewModel @Inject constructor(
@@ -100,6 +120,7 @@ class MixBuilderViewModel @Inject constructor(
     /** What the "Say it" line asked for last time it was read, so new words replace the old ones' picks. */
     private var said = SayIt.Read(emptyList(), emptyList())
     private var counting: Job? = null
+    private var searching: Job? = null
 
     init {
         recipeId?.let { loadExisting(it) }
@@ -137,12 +158,46 @@ class MixBuilderViewModel @Inject constructor(
 
     /** Adds one of the listener's songs to "sounds like", or takes it out. At most [MixRecipeForm.MAX_SEEDS]. */
     fun toggleSeed(seed: Seed) = update { form ->
-        val key = SongKey.of(seed.artist, seed.title)
-        val without = form.seeds.filterNot { SongKey.of(it.artist, it.title) == key }
+        val key = seed.songKey()
+        val without = form.seeds.filterNot { it.songKey() == key }
         when {
             without.size < form.seeds.size -> form.copy(seeds = without)
             form.seeds.size >= MixRecipeForm.MAX_SEEDS -> form
             else -> form.copy(seeds = form.seeds + seed)
+        }
+    }
+
+    /** Takes a pick out (its chip's remove), wherever it was picked from; never adds one. */
+    fun removeSeed(seed: Seed) = update { form ->
+        val key = seed.songKey()
+        form.copy(seeds = form.seeds.filterNot { it.songKey() == key })
+    }
+
+    /**
+     * The "Start from songs?" search box changed. The text is set before this returns (a text field that waits for
+     * a coroutine drops keystrokes). The library is searched [SEARCH_AFTER_MS] after the last change, once
+     * [MIN_SEARCH] characters are typed, for at most [SEARCH_RESULTS] songs (the limit is in the query: libraries of
+     * tens of thousands of songs exist). The last answer stays on screen until the next one lands.
+     */
+    fun setSeedQuery(text: String) {
+        searching?.cancel()
+        val query = text.trim()
+        if (query.length < MIN_SEARCH) {
+            _uiState.value = _uiState.value.copy(seedQuery = text, seedResults = null)
+            return
+        }
+        _uiState.value = _uiState.value.copy(seedQuery = text)
+        searching = viewModelScope.launch {
+            delay(SEARCH_AFTER_MS)
+            val rows = try {
+                musicRepository.searchSongCards(query, SEARCH_RESULTS).first()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            val songs = rows.map { SeedSong(it.artist, it.title, it.cover()) }.distinctBy { it.key }
+            _uiState.value = _uiState.value.copy(seedResults = songs)
         }
     }
 
@@ -328,6 +383,7 @@ class MixBuilderViewModel @Inject constructor(
     }
 
     private fun TrackEntity.cover(): String? = albumArtPath?.takeIf { it.isNotBlank() } ?: albumArtUrl?.takeIf { it.isNotBlank() }
+    private fun SongCardRow.cover(): String? = albumArtPath?.takeIf { it.isNotBlank() } ?: albumArtUrl?.takeIf { it.isNotBlank() }
 
     private fun <T> Set<T>.toggle(item: T): Set<T> =
         if (contains(item)) this - item else this + item
@@ -343,6 +399,11 @@ class MixBuilderViewModel @Inject constructor(
         const val COVERS_PER_TILE = 4
         const val COUNT_AFTER_MS = 250L
         const val SEED_CHOICES = 9
+
+        /** The seed search: wait this long after the last keystroke, need this many characters, show at most this many. */
+        const val SEARCH_AFTER_MS = 250L
+        const val MIN_SEARCH = 2
+        const val SEARCH_RESULTS = 20
 
         /** Fewest songs that are both genres for "both"; fewer and the mix takes turns. */
         const val ENOUGH_BOTH = 8

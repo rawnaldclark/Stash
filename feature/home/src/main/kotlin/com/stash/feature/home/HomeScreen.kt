@@ -111,6 +111,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.layout.aspectRatio
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.ambient.LocalThemeAccent
+import com.stash.core.ui.ambient.PaletteKind
 import com.stash.core.ui.ambient.albumGlow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
@@ -1290,6 +1291,17 @@ private fun SupporterTicker(
 
     val ink = MaterialTheme.colorScheme.onSurface
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    // The station's lines wear the song's mood colour (owner, 2026-12-14): the theme's primary, the
+    // song's text ink already held at 4.5:1 on the theme's surfaces, which changes once per album. Not
+    // the crossfading chrome ink: the tape is one styled string and would be rebuilt every frame of
+    // the fade. Nothing playing, Album colours on Neutral (both give the brand palette) or a cover
+    // with no colour (a near-white grey there, louder than today): the muted colour, as before.
+    val accent = LocalThemeAccent.current
+    val announcementInk = if (accent.followsSong && accent.palette.kind == PaletteKind.COVER) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        dim
+    }
 
     // Supporters woven with station announcements (mission line, a nudge
     // to buy music from artists) so the wire carries variety, not just gratitude.
@@ -1301,7 +1313,7 @@ private fun SupporterTicker(
         stringResource(R.string.home_ticker_announcement_1),
         stringResource(R.string.home_ticker_announcement_2),
     )
-    val line = remember(supporters, ink, dim, builtIn, remoteAnnouncements, remoteEvery) {
+    val line = remember(supporters, ink, dim, announcementInk, builtIn, remoteAnnouncements, remoteEvery) {
         val lines = resolveTickerLines(
             remote = remoteAnnouncements,
             remoteEvery = remoteEvery,
@@ -1327,9 +1339,9 @@ private fun SupporterTicker(
                         }
                     }
                     is TickerSegment.Announcement -> {
-                        // Station voice: quiet by design — muted ink, regular
-                        // weight (names are bold, quotes italic; this murmurs).
-                        withStyle(SpanStyle(color = dim)) {
+                        // Station voice: regular weight (names are bold, quotes
+                        // italic), in the song's mood colour (see announcementInk).
+                        withStyle(SpanStyle(color = announcementInk)) {
                             append(seg.text)
                         }
                     }
@@ -1357,7 +1369,10 @@ private fun SupporterTicker(
     LaunchedEffect(tapeActive) {
         if (!tapeActive) return@LaunchedEffect
         while (true) {
+            // A step on a frame, then the loop sleeps until just before the next one is due
+            // (TAPE_STEP_WAIT_MS): about 30 steps a second, not one every frame.
             withFrameMillis { nowMs = System.currentTimeMillis() }
+            kotlinx.coroutines.delay(TAPE_STEP_WAIT_MS)
         }
     }
     val velocityPxPerSec = with(LocalDensity.current) { TickerSpeedPerSec.toPx() }

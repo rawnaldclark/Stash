@@ -48,6 +48,8 @@ class SettingsViewModelTest {
     private val autoplayRadioPreference = mockk<com.stash.core.data.prefs.AutoplayRadioPreference>(relaxed = true)
     private val homeSectionsPreference = mockk<HomeSectionsPreference>(relaxed = true)
     private val radioEnginePreference = mockk<com.stash.core.data.prefs.RadioEnginePreference>(relaxed = true)
+    private val radioStartPreference = mockk<com.stash.core.data.prefs.RadioStartPreference>(relaxed = true)
+    private val radioDepthPreference = mockk<com.stash.core.data.prefs.RadioDepthPreference>(relaxed = true)
     private val storagePreference = mockk<com.stash.core.data.prefs.StoragePreference>(relaxed = true)
 
     private val likePreferences = mockk<com.stash.core.data.prefs.LikePreferences>(relaxed = true)
@@ -106,6 +108,8 @@ class SettingsViewModelTest {
         autoplayRadioPreference = autoplayRadioPreference,
         radioEnginePreference = radioEnginePreference,
         radioEngines = com.stash.core.data.radio.RadioEngines(emptySet(), radioEnginePreference),
+        radioStartPreference = radioStartPreference,
+        radioDepthPreference = radioDepthPreference,
         headphonePreference = mockk(relaxed = true),
         databaseBackupManager = mockk(relaxed = true),
         sleepTimerController = mockk(relaxed = true),
@@ -209,6 +213,34 @@ class SettingsViewModelTest {
         newVm().onRadioEngineChange(com.stash.core.data.radio.RadioEngineId.STASH)
         advanceUntilIdle()
         coVerify { radioEnginePreference.setEngine(com.stash.core.data.radio.RadioEngineId.STASH) }
+    }
+
+    // -- Start radio right away, and the reach (2026-12-14) ----------------------------------
+
+    @Test
+    fun `Start radio right away is off until it is turned on, and turning it on is saved`() = runTest {
+        io.mockk.every { radioStartPreference.atOnce } returns flowOf(false)
+        val vm = newVm()
+        assertThat(vm.radioStartAtOnce.value).isFalse()
+
+        vm.onRadioStartAtOnceToggle(true)
+        advanceUntilIdle()
+
+        coVerify { radioStartPreference.setAtOnce(true) }
+    }
+
+    @Test
+    fun `the reach shows the saved choice and a new one is saved`() = runTest {
+        io.mockk.every { radioDepthPreference.depths } returns flowOf(com.stash.core.data.radio.v2.RadioDepth.FAR)
+        val vm = newVm()
+        backgroundScope.launch { vm.radioReach.collect {} }
+        advanceUntilIdle()
+        assertThat(vm.radioReach.value).isEqualTo(com.stash.core.data.radio.v2.RadioDepth.FAR)
+
+        vm.onRadioReachChange(com.stash.core.data.radio.v2.RadioDepth.CLOSE)
+        advanceUntilIdle()
+
+        coVerify { radioDepthPreference.setDepth(com.stash.core.data.radio.v2.RadioDepth.CLOSE) }
     }
 
     // -- Open Stash on (#428) ------------------------------------------------------------
