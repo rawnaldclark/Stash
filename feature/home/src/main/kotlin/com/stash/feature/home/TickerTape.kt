@@ -35,8 +35,8 @@ internal const val TICKER_APP = "android"
  * after the last one on a 60, 90 or 120 Hz screen, so the tape takes about 30 steps a second (about 1.3 dp each at
  * its speed) instead of one every frame. Every step redraws the whole Home screen, and the glass under the mini
  * player and the tab bar blurs it again. Measured on a Pixel 5 (90 Hz), on top of the phone sitting on its launcher:
- * a step every frame cost about 730 mA, about 45 steps a second about 190 mA, about 30 steps about 90 mA (2026-12-15).
- * A loop that wakes every frame without drawing still cost about 260 mA: the sleep is what saves it.
+ * a step every frame cost about 550 to 780 mA, about 30 steps a second about 0 to 160 mA (2026-12-15). A loop that
+ * wakes every frame without drawing still cost about 260 mA: the sleep is what saves it.
  */
 internal const val TAPE_STEP_WAIT_MS = 25L
 
