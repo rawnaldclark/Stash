@@ -1703,6 +1703,21 @@ interface TrackDao {
     )
     suspend fun markTuningFailed(id: Long, now: Long)
 
+    /**
+     * [updateTuning], only while the track has no measurement at all: a reading taken as the song played must not
+     * replace one of the whole file that landed first. The number of rows written (0 or 1).
+     */
+    @Query(
+        """
+        UPDATE tracks
+        SET tuning_cents = :cents,
+            tuning_confidence = :confidence,
+            tuning_measured_at = :now
+        WHERE id = :id AND tuning_measured_at IS NULL
+        """
+    )
+    suspend fun updateTuningIfUnmeasured(id: Long, cents: Float, confidence: Float, now: Long): Int
+
     /** Forgets a track's tuning, so it is measured again ("Measure again", or a replaced file). */
     @Query(
         """
