@@ -122,8 +122,12 @@ class FloatDspChainHeadroomTest {
             val a = tuned.run(x)
             val b = off.run(x)
             for (i in 0 until lag) assertThat(a[i]).isEqualTo(0f)
-            for (i in 0 until x.size - lag) {
-                assertWithMessage("frame $i with $settings").that(a[i + lag]).isEqualTo(b[i])
+            // Tuning off, the equaliser has the same limiter (its look-ahead in from the stream's start: the delay
+            // that stays is the stage's alone); with no equaliser, nothing.
+            val more = lag - off.latencyFrames
+            assertThat(more).isEqualTo(if (eq.enabled) STAGE_DELAY else lag)
+            for (i in 0 until x.size - more) {
+                assertWithMessage("frame $i with $settings").that(a[i + more]).isEqualTo(b[i])
             }
         }
     }
@@ -261,9 +265,10 @@ class FloatDspChainHeadroomTest {
     }
 
     @Test fun `the equaliser's boost goes through the same limiter while tuned - no clipping there either`() {
-        eq = EqState(enabled = true, preampDb = 12f)
+        eq = EqState(enabled = true, gainsDb = floatArrayOf(12f, 0f, 0f, 0f, 0f), bassBoostDb = 15f)
         val c = chain()
-        val y = c.run(tone(0.8f, seconds = 2.0))
-        assertThat(y.maxOf { abs(it) }).isAtMost(SoftLimiter.THRESHOLD)
+        val y = c.run(tone(0.8f, seconds = 2.0, hz = 60.0))
+        assertThat(y.maxOf { abs(it) }).isAtMost(LookAheadLimiter.CEILING)
+        assertThat(c.limitedFrames).isEqualTo(0L) // the equaliser's room kept it under: the limiter never had to act
     }
 }

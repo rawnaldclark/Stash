@@ -46,23 +46,26 @@ class FloatDspChainTest {
         assertThat(chain.isActive()).isFalse()
     }
 
-    @Test fun `a measured track activates loudness and the limiter`() {
+    @Test fun `a track loudness turns down is a gain alone - one that it lifts wants the limiter`() {
         loudness = loudness.copy(currentTrackGainDb = -6f)
-        val act = dspActivation(eq, loudness)
-        assertThat(act.loudness).isTrue()
-        assertThat(act.limiter).isTrue()
+        assertThat(dspActivation(eq, loudness).loudness).isTrue()
+        assertThat(dspActivation(eq, loudness).guard).isFalse()
+        loudness = loudness.copy(currentTrackGainDb = 3f)
+        assertThat(dspActivation(eq, loudness).guard).isTrue()
     }
 
-    @Test fun `plus 6 dB band at its centre frequency lifts a sine by about 6 dB`() {
+    @Test fun `plus 6 dB band at its centre frequency lifts a sine 6 dB over the rest - all of it played 7 dB down`() {
         eq = EqState(enabled = true, gainsDb = floatArrayOf(6f, 0f, 0f, 0f, 0f))
         val sr = 96_000
         chain.configure(sr, 2)
+        // The room: the curve's highest point (the band's 6 dB) plus 1.
+        assertThat(chain.preGainDb).isWithin(1e-3).of(-7.0)
         val input = sine(60.0, sr, sr, 2, amp = 0.1f)
         val out = input.copyOf()
         chain.process(out, sr)
         // Measure the second half (sample indices sr..2sr), after the filter has settled.
         val settled = db(rms(out, from = sr) / rms(input, from = sr))
-        assertThat(settled).isWithin(0.15).of(6.0)
+        assertThat(settled - chain.preGainDb).isWithin(0.15).of(6.0)
     }
 
     @Test fun `double precision filters stay accurate at 60 Hz on 192 kHz`() {
@@ -79,29 +82,34 @@ class FloatDspChainTest {
         assertThat(settled).isWithin(0.1).of(-9.0)
     }
 
-    @Test fun `bands above Nyquist are skipped instead of going unstable`() {
+    @Test fun `bands at or above 0_49 of the rate are skipped instead of going unstable`() {
         eq = EqState(enabled = true, gainsDb = floatArrayOf(0f, 0f, 0f, 0f, 12f))
-        val sr = 22_050 // 14 kHz is above Nyquist
+        val sr = 22_050 // 14 kHz is above 0.49 × 22 050
         chain.configure(sr, 1)
         val input = sine(1000.0, sr, sr, 1)
         val out = input.copyOf()
         chain.process(out, sr)
         assertThat(out.all { it.isFinite() }).isTrue()
-        assertThat(db(rms(out) / rms(input))).isWithin(0.01).of(0.0)
+        // No filter plays: what is left is the room, the same as every other song gets (13 dB for a 12 dB boost).
+        assertThat(chain.preGainDb).isWithin(1e-3).of(-13.0)
+        val half = sr / 2
+        assertThat(db(rms(out, from = half) / rms(input, from = half))).isWithin(0.01).of(chain.preGainDb)
     }
 
     @Test fun `bass shelf boosts lows and leaves highs`() {
         eq = EqState(enabled = true, bassBoostDb = 9f)
         val sr = 48_000
         chain.configure(sr, 2)
+        assertThat(chain.preGainDb).isWithin(1e-3).of(-10.0) // a shelf's highest point is its gain, at 0 Hz
         val low = sine(30.0, sr, sr * 2, 2, amp = 0.05f)
         val lowOut = low.copyOf().also { chain.process(it, sr * 2) }
         chain.reset()
         val high = sine(8000.0, sr, sr, 2, amp = 0.05f)
         val highOut = high.copyOf().also { chain.process(it, sr) }
         val lowGain = db(rms(lowOut.copyOfRange(sr, lowOut.size)) / rms(low.copyOfRange(sr, low.size)))
-        assertThat(lowGain).isWithin(0.5).of(9.0)
-        assertThat(db(rms(highOut) / rms(high))).isWithin(0.2).of(0.0)
+        assertThat(lowGain - chain.preGainDb).isWithin(0.5).of(9.0)
+        val half = sr / 2
+        assertThat(db(rms(highOut, from = half) / rms(high, from = half)) - chain.preGainDb).isWithin(0.2).of(0.0)
     }
 
     @Test fun `preamp ramps instead of stepping, then holds exactly`() {
@@ -112,7 +120,7 @@ class FloatDspChainTest {
         val dc = FloatArray(2 * 100) { 0.8f }
         chain.process(dc, 100)
         assertThat(dc[0]).isWithin(1e-4f).of(0.4f)
-        // Now move it: the change must glide over ~15 ms, not jump.
+        // Now move it: the change must glide over ~30 ms, not jump.
         eq = eq.copy(preampDb = 0f)
         val frames = sr / 20
         val ramp = FloatArray(2 * frames) { 0.4f }
@@ -138,48 +146,33 @@ class FloatDspChainTest {
         assertThat(input.all { it.isFinite() }).isTrue()
     }
 
-    @Test fun `limiter is the identity below threshold`() {
-        val lim = SoftLimiter().apply { configure(48_000) }
-        val s = sine(440.0, 48_000, 4800, 2, amp = 0.8f)
-        val copy = s.copyOf()
-        lim.process(s, 4800, 2)
-        assertThat(s).isEqualTo(copy)
-        assertThat(lim.isEngaged).isFalse()
-    }
-
-    @Test fun `soft clip is continuous at the knee and bounded`() {
-        val t = SoftLimiter.THRESHOLD
-        assertThat(SoftLimiter.softClip(t)).isEqualTo(t)
-        assertThat(SoftLimiter.softClip(t + 1e-4f)).isWithin(2e-4f).of(t + 1e-4f)
-        assertThat(SoftLimiter.softClip(50f)).isAtMost(SoftLimiter.CEILING)
-        assertThat(SoftLimiter.softClip(-50f)).isAtLeast(-SoftLimiter.CEILING)
-        assertThat(SoftLimiter.softClip(Float.MAX_VALUE)).isLessThan(1f)
-    }
-
-    @Test fun `no added latency - an impulse comes out on the same frame`() {
+    @Test fun `a cut adds no latency - an impulse comes out on the same frame`() {
         loudness = loudness.copy(currentTrackGainDb = -6f)
+        eq = EqState(enabled = true, preampDb = -3f)
         chain.configure(48_000, 1)
         val s = FloatArray(64).also { it[10] = 0.5f }
         chain.process(s, 64)
         val peakAt = s.indices.maxByOrNull { abs(s[it]) }
         assertThat(peakAt).isEqualTo(10)
+        assertThat(chain.latencyFrames).isEqualTo(0)
     }
 
     @Test fun `non-finite input is silenced, not propagated`() {
-        eq = EqState(enabled = true, preampDb = 3f)
+        eq = EqState(enabled = true, preampDb = -3f) // a gain alone: no filter or limiter to catch it
         chain.configure(48_000, 2)
         val s = floatArrayOf(Float.NaN, 0.1f, Float.POSITIVE_INFINITY, 0.1f)
         chain.process(s, 2)
         assertThat(s.all { it.isFinite() }).isTrue()
     }
 
-    @Test fun `biquad coefficients normalise and 0 dB is the identity`() {
-        val bank = BiquadBank(1, 1)
-        bank.setPeaking(0, 1000f, 0f, 1f, 48_000)
-        assertThat(bank.coefficients(0).toList()).containsExactly(1.0, 0.0, 0.0, 0.0, 0.0).inOrder()
+    @Test fun `a filter at 0 dB passes the signal bit for bit`() {
+        val bank = Biquads(1, 1)
+        val c = DoubleArray(5)
+        com.stash.core.media.equalizer.EqMath.coefficients(com.stash.core.media.equalizer.EqMath.Kind.PEAK, 1000.0, 1.0, 0.0, 48_000.0, c)
+        bank.set(0, c)
         val s = sine(440.0, 48_000, 256, 1)
         val copy = s.copyOf()
-        bank.process(s, 256)
+        bank.process(s, 0, 256)
         assertThat(s).isEqualTo(copy)
     }
 }

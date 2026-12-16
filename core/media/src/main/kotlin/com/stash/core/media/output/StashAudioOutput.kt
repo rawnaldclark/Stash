@@ -38,9 +38,12 @@ import java.nio.ByteOrder
  * 440 Hz, float in and out) the buffer goes straight to the AudioTrack,
  * untouched and uncopied.
  *
- * Frame accounting is exact (see [ConvertingWriter]). Only Tuning adds latency
- * (its pitch stage delays the audio by 200 ms, frames still 1:1), and only
- * while it is in the path, so this stage owns the consequences:
+ * Frame accounting is exact (see [ConvertingWriter]). Tuning adds latency (its
+ * pitch stage delays the audio by 200 ms, frames still 1:1), and so does the
+ * limiter's look-ahead (5 ms) while the equalizer or a loudness lift wants it
+ * (sliding in and out under a playing song, never stepping:
+ * [com.stash.core.media.equalizer.dsp.GuardStage]); only while they are in the
+ * path, so this stage owns the consequences:
  * - [getPositionUs] reports what is being heard, not what was written, so
  *   lyrics and Listen Together's drift measurement stay in time;
  * - [stop] (end of stream) feeds the stage that much silence so the last
@@ -201,6 +204,8 @@ class StashAudioOutput(
             )
         }
         framesWritten += (buffer.position() - before) / inFrameSize
+        // Frames went out without the chain: the stream has started, so a limiter wanted later glides its delay in.
+        if (!dspOn && buffer.position() > before) dsp.bypassed()
         publishTuning()
         return handled
     }

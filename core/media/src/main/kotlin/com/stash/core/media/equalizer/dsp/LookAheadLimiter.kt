@@ -8,14 +8,17 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * The limiter behind Tuning: it sees a peak coming and has the gain down by the time the peak arrives, so nothing
- * is clipped, and it looks between the samples, so what the DAC rebuilds stays under the ceiling too.
+ * The one limiter of the chain, behind Tuning and behind the equalizer, bass and loudness: it sees a peak coming and
+ * has the gain down by the time the peak arrives, so nothing is clipped, and it looks between the samples, so what
+ * the DAC rebuilds stays under the ceiling too.
  *
- * Why Tuning needs its own. A pitch shift that keeps the tempo moves every partial's phase, and a loud master is
- * loud because its peaks were flattened with the phases as they were: shifted, the peaks grow back. On real
- * masters that is 2 to 5 dB over where they were (true peak up to +5.8 dBFS on the loudest of the songs measured),
- * on every drum hit. [SoftLimiter] has no look-ahead: the first half millisecond of each of those goes through its
- * clipper, and its gain then dips and comes back over 80 ms, several times a second. That is the squash.
+ * Why a look-ahead. A pitch shift that keeps the tempo moves every partial's phase, and a loud master is loud
+ * because its peaks were flattened with the phases as they were: shifted, the peaks grow back. On real masters that
+ * is 2 to 5 dB over where they were (true peak up to +5.8 dBFS on the loudest of the songs measured), on every drum
+ * hit. The zero-latency limiter that was there before (a tanh soft clipper) let the first half millisecond of each
+ * of those through its clipper, and its gain then dipped and came back over 80 ms, several times a second. That was
+ * the squash. Behind the equalizer the room ([com.stash.core.media.equalizer.EqMath.preGainDb]) keeps the boosts
+ * under the ceiling, so there this limiter is a safety net that next to never acts.
  *
  * How this one works, per frame:
  *  1. the peak of the frame, all channels together, between the samples too ([OVERSAMPLE_UP_TO_HZ]);
@@ -79,6 +82,13 @@ internal class LookAheadLimiter {
     /** Frames still to be limited after `limit` went false: those already in the detector. */
     private var limitBehind = 0
 
+    /** Nothing is being reduced anywhere in reach: what comes out is what went in, delayed, bit for bit. */
+    val isAtRest: Boolean get() = atRest == REST
+
+    /** Frames that came out turned down since [configure] (tests: "the limiter stayed idle"). */
+    internal var reducedFrames = 0L
+        private set
+
     fun configure(sampleRate: Int, channels: Int) {
         this.channels = channels
         half = (sampleRate * LOOK_AHEAD_MS / 1000f / 2f).roundToInt().coerceAtLeast(2)
@@ -102,6 +112,7 @@ internal class LookAheadLimiter {
         fastRelease = coefficient(FAST_RELEASE_MS, sampleRate)
         slowAttack = coefficient(SLOW_ATTACK_MS, sampleRate)
         slowRelease = coefficient(SLOW_RELEASE_MS, sampleRate)
+        reducedFrames = 0L
         reset()
     }
 
@@ -135,8 +146,17 @@ internal class LookAheadLimiter {
      *   go as it would after one hit ([FAST_RELEASE_MS], the slow stage too: about half a second from a deep
      *   reduction) and the new frames are only turned down by it, never held to the ceiling; once it is all the
      *   way back they go through untouched, bit for bit.
+     * @param gains when given, the gain each frame came out with (1 at rest), from index 0: what a delay that is
+     *   still gliding into place applies to the frames it reads ([GuardStage]).
      */
-    fun process(samples: FloatArray, frames: Int, channels: Int, from: Int = 0, limit: Boolean = true) {
+    fun process(
+        samples: FloatArray,
+        frames: Int,
+        channels: Int,
+        from: Int = 0,
+        limit: Boolean = true,
+        gains: FloatArray? = null,
+    ) {
         if (channels != this.channels || delayFrames == 0) return
         var i = from * channels
         for (f in 0 until frames) {
@@ -187,6 +207,8 @@ internal class LookAheadLimiter {
                 gain = (sumB / half).toFloat().coerceAtMost(1f)
             }
             meanAt = (meanAt + 1) % half
+            if (gains != null) gains[f] = if (atRest == REST) 1f else gain
+            if (atRest != REST && gain < 1f) reducedFrames++
 
             val slot = lineAt / channels
             val clamp = lineLimited[slot]
@@ -284,8 +306,8 @@ internal class LookAheadLimiter {
     }
 
     companion object {
-        /** -1 dBFS, true peak: [SoftLimiter.THRESHOLD], so that limiter has nothing left to do behind this one. */
-        const val CEILING = SoftLimiter.THRESHOLD
+        /** −1 dBFS, true peak: the room the equalizer keeps ([com.stash.core.media.equalizer.EqMath.MARGIN_DB]). */
+        const val CEILING = 0.891f
 
         /**
          * How far ahead the peak is seen, and so how long the gain takes to come down: long enough that the dip
