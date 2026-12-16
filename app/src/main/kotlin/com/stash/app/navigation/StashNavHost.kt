@@ -96,8 +96,6 @@ fun StashNavHost(
     // LocalPostToCommunity over every screen and the player; the screens here open the picker.
     posting: CommunityPosting = rememberCommunityPosting(),
 ) {
-    // The Sound sheet (the equalizer), over whatever is showing: Settings' Equalizer rows open it in place.
-    val openSound = com.stash.core.ui.components.LocalOpenSound.current
     val host: CommunityHostViewModel = hiltViewModel()
     // Community turned off (spec §3: nothing Community anywhere): a tab can restore a Community screen it saved
     // while it was on, so leave any that's showing. null is "not read yet": a restored one stays until the switch is
@@ -161,6 +159,8 @@ private fun StashNavGraph(
     val playerSheet = LocalPlayerSheet.current
     // Sessions: the app's one Go live (GoLiveHost, in the scaffold).
     val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current
+    // The Sound sheet (the equalizer), over whatever is showing: Settings' Equalizer rows open it in place.
+    val openSound = com.stash.core.ui.components.LocalOpenSound.current
     NavHost(
         navController = navController,
         startDestination = startDestination,

@@ -28,7 +28,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -150,6 +154,7 @@ fun SoundSheet(viewModel: SoundViewModel, onDismiss: () -> Unit) {
     val surface = MaterialTheme.colorScheme.surface
     val hairline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val handle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f)
     // A hold never outlives the sheet.
     DisposableEffect(Unit) { onDispose { viewModel.setComparing(false) } }
     ModalBottomSheet(
@@ -157,14 +162,32 @@ fun SoundSheet(viewModel: SoundViewModel, onDismiss: () -> Unit) {
         sheetState = sheetState,
         shape = shape,
         containerColor = surface,
-        modifier = Modifier.border(1.dp, hairline, shape),
         dragHandle = {
+            // Full width: the sheet's top edge (a hairline along the top and into its two corners, the mockup's
+            // border-top), and the handle in the middle.
             Box(
                 Modifier
-                    .padding(top = 8.dp, bottom = 4.dp)
-                    .size(width = 36.dp, height = 4.dp)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f), RoundedCornerShape(2.dp)),
-            )
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val r = 24.dp.toPx()
+                        val half = 0.5.dp.toPx()
+                        val edge = Path().apply {
+                            moveTo(half, r)
+                            arcTo(Rect(half, half, 2 * r, 2 * r), 180f, 90f, false)
+                            lineTo(size.width - r, half)
+                            arcTo(Rect(size.width - 2 * r, half, size.width - half, 2 * r), 270f, 90f, false)
+                        }
+                        drawPath(edge, hairline, style = Stroke(1.dp.toPx()))
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .padding(top = 8.dp, bottom = 4.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .background(handle, RoundedCornerShape(2.dp)),
+                )
+            }
         },
         properties = sheetBarsFollow(surface),
     ) {
@@ -407,13 +430,32 @@ private fun CastingCard(device: String) {
 @Composable
 private fun LookChips(state: SoundUiState, onPick: (String) -> Unit, onRename: (Look) -> Unit, onDelete: (Look) -> Unit) {
     val groupLabel = stringResource(R.string.sound_looks)
+    // The chosen chip comes into view (a saved look sits past the built-in ones): on opening, and as it changes.
+    val list = rememberLazyListState()
+    val chosen = state.look?.let { id ->
+        EqLooks.builtIn.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+            ?: state.savedLooks.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(EqLooks.builtIn.size)
+    }
+    LaunchedEffect(chosen) {
+        val i = chosen ?: return@LaunchedEffect
+        val info = list.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == i }
+        val start = info.viewportStartOffset + info.beforeContentPadding
+        val end = info.viewportEndOffset - info.afterContentPadding
+        when {
+            item == null -> list.animateScrollToItem(i)
+            item.offset + item.size > end -> list.animateScrollBy((item.offset + item.size - end).toFloat())
+            item.offset < start -> list.animateScrollBy((item.offset - start).toFloat())
+        }
+    }
     LazyRow(
+        state = list,
         modifier = Modifier.fillMaxWidth().height(44.dp).semantics { contentDescription = groupLabel },
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(EqLooks.builtIn, key = { it.id }) { look ->
-            LookChip(name = builtInName(look), selected = state.look == look.id, onClick = { onPick(look.id) })
+            LookChip(name = builtInName(look), selected = state.look == look.id, onClick = { onPick(look.id) }, tag = "look_" + look.id)
         }
         items(state.savedLooks, key = { "saved:" + it.id }) { look ->
             var menu by remember { mutableStateOf(false) }
@@ -423,6 +465,7 @@ private fun LookChips(state: SoundUiState, onPick: (String) -> Unit, onRename: (
                     selected = state.look == look.id,
                     onClick = { onPick(look.id) },
                     onLongClick = { menu = true },
+                    tag = "look_" + look.id,
                 )
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.sound_rename)) }, onClick = { menu = false; onRename(look) })
@@ -446,7 +489,7 @@ private fun builtInName(look: Look): String = when (look.id) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LookChip(name: String, selected: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+private fun LookChip(name: String, selected: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, tag: String) {
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
     val shape = RoundedCornerShape(22.dp)
@@ -458,6 +501,7 @@ private fun LookChip(name: String, selected: Boolean, onClick: () -> Unit, onLon
             .border(1.dp, if (selected) primary.copy(alpha = 0.75f) else onSurface.copy(alpha = 0.1f), shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, role = Role.Button)
             .semantics { this.selected = selected }
+            .testTag(tag)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {

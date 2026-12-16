@@ -50,7 +50,7 @@ class SoundViewModelTest {
         coEvery { store.read() } returns saved
         gate = EqDacGate(store)
         controller = EqController(store, migration, gate)
-        controller.awaitInit()
+        advanceUntilIdle() // its first read, on the test's Main
         return SoundViewModel(controller, gate, castDevices).also { advanceUntilIdle() }
     }
 
