@@ -141,7 +141,7 @@ class RoomMirrorLibrary internal constructor(
         }
     }
 
-    override suspend fun likeServices(): Set<String> = io { LikeOrigins.originsIn(dao.likeServices().filterNotNull()).toSet() }
+    override suspend fun likeServices(): Set<String> = io { LikeOrigins.originsIn(dao.likeServices()).toSet() }
 
     override suspend fun setLikes(on: List<WireSong>, off: List<WireSong>, at: Long): LikeWrite = io {
         val newLikes = ArrayList<Pair<WireSong, Long>>()

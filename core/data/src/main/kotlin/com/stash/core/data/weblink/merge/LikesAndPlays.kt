@@ -162,8 +162,8 @@ object LikesMerge {
         base: List<LikeRec<S>>,
         liked: List<LikedSong<S>>,
         at: Hlc,
-        resend: (S) -> Boolean = { false },
         owns: Set<String>? = null,
+        resend: (S) -> Boolean = { false },
     ): List<LikeRec<S>> {
         val index = SongIndex.of(base.mapIndexed { i, r -> r.s to i })
         val seen = BooleanArray(base.size)

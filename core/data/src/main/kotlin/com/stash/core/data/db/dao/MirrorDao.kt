@@ -66,7 +66,7 @@ interface MirrorDao {
 
     /**
      * The services whose Liked Songs list this phone syncs (sync-v1 §7.1 rule 7, `owns`): one row per Spotify, YouTube Music or
-     * SoundCloud Liked Songs playlist here, as `spotify`, `youtube`, `soundcloud` (null for another source). The same lists, read
+     * SoundCloud Liked Songs playlist here, as `spotify`, `youtube`, `soundcloud` (another source is left out). The same lists, read
      * the same way, as [likes] and [WebLibraryExportDao.likePlaces] read: a list here, active or not, is one this phone speaks for.
      */
     @Query(
@@ -74,12 +74,12 @@ interface MirrorDao {
         SELECT DISTINCT CASE
             WHEN p.source = 'SPOTIFY' THEN 'spotify'
             WHEN p.source = 'YOUTUBE' THEN 'youtube'
-            WHEN p.source = 'SOUNDCLOUD' THEN 'soundcloud'
+            ELSE 'soundcloud'
         END AS place
-        FROM playlists p WHERE p.type = 'LIKED_SONGS'
+        FROM playlists p WHERE p.type = 'LIKED_SONGS' AND p.source IN ('SPOTIFY', 'YOUTUBE', 'SOUNDCLOUD')
         """,
     )
-    suspend fun likeServices(): List<String?>
+    suspend fun likeServices(): List<String>
 
     /** This phone's own plays (never one from another device) that started at or after [since], newest first. */
     @Query(

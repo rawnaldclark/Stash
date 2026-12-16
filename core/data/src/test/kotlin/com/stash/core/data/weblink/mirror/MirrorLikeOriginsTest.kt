@@ -224,9 +224,10 @@ class MirrorLikeOriginsTest {
         val held = record().view
         val laterAt = web.at()
         web.post(MirrorOp.Like(song("Later"), true, laterAt))
-        // An old app writes the snapshot at the head (past this phone's position): its likes without origins.
+        // An old app writes the snapshot at the head (past this phone's position): its likes without origins, the rest as it was.
         webSnapshot { upto ->
-            MirrorState(upto, held.likes.map { MirrorState.StateLike(it.s, it.on, it.at) } + MirrorState.StateLike(song("Later"), true, laterAt))
+            val st = MirrorView.stateOf(held, upto)
+            st.copy(likes = st.likes.map { it.copy(likedOn = null) } + MirrorState.StateLike(song("Later"), true, laterAt))
         }
         assertThat(run()).isEqualTo(MirrorRun.Done)
         val r = record()

@@ -809,7 +809,7 @@ class MirrorEngine internal constructor(
      */
     private suspend fun pendingLikes(c: Ctx): SongIndex<Boolean>? {
         if (!joinedNow(c, Kind.LIKES) || !c.cfg.likes.dir.phoneSends) return null
-        val diff = LikesMerge.diff(likeRecs(c.r), carriedLikes(c, lib.likes()), Hlc(0, 0, c.me), resendFn(c), owns())
+        val diff = LikesMerge.diff(likeRecs(c.r), carriedLikes(c, lib.likes()), Hlc(0, 0, c.me), owns(), resendFn(c))
         val base = baseIndex(c)
         val changed = diff.filter { op ->
             val b = base.find(op.s)
@@ -2109,7 +2109,7 @@ class MirrorEngine internal constructor(
             // With origins (sync-v1 §7.1 rule 6): a song whose origins here aren't its base record's goes again, still liked. The
             // first run after origins came sends this phone's earlier service-only likes once more with them (the relabel): likes,
             // never counted by the hold below, cut into batches by [send] as any push is, and in the base once each batch lands.
-            var likeOps = LikesMerge.diff(likeRecs(r), liked, at, resendFn(c), owns())
+            var likeOps = LikesMerge.diff(likeRecs(r), liked, at, owns(), resendFn(c))
             // One run that would remove a big part of the likes is held for the listener to confirm (N7).
             val offs = likeOps.count { !it.on }
             val offsExternal = if (withdrawn == null) 0 else likeOps.count { !it.on && withdrawn.has(it.s) }
