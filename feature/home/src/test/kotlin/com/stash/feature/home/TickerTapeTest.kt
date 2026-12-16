@@ -115,4 +115,30 @@ class TickerTapeTest {
     fun `a zero cadence falls back to the default`() {
         assertThat(resolveTickerLines(null, 0, builtIn, "2026-12-12").every).isEqualTo(ANNOUNCEMENT_EVERY)
     }
+
+    /**
+     * The tape's loop: a step on a frame (the callback runs [lateMs] after the frame), then a sleep of
+     * [TAPE_STEP_WAIT_MS], then a step on the first frame after it. Steps a second over 10 s, on a screen refreshing
+     * [hz] times a second.
+     */
+    private fun stepsPerSecond(hz: Double, lateMs: Double): Double {
+        val frame = 1000.0 / hz
+        var at = 0.0
+        var steps = 0
+        while (at < 10_000.0) {
+            val awake = at + lateMs + TAPE_STEP_WAIT_MS
+            at = Math.ceil(awake / frame) * frame
+            steps++
+        }
+        return steps / 10.0
+    }
+
+    @Test
+    fun `the tape takes about 30 steps a second on common screens, not one every frame`() {
+        for (hz in listOf(60.0, 90.0, 120.0, 144.0)) {
+            for (late in listOf(0.5, 2.0, 4.0)) {
+                assertThat(stepsPerSecond(hz, late)).isIn(com.google.common.collect.Range.closed(24.0, 41.0))
+            }
+        }
+    }
 }
