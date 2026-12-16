@@ -231,6 +231,7 @@ class TidalClient @Inject constructor(
                         return@withContext TidalLookup.NoMatch
                     }
                     val (t, conf) = best
+                    t.album?.takeIf { it.isNotBlank() }?.let { rememberAlbum(t.id, it) }
                     AddonRefEntity(
                         addonId = REFS_ADDON_ID,
                         songKey = key,
@@ -414,7 +415,51 @@ class TidalClient @Inject constructor(
             confidence = match.confidence,
             trackId = match.remoteId,
             codec = if (aac) "aac" else "flac",
+            catalog = catalogOf(match),
         )
+    }
+
+    /**
+     * What Tidal says [match] is: the title, artist and cover the match was cached with (the
+     * server puts Tidal's version into the title), and the album when this session's search found
+     * it ([albums]). Null for a miss, and for a match kept without a title.
+     */
+    private fun catalogOf(match: AddonRefEntity): com.stash.core.model.CatalogDetails? {
+        val id = match.remoteId ?: return null
+        return com.stash.core.model.CatalogDetails.of(match.title, match.artist, albumOf(id), match.artwork)
+    }
+
+    /**
+     * The albums of this session's matches, by Tidal id. The cached match has no album column, and
+     * adding one is a schema change this is not worth: a match read back from the cache in a later
+     * session shows the row's album instead.
+     */
+    private val albums = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > ALBUMS_KEPT
+    }
+
+    private fun rememberAlbum(id: String, album: String) = synchronized(albums) { albums[id] = album }
+    private fun albumOf(id: String): String? = synchronized(albums) { albums[id] }
+
+    /**
+     * The match already cached for [query], without asking any server and without spending any
+     * allowance: what Tidal said this song is the last time it was matched (within
+     * [MATCH_TTL_MS]). Null when a lookup now would not come back with a stream whatever the
+     * server says ([lookup]'s steps 1 to 3: the pool busy, a cached miss for the mode asked,
+     * [allowAac] as [lookup] takes it, or the day's allowance spent), when nothing is cached, and
+     * when the match was kept without a title.
+     *
+     * For showing a song's Tidal title and cover the moment it starts, before its stream has
+     * been found; whether Tidal will be asked at all is the caller's to judge.
+     */
+    suspend fun cachedMatch(query: TrackQuery, allowAac: Boolean = false): com.stash.core.model.CatalogDetails? {
+        val now = nowMs()
+        if (now < busyUntilMs) return null
+        if (quota.isSpent() && !wires.ownServerSet()) return null
+        val row = readCache(cacheKey(query)) ?: return null
+        if (row.remoteId == null || now - row.resolvedAt >= MATCH_TTL_MS) return null
+        if (cachedMiss(row, allowAac, now)) return null
+        return catalogOf(row)
     }
 
     /**
@@ -489,6 +534,8 @@ class TidalClient @Inject constructor(
          */
         const val MIN_RETRY_AFTER_MS = 30_000L
         const val MAX_RETRY_AFTER_MS = 60 * 60_000L
+        /** How many matches' albums are remembered for the session ([albums]). */
+        const val ALBUMS_KEPT = 512
         /** Duration bucket for the title key: a few seconds' drift between catalogs is one song. */
         const val DURATION_BUCKET_S = 10L
 

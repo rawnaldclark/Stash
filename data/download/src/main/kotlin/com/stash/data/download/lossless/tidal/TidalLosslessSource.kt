@@ -125,6 +125,7 @@ class TidalLosslessSource internal constructor(
             sourceTrackId = stream.trackId,
             coverArtUrl = stream.coverArtUrl,
             isDash = stream.isDash,
+            catalog = stream.catalog,
         )
     }
 

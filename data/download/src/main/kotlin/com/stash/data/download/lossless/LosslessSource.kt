@@ -306,6 +306,15 @@ data class SourceResult(
      * never fetched ([LosslessUrlDownloader] moves the engine's file instead).
      */
     val mornyeKeep: MornyeKeep? = null,
+
+    /**
+     * What the catalog this match came from says the recording is: its title (version words and
+     * all), artist, album when it said, and cover. Set by Tidal, the user's own Qobuz and an
+     * official add-on; null from any other source (an unofficial add-on gives none, by the rule
+     * that keeps its cover out). The download writes them into the file's tags and embeds that
+     * cover, so the file says what its audio is; the row's own words are left alone.
+     */
+    val catalog: com.stash.core.model.CatalogDetails? = null,
 )
 
 /** Which song of which Mornye extension to keep, and the quality range asked for. */

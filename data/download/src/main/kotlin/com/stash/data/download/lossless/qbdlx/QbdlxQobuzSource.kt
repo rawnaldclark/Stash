@@ -149,6 +149,7 @@ class QbdlxQobuzSource @Inject constructor(
             confidence = conf,
             sourceTrackId = track.id.toString(),
             coverArtUrl = art,
+            catalog = catalogOf(track, art),
         )
     }
 
@@ -199,5 +200,27 @@ class QbdlxQobuzSource @Inject constructor(
     companion object {
         const val SOURCE_ID = "qbdlx_qobuz"
         private const val TAG = "QbdlxSource" // no "Qobuz" — keeps the source out of shared logcat diagnostics
+
+        /**
+         * What Qobuz says [track] is. Qobuz keeps a recording's version out of its title
+         * ([QbdlxTrack.version]: "Live", "Remastered 2011", "Acoustic"), so it is put back as Qobuz
+         * itself shows it, "Title (Version)": the version is part of which recording this is, and
+         * must never be dropped from what is shown.
+         */
+        internal fun catalogOf(track: QbdlxTrack, art: String?): com.stash.core.model.CatalogDetails? =
+            com.stash.core.model.CatalogDetails.of(
+                title = titleWithVersion(track.title, track.version),
+                artist = track.performer?.name,
+                album = track.album?.title,
+                coverArtUrl = art,
+            )
+
+        /** [title] with Qobuz's separate [version] in brackets after it, unless the title already says it. */
+        internal fun titleWithVersion(title: String, version: String?): String {
+            val t = title.trim()
+            val v = version?.trim().orEmpty()
+            if (t.isEmpty() || v.isEmpty() || t.contains(v, ignoreCase = true)) return t
+            return "$t ($v)"
+        }
     }
 }

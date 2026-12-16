@@ -310,6 +310,26 @@ class StreamSourceRegistry internal constructor(
         resolveOnce(track, allowYouTube = false, allowYtDlp = true, speculative = false, secondAsk = true)
 
     /**
+     * What Tidal's cached match says [track] is, when a play of it now would ask the Tidal rung:
+     * free to read (no request, none of the daily allowance), for showing a song matched before
+     * by its Tidal title and cover as it starts, before its stream is found. Null when Tidal would
+     * not be asked or would not answer as things stand: a test toggle forcing another source, the
+     * Lossless switch off, Data saver applying, Tidal switched off or not set up, its pool busy,
+     * the day's allowance spent, nothing cached, or a cached miss ([TidalStreamResolver.cachedCatalog]).
+     *
+     * A guess, never the truth: a source ahead of Tidal in the play order may answer first, and
+     * Tidal may fail when asked. What the song really plays is told when its stream opens, and
+     * what is shown follows that ([PlayingAsKeeper]).
+     */
+    suspend fun cachedCatalog(track: TrackEntity): com.stash.core.model.CatalogDetails? {
+        if (streamingPreference.isForceQbdlxOnly() || streamingPreference.isForceYouTubeFallback()) return null
+        if (!losslessPrefs.enabledNow()) return null
+        if (qualityPolicy?.dataSaverApplies() == true) return null
+        if (playOrder?.switchedOffNow()?.contains(PlayOrder.TIDAL) == true) return null
+        return tidal?.cachedCatalog(track)
+    }
+
+    /**
      * Shared scope for in-flight resolves. Mirrors
      * [com.stash.data.download.preview.PreviewUrlExtractor]'s `extractorScope`
      * deliberately: a resolve has to outlive any ONE caller's cancellation, or

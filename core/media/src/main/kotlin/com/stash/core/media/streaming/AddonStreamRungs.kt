@@ -177,7 +177,7 @@ class AddonStreamRung internal constructor(
             Log.d(TAG, "$name answer needs request headers; not played yet")
             return null
         }
-        val url = toStreamUrl(info, streamed.ref.artwork, name) ?: run {
+        val url = toStreamUrl(info, streamed.ref.artwork, name)?.copy(catalog = streamed.ref.catalog) ?: run {
             Log.d(TAG, "$name answer has already expired; not played")
             return null
         }
