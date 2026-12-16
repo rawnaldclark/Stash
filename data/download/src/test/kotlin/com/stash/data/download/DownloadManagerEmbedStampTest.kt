@@ -399,4 +399,77 @@ class DownloadManagerEmbedStampTest {
         coVerify(exactly = 1) { trackDao.setAlbumArtPath(42L, keptPath) }
         coVerify(exactly = 0) { trackDao.setMetadataEmbeddedAt(any(), any()) }
     }
+
+    // ---- a download from a trusted catalog: its own tags and cover in the file ----
+
+    private val catalog = com.stash.core.model.CatalogDetails("Sample (Remastered 2011)", "Sample Artist", "Sample Album", "https://catalog/cover.jpg")
+
+    /** A lossless match that says what it is ([catalog]); the finalizer answers [result]. Returns the catalog tags it was handed. */
+    private fun arrangeCatalogLossless(
+        result: TrackFinalizer.FinalizeResult,
+        row: com.stash.core.data.db.entity.TrackEntity,
+        details: com.stash.core.model.CatalogDetails? = catalog,
+    ): Pair<io.mockk.CapturingSlot<Track>, MutableList<com.stash.data.download.files.CatalogFileTags?>> {
+        val tempDir = File.createTempFile("tmp", "").apply { delete(); mkdirs() }
+        coEvery { fileOrganizer.getTempDir() } returns tempDir
+        coEvery { trackDao.getById(42L) } returns row
+        coEvery { losslessRegistry.resolve(any()) } returns
+            stubSourceResult(tempDir).copy(coverArtUrl = "https://catalog/cover.jpg", catalog = details)
+        coEvery { losslessUrlDownloader.download(any(), any(), any()) } answers {
+            Result.success(secondArg<File>().apply { parentFile?.mkdirs(); writeText("fake-flac-bytes") })
+        }
+        val finalizedTrack = slot<Track>()
+        val tags = mutableListOf<com.stash.data.download.files.CatalogFileTags?>()
+        coEvery { trackFinalizer.finalizeFile(any(), capture(finalizedTrack), any(), any(), any()) } answers {
+            tags += arg<com.stash.data.download.files.CatalogFileTags?>(4)
+            result
+        }
+        return finalizedTrack to tags
+    }
+
+    private val youTubeRow = com.stash.core.data.db.entity.TrackEntity(
+        id = 42L, title = "Sample Artist - Sample (Official Video)", artist = "SampleVEVO", album = "",
+        albumArtUrl = "https://i.ytimg.com/vi/abc/maxresdefault.jpg",
+    )
+
+    @Test
+    fun `a lossless download from a catalog hands the finalizer the catalog's tags, under the source's name`() = runTest {
+        val (finalizedTrack, tags) = arrangeCatalogLossless(TrackFinalizer.FinalizeResult.Success(committedFlac, meta = null, keptArtPath = keptPath), youTubeRow)
+        val sourceId = stubSourceResult(File(".")).sourceId
+
+        val result = newSubject(recorder()).tryLosslessDownload(stubTrack().copy(title = youTubeRow.title, artist = youTubeRow.artist))
+
+        assertTrue("expected Success, got $result", result is TrackDownloadResult.Success)
+        assertEquals(listOf<com.stash.data.download.files.CatalogFileTags?>(com.stash.data.download.files.CatalogFileTags(sourceId, catalog)), tags)
+        // The row's own words still name the file's place in the library: the row is not renamed.
+        assertEquals(youTubeRow.title, finalizedTrack.captured.title)
+        assertEquals(youTubeRow.artist, finalizedTrack.captured.artist)
+    }
+
+    @Test
+    fun `a match that came with no catalog details is finalized from its row, as before`() = runTest {
+        val (_, tags) = arrangeCatalogLossless(TrackFinalizer.FinalizeResult.Success(committedFlac, meta = null), youTubeRow, details = null)
+
+        newSubject(recorder()).tryLosslessDownload(stubTrack())
+
+        assertEquals(listOf<com.stash.data.download.files.CatalogFileTags?>(null), tags)
+    }
+
+    @Test
+    fun `a FLAC upgrade of a song first downloaded from YouTube replaces its kept video frame and its cover address`() = runTest {
+        // The song as its YouTube download left it: the video's frame kept on the phone, the thumbnail as its address.
+        val downloaded = youTubeRow.copy(
+            isDownloaded = true, filePath = "/library/SampleVEVO/Sample.opus", fileFormat = "opus",
+            albumArtPath = "/data/files/downloaded_art/art_frame.jpg",
+        )
+        arrangeCatalogLossless(TrackFinalizer.FinalizeResult.Success(committedFlac, meta = null, keptArtPath = keptPath), downloaded)
+
+        val result = newSubject(recorder()).tryLosslessDownload(stubTrack(), forced = true)
+
+        assertTrue("expected Success, got $result", result is TrackDownloadResult.Success)
+        // The cover the FLAC embedded (the catalog's: see TrackFinalizerTest) is recorded over the old frame...
+        coVerify(exactly = 1) { trackDao.setAlbumArtPath(42L, keptPath) }
+        // ...and the row's address becomes the catalog's cover, so lists and the next sync's rule see an album cover.
+        coVerify(exactly = 1) { trackDao.updateAlbumArtUrl(42L, "https://catalog/cover.jpg") }
+    }
 }

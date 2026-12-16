@@ -69,6 +69,9 @@ class MetadataEmbedder @Inject constructor(
     /** Test seam: the ffmpeg binary to run (the app's bundled one; a test points it at a real ffmpeg). */
     internal var ffmpegBinary: () -> File? = { resolveFfmpegBinary() }
 
+    /** Test seam: the catalog tags a file already carries ([FlacCatalogTagReader]). */
+    internal var readCatalogTags: (File) -> CatalogFileTags? = FlacCatalogTagReader::read
+
     /**
      * @param patient true for a background re-tag nobody waits on ([MetadataBackfillWorker]): the
      *   catalogue lookup may wait for its turn. A download in flight leaves it false and never
@@ -81,13 +84,25 @@ class MetadataEmbedder @Inject constructor(
         patient: Boolean = false,
     ): File = embedMetadataReporting(audioFile, track, albumArtFile, patient).file
 
-    /** [embedMetadata], and whether the catalogue was too busy to be asked (see [EmbedReport.lookupBusy]). */
+    /**
+     * [embedMetadata], and whether the catalogue was too busy to be asked (see [EmbedReport.lookupBusy]).
+     *
+     * @param catalog the tags of a download from a trusted catalog ([CatalogFileTags]): the file
+     *   gets that catalog's title, artist and album in place of [track]'s, and, in a FLAC, the mark
+     *   that says so. Null for every other tag pass; a FLAC that already carries the mark then
+     *   keeps its catalog tags (they are read back and written again), so a later pass over the
+     *   file (an owed catalogue lookup, the background re-tag) never puts the row's words over them.
+     */
     suspend fun embedMetadataReporting(
         audioFile: File,
         track: Track,
         albumArtFile: File? = null,
         patient: Boolean = false,
+        catalog: CatalogFileTags? = null,
     ): EmbedReport = withContext(Dispatchers.IO) {
+        val catalogTags = catalog ?: runCatching { readCatalogTags(audioFile) }.getOrNull()
+        // What the file is tagged with: the catalog's words over the row's, for a file from a catalog.
+        val tagTrack = catalogTags?.over(track) ?: track
         val outputFile = File(
             audioFile.parent,
             "${audioFile.nameWithoutExtension}_tagged.${audioFile.extension}",
@@ -98,7 +113,7 @@ class MetadataEmbedder @Inject constructor(
 
         // The catalogue lookup is the one place before ffmpeg where a cancel can land (it suspends),
         // so it runs before anything is written to disk: a cancelled download leaves no sidecar.
-        val asked = extraTagsFor(audioFile, track, patient)
+        val asked = extraTagsFor(audioFile, tagTrack, patient)
         val extra = asked.tags
 
         // The background pass is only here for the lookup: when the catalogue still can't answer, the file is left as it is.
@@ -134,9 +149,10 @@ class MetadataEmbedder @Inject constructor(
             opusPictureMetadataFile = prepareOpusPictureMetadataFile(audioFile, outputFile, art)
 
             val args = buildFfmpegArgs(
-                audioFile, outputFile, track, art, appVersion,
+                audioFile, outputFile, tagTrack, art, appVersion,
                 opusPictureMetadataFile = opusPictureMetadataFile,
                 extraTags = extra,
+                catalogSource = catalogTags?.source,
             )
             val ffmpegPath = ffmpegBinary()
                 ?: throw IOException("ffmpeg binary not found")
@@ -438,6 +454,12 @@ class MetadataEmbedder @Inject constructor(
             appVersion: AppVersionProvider,
             opusPictureMetadataFile: File? = null,
             extraTags: ExtraTags? = null,
+            /**
+             * The source of a file tagged from a trusted catalog ([CatalogFileTags.source]): written as
+             * the [com.stash.core.model.CatalogDisplay.FILE_TAG] comment of a FLAC, which marks the
+             * title, artist and album above as that catalog's own. No other container takes the mark.
+             */
+            catalogSource: String? = null,
         ): List<String> = buildList {
             add("-i"); add(audioFile.absolutePath)
 
@@ -524,6 +546,10 @@ class MetadataEmbedder @Inject constructor(
             }
 
             add(tagFlag); add("ENCODER=Stash ${appVersion.versionName}")
+
+            if (!catalogSource.isNullOrBlank() && CatalogFileTags.marks(outputExt)) {
+                add(tagFlag); add("${com.stash.core.model.CatalogDisplay.FILE_TAG}=${sanitize(catalogSource)}")
+            }
 
             // Opus / Ogg cover art: build a FLAC Picture block from the JPEG
             // bytes, base64-encode it (NO_WRAP — ffmpeg's metadata value parser

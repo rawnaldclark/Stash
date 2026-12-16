@@ -274,4 +274,66 @@ class MetadataEmbedderRealFfmpegTest {
         assertEquals("$all", listOf("Radiohead"), all.filter { it.first == "artist" }.map { it.second })
         assertEquals(0, videoStreams(webm))
     }
+
+    // ---- a download from a trusted catalog: the catalog's tags and the mark, through the real ffmpeg ----
+
+    private val youTubeRow = Track(id = 0, title = "Radiohead - Idioteque (Official Video)", artist = "RadioheadVEVO", album = "")
+    private val tidal = CatalogFileTags("tidal", com.stash.core.model.CatalogDetails("Idioteque", "Radiohead", "Kid A"))
+
+    private fun List<Pair<String, String>>.of(key: String) = filter { it.first == key }.map { it.second }
+
+    @Test fun `a FLAC from a catalog carries the catalog's tags, its cover and the mark, and the mark reads back`() = runBlocking {
+        val file = source("flac", "flac")
+        val art = jpeg()
+
+        embedder().embedMetadataReporting(file, youTubeRow, art, catalog = tidal)
+
+        val all = tags(file)
+        assertEquals("$all", listOf("Idioteque"), all.of("title"))
+        assertEquals("$all", listOf("Radiohead"), all.of("artist"))
+        assertEquals("$all", listOf("Kid A"), all.of("album"))
+        assertEquals("$all", listOf("tidal"), all.of("stash_catalog"))
+        assertFalse("none of the row's words are in the file: $all", all.any { "Official Video" in it.second || "VEVO" in it.second })
+        assertTrue("the cover is in the file", coverOf(file)?.contentEquals(art.readBytes()) == true)
+        // The app's own reader finds the mark in what ffmpeg wrote, with the picture block in the file.
+        assertEquals(tidal, FlacCatalogTagReader.read(file))
+    }
+
+    @Test fun `a later tag pass over a marked FLAC keeps the catalog's tags and the mark`() = runBlocking {
+        val embedder = embedder()
+        val file = source("flac", "flac")
+        val art = jpeg()
+        embedder.embedMetadataReporting(file, youTubeRow, art, catalog = tidal)
+
+        // The background re-tag and an owed catalogue lookup tag from the row, with no catalog in hand.
+        embedder.embedMetadata(file, youTubeRow.copy(title = "The row's words, changed since"), null)
+
+        val all = tags(file)
+        assertEquals("$all", listOf("Idioteque"), all.of("title"))
+        assertEquals("$all", listOf("Radiohead"), all.of("artist"))
+        assertEquals("$all", listOf("tidal"), all.of("stash_catalog"))
+        assertEquals(tidal, FlacCatalogTagReader.read(file))
+        assertTrue("the cover stays", coverOf(file)?.contentEquals(art.readBytes()) == true)
+    }
+
+    @Test fun `a FLAC tagged from its row carries no mark`() = runBlocking {
+        val file = source("flac", "flac")
+
+        embedder().embedMetadata(file, track, null)
+
+        assertEquals(emptyList<String>(), tags(file).of("stash_catalog"))
+        assertEquals(null, FlacCatalogTagReader.read(file))
+    }
+
+    @Test fun `an M4A from a catalog (Tidal's AAC) gets the catalog's tags, and no mark`() = runBlocking {
+        val file = source("m4a", "aac")
+
+        embedder().embedMetadataReporting(file, youTubeRow, null, catalog = tidal)
+
+        val all = tags(file)
+        assertEquals("$all", listOf("Idioteque"), all.of("title"))
+        assertEquals("$all", listOf("Radiohead"), all.of("artist"))
+        assertEquals("$all", listOf("Kid A"), all.of("album"))
+        assertEquals("$all", emptyList<String>(), all.of("stash_catalog"))
+    }
 }

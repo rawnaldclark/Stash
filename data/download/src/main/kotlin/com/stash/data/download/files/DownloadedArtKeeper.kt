@@ -1,11 +1,13 @@
 package com.stash.data.download.files
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.util.Log
+import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.common.MeteredNetwork
 import com.stash.core.data.db.dao.AlbumArtPathChange
 import com.stash.core.data.db.dao.DownloadedArtRow
@@ -83,6 +85,17 @@ import javax.inject.Singleton
  * song's). Otherwise it reads only the songs with no cover file, as every later pass does. The start
  * also deletes the kept covers no song records any more ([SWEEP_MIN_AGE_MS]): a song deleted by a
  * sweep that doesn't look at covers leaves its cover behind.
+ *
+ * The repair of video frames: a song first downloaded from YouTube kept the video's frame as its
+ * cover, and kept it when its row got an album cover since (a lossless match while it streamed, a
+ * FLAC upgrade before Dec 2026, a sync). Once per start, after the walk above has nothing left, the
+ * songs that keep a cover and whose cover address is NOT a YouTube thumbnail are read in pages
+ * ([TrackDao.downloadedArtToRepairAfter]); a kept picture shaped like a video frame
+ * ([PictureSize.isVideoFrame], read from the file's header, once per file) is replaced by the cover
+ * at the row's address: the copy [AlbumArtCache] has, else a fetch on a network that isn't metered
+ * (the phone already has a picture: the rule of rung 4). Nothing is looked up, no catalog is asked
+ * and no audio file is touched. It shares the pass's [looksPerPass] and goes on from where it
+ * stopped; a song it couldn't repair for want of such a network is looked at again at the next start.
  */
 @Singleton
 class DownloadedArtKeeper internal constructor(
@@ -126,6 +139,12 @@ class DownloadedArtKeeper internal constructor(
 
         /** The cover at [url], fetched as a download fetches it; null when that fails. */
         suspend fun fetched(trackId: Long, url: String): ByteArray?
+
+        /** The size of the picture in [file], read from its header alone; null when it can't be told. */
+        fun sizeOf(file: File): PictureSize? = null
+
+        /** The size of the picture in [bytes], read from its header alone; null when it can't be told. */
+        fun sizeOf(bytes: ByteArray): PictureSize? = null
     }
 
     /**
@@ -153,6 +172,9 @@ class DownloadedArtKeeper internal constructor(
     /** The last pass stopped before the end of its walk, or asked for another: the loop runs one more after the gap. */
     @Volatile
     private var more = false
+
+    /** Where the repair of video frames stopped (the last id it looked at); [REPAIR_DONE] once it has read every song this start. */
+    private var repairCursor = 0L
 
     /** Runs a pass shortly after start, then after downloads land or a connection comes back (see the class doc). Returns at once. */
     fun start(scope: CoroutineScope) {
@@ -209,7 +231,8 @@ class DownloadedArtKeeper internal constructor(
             walkEveryRow = everyRowDue == true
             rewalk = false
         }
-        val walked = walk(walkEveryRow, cursor)
+        val budget = Budget(looksPerPass)
+        val walked = walk(walkEveryRow, cursor, budget)
         val stoppedAfter = walked.stoppedAfter
         if (stoppedAfter != null) {
             cursor = stoppedAfter
@@ -222,7 +245,16 @@ class DownloadedArtKeeper internal constructor(
         if (walked.written > 0) {
             Log.i(TAG, "kept the covers of ${walked.written} downloaded song(s) on the phone (every song: $walkEveryRow)")
         }
-        walked.written
+        // The repair of video frames, with what the pass has left to spend, once the walk has nothing left.
+        var repaired = 0
+        if (stoppedAfter == null && repairCursor != REPAIR_DONE) {
+            val repair = repairWalk(repairCursor, budget)
+            repaired = repair.written
+            repairCursor = repair.stoppedAfter ?: REPAIR_DONE
+            if (repair.stoppedAfter != null) more = true
+            if (repaired > 0) Log.i(TAG, "replaced the kept video frame of $repaired downloaded song(s) with their album cover")
+        }
+        walked.written + repaired
     }
 
     /**
@@ -258,11 +290,10 @@ class DownloadedArtKeeper internal constructor(
         }
     }
 
-    private suspend fun walk(everyRow: Boolean, from: Long): Walked {
+    private suspend fun walk(everyRow: Boolean, from: Long, budget: Budget): Walked {
         // An album's URL -> the copy recorded for the first of its songs, for the most recent albums.
         val byUrl = recentUrls()
         val changes = ArrayList<AlbumArtPathChange>()
-        val budget = Budget(looksPerPass)
         var written = 0
         var after = from
         while (true) {
@@ -276,6 +307,67 @@ class DownloadedArtKeeper internal constructor(
             }
             if (changes.size >= FLUSH_EVERY) written += flush(changes)
         }
+    }
+
+    /** The repair of video frames (see the class doc), from the song after [from]. */
+    private suspend fun repairWalk(from: Long, budget: Budget): Walked {
+        // A kept cover's path -> whether it is shaped like a video frame; an album's URL -> the cover kept in the frame's place
+        // ("" when it has none to give now). Both for the most recent albums: an album's songs sit together.
+        val framed = recent<Boolean>()
+        val byUrl = recent<String>()
+        val changes = ArrayList<AlbumArtPathChange>()
+        var written = 0
+        var after = from
+        while (true) {
+            val page = trackDao.downloadedArtToRepairAfter(after, PAGE, store.dir.name)
+            if (page.isEmpty()) return Walked(written + flush(changes), stoppedAfter = null)
+            for (row in page) {
+                currentCoroutineContext().ensureActive()
+                if (budget.exhausted) return Walked(written + flush(changes), stoppedAfter = after)
+                repairFor(row, framed, byUrl, budget)?.let(changes::add)
+                after = row.id
+            }
+            if (changes.size >= FLUSH_EVERY) written += flush(changes)
+        }
+    }
+
+    /** The album cover to keep in place of [row]'s kept video frame, or null to leave its cover as it is. */
+    private suspend fun repairFor(
+        row: DownloadedArtRow,
+        framed: MutableMap<String, Boolean>,
+        byUrl: MutableMap<String, String>,
+        budget: Budget,
+    ): AlbumArtPathChange? {
+        val url = row.albumArtUrl?.takeIf { it.isNotBlank() } ?: return null
+        // A video's thumbnail as the address: the frame IS this song's cover. (The query leaves these out; the rule is here.)
+        if (ArtUrlUpgrader.isYouTubeVideoThumbnail(url)) return null
+        val recorded = row.albumArtPath?.takeIf { it.isNotBlank() } ?: return null
+        val file = File(recorded)
+        if (!file.path.startsWith(storePrefix)) return null
+        val isFrame = framed.getOrPut(recorded) {
+            budget.spend()
+            sources.sizeOf(file)?.isVideoFrame == true
+        }
+        if (!isFrame) return null
+        val kept = byUrl.getOrPut(url) { albumCoverAt(row.id, url, budget)?.let(store::save).orEmpty() }
+        if (kept.isEmpty() || kept == recorded) return null
+        return AlbumArtPathChange(row.id, row.albumArtPath, kept)
+    }
+
+    /**
+     * The cover at [url] for the repair: the copy [AlbumArtCache] has, else fetched, but only on a
+     * network that isn't metered (the phone has a picture of the song already). Null when there is
+     * none to be had now, or when it is itself shaped like a video frame: nothing better to keep.
+     */
+    private suspend fun albumCoverAt(trackId: Long, url: String, budget: Budget): ByteArray? {
+        val bytes = sources.cached(url)?.let { readable(it) }?.bytes
+            ?: run {
+                if (sources.network() != Network.UNMETERED) return null
+                budget.spend()
+                sources.fetched(trackId, url)
+            }
+            ?: return null
+        return bytes.takeUnless { sources.sizeOf(it)?.isVideoFrame == true }
     }
 
     /** What [row]'s cover file should become, or null to leave it. */
@@ -315,7 +407,11 @@ class DownloadedArtKeeper internal constructor(
         val cached = url?.let(sources::cached)?.let { readable(it) }
         if (cached != null && cached.longSidePx >= SHARP_PX) return Found(cached.bytes)
         val embedded = if (fileHasNone) null else sources.embedded(row.filePath).also { budget.spend() }?.let { readable(it) }
-        if (embedded != null && embedded.longSidePx >= SHARP_PX) return Found(embedded.bytes)
+        // A file whose picture is a video's frame while the row's address is an album cover (a FLAC tagged before
+        // Dec 2026 from a row that still had the thumbnail): the address is the cover, the frame only the last resort.
+        val frameOverCover = embedded != null && url != null && !ArtUrlUpgrader.isYouTubeVideoThumbnail(url) &&
+            sources.sizeOf(embedded.bytes)?.isVideoFrame == true
+        if (embedded != null && embedded.longSidePx >= SHARP_PX && !frameOverCover) return Found(embedded.bytes)
         val onPhone = listOfNotNull(cached, embedded).maxByOrNull { it.longSidePx }
         var network = Network.NONE
         if (url != null) {
@@ -421,10 +517,24 @@ class DownloadedArtKeeper internal constructor(
 
         private const val HASH_MASK = 0xFFFF_FFFFL
 
-        private fun recentUrls(): MutableMap<String, String> = object : LinkedHashMap<String, String>(64, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > URLS_REMEMBERED
+        /** [repairCursor] once the repair of video frames has read every song. */
+        private const val REPAIR_DONE = -1L
+
+        private fun recentUrls(): MutableMap<String, String> = recent()
+
+        private fun <V> recent(): MutableMap<String, V> = object : LinkedHashMap<String, V>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>?): Boolean = size > URLS_REMEMBERED
         }
     }
+}
+
+/** A picture's width and height in pixels. */
+internal data class PictureSize(val width: Int, val height: Int) {
+    /**
+     * Shaped like a video's frame, not like a cover: at least 4:3 wide (YouTube's thumbnails are 16:9,
+     * its older ones 4:3 with bars). An album cover is square, give or take a scan's few pixels.
+     */
+    val isVideoFrame: Boolean get() = height > 0 && width * 10 >= height * 13
 }
 
 /** [DownloadedArtKeeper.CoverSources] on the phone. */
@@ -467,6 +577,19 @@ internal class DeviceCoverSources(
     }
 
     override suspend fun fit(bytes: ByteArray): EmbedArtScaler.Fitted? = scaler.fit(bytes, AlbumArtCache.EMBED_PX)
+
+    override fun sizeOf(file: File): PictureSize? = sized { BitmapFactory.decodeFile(file.path, it) }
+
+    override fun sizeOf(bytes: ByteArray): PictureSize? = sized { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
+
+    /** Only the header is read (`inJustDecodeBounds`): no pixels are decoded. */
+    private fun sized(read: (BitmapFactory.Options) -> Unit): PictureSize? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        read(bounds)
+        PictureSize(bounds.outWidth, bounds.outHeight).takeIf { it.width > 0 && it.height > 0 }
+    } catch (e: Exception) {
+        null
+    }
 
     override fun network(): DownloadedArtKeeper.Network {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return DownloadedArtKeeper.Network.NONE

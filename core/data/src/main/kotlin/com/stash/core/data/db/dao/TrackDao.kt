@@ -2704,6 +2704,29 @@ interface TrackDao {
     suspend fun downloadedArtAfter(afterId: Long, limit: Int, everyRow: Boolean): List<DownloadedArtRow>
 
     /**
+     * Downloaded songs after [afterId] (by id, at most [limit]) that keep a cover in a folder named
+     * [dirName] and whose cover address is not a YouTube video's thumbnail: the songs whose kept
+     * cover may still be the video's frame though the row has an album cover since (a lossless match,
+     * a sync). The cover pass checks each kept picture's shape and keeps the album cover instead.
+     */
+    @Query(
+        """
+        SELECT id, file_path, album_art_url, album_art_path FROM tracks
+        WHERE id > :afterId
+          AND is_downloaded = 1
+          AND file_path IS NOT NULL
+          AND file_path != ''
+          AND album_art_path LIKE '%/' || :dirName || '/%'
+          AND album_art_url IS NOT NULL
+          AND album_art_url != ''
+          AND album_art_url NOT LIKE '%i.ytimg.com%'
+        ORDER BY id
+        LIMIT :limit
+        """
+    )
+    suspend fun downloadedArtToRepairAfter(afterId: Long, limit: Int, dirName: String): List<DownloadedArtRow>
+
+    /**
      * How many downloaded songs record no cover file. It changes when a download of any kind
      * lands, so the cover pass watches it to run after each one (#928).
      */

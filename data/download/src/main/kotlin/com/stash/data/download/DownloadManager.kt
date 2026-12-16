@@ -15,6 +15,7 @@ import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
 import com.stash.core.model.YouTubeVideoId
 import com.stash.data.download.files.AlbumArtCache
+import com.stash.data.download.files.CatalogFileTags
 import com.stash.data.download.files.FileOrganizer
 import com.stash.data.download.files.MetadataEmbedder
 import com.stash.data.download.files.withArtFallback
@@ -892,6 +893,8 @@ class DownloadManager @Inject constructor(
                 // A row with no cover address takes the source's own cover for the file.
                 track = effectiveTrack.withArtFallback(match.coverArtUrl),
                 format = match.format,
+                // Tidal's AAC comes with Tidal's own details (JioSaavn gives none): its tags and cover.
+                catalog = CatalogFileTags.of(match.sourceId, match.catalog),
             )
         ) {
             is TrackFinalizer.FinalizeResult.Success -> {
@@ -1073,6 +1076,11 @@ class DownloadManager @Inject constructor(
             // A row with no cover address takes the source's own cover for the file.
             track = effectiveTrack.withArtFallback(match.coverArtUrl),
             format = keptFormat,
+            // A trusted catalog's own title, artist, album and cover go into the file, whatever the
+            // row holds (a YouTube title and video frame): the file says what its audio is. The kept
+            // cover recorded below is then the catalog's too, also over one kept from an earlier
+            // YouTube download of the song (a FLAC upgrade).
+            catalog = CatalogFileTags.of(match.sourceId, match.catalog),
         )
         when (finalized) {
             is TrackFinalizer.FinalizeResult.Success -> {
