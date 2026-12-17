@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink.AudioTrackBufferSizeProvider
+import com.stash.core.media.bluetooth.BluetoothCodecController
 import com.stash.core.media.equalizer.dsp.FloatDspChain
 import com.stash.core.media.equalizer.dsp.PitchStageFactory
 import com.stash.core.media.output.HiResOutputController
@@ -65,6 +66,9 @@ private val samsungSafeSelector = MediaCodecSelector { mimeType, secure, tunneli
  *   instantly (good for Listen Together's drift correction too).
  * - **Hi-res USB**: the output stage asks [HiResOutputController] how to open
  *   each stream — rate-matched or bit-perfect on a USB DAC (Android 14+).
+ * - **Bluetooth codec restore**: before the first sample of a main-playback
+ *   stream, the output stage has [BluetoothCodecController] put the connected
+ *   headphones back on their saved codec (spec 2026-12-13).
  *
  * One factory per player; [outputSession] carries that player's source format
  * and speed to its output stage.
@@ -79,6 +83,7 @@ class StashRenderersFactory(
     private val loudnessController: LoudnessController,
     private val hiResOutputController: HiResOutputController,
     private val tuningController: TuningController,
+    private val codecController: BluetoothCodecController,
     mainPlayback: Boolean,
 ) : DefaultRenderersFactory(context) {
 
@@ -114,7 +119,7 @@ class StashRenderersFactory(
             .setEnableFloatOutput(true)
             .setEnableAudioOutputPlaybackParameters(true)
             .setAudioOutputProvider(
-                StashAudioOutputProvider(audioTrackProvider, hiResOutputController, outputSession) {
+                StashAudioOutputProvider(audioTrackProvider, hiResOutputController, outputSession, codecController) {
                     FloatDspChain(
                         eqState = { eqController.state.value },
                         loudnessState = {

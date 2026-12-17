@@ -53,6 +53,10 @@ profileinstaller = "1.4.1"
 benchmarkMacro = "1.5.0"
 uiautomator = "2.4.0"
 androidxTestExtJunit = "1.2.1"
+# Bluetooth codec restore (core/media BluetoothCodecAccess): the hidden BluetoothCodecConfig constructor that
+# Android 11-12 blocklist, reached through the hidden-API exemption. 6.1 (2024): Apache-2.0, no native code.
+# Not 6.2: its AAR metadata requires compileSdk 37 and this project compiles against 35 (checked 2026-12-13).
+hiddenapibypass = "6.1"
 
 [libraries]
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
@@ -152,6 +156,9 @@ youtubedl-ffmpeg = { group = "io.github.junkfood02.youtubedl-android", name = "f
 # Coroutines
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-guava = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-guava", version.ref = "coroutines" }
+
+# Bluetooth codec restore: hidden-API exemption for the BluetoothCodecConfig constructor on Android 11-12
+hiddenapibypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version.ref = "hiddenapibypass" }
 
 # Testing
 truth = { group = "com.google.truth", name = "truth", version.ref = "truth" }

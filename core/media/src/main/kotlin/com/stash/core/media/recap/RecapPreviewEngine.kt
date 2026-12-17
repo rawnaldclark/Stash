@@ -91,6 +91,7 @@ class ExoRecapPreviewEngine @Inject constructor(
     private val loudnessController: LoudnessController,
     private val hiResOutputController: HiResOutputController,
     private val tuningController: com.stash.core.media.tuning.TuningController,
+    private val codecController: com.stash.core.media.bluetooth.BluetoothCodecController,
     private val okHttpClient: okhttp3.OkHttpClient,
 ) : RecapPreviewEngine {
 
@@ -201,7 +202,7 @@ class ExoRecapPreviewEngine @Inject constructor(
             .setLooper(Looper.getMainLooper())
             .setRenderersFactory(
                 StashRenderersFactory(
-                    context, eqController, loudnessController, hiResOutputController, tuningController,
+                    context, eqController, loudnessController, hiResOutputController, tuningController, codecController,
                     mainPlayback = false,
                 ),
             )

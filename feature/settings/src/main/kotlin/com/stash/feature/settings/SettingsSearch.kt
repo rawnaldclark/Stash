@@ -100,6 +100,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_lossy_fallback_title), SettingsPage.AUDIO, listOf("jiosaavn", "youtube"), key = SettingsKey.LOSSY_FALLBACK),
         SettingsSearchEntry(s(R.string.settings_youtube_quality_title), SettingsPage.AUDIO, listOf("opus", "bitrate"), key = SettingsKey.YOUTUBE_QUALITY),
         SettingsSearchEntry(s(R.string.settings_hires_output_title), SettingsPage.AUDIO, listOf("usb", "dac", "dongle", "bit perfect", "bitperfect", "sample rate", "exclusive"), key = SettingsKey.HIRES_OUTPUT),
+        SettingsSearchEntry(s(R.string.settings_bluetooth_codec_title), SettingsPage.AUDIO, listOf("ldac", "aac", "aptx", "sbc", "headphones", "earbuds"), key = SettingsKey.BLUETOOTH_CODEC),
         SettingsSearchEntry(s(R.string.settings_tuning_title), SettingsPage.AUDIO, listOf("432", "440", "444", "528", "pitch", "concert pitch", "a4", "hz", "hertz", "frequency", "baroque", "retune"), key = SettingsKey.TUNING),
         SettingsSearchEntry(s(R.string.settings_equalizer_title), SettingsPage.EQUALIZER, listOf("eq", "bass boost", "treble", "preset", "loudness", "normalization", "volume", "preamp"), key = SettingsKey.EQUALIZER),
         // Lossless sources

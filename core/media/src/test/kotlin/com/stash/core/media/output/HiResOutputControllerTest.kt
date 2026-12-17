@@ -99,6 +99,7 @@ class HiResOutputControllerTest {
         plan = plan,
         dsp = FloatDspChain({ EqState() }, { LoudnessState() }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
         controller = controller,
+        codecController = mockk(relaxed = true),
         session = OutputSession(mainPlayback),
         platformAttributes = mockk(relaxed = true),
         bufferTier = 1,

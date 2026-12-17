@@ -40,6 +40,8 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
 @Serializable data object SettingsPlaybackRoute
 @Serializable data object SettingsAudioQualityRoute
 @Serializable data object SettingsLosslessSourcesRoute
+/** Settings › Audio & Quality › Output › Bluetooth codec. */
+@Serializable data object SettingsBluetoothCodecRoute
 /** Settings › Add-ons: the play order, each add-on's switch, Get add-ons (add-ons phase 4 §2.1). */
 @Serializable data object SettingsAddonsRoute
 /** One add-on's page (§2.9); [key]: its row in the play order, `tidal` or `addon:<id>`. Never a link. */

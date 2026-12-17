@@ -185,6 +185,17 @@ Disconnecting clears your status right away and deletes the token from your phon
 ## FAQ
 
 <details>
+<summary><b>My headphones forget their Bluetooth codec on reconnect</b></summary>
+
+With your headphones connected, open **Settings → Audio & Quality → Bluetooth codec**. Allow Nearby devices access and authorize the headphones if Android asks. Tap **Use current** to save the current settings for that headset, or tap **Edit** to choose from its available settings. Turn on **Restore codec on reconnect**.
+
+To check the saved profile without reconnecting, tap **Apply now** and compare the current codec with the saved one. Use **Forget** to remove the profile from Stash without unpairing the headphones.
+
+Stash restores saved settings when it sees the headset reconnect and checks again before local playback. This works with compatible Bluetooth Classic (A2DP) headsets; some phones block codec changes. If a restore fails, playback continues with Android's selected codec.
+
+</details>
+
+<details>
 <summary><b>Download or stream, what's the difference?</b></summary>
 <br>
 
