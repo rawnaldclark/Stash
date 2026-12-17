@@ -88,7 +88,7 @@ class LookAheadLimiterTest {
     @Test fun `the gain is down before the peak arrives - a single hit is not clipped and what is before it is not stepped`() {
         val l = limiter()
         val x = FloatArray(RATE) { 0.5f }
-        x[RATE / 2] = 1.927f // one sample 6 dB over the ceiling, on a steady level
+        x[RATE / 2] = 1.782f // one sample 6 dB over the ceiling, on a steady level
         val y = run(l, x)
         val at = RATE / 2 + l.delayFrames
         assertThat(y[at]).isWithin(1e-3f).of(CEILING)
@@ -106,7 +106,7 @@ class LookAheadLimiterTest {
     @Test fun `one hit is one short dip - most of it is over in a tenth of a second, all of it in two`() {
         val l = limiter()
         val x = FloatArray(RATE * 3) { 0.5f }
-        x[RATE / 2] = 1.927f
+        x[RATE / 2] = 1.782f
         val y = run(l, x)
         val at = RATE / 2 + l.delayFrames
         assertThat(db(y[at + RATE / 10] / 0.5)).isGreaterThan(-1.5) // of the 6 dB
@@ -119,7 +119,7 @@ class LookAheadLimiterTest {
         val x = FloatArray(RATE * 2) { 0.5f }
         var i = 0
         while (i < x.size) {
-            x[i] = 1.53f
+            x[i] = 1.41f
             i += RATE * 60 / 1000
         }
         val y = run(l, x)
@@ -140,7 +140,7 @@ class LookAheadLimiterTest {
     @Test fun `it looks between the samples - a tone whose samples miss its peaks is still held under the ceiling`() {
         val l = limiter()
         // A quarter of the sample rate, 45 degrees off: every sample is 0.707 of the wave's real height.
-        val x = FloatArray(RATE) { 1.3f * sin(2 * PI * it / 4.0 + PI / 4).toFloat() }
+        val x = FloatArray(RATE) { 1.2f * sin(2 * PI * it / 4.0 + PI / 4).toFloat() }
         assertThat(x.maxOf { abs(it) }).isLessThan(CEILING) // by its samples alone there is nothing to limit
         val y = run(l, x)
         val settled = truePeak(y, RATE / 2, RATE / 2 + 2_000)

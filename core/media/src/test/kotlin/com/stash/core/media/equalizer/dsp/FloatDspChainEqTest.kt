@@ -187,9 +187,9 @@ class FloatDspChainEqTest {
         loudness = LoudnessState(enabled = false)
         val settings = EqState(on = true, bands = List(10) { 6.0 })
         eq = settings
-        // Pushed to 0.9 (−0.9 dBFS): loud, and under the ceiling (−0.3 dBFS) everywhere.
+        // Pushed to 0.8 (−1.9 dBFS): loud, and under the ceiling (−1 dBFS, true peak: between the samples too) everywhere.
         val raw = song(seconds = 3.0, peak = 1.0)
-        val scale = 0.9f / equalized(raw, settings).maxOf { abs(it) }
+        val scale = 0.8f / equalized(raw, settings).maxOf { abs(it) }
         val x = FloatArray(raw.size) { raw[it] * scale }
         val want = equalized(x, settings)
         val c = chain()

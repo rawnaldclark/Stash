@@ -18,7 +18,7 @@ import kotlin.math.sqrt
  *
  * **Nothing is made quieter for the boosts** (the shared spec of 12-17): the bands, Bass and Treble are heard as set,
  * louder where they boost, as in any equalizer; no pre-gain cut goes in front of them. What a boost takes over full
- * scale is the look-ahead limiter's ([com.stash.core.media.equalizer.dsp.LookAheadLimiter], −0.3 dBFS), in the path
+ * scale is the look-ahead limiter's ([com.stash.core.media.equalizer.dsp.LookAheadLimiter], −1 dBFS true peak), in the path
  * whenever the curve shapes the sound.
  *
  * Stash's own curve is at the end: ten graphic bands whose gains are solved so each slider is what you hear at its

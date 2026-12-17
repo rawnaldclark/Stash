@@ -98,11 +98,13 @@ class EqMathVectorsTest {
         // No room for the boosts any more (no margin, no peak threshold, no room rates): only the compare level's bound.
         for (gone in listOf("margin_db", "peak_threshold_db", "room_rates", "steep_shelf")) assertThat(k[gone]).isEqualTo(JsonNull)
         assertThat(k["compare_most_db"].d).isEqualTo(EqMath.COMPARE_MOST_DB)
-        // What a boost takes over full scale is the limiter's: Android's at the desktop's ceiling, −0.3 dBFS.
+        // What a boost takes over full scale is the limiter's. The desktop's: −0.3 dBFS, sample peak. Android's stays
+        // #1081's, −1 dBFS true peak (headroom for the peaks between the samples and for lossy and Bluetooth
+        // re-encoding): 0.7 dB lower, on peaks only.
         val limit = k["desktop_limiter"]
         assertThat(limit["ceiling_dbfs"].d).isEqualTo(-0.3)
-        assertThat(com.stash.core.media.equalizer.dsp.LookAheadLimiter.CEILING.toDouble()).isWithin(1e-7).of(limit["limit"].s.toDouble())
-        assertThat(com.stash.core.media.equalizer.dsp.LookAheadLimiter.CEILING.toDouble()).isWithin(1e-6).of(10.0.pow(-0.3 / 20.0))
+        assertThat(limit["limit"].s.toDouble()).isWithin(1e-6).of(10.0.pow(-0.3 / 20.0))
+        assertThat(com.stash.core.media.equalizer.dsp.LookAheadLimiter.CEILING.toDouble()).isWithin(1e-3).of(10.0.pow(-1.0 / 20.0))
         // Version 2's sliders: the ten peaks, Bass and Treble.
         val g = k["graphic"]
         assertThat(g["kind"].s).isEqualTo("peak")

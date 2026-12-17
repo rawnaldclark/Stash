@@ -83,7 +83,7 @@ internal fun guardWanted(plan: EqPlan, loudness: LoudnessState): Boolean = plan.
  * **The equalizer plays as set, and never clips a boost** ([EqStage]): nothing
  * is made quieter in front of the curve (the shared spec of 12-17), so a boost
  * is louder, as in any equalizer, and on a loud master it goes over full
- * scale: [LookAheadLimiter] behind it (−0.3 dBFS, true peak) takes only what
+ * scale: [LookAheadLimiter] behind it (−1 dBFS, true peak) takes only what
  * would. A change glides in eq.rs's order (filters falling before those
  * rising), so no moment is louder than the louder of its two ends. The curve
  * comes worked out ([EqPlan], off this thread): nothing here solves it.

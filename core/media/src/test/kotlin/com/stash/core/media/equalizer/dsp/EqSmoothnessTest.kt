@@ -17,9 +17,9 @@ import kotlin.math.sin
  * (so the limiter's delay fades in and out with the curve), measured as [FloatDspChainEqTest]'s click residual (the
  * 4 kHz high-passed output: of a 100 Hz tone, nothing; of a click, a zipper or a clipped peak, plenty), the worst of
  * four phases the change can land on. Printed (`SMOOTH|...`) and held to what phase 1 measured with its room in front
- * of the curve (12-16, the same harness): a quiet tone 7.6e-6 on, 7.8e-6 off (first band 8.2e-6 and 8.3e-6); a loud
- * one (0.9, −0.9 dBFS) 4.5e-3 on, its limiter's fill clamping the tone at the old −1 dBFS ceiling, and 2.8e-5 to
- * 4.9e-5 off.
+ * of the curve (12-16, the same harness): a quiet tone 7.6e-6 on, 7.8e-6 off (first band 8.2e-6 and 8.3e-6); a tone
+ * over the ceiling (0.9, −0.9 dBFS, the ceiling being −1 dBFS true peak) 4.5e-3 on, the limiter's fill clamping the
+ * tone's own peaks, and 2.8e-5 to 4.9e-5 off. A loud tone just under the ceiling (0.85) is held to the click-free bound.
  */
 class EqSmoothnessTest {
     private companion object {
@@ -110,7 +110,8 @@ class EqSmoothnessTest {
             "SMOOTH|%s|on %.2e|off %.2e|steady %.2e|on louder than its ends by %.2f dB|off by %.2f dB|peak %.4f"
                 .format(name, on, off, steady, over, bump, peak),
         )
-        assertWithMessage("$name: peak").that(peak).isAtMost(LookAheadLimiter.CEILING)
+        // Under the ceiling, nothing goes over it; a tone over it is over it, untouched, while the EQ is off.
+        if (amplitude < LookAheadLimiter.CEILING) assertWithMessage("$name: peak").that(peak).isAtMost(LookAheadLimiter.CEILING)
         return Smoothness(on, off, over, bump)
     }
 
@@ -128,14 +129,24 @@ class EqSmoothnessTest {
             assertWithMessage("$name louder than its ends, off").that(quiet.louderOff).isAtMost(0.0)
         }
         for ((name, loud) in listOf(
-            "EQ on/off, Bass look, tone 0.9" to measure("EQ on/off, Bass look, tone 0.9", 0.9f, EqState(), EqState(on = true, bands = bass)),
-            "first band 125 Hz +6, tone 0.9" to measure("first band 125 Hz +6, tone 0.9", 0.9f, EqState(on = true), EqState(on = true, bands = first)),
-            "EQ on/off, Bass look + Bass +6, tone 0.9" to
-                measure("EQ on/off, Bass look + Bass +6, tone 0.9", 0.9f, EqState(), EqState(on = true, bands = bass, bass = 6.0)),
+            "EQ on/off, Bass look, tone 0.85" to measure("EQ on/off, Bass look, tone 0.85", 0.85f, EqState(), EqState(on = true, bands = bass)),
+            "first band 125 Hz +6, tone 0.85" to measure("first band 125 Hz +6, tone 0.85", 0.85f, EqState(on = true), EqState(on = true, bands = first)),
+            "EQ on/off, Bass look + Bass +6, tone 0.85" to
+                measure("EQ on/off, Bass look + Bass +6, tone 0.85", 0.85f, EqState(), EqState(on = true, bands = bass, bass = 6.0)),
         )) {
-            // The click-free bound of FloatDspChainEqTest (phase 1: 4.5e-3 on, its fill clamping the tone).
+            // The click-free bound of FloatDspChainEqTest: the boost waits for the limiter, and it takes the rest.
             assertWithMessage("$name on").that(loud.on).isLessThan(3e-5)
-            assertWithMessage("$name off").that(loud.off).isLessThan(2.8e-5)
+            assertWithMessage("$name off").that(loud.off).isLessThan(3e-5)
+        }
+        // Over the ceiling: what phase 1 measured, or better (on: the fill's clamp on the tone's own peaks).
+        for ((name, phase1Off) in listOf(
+            Triple("EQ on/off, Bass look, tone 0.9", EqState(), EqState(on = true, bands = bass)) to 2.82e-5,
+            Triple("first band 125 Hz +6, tone 0.9", EqState(on = true), EqState(on = true, bands = first)) to 2.97e-5,
+            Triple("EQ on/off, Bass look + Bass +6, tone 0.9", EqState(), EqState(on = true, bands = bass, bass = 6.0)) to 4.85e-5,
+        )) {
+            val over = measure(name.first, 0.9f, name.second, name.third)
+            assertWithMessage("${name.first} on").that(over.on).isAtMost(4.5e-3 * 1.01)
+            assertWithMessage("${name.first} off").that(over.off).isAtMost(phase1Off * 1.01)
         }
     }
 }

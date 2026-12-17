@@ -298,10 +298,11 @@ internal class LookAheadLimiter {
 
     companion object {
         /**
-         * −0.3 dBFS, true peak: the desktop's limiter's (FFmpeg alimiter, limit 0.966051) and the shared spec's, for
-         * the equalizer, loudness and Tuning alike.
+         * −1 dBFS, true peak (#1081), for Tuning, the equalizer and loudness alike: headroom for the peaks between the
+         * samples and for lossy and Bluetooth re-encoding. The desktop and the web limit at −0.3 dBFS, sample peak;
+         * the 0.7 dB between them touches only peaks.
          */
-        const val CEILING = 0.966051f
+        const val CEILING = 0.891f
 
         /**
          * How far ahead the peak is seen, and so how long the gain takes to come down: long enough that the dip
@@ -337,8 +338,7 @@ internal class LookAheadLimiter {
  *
  * Why 3 dB. Shifted, the peaks of the 19 real masters measured grew by up to 5.4 dB (true peak up to +5.8 dBFS).
  * With no room, limiting that takes over 1 dB off the loudest of them most of the time; with 3 dB, 6.7 % of the
- * time on the loudest and next to never on the median song; 4 dB would make it 1 %, 2 dB 38 % (measured against a
- * ceiling of −1 dBFS; at today's −0.3 the limiter acts less).
+ * time on the loudest and next to never on the median song; 4 dB would make it 1 %, 2 dB 38 %.
  */
 internal const val TUNED_HEADROOM_DB = 3f
 
