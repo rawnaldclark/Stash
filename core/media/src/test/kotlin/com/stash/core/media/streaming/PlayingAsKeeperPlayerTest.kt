@@ -3,6 +3,7 @@ package com.stash.core.media.streaming
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Metadata
@@ -36,7 +37,7 @@ import org.robolectric.annotation.Config
 /** The Qobuz rung's [StreamUrl.origin] (QbdlxStreamResolver keeps its constant private). */
 private const val QOBUZ = "qbdlx"
 
-/** How far a paused test player's reported position may sit from where the helper stopped it. */
+/** How far a test player's reported position may sit before where the helper stopped it. */
 private const val PLAYBACK_STEP_MS = 10L
 
 /**
@@ -69,6 +70,9 @@ class PlayingAsKeeperPlayerTest {
         ).apply { setCanUpdateMediaItems(true) }
     }
 
+    /** Called on the playback thread as a placeholder is prepared, with its URI. */
+    private var onResolve: (Uri) -> Unit = {}
+
     private val factory = object : MediaSource.Factory {
         override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider) = this
         override fun setLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy) = this
@@ -78,7 +82,7 @@ class PlayingAsKeeperPlayerTest {
             built += uri.toString()
             // A placeholder plays through the source every streamed song has; anything else is played as it is.
             return if (uri.scheme == STASH_RESOLVE_SCHEME) {
-                ResolveFirstMediaSource(mediaItem, CoroutineScope(Dispatchers.Unconfined), resolve = { null }, childFor = { item, _ -> audio(item) })
+                ResolveFirstMediaSource(mediaItem, CoroutineScope(Dispatchers.Unconfined), resolve = { onResolve(uri); null }, childFor = { item, _ -> audio(item) })
             } else {
                 audio(mediaItem)
             }
@@ -191,19 +195,25 @@ class PlayingAsKeeperPlayerTest {
     }
 
     /**
-     * Plays [of] to [positionMs] into song [index] and pauses it there, then lets every event that made
-     * reach the listeners (the keeper's writes included): the helper returns the moment the position is
-     * reached, possibly before the main looper has delivered the last transition.
+     * Plays [of] to [positionMs] into song [index], then lets every event that made reach the
+     * listeners (the keeper's writes included). The player is still playing, and stands still only
+     * because the clock does: it moves while the main looper is run, and not between two calls.
+     *
+     * Not `playUntilPosition`, which blocks the playback thread at the position. Once that block is
+     * let go (by the next wait), the fake clock hands out messages for both threads at once instead
+     * of one at a time, and the player plays on while the test's own thread is busy. On a slow
+     * machine it was then past the next position before that was asked for (a timeout), an event was
+     * still on its way after [settle], or the clock ran on without the playback thread ("stuck").
      */
     private fun playUntil(index: Int, positionMs: Long, of: ExoPlayer = player) {
-        TestPlayerRunHelper.playUntilPosition(of, index, positionMs)
+        TestPlayerRunHelper.play(of).untilPositionAtLeast(index, positionMs)
         settle(of)
     }
 
     /**
      * Nothing was prepared again and the song played on: what "in place" means. No source was built,
-     * the player made no jump (a remove, a seek, a restart), and it is still where the helper stopped
-     * it, give or take one of the playback thread's 10 ms steps (where a paused player reports itself).
+     * the player made no jump (a remove, a seek, a restart), and it is not behind where the helper
+     * stopped it, give or take one of the playback thread's 10 ms steps.
      */
     private fun assertPlayedOn(index: Int = 0, from: Long = 10_000, of: Player = player) {
         assertThat(built).isEmpty()
@@ -316,6 +326,44 @@ class PlayingAsKeeperPlayerTest {
         assertThat(built).isEmpty()
         assertThat(seen.filter { it.startsWith("2:") }.toSet()).containsExactly("2:Song 2")
         assertThat(shownAt(1)).isEqualTo(catalogShown(2))
+    }
+
+    @Test fun `details learnt the moment the player moves on to the next song - it plays on, and its row never shows`() {
+        playTenSecondsOf(listOf(row(1), row(2), row(3)))
+        built.clear()
+        seen.clear()
+        // Asked of the main thread while the playback thread is at the very start of song 2: the write is made
+        // before the main thread has heard that the player moved on.
+        var writtenAt = -1
+        val main = player.clock.createHandler(Looper.getMainLooper(), null)
+        player.createMessage { _, _ ->
+            main.post {
+                writtenAt = player.currentMediaItemIndex
+                keeper.onSlotOpened(stashResolveUri(1), tidal(1))
+                keeper.onSlotOpened(stashResolveUri(2), tidal(2))
+            }
+        }.setPosition(1, 0).send()
+
+        playUntil(1, 5_000)
+
+        assertThat(writtenAt).isEqualTo(0)
+        assertPlayedOn(index = 1, from = 5_000)
+        assertThat(seen.filter { it.startsWith("2:") }.toSet()).containsExactly("2:Song 2")
+        assertThat(shownAt(1)).isEqualTo(catalogShown(2))
+    }
+
+    @Test fun `details learnt while a song is still being prepared - it is prepared once, and plays`() {
+        val main = player.clock.createHandler(Looper.getMainLooper(), null)
+        onResolve = { uri -> main.post { keeper.onSlotOpened(uri, tidal(uri.lastPathSegment!!.toLong())) } }
+
+        playTenSecondsOf(listOf(row(1), row(2), row(3)))
+        assertThat(shownAt(0)).isEqualTo(catalogShown(1))
+        assertThat(shownAt(1)).isEqualTo(catalogShown(2))
+        playUntil(1, 5_000)
+
+        assertThat(built).containsExactly("${stashResolveUri(1)}", "${stashResolveUri(2)}", "${stashResolveUri(3)}")
+        assertThat(jumps).isEmpty()
+        assertThat(seen.filter { it.startsWith("2:") }.toSet()).containsExactly("2:Song 2")
     }
 
     @Test fun `a song that is neither playing nor next is left as it is`() {
