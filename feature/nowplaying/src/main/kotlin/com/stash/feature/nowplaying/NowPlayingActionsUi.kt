@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FindReplace
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
@@ -124,6 +125,8 @@ internal data class ActionVisualState(
      * strings.xml, so the screen resolves them (`cast.playOnLine`); empty only where no label shows (the editor's icon).
      */
     val castLabel: String = "",
+    /** The equalizer shapes what plays. */
+    val eqOn: Boolean = false,
 ) {
 }
 
@@ -173,6 +176,8 @@ internal fun actionVisual(action: NowPlayingAction, s: ActionVisualState, pinned
         speedActionLabel(s.speed, s.tuningMark),
         active = speedActionActive(s.speed, s.tuningHz),
     )
+    // Opens the Sound sheet; tinted while the equalizer shapes the sound.
+    NowPlayingAction.SOUND -> ActionVisual(Icons.Default.GraphicEq, "Equalizer", active = s.eqOn)
     // Opens the sheet with the streaming switches from Settings; the switches show their state.
     NowPlayingAction.STREAM_QUALITY -> ActionVisual(Icons.Default.HighQuality, "Streaming quality")
     NowPlayingAction.DOWNLOAD -> ActionVisual(
@@ -202,6 +207,7 @@ internal fun editorLabel(action: NowPlayingAction): String = when (action) {
     NowPlayingAction.POST_TO_COMMUNITY -> "Post to Community"
     NowPlayingAction.VIEW_ALBUM -> "View Album"
     NowPlayingAction.PLAYBACK_SPEED -> "Playback speed"
+    NowPlayingAction.SOUND -> "Equalizer"
     NowPlayingAction.STREAM_QUALITY -> "Streaming quality"
     NowPlayingAction.DOWNLOAD -> "Download"
     NowPlayingAction.FLAG_WRONG_MATCH -> "Flag as Wrong Match"

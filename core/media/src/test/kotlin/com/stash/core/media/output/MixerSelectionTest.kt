@@ -103,6 +103,22 @@ class MixerSelectionTest {
         assertThat(d.bitPerfectMiss).isNull()
     }
 
+    @Test fun `the equalizer on a DAC told to use it falls back to matched at the song's own rate, saying why`() {
+        val d = MixerSelection.choose(dac, HiResOutputMode.BIT_PERFECT, 96_000, 2, 1f, equalizer = true) as Configure
+        assertThat(d.bitPerfect).isFalse()
+        assertThat(d.option.sampleRate).isEqualTo(96_000)
+        assertThat(d.trackFormat).isEqualTo(SampleFormat.FLOAT)
+        assertThat(d.bitPerfectMiss).isEqualTo(BitPerfectMiss.EQUALIZER)
+        // Tuning is named first (it is the older setting); the equalizer over speed and a session.
+        val tuned = MixerSelection.choose(dac, HiResOutputMode.BIT_PERFECT, 96_000, 2, 1f, tuned = true, equalizer = true) as Configure
+        assertThat(tuned.bitPerfectMiss).isEqualTo(BitPerfectMiss.TUNING)
+        val held = MixerSelection.choose(dac, HiResOutputMode.BIT_PERFECT, 48_000, 2, 1.25f, bitPerfectHeld = true, equalizer = true) as Configure
+        assertThat(held.bitPerfectMiss).isEqualTo(BitPerfectMiss.EQUALIZER)
+        // Rate matching asked for: nothing to miss.
+        val matched = MixerSelection.choose(dac, HiResOutputMode.MATCH_RATE, 96_000, 2, 1f, equalizer = true) as Configure
+        assertThat(matched.bitPerfectMiss).isNull()
+    }
+
     @Test fun `tuning is named over speed and over a Listen Together session`() {
         val sped = MixerSelection.choose(dac, HiResOutputMode.BIT_PERFECT, 48_000, 2, 1.25f, tuned = true) as Configure
         assertThat(sped.bitPerfectMiss).isEqualTo(BitPerfectMiss.TUNING)

@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.map
  * Persists loudness-backfill progress across process restarts.
  *
  * The backfill worker measures LUFS for tracks that don't yet have a stored
- * value. To keep the EqualizerScreen progress card accurate even after a
+ * value. To keep the Loudness normalization row's progress accurate even after a
  * crash / cold start, the worker writes its remaining-work counter,
  * total-at-start, and last-completed-at timestamp here on every batch flush.
  *

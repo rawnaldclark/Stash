@@ -48,125 +48,129 @@ class FloatDspChainTest {
     }
 
     @Test fun `eq enabled but flat stays inactive`() {
-        eq = EqState(enabled = true)
+        eq = EqState(on = true)
         chain.configure(48_000, 2)
         assertThat(chain.isActive()).isFalse()
     }
 
-    @Test fun `the limiter follows the settings - loudness on wants it for every song whatever its gain, a cut alone never`() {
+    @Test fun `the limiter follows the settings - loudness on wants it for every song whatever its gain, a flat curve never`() {
         for (gain in floatArrayOf(-6f, 0f, 3f)) {
             assertThat(dspActivation(eq, LoudnessState(enabled = true, currentTrackGainDb = gain)).guard).isTrue()
             assertThat(dspActivation(eq, LoudnessState(enabled = false, currentTrackGainDb = gain)).guard).isFalse()
         }
-        assertThat(dspActivation(EqState(enabled = true, preampDb = -6f), loudness).guard).isFalse()
-        assertThat(dspActivation(EqState(enabled = true, bassBoostDb = 3f), loudness).guard).isTrue()
-        assertThat(dspActivation(EqState(enabled = false, bassBoostDb = 3f), loudness).guard).isFalse()
+        assertThat(dspActivation(EqState(on = true), loudness).guard).isFalse()
+        assertThat(dspActivation(EqState(on = true, bass = 3.0), loudness).guard).isTrue()
+        assertThat(dspActivation(EqState(on = true, treble = -3.0), loudness).guard).isTrue()
+        assertThat(dspActivation(EqState(on = true, bands = listOf(0.0, 0.0, 0.0, 0.0, 2.5, 0.0, 0.0, 0.0, 0.0, 0.0)), loudness).guard).isTrue()
+        assertThat(dspActivation(EqState(on = false, bass = 3.0), loudness).guard).isFalse()
     }
 
-    @Test fun `plus 6 dB band at its centre frequency lifts a sine 6 dB over the rest - all of it played 7 dB down`() {
-        eq = EqState(enabled = true, gainsDb = floatArrayOf(6f, 0f, 0f, 0f, 0f))
+    @Test fun `plus 6 dB band at its centre frequency lifts a sine 6 dB - nothing is made quieter for it`() {
+        eq = EqState(on = true, bands = listOf(0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
         val sr = 96_000
         chain.configure(sr, 2)
-        // The room: the curve's highest point (the band's 6 dB) plus 1.
-        assertThat(chain.preGainDb).isWithin(1e-3).of(-7.0)
-        val input = sine(60.0, sr, sr, 2, amp = 0.1f)
+        assertThat(chain.preGainDb).isEqualTo(0.0)
+        val input = sine(62.5, sr, sr, 2, amp = 0.1f)
         val out = input.copyOf()
         chain.process(out, sr)
         // Measure the second half (sample indices sr..2sr), after the filter has settled.
         val settled = db(rms(out, from = sr) / rms(input, from = sr))
-        assertThat(settled - chain.preGainDb).isWithin(0.15).of(6.0)
+        assertThat(settled).isWithin(0.15).of(6.0)
     }
 
     @Test fun `double precision filters stay accurate at 60 Hz on 192 kHz`() {
         // Poles hug the unit circle here; a float biquad loses ~0.5 dB and adds noise.
-        eq = EqState(enabled = true, gainsDb = floatArrayOf(-9f, 0f, 0f, 0f, 0f))
+        eq = EqState(on = true, bands = listOf(0.0, -9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
         val sr = 192_000
         chain.configure(sr, 1)
         val frames = sr * 2
-        val input = sine(60.0, sr, frames, 1, amp = 0.5f)
+        val input = sine(62.5, sr, frames, 1, amp = 0.5f)
         val out = input.copyOf()
         chain.process(out, frames)
         val half = frames / 2
         val settled = db(rms(out.copyOfRange(half, frames)) / rms(input.copyOfRange(half, frames)))
+        // The solve sets the gains at 48 kHz; at 192 kHz the band still sounds what its slider says.
         assertThat(settled).isWithin(0.1).of(-9.0)
     }
 
     @Test fun `bands at or above 0_49 of the rate are skipped instead of going unstable`() {
-        eq = EqState(enabled = true, gainsDb = floatArrayOf(0f, 0f, 0f, 0f, 12f))
-        val sr = 22_050 // 14 kHz is above 0.49 × 22 050
+        eq = EqState(on = true, bands = listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 12.0))
+        val sr = 32_000 // 16 kHz is above 0.49 × 32 000
         chain.configure(sr, 1)
         val input = sine(1000.0, sr, sr, 1)
         val out = input.copyOf()
         chain.process(out, sr)
         assertThat(out.all { it.isFinite() }).isTrue()
-        // No filter plays: what is left is the room, the same as every other song gets (13 dB for a 12 dB boost).
-        assertThat(chain.preGainDb).isWithin(1e-3).of(-13.0)
+        // No filter plays, and nothing is made quieter: the 1 kHz tone comes out as it went in.
+        assertThat(chain.preGainDb).isEqualTo(0.0)
         val half = sr / 2
-        assertThat(db(rms(out, from = half) / rms(input, from = half))).isWithin(0.01).of(chain.preGainDb)
+        assertThat(db(rms(out, from = half) / rms(input, from = half))).isWithin(0.01).of(0.0)
     }
 
     @Test fun `bass shelf boosts lows and leaves highs`() {
-        eq = EqState(enabled = true, bassBoostDb = 9f)
+        eq = EqState(on = true, bass = 6.0)
         val sr = 48_000
         chain.configure(sr, 2)
-        assertThat(chain.preGainDb).isWithin(1e-3).of(-10.0) // a shelf's highest point is its gain, at 0 Hz
+        assertThat(chain.preGainDb).isEqualTo(0.0)
         val low = sine(30.0, sr, sr * 2, 2, amp = 0.05f)
         val lowOut = low.copyOf().also { chain.process(it, sr * 2) }
         chain.reset()
         val high = sine(8000.0, sr, sr, 2, amp = 0.05f)
         val highOut = high.copyOf().also { chain.process(it, sr) }
         val lowGain = db(rms(lowOut.copyOfRange(sr, lowOut.size)) / rms(low.copyOfRange(sr, low.size)))
-        assertThat(lowGain - chain.preGainDb).isWithin(0.5).of(9.0)
+        assertThat(lowGain).isWithin(0.5).of(6.0)
         val half = sr / 2
-        assertThat(db(rms(highOut, from = half) / rms(high, from = half)) - chain.preGainDb).isWithin(0.2).of(0.0)
+        assertThat(db(rms(highOut, from = half) / rms(high, from = half))).isWithin(0.2).of(0.0)
     }
 
-    @Test fun `preamp ramps instead of stepping, then holds exactly`() {
-        eq = EqState(enabled = true, preampDb = -6.0206f) // x0.5
+    @Test fun `a change glides instead of stepping, then holds exactly`() {
+        // A bass shelf has its whole gain at 0 Hz: DC hears Bass alone, 0.5 dB up, then 6.
+        eq = EqState(on = true, bass = 0.5)
         val sr = 48_000
         chain.configure(sr, 2)
         chain.reset() // snaps to the target
-        val dc = FloatArray(2 * 100) { 0.8f }
-        chain.process(dc, 100)
-        assertThat(dc[0]).isWithin(1e-4f).of(0.4f)
+        val dc = FloatArray(2 * sr / 10) { 0.3f }
+        chain.process(dc, sr / 10)
+        val lag = chain.latencyFrames
+        val before = 0.3f * FloatDspChain.dbToLinear(0.5f)
+        assertThat(dc[2 * (sr / 10 - 1)]).isWithin(1e-4f).of(before)
         // Now move it: the change must glide over ~30 ms, not jump.
-        eq = eq.copy(preampDb = 0f)
-        val frames = sr / 20
-        val ramp = FloatArray(2 * frames) { 0.4f }
+        eq = EqState(on = true, bass = 6.0)
+        val frames = sr / 5
+        val ramp = FloatArray(2 * frames) { 0.3f }
         chain.process(ramp, frames)
         var maxStep = 0f
         for (f in 1 until frames) maxStep = max(maxStep, abs(ramp[f * 2] - ramp[(f - 1) * 2]))
         assertThat(maxStep).isLessThan(0.01f)
-        // Ramp finished: preamp is back to unity, so 0.4 in → 0.4 out.
-        assertThat(ramp[2 * (frames - 1)]).isWithin(1e-4f).of(0.4f)
-        assertThat(ramp[0]).isWithin(1e-3f).of(0.2f) // started from x0.5
+        assertThat(chain.preGainDb).isEqualTo(0.0)
+        // Glide finished: DC hears Bass's 6 dB.
+        assertThat(ramp[2 * (frames - 1)]).isWithin(1e-4f).of(0.3f * FloatDspChain.dbToLinear(6f))
+        assertThat(ramp[0]).isWithin(1e-3f).of(before) // started from where it was
+        assertThat(lag).isGreaterThan(0)
         // left and right always share a frame's gain
         for (f in 0 until frames) assertThat(ramp[f * 2]).isEqualTo(ramp[f * 2 + 1])
     }
 
     @Test fun `limiter never lets output reach full scale, even at plus 15 dB`() {
-        eq = EqState(enabled = true, bassBoostDb = 15f, gainsDb = floatArrayOf(12f, 12f, 0f, 0f, 0f))
+        eq = EqState(on = true, bass = 6.0, bands = listOf(12.0, 12.0, 12.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
         val sr = 44_100
         chain.configure(sr, 2)
         val input = sine(60.0, sr, sr, 2, amp = 0.9f)
         chain.process(input, sr)
         val peak = input.maxOf { abs(it) }
-        assertThat(peak).isLessThan(1f)
+        assertThat(peak).isAtMost(LookAheadLimiter.CEILING) // the limiter took what went over, nothing was made quieter
         assertThat(input.all { it.isFinite() }).isTrue()
     }
 
-    @Test fun `a preamp cut adds no latency - an impulse comes out on the same frame`() {
-        eq = EqState(enabled = true, preampDb = -3f)
+    @Test fun `a curve of cuts only - nothing made quieter, the limiter still in`() {
+        eq = EqState(on = true, bands = List(10) { -3.0 }, treble = -2.0)
         chain.configure(48_000, 1)
-        val s = FloatArray(64).also { it[10] = 0.5f }
-        chain.process(s, 64)
-        val peakAt = s.indices.maxByOrNull { abs(s[it]) }
-        assertThat(peakAt).isEqualTo(10)
-        assertThat(chain.latencyFrames).isEqualTo(0)
+        assertThat(chain.preGainDb).isEqualTo(0.0)
+        assertThat(chain.isActive()).isTrue()
     }
 
     @Test fun `non-finite input is silenced, not propagated`() {
-        eq = EqState(enabled = true, preampDb = -3f) // a gain alone: no filter or limiter to catch it
+        eq = EqState(on = true, bands = listOf(0.0, 0.0, 0.0, 0.0, 0.0, -3.0, 0.0, 0.0, 0.0, 0.0))
         chain.configure(48_000, 2)
         val s = floatArrayOf(Float.NaN, 0.1f, Float.POSITIVE_INFINITY, 0.1f)
         chain.process(s, 2)

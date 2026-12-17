@@ -1150,8 +1150,6 @@
     <string name="settings_equalizer_loudness_first_run_message">Loudness normalization is on. Tracks will sound more consistent as your library is measured in the background.</string>
     <string name="settings_equalizer_bit_perfect_bypassed">Bypassed: bit-perfect output is on, so your DAC gets the music untouched. Switch Hi-Res output to \"Match USB DAC\" in Audio &amp; Quality to use the EQ.</string>
     <string name="settings_equalizer_section_5band_eq">5-Band EQ</string>
-    <!-- Under the EQ curve when the equalizer turns the music down to leave room for its boosts. %1$s is a number of dB with one decimal, e.g. "4.2". -->
-    <string name="settings_equalizer_room_line">Plays %1$s dB quieter so boosts never distort</string>
     <string name="settings_equalizer_section_bass_boost">Bass Boost</string>
     <string name="settings_equalizer_section_loudness">Loudness Normalization</string>
     <string name="settings_equalizer_loudness_desc">Plays every track at a consistent volume.</string>
@@ -1173,6 +1171,62 @@
     <string name="settings_equalizer_preset_classical">Classical</string>
     <string name="settings_equalizer_save_preset_dialog_title">Save Preset</string>
     <string name="settings_equalizer_preset_name_label">Preset name</string>
+
+    <!-- The Sound sheet (equalizer B, spec 2026-12-16): over Now Playing and from Settings > Audio & Quality > Equalizer. -->
+    <string name="sound_title">Sound</string>
+    <string name="sound_close">Close</string>
+    <!-- The row of look chips (built-in looks, then the listener's saved ones). Read by TalkBack. -->
+    <string name="sound_looks">Looks</string>
+    <string name="sound_look_flat">Flat</string>
+    <string name="sound_look_bass">Bass</string>
+    <string name="sound_look_warm">Warm</string>
+    <string name="sound_look_bright">Bright</string>
+    <string name="sound_look_vocal">Vocal</string>
+    <string name="sound_look_quiet">Quiet listening</string>
+    <string name="sound_off">Equalizer off. You hear the song as it was made.</string>
+    <!-- %1$s is a USB DAC's name, e.g. "FiiO KA3". -->
+    <string name="sound_off_bit_perfect">Equalizer off. Bit-perfect to %1$s.</string>
+    <string name="sound_comparing">Without the equalizer, at the same loudness</string>
+    <string name="sound_compare">Hold to compare</string>
+    <!-- Over the curve while "Hold to compare" is held. -->
+    <string name="sound_compare_pill">EQ off · same loudness</string>
+    <string name="sound_comparing_state">Comparing</string>
+    <string name="sound_reset">Reset</string>
+    <string name="sound_save_look">Save as look</string>
+    <!-- On the save button while a saved look is chosen. %1$s is the look's name. -->
+    <string name="sound_saved_as">Saved as %1$s</string>
+    <string name="sound_bass">Bass</string>
+    <string name="sound_treble">Treble</string>
+    <!-- A gain, e.g. "+2 dB", "−0.5 dB", "0 dB". %1$s is the signed number. -->
+    <string name="sound_db">%1$s dB</string>
+    <string name="sound_axis_db">dB</string>
+    <string name="sound_axis_hz">Hz</string>
+    <!-- A band's frequency for TalkBack and the drag bubble: "125 Hz", "1 kHz". -->
+    <string name="sound_band_hz">%1$s Hz</string>
+    <string name="sound_band_khz">%1$s kHz</string>
+    <string name="sound_save_title">Save as look</string>
+    <string name="sound_rename_title">Rename look</string>
+    <string name="sound_look_name">Name</string>
+    <string name="sound_save">Save</string>
+    <string name="sound_rename">Rename</string>
+    <string name="sound_delete">Delete</string>
+    <string name="sound_cancel">Cancel</string>
+    <!-- %1$d is the most looks one can save (12). -->
+    <string name="sound_looks_full">You have %1$d saved looks. Delete one (press and hold it) to save another.</string>
+    <!-- %1$s is the cast receiver's name, e.g. "Living room TV". -->
+    <string name="sound_cast_title">Casting to %1$s</string>
+    <string name="sound_cast_body">The equalizer can\'t change this cast: the device plays the music itself. It comes back when you stop casting.</string>
+    <!-- %1$s is a USB DAC's name, e.g. "FiiO KA3". -->
+    <string name="sound_dac_line">%1$s (USB DAC)</string>
+    <string name="sound_bit_perfect">Bit-perfect</string>
+    <string name="sound_not_bit_perfect">Not bit-perfect</string>
+    <string name="sound_dac_title">Use the equalizer on this DAC?</string>
+    <!-- %1$s is a USB DAC's name, e.g. "FiiO KA3". -->
+    <string name="sound_dac_body">%1$s can play your songs bit-perfect. With the equalizer on, Stash shapes the sound first, so it won\'t be bit-perfect.</string>
+    <string name="sound_dac_note">Stash asks once for each DAC. You can change it later in Sound.</string>
+    <string name="sound_dac_use">Use equalizer</string>
+    <string name="sound_dac_keep">Keep bit-perfect</string>
+    <string name="settings_loudness_title">Loudness normalization</string>
 
     <!-- Settings > Link Stash on the Web -->
     <string name="settings_web_link_remove_device_title">Remove %s?</string>

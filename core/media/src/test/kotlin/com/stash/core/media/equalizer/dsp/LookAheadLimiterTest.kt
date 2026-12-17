@@ -7,7 +7,7 @@ import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sin
 
-/** The limiter behind Tuning ([LookAheadLimiter]), as rules. */
+/** The one limiter, behind Tuning, the equalizer and loudness ([LookAheadLimiter]), as rules. */
 class LookAheadLimiterTest {
 
     private companion object {

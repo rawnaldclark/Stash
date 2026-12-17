@@ -309,6 +309,7 @@ fun NowPlayingScreen(
     val sleepTimerSheetState = rememberModalBottomSheetState()
     val optionsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val playbackSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
+    val eqOn by viewModel.eqOn.collectAsStateWithLifecycle()
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showCustomSpeedDialog by remember { mutableStateOf(false) }
     // Tuning shares the speed sheet: both are "how this sounds right now".
@@ -726,8 +727,9 @@ fun NowPlayingScreen(
         goingLive -> androidx.compose.ui.res.stringResource(R.string.go_live_going)
         else -> androidx.compose.ui.res.stringResource(R.string.go_live_title)
     }
-    val visualState = remember(radioLabel != null, radioTuning, reading, togetherState, playbackSpeed, tuningHz, tuningMark, isDownloaded, castConnectingTo, castingTo, castLabel, goLiveLabel, hostingSession) {
+    val visualState = remember(radioLabel != null, radioTuning, reading, togetherState, playbackSpeed, tuningHz, tuningMark, isDownloaded, castConnectingTo, castingTo, castLabel, goLiveLabel, hostingSession, eqOn) {
         ActionVisualState(
+            eqOn = eqOn,
             goLiveLabel = goLiveLabel,
             onAir = hostingSession,
             radioActive = radioLabel != null,
@@ -750,7 +752,9 @@ fun NowPlayingScreen(
     val rowFit = remember(pins, actionCtx, rowWidthDp, hasArt) {
         fitTopRow(topRowActions(pins, actionCtx), rowWidthDp, extraSlots = if (hasArt) 1 else 0)
     }
-    val onAction: (NowPlayingAction) -> Unit = remember(radioTuning, radioLabel, togetherState, track, postToCommunity, goLive, hostingSession) {
+    // The Sound sheet (the equalizer): the app hosts it over Now Playing.
+    val openSound = com.stash.core.ui.components.LocalOpenSound.current
+    val onAction: (NowPlayingAction) -> Unit = remember(radioTuning, radioLabel, togetherState, track, postToCommunity, goLive, hostingSession, openSound) {
         { action ->
             when (action) {
                 // The speaker sheet the Cast button opens: pick a speaker, or control / disconnect.
@@ -779,6 +783,7 @@ fun NowPlayingScreen(
                 // Resolves and opens the actual remote album page.
                 NowPlayingAction.VIEW_ALBUM -> viewModel.onViewAlbumTapped()
                 NowPlayingAction.PLAYBACK_SPEED -> showSpeedSheet = true
+                NowPlayingAction.SOUND -> openSound?.invoke() ?: Unit
                 NowPlayingAction.STREAM_QUALITY -> showQualitySheet = true
                 // The ⋮ menu's labelled "Download" / "Remove download" row.
                 NowPlayingAction.DOWNLOAD -> viewModel.toggleDownloadForCurrentTrack()

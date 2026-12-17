@@ -1,87 +1,59 @@
 package com.stash.core.media.equalizer
 
-import kotlin.math.max
-
 /**
- * The equalizer worked out for the playback thread: the six filters' gains (the five bands, then the bass shelf) and
- * the pre-gain in front of them ([EqMath.preGainDb]: the room and the listener's preamp) for each rate a stream may
- * come at, from one [EqState]. Immutable.
+ * The equalizer worked out for the playback thread: the twelve filters' gains (the ten bands as solved from their
+ * sliders, [EqMath.solve], then Bass and Treble) and the pre-gain in front of them, from one [EqState]. Immutable.
  *
- * **Why it is built ahead.** The room is a search along the curve, at four rates (more for a stream at another):
- * hundreds of points each, milliseconds on a slow phone. Under a dragged slider a new [EqState] comes with every
- * event, and a few milliseconds of that on the audio thread, every 10 to 16 ms, risks an underrun. So it is worked
- * out where the settings change ([EqController.plan], on a background thread) and the playback thread
- * ([com.stash.core.media.equalizer.dsp.FloatDspChain]) only reads finished numbers: no search, nothing allocated.
+ * **Why it is built ahead.** The solve is eight rounds of the curve at ten points, and the compare level the curve
+ * at 120: thousands of sines, cosines and logarithms, milliseconds on a slow phone. Under a dragged band a new
+ * [EqState] comes with every event, and a few milliseconds of that on the audio thread, every 10 to 16 ms, risks an
+ * underrun. So it is worked out where the settings change ([EqController.plan], on a background thread) and the
+ * playback thread ([com.stash.core.media.equalizer.dsp.FloatDspChain]) only reads finished numbers: no solve,
+ * nothing allocated.
+ *
+ * **No pre-gain for the boosts** (the shared spec of 12-17): the curve plays as set, louder where it boosts, and the
+ * limiter behind it takes what would go over full scale. The pre-gain is 0 dB except while comparing.
+ *
+ * **Hold to compare** ([comparing]): the filters go flat and the pre-gain becomes the compare level
+ * ([EqMath.compareLevelDb], the loudness the curve plays at, −12 to +12 dB, usually above 0). The chain moves there as
+ * it moves to any other settings (the same glides, the same order), so the flat song plays at the equalized song's
+ * loudness, through the same limiter, and letting go comes back the same way.
  */
 class EqPlan private constructor(
-    /** The settings it was worked out from. */
+    /** The settings it was worked out from (as the output hears them: off where a DAC keeps bit-perfect). */
     val state: EqState,
+    /** "Hold to compare" is held: the filters are flat and the pre-gain is [compareLevelDb]. */
+    val comparing: Boolean,
     private val filters: DoubleArray,
-    /** The pre-gain at each of [PLANNED_RATES], in order. */
-    private val preGains: DoubleArray,
-    /** The pre-gain at any other rate (see [of]). */
-    private val otherPreGain: Double,
+    /** The pre-gain, in dB, at every rate: 0, or while comparing the compare level. */
+    val preGainDb: Double,
+    /** The level the song plays at while comparing, in dB (−12 to +12; 0 when the curve shapes nothing). */
+    val compareLevelDb: Double,
 ) {
-    /** The curve shapes the sound: the equalizer is on and a band or the bass is away from 0 dB. */
-    val shapes: Boolean = filters.any { it != 0.0 }
+    /**
+     * The settings' curve shapes the sound: the equalizer is on and a band, Bass or Treble is away from 0 dB. True while
+     * comparing too: what the limiter and its delay follow is the settings, never a moment's hold.
+     */
+    val shapes: Boolean = !EqMath.curveIsFlat(state)
 
-    /** The listener's own preamp cuts (a positive preamp is never applied). */
-    val cuts: Boolean get() = state.enabled && state.preampDb < 0f
-
-    /** Filter [i]'s gain, in dB: 0 to [EqMath.BAND_HZ]'s size − 1 the bands, then the bass shelf; 0 when off. */
+    /** Filter [i]'s gain, in dB: the ten bands (solved), then Bass, then Treble; 0 when off or comparing. */
     fun filterDb(i: Int): Double = filters[i]
 
-    /** The pre-gain, in dB (0 or below), for a stream of [rate] Hz: [EqMath.preGainDb] at that rate. A lookup. */
-    fun preGainDbAt(rate: Int): Double {
-        for (i in PLANNED_RATES.indices) if (PLANNED_RATES[i] == rate) return preGains[i]
-        return otherPreGain
-    }
-
     companion object {
-        /**
-         * The rates worked out ahead: eq.rs's four ([EqMath.RATES], one room for all of them), then the others a
-         * file comes at (MP3's and AAC's lower rates, hi-res FLAC's), each with its own room ([EqMath.roomFor]).
-         */
-        private val PLANNED_RATES = intArrayOf(
-            44_100, 48_000, 96_000, 192_000,
-            8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 64_000, 88_200, 176_400, 352_800, 384_000,
-        )
-
         /** The equalizer off: nothing shaped, no pre-gain. */
         val OFF: EqPlan = of(EqState())
 
-        /**
-         * Works [state] out (the search: call it off the playback thread). At a rate not planned ahead the pre-gain
-         * is the cut no curve can need more than: each raising filter's whole gain added up, plus [EqMath.MARGIN_DB]
-         * (a peak and Android's gentle shelf never rise above their own gain). Quieter than the room there, never louder.
-         */
-        fun of(state: EqState): EqPlan {
-            val n = PLANNED_RATES.size
+        /** Works [state] out (the solve and the compare level: call it off the playback thread), [comparing] or not. */
+        fun of(state: EqState, comparing: Boolean = false): EqPlan {
             val filters = DoubleArray(EqMath.FILTERS)
-            if (!state.enabled) return EqPlan(state, filters, DoubleArray(n), 0.0)
-            for (i in EqMath.BAND_HZ.indices) filters[i] = state.gainsDb.getOrElse(i) { 0f }.toDouble()
-            filters[EqMath.FILTERS - 1] = state.bassBoostDb.toDouble()
-            val preamp = state.preampDb.toDouble()
-            if (EqMath.curveIsFlat(state)) {
-                val gain = minOf(preamp, 0.0)
-                return EqPlan(state, filters, DoubleArray(n) { gain }, gain)
-            }
-            val bands = EqMath.bandsOf(state.gainsDb, state.bassBoostDb)
-            val room = EqMath.roomDb(bands, preamp)
-            val gains = DoubleArray(n) { i ->
-                val rate = PLANNED_RATES[i].toDouble()
-                if (EqMath.RATES.any { it == rate }) return@DoubleArray cut(room)
-                // EqMath.roomFor, the four rates' room already in hand.
-                val peak = EqMath.peakAt(bands, rate)
-                cut(if (peak > EqMath.RAISED_ABOVE_DB) max(room, peak + EqMath.MARGIN_DB) else room)
-            }
-            var raised = 0.0
-            for (db in filters) if (db > 0.0) raised += db
-            val bound = if (raised > EqMath.RAISED_ABOVE_DB) raised + EqMath.MARGIN_DB else 0.0
-            return EqPlan(state, filters, gains, cut(maxOf(bound, room)))
+            if (EqMath.curveIsFlat(state)) return EqPlan(state, comparing, filters, 0.0, 0.0)
+            val solved = EqMath.solve(state.bands.toDoubleArray())
+            val level = EqMath.compareLevelDb(EqMath.filtersOf(solved, state.bass, state.treble))
+            if (comparing) return EqPlan(state, true, filters, level, level)
+            solved.copyInto(filters)
+            filters[EqMath.BASS_FILTER] = state.bass
+            filters[EqMath.TREBLE_FILTER] = state.treble
+            return EqPlan(state, false, filters, 0.0, level)
         }
-
-        /** A room as the pre-gain that makes it: no room is 0, not −0. */
-        private fun cut(room: Double): Double = if (room == 0.0) 0.0 else -room
     }
 }

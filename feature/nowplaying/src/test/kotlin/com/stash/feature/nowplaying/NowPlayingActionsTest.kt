@@ -12,6 +12,7 @@ import com.stash.core.data.prefs.NowPlayingAction.QUEUE
 import com.stash.core.data.prefs.NowPlayingAction.RADIO
 import com.stash.core.data.prefs.NowPlayingAction.SAVE_TO_PLAYLIST
 import com.stash.core.data.prefs.NowPlayingAction.SHARE
+import com.stash.core.data.prefs.NowPlayingAction.SOUND
 import com.stash.core.data.prefs.NowPlayingAction.STREAM_QUALITY
 import com.stash.core.data.prefs.NowPlayingAction.VIEW_ALBUM
 import org.junit.Assert.assertEquals
@@ -43,7 +44,7 @@ class NowPlayingActionsTest {
 
     @Test fun `default menu keeps the old items in their old order, with Lyrics first`() {
         assertEquals(
-            listOf(LYRICS, LISTEN_TOGETHER, SAVE_TO_PLAYLIST, SHARE, VIEW_ALBUM, PLAYBACK_SPEED, DOWNLOAD, FLAG_WRONG_MATCH),
+            listOf(LYRICS, LISTEN_TOGETHER, SAVE_TO_PLAYLIST, SHARE, VIEW_ALBUM, PLAYBACK_SPEED, SOUND, DOWNLOAD, FLAG_WRONG_MATCH),
             menuActions(NowPlayingAction.DefaultPins, solo),
         )
     }
@@ -130,7 +131,7 @@ class NowPlayingActionsTest {
 
     @Test fun `Streaming quality is a menu row right after Speed while songs stream`() {
         assertEquals(
-            listOf(LYRICS, LISTEN_TOGETHER, SAVE_TO_PLAYLIST, SHARE, VIEW_ALBUM, PLAYBACK_SPEED, STREAM_QUALITY, DOWNLOAD, FLAG_WRONG_MATCH),
+            listOf(LYRICS, LISTEN_TOGETHER, SAVE_TO_PLAYLIST, SHARE, VIEW_ALBUM, PLAYBACK_SPEED, SOUND, STREAM_QUALITY, DOWNLOAD, FLAG_WRONG_MATCH),
             menuActions(NowPlayingAction.DefaultPins, ActionContext(streams = true)),
         )
     }

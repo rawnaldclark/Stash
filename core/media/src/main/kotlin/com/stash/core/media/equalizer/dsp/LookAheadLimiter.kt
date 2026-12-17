@@ -17,8 +17,9 @@ import kotlin.math.sin
  * is 2 to 5 dB over where they were (true peak up to +5.8 dBFS on the loudest of the songs measured), on every drum
  * hit. The zero-latency limiter that was there before (a tanh soft clipper) let the first half millisecond of each
  * of those through its clipper, and its gain then dipped and came back over 80 ms, several times a second. That was
- * the squash. Behind the equalizer the room ([com.stash.core.media.equalizer.EqMath.preGainDb]) keeps the boosts
- * under the ceiling, so there this limiter is a safety net that next to never acts.
+ * the squash. Behind the equalizer it is what keeps a boost from clipping: nothing is made quieter in front of the
+ * curve (the shared spec of 12-17), so on a loud master a boost goes over full scale, and this brings down only the
+ * peaks that would ([CEILING]), the channels together, with no gain made up after.
  *
  * How this one works, per frame:
  *  1. the peak of the frame, all channels together, between the samples too ([OVERSAMPLE_UP_TO_HZ]);
@@ -296,7 +297,11 @@ internal class LookAheadLimiter {
     }
 
     companion object {
-        /** −1 dBFS, true peak: the room the equalizer keeps ([com.stash.core.media.equalizer.EqMath.MARGIN_DB]). */
+        /**
+         * −1 dBFS, true peak (#1081), for Tuning, the equalizer and loudness alike: headroom for the peaks between the
+         * samples and for lossy and Bluetooth re-encoding. The desktop and the web limit at −0.3 dBFS, sample peak;
+         * the 0.7 dB between them touches only peaks.
+         */
         const val CEILING = 0.891f
 
         /**

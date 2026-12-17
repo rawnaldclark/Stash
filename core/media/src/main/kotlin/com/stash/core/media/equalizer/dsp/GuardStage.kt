@@ -66,6 +66,13 @@ internal class GuardStage {
     /** In the path: delaying, whether limiting or not. */
     val inPath: Boolean get() = mode != Mode.OUT
 
+    /**
+     * The limiter itself takes the next frame, with its look-ahead: it is in, or a stream's first frame is next (where
+     * it takes its place at once). Not while it fills or fades: there the audio as it comes plays too, and only a
+     * hard clamp holds it under the ceiling. [FloatDspChain] holds a boost back until this is so.
+     */
+    val ready: Boolean get() = mode == Mode.IN || atStart
+
     /** How far behind the audio coming out is, in frames: the limiter's delay from the fill on (5 ms early). */
     val latencyFrames: Int get() = if (mode == Mode.OUT) 0 else full
 
