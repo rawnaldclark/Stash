@@ -13,18 +13,14 @@ import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.Look
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * The Sound sheet as it shows: the settings, the switch as it stands where the music goes now, "Hold to compare", the
- * room the line names, and what stops the equalizer from reaching the sound (a cast, a DAC kept bit-perfect).
+ * The Sound sheet as it shows: the settings, the switch as it stands where the music goes now, "Hold to compare", and
+ * what stops the equalizer from reaching the sound (a cast, a DAC kept bit-perfect).
  */
 data class SoundUiState(
     /** The switch: the equalizer's own, or on a bit-perfect DAC that DAC's answer ([EqDacGate]). */
@@ -74,20 +70,6 @@ class SoundViewModel @Inject constructor(
             castingTo = (cast as? CastConnection.Connected)?.deviceName,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SoundUiState())
-
-    /**
-     * The room the line under the curve names, in dB ("Plays 4.2 dB quieter so boosts never distort"); 0 hides it.
-     * The room of what plays ([EqController.heard]), worked out off the main thread (the curve's highest point is
-     * sought at four rates), only when the curve moves.
-     */
-    val roomDb: StateFlow<Double> = controller.heard
-        .map { RoomInputs(it.on, it.bands, it.bass, it.treble) }
-        .distinctUntilChanged()
-        .map { EqMath.autoRoomDb(EqState(on = it.on, bands = it.bands, bass = it.bass, treble = it.treble)) }
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0.0)
-
-    private data class RoomInputs(val on: Boolean, val bands: List<Double>, val bass: Double, val treble: Double)
 
     /**
      * A DAC to ask "Use the equalizer on this DAC?", or null: the music goes to a DAC that can play bit-perfect, it

@@ -148,7 +148,6 @@ fun SoundSheetHost(
 @Composable
 fun SoundSheet(viewModel: SoundViewModel, onDismiss: () -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val roomDb by viewModel.roomDb.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val surface = MaterialTheme.colorScheme.surface
@@ -194,7 +193,6 @@ fun SoundSheet(viewModel: SoundViewModel, onDismiss: () -> Unit) {
         SheetNavigationBarUnscrimmed()
         SoundSheetContent(
             state = state,
-            roomDb = roomDb,
             actions = remember(viewModel) { SoundActions.of(viewModel) },
             onClose = {
                 scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
@@ -236,7 +234,6 @@ data class SoundActions(
 @Composable
 fun SoundSheetContent(
     state: SoundUiState,
-    roomDb: Double,
     actions: SoundActions,
     onClose: () -> Unit,
 ) {
@@ -270,7 +267,7 @@ fun SoundSheetContent(
         )
         if (!casting) {
             TruthRow(
-                text = truthLine(state, roomDb),
+                text = truthLine(state),
                 comparing = state.comparing,
                 enabled = state.on,
                 onCompare = actions.setComparing,
@@ -314,12 +311,11 @@ private sealed interface LookNaming {
 }
 
 @Composable
-private fun truthLine(state: SoundUiState, roomDb: Double): String = when {
+private fun truthLine(state: SoundUiState): String = when {
     state.comparing -> stringResource(R.string.sound_comparing)
     !state.on && state.dac != null -> stringResource(R.string.sound_off_bit_perfect, state.dac.name)
     !state.on -> stringResource(R.string.sound_off)
-    roomDb > 0.0 -> stringResource(R.string.settings_equalizer_room_line, "%.1f".format(roomDb))
-    else -> "" // no room taken: the line is hidden
+    else -> "" // on: nothing is made quieter for the boosts (the spec of 12-17), so there is no line to say
 }
 
 // ── Header ───────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -52,8 +52,8 @@ class SoundSheetContentTest {
         setComparing = { compares += it },
     )
 
-    private fun show(state: SoundUiState, roomDb: Double = 0.0) = rule.setContent {
-        StashTheme(darkTheme = true) { SoundSheetContent(state = state, roomDb = roomDb, actions = actions, onClose = {}) }
+    private fun show(state: SoundUiState) = rule.setContent {
+        StashTheme(darkTheme = true) { SoundSheetContent(state = state, actions = actions, onClose = {}) }
     }
 
     private val bass = SoundUiState(on = true, bands = EqLooks.builtIn("bass")!!.bands, look = "bass")
@@ -84,8 +84,9 @@ class SoundSheetContentTest {
     }
 
     @Test fun `hold to compare - held while the finger is down, let go when it lifts`() {
-        show(bass, roomDb = 6.2)
-        rule.onNodeWithText("Plays 6.2 dB quieter", substring = true).assertIsDisplayed()
+        show(bass)
+        // Nothing is made quieter for the boosts (the spec of 12-17): no line says so.
+        rule.onNodeWithText("quieter", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("sound_compare").performTouchInput { down(center) }
         rule.waitForIdle()
         assertThat(compares).containsExactly(true)
@@ -95,7 +96,7 @@ class SoundSheetContentTest {
     }
 
     @Test fun `while comparing the sheet says so and the curve shows the pill`() {
-        show(bass.copy(comparing = true), roomDb = 6.2)
+        show(bass.copy(comparing = true))
         rule.onNodeWithText("Without the equalizer, at the same loudness").assertIsDisplayed()
         rule.onNodeWithText("EQ off · same loudness").assertIsDisplayed()
     }
