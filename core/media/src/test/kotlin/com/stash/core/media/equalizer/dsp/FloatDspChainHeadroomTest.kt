@@ -222,7 +222,7 @@ class FloatDspChainHeadroomTest {
         assertThat(y.count { it != 0f }).isEqualTo(1)
     }
 
-    @Test fun `it is the stage, the room, then the limiter - and the old limiter after it has nothing left to do`() {
+    @Test fun `it is the stage, the room, then the limiter - every sample as that order makes it, under the ceiling`() {
         val c = chain(channels = 2)
         val x = FloatArray(RATE * 2) { 2.4f * sin(2 * PI * 110.0 * (it / 2) / RATE).toFloat() * (if (it % 2 == 0) 1f else 0.5f) }
         val y = c.run(x, channels = 2)
@@ -232,8 +232,8 @@ class FloatDspChainHeadroomTest {
         for (i in expected.indices) expected[i] *= ROOM
         LookAheadLimiter().apply { configure(RATE, 2) }.process(expected, expected.size / 2, 2)
         for (i in y.indices) assertThat(y[i]).isEqualTo(expected[i])
-        assertThat(y.maxOf { abs(it) }).isAtMost(SoftLimiter.THRESHOLD) // under where SoftLimiter starts: it changed nothing
-        assertThat(y.maxOf { abs(it) }).isGreaterThan(SoftLimiter.THRESHOLD * 0.98f) // and the level is used
+        assertThat(y.maxOf { abs(it) }).isAtMost(LookAheadLimiter.CEILING)
+        assertThat(y.maxOf { abs(it) }).isGreaterThan(LookAheadLimiter.CEILING * 0.98f) // and the level is used
     }
 
     @Test fun `a seek empties the limiter with the rest`() {
@@ -270,6 +270,7 @@ class FloatDspChainHeadroomTest {
         val c = chain()
         val y = c.run(tone(0.8f, seconds = 2.0, hz = 60.0))
         assertThat(y.maxOf { abs(it) }).isAtMost(LookAheadLimiter.CEILING)
-        assertThat(c.limitedFrames).isEqualTo(0L) // the equaliser's room kept it under: the limiter never had to act
+        // Nothing is made quieter for the boost (the spec of 12-17): the limiter took what went over.
+        assertThat(c.limitedFrames).isGreaterThan(0L)
     }
 }

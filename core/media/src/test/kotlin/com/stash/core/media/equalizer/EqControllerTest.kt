@@ -157,7 +157,8 @@ class EqControllerTest {
     val want = EqState(on = true, bass = 6.0)
     val plan = ctrl.planWhere { it.state == want }
     assertThat(plan.shapes).isTrue()
-    assertThat(plan.preGainDbAt(48_000)).isWithin(1e-9).of(EqMath.preGainDb(want, 48_000))
+    assertThat(plan.filterDb(EqMath.BASS_FILTER)).isEqualTo(6.0)
+    assertThat(plan.preGainDb).isEqualTo(0.0) // nothing made quieter for the boost
   }
 
   @Test fun `hold to compare - the plan goes flat at the compare level, and back on release`() = runTest(dispatcher) {
@@ -166,7 +167,8 @@ class EqControllerTest {
     ctrl.setComparing(true)
     val held = ctrl.planWhere { it.comparing }
     assertThat(held.filterDb(0)).isEqualTo(0.0)
-    assertThat(held.preGainDbAt(44_100)).isEqualTo(EqMath.compareLevelDb(ctrl.state.value))
+    assertThat(held.preGainDb).isEqualTo(EqMath.compareLevelDb(ctrl.state.value))
+    assertThat(held.preGainDb).isGreaterThan(0.0) // the Bass look plays louder: so does the song, held
     ctrl.setComparing(false)
     val back = ctrl.planWhere { !it.comparing }
     assertThat(back.filterDb(0)).isNotEqualTo(0.0)

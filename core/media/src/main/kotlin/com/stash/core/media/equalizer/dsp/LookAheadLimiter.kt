@@ -17,8 +17,9 @@ import kotlin.math.sin
  * is 2 to 5 dB over where they were (true peak up to +5.8 dBFS on the loudest of the songs measured), on every drum
  * hit. The zero-latency limiter that was there before (a tanh soft clipper) let the first half millisecond of each
  * of those through its clipper, and its gain then dipped and came back over 80 ms, several times a second. That was
- * the squash. Behind the equalizer the room ([com.stash.core.media.equalizer.EqMath.preGainDb]) keeps the boosts
- * under the ceiling, so there this limiter is a safety net that next to never acts.
+ * the squash. Behind the equalizer it is what keeps a boost from clipping: nothing is made quieter in front of the
+ * curve (the shared spec of 12-17), so on a loud master a boost goes over full scale, and this brings down only the
+ * peaks that would ([CEILING]), the channels together, with no gain made up after.
  *
  * How this one works, per frame:
  *  1. the peak of the frame, all channels together, between the samples too ([OVERSAMPLE_UP_TO_HZ]);
@@ -296,8 +297,11 @@ internal class LookAheadLimiter {
     }
 
     companion object {
-        /** −1 dBFS, true peak: the room the equalizer keeps ([com.stash.core.media.equalizer.EqMath.MARGIN_DB]). */
-        const val CEILING = 0.891f
+        /**
+         * −0.3 dBFS, true peak: the desktop's limiter's (FFmpeg alimiter, limit 0.966051) and the shared spec's, for
+         * the equalizer, loudness and Tuning alike.
+         */
+        const val CEILING = 0.966051f
 
         /**
          * How far ahead the peak is seen, and so how long the gain takes to come down: long enough that the dip
@@ -333,7 +337,8 @@ internal class LookAheadLimiter {
  *
  * Why 3 dB. Shifted, the peaks of the 19 real masters measured grew by up to 5.4 dB (true peak up to +5.8 dBFS).
  * With no room, limiting that takes over 1 dB off the loudest of them most of the time; with 3 dB, 6.7 % of the
- * time on the loudest and next to never on the median song; 4 dB would make it 1 %, 2 dB 38 %.
+ * time on the loudest and next to never on the median song; 4 dB would make it 1 %, 2 dB 38 % (measured against a
+ * ceiling of −1 dBFS; at today's −0.3 the limiter acts less).
  */
 internal const val TUNED_HEADROOM_DB = 3f
 

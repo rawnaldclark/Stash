@@ -26,29 +26,31 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * The shared equalizer vectors of stash-eq v2. `src/test/resources/eq/eq-vectors.json` is a byte-for-byte copy of the
- * file stash-desktop writes from its reference engine (`crates/stash-core/src/eq/vectors.rs`, from `eq.rs`); the
- * desktop, the web player and this copy pin the same SHA-256. A change lands in all three repos at once, or in none.
+ * The shared equalizer vectors of stash-eq (version 3: the spec of 12-17, no automatic drop).
+ * `src/test/resources/eq/eq-vectors.json` is a byte-for-byte copy of the file stash-desktop writes from its reference
+ * engine (`crates/stash-core/src/eq/vectors.rs`, from `eq.rs`); the desktop, the web player and this copy pin the same
+ * SHA-256. A change lands in all three repos at once, or in none.
  *
  * [EqMath] must give the file's numbers to 1e-9 (relative above 1: another platform's last bit in sin, cos or pow is
- * not a failure): every filter's coefficients at every rate, which filters a rate leaves out, each case's curve, its
- * highest point at each rate, its room and its preamp gain; and the burst's samples to 1e-6, through EqMath's own
- * coefficients and room and through the Android chain that plays them.
+ * not a failure): every filter's coefficients at every rate, which filters a rate leaves out, each case's curve and
+ * its preamp gain (a set's own preamp, below 0 only: nothing else makes the music quieter); and the burst's samples to
+ * 1e-6, through EqMath's own coefficients and through the Android chain that plays them.
  *
  * Version 2's sections too, to 1e-9: `graphic_solve` (the ten sliders solved, round by round, and what they sound
  * like), `tone` (Bass and Treble's shelves), `looks` (the built-in looks and which look shows), `compare_level` (the
- * level "Hold to compare" plays at), Android's `migration` from v1, and each v2 case's filters as [EqMath.filtersOf]
- * makes them from the sliders.
+ * level "Hold to compare" plays at, held to ±12 dB), Android's `migration` from v1, and each v2 case's filters as
+ * [EqMath.filtersOf] makes them from the sliders.
  *
  * Not checked here: the file's `smoothing` section, which is eq.rs's command protocol for the desktop's player (send,
- * wait, write). Android glides its own way in the same order (FloatDspChainEqTest); what links the two is checked
- * below: Android's shelf is never one of the "steep" ones that order needs more room for.
+ * wait, write). Android glides its own way by the same rule (a pre-gain that falls first, then the filters that fall,
+ * then those that rise, then a pre-gain that rises: FloatDspChainEqTest), and what goes over full scale is its own
+ * limiter's, at the desktop's ceiling (checked below).
  */
 class EqMathVectorsTest {
 
     private companion object {
         /** The SHA-256 of eq-vectors.json, as stash-desktop's `the_committed_vectors_are_what_eq_rs_computes` pins it. */
-        const val EQ_VECTORS_SHA256 = "1a8394b2ff93c2b2f71619e693aee50c9dab6f8bb0c4a530da7d8ac1f8161458"
+        const val EQ_VECTORS_SHA256 = "94c39c88ed5cebf3199606a7ef8dc545400dbe2c289e12906c752ee8ce49fb96"
     }
 
     private val bytes: ByteArray =
@@ -87,21 +89,20 @@ class EqMathVectorsTest {
     @Test fun `the vector file is the pinned one`() {
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         assertThat(sha).isEqualTo(EQ_VECTORS_SHA256)
-        assertThat(v["version"].jsonPrimitive.int).isEqualTo(2)
+        assertThat(v["version"].jsonPrimitive.int).isEqualTo(3)
     }
 
     @Test fun `the constants are EqMath's`() {
         val k = v["constants"]
-        assertThat(k["margin_db"].d).isEqualTo(EqMath.MARGIN_DB)
-        assertThat(k["peak_threshold_db"].d).isEqualTo(EqMath.RAISED_ABOVE_DB)
         assertThat(k["nyquist_share"].d).isEqualTo(EqMath.NYQUIST_SHARE)
-        assertThat(k["room_rates"].list.map { it.d }).containsExactlyElementsIn(EqMath.RATES.toList()).inOrder()
-        // Android's shelves (Bass and Treble, and v1's bass) are gentle (Q under the 0.72 a "steep" shelf starts at):
-        // their dB only grows with their gain at every frequency, which is what lets EqStage's plain order (pre-gain
-        // down, filters, pre-gain up) cover every moment of a move without eq.rs's extra room for steep shelves.
-        assertThat(k["steep_shelf"].s).contains("Q > 0.72")
-        assertThat(EqMath.TONE_Q).isLessThan(0.72)
-        assertThat(EqMath.V1_BASS_Q).isLessThan(0.72)
+        // No room for the boosts any more (no margin, no peak threshold, no room rates): only the compare level's bound.
+        for (gone in listOf("margin_db", "peak_threshold_db", "room_rates", "steep_shelf")) assertThat(k[gone]).isEqualTo(JsonNull)
+        assertThat(k["compare_most_db"].d).isEqualTo(EqMath.COMPARE_MOST_DB)
+        // What a boost takes over full scale is the limiter's: Android's at the desktop's ceiling, −0.3 dBFS.
+        val limit = k["desktop_limiter"]
+        assertThat(limit["ceiling_dbfs"].d).isEqualTo(-0.3)
+        assertThat(com.stash.core.media.equalizer.dsp.LookAheadLimiter.CEILING.toDouble()).isWithin(1e-7).of(limit["limit"].s.toDouble())
+        assertThat(com.stash.core.media.equalizer.dsp.LookAheadLimiter.CEILING.toDouble()).isWithin(1e-6).of(10.0.pow(-0.3 / 20.0))
         // Version 2's sliders: the ten peaks, Bass and Treble.
         val g = k["graphic"]
         assertThat(g["kind"].s).isEqualTo("peak")
@@ -151,7 +152,11 @@ class EqMathVectorsTest {
         assertThat(checked).isGreaterThan(800)
     }
 
-    @Test fun `every case - its curve, its highest point at each rate, its room and its preamp gain`() {
+    /** eq.rs's preamp rule: none when flat, else the set's own preamp below 0 only (nothing else lowers the sound). */
+    private fun preampGain(case: JsonElement): Double =
+        if (case["flat"].jsonPrimitive.boolean) 1.0 else 10.0.pow(minOf(case["preamp_db"].d, 0.0) / 20.0)
+
+    @Test fun `every case - its curve and its preamp gain, and no room or peak any more`() {
         val cases = v["cases"]
         val rate = cases["rate"].d
         val grid = cases["grid_hz"].list.map { it.d }
@@ -160,24 +165,15 @@ class EqMathVectorsTest {
             val bands = case["filters"].list.map { band(it) }
             val response = case["response_db"].list
             for ((i, hz) in grid.withIndex()) assertClose("$name curve at $hz Hz", EqMath.responseDb(bands, hz, rate), response[i].d)
-            for ((r, peak) in case["peak_db_by_rate"].jsonObject) {
-                assertClose("$name peak at $r Hz", EqMath.peakAt(bands, r.toDouble()), peak.d)
-            }
-            assertClose("$name peak", EqMath.peakOf(bands), case["peak_db"].d)
-            val flat = case["flat"].jsonPrimitive.boolean
-            val room = if (flat) 0.0 else EqMath.roomDb(bands, case["preamp_db"].d)
-            assertClose("$name room", room, case["room_db"].d)
-            assertClose("$name preamp gain", 10.0.pow(-room / 20.0), case["preamp_gain"].d)
+            assertClose("$name preamp gain", preampGain(case), case["preamp_gain"].d)
+            for (gone in listOf("room_db", "peak_db", "peak_db_by_rate")) assertThat(case[gone]).isEqualTo(JsonNull)
         }
     }
 
-    @Test fun `Android's v1 path from its settings to its pre-gain agrees with every android case`() {
-        // EqStateV1 -> v1BandsOf -> v1PreGainDb, as phase 1 played it. The case's filter list also holds the
-        // desktop's Bass and Treble shelves at 0 dB, which change nothing but add two points to the peak search: the
-        // other search agrees to about 1e-6 dB, as the file says.
+    @Test fun `Android's v1 settings make every android case's filters`() {
+        // EqStateV1 -> v1BandsOf, as the migration reads the old curve. (Its preamp no longer plays: v2 dropped it.)
         var checked = 0
         for (case in v["cases"]["list"].list.filter { it["name"].s.startsWith("android-") }) {
-            val name = case["name"].s
             val filters = case["filters"].list.associateBy { it["id"].s }
             val eq = EqStateV1(
                 enabled = true,
@@ -187,9 +183,6 @@ class EqMathVectorsTest {
             )
             // Android's filters are the case's, value for value (its 0.7f is passed as the decimal 0.7).
             for ((i, b) in EqMath.v1BandsOf(eq.gainsDb, eq.bassBoostDb).withIndex()) assertThat(b).isEqualTo(band(filters.getValue("c$i")))
-            val expected = if (case["flat"].jsonPrimitive.boolean) 0.0 else case["room_db"].d
-            assertClose("$name pre-gain", -EqMath.v1PreGainDb(eq), expected, tolerance = 1e-6)
-            assertClose("$name pre-gain at 48 kHz", -EqMath.v1PreGainDb(eq, 48_000), expected, tolerance = 1e-6)
             checked++
         }
         assertThat(checked).isAtLeast(10)
@@ -218,7 +211,7 @@ class EqMathVectorsTest {
         }
     }
 
-    @Test fun `the burst through EqMath's own coefficients and room - each sample to 1e-6`() {
+    @Test fun `the burst through EqMath's own coefficients and the preamp - each sample to 1e-6`() {
         val b = v["burst"]
         val x = burstInput()
         val input = b["input"].list
@@ -228,7 +221,7 @@ class EqMathVectorsTest {
             val name = run["case"].s
             val case = v["cases"]["list"].list.first { it["name"].s == name }
             val bands = case["filters"].list.map { band(it) }
-            val gain = 10.0.pow(-EqMath.roomFor(bands, case["preamp_db"].d, rate) / 20.0)
+            val gain = preampGain(case)
             assertClose("$name preamp gain", gain, run["preamp_gain"].d)
             val stages = bands.filter { EqMath.holds(rate, it.hz) }.map { EqMath.biquad(it, rate).normalized() }
             val y = DoubleArray(x.size) { x[it] * gain }
@@ -249,12 +242,10 @@ class EqMathVectorsTest {
         }
     }
 
-    /** The burst through [state]'s filters and room as [EqMath] works them out, in double: what the chain must play. */
+    /** The burst through [state]'s filters as [EqMath] works them out, in double: what the chain must play. */
     private fun burstThrough(state: EqState, x: DoubleArray, rate: Double): DoubleArray {
-        val bands = EqMath.filtersOf(state)
-        val gain = 10.0.pow(EqMath.preGainDb(state, rate.toInt()) / 20.0)
-        val stages = bands.filter { EqMath.holds(rate, it.hz) }.map { EqMath.biquad(it, rate).normalized() }
-        val y = DoubleArray(x.size) { x[it] * gain }
+        val stages = EqMath.filtersOf(state).filter { EqMath.holds(rate, it.hz) }.map { EqMath.biquad(it, rate).normalized() }
+        val y = x.copyOf() // no pre-gain: nothing is made quieter for the boosts
         for (c in stages) {
             var z1 = 0.0
             var z2 = 0.0
@@ -269,14 +260,10 @@ class EqMathVectorsTest {
         return y
     }
 
-    @Test fun `the burst through the Android chain as it plays - the Bass look, Treble up, each sample to 1e-6`() {
-        val eq = EqState(on = true, bands = EqLooks.builtIn("bass")!!.bands, treble = 3.0, look = "bass")
-        val expected = burstThrough(eq, burstInput(), 48_000.0)
+    /** [x] through a 48 kHz mono chain playing [eq] from its first frame, its tail played out; and the chain. */
+    private fun playThrough(eq: EqState, x: DoubleArray): Pair<FloatArray, FloatDspChain> {
         val chain = FloatDspChain(plansOf { eq }, { LoudnessState(enabled = false) })
         chain.configure(48_000, 1)
-        val x = burstInput()
-        // Its stream starts with the equalizer on: the limiter's look-ahead is in from the first frame, a delay the
-        // output stage counts.
         val samples = FloatArray(x.size + 2_048) { if (it < x.size) x[it].toFloat() else 0f }
         var at = 0
         while (at < samples.size) {
@@ -286,10 +273,22 @@ class EqMathVectorsTest {
             block.copyInto(samples, at)
             at += n
         }
+        return samples to chain
+    }
+
+    @Test fun `the burst through the Android chain as it plays - the Bass look, Treble up, each sample to 1e-6`() {
+        val eq = EqState(on = true, bands = EqLooks.builtIn("bass")!!.bands, treble = 3.0, look = "bass")
+        // A quarter as loud (exactly: a power of 2), so every peak is under the limiter's ceiling: it passes untouched.
+        val full = burstInput()
+        val x = DoubleArray(full.size) { full[it] / 4 }
+        val expected = burstThrough(eq, x, 48_000.0)
+        val (samples, chain) = playThrough(eq, x)
+        // Its stream starts with the equalizer on: the limiter's look-ahead is in from the first frame, a delay the
+        // output stage counts.
         val lag = chain.latencyFrames
         assertThat(lag).isGreaterThan(0)
         assertThat(lag).isAtMost(2_048)
-        assertThat(expected.maxOf { abs(it) }).isLessThan(0.89) // under the limiter's ceiling: it passes untouched
+        assertThat(expected.maxOf { abs(it) }).isLessThan(0.9)
         for (i in x.indices) assertClose("sample $i", samples[i + lag].toDouble(), expected[i], tolerance = 1e-6)
         assertThat(chain.limitedFrames).isEqualTo(0L)
     }
@@ -301,17 +300,15 @@ class EqMathVectorsTest {
     private fun state(bands: JsonElement, bass: Double, treble: Double) =
         EqState(on = true, bands = bands.list.map { it.d }, bass = bass, treble = treble, look = null)
 
-    /** A curve on the grid, a highest point, a room and a preamp gain: what eq.rs says of [filters]. */
+    /** A curve on the grid: what eq.rs says of [filters]. Version 3 has no peak, room or preamp gain for it. */
     private fun assertCurve(name: String, filters: List<Band>, e: JsonElement) {
         val grid = v["cases"]["grid_hz"].list.map { it.d }
         val response = e["response_db"].list
         for ((i, hz) in grid.withIndex()) assertClose("$name curve at $hz Hz", EqMath.responseDb(filters, hz, 48_000.0), response[i].d)
-        assertClose("$name peak", EqMath.peakOf(filters), e["peak_db"].d)
-        assertClose("$name room", EqMath.roomDb(filters), e["room_db"].d)
-        assertClose("$name preamp gain", 10.0.pow(-EqMath.roomDb(filters) / 20.0), e["preamp_gain"].d)
+        for (gone in listOf("peak_db", "room_db", "preamp_gain")) assertThat(e[gone]).isEqualTo(JsonNull)
     }
 
-    @Test fun `the graphic solve - every round, the gains, the curve at the centres and on the grid, the room`() {
+    @Test fun `the graphic solve - every round, the gains, the curve at the centres and on the grid`() {
         val g = v["graphic_solve"]
         assertThat(g["hz"].list.map { it.d }).containsExactlyElementsIn(EqMath.BAND_HZ.toList()).inOrder()
         assertThat(g["q"].d).isEqualTo(EqMath.BAND_Q)
@@ -332,15 +329,17 @@ class EqMathVectorsTest {
                 assertClose("$name heard at ${EqMath.BAND_HZ[j]} Hz", EqMath.responseDb(filters, EqMath.BAND_HZ[j], 48_000.0), e["heard_db"].list[j].d)
             }
             assertCurve(name, filters, e)
-            // The same through the settings: a state with these sliders plays these filters and this room.
+            // The same through the settings: a state with these sliders plays these filters, nothing made quieter.
             val s = EqState(on = true, bands = targets.toList(), look = null)
-            if (!EqMath.curveIsFlat(s)) assertClose("$name room of the state", EqMath.autoRoomDb(s), e["room_db"].d)
+            val plan = EqPlan.of(s)
+            for (j in 0 until 10) assertClose("$name plan gain $j", plan.filterDb(j), e["gains"].list[j].d)
+            assertThat(plan.preGainDb).isEqualTo(0.0)
             checked++
         }
         assertThat(checked).isAtLeast(20)
     }
 
-    @Test fun `Bass and Treble alone - each shelf at every rate, the curve, the room`() {
+    @Test fun `Bass and Treble alone - each shelf at every rate, the curve`() {
         var checked = 0
         for (e in v["tone"]["list"].list) {
             val name = e["name"].s
@@ -356,8 +355,10 @@ class EqMathVectorsTest {
                 }
             }
             assertCurve(name, filters, e)
-            val s = EqState(on = true, bass = bass, treble = treble)
-            assertClose("$name room of the state", EqMath.autoRoomDb(s), e["room_db"].d)
+            val plan = EqPlan.of(EqState(on = true, bass = bass, treble = treble))
+            assertThat(plan.filterDb(EqMath.BASS_FILTER)).isEqualTo(bass)
+            assertThat(plan.filterDb(EqMath.TREBLE_FILTER)).isEqualTo(treble)
+            assertThat(plan.preGainDb).isEqualTo(0.0)
             checked++
         }
         assertThat(checked).isAtLeast(8)
@@ -382,7 +383,7 @@ class EqMathVectorsTest {
         }
     }
 
-    @Test fun `the compare level - the curve behind its room, as loud, and the gain while held`() {
+    @Test fun `the compare level - as loud as the curve, held to 12 either way, and the gain while held`() {
         var checked = 0
         for (e in v["compare_level"]["list"].list) {
             val name = e["name"].s
@@ -392,9 +393,10 @@ class EqMathVectorsTest {
             val level = EqMath.compareLevelDb(s)
             assertClose("$name compare level", level, e["compare_db"].d)
             assertClose("$name compare gain", 10.0.pow(level / 20.0), e["compare_gain"].d)
-            // Held: the plan plays the filters flat and the pre-gain at that level, at every rate.
+            assertThat(level).isIn(com.google.common.collect.Range.closed(-EqMath.COMPARE_MOST_DB, EqMath.COMPARE_MOST_DB))
+            // Held: the plan plays the filters flat and the pre-gain at that level (at every rate).
             val held = EqPlan.of(s, comparing = true)
-            for (rate in intArrayOf(44_100, 48_000, 96_000, 192_000)) assertClose("$name held at $rate", held.preGainDbAt(rate), level)
+            assertClose("$name held", held.preGainDb, level)
             for (i in 0 until EqMath.FILTERS) assertThat(held.filterDb(i)).isEqualTo(0.0)
             checked++
         }
@@ -448,35 +450,30 @@ class EqMathVectorsTest {
                 assertThat(ours[i].width).isEqualTo(theirs[i].width)
                 assertClose("$name filter $i gain", ours[i].db, theirs[i].db)
             }
-            assertClose("$name room", EqMath.autoRoomDb(s), case["room_db"].d)
-            for (rate in intArrayOf(44_100, 48_000, 96_000, 192_000)) {
-                assertClose("$name pre-gain at $rate", EqPlan.of(s).preGainDbAt(rate), -case["room_db"].d)
-            }
+            assertClose("$name preamp gain", 10.0.pow(EqPlan.of(s).preGainDb / 20.0), case["preamp_gain"].d)
             checked++
         }
         assertThat(checked).isAtLeast(4)
     }
 
-    @Test fun `the v2 burst through the Android chain as it plays - each sample to 1e-6 of the file's`() {
+    @Test fun `the v2 burst through the Android chain as it plays - each sample to 1e-6 of the file's, and at full scale under the ceiling`() {
         val run = v["burst"]["runs"].list.first { it["case"].s == "v2-look-bass-bass-plus-2-treble-minus-1" }
         val case = v["cases"]["list"].list.first { it["name"].s == run["case"].s }
         val eq = state(case["bands"], case["tone"]["bass"].d, case["tone"]["treble"].d)
-        assertClose("pre-gain", 10.0.pow(EqPlan.of(eq).preGainDbAt(48_000) / 20.0), run["preamp_gain"].d)
-        val chain = FloatDspChain(plansOf { eq }, { LoudnessState(enabled = false) })
-        chain.configure(48_000, 1)
-        val x = burstInput()
-        val samples = FloatArray(x.size + 2_048) { if (it < x.size) x[it].toFloat() else 0f }
-        var at = 0
-        while (at < samples.size) {
-            val n = minOf(480, samples.size - at)
-            val block = samples.copyOfRange(at, at + n)
-            chain.process(block, n)
-            block.copyInto(samples, at)
-            at += n
-        }
-        val lag = chain.latencyFrames
+        assertClose("pre-gain", 10.0.pow(EqPlan.of(eq).preGainDb / 20.0), run["preamp_gain"].d)
         val expected = run["output"].list
-        for (i in x.indices) assertClose("sample $i", samples[i + lag].toDouble(), expected[i].d, tolerance = 1e-6)
+        // The file has no limiter in it: its boosted full-scale sine goes over 1 (to ${run["output_peak_abs"].d}).
+        assertThat(run["output_peak_abs"].d).isGreaterThan(2.0)
+        // A quarter as loud (exactly), it stays under the ceiling, and the chain plays the file's numbers.
+        val full = burstInput()
+        val quiet = DoubleArray(full.size) { full[it] / 4 }
+        val (samples, chain) = playThrough(eq, quiet)
+        val lag = chain.latencyFrames
+        for (i in quiet.indices) assertClose("sample $i", samples[i + lag].toDouble(), expected[i].d / 4, tolerance = 1e-6)
         assertThat(chain.limitedFrames).isEqualTo(0L)
+        // As loud as the file: the limiter takes what goes over, and nothing comes out above its ceiling.
+        val (loud, limiting) = playThrough(eq, burstInput())
+        assertThat(limiting.limitedFrames).isGreaterThan(0L)
+        for (v in loud) assertThat(abs(v)).isAtMost(com.stash.core.media.equalizer.dsp.LookAheadLimiter.CEILING)
     }
 }

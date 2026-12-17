@@ -5,21 +5,23 @@ import com.stash.core.media.equalizer.EqPlan
 import kotlin.math.pow
 
 /**
- * The equalizer as it plays: the pre-gain (the automatic room, [EqMath.preGainDb], or while comparing the compare
- * level), then the ten bands, the bass shelf and the treble shelf, in double precision.
+ * The equalizer as it plays: the pre-gain (0 dB, or while comparing the compare level), then the ten bands, the bass
+ * shelf and the treble shelf, in double precision.
  *
  * **Finished numbers only.** It is handed an [EqPlan], the settings already worked out off the playback thread (the
- * bands' gains are solved and the room is a search along the curve): taking a change here is reading thirteen
- * numbers, and the glide below. Nothing on this thread searches or allocates.
+ * bands' gains solved, the compare level found): taking a change here is reading thirteen numbers, and the glide
+ * below. Nothing on this thread solves or allocates.
  *
- * **A change glides, in eq.rs's order** (`transition`/`steps`), so no moment is louder than the room allows:
+ * **A change glides, in eq.rs's order** (`transition`/`steps`), so no moment of it is louder than the louder of its
+ * two ends:
  *  1. a pre-gain that falls goes first ([Phase.PRE_DOWN]), to the lower of the two;
  *  2. then the filters whose gain falls ([Phase.FALL]);
  *  3. then those whose gain rises ([Phase.RISE]);
  *  4. then a pre-gain that rises ([Phase.PRE_UP]).
  * A peak's dB and a gentle shelf's (Bass and Treble are Q 0.71) only grow with its gain at every frequency, and the dBs add,
- * so while the filters move the curve stays under the higher of where it was and where it goes, and the pre-gain,
- * at the lower of the two, covers both.
+ * so while the filters move the curve stays under the higher of where it was and where it goes. The pre-gain moves
+ * only for "Hold to compare" (to the compare level, usually above 0, and back): the filters go flat before it rises,
+ * and it is down before they rise again. What goes over full scale is the limiter's, behind ([shaping] says when).
  *
  * **A move in flight is finished first.** Settings that arrive while one plays wait for it to end, and the next move
  * goes from there to the latest of them: every move starts from a pre-gain that covers the curve playing, so the rule
@@ -90,8 +92,13 @@ internal class EqStage {
     /** True while it changes the signal at all. */
     val inPath: Boolean get() = filtersIn || gain != 0.0 || phase != Phase.IDLE || blockLeft > 0 || pending
 
-    /** True while any filter is away from 0 dB, now or where it is going: the curve can make a peak grow. */
-    val shaping: Boolean get() = now.any { it != 0.0 } || target.any { it != 0.0 } || wanted.any { it != 0.0 }
+    /**
+     * True while something here can make a peak grow, now or where it is going: a filter away from 0 dB, or a pre-gain
+     * above 0 (the compare level of a curve that boosts).
+     */
+    val shaping: Boolean
+        get() = gain > 0.0 || targetGain > 0.0 || wantedGain > 0.0 ||
+            now.any { it != 0.0 } || target.any { it != 0.0 } || wanted.any { it != 0.0 }
 
     fun configure(sampleRate: Int, channels: Int) {
         rate = sampleRate
@@ -101,7 +108,7 @@ internal class EqStage {
         tailFrames = (sampleRate * TAIL_MS / 1000).coerceAtLeast(1)
         for (i in 0 until EqMath.FILTERS) held[i] = EqMath.holds(sampleRate.toDouble(), EqMath.filterHz(i))
         bank = Biquads(EqMath.FILTERS, channels)
-        asked = null // the pre-gain is the plan's for this rate: read again
+        asked = null // the filters are held or left out at this rate: read the plan again
     }
 
     /**
@@ -111,7 +118,7 @@ internal class EqStage {
     fun setTarget(plan: EqPlan) {
         if (plan === asked) return
         asked = plan
-        val gain = plan.preGainDbAt(rate)
+        val gain = plan.preGainDb
         var same = gain == wantedGain
         for (i in 0 until EqMath.FILTERS) if (plan.filterDb(i) != wanted[i]) same = false
         if (same) return

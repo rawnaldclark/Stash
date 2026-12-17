@@ -14,12 +14,15 @@ import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.sin
 
 /**
- * The equalizer as the listener meets it: boosts that never distort (the room in front of the curve, the limiter
- * idle behind it), moves that never click (a dragged band, a look, "Hold to compare", the EQ switched on and off), a delay
- * that only a setting moves (never a song joining the next), nothing searched or allocated on the playback thread,
+ * The equalizer as the listener meets it: boosts that play as set and never clip (nothing made quieter in front of
+ * the curve; the look-ahead limiter behind it takes only what would go over, and below its ceiling it is a delay and
+ * nothing else), moves that never click (a dragged band, a look, "Hold to compare", the EQ switched on and off), a
+ * delay that only a setting moves (never a song joining the next), nothing solved or allocated on the playback thread,
  * and with the EQ and loudness off, nothing in the path at all.
  */
 class FloatDspChainEqTest {
@@ -100,30 +103,104 @@ class FloatDspChainEqTest {
         return worst
     }
 
-    // ── Boosts never distort ─────────────────────────────────────────────────────────────────────────────────────
+    // ── Boosts play as set, and never clip ───────────────────────────────────────────────────────────────────────
 
-    @Test fun `the Bass look, Bass at its top and everything at the top, on a full-scale sine - never above the source, the limiter idle`() {
+    /**
+     * Something like a mastered song, stereo, [seconds] long: a kick on every beat, a bass line, a chord, hats (the
+     * channels a little apart), its sample peak at [peak].
+     */
+    private fun song(seconds: Double, peak: Double): FloatArray {
+        val frames = (RATE * seconds).toInt()
+        val beat = RATE / 2 // 120 bpm
+        val l = DoubleArray(frames)
+        val r = DoubleArray(frames)
+        var seed = 2_463_534_242L
+        for (n in 0 until frames) {
+            seed = seed xor (seed shl 13 and 0xFFFFFFFFL)
+            seed = seed xor (seed ushr 17)
+            seed = seed xor (seed shl 5 and 0xFFFFFFFFL)
+            val noise = seed.toDouble() / 2_147_483_648.0 - 1.0
+            val t = n.toDouble() / RATE
+            val k = (n % beat).toDouble() / RATE
+            val kick = exp(-k / 0.12) * sin(2 * PI * (48.0 * k + 1.6 * (1 - exp(-k / 0.02))))
+            val bassHz = doubleArrayOf(55.0, 55.0, 73.42, 65.41)[(n / (2 * beat)) % 4]
+            val bass = 0.45 * sin(2 * PI * bassHz * t)
+            val chord = 0.12 * (sin(2 * PI * 220.0 * t) + sin(2 * PI * 277.18 * t) + sin(2 * PI * 329.63 * t))
+            val hats = 0.25 * noise * exp(-((n % (beat / 2)).toDouble() / RATE) / 0.015)
+            l[n] = kick + bass + chord + hats
+            r[n] = kick + bass + 0.8 * chord + 0.7 * hats
+        }
+        val most = maxOf(l.maxOf { abs(it) }, r.maxOf { abs(it) })
+        return FloatArray(frames * 2) { ((if (it % 2 == 0) l[it / 2] else r[it / 2]) * peak / most).toFloat() }
+    }
+
+    /**
+     * [x] through [state]'s twelve filters as the chain plays them once settled (EqStage: the same coefficients, the
+     * same Direct Form II Transposed in doubles, the same order), and nothing else: what goes into the limiter.
+     */
+    private fun equalized(x: FloatArray, state: EqState, channels: Int = 2): FloatArray {
+        val plan = EqPlan.of(state)
+        val coef = DoubleArray(EqMath.FILTERS * 5)
+        for (i in 0 until EqMath.FILTERS) {
+            EqMath.coefficients(EqMath.filterKind(i), EqMath.filterHz(i), EqMath.filterQ(i), plan.filterDb(i), RATE.toDouble(), coef, i * 5)
+        }
+        val z = DoubleArray(channels * EqMath.FILTERS * 2)
+        val y = FloatArray(x.size)
+        for (i in x.indices) {
+            var v = x[i].toDouble()
+            var s = (i % channels) * EqMath.FILTERS * 2
+            var k = 0
+            for (b in 0 until EqMath.FILTERS) {
+                val out = coef[k] * v + z[s]
+                z[s] = coef[k + 1] * v - coef[k + 3] * out + z[s + 1]
+                z[s + 1] = coef[k + 2] * v - coef[k + 4] * out
+                v = out
+                s += 2
+                k += 5
+            }
+            y[i] = v.toFloat()
+        }
+        return y
+    }
+
+    @Test fun `a song pushed to +6 dBFS by the curve comes out at or below the ceiling - nothing above it`() {
+        loudness = LoudnessState(enabled = false) // the equalizer's own limiter
         for ((name, settings) in listOf(
-            "the Bass look" to EqState(on = true, bands = BASS_LOOK, look = "bass"),
-            "Bass at its top" to EqState(on = true, bass = 6.0),
-            "both" to EqState(on = true, bands = BASS_LOOK, bass = 6.0, look = "bass"),
-            "everything at the top" to EqState(on = true, bands = List(10) { 12.0 }, bass = 6.0, treble = 6.0, look = null),
-        )) for (hz in doubleArrayOf(60.0, 10_000.0)) {
+            "every band +6" to EqState(on = true, bands = List(10) { 6.0 }),
+            "the Bass look, Bass +6" to EqState(on = true, bands = BASS_LOOK, bass = 6.0, look = "bass"),
+        )) {
             eq = settings
+            // Scaled so the curve pushes it to +6 dBFS exactly: twice full scale, before the limiter.
+            val raw = song(seconds = 4.0, peak = 1.0)
+            val pushed = equalized(raw, settings).maxOf { abs(it) }
+            val x = FloatArray(raw.size) { raw[it] * (2f / pushed) }
+            assertWithMessage(name).that(20 * log10(equalized(x, settings).maxOf { abs(it) }.toDouble())).isWithin(0.01).of(6.02)
             val c = chain()
-            val x = sine(hz, seconds = 2.0, amplitude = 1f, fadeMs = 50)
             val y = c.run(x)
-            val peak = y.maxOf { abs(it) }
-            assertWithMessage("$name at $hz Hz").that(peak).isAtMost(x.maxOf { abs(it) })
-            assertWithMessage("$name at $hz Hz").that(peak).isAtMost(LookAheadLimiter.CEILING) // the room alone kept it under
-            assertWithMessage("$name at $hz Hz").that(c.limitedFrames).isEqualTo(0L)
-            assertWithMessage("$name at $hz Hz").that(c.preGainDb).isWithin(1e-9).of(-EqMath.autoRoomDb(settings))
+            assertWithMessage(name).that(c.preGainDb).isEqualTo(0.0) // nothing made quieter in front of the curve
+            assertWithMessage(name).that(c.limitedFrames).isGreaterThan(0L)
+            for (i in y.indices) assertWithMessage("$name sample $i").that(abs(y[i])).isAtMost(LookAheadLimiter.CEILING)
         }
     }
 
-    @Test fun `every change between looks, on a full-scale sine - the pre-gain moves first, so nothing ever goes over`() {
-        // Where the order matters: a boost that rose before the room was made would push the sine over, and the
-        // limiter would have to act. Flat, the Bass look, Bass at the top, Bright with Treble up, off, everything up.
+    @Test fun `below the ceiling the limiter is a delay and nothing else - the curve's output, bit for bit`() {
+        loudness = LoudnessState(enabled = false)
+        val settings = EqState(on = true, bands = List(10) { 6.0 })
+        eq = settings
+        // Pushed to 0.9 (−0.9 dBFS): loud, and under the ceiling (−0.3 dBFS) everywhere.
+        val raw = song(seconds = 3.0, peak = 1.0)
+        val scale = 0.9f / equalized(raw, settings).maxOf { abs(it) }
+        val x = FloatArray(raw.size) { raw[it] * scale }
+        val want = equalized(x, settings)
+        val c = chain()
+        val y = c.run(x)
+        val lag = c.latencyFrames
+        assertThat(lag).isGreaterThan(0)
+        assertThat(c.limitedFrames).isEqualTo(0L)
+        for (i in 0 until want.size - lag * 2) assertWithMessage("sample $i").that(y[i + lag * 2]).isEqualTo(want[i])
+    }
+
+    @Test fun `every change between looks, on a loud sine - the limiter catches every boost, moves included`() {
         val steps = listOf(
             EqState(on = true),
             EqState(on = true, bands = BASS_LOOK),
@@ -134,20 +211,14 @@ class FloatDspChainEqTest {
             EqState(on = true, bands = List(10) { 12.0 }, bass = 6.0, treble = 6.0),
             EqState(on = true, bands = EqLooks.builtIn("vocal")!!.bands, treble = -6.0),
         )
-        eq = steps.first()
-        val c = chain()
-        // Tones boosted by every step but held at least 0.85 dB under the ceiling by the room once settled (a tone at
-        // a curve's very peak plays at −1 dBFS, a hair over the limiter's 0.891: that is the test above). At
-        // −1.4 dBFS, so the steps with nothing raised (flat, off) are under the ceiling as they come: what the limiter
-        // sees over it can only be a boost that came before its room.
+        loudness = LoudnessState(enabled = false)
         for (hz in doubleArrayOf(40.0, 230.0, 2_000.0, 9_000.0)) {
-            val x = sine(hz, seconds = steps.size * 0.25, amplitude = 0.85f, fadeMs = 50)
             eq = steps.first()
-            c.reset()
+            val c = chain()
+            val x = sine(hz, seconds = steps.size * 0.25, amplitude = 0.85f, fadeMs = 50)
             val y = c.run(x) { frame -> eq = steps[minOf(frame / (RATE / 4), steps.size - 1)] }
             assertWithMessage("$hz Hz").that(y.maxOf { abs(it) }).isAtMost(LookAheadLimiter.CEILING)
         }
-        assertThat(c.limitedFrames).isEqualTo(0L)
     }
 
     // ── Hold to compare ──────────────────────────────────────────────────────────────────────────────────────────
@@ -169,14 +240,15 @@ class FloatDspChainEqTest {
             held = frame in hold until release
         }
         val level = EqMath.compareLevelDb(settings)
+        assertThat(level).isGreaterThan(0.0) // the curve boosts: held, the song plays that much louder
         assertThat(heldPreGain).isWithin(1e-9).of(level)
-        assertThat(c.preGainDb).isWithin(1e-9).of(-EqMath.autoRoomDb(settings))
+        assertThat(c.preGainDb).isEqualTo(0.0)
         assertThat(latencies.distinct()).hasSize(1)
         // From 50 ms in: the EQ is on from the first frame, so the limiter's delay is in from the start, and the tone
         // starts at once behind it.
         val residual = clickResidual(left(y), from = RATE / 20)
         assertWithMessage("high-passed residual $residual").that(residual).isLessThan(CLICK_FREE)
-        // Settled while held: the input, flat, at the compare level, the delay late.
+        // Settled while held: the input, flat, at the compare level, the delay late (under the ceiling: not limited).
         val lag = c.latencyFrames
         val g = FloatDspChain.dbToLinear(level.toFloat())
         val l = left(y)
@@ -184,6 +256,17 @@ class FloatDspChainEqTest {
         for (i in hold + RATE / 2 until release - BUFFER) {
             assertWithMessage("frame $i").that(l[i + lag]).isWithin(2e-6f).of(xl[i] * g)
         }
+    }
+
+    @Test fun `held to compare on a loud song - louder by the compare level, and the limiter still holds the ceiling`() {
+        val settings = EqState(on = true, bands = BASS_LOOK, bass = 3.0, look = "bass")
+        loudness = LoudnessState(enabled = false)
+        var held = false
+        val c = FloatDspChain(comparePlans({ settings }, { held }), { loudness }).apply { configure(RATE, 2) }
+        val x = song(seconds = 3.0, peak = 0.98)
+        val y = c.run(x) { frame -> held = frame in RATE until 2 * RATE }
+        assertThat(EqMath.compareLevelDb(settings)).isGreaterThan(2.0)
+        for (i in y.indices) assertWithMessage("sample $i").that(abs(y[i])).isAtMost(LookAheadLimiter.CEILING)
     }
 
     /** As [plansOf], with "Hold to compare" held or not: each change worked out once, as EqController does. */
@@ -202,7 +285,7 @@ class FloatDspChainEqTest {
 
     // ── Moves never click ────────────────────────────────────────────────────────────────────────────────────────
 
-    @Test fun `a band dragged 0 to +12 dB under a tone - no click, no zipper, and the room follows the finger`() {
+    @Test fun `a band dragged 0 to +12 dB under a tone - no click, no zipper, and the band follows the finger`() {
         // 97 Hz: the 10 ms steps land at every phase of the tone, its worst included.
         for (hz in doubleArrayOf(97.0, 103.0)) drag(hz)
     }
@@ -214,27 +297,28 @@ class FloatDspChainEqTest {
         val x = sine(hz, seconds = 1.0, amplitude = amplitude)
         val dragFrom = RATE / 10
         val steps = 50 // 0.24 dB a buffer: 12 dB in half a second
-        var trailed = 0.0
         val y = c.run(x) { frame ->
             val step = if (frame < dragFrom) 0 else ((frame - dragFrom) / BUFFER + 1).coerceAtMost(steps)
             eq = EqState(on = true, bands = listOf(0.0, step * 0.24) + List(8) { 0.0 })
-            // How far the room is behind the one the finger asks for, as this buffer starts.
-            if (step in 10..steps) trailed = maxOf(trailed, EqMath.autoRoomDb(eq) + c.preGainDb)
         }
         val l = left(y)
         // No sample-to-sample step bigger than the tone's own (amplitude × ω, the steepest the sine moves), allowing
-        // for the level the room and the band move through.
-        val steepest = amplitude * 2 * PI * hz / RATE
+        // for the level the band lifts it to.
+        val heard = EqMath.responseDb(EqMath.filtersOf(eq), hz, RATE.toDouble())
+        val steepest = amplitude * FloatDspChain.dbToLinear(heard.toFloat()) * 2 * PI * hz / RATE
         for (i in 1 until l.size) assertWithMessage("$hz Hz frame $i").that(abs(l[i] - l[i - 1]).toDouble()).isAtMost(steepest * 1.05)
         // Nothing broadband: the high-passed residual stays where an eased glide leaves it. (From 50 ms in: the tone
         // starts at once, and with loudness on the limiter's delay is in from the first frame, so it starts there.)
         val residual = clickResidual(l, from = RATE / 20)
         assertWithMessage("$hz Hz: high-passed residual $residual").that(residual).isLessThan(CLICK_FREE)
-        // The room followed the finger: no further behind than the step just asked and the move in flight (the
-        // model: the band itself within 0.48 dB). Restarting the order at each step, it fell 12 dB behind.
-        assertWithMessage("$hz Hz: trailed by $trailed dB").that(trailed).isAtMost(0.75)
-        assertThat(c.preGainDb).isWithin(1e-9).of(-EqMath.autoRoomDb(eq)) // and it is all there once the finger stops
-        assertThat(c.preGainDb).isWithin(0.1).of(-13.0)
+        // The band followed the finger: 40 ms after the last step the tone is where the curve puts it (restarting the
+        // order at each step, the band would not have moved until the finger stopped). Nothing made quieter.
+        val stop = dragFrom + steps * BUFFER
+        val lag = c.latencyFrames
+        var most = 0f
+        for (i in stop + RATE / 25 + lag until stop + RATE / 25 + lag + RATE / 50) most = maxOf(most, abs(l[i]))
+        assertWithMessage("$hz Hz").that(20 * log10(most / amplitude.toDouble())).isWithin(0.05).of(heard)
+        assertThat(c.preGainDb).isEqualTo(0.0)
     }
 
     @Test fun `the EQ switched on and off under a playing song - no click either way, and off, it leaves the path`() {
@@ -254,8 +338,7 @@ class FloatDspChainEqTest {
         }
         val residual = clickResidual(left(y))
         assertWithMessage("phase $phase: high-passed residual $residual").that(residual).isLessThan(CLICK_FREE)
-        // Off for a few seconds: the room has come back up, the filters have rung out, the limiter's delay has faded
-        // out. Nothing is in the path, and what goes through is the input, bit for bit.
+        // Off for a few seconds: the filters have rung out, the limiter's delay has faded out. Nothing is in the path, and what goes through is the input, bit for bit.
         assertThat(c.isActive()).isFalse()
         assertThat(c.latencyFrames).isEqualTo(0)
         val tail = sine(440.0, seconds = 0.5, amplitude = 0.7f)
@@ -289,7 +372,7 @@ class FloatDspChainEqTest {
         val y = c.run(x)
         val lag = c.latencyFrames
         assertThat(lag).isGreaterThan(0)
-        for (i in 0 until x.size - 2 * lag) assertThat(y[i + 2 * lag]).isEqualTo(x[i]) // over −1 dBFS and not limited
+        for (i in 0 until x.size - 2 * lag) assertThat(y[i + 2 * lag]).isEqualTo(x[i]) // over the ceiling and not limited
     }
 
     // ── Only a setting moves the delay ───────────────────────────────────────────────────────────────────────────
@@ -342,7 +425,7 @@ class FloatDspChainEqTest {
 
     // ── Nothing searched, nothing allocated on the playback thread ─────────────────────────────────────────────
 
-    @Test fun `taking changes, the playback thread searches no curve and allocates nothing`() {
+    @Test fun `taking changes, the playback thread solves no curve and allocates nothing`() {
         // In a JVM of its own (ChainAllocationCheck says why); the same java, the tests' classpath, in an argument
         // file (a classpath this long is over what a Windows command line takes; forward slashes: in an argument
         // file a backslash is an escape).
@@ -353,11 +436,11 @@ class FloatDspChainEqTest {
         val output = child.inputStream.bufferedReader().readText()
         assertWithMessage(output).that(child.waitFor()).isEqualTo(0)
         assumeTrue("this JVM does not count a thread's allocations", !output.contains("UNSUPPORTED"))
-        val result = Regex("ALLOCATED=(-?\\d+) SEARCHES=(\\d+) CHANGES=(\\d+)").find(output)
+        val result = Regex("ALLOCATED=(-?\\d+) SOLVES=(\\d+) CHANGES=(\\d+)").find(output)
         assertWithMessage(output).that(result).isNotNull()
-        val (allocated, searches, changes) = result!!.destructured
+        val (allocated, solves, changes) = result!!.destructured
         assertWithMessage("bytes allocated taking $changes changes").that(allocated.toLong()).isEqualTo(0L)
-        assertWithMessage("curves searched taking $changes changes").that(searches.toLong()).isEqualTo(0L)
+        assertWithMessage("curves solved taking $changes changes").that(solves.toLong()).isEqualTo(0L)
     }
 
     @Test fun `loudness lifting a song brings the limiter, as a net - it stays idle under the true-peak cap`() {

@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 /**
  * The single writer of [EqState]. The Sound sheet calls it; the output stage's
  * [com.stash.core.media.equalizer.dsp.FloatDspChain] reads [plan] on every buffer: the same settings worked out into
- * finished numbers ([EqPlan]: the bands' gains solved, the room found) on a background thread, so the playback thread
+ * finished numbers ([EqPlan]: the bands' gains solved, the compare level found) on a background thread, so the playback thread
  * never does either.
  *
  * What plays is [heard]: the settings with the switch as the output has it ([EqDacGate]: on a DAC that can play
@@ -53,7 +53,7 @@ class EqController @Inject constructor(
     private val _plan = MutableStateFlow(EqPlan.OFF)
 
     /**
-     * [heard] worked out for playback ([EqPlan.of]: the solve and the room's search), comparing or not, on a background
+     * [heard] worked out for playback ([EqPlan.of]: the solve and the compare level), comparing or not, on a background
      * thread, a few milliseconds behind it. A run of changes (a dragged band) is worked out as fast as it can be: the
      * latest each time, the ones that came meanwhile skipped.
      */

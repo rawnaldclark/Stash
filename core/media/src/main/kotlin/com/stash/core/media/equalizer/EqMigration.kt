@@ -76,7 +76,7 @@ class EqMigration @Inject constructor(
          * v1 to v2 (the shared spec §5): the old full curve (the five bands and the bass shelf) is read at the ten new
          * centres at 48 kHz, and each band takes that value to the nearest 0.5 dB, within ±12. Bass and Treble start
          * at 0; the look is the built-in one those bands are exactly (an old Flat is Flat), else none. On or off as it
-         * was; the manual preamp is dropped (the room is automatic now).
+         * was; the manual preamp is dropped (v2 has none).
          *
          * Not in the spec, so as not to lose them: the listener's saved v1 presets become saved looks the same way (at
          * most [EqLooks.MAX_SAVED], names cut to [EqLooks.NAME_MAX]), and one of them that was in use and still is

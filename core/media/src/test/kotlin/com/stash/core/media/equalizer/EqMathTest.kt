@@ -109,30 +109,6 @@ class EqMathTest {
         assertThat(EqMath.responseDb(treble, 6_000.0, 48_000.0)).isWithin(0.01).of(-3.0)
     }
 
-    @Test fun `the room is the curve's highest point plus 1 dB - and nothing raised takes none`() {
-        assertThat(EqMath.autoRoomDb(eq(bass = 6.0))).isWithin(1e-3).of(7.0) // Q 0.71: a hair over its gain
-        assertThat(EqMath.autoRoomDb(eq(List(10) { 6.0 }))).isWithin(0.02).of(7.78)
-        assertThat(EqMath.autoRoomDb(eq(List(10) { -12.0 }))).isEqualTo(0.0)
-        assertThat(EqMath.autoRoomDb(eq(List(10) { 6.0 }, on = false))).isEqualTo(0.0)
-        assertThat(EqMath.autoRoomDb(eq())).isEqualTo(0.0)
-    }
-
-    @Test fun `the pre-gain is the room, cut - 0 when off or flat, never -0`() {
-        val e = eq(EqLooks.builtIn("bass")!!.bands)
-        assertThat(EqMath.preGainDb(e)).isEqualTo(-EqMath.autoRoomDb(e))
-        assertThat(1.0 / EqMath.preGainDb(eq())).isPositiveInfinity()
-        assertThat(1.0 / EqMath.preGainDb(eq(List(10) { -3.0 }))).isPositiveInfinity()
-        assertThat(EqMath.preGainDb(eq(bass = 6.0, on = false))).isEqualTo(0.0)
-    }
-
-    @Test fun `every song of the usual rates gets the same room - a rate that drops a cut gets more`() {
-        val e = eq(listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 6.0, -12.0))
-        val usual = EqMath.preGainDb(e)
-        for (rate in intArrayOf(44_100, 48_000, 96_000, 192_000)) assertThat(EqMath.preGainDb(e, rate)).isEqualTo(usual)
-        // At 32 kHz the 16 kHz cut is left out, so the 8 kHz boost stands alone: more room than at 44.1.
-        assertThat(EqMath.preGainDb(e, 32_000)).isLessThan(usual)
-    }
-
     @Test fun `the compare grid is 120 points a twelfth of an octave apart from 20 Hz`() {
         assertThat(EqMath.GRID_HZ.size).isEqualTo(120)
         assertThat(EqMath.GRID_HZ.first()).isEqualTo(20.0)
@@ -140,19 +116,19 @@ class EqMathTest {
         assertThat(EqMath.GRID_HZ[12]).isWithin(1e-12).of(40.0)
     }
 
-    @Test fun `the compare level is the curve's mean power behind its room - never above 0, 0 when flat`() {
+    @Test fun `the compare level is the curve's mean power - above 0 for boosts, held to 12 either way, 0 when flat`() {
         assertThat(EqMath.compareLevelDb(eq())).isEqualTo(0.0)
         assertThat(EqMath.compareLevelDb(eq(List(10) { 6.0 }, on = false))).isEqualTo(0.0)
-        // All ten at +6 behind a 7.8 dB room: about 6 dB up, so a little under 2 dB down, less the band edges.
-        assertThat(EqMath.compareLevelDb(eq(List(10) { 6.0 }))).isWithin(0.05).of(-2.556)
-        // A single bass band: most of the grid is at 0 behind a 7 dB room.
-        assertThat(EqMath.compareLevelDb(eq(listOf(6.0) + List(9) { 0.0 }))).isWithin(0.05).of(-6.12)
-        // Cuts only take no room, so the level is theirs: below 0.
-        assertThat(EqMath.compareLevelDb(eq(List(10) { -12.0 }))).isWithin(0.05).of(-9.878)
-        // A flat curve behind a room would be the room: the rule, by hand.
+        // Nothing is made quieter for the boosts (12-17): all ten at +6 play about 5 dB louder (less the band edges).
+        assertThat(EqMath.compareLevelDb(eq(List(10) { 6.0 }))).isWithin(1e-9).of(5.228281908117465)
+        assertThat(EqMath.compareLevelDb(eq(List(10) { 12.0 }))).isWithin(1e-9).of(10.546466760431962)
+        assertThat(EqMath.compareLevelDb(eq(List(10) { -12.0 }))).isWithin(1e-9).of(-9.877832676190673)
+        // Held to ±12: gains past what a slider can ask, and a preamp of a set's own (applied only below 0).
+        assertThat(EqMath.compareLevelDb(EqMath.filtersOf(DoubleArray(10) { 18.0 }, 6.0, 6.0))).isEqualTo(12.0)
         val flat = EqMath.filtersOf(DoubleArray(10), 0.0, 0.0)
-        assertThat(EqMath.compareLevelDb(flat, 4.0)).isWithin(1e-12).of(-4.0)
-        assertThat(EqMath.compareLevelDb(flat, -2.0)).isEqualTo(0.0) // never louder than the source
+        assertThat(EqMath.compareLevelDb(flat, -20.0)).isEqualTo(-12.0)
+        assertThat(EqMath.compareLevelDb(flat, -4.0)).isWithin(1e-12).of(-4.0)
+        assertThat(1.0 / EqMath.compareLevelDb(flat, 2.0)).isPositiveInfinity() // a positive preamp is never applied
     }
 
     @Test fun `steps round to the nearest half, halves away from 0, never -0`() {

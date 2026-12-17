@@ -13,7 +13,8 @@ import kotlinx.serialization.Serializable
  * - [looks]: the looks the listener saved, at most [EqLooks.MAX_SAVED].
  *
  * Held by [EqController], kept by [EqStore]. Defaults are "everything off": a missing or broken record can never turn
- * the equalizer on. There is no manual preamp any more: the room is automatic ([EqMath.autoRoomDb]).
+ * the equalizer on. There is no manual preamp any more, and nothing makes the music quieter for the boosts: the
+ * limiter behind the curve takes what would go over (the shared spec of 12-17).
  */
 @Serializable
 data class EqState(

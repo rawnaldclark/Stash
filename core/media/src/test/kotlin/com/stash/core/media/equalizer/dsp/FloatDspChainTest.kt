@@ -1,7 +1,6 @@
 package com.stash.core.media.equalizer.dsp
 
 import com.google.common.truth.Truth.assertThat
-import com.stash.core.media.equalizer.EqMath
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.plansOf
@@ -66,18 +65,17 @@ class FloatDspChainTest {
         assertThat(dspActivation(EqState(on = false, bass = 3.0), loudness).guard).isFalse()
     }
 
-    @Test fun `plus 6 dB band at its centre frequency lifts a sine 6 dB over the rest - all of it played 7 dB down`() {
+    @Test fun `plus 6 dB band at its centre frequency lifts a sine 6 dB - nothing is made quieter for it`() {
         eq = EqState(on = true, bands = listOf(0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
         val sr = 96_000
         chain.configure(sr, 2)
-        // The room: the curve's highest point (the band's 6 dB) plus 1.
-        assertThat(chain.preGainDb).isWithin(0.02).of(-7.0)
+        assertThat(chain.preGainDb).isEqualTo(0.0)
         val input = sine(62.5, sr, sr, 2, amp = 0.1f)
         val out = input.copyOf()
         chain.process(out, sr)
         // Measure the second half (sample indices sr..2sr), after the filter has settled.
         val settled = db(rms(out, from = sr) / rms(input, from = sr))
-        assertThat(settled - chain.preGainDb).isWithin(0.15).of(6.0)
+        assertThat(settled).isWithin(0.15).of(6.0)
     }
 
     @Test fun `double precision filters stay accurate at 60 Hz on 192 kHz`() {
@@ -91,8 +89,8 @@ class FloatDspChainTest {
         chain.process(out, frames)
         val half = frames / 2
         val settled = db(rms(out.copyOfRange(half, frames)) / rms(input.copyOfRange(half, frames)))
-        // The cut's neighbours lift a hair (the solve), so the curve takes a little room too: the band is what is left.
-        assertThat(settled - chain.preGainDb).isWithin(0.1).of(-9.0)
+        // The solve sets the gains at 48 kHz; at 192 kHz the band still sounds what its slider says.
+        assertThat(settled).isWithin(0.1).of(-9.0)
     }
 
     @Test fun `bands at or above 0_49 of the rate are skipped instead of going unstable`() {
@@ -103,53 +101,51 @@ class FloatDspChainTest {
         val out = input.copyOf()
         chain.process(out, sr)
         assertThat(out.all { it.isFinite() }).isTrue()
-        // No filter plays: what is left is the room, the same as every other song gets (about 13 dB for a 12 dB boost).
-        assertThat(chain.preGainDb).isWithin(1e-9).of(-EqMath.autoRoomDb(eq))
-        assertThat(chain.preGainDb).isLessThan(-12.5)
+        // No filter plays, and nothing is made quieter: the 1 kHz tone comes out as it went in.
+        assertThat(chain.preGainDb).isEqualTo(0.0)
         val half = sr / 2
-        assertThat(db(rms(out, from = half) / rms(input, from = half))).isWithin(0.01).of(chain.preGainDb)
+        assertThat(db(rms(out, from = half) / rms(input, from = half))).isWithin(0.01).of(0.0)
     }
 
     @Test fun `bass shelf boosts lows and leaves highs`() {
         eq = EqState(on = true, bass = 6.0)
         val sr = 48_000
         chain.configure(sr, 2)
-        assertThat(chain.preGainDb).isWithin(1e-3).of(-7.0) // a shelf's highest point is its gain, at 0 Hz
+        assertThat(chain.preGainDb).isEqualTo(0.0)
         val low = sine(30.0, sr, sr * 2, 2, amp = 0.05f)
         val lowOut = low.copyOf().also { chain.process(it, sr * 2) }
         chain.reset()
         val high = sine(8000.0, sr, sr, 2, amp = 0.05f)
         val highOut = high.copyOf().also { chain.process(it, sr) }
         val lowGain = db(rms(lowOut.copyOfRange(sr, lowOut.size)) / rms(low.copyOfRange(sr, low.size)))
-        assertThat(lowGain - chain.preGainDb).isWithin(0.5).of(6.0)
+        assertThat(lowGain).isWithin(0.5).of(6.0)
         val half = sr / 2
-        assertThat(db(rms(highOut, from = half) / rms(high, from = half)) - chain.preGainDb).isWithin(0.2).of(0.0)
+        assertThat(db(rms(highOut, from = half) / rms(high, from = half))).isWithin(0.2).of(0.0)
     }
 
-    @Test fun `the room glides instead of stepping, then holds exactly`() {
-        // A treble shelf lifts nothing at 0 Hz: there (DC) only the room is heard, 1.5 dB down, then 7.
-        eq = EqState(on = true, treble = 0.5)
+    @Test fun `a change glides instead of stepping, then holds exactly`() {
+        // A bass shelf has its whole gain at 0 Hz: DC hears Bass alone, 0.5 dB up, then 6.
+        eq = EqState(on = true, bass = 0.5)
         val sr = 48_000
         chain.configure(sr, 2)
-        val roomCut = chain.preGainDb
         chain.reset() // snaps to the target
-        val dc = FloatArray(2 * sr / 10) { 0.8f }
+        val dc = FloatArray(2 * sr / 10) { 0.3f }
         chain.process(dc, sr / 10)
         val lag = chain.latencyFrames
-        val before = 0.8f * FloatDspChain.dbToLinear(roomCut.toFloat())
+        val before = 0.3f * FloatDspChain.dbToLinear(0.5f)
         assertThat(dc[2 * (sr / 10 - 1)]).isWithin(1e-4f).of(before)
         // Now move it: the change must glide over ~30 ms, not jump.
-        eq = EqState(on = true, treble = 6.0)
+        eq = EqState(on = true, bass = 6.0)
         val frames = sr / 5
-        val ramp = FloatArray(2 * frames) { 0.8f }
+        val ramp = FloatArray(2 * frames) { 0.3f }
         chain.process(ramp, frames)
         var maxStep = 0f
         for (f in 1 until frames) maxStep = max(maxStep, abs(ramp[f * 2] - ramp[(f - 1) * 2]))
         assertThat(maxStep).isLessThan(0.01f)
-        assertThat(chain.preGainDb).isWithin(1e-3).of(-7.0)
-        // Glide finished: DC hears the room alone, −7 dB.
-        assertThat(ramp[2 * (frames - 1)]).isWithin(1e-4f).of(0.8f * FloatDspChain.dbToLinear(-7f))
-        assertThat(ramp[0]).isWithin(1e-3f).of(before) // started from the old room
+        assertThat(chain.preGainDb).isEqualTo(0.0)
+        // Glide finished: DC hears Bass's 6 dB.
+        assertThat(ramp[2 * (frames - 1)]).isWithin(1e-4f).of(0.3f * FloatDspChain.dbToLinear(6f))
+        assertThat(ramp[0]).isWithin(1e-3f).of(before) // started from where it was
         assertThat(lag).isGreaterThan(0)
         // left and right always share a frame's gain
         for (f in 0 until frames) assertThat(ramp[f * 2]).isEqualTo(ramp[f * 2 + 1])
@@ -162,11 +158,11 @@ class FloatDspChainTest {
         val input = sine(60.0, sr, sr, 2, amp = 0.9f)
         chain.process(input, sr)
         val peak = input.maxOf { abs(it) }
-        assertThat(peak).isLessThan(1f)
+        assertThat(peak).isAtMost(LookAheadLimiter.CEILING) // the limiter took what went over, nothing was made quieter
         assertThat(input.all { it.isFinite() }).isTrue()
     }
 
-    @Test fun `a curve of cuts only takes no room`() {
+    @Test fun `a curve of cuts only - nothing made quieter, the limiter still in`() {
         eq = EqState(on = true, bands = List(10) { -3.0 }, treble = -2.0)
         chain.configure(48_000, 1)
         assertThat(chain.preGainDb).isEqualTo(0.0)
