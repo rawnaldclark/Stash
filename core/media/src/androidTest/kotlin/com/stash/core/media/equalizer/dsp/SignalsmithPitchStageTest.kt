@@ -29,7 +29,9 @@ import org.junit.runner.RunWith
  *    alone (every partial is checked before the test fails; the readings, and the strongest
  *    peaks between 75 and 90 Hz, go to the instrumentation output as `stash_tuning`);
  *  - a one-second tone burst comes out one second long, delayed by the latency the stage reports
- *    (within 1 ms: the app's position and its end-of-stream tail trust that number).
+ *    (within 1 ms: the app's position and its end-of-stream tail trust that number);
+ *  - a minute of beats keeps its tempo: no beat drifts more than 5 ms and the fitted tempo ratio is
+ *    1 within 1e-5 (a shift done as a slowdown would be 432/440, the last beat 1.1 s late).
  *
  * The host test (src/test/cpp, run in CI) checks the same engine code without a phone.
  *
@@ -64,6 +66,10 @@ class SignalsmithPitchStageTest {
     @Test fun keepsLengthAndReportsItsLatencyAt44k() = checkTiming(44_100)
 
     @Test fun keepsLengthAndReportsItsLatencyAt96k() = checkTiming(96_000)
+
+    @Test fun keepsTheTempoOverAMinuteAt44k() = checkTempo(44_100)
+
+    @Test fun keepsTheTempoOverAMinuteAt48k() = checkTempo(48_000)
 
     private fun checkPeaks(rate: Int, partials: DoubleArray) {
         val seconds = 4.0
@@ -153,6 +159,69 @@ class SignalsmithPitchStageTest {
             .isWithin(5.0 * ms).of(inSpan.toDouble())
         assertWithMessage("burst onset after removing the reported latency").that(outStart.toDouble())
             .isWithin(5.0 * ms).of(inStart.toDouble())
+    }
+
+    /**
+     * Tuning must lower the pitch and leave the tempo alone. A slowed-down shift (432/440 as a speed)
+     * would make a minute last 61.1 s: the last beat 1.1 s late. A minute of beats at 120 a minute
+     * (30 ms raised-cosine bursts of 1 kHz) goes through the stage. Each beat's energy centroid in
+     * the output, minus the reported latency, is compared with the input's. The engine may smear a
+     * short burst by the same few ms every time (no tempo change), so the check is on drift: every
+     * beat within 5 ms of the average offset (a slowed shift drifts 1,100 ms by the last), and the
+     * fitted tempo ratio (output beat times against input beat times) within 1e-5 of 1 (a slowed
+     * shift is 0.018 away).
+     */
+    private fun checkTempo(rate: Int) {
+        val seconds = 60
+        val n = rate * seconds
+        val input = FloatArray(n * CH)
+        val beat = rate / 2 // 120 beats a minute
+        val len = rate * 30 / 1000
+        val beats = (0 until n / beat).map { it * beat + rate / 4 } // first beat at 0.25 s
+        for (b in beats) {
+            for (i in 0 until len) {
+                val env = 0.5 - 0.5 * cos(2 * PI * i / len)
+                val v = (0.4 * env * sin(2 * PI * 1000.0 * i / rate)).toFloat()
+                input[(b + i) * CH] = v
+                input[(b + i) * CH + 1] = v
+            }
+        }
+        val (out, latency) = run(rate, input, n)
+        val ms = rate / 1000.0
+        val half = beat / 2
+        val inTimes = beats.map { centroidIn(input, it - half / 2, it + half) }
+        val outTimes = beats.map { centroidIn(out, it + latency - half / 2, it + latency + half) - latency }
+        val offsets = inTimes.zip(outTimes) { a, b -> (b - a) / ms }
+        // Least-squares slope of output beat times against input beat times: the tempo ratio.
+        val mx = inTimes.average()
+        val my = outTimes.average()
+        var sxy = 0.0
+        var sxx = 0.0
+        for (i in inTimes.indices) {
+            sxy += (inTimes[i] - mx) * (outTimes[i] - my)
+            sxx += (inTimes[i] - mx) * (inTimes[i] - mx)
+        }
+        val ratio = sxy / sxx
+        val mean = offsets.average()
+        val drift = offsets.maxOf { abs(it - mean) }
+        report(
+            "$rate Hz tempo: ${beats.size} beats over $seconds s, offset ${fmt(mean)} ms (first ${fmt(offsets.first())}, " +
+                "last ${fmt(offsets.last())}), worst drift ${fmt(drift)} ms, ratio ${"%.7f".format(java.util.Locale.ROOT, ratio)}",
+        )
+        assertWithMessage("worst beat drift (ms) over a minute at $rate Hz").that(drift).isLessThan(5.0)
+        assertWithMessage("tempo ratio at $rate Hz").that(ratio).isWithin(1e-5).of(1.0)
+    }
+
+    /** Energy-weighted mean frame index of channel 0 between frames [from] and [to]. */
+    private fun centroidIn(s: FloatArray, from: Int, to: Int): Double {
+        var e = 0.0
+        var m = 0.0
+        for (f in maxOf(0, from) until minOf(to, s.size / CH)) {
+            val v = s[f * CH].toDouble()
+            e += v * v
+            m += v * v * f
+        }
+        return m / e
     }
 
     /** Runs [input] ([n] stereo frames) through a fresh stage at 432, then drains it with silence. */

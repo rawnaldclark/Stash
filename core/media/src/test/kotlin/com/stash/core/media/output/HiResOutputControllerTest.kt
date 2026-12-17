@@ -10,6 +10,8 @@ import com.stash.core.media.equalizer.dsp.PitchStage
 import com.stash.core.media.tuning.TuningController
 import com.stash.core.media.tuning.TuningEngine
 import com.stash.core.media.equalizer.EqController
+import com.stash.core.media.equalizer.EqDacGate
+import com.stash.core.media.equalizer.EqPlan
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessController
 import com.stash.core.media.equalizer.LoudnessState
@@ -55,7 +57,12 @@ class HiResOutputControllerTest {
             this.mode.value = mode
         }
     }
-    private val eq = mockk<EqController> { every { state } returns MutableStateFlow(EqState()) }
+    private val eq = mockk<EqController> {
+        every { state } returns MutableStateFlow(EqState())
+        every { heard } returns MutableStateFlow(EqState())
+        every { plan } returns MutableStateFlow(EqPlan.OFF)
+    }
+    private val dacGate = mockk<EqDacGate>(relaxed = true)
     private val loudness = mockk<LoudnessController> { every { state } returns MutableStateFlow(LoudnessState()) }
     private val tuningPreference = object : TuningPreference {
         override val referenceHz = MutableStateFlow(440f)
@@ -75,7 +82,7 @@ class HiResOutputControllerTest {
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
         tuning = TuningController(tuningPreference, engine)
-        controller = HiResOutputController(context, preference, eq, loudness, tuning)
+        controller = HiResOutputController(context, preference, eq, loudness, tuning, dacGate)
     }
 
     @After fun tearDown() {
@@ -97,7 +104,7 @@ class HiResOutputControllerTest {
         channelCount = 2,
         streamSampleRate = 48_000,
         plan = plan,
-        dsp = FloatDspChain({ EqState() }, { LoudnessState() }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
+        dsp = FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
         controller = controller,
         session = OutputSession(mainPlayback),
         platformAttributes = mockk(relaxed = true),

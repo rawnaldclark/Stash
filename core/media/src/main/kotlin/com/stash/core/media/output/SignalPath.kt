@@ -270,6 +270,7 @@ object SignalPathExplainer {
         BitPerfectMiss.NOT_OFFERED -> "bit-perfect not offered at this rate"
         BitPerfectMiss.SPEED -> "bit-perfect needs 1x speed"
         BitPerfectMiss.TUNING -> "bit-perfect needs standard tuning"
+        BitPerfectMiss.EQUALIZER -> "bit-perfect is off for the equalizer"
         BitPerfectMiss.LISTEN_TOGETHER -> "bit-perfect is off during Listen Together"
     }
 

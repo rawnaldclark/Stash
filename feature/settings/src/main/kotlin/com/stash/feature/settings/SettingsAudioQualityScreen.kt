@@ -245,11 +245,14 @@ fun SettingsAudioQualityScreen(
                 { HiResOutputRow() },
                 { TuningRow() },
                 {
+                    // Opens the Sound sheet over this screen.
                     SettingsNavRow(
                         title = stringResource(R.string.settings_equalizer_title),
                         onClick = onNavigateToEqualizer,
+                        modifier = Modifier.settingsTarget(SettingsKey.EQUALIZER),
                     )
                 },
+                { com.stash.feature.settings.equalizer.LoudnessRow() },
             ),
         )
     }

@@ -379,6 +379,8 @@ fun StashScaffold(
     // Sessions: one Go live for the Sessions screen, Your station and Now Playing, with its first-time sheet over
     // them all. On the air, the player opens on the session.
     com.stash.feature.nowplaying.session.GoLiveHost(onOpened = { playerSheet.expand() }) {
+    // The Sound sheet (the equalizer), once for the app: Now Playing and Settings open it, over whatever shows.
+    com.stash.feature.settings.equalizer.SoundSheetHost {
     // The sheet after leaving a session, and the room's lines, once for the app.
     com.stash.feature.nowplaying.session.SessionLeaveHost()
     // The recap of a session that ended around this phone.
@@ -606,6 +608,7 @@ fun StashScaffold(
     }
     }
     }
+    } // SoundSheetHost
     } // GoLiveHost
     }
     }

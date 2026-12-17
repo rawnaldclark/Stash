@@ -8,14 +8,18 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * The limiter behind Tuning: it sees a peak coming and has the gain down by the time the peak arrives, so nothing
- * is clipped, and it looks between the samples, so what the DAC rebuilds stays under the ceiling too.
+ * The one limiter of the chain, behind Tuning and behind the equalizer, bass and loudness: it sees a peak coming and
+ * has the gain down by the time the peak arrives, so nothing is clipped, and it looks between the samples, so what
+ * the DAC rebuilds stays under the ceiling too.
  *
- * Why Tuning needs its own. A pitch shift that keeps the tempo moves every partial's phase, and a loud master is
- * loud because its peaks were flattened with the phases as they were: shifted, the peaks grow back. On real
- * masters that is 2 to 5 dB over where they were (true peak up to +5.8 dBFS on the loudest of the songs measured),
- * on every drum hit. [SoftLimiter] has no look-ahead: the first half millisecond of each of those goes through its
- * clipper, and its gain then dips and comes back over 80 ms, several times a second. That is the squash.
+ * Why a look-ahead. A pitch shift that keeps the tempo moves every partial's phase, and a loud master is loud
+ * because its peaks were flattened with the phases as they were: shifted, the peaks grow back. On real masters that
+ * is 2 to 5 dB over where they were (true peak up to +5.8 dBFS on the loudest of the songs measured), on every drum
+ * hit. The zero-latency limiter that was there before (a tanh soft clipper) let the first half millisecond of each
+ * of those through its clipper, and its gain then dipped and came back over 80 ms, several times a second. That was
+ * the squash. Behind the equalizer it is what keeps a boost from clipping: nothing is made quieter in front of the
+ * curve (the shared spec of 12-17), so on a loud master a boost goes over full scale, and this brings down only the
+ * peaks that would ([CEILING]), the channels together, with no gain made up after.
  *
  * How this one works, per frame:
  *  1. the peak of the frame, all channels together, between the samples too ([OVERSAMPLE_UP_TO_HZ]);
@@ -79,6 +83,13 @@ internal class LookAheadLimiter {
     /** Frames still to be limited after `limit` went false: those already in the detector. */
     private var limitBehind = 0
 
+    /** Nothing is being reduced anywhere in reach: what comes out is what went in, delayed, bit for bit. */
+    val isAtRest: Boolean get() = atRest == REST
+
+    /** Frames that came out turned down since [configure] (tests: "the limiter stayed idle"). */
+    internal var reducedFrames = 0L
+        private set
+
     fun configure(sampleRate: Int, channels: Int) {
         this.channels = channels
         half = (sampleRate * LOOK_AHEAD_MS / 1000f / 2f).roundToInt().coerceAtLeast(2)
@@ -102,6 +113,7 @@ internal class LookAheadLimiter {
         fastRelease = coefficient(FAST_RELEASE_MS, sampleRate)
         slowAttack = coefficient(SLOW_ATTACK_MS, sampleRate)
         slowRelease = coefficient(SLOW_RELEASE_MS, sampleRate)
+        reducedFrames = 0L
         reset()
     }
 
@@ -187,6 +199,7 @@ internal class LookAheadLimiter {
                 gain = (sumB / half).toFloat().coerceAtMost(1f)
             }
             meanAt = (meanAt + 1) % half
+            if (atRest != REST && gain < 1f) reducedFrames++
 
             val slot = lineAt / channels
             val clamp = lineLimited[slot]
@@ -284,8 +297,12 @@ internal class LookAheadLimiter {
     }
 
     companion object {
-        /** -1 dBFS, true peak: [SoftLimiter.THRESHOLD], so that limiter has nothing left to do behind this one. */
-        const val CEILING = SoftLimiter.THRESHOLD
+        /**
+         * −1 dBFS, true peak (#1081), for Tuning, the equalizer and loudness alike: headroom for the peaks between the
+         * samples and for lossy and Bluetooth re-encoding. The desktop and the web limit at −0.3 dBFS, sample peak;
+         * the 0.7 dB between them touches only peaks.
+         */
+        const val CEILING = 0.891f
 
         /**
          * How far ahead the peak is seen, and so how long the gain takes to come down: long enough that the dip

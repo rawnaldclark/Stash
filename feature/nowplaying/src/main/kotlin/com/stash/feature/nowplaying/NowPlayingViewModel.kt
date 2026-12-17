@@ -130,7 +130,14 @@ class NowPlayingViewModel @Inject constructor(
     // "Start radio right away" (Settings > Playback): the ⋮ menu then offers Radio options. Tests leave it off.
     private val radioStartPreference: com.stash.core.data.prefs.RadioStartPreference =
         com.stash.core.data.prefs.RadioStartPreference.Off,
+    // The equalizer, for whether the Equalizer action shows as on. Tests leave it null (never on).
+    eqController: com.stash.core.media.equalizer.EqController? = null,
 ) : ViewModel() {
+
+    /** The equalizer shapes what plays (on where the music goes, and away from flat): its action is tinted. */
+    val eqOn: StateFlow<Boolean> = (eqController?.heard?.map { !com.stash.core.media.equalizer.EqMath.curveIsFlat(it) } ?: flowOf(false))
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** What Now Playing shows: the attached computer's state while there is one, else this phone's player's. */
     private val shownState: kotlinx.coroutines.flow.Flow<com.stash.core.model.PlayerState> = computer

@@ -1,7 +1,7 @@
 package com.stash.core.media.tuning
 
 import com.google.common.truth.Truth.assertThat
-import com.stash.core.media.equalizer.EqState
+import com.stash.core.media.equalizer.EqPlan
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.dsp.FloatDspChain
 import com.stash.core.media.equalizer.dsp.PitchStageFactory
@@ -86,7 +86,7 @@ class TuningSteadyCorpusProof {
     /** One output stream: a chain, and whose frames are coming out of it (they come out the chain's delay later). */
     private inner class Stream {
         val chain = FloatDspChain(
-            { EqState() }, { LoudnessState() }, { HZ },
+            { EqPlan.OFF }, { LoudnessState(enabled = false) }, { HZ },
             PitchStageFactory { rate, channels -> SignalsmithPitchStage.create(rate, channels) }, hold,
         ).apply {
             configure(RATE, 1)

@@ -95,8 +95,8 @@ private const val SPOTIFY_COOKIE_INVALID = "Invalid or expired sp_dc cookie. Ple
  * Audio quality changes are persisted to DataStore via [QualityPreference] so they
  * survive app restarts and are picked up by the download pipeline.
  *
- * Equalizer state is managed by [EqualizerViewModel] on the dedicated EQ screen;
- * this ViewModel no longer owns any EQ methods.
+ * Equalizer state is managed by [com.stash.feature.settings.equalizer.SoundViewModel] on the Sound sheet;
+ * this ViewModel owns no EQ methods.
  */
 
 /**
