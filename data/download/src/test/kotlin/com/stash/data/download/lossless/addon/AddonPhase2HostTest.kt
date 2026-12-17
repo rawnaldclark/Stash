@@ -136,7 +136,7 @@ class AddonPhase2HostTest {
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val pass = TidalInstallPass(store, OkHttpClient(), { null }, "Stash/test")
+            val pass = TidalInstallPass(store, OkHttpClient(), { null }, "Stash/test", com.stash.data.download.lossless.FakeKeystore().seal)
             val defaults = SignedConfigDefaultAddons(config, TidalDebugSettings.off(), pass)
             pass.bind(scope, defaults.unpassed)
             withTimeout(3_000) { while (defaults.entries.value.first().manifestUrl.contains("/tok/")) delay(10) }

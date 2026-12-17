@@ -3,6 +3,8 @@ package com.stash.data.download.lossless.tidal
 import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.stash.core.addons.DefaultAddonEntry
+import com.stash.core.auth.crypto.LoginSeal
+import com.stash.data.download.lossless.FakeKeystore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +42,7 @@ class TidalInstallPassTest {
     private var chain: List<String>? = listOf("bGVhZg==", "cm9vdA==")
     private val challenges = mutableListOf<ByteArray>()
     private var now = 1_000_000L
+    private val phone = FakeKeystore()
 
     private val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(40) { it.toByte() })
     private val pass = "eyJ2IjoxfQ.c2lnbmF0dXJl"
@@ -60,7 +63,7 @@ class TidalInstallPassTest {
 
     private fun pass(firstParty: Boolean = true): TidalInstallPass {
         entries.value = listOf(DefaultAddonEntry(manifest, enabled = true, firstParty = firstParty))
-        return TidalInstallPass(store, OkHttpClient(), { c -> challenges += c; chain }, "Stash/test", { now })
+        return TidalInstallPass(store, OkHttpClient(), { c -> challenges += c; chain }, "Stash/test", phone.seal, { now })
             .also { it.bind(scope, entries) }
     }
 
@@ -102,7 +105,9 @@ class TidalInstallPassTest {
         assertEquals(origin, held.origin)
         assertEquals(pass, held.pass)
         assertNull(p.checkPage.value)
-        assertEquals(pass, store.values.value[stringPreferencesKey("pass")])
+        val onDisk = store.values.value[stringPreferencesKey("pass")]!!
+        assertTrue(onDisk.startsWith(LoginSeal.MARK))
+        assertEquals(pass, phone.seal.open(onDisk))
         assertEquals("$origin/v1/$pass/manifest.json", TidalInstallPass.withPass(manifest, held))
         // Held: nothing more is asked.
         p.ensure()
@@ -115,6 +120,8 @@ class TidalInstallPassTest {
         p.ensure()
         assertEquals(HeldPass(origin, pass), p.held.value)
         assertEquals(0, server.requestCount)
+        // Kept readable by an older version: sealed now.
+        until { store.values.value[stringPreferencesKey("pass")]!!.startsWith(LoginSeal.MARK) }
     }
 
     @Test fun `no first-party Tidal entry, nothing is asked`() = runBlocking {

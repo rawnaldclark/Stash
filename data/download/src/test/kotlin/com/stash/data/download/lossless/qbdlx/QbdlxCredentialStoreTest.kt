@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.auth.crypto.LoginSeal
+import com.stash.data.download.lossless.FakeKeystore
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -30,8 +32,10 @@ class QbdlxCredentialStoreTest {
 
     private val ctx = ApplicationProvider.getApplicationContext<Context>()
 
+    private val phone = FakeKeystore()
+
     private fun store(creds: QobuzWebCreds? = QobuzWebCreds("712109809", "web-secret")) =
-        QbdlxCredentialStore(ctx) { creds }
+        QbdlxCredentialStore(ctx, { creds }, phone.seal)
 
     @Before
     fun setUp() {
@@ -191,6 +195,53 @@ class QbdlxCredentialStoreTest {
 
         s.readCredentials = realRead
         assertThat(s.loginCredential()).isEqualTo(QbdlxLoginCredential("tok", "798273057", "sec"))
+    }
+
+    @Test
+    fun `nothing of the account is readable on disk`() = runTest {
+        store().setUserCredential("tok", "798273057", "sec", email = "me@x")
+        val raw = store().dataStoreForTest.data.first()
+        for (key in listOf("login_token", "login_app_secret", "login_email")) {
+            assertThat(raw[stringPreferencesKey(key)]).startsWith(LoginSeal.MARK)
+        }
+    }
+
+    @Test
+    fun `an account an older version saved readable stays connected and is sealed`() = runTest {
+        val saved = mapOf("login_token" to "tok", "login_app_secret" to "sec", "login_email" to "me@x")
+        store().dataStoreForTest.edit { p ->
+            saved.forEach { (k, v) -> p[stringPreferencesKey(k)] = v }
+            p[stringPreferencesKey("login_app_id")] = "798273057"
+        }
+        assertThat(store().loginCredential()).isEqualTo(QbdlxLoginCredential("tok", "798273057", "sec"))
+        store().sealSaved()
+        val raw = store().dataStoreForTest.data.first()
+        saved.keys.forEach { assertThat(raw[stringPreferencesKey(it)]).startsWith(LoginSeal.MARK) }
+        val after = store()
+        assertThat(after.loginCredential()).isEqualTo(QbdlxLoginCredential("tok", "798273057", "sec"))
+        assertThat(after.connectedEmail()).isEqualTo("me@x")
+        assertThat(after.hasLogin.first()).isTrue()
+    }
+
+    @Test
+    fun `a Keystore that is not answering never disconnects the account`() = runTest {
+        store().setUserCredential("tok", "798273057", "sec", email = "me@x")
+        val s = store()
+        phone.down = true
+        assertThat(s.loginCredential()).isNull()
+        assertThat(s.hasLogin.first()).isTrue()
+        s.rejectLogin("tok") // must not read as a migrated token and clear it
+        phone.down = false
+        assertThat(s.loginCredential()).isEqualTo(QbdlxLoginCredential("tok", "798273057", "sec"))
+    }
+
+    @Test
+    fun `an account sealed with a key the phone lost is not connected`() = runTest {
+        store().setUserCredential("tok", "798273057", "sec", email = "me@x")
+        phone.key = 0x11
+        val s = store()
+        assertThat(s.hasLogin.first()).isFalse()
+        assertThat(s.loginCredential()).isNull()
     }
 
     @Test
