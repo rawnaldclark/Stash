@@ -3,6 +3,7 @@ package com.stash.feature.nowplaying.radio
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.social.LikeCoordinator
 import com.stash.core.media.PlayerRepository
@@ -53,6 +54,7 @@ class RadioViewModel @Inject constructor(
     private val connectivity: ConnectivityMonitor,
     private val directory: StationDirectory,
     private val favouriteStore: RadioFavourites,
+    private val streaming: StreamingPreference,
 ) : ViewModel() {
     private val _library = MutableStateFlow<RadioLibrary?>(null)
     internal val library = _library.asStateFlow()
@@ -62,6 +64,7 @@ class RadioViewModel @Inject constructor(
         _messages.emit(R.string.radio_favourites_failed)
         emit(emptyList())
     }
+    internal val online = streaming.enabled
     internal val currentStation get() = player.currentStation
     private var loading: Job? = null
     private var tuning: Job? = null
@@ -77,11 +80,14 @@ class RadioViewModel @Inject constructor(
         if (!connectivity.isConnected()) RadioSearchState.Offline else searchRadioPicks(api, connectivity, text)
 
     internal suspend fun choices(filter: StationFilter) = quietly {
+        if (!streaming.current()) return@quietly emptyList()
         val values = directory.choices(filter)
         if (filter == StationFilter.GENRE) values.sortedBy { it.lowercase() !in commonFormats } else values
     }
 
-    internal suspend fun stations(filter: StationFilter, query: String) = quietly { directory.search(filter, query) }
+    internal suspend fun stations(filter: StationFilter, query: String) = quietly {
+        if (streaming.current()) directory.search(filter, query) else emptyList()
+    }
 
     internal fun setFavourite(station: InternetStation, favourite: Boolean) {
         viewModelScope.launch {

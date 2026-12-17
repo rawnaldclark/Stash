@@ -2,10 +2,12 @@ package com.stash.core.media
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.radio.RadioSeed
 import com.stash.core.data.radio.RadioSession
@@ -16,7 +18,9 @@ import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.media.radio.InternetStation
 import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrlCache
+import com.stash.core.model.PlaybackSource
 import com.stash.core.model.RadioStartResult
+import com.stash.core.model.RepeatMode
 import com.stash.core.model.Track
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -77,11 +81,78 @@ class PlayerRepositoryRadioTest {
     private fun track(id: Long) = Track(id = id, title = "t$id", artist = "a", youtubeId = "v$id", isStreamable = true)
 
     @org.robolectric.annotation.Config(sdk = [34])
+    @Test fun `a paused queue shown before the first Play survives live radio without loading music`() = runTest {
+        every { connectivity.isConnected() } returns true
+        every { controller.deviceInfo } returns androidx.media3.common.DeviceInfo.Builder(
+            androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_LOCAL,
+        ).build()
+        every { controller.mediaItemCount } returns 0
+        every { controller.currentMediaItem } returns null
+        coEvery { playbackStateStore.getLastPlaybackState() } returns SavedPlaybackState(
+            7L, 12_345L, 0, listOf(7L), true, RepeatMode.ONE, PlaybackSource.Playlist(4L, "Saved"),
+        )
+        coEvery { trackDao.getByIds(any()) } returns listOf(TrackEntity(id = 7L, title = "Song", artist = "Artist"))
+        repo.seedGhostFromPersistedSession()
+        val before = repo.playerState.value
+        assertThat(before.currentTrack?.id).isEqualTo(7L)
+        val result = repo.tuneIn(InternetStation("FM", "https://radio.example.org/live")) as StreamRoutingResult.Item
+        every { controller.mediaItemCount } returns 1
+        every { controller.currentMediaItem } returns result.mediaItem
+        every { controller.mediaMetadata } returns result.mediaItem.mediaMetadata
+        repo.updateState(controller)
+        assertThat(repo.playerState.value.broadcast?.station).isEqualTo("FM")
+        repo.stopBroadcast()
+        assertThat(repo.playerState.value).isEqualTo(before)
+        verify(exactly = 0) { controller.setMediaItems(any<List<MediaItem>>(), any<Int>(), any<Long>()) }
+    }
+
+    @org.robolectric.annotation.Config(sdk = [34])
+    @Test fun `retuning keeps the original timeline, exact copy and position and Stop restores paused`() = runTest {
+        every { connectivity.isConnected() } returns true
+        every { controller.deviceInfo } returns androidx.media3.common.DeviceInfo.Builder(
+            androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_LOCAL,
+        ).build()
+        val music = listOf(track(1), track(2), track(1))
+        val source = PlaybackSource.Playlist(8L, "Mix")
+        val loaded = slot<List<MediaItem>>()
+        every { controller.setMediaItems(capture(loaded), any<Int>(), any<Long>()) } returns Unit
+        repo.setQueue(music, startIndex = 2, source = source)
+        val items = loaded.captured
+        every { controller.mediaItemCount } returns items.size
+        every { controller.getMediaItemAt(any()) } answers { items[firstArg()] }
+        every { controller.currentMediaItemIndex } returns 2
+        every { controller.currentMediaItem } returns items[2]
+        every { controller.currentPosition } returns 45_678L
+        every { controller.repeatMode } returns Player.REPEAT_MODE_ALL
+        for (name in listOf("One", "Two")) {
+            val station = InternetStation(name, "https://radio.example.org/$name")
+            val live = (repo.tuneIn(station) as StreamRoutingResult.Item).mediaItem
+            every { controller.currentMediaItem } returns live
+            every { controller.mediaItemCount } returns 1
+            every { controller.currentMediaItemIndex } returns 0
+            every { controller.currentPosition } returns 0L
+            every { controller.mediaMetadata } returns live.mediaMetadata
+            repo.updateState(controller)
+            assertThat(repo.playerState.value.broadcast?.station).isEqualTo(name)
+        }
+        io.mockk.clearMocks(controller, answers = false)
+        repo.stopBroadcast()
+        verify { controller.playWhenReady = false }
+        verify { controller.setMediaItems(items, 2, 45_678L) }
+        verify { controller.repeatMode = Player.REPEAT_MODE_ALL }
+        verify(exactly = 0) { controller.play() }
+        verify(exactly = 0) { controller.clearMediaItems() }
+        assertThat(repo.currentQueueTracks.map { it.id }).containsExactly(1L, 2L, 1L).inOrder()
+        assertThat(repo.playedFrom(1L)).isEqualTo(source)
+    }
+
+    @org.robolectric.annotation.Config(sdk = [34])
     @Test fun `live titles change in place and the station never becomes a library song`() = runTest {
         every { connectivity.isConnected() } returns true
         every { controller.deviceInfo } returns androidx.media3.common.DeviceInfo.Builder(
             androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_LOCAL,
         ).build()
+        every { controller.currentMediaItem } returns null
         val station = InternetStation("Jazz FM", "https://radio.example.org/live", "Jazz", hls = true)
         val result = repo.tuneIn(station) as StreamRoutingResult.Item
         val item = result.mediaItem

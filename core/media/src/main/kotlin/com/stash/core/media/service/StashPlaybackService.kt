@@ -39,6 +39,7 @@ import com.stash.core.media.equalizer.LoudnessController
 import com.stash.core.media.equalizer.StashRenderersFactory
 import com.stash.core.media.equalizer.computeGain
 import com.stash.core.media.PlaybackResumer
+import com.stash.core.media.radio.BroadcastSessionPlayer
 import com.stash.core.media.ResumePlayGate
 import com.stash.core.media.SleepTimerController
 import com.stash.core.media.output.toSourceFormat
@@ -436,6 +437,7 @@ class StashPlaybackService : MediaLibraryService() {
     }
 
     private var mediaSession: MediaLibrarySession? = null
+    private lateinit var localSessionPlayer: BroadcastSessionPlayer
 
     /** The home screen widget's feed; created in onCreate once the session exists. */
     private var widgetFeed: com.stash.core.media.widget.NowPlayingWidgetFeed? = null
@@ -888,7 +890,8 @@ class StashPlaybackService : MediaLibraryService() {
             )
         }
 
-        val sessionBuilder = MediaLibrarySession.Builder(this, player, StashSessionCallback())
+        localSessionPlayer = BroadcastSessionPlayer(player)
+        val sessionBuilder = MediaLibrarySession.Builder(this, localSessionPlayer, StashSessionCallback())
             // #387: hand the platform session a throwaway copy of each artwork
             // bitmap so an Android-15 AOSP ROM recycling media3's shared cached
             // instance can't crash setMetadata. Wraps the default
@@ -1293,7 +1296,8 @@ class StashPlaybackService : MediaLibraryService() {
         val master = crossfadeEngine?.masterPlayer
         master?.removeListener(browserQueueListener)
         if (master != null) {
-            mediaSession?.player = master
+            localSessionPlayer.follow(master)
+            mediaSession?.player = localSessionPlayer
             widgetFeed?.follow(master)
             if (handoff.mediaItemIndex in 0 until master.mediaItemCount) {
                 master.seekTo(handoff.mediaItemIndex, handoff.positionMs)
@@ -1925,7 +1929,7 @@ class StashPlaybackService : MediaLibraryService() {
      */
     @OptIn(UnstableApi::class)
     private fun onCrossfadeSwap(newMaster: ExoPlayer) {
-        mediaSession?.player = newMaster
+        localSessionPlayer.follow(newMaster)
         widgetFeed?.follow(newMaster)
         listenedPlayer?.removeListener(playerListener)
         newMaster.addListener(playerListener)
@@ -2656,7 +2660,8 @@ class StashPlaybackService : MediaLibraryService() {
             m.playWhenReady = false // the restored queue must come back paused, never auto-playing
             m.stop()
             m.clearMediaItems() // PlayerRepositoryImpl puts the user's own queue back on sessionEnds
-            mediaSession?.player = m
+            localSessionPlayer.follow(m)
+            mediaSession?.player = localSessionPlayer
             widgetFeed?.follow(m)
             setCrossfadeSuspended(false)
             hiResOutputController.setBitPerfectHeld(false)
@@ -3348,7 +3353,7 @@ class StashPlaybackService : MediaLibraryService() {
             val master = crossfadeEngine?.masterPlayer ?: return null
             val player = session.player
             val casting = castPlayer?.takeIf { it.isAttached }
-            return master.takeIf { player === master || (casting != null && player === casting) }
+            return master.takeIf { player === localSessionPlayer || (casting != null && player === casting) }
         }
 
         /** [COMMAND_PLAY_NEXT_SHUFFLED]: an error result whenever nothing was inserted. */

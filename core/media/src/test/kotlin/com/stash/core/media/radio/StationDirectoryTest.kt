@@ -9,12 +9,16 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Test
+import java.io.IOException
 
 class StationDirectoryTest {
     private val requests = mutableListOf<HttpUrl>()
+    private var discoveries = 0
+    private var servers = listOf("up.api.radio-browser.info")
     private val directory = StationDirectory(OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
         requests.add(request.url)
+        if (request.url.host == "down.api.radio-browser.info") throw IOException("Unavailable")
         val json = when (request.url.encodedPath) {
             "/json/tags" -> """[{"name":"jazz"},{"name":"jazz"},{"name":"rock"}]"""
             "/json/countries" -> """[{"name":"The United States Of America","iso_3166_1":"US"}]"""
@@ -23,7 +27,22 @@ class StationDirectoryTest {
         }
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
             .body(json.toResponseBody("application/json".toMediaType())).build()
-    }.build())
+    }.build()) {
+        discoveries++
+        servers
+    }
+
+    @Test fun `failed mirror is skipped and the working one is reused for browsing and search`() = runBlocking {
+        servers = listOf("untrusted.example", "down.api.radio-browser.info", "UP.api.radio-browser.info.")
+        directory.choices(StationFilter.LANGUAGE)
+        directory.search(StationFilter.NAME, "")
+        assertThat(requests.map { it.host }).containsExactly(
+            "down.api.radio-browser.info", "up.api.radio-browser.info", "up.api.radio-browser.info",
+        ).inOrder()
+        assertThat(requests.all { it.isHttps }).isTrue()
+        assertThat(discoveries).isEqualTo(1)
+        assertThat(requests.last().queryParameter("is_https")).isEqualTo("true")
+    }
 
     @Test fun `searches send the right field and casing, including punctuation in names`() = runBlocking {
         for ((filter, query, expected) in listOf(
@@ -39,7 +58,8 @@ class StationDirectoryTest {
             val station = directory.search(filter, query).single()
             val url = requests.last()
             assertThat(url.encodedPath).isEqualTo("/json/stations/search")
-            assertThat(url.queryParameterNames - setOf("limit", "hidebroken", "order", "reverse")).containsExactly(expected.first)
+            assertThat(url.queryParameter("is_https")).isEqualTo("true")
+            assertThat(url.queryParameterNames - setOf("is_https", "limit", "hidebroken", "order", "reverse")).containsExactly(expected.first)
             assertThat(url.queryParameter(expected.first)).isEqualTo(expected.second)
             if (filter == StationFilter.GENRE) assertThat(station.detail).isEqualTo("jazz · Canada")
             if (filter == StationFilter.LANGUAGE) assertThat(station.detail).isEqualTo("french · Canada")
@@ -66,6 +86,8 @@ class StationDirectoryTest {
             val stream = "https://radio.example.org/feed?key=private"
             assertThat(directory.search(filter, stream).single().url).isEqualTo(stream)
         }
+        assertThat(directory.search(StationFilter.NAME, "http://fm.example.org/live")).isEmpty()
+        assertThat(discoveries).isEqualTo(0)
         assertThat(requests).isEmpty()
     }
 }

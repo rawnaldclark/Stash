@@ -3,6 +3,7 @@
     <string name="radio_title">Radio</string>
     <string name="radio_music">Music radio</string>
     <string name="radio_internet">Live radio</string>
+    <string name="radio_needs_online">Live radio needs Online mode.</string>
     <string name="radio_sessions">Community sessions</string>
     <string name="radio_current">Now playing</string>
     <string name="radio_choose">Pick a song, artist or playlist to start a station. You can combine them before you play.</string>
@@ -45,6 +46,7 @@
     <string name="radio_country_hint">Search by country</string>
     <string name="radio_language_hint">Search by language</string>
     <string name="radio_url_hint">Paste an HTTPS stream URL</string>
+    <string name="radio_url_http">Live radio only supports HTTPS links. Ask the station for an HTTPS stream URL.</string>
     <string name="radio_url_help">Use a public HTTPS audio stream or HLS link.</string>
     <string name="radio_popular">Popular on Radio Browser</string>
     <string name="radio_browse_genres">Choose a genre</string>

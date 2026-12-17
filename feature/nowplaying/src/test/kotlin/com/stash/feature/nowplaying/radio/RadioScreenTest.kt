@@ -42,7 +42,9 @@ class RadioScreenTest {
     private val player = mutableStateOf(NowPlayingUiState(currentTrack = first, userPlaylists = listOf(PlaylistInfo(2, "Keepers", 1))))
     private val saved = MutableStateFlow<List<InternetStation>>(emptyList())
     private val active = MutableStateFlow<InternetStation?>(null)
+    private val mode = MutableStateFlow(true)
     private val vm = mockk<RadioViewModel>(relaxUnitFun = true) {
+        every { online } returns mode
         every { library } returns MutableStateFlow(RadioLibrary(emptyList(), emptyList(), emptyList(), emptySet()))
         every { messages } returns MutableSharedFlow()
         every { favourites } returns saved
@@ -81,6 +83,29 @@ class RadioScreenTest {
         rule.waitForIdle()
         verify { vm.tuneIn(station) }
         rule.onNodeWithText("Community sessions").assertDoesNotExist()
+    }
+
+    @Test fun `Download mode hides the directory until Online mode is enabled`() {
+        mode.value = false
+        open()
+        rule.onNodeWithText("Live radio").performClick()
+        rule.onNodeWithText("Live radio needs Online mode.").assertIsDisplayed()
+        rule.onNodeWithText("Favourites").assertDoesNotExist()
+        coVerify(exactly = 0) { vm.stations(any(), any()) }
+        coVerify(exactly = 0) { vm.choices(any()) }
+        rule.runOnIdle { mode.value = true }
+        rule.onNodeWithText("Popular on Radio Browser").assertIsDisplayed()
+        coVerify { vm.stations(StationFilter.NAME, "") }
+        rule.runOnIdle { mode.value = false }
+        rule.onNodeWithText("Popular on Radio Browser").assertDoesNotExist()
+    }
+
+    @Test fun `pasting an HTTP stream explains the HTTPS rule`() {
+        open()
+        rule.onNodeWithText("Live radio").performClick()
+        rule.onNodeWithContentDescription("Search stations by name").performTextInput("HTTP://radio.example.org/live")
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("Live radio only supports HTTPS links.", substring = true).assertIsDisplayed()
     }
 
     @Test fun `the star adds and removes a station without starting playback`() {

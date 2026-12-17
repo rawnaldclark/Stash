@@ -5,7 +5,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import com.stash.core.addons.AddonValidator
 import com.stash.core.model.Broadcast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -42,9 +46,43 @@ enum class StationFilter(internal val browsePath: String? = null) {
     val canBrowse: Boolean get() = browsePath != null
 }
 
-private val directoryBase = "https://de1.api.radio-browser.info/json/".toHttpUrl()
+// Radio Browser publishes its mirrors via DNS. Only use a PTR name under the directory's
+// own domain, never an arbitrary host (or an IP without a matching TLS certificate).
+private const val DIRECTORY_HOST = "all.api.radio-browser.info"
+private val mirrorName = Regex("""[a-z0-9-]+\.api\.radio-browser\.info""")
 
-class StationDirectory @Inject constructor(private val client: OkHttpClient) {
+class StationDirectory internal constructor(
+    private val client: OkHttpClient,
+    private val discover: () -> List<String>,
+) {
+    @Inject constructor(client: OkHttpClient) : this(client, {
+        client.dns.lookup(DIRECTORY_HOST).map { it.canonicalHostName }.shuffled()
+    })
+
+    @Volatile private var mirrors = emptyList<String>()
+
+    private suspend fun <T> queryDirectory(url: HttpUrl, parse: (String) -> T): T {
+        val hosts = mirrors.ifEmpty {
+            withContext(Dispatchers.IO) {
+                discover().map { it.lowercase().trimEnd('.') }.filter { mirrorName.matches(it) }.distinct()
+            }.ifEmpty { listOf(DIRECTORY_HOST) } // Some networks block reverse DNS.
+        }
+        for ((index, host) in hosts.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            try {
+                val result = fetch(url.newBuilder().host(host).build(), parse)
+                mirrors = hosts.drop(index)
+                return result
+            } catch (e: IOException) {
+                mirrors = emptyList()
+                if (index == hosts.lastIndex) throw e
+            }
+        }
+        error("No directory servers")
+    }
+
+    private val directoryBase = "https://$DIRECTORY_HOST/json/".toHttpUrl()
+
     /** Browse the directory's actual categories without fetching the same popular stations for every filter. */
     suspend fun choices(filter: StationFilter): List<String> {
         val path = filter.browsePath ?: return emptyList()
@@ -54,7 +92,7 @@ class StationDirectory @Inject constructor(private val client: OkHttpClient) {
             .addQueryParameter("reverse", "true")
             .apply { if (filter == StationFilter.GENRE) addQueryParameter("limit", "200") }
             .build()
-        return fetch(url) { body ->
+        return queryDirectory(url) { body ->
             Json.parseToJsonElement(body).jsonArray.mapNotNull { entry ->
                 val row = entry as? JsonObject ?: return@mapNotNull null
                 val name = row.field("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -72,6 +110,7 @@ class StationDirectory @Inject constructor(private val client: OkHttpClient) {
         if (filter.canBrowse && text.isBlank()) return emptyList()
         val url = directoryBase.newBuilder().addPathSegments("stations/search")
             .addQueryParameter("hidebroken", "true")
+            .addQueryParameter("is_https", "true")
             .addQueryParameter("order", "clickcount")
             .addQueryParameter("reverse", "true")
             .addQueryParameter("limit", "100")
@@ -91,7 +130,7 @@ class StationDirectory @Inject constructor(private val client: OkHttpClient) {
                     StationFilter.FAVOURITES, StationFilter.URL -> error("Local filters do not query Radio Browser")
                 }
             }.build()
-        return fetch(url) { parseStations(it, filter, text) }
+        return queryDirectory(url) { parseStations(it, filter, text) }
     }
 
     // Cancel an in-flight lookup as soon as the listener changes the filter or search text.
@@ -105,7 +144,11 @@ class StationDirectory @Inject constructor(private val client: OkHttpClient) {
             override fun onResponse(call: Call, response: Response) = result.resumeWith(runCatching {
                 response.use {
                     if (!it.isSuccessful) throw IOException("Station directory returned ${it.code}")
-                    parse(it.body?.string().orEmpty())
+                    try {
+                        parse(it.body?.string().orEmpty())
+                    } catch (e: IllegalArgumentException) {
+                        throw IOException("Invalid directory response", e)
+                    }
                 }
             })
         })
@@ -170,7 +213,8 @@ private val scheduleLink = Regex("""(?i)^(?:tracklist:\s*)?https?://""")
 internal fun broadcastInfo(station: String, title: String?, artist: String?, failed: Boolean): Broadcast {
     val song = title?.trim()?.take(240)?.replace(stationCredit, "")?.trim()
         ?.takeUnless { it.isBlank() || it.equals(station, ignoreCase = true) || scheduleLink.containsMatchIn(it) || failed }
-    val credit = artist?.trim()?.take(120)
+    // The session presents the station on the artist line. It isn't a recording credit.
+    val credit = artist?.trim()?.takeUnless { it.equals(station, ignoreCase = true) }?.take(120)
     val label = if (song != null && !credit.isNullOrBlank() && !song.startsWith("$credit - ", ignoreCase = true)) {
         "$credit - $song"
     } else song

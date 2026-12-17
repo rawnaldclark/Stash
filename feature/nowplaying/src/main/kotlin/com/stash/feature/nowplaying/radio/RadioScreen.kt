@@ -75,6 +75,7 @@ fun RadioScreen(
     onOpenMix: (Long) -> Unit,
     viewModel: RadioViewModel = hiltViewModel(),
 ) {
+    val online by viewModel.online.collectAsStateWithLifecycle(initialValue = null)
     val library by viewModel.library.collectAsStateWithLifecycle()
     val favourites by viewModel.favourites.collectAsStateWithLifecycle(initialValue = emptyList())
     val favouriteUrls = remember(favourites) { favourites.mapTo(mutableSetOf()) { it.url } }
@@ -113,9 +114,10 @@ fun RadioScreen(
     val showingFavourites = filter == StationFilter.FAVOURITES
     val browsing = filter.canBrowse && stationQuery.isBlank()
     // Give each search its own result state so a previous filter's rows cannot be tapped while loading.
-    val directory by key(internet, solo, filter, stationQuery, retry) {
+    val canBrowseLive = internet && solo && online == true
+    val directory by key(canBrowseLive, filter, stationQuery, retry) {
         produceState<DirectoryResults>(DirectoryResults.Loading) {
-            if (!internet || !solo || showingFavourites) return@produceState
+            if (!canBrowseLive || showingFavourites) return@produceState
             value = if (browsing) {
                 viewModel.choices(filter)?.let { DirectoryResults.Choices(it) }
             } else {
@@ -194,6 +196,10 @@ fun RadioScreen(
         }
 
         if (internet) {
+            if (online != true) {
+                if (online == false) item { Note(R.string.radio_needs_online) }
+                return@LazyColumn
+            }
             item("station-search") {
                 StationSearch(
                     filter = filter,
@@ -262,6 +268,7 @@ fun RadioScreen(
                         Note(when {
                             showingFavourites && favourites.isEmpty() -> R.string.radio_no_favourites
                             showingFavourites -> R.string.radio_no_favourite_matches
+                            stationQuery.trimStart().startsWith("http://", ignoreCase = true) -> R.string.radio_url_http
                             filter == StationFilter.URL || "://" in stationQuery -> R.string.radio_url_help
                             else -> R.string.radio_no_stations
                         })

@@ -639,7 +639,7 @@ class PlayerRepositoryImpl @Inject constructor(
     private val radioGrowMutex = Mutex()
 
     /** What actually played, for Back under shuffle ([skipPrevious]). Main thread. */
-    private val playHistory = PlayHistory()
+    private var playHistory = PlayHistory()
 
     /**
      * The LOGICAL playback queue — the user-intended track order. Since the
@@ -2023,6 +2023,62 @@ class PlayerRepositoryImpl @Inject constructor(
     private val _currentStation = MutableStateFlow<InternetStation?>(null)
     override val currentStation = _currentStation.asStateFlow()
 
+    // Capture the actual timeline, not the displayed shuffle walk or just persisted IDs.
+    // A scanned file may have no library row, and a large queue includes an off-player window.
+    private inner class MusicBeforeBroadcast(controller: MediaController) {
+        private val items = List(controller.mediaItemCount) { controller.getMediaItemAt(it) }
+        private val index = controller.currentMediaItemIndex
+        private val position = controller.currentPosition.coerceAtLeast(0L)
+        private val shuffle = controller.shuffleModeEnabled
+        private val repeat = controller.repeatMode
+        private val window = queueWindow
+        private val pinned = windowPinned
+        private val order = if (window == null) shuffleWalk(controller) else null
+        private val tracks = currentQueueTracks
+        private val source = currentSource
+        private val sourceIds = sourceTrackIds
+        private val history = playHistory
+        private val library = librarySnapshot
+        private val growingLibrary = libraryShuffleActive
+        private val station = radioStation
+        private val seed = _radioSeedLabel.value
+        private val ghost = _playerState.value.takeIf { items.isEmpty() }
+
+        fun restore(controller: MediaController) {
+            controller.shuffleModeEnabled = shuffle
+            controller.repeatMode = repeat
+            currentQueueTracks = tracks
+            currentSource = source
+            sourceTrackIds = sourceIds
+            playHistory = history
+            librarySnapshot = library
+            libraryShuffleActive = growingLibrary
+            radioStation = station
+            radioActive = station != null
+            _radioSeedLabel.value = seed
+            queueWindow = window
+            windowPinned = pinned
+            windowUnconfirmed = window != null && items.isEmpty()
+            if (ghost != null) {
+                // A cold-start queue has no timeline until Play. Keep it that way.
+                ghostSession = true
+                _playerState.value = ghost
+                controller.clearMediaItems()
+                return
+            }
+            if (window != null) setKeepTimelineOrder(controller, true)
+            controller.setMediaItems(items, index.coerceIn(items.indices), position)
+            if (order != null) {
+                controller.sendCustomCommand(
+                    SessionCommand(StashPlaybackService.COMMAND_SET_SHUFFLE_ORDER, Bundle.EMPTY),
+                    Bundle().apply { putIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER, order.toIntArray()) },
+                )
+            }
+        }
+    }
+
+    private var musicBeforeBroadcast: MusicBeforeBroadcast? = null
+
     override suspend fun tuneIn(station: InternetStation): StreamRoutingResult {
         if (InternetStation.direct(station.url) == null) return StreamRoutingResult.NotAvailable
         if (!streamAllowed()) return StreamRoutingResult.DownloadMode
@@ -2034,12 +2090,17 @@ class PlayerRepositoryImpl @Inject constructor(
         ) return StreamRoutingResult.NotAvailable
 
         val item = station.mediaItem()
+        if (controller.currentMediaItem?.isBroadcast != true) {
+            musicBeforeBroadcast = if (controller.mediaItemCount > 0 || ghostQueueActive()) {
+                MusicBeforeBroadcast(controller)
+            } else null
+        }
         stopRadio()
         libraryShuffleActive = false
         librarySnapshot = emptyList()
         dropWindow("live radio")
         currentQueueTracks = emptyList()
-        resetPlayHistory()
+        playHistory = PlayHistory()
         cascadeGuard.onUserTransport()
         lastTuned = item.mediaId to station
         controller.setMediaItem(item)
@@ -2051,10 +2112,13 @@ class PlayerRepositoryImpl @Inject constructor(
     override fun stopBroadcast() {
         val controller = controllerDeferred ?: return
         if (controller.currentMediaItem?.isBroadcast != true) return
+        val music = musicBeforeBroadcast
+        musicBeforeBroadcast = null
         lastTuned = null
         _currentStation.value = null
+        controller.playWhenReady = false
         controller.stop()
-        controller.clearMediaItems()
+        music?.restore(controller) ?: controller.clearMediaItems()
     }
 
     override suspend fun startRadio(
@@ -5148,6 +5212,9 @@ class PlayerRepositoryImpl @Inject constructor(
             )
             return
         }
+        // Starting music directly (including from another controller) supersedes the saved queue.
+        musicBeforeBroadcast = null
+        lastTuned = null
         confirmWindow(controller)
         // Artwork upgrade for the playing track: see [maybeStampCurrentItemQuality].
         // It is now id-guarded so it runs once per track — its extras write does

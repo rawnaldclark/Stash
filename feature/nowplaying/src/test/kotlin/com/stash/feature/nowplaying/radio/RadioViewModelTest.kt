@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.ArtistSummary
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.social.LikeCoordinator
 import com.stash.core.media.PlayerRepository
@@ -45,7 +46,11 @@ class RadioViewModelTest {
     private val favourites = mockk<RadioFavourites>(relaxUnitFun = true) {
         every { stations } returns flowOf(emptyList())
     }
-    private val vm = RadioViewModel(music, dao, player, likes, api, mockk(), directory, favourites)
+    private val streaming = mockk<StreamingPreference> {
+        every { enabled } returns flowOf(true)
+        coEvery { current() } returns true
+    }
+    private val vm = RadioViewModel(music, dao, player, likes, api, mockk(), directory, favourites, streaming)
 
     @Before fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
@@ -105,6 +110,14 @@ class RadioViewModelTest {
         vm.save(Track(title = "A", artist = "B"), RadioSave.NewPlaylist("New"))
         advanceUntilIdle()
         coVerify(exactly = 0) { music.createPlaylist(any()) }
+    }
+
+    @Test fun `Download mode never queries the directory even for a pending search`() = runTest {
+        coEvery { streaming.current() } returns false
+        assertThat(vm.choices(StationFilter.GENRE)).isEmpty()
+        assertThat(vm.stations(StationFilter.NAME, "Jazz")).isEmpty()
+        coVerify(exactly = 0) { directory.choices(any()) }
+        coVerify(exactly = 0) { directory.search(any(), any()) }
     }
 
     @Test fun `genre browsing puts common formats ahead of place tags without dropping niche tags`() = runTest {
