@@ -616,6 +616,7 @@ internal fun TrackSummary.toSearchResultItem() = SearchResultItem(
     artist = artist,
     durationSeconds = durationSeconds,
     thumbnailUrl = thumbnailUrl,
+    album = album,
 )
 
 /**

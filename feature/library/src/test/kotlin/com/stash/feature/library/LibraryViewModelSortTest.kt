@@ -355,7 +355,6 @@ class LibraryViewModelSortTest {
             localImportCoordinator = mock { on { state } doReturn MutableStateFlow<LocalImportState>(LocalImportState.Idle) },
             streamingPreference = mock { on { enabled } doReturn flowOf(false) },
             flacUpgradeEnqueuer = mock(),
-            ytMusicApiClient = mock(),
             libraryPreferencesStore = store,
             libraryDeepLinkController = com.stash.core.data.navigation.LibraryDeepLinkController(),
             artistImageDao = mock { on { observeAll() } doReturn flowOf(emptyList()) },

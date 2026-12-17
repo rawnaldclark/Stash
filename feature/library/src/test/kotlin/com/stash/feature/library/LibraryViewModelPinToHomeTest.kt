@@ -143,7 +143,6 @@ class LibraryViewModelPinToHomeTest {
                 onBlocking { current() } doReturn false
             },
             flacUpgradeEnqueuer = mock(),
-            ytMusicApiClient = mock(),
             libraryPreferencesStore = mock {
                 onBlocking { getSortOrder() } doReturn SortOrder.RECENT
                 onBlocking { getSourceFilter() } doReturn SourceFilter.ALL

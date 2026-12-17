@@ -375,6 +375,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.contentSections(
                 onAddToQueue = onAddToQueue,
                 onStartRadio = onStartRadio,
                 onRequestAddToPlaylist = onRequestAddToPlaylist,
+                artistName = state.hero.name,
             )
         }
     }

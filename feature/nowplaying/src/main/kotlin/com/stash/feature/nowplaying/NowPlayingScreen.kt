@@ -113,6 +113,8 @@ import com.stash.core.model.shownAlbum
 import com.stash.core.model.shownArt
 import com.stash.core.model.shownArtist
 import com.stash.core.model.shownTitle
+import com.stash.core.model.toPageQuery
+import com.stash.core.ui.components.MusicPageLinks
 import com.stash.core.ui.components.SaveToPlaylistSheet
 import com.stash.core.ui.components.SheetOptionRow
 import com.stash.core.ui.theme.LocalIsAmoledTheme
@@ -165,7 +167,6 @@ import androidx.compose.ui.unit.toSize
 fun NowPlayingScreen(
     onDismiss: () -> Unit,
     onNavigateToArtist: (id: String, name: String, avatarUrl: String?, focusAlbum: String?) -> Unit,
-    onNavigateToAlbum: (albumId: String, name: String, artUrl: String?, artistName: String) -> Unit,
     onFixMatch: (trackId: Long) -> Unit,
     viewModel: NowPlayingViewModel = hiltViewModel(),
     sheet: PlayerSheetState? = null,
@@ -401,14 +402,6 @@ fun NowPlayingScreen(
         viewModel.artistNavEvents.collect { t ->
             if (sheet == null || sheet.targetAnchor != PlayerSheetAnchor.MINI) {
                 onNavigateToArtist(t.artistId, t.name, t.avatarUrl, t.focusAlbum)
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.albumNavEvents.collect { a ->
-            if (sheet == null || sheet.targetAnchor != PlayerSheetAnchor.MINI) {
-                onNavigateToAlbum(a.albumId, a.name, a.artUrl, a.artistName)
             }
         }
     }
@@ -678,6 +671,12 @@ fun NowPlayingScreen(
     val isCloudSong = track?.source == com.stash.core.model.MusicSource.CLOUD
     val isSoundCloudSong = track?.soundCloudId != null || track?.source == com.stash.core.model.MusicSource.SOUNDCLOUD
     val isPreview = track?.soundCloudPreview == true && !isDownloaded
+    // View Album / View Artist: the app's one page opener (the player steps aside as the page opens), only for a song
+    // that names an album / an artist.
+    val musicPages = com.stash.core.ui.components.LocalMusicPages.current
+    val pageQuery = remember(track) { track?.toPageQuery() }
+    val hasAlbumPage = musicPages != null && pageQuery != null && MusicPageLinks.showAlbum(pageQuery)
+    val hasArtistPage = musicPages != null && pageQuery != null && MusicPageLinks.showArtist(pageQuery)
     // Sessions: Go live is offered while the Worker says Sessions is on (GoLiveHost knows), from outside a room.
     val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current
     val sessionsOn = goLive?.available == true
@@ -693,7 +692,7 @@ fun NowPlayingScreen(
             viewModel.onLikeTap()
         }
     }
-    val actionCtx = remember(room != null, inSession, hostingSession, sessionsOn, casting, postToCommunity != null, isDownloaded, castSupported, hasBrowser, onBrowser, isScannedSong, isCloudSong, isSoundCloudSong, isPreview, streams) {
+    val actionCtx = remember(room != null, inSession, hostingSession, sessionsOn, casting, postToCommunity != null, isDownloaded, castSupported, hasBrowser, onBrowser, isScannedSong, isCloudSong, isSoundCloudSong, isPreview, streams, hasAlbumPage, hasArtistPage) {
         ActionContext(
             inRoom = room != null,
             inSession = inSession,
@@ -710,6 +709,8 @@ fun NowPlayingScreen(
             isSoundCloudSong = isSoundCloudSong,
             isPreview = isPreview,
             streams = streams,
+            hasAlbum = hasAlbumPage,
+            hasArtist = hasArtistPage,
         )
     }
     val castConnectingTo = playOn.startingOn
@@ -727,7 +728,8 @@ fun NowPlayingScreen(
         goingLive -> androidx.compose.ui.res.stringResource(R.string.go_live_going)
         else -> androidx.compose.ui.res.stringResource(R.string.go_live_title)
     }
-    val visualState = remember(radioLabel != null, radioTuning, reading, togetherState, playbackSpeed, tuningHz, tuningMark, isDownloaded, castConnectingTo, castingTo, castLabel, goLiveLabel, hostingSession, eqOn) {
+    val viewArtistLabel = androidx.compose.ui.res.stringResource(R.string.np_action_view_artist)
+    val visualState = remember(radioLabel != null, radioTuning, reading, togetherState, playbackSpeed, tuningHz, tuningMark, isDownloaded, castConnectingTo, castingTo, castLabel, goLiveLabel, hostingSession, viewArtistLabel, eqOn) {
         ActionVisualState(
             eqOn = eqOn,
             goLiveLabel = goLiveLabel,
@@ -743,6 +745,7 @@ fun NowPlayingScreen(
             castConnectingTo = castConnectingTo,
             castingTo = castingTo,
             castLabel = castLabel,
+            viewArtistLabel = viewArtistLabel,
         )
     }
     // The row's width: the window less Now Playing's 24dp margins. Pins that don't fit at 44dp
@@ -754,7 +757,7 @@ fun NowPlayingScreen(
     }
     // The Sound sheet (the equalizer): the app hosts it over Now Playing.
     val openSound = com.stash.core.ui.components.LocalOpenSound.current
-    val onAction: (NowPlayingAction) -> Unit = remember(radioTuning, radioLabel, togetherState, track, postToCommunity, goLive, hostingSession, openSound) {
+    val onAction: (NowPlayingAction) -> Unit = remember(radioTuning, radioLabel, togetherState, track, postToCommunity, goLive, hostingSession, musicPages, pageQuery, openSound) {
         { action ->
             when (action) {
                 // The speaker sheet the Cast button opens: pick a speaker, or control / disconnect.
@@ -780,8 +783,9 @@ fun NowPlayingScreen(
                 NowPlayingAction.SHARE -> shareRequested = viewModel.onShareCurrent()
                 NowPlayingAction.POST_TO_COMMUNITY ->
                     track?.let { t -> postToCommunity?.invoke(com.stash.core.model.community.PostTarget.Song(t)) }
-                // Resolves and opens the actual remote album page.
-                NowPlayingAction.VIEW_ALBUM -> viewModel.onViewAlbumTapped()
+                // The album's or the artist's page, as every song menu opens it (online, else the library's own).
+                NowPlayingAction.VIEW_ALBUM -> pageQuery?.let { musicPages?.viewAlbum(it) }
+                NowPlayingAction.VIEW_ARTIST -> pageQuery?.let { musicPages?.viewArtist(it) }
                 NowPlayingAction.PLAYBACK_SPEED -> showSpeedSheet = true
                 NowPlayingAction.SOUND -> openSound?.invoke() ?: Unit
                 NowPlayingAction.STREAM_QUALITY -> showQualitySheet = true

@@ -53,6 +53,9 @@ import com.stash.core.ui.components.LocalPostToCommunity
 import com.stash.core.ui.components.PlaylistInfo
 import com.stash.core.ui.components.SaveToPlaylistSheet
 import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.theme.StashTextPrimary
 import com.stash.core.ui.theme.StashTextSecondary
@@ -247,13 +250,15 @@ internal fun menuSong(song: MixSong, cover: String?, i: Int): MenuSong = MenuSon
 /**
  * The app's song menu (core:ui `TrackOptionsSheet`, as History's rows open it) for a song of the record, wired the way a Search
  * result's is: Play next, Add to queue, Start radio and Save to playlist each find or make the song's row first
- * ([RecordSongActions]). Not here: Post to Community (it would post a song that may have no row yet), Share (its links need the
+ * ([RecordSongActions]); View Album and View Artist look the page up by the song's words (`LocalMusicPages`). Not here: Post to Community (it would post a song that may have no row yet), Share (its links need the
  * song's ids, which a history song doesn't have), Download (a record's song is never downloaded unasked), Delete.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RecordSongMenu(open: MenuSong?, actions: RecordSongActions, onDismiss: () -> Unit) {
     var saving by remember { mutableStateOf<MenuSong?>(null) }
+    // View Album / View Artist by the song's words, as any song menu opens them (a record's song may have no row).
+    val musicPages = LocalMusicPages.current
     if (open != null) {
         ModalBottomSheet(
             onDismissRequest = onDismiss,
@@ -268,6 +273,8 @@ internal fun RecordSongMenu(open: MenuSong?, actions: RecordSongActions, onDismi
                     onAddToQueue = { actions.addToQueue(open.song); onDismiss() },
                     onStartRadio = { actions.startRadio(open.song); onDismiss() },
                     onSaveToPlaylist = { saving = open; onDismiss() },
+                    onViewAlbum = musicPages.viewAlbumOf(onDismiss),
+                    onViewArtist = musicPages.viewArtistOf(onDismiss),
                     onDismiss = onDismiss,
                 )
             }

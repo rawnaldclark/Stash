@@ -51,6 +51,8 @@ fun PopularTracksSection(
     onStartRadio: (TrackItem) -> Unit = {},
     onRequestAddToPlaylist: (TrackItem) -> Unit = {},
     modifier: Modifier = Modifier,
+    /** The artist whose page this is: a song's menu offers View Artist only for another act's song. */
+    artistName: String? = null,
 ) {
     Column(
         modifier = modifier.padding(horizontal = 16.dp),
@@ -79,6 +81,7 @@ fun PopularTracksSection(
                 onAddToQueue = { onAddToQueue(trackItem) },
                 onStartRadio = { onStartRadio(trackItem) },
                 onAddToPlaylist = { onRequestAddToPlaylist(trackItem) },
+                onArtistPage = artistName,
             )
         }
     }

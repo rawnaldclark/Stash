@@ -112,6 +112,9 @@ import com.stash.core.ui.components.SearchFilterBar
 import com.stash.core.ui.components.SourceIndicator
 import com.stash.core.ui.components.playlistSourceMarks
 import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
 import com.stash.core.ui.selection.SelectionAction
 import com.stash.core.ui.selection.removeDownloadsNeedsConfirm
@@ -666,6 +669,7 @@ fun PlaylistDetailScreen(
     }
 
     // ── Track options bottom sheet ───────────────────────────────────────
+    val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
         ModalBottomSheet(
             onDismissRequest = { selectedTrack = null },
@@ -709,6 +713,9 @@ fun PlaylistDetailScreen(
                     selectedTrack = null
                 },
                 onShare = { trackToShare = it; selectedTrack = null },
+                // A saved album's page is that album's own page: no View Album there.
+                onViewAlbum = musicPages.viewAlbumOf { selectedTrack = null }?.takeUnless { savedAlbum },
+                onViewArtist = musicPages.viewArtistOf { selectedTrack = null },
             )
         }
     }

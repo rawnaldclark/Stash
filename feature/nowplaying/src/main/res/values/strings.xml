@@ -76,6 +76,12 @@
     <string name="np_hidden_cloud">Not for songs from your cloud storage</string>
     <string name="np_hidden_no_cast">Cast isn\'t available on this phone</string>
     <string name="np_hidden_other">Not available right now</string>
+    <!-- Now Playing's action (a ⋮ menu row, or pinned to the top bar): opens the page of the song's artist, the first
+         one credited on a collaboration. Next to "View Album". -->
+    <string name="np_action_view_artist">View Artist</string>
+    <!-- The song playing names no album (View Album), or no artist (View Artist): nothing to open. -->
+    <string name="np_hidden_no_album">This song names no album</string>
+    <string name="np_hidden_no_artist">This song names no artist</string>
     <string name="np_hidden_overflow">In the menu for now: no room on this screen</string>
 
     <!-- Lyrics credit under Spicy Lyrics' lyrics in Now Playing (#837): "Lyrics by Spicy Lyrics · Uploaded by NAME · Made by NAME".

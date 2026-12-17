@@ -31,4 +31,9 @@
     <string name="mode_cd_online">Online. Songs that aren\'t downloaded stream</string>
     <string name="mode_cd_offline">Offline. Only downloaded songs play</string>
     <string name="mode_cd_change">Change mode</string>
+
+    <!-- A song's menu (Library, playlists, History, the queue, Search, Your record, Home): opens the page of the
+         song's album, or of its artist (the first one credited on a collaboration). -->
+    <string name="track_options_view_album">View Album</string>
+    <string name="track_options_view_artist">View Artist</string>
 </resources>

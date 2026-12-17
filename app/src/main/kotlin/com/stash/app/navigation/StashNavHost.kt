@@ -341,18 +341,6 @@ private fun StashNavGraph(
                 onNavigateToArtist = { artistName ->
                     navController.navigate(ArtistDetailRoute(artistName))
                 },
-                onNavigateToRemoteAlbum = { albumId, name, artUrl, artistName ->
-                    navController.navigate(
-                        SearchAlbumRoute(
-                            browseId = albumId,
-                            title = name,
-                            artist = artistName,
-                            thumbnailUrl = artUrl,
-                            year = null,
-                            source = com.stash.data.ytmusic.model.AlbumSource.YOUTUBE,
-                        ),
-                    )
-                },
                 onSelectionModeChanged = onSelectionModeChanged,
                 // The empty library's buttons: real tab switches (Back and the tab bar behave
                 // as if tapped), and Accounts the way Sync's Re-authenticate opens it.

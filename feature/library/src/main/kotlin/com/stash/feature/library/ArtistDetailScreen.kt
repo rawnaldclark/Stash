@@ -73,6 +73,11 @@ import com.stash.core.ui.components.DetailTrackRow
 import com.stash.core.ui.components.NowPlayingJumpChip
 import com.stash.core.ui.components.SearchFilterBar
 import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.MusicPageLinks
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
+import com.stash.core.model.toPageQuery
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
 import com.stash.core.ui.selection.SelectionAction
 import com.stash.core.ui.selection.removeDownloadsNeedsConfirm
@@ -306,6 +311,8 @@ fun ArtistDetailScreen(
     }
 
     // ── Track options bottom sheet ───────────────────────────────────────
+    // View Artist only for a song whose first credited act is someone else: for this artist it would open this page.
+    val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
         ModalBottomSheet(
             onDismissRequest = { selectedTrack = null },
@@ -337,6 +344,9 @@ fun ArtistDetailScreen(
                     selectedTrack = null
                 },
                 onShare = { trackToShare = it; selectedTrack = null },
+                onViewAlbum = musicPages.viewAlbumOf { selectedTrack = null },
+                onViewArtist = musicPages.viewArtistOf { selectedTrack = null }
+                    ?.takeIf { MusicPageLinks.showArtist(selectedTrack!!.toPageQuery(), onArtistPage = state.artistName) },
                 onDownload = {
                     viewModel.queueDownload(it.id)
                     selectedTrack = null
