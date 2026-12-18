@@ -214,6 +214,22 @@ jobs:
       - name: Install NDK and CMake
         run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
 
+      # Robolectric downloads its Android jars while the tests run, the second one after it has made Conscrypt the JVM's
+      # security provider. When that is the JVM's first TLS connection it crashes ("unhandled field class ECFieldF2m")
+      # and the module's tests fail. With the jars already in ~/.m2 it opens no connection. One jar per SDK level the
+      # tests use (26, 27, 33, 34), at the versions of Robolectric 4.13: change them together.
+      - name: Download Robolectric's Android jars
+        run: |
+          for v in 8.0.0_r4-robolectric-r1-i6 8.1.0-robolectric-4611349-i6 13-robolectric-9030017-i6 14-robolectric-10818077-i6; do
+            dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$v"
+            jar="android-all-instrumented-$v.jar"
+            url="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$jar"
+            mkdir -p "$dir"
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$jar" "$url"
+            echo "$(curl -fsSL --retry 5 --retry-all-errors "$url.sha512" | cut -c1-128)  $RUNNER_TEMP/$jar" | sha512sum -c -
+            mv "$RUNNER_TEMP/$jar" "$dir/$jar"
+          done
+
       - name: Run all unit tests
         run: ./gradlew testDebugUnitTest --continue --no-daemon
 
