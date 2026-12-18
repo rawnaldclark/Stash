@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.stash.core.addons.AddonHostOptions
 import com.stash.core.addons.DefaultAddonEntry
+import com.stash.core.auth.crypto.LoginSeal
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.util.Base64
@@ -118,7 +119,7 @@ private val Context.tidalPassDataStore: DataStore<Preferences> by preferencesDat
  *
  * **Until the add-on offers its check** (its `/register` answers 404 or 503), nothing changes: the access token, as
  * before. A pass the add-on refuses (a 401 on the v1 wire, [refused]) is let go and attestation runs again; refused
- * twice within [REFUSED_AGAIN_MS], the check is offered instead. The pass is kept in its own DataStore, never logged;
+ * twice within [REFUSED_AGAIN_MS], the check is offered instead. The pass is kept sealed ([LoginSeal]) in its own DataStore, never logged;
  * it is on the settings backup's and Android's transfer exclusion lists (`DatabaseBackupManager`,
  * `data_extraction_rules.xml`), so a backup or a new phone never gets a copy.
  */
@@ -128,6 +129,7 @@ class TidalInstallPass internal constructor(
     sharedClient: OkHttpClient,
     private val attestation: InstallAttestation,
     private val userAgent: String,
+    private val seal: LoginSeal,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     @Inject constructor(
@@ -135,7 +137,8 @@ class TidalInstallPass internal constructor(
         sharedClient: OkHttpClient,
         attestation: KeystoreAttestation,
         options: AddonHostOptions,
-    ) : this(context.tidalPassDataStore, sharedClient, attestation, options.userAgent)
+        seal: LoginSeal,
+    ) : this(context.tidalPassDataStore, sharedClient, attestation, options.userAgent, seal)
 
     private val http: OkHttpClient = sharedClient.newBuilder()
         .connectTimeout(TIMEOUT_S, TimeUnit.SECONDS)
@@ -190,13 +193,18 @@ class TidalInstallPass internal constructor(
         try {
             val p = store.data.first()
             val origin = p[ORIGIN_KEY]
-            val pass = p[PASS_KEY]
+            val pass = seal.open(p[PASS_KEY])
             if (origin != null && pass != null && passOk(pass)) _held.value = HeldPass(origin, pass)
-        } catch (e: IOException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The file or the Keystore did not answer: registered again.
             Log.w(TAG, "kept pass unreadable: ${e.javaClass.simpleName}")
         } finally {
             loaded.complete(Unit)
         }
+        // What an older version saved readable.
+        seal.sealSaved(store, PASS_KEY)
     }
 
     private suspend fun guarded(block: suspend () -> Unit) {
@@ -367,16 +375,19 @@ class TidalInstallPass internal constructor(
         _held.value = held
         if (held != null) _checkPage.value = null
         try {
+            val sealed = held?.let { seal.seal(it.pass) }
             store?.edit { p ->
-                if (held == null) {
+                if (held == null || sealed == null) {
                     p.remove(ORIGIN_KEY)
                     p.remove(PASS_KEY)
                 } else {
                     p[ORIGIN_KEY] = held.origin
-                    p[PASS_KEY] = held.pass
+                    p[PASS_KEY] = sealed
                 }
             }
-        } catch (e: IOException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Log.w(TAG, "pass not kept: ${e.javaClass.simpleName}")
         }
     }

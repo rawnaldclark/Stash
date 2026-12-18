@@ -184,6 +184,15 @@ class StashApplication : Application(), Configuration.Provider {
     lateinit var qbdlxCredentialStore: com.stash.data.download.lossless.qbdlx.QbdlxCredentialStore
 
     @Inject
+    lateinit var lastFmSessionPreference: com.stash.core.data.lastfm.LastFmSessionPreference
+
+    @Inject
+    lateinit var listenBrainzPreference: com.stash.core.data.listenbrainz.ListenBrainzPreference
+
+    @Inject
+    lateinit var communityKeyStore: com.stash.core.data.community.CommunityKeyStore
+
+    @Inject
     lateinit var streamingPreference: com.stash.core.data.prefs.StreamingPreference
 
     @Inject
@@ -599,6 +608,14 @@ class StashApplication : Application(), Configuration.Provider {
         applicationScope.launch {
             runCatching { spotifyExtraSignInCleanup.clearOrphans() }
                 .onFailure { Log.w("StashStartup", "clearing orphaned Spotify sign-ins failed", it) }
+        }
+        // Logins an older version saved readable are sealed where they lie (LoginSeal). The supporter token and the
+        // Tidal pass seal their own when they load. A read each when there is nothing to do; never throws.
+        applicationScope.launch {
+            qbdlxCredentialStore.sealSaved()
+            lastFmSessionPreference.sealSaved()
+            listenBrainzPreference.sealSaved()
+            communityKeyStore.sealSaved()
         }
         // A playlist delete cut short by the process dying: its playlist is hidden and half
         // emptied, so finish it (last look L-N1).

@@ -9,12 +9,13 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.stash.core.auth.crypto.LoginSeal
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.IOException
 import java.security.SecureRandom
 import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
 private const val TAG = "CommunityKey"
@@ -31,23 +32,41 @@ internal fun newCommunityKey(): String =
 
 /**
  * This phone's Community key (spec 2026-09-26 §2 Identity); the Worker keeps only its SHA-256. Made on the
- * first post or vote. Reads send it only once it exists, so just reading never makes one.
+ * first post or vote. Reads send it only once it exists, so just reading never makes one. Sealed ([LoginSeal]):
+ * whoever holds it can edit and delete this phone's posts.
  */
 @Singleton
-class CommunityKeyStore @Inject constructor(@ApplicationContext private val context: Context) {
+class CommunityKeyStore @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val seal: LoginSeal,
+) {
     private val keyPref = stringPreferencesKey("community_key")
 
     suspend fun existingKey(): String? =
-        try { context.communityDataStore.data.first()[keyPref] } catch (e: IOException) { null }
+        try {
+            seal.open(context.communityDataStore.data.first()[keyPref])
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The file or the Keystore did not answer.
+            null
+        }
 
     /** The key, made and saved first when there is none. DataStore runs edits one at a time, so concurrent first uses agree. */
     suspend fun key(): String = existingKey() ?: newCommunityKey().let { k ->
         // Keeps a key that's already stored (the read above can fail on one); unsaved, this action still uses k.
         try {
-            context.communityDataStore.edit { if (it[keyPref] == null) it[keyPref] = k }[keyPref] ?: k
-        } catch (e: IOException) {
-            Log.w(TAG, "community key not saved", e)
+            // One that can never be opened again is replaced; a Keystore that is not answering throws, and changes nothing.
+            val stored = context.communityDataStore.edit { if (seal.open(it[keyPref]) == null) it[keyPref] = seal.seal(k) }
+            seal.open(stored[keyPref]) ?: k
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "community key not saved: ${e.javaClass.simpleName}")
             k
         }
     }
+
+    /** Seals a key an older version saved readable. Once per start (StashApplication). */
+    suspend fun sealSaved() = seal.sealSaved(context.communityDataStore, keyPref)
 }

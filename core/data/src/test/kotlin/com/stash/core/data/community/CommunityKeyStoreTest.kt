@@ -4,7 +4,12 @@ import android.content.Context
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.auth.crypto.LoginSeal
+import com.stash.core.data.FakeKeystore
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -19,6 +24,7 @@ import org.robolectric.RobolectricTestRunner
 class CommunityKeyStoreTest {
     private lateinit var context: Context
     private lateinit var file: File
+    private val phone = FakeKeystore()
 
     @Before fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -38,14 +44,27 @@ class CommunityKeyStoreTest {
 
     // One test for the whole life of the key: the DataStore instance outlives a single test.
     @Test fun `the key is made on first use and reused after, and reads never make one`() = runTest {
-        val store = CommunityKeyStore(context)
+        val store = CommunityKeyStore(context, phone.seal)
         assertThat(store.existingKey()).isNull()
         // Separate instances: only DataStore's one-at-a-time edits can make them agree.
-        val keys = List(8) { async(Dispatchers.IO) { CommunityKeyStore(context).key() } }.awaitAll()
+        val keys = List(8) { async(Dispatchers.IO) { CommunityKeyStore(context, phone.seal).key() } }.awaitAll()
         assertThat(keys.toSet()).hasSize(1)
         val key = keys[0]
         assertThat(store.key()).isEqualTo(key)
         assertThat(store.existingKey()).isEqualTo(key)
-        assertThat(CommunityKeyStore(context).key()).isEqualTo(key)
+        assertThat(CommunityKeyStore(context, phone.seal).key()).isEqualTo(key)
+
+        val onDisk = stringPreferencesKey("community_key")
+        assertThat(context.communityDataStore.data.first()[onDisk]).startsWith(LoginSeal.MARK)
+        // The Keystore not answering never replaces the key.
+        phone.down = true
+        assertThat(store.key()).isNotEqualTo(key)
+        phone.down = false
+        assertThat(store.key()).isEqualTo(key)
+        // One an older version saved readable is the same key, sealed.
+        context.communityDataStore.edit { it[onDisk] = key }
+        store.sealSaved()
+        assertThat(context.communityDataStore.data.first()[onDisk]).startsWith(LoginSeal.MARK)
+        assertThat(store.key()).isEqualTo(key)
     }
 }
