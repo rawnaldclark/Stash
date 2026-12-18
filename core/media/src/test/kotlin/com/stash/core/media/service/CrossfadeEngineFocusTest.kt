@@ -129,4 +129,63 @@ class CrossfadeEngineFocusTest {
         // Started once by the fade itself; the call's end didn't start it again.
         verify(exactly = 1) { spare.playWhenReady = true }
     }
+
+    @Test fun `a manual play during an active call plays without granted focus`() = runTest {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returnsMany listOf(
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED, // initial playback
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED,  // user presses play during the call
+        )
+        val engine = engine(backgroundScope)
+
+        // The call takes focus for good.
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        assertThat(masterPlayWhenReady).isFalse()
+
+        // User presses play while the call is still active: the system denies the
+        // focus request, but the deliberate play still goes through.
+        masterPlayWhenReady = true
+        masterListeners.forEach { it.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
+        assertThat(masterPlayWhenReady).isTrue()
+        verify(exactly = 2) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
+        verify(exactly = 1) { audioManager.abandonAudioFocusRequest(any()) } // the stale request
+    }
+
+    @Test fun `a manual play during a transient call loss plays through the call`() = runTest {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returnsMany listOf(
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED, // initial playback
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED,  // user presses play during the call
+        )
+        val engine = engine(backgroundScope)
+
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertThat(masterPlayWhenReady).isFalse()
+
+        // User presses play while the call still owns focus. The player listener
+        // asks the system again before the session callback reports the tap.
+        masterPlayWhenReady = true
+        masterListeners.forEach { it.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
+        engine.onPlayPauseRequested()
+
+        // The system still denies focus, but the user's play stands.
+        assertThat(masterPlayWhenReady).isTrue()
+        verify(exactly = 2) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
+        verify(exactly = 1) { audioManager.abandonAudioFocusRequest(any()) } // the stale request
+    }
+
+    @Test fun `a play that regains focus keeps it after the session reports the tap`() = runTest {
+        val engine = engine(backgroundScope)
+
+        // Same stale-request scenario as a call taking focus, then focus coming back.
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        masterPlayWhenReady = true
+        masterListeners.forEach { it.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        engine.onPlayPauseRequested()
+
+        assertThat(masterPlayWhenReady).isTrue()
+        // The re-request was granted (replacing the stale one), and the later
+        // session callback must not drop it.
+        verify(exactly = 2) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
+        verify(exactly = 1) { audioManager.abandonAudioFocusRequest(any()) } // the replaced request
+    }
 }
