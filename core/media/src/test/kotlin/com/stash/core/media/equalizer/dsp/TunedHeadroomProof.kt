@@ -19,8 +19,8 @@ import kotlin.math.sqrt
 
 /**
  * What Tuning's shift does to the peaks of real masters, and what each way of dealing with them leaves of the
- * music: the limiter as it was ([SoftLimiter] alone), the room alone ([TUNED_HEADROOM_DB] then [SoftLimiter]), and
- * the room with [LookAheadLimiter] (what the app does now). The shift is the app's own engine.
+ * music: the limiter as it first was ([SoftLimiter] alone), 3 dB of room then [LookAheadLimiter] (the app until
+ * 12-18), and [LookAheadLimiter] at the song's own level (what the app does now). The shift is the app's own engine.
  *
  * Runs only with
  *  - `TUNING_MASTERS`: a folder whose sub-folders each hold stereo 44.1 kHz float files (`*.f32`), a song or a
@@ -35,7 +35,8 @@ class TunedHeadroomProof {
         const val RATE = 44_100
         const val BUFFER = 2_048
         const val TAPS = 12
-        val ROOM = 10f.pow(-TUNED_HEADROOM_DB / 20f)
+        const val ROOM_DB = 3f
+        val ROOM = 10f.pow(-ROOM_DB / 20f)
         val CEILING = SoftLimiter.THRESHOLD
     }
 
@@ -204,14 +205,14 @@ class TunedHeadroomProof {
         assumeTrue("the pitch engine is not on the library path", SignalsmithPitchStage.isAvailable)
         val factor = TuningMath.factor(432f, 0f)
         val lines = ArrayList<String>()
-        lines += "A = 432 Hz (ratio %.6f), the app's engine, stereo 44.1 kHz. Room = %.1f dB. Ceiling = %.2f dBFS.".format(Locale.ROOT, factor, TUNED_HEADROOM_DB, db(CEILING.toDouble()))
+        lines += "A = 432 Hz (ratio %.6f), the app's engine, stereo 44.1 kHz. Ceiling = %.2f dBFS.".format(Locale.ROOT, factor, db(CEILING.toDouble()))
         lines += "Each limiter's columns: % of the time reduced by over 1 dB, over 3 dB, deepest dB, gain travel dB/s | clipped % of samples | level dB | changed dB of the music | true peak out dBFS"
         for (set in root!!.listFiles { f -> f.isDirectory }!!.sortedBy { it.name }) {
             lines += ""
             lines += "== ${set.name} =="
-            lines += "song | crest dB | true peak dBFS: as mastered, shifted (grown by) || AS IT WAS (SoftLimiter) || ROOM ONLY (%.0f dB, SoftLimiter) || NOW (%.0f dB, LookAheadLimiter)".format(Locale.ROOT, TUNED_HEADROOM_DB, TUNED_HEADROOM_DB)
+            lines += "song | crest dB | true peak dBFS: as mastered, shifted (grown by) || AS IT WAS (SoftLimiter) || WITH ROOM (%.0f dB, LookAheadLimiter) || NOW (LookAheadLimiter)".format(Locale.ROOT, ROOM_DB)
             val was = ArrayList<Outcome>()
-            val roomOnly = ArrayList<Outcome>()
+            val withRoom = ArrayList<Outcome>()
             val now = ArrayList<Outcome>()
             for (file in set.listFiles { f -> f.name.endsWith(".f32") }!!.sortedBy { it.name }) {
                 val master = load(file)
@@ -222,21 +223,18 @@ class TunedHeadroomProof {
                 val old = SoftLimiter().apply { configure(RATE) }
                 val a = outcome(shifted, process(shifted) { b, n -> old.process(b, n, 2) }, 0, 1f)
 
-                val old2 = SoftLimiter().apply { configure(RATE) }
+                val roomy = LookAheadLimiter().apply { configure(RATE, 2) }
                 val b = outcome(shifted, process(shifted) { blk, n ->
                     for (i in 0 until n * 2) blk[i] *= ROOM
-                    old2.process(blk, n, 2)
-                }, 0, ROOM)
+                    roomy.process(blk, n, 2)
+                }, roomy.delayFrames, ROOM)
 
                 val ahead = LookAheadLimiter().apply { configure(RATE, 2) }
-                val limited = process(shifted) { blk, n ->
-                    for (i in 0 until n * 2) blk[i] *= ROOM
-                    ahead.process(blk, n, 2)
-                }
-                val c = outcome(shifted, limited, ahead.delayFrames, ROOM)
+                val limited = process(shifted) { blk, n -> ahead.process(blk, n, 2) }
+                val c = outcome(shifted, limited, ahead.delayFrames, 1f)
 
                 was += a
-                roomOnly += b
+                withRoom += b
                 now += c
                 lines += String.format(
                     Locale.ROOT, "%-16s | %4.1f | %+5.2f %+5.2f (%+5.2f) || %s || %s || %s",
@@ -244,14 +242,13 @@ class TunedHeadroomProof {
                     a.line(), b.line(), c.line(),
                 )
 
-                // The rules, on every song: nothing clipped, nothing over the ceiling, and no more than the room and
-                // a little limiting taken off the level.
+                // The rules, on every song: nothing clipped, nothing over the ceiling.
                 assertThat(c.clipped).isEqualTo(0.0)
                 assertThat(limited.maxOf { abs(it) }).isAtMost(CEILING)
             }
             fun worst(of: List<Outcome>, pick: (Outcome) -> Double) = of.maxOf(pick)
             fun median(of: List<Outcome>, pick: (Outcome) -> Double) = of.map(pick).sorted()[of.size / 2]
-            for ((name, of) in listOf("AS IT WAS" to was, "ROOM ONLY" to roomOnly, "NOW" to now)) {
+            for ((name, of) in listOf("AS IT WAS" to was, "WITH ROOM" to withRoom, "NOW" to now)) {
                 lines += String.format(
                     Locale.ROOT,
                     "%-9s over %d songs: reduced by over 1 dB worst %.1f %% of the time, median %.1f %%; deepest %.2f dB; gain travel worst %.1f dB/s; clipped worst %.2f %%; level lowest %+.2f dB, median %+.2f dB; changed worst %.1f dB, median %.1f dB; true peak out worst %+.2f dBFS",

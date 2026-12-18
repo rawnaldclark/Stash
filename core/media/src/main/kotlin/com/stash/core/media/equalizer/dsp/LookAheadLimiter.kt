@@ -331,16 +331,3 @@ internal class LookAheadLimiter {
         private const val REST = Int.MAX_VALUE
     }
 }
-
-/**
- * How far the level is taken down while Tuning is shifting, before the limiter: the same for every song, so the
- * loudness of one song against the next is what it was (and what loudness normalisation made it).
- *
- * Why 3 dB. Shifted, the peaks of the 19 real masters measured grew by up to 5.4 dB (true peak up to +5.8 dBFS).
- * With no room, limiting that takes over 1 dB off the loudest of them most of the time; with 3 dB, 6.7 % of the
- * time on the loudest and next to never on the median song; 4 dB would make it 1 %, 2 dB 38 %.
- */
-internal const val TUNED_HEADROOM_DB = 3f
-
-/** [TUNED_HEADROOM_DB] as a gain. */
-internal val TUNED_ROOM: Float = FloatDspChain.dbToLinear(-TUNED_HEADROOM_DB)

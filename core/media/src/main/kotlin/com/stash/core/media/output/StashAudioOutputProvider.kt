@@ -68,8 +68,8 @@ class StashAudioOutputProvider(
             channelCount = channels,
             streamSampleRate = config.sampleRate,
             plan = plan,
-            // A stream that plays: with Tuning in its path it gets room for what the shift does to peaks.
-            dsp = newDspChain().also { it.headroomWhileTuned = true },
+            // A stream that plays: with Tuning in its path it gets the limiter for what the shift does to peaks.
+            dsp = newDspChain().also { it.limitWhileTuned = true },
             controller = controller,
             session = session,
             platformAttributes = attributes,
