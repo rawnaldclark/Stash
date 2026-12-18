@@ -31,9 +31,9 @@ class FloatDspChainTuningTest {
     @Test fun `the limiter runs on retuned audio, and 440 touches nothing`() {
         // A phase vocoder can overshoot: with Tuning in, the limiter at the end of the chain holds
         // even a hot signal (no EQ, no normalization) under full scale. (The look-ahead limiter of every stream
-        // that plays: headroomWhileTuned, as the output provider sets it.)
+        // that plays: limitWhileTuned, as the output provider sets it.)
         hz = 432f
-        val tuned = chain().apply { headroomWhileTuned = true }
+        val tuned = chain().apply { limitWhileTuned = true }
         tuned.configure(44_100, 2)
         tuned.engageTuning(tuned.tuningWanted())
         val hot = FloatArray(4_096 * 2) { 1.2f }
