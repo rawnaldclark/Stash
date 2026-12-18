@@ -14,7 +14,6 @@ import com.stash.core.data.repository.DownloadRequestResult
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.SleepTimerController
-import com.stash.core.model.AlbumNavTarget
 import com.stash.core.model.RadioStartResult
 import com.stash.core.model.UpgradeResult
 import com.stash.core.model.isFlac
@@ -128,7 +127,17 @@ class NowPlayingViewModel @Inject constructor(
     // While this phone is the remote for Stash on a linked computer, Now Playing shows what the computer plays. Tests
     // leave it null (never a computer).
     private val computer: com.stash.core.media.computer.ComputerRemote? = null,
+    // "Start radio right away" (Settings > Playback): the ⋮ menu then offers Radio options. Tests leave it off.
+    private val radioStartPreference: com.stash.core.data.prefs.RadioStartPreference =
+        com.stash.core.data.prefs.RadioStartPreference.Off,
+    // The equalizer, for whether the Equalizer action shows as on. Tests leave it null (never on).
+    eqController: com.stash.core.media.equalizer.EqController? = null,
 ) : ViewModel() {
+
+    /** The equalizer shapes what plays (on where the music goes, and away from flat): its action is tinted. */
+    val eqOn: StateFlow<Boolean> = (eqController?.heard?.map { !com.stash.core.media.equalizer.EqMath.curveIsFlat(it) } ?: flowOf(false))
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** What Now Playing shows: the attached computer's state while there is one, else this phone's player's. */
     private val shownState: kotlinx.coroutines.flow.Flow<com.stash.core.model.PlayerState> = computer
@@ -293,71 +302,6 @@ class NowPlayingViewModel @Inject constructor(
     private val optimisticLikeState = MutableStateFlow<Map<Long, Boolean>>(emptyMap())
 
     // ------------------------------------------------------------------
-    // Tap-to-album — resolve the playing track's album and navigate to it
-    // ------------------------------------------------------------------
-
-    /**
-     * One-shot navigation targets emitted when the user taps "View Album".
-     * Mirrors [_artistNavEvents]/[artistNavEvents] exactly — same buffer
-     * reasoning (a config-change re-subscribe landing right after emit
-     * shouldn't drop the event).
-     */
-    private val _albumNavEvents = MutableSharedFlow<AlbumNavTarget>(extraBufferCapacity = 1)
-    val albumNavEvents: SharedFlow<AlbumNavTarget> = _albumNavEvents.asSharedFlow()
-
-    /**
-     * True while an album resolve is in flight. Mirrors [_resolvingArtist] —
-     * the screen can swap the "View Album" row's icon for a spinner and/or
-     * use this as a double-tap guard.
-     */
-    private val _resolvingAlbum = MutableStateFlow(false)
-    val resolvingAlbum: StateFlow<Boolean> = _resolvingAlbum.asStateFlow()
-
-    /**
-     * "View Album" tap. Resolves the playing track's album NAME (scoped to
-     * its artist, to disambiguate same-named albums) to a YT browseId and
-     * emits an [AlbumNavTarget]. No-op when nothing is playing, the track
-     * has no album tag, or a resolve is already in flight. Resolve
-     * miss/failure -> snackbar, no nav. This intentionally does NOT route
-     * through the local Albums library tab — it opens the real remote
-     * album page, same as [onTrackInfoTapped] opens the real artist page.
-     */
-    fun onViewAlbumTapped() {
-        val track = _uiState.value.currentTrack ?: return
-        if (_resolvingAlbum.value) return
-        val albumName = track.album
-        if (albumName.isBlank()) {
-            _userMessages.tryEmit("This track has no album info")
-            return
-        }
-        val artistName = track.albumArtist.ifBlank { track.artist }
-        _resolvingAlbum.value = true
-        viewModelScope.launch {
-            try {
-                val album = ytMusicApiClient.resolveAlbum(albumName, artistName)
-                if (album != null) {
-                    _albumNavEvents.emit(
-                        AlbumNavTarget(
-                            albumId = album.id,
-                            name = album.title,
-                            artUrl = album.thumbnailUrl,
-                            artistName = artistName,
-                        ),
-                    )
-                } else {
-                    _userMessages.emit("Couldn't find this album")
-                }
-            } catch (t: CancellationException) {
-                throw t
-            } catch (t: Throwable) {
-                _userMessages.emit("Couldn't find this album")
-            } finally {
-                _resolvingAlbum.value = false
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------
     // Tap-to-artist — resolve the playing artist and navigate to profile
     // ------------------------------------------------------------------
 
@@ -420,19 +364,38 @@ class NowPlayingViewModel @Inject constructor(
     val radioTuning: StateFlow<Boolean> = _radioTuning.asStateFlow()
 
     /**
-     * The radio button: opens the Start a radio sheet on the playing song. The station starts from the sheet, and
-     * because the seed is the song that is playing, it carries on from where the song is.
+     * A station a radio button started at once is being built ("Start radio right away",
+     * [PlayerRepository.radioStarting]): the radar sweep turns for it as for [radioTuning].
+     */
+    val radioStarting: StateFlow<Boolean> get() = playerRepository.radioStarting
+
+    /** "Start radio right away" is on: the radio button skips the sheet, so the ⋮ menu offers Radio options. */
+    val radioStartsAtOnce: StateFlow<Boolean> = radioStartPreference.atOnce
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+    /**
+     * The radio button: opens the Start a radio sheet on the playing song, or with "Start radio right away" on starts
+     * the station at once ([PlayerRepository.requestRadio]). Because the seed is the song that is playing, the station
+     * carries on from where the song is.
      */
     fun openRadioSheet() {
-        val track = _uiState.value.currentTrack ?: return
-        playerRepository.requestRadio(
-            com.stash.core.media.radio.RadioPick.Song(
-                title = track.title,
-                artist = track.artist,
-                ytVideoId = track.youtubeId,
-                artUrl = track.albumArtPath ?: track.albumArtUrl,
-            ),
-            keepCurrent = true,
+        val pick = playingRadioPick() ?: return
+        playerRepository.requestRadio(pick, keepCurrent = true)
+    }
+
+    /** Radio options (the radio button's long press, the ⋮ menu's row): the Start a radio sheet on the playing song, always. */
+    fun openRadioOptions() {
+        val pick = playingRadioPick() ?: return
+        playerRepository.openRadioSheet(pick, keepCurrent = true)
+    }
+
+    private fun playingRadioPick(): com.stash.core.media.radio.RadioPick.Song? {
+        val track = _uiState.value.currentTrack ?: return null
+        return com.stash.core.media.radio.RadioPick.Song(
+            title = track.title,
+            artist = track.artist,
+            ytVideoId = track.youtubeId,
+            artUrl = track.albumArtPath ?: track.albumArtUrl,
         )
     }
 
@@ -1863,8 +1826,11 @@ internal fun overlayDisplayTrack(
     // non-default codec.
     val hasRealFormat = streamFormat.streamOrigin != null ||
         (streamFormat.fileFormat.isNotBlank() && streamFormat.fileFormat != "opus")
+    // What the song shows while it plays (the catalog's own title and cover for the audio being heard) is known
+    // to the player alone, never to Room: carried over for the same song, streamed or a downloaded file.
+    val shown = if (idMatches) baseTrack.copy(playingAs = streamFormat.playingAs) else baseTrack
     return if (cameFromStreamResolver && idMatches && hasRealFormat) {
-        baseTrack.copy(
+        shown.copy(
             fileFormat = streamFormat.fileFormat,
             bitsPerSample = streamFormat.bitsPerSample ?: baseTrack.bitsPerSample,
             sampleRateHz = streamFormat.sampleRateHz ?: baseTrack.sampleRateHz,
@@ -1873,7 +1839,7 @@ internal fun overlayDisplayTrack(
             // Room), so always overlay from the active item when streaming.
             streamOrigin = streamFormat.streamOrigin,
         )
-    } else baseTrack
+    } else shown
 }
 
 /**

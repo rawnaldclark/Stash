@@ -94,6 +94,12 @@ class StashMediaSourceFactory(
      * ask, and then a busy fallback plays at once, as for a tapped song.
      */
     private val busyLookAhead: BusyLookAhead? = null,
+    /**
+     * Told what each placeholder's data source opened for its slot (the stream, or null for the
+     * row's downloaded file), on the loader thread ([LazyResolvingDataSource]). The service keeps
+     * what the playing song shows by it ([PlayingAsKeeper]). Null in tests that don't ask.
+     */
+    private val onSlotOpened: ((slot: android.net.Uri, stream: StreamUrl?) -> Unit)? = null,
 ) : MediaSource.Factory {
 
     private val resolver = resolver
@@ -153,6 +159,7 @@ class StashMediaSourceFactory(
                 streamAllowed = streamAllowed,
                 addonDelegate = addonSourceFactory?.let { f -> { f.createDataSource() } },
                 onOpened = onOpenedFor(OpenedStream.beingCreated()),
+                onSlotOpened = onSlotOpened,
             )
         }
 

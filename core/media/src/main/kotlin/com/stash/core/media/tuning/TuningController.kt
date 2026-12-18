@@ -141,6 +141,32 @@ class TuningController internal constructor(
         )
     }
 
+    /**
+     * What one play of a song is shifted by, start to end. [measured] false: no reading in time, so this play
+     * treats the song as a standard recording, whatever is learnt about it while it plays.
+     */
+    data class HeldShift(val key: String?, val cents: Float, val measured: Boolean)
+
+    private val _heldShift = MutableStateFlow<HeldShift?>(null)
+
+    /** The newest play's shift, as it was fixed at its first frame ([SongShiftHold]); null before the first. */
+    val heldShift: StateFlow<HeldShift?> = _heldShift.asStateFlow()
+
+    /** A play's shift was fixed. Called on a playback thread, once per play. */
+    fun reportHeld(held: SongShiftHold.Held) {
+        _heldShift.value = HeldShift(held.key, held.cents, held.measured)
+        val target = outputHz()
+        Log.i(
+            TAG,
+            "play %d of song %s: %s; ratio %.6f to A = %s, held to its end".format(
+                java.util.Locale.US, held.serial, held.key ?: "(unnamed)",
+                if (held.measured) "song at %+.2f c of 440%s".format(java.util.Locale.US, held.cents, if (held.settled) "" else " (a piece read ahead)")
+                else "no reading in time, taken as a standard recording",
+                TuningMath.factor(target, held.cents), TuningMath.number(target, java.util.Locale.US),
+            ),
+        )
+    }
+
     /** True while music is retuned: a non-standard reference, and an engine to do it. */
     fun isRetuned(): Boolean = TuningMath.isRetuned(outputHz())
 

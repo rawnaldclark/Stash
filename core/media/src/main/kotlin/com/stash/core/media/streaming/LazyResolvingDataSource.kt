@@ -173,6 +173,13 @@ class LazyResolvingDataSource(
      * add-on's links are in ([AddonStreamCheck.opened]). Null: nobody asks.
      */
     private val onOpened: ((trackId: Long, stream: StreamUrl) -> Unit)? = null,
+    /**
+     * Told what this source plays for its slot, once it is open, on the loader thread: the slot's own
+     * placeholder URI, and the stream it opened or null for the row's downloaded file. What the
+     * playing song shows is read from it ([PlayingAsKeeper]): the stream a slot really plays, which
+     * the link cache cannot say once a later resolve has replaced its entry. Null: nobody asks.
+     */
+    private val onSlotOpened: ((slot: Uri, stream: StreamUrl?) -> Unit)? = null,
 ) : DataSource {
 
     private var active: DataSource? = null
@@ -222,7 +229,7 @@ class LazyResolvingDataSource(
         if (file != null) {
             val local = localDelegate ?: throw IOException("local playback isn't wired")
             pinnedFile = file
-            return delegateTo(local(), dataSpec.buildUpon().setUri(file).build())
+            return delegateTo(local(), dataSpec.buildUpon().setUri(file).build()).also { onSlotOpened?.invoke(uri, null) }
         }
         if (!streamAllowed()) throw IOException("Download mode: track $trackId isn't on the phone; not streaming it")
 
@@ -292,6 +299,8 @@ class LazyResolvingDataSource(
         }
         if (stream !== pin) pinStream(stream)
         onOpened?.invoke(trackId, stream)
+        // Not for an override item: it plays what its own params name (a Listen Together host's recording).
+        if (!overridesRow(uri)) onSlotOpened?.invoke(uri, stream)
         return length
     }
 

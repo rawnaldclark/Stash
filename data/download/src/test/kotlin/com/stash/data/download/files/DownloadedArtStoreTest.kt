@@ -37,6 +37,17 @@ class DownloadedArtStoreTest {
         assertThat(store.dir.list()!!.toList()).hasSize(2)
     }
 
+    /** The start's sweep spares a file written in the last hour: a reused one is new again for it. */
+    @Test fun `a reused file is made new again`() {
+        val path = store.save(byteArrayOf(1, 2, 3))!!
+        val old = System.currentTimeMillis() - 2 * 60 * 60 * 1000L
+        File(path).setLastModified(old)
+
+        assertThat(store.save(byteArrayOf(1, 2, 3))).isEqualTo(path)
+
+        assertThat(File(path).lastModified()).isGreaterThan(old + 60 * 60 * 1000L)
+    }
+
     @Test fun `a file cut short is written again`() {
         val bytes = ByteArray(3000) { 7 }
         val path = store.save(bytes)!!

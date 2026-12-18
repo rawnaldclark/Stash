@@ -300,6 +300,55 @@ class PlayerRepositoryFullTimelineTest {
     }
 
     @Test
+    fun `the look-ahead's swap shows the next song as its catalog's, keeping the row's words beside it`() = runTest {
+        coEvery { streamingPreference.current() } returns true
+        coEvery { trackDao.getById(2L) } returns null
+        val next = Track(id = 2L, title = "Song (Official Video)", artist = "ArtistVEVO")
+        val currentItem = MediaItem.Builder().setMediaId("1").setUri("stash-resolve://track/1")
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setExtras(android.os.Bundle().apply { putLong(EXTRA_TRACK_ID, 1L) }).build(),
+            ).build()
+        val nextItem = MediaItem.Builder().setMediaId("2").setUri("stash-resolve://track/2")
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle("Song (Official Video)").setArtist("ArtistVEVO")
+                    .setArtworkUri(android.net.Uri.parse("https://i.ytimg.com/vi/v2/hqdefault.jpg"))
+                    .setExtras(android.os.Bundle().apply { putLong(EXTRA_TRACK_ID, 2L) }).build(),
+            ).build()
+        every { controller.currentMediaItem } returns currentItem
+        every { controller.currentMediaItemIndex } returns 0
+        every { controller.nextMediaItemIndex } returns 1
+        every { controller.mediaItemCount } returns 2
+        every { controller.getMediaItemAt(0) } returns currentItem
+        every { controller.getMediaItemAt(1) } returns nextItem
+        every { streamUrlCache.get(2L) } returns com.stash.core.media.streaming.StreamUrl(
+            url = "https://cdn.example/next.flac",
+            expiresAtMs = Long.MAX_VALUE,
+            codec = "flac",
+            origin = "tidal",
+            coverArtUrl = "https://tidal/cover.jpg",
+            catalog = com.stash.core.model.CatalogDetails("Song", "Artist", "Album", "https://tidal/cover.jpg"),
+        )
+        val replacement = slot<MediaItem>()
+        every { controller.replaceMediaItem(1, capture(replacement)) } returns Unit
+        repo.currentQueueTracks = listOf(Track(id = 1L, title = "Current", artist = "Artist"), next)
+
+        repo.prefetchNextTrack()
+
+        val shown = replacement.captured
+        assertThat(shown.localConfiguration?.uri?.toString()).isEqualTo("https://cdn.example/next.flac")
+        assertThat(shown.mediaMetadata.title.toString()).isEqualTo("Song")
+        assertThat(shown.mediaMetadata.artist.toString()).isEqualTo("Artist")
+        assertThat(shown.mediaMetadata.albumTitle.toString()).isEqualTo("Album")
+        assertThat(shown.mediaMetadata.artworkUri.toString()).isEqualTo("https://tidal/cover.jpg")
+        assertThat(com.stash.core.media.streaming.PlayingAs.rowTitle(shown.mediaMetadata).toString()).isEqualTo("Song (Official Video)")
+        assertThat(com.stash.core.media.streaming.PlayingAs.rowArtist(shown.mediaMetadata).toString()).isEqualTo("ArtistVEVO")
+        // The stamp the service reads to keep it so once it plays.
+        assertThat(com.stash.core.media.streaming.PlayingAs.heardOn(shown)?.catalog?.title).isEqualTo("Song")
+    }
+
+    @Test
     fun `failed local item retries as a stream for external controller navigation`() = runTest {
         coEvery { streamingPreference.current() } returns true
         every { connectivity.isConnected() } returns true
@@ -1115,6 +1164,55 @@ class PlayerRepositoryFullTimelineTest {
             .isEqualTo("flac")
         assertThat(stamped.captured.mediaMetadata.artworkUri?.toString())
             .isEqualTo("https://qobuz/cover-large.jpg")
+    }
+
+    @Test
+    fun `a catalog's stream stamp shows the catalog's words, keeps the row's, and a second stream is stamped too`() {
+        // The app-side stamp follows the service's rule (PlayingAs): what it writes, the keeper agrees with.
+        fun slotShowing(meta: androidx.media3.common.MediaMetadata) = MediaItem.Builder()
+            .setMediaId("8").setUri("stash-resolve://track/8").setMediaMetadata(meta).build()
+        val row = androidx.media3.common.MediaMetadata.Builder()
+            .setTitle("Song (Official Video)").setArtist("ArtistVEVO")
+            .setArtworkUri(android.net.Uri.parse("https://i.ytimg.com/vi/abc/hqdefault.jpg"))
+            .setExtras(android.os.Bundle().apply { putLong(EXTRA_TRACK_ID, 8L) })
+            .build()
+        var current = slotShowing(row)
+        every { controller.currentMediaItem } answers { current }
+        every { controller.currentMediaItemIndex } returns 0
+        val stamped = mutableListOf<MediaItem>()
+        every { controller.replaceMediaItem(0, capture(stamped)) } answers { current = stamped.last() }
+        every { streamUrlCache.get(8L) } returns com.stash.core.media.streaming.StreamUrl(
+            url = "https://cdn/a.flac", expiresAtMs = Long.MAX_VALUE, codec = "flac", origin = "tidal",
+            catalog = com.stash.core.model.CatalogDetails("Song (Live)", "Artist", "Live at Wembley", "https://tidal/cover.jpg"),
+        )
+
+        repo.maybeStampCurrentItemQuality(controller)
+
+        val shown = stamped.single().mediaMetadata
+        assertThat(shown.title.toString()).isEqualTo("Song (Live)")
+        assertThat(shown.artist.toString()).isEqualTo("Artist")
+        assertThat(shown.albumTitle.toString()).isEqualTo("Live at Wembley")
+        assertThat(shown.artworkUri.toString()).isEqualTo("https://tidal/cover.jpg")
+        assertThat(com.stash.core.media.streaming.PlayingAs.rowTitle(shown).toString()).isEqualTo("Song (Official Video)")
+        assertThat(com.stash.core.media.streaming.PlayingAs.rowArt(shown)).isEqualTo("https://i.ytimg.com/vi/abc/hqdefault.jpg")
+        assertThat(stamped.single().localConfiguration?.uri.toString()).isEqualTo("stash-resolve://track/8")
+
+        // The same stream again: nothing to write.
+        repo.maybeStampCurrentItemQuality(controller)
+        assertThat(stamped).hasSize(1)
+
+        // A second stream for the song (a re-resolve fell to YouTube): stamped again, the row shown again.
+        every { streamUrlCache.get(8L) } returns com.stash.core.media.streaming.StreamUrl(
+            url = "https://yt/b.webm", expiresAtMs = Long.MAX_VALUE, codec = "opus", origin = "youtube",
+        )
+        repo.maybeStampCurrentItemQuality(controller)
+
+        val back = stamped.last().mediaMetadata
+        assertThat(stamped).hasSize(2)
+        assertThat(back.title.toString()).isEqualTo("Song (Official Video)")
+        assertThat(back.artist.toString()).isEqualTo("ArtistVEVO")
+        assertThat(back.artworkUri.toString()).isEqualTo("https://i.ytimg.com/vi/abc/hqdefault.jpg")
+        assertThat(com.stash.core.media.streaming.PlayingAs.isShowingOther(stamped.last())).isFalse()
     }
 
     @Test

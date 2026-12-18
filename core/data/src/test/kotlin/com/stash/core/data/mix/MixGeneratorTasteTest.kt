@@ -37,7 +37,7 @@ class MixGeneratorTasteTest {
     private fun taste(avoid: Set<String> = emptySet(), weights: Map<String, Double> = emptyMap()) = MixTaste(listOf("Loved"), avoid, weights)
 
     private fun library(tracks: List<TrackEntity>, plays: List<ListeningEventDao.TrackPlayCountWithLatest> = emptyList()) {
-        coEvery { trackDao.getAllDownloaded() } returns tracks
+        trackDao.stubLibrary(tracks)
         coEvery { listeningEventDao.getPlayCountsSinceWithLatest(any()) } returns plays
         coEvery { listeningEventDao.getTrackIdsPlayedSince(any()) } returns emptyList()
         coEvery { trackTagDao.getByTracks(any()) } returns emptyList()
@@ -62,14 +62,14 @@ class MixGeneratorTasteTest {
         library(tracks, plays = listOf(playCount(1L, 1, now), playCount(3L, 3, now)))
         val w = mapOf(SongKey.songKey("Track 1", "Artist 1") to 0.5 / 0.6, SongKey.songKey("Track 2", "Artist 2") to 1.0)
 
-        val aff = generator.buildAffinityMap(tracks, taste(weights = w))
+        val aff = generator.buildAffinityMap(tracks.map { it.asPool() }, taste(weights = w))
 
         assertEquals(0.5f, aff.getValue(1L), 1e-4f) // max(0.5, 0.5), not 1.0
         assertEquals(0.6f, aff.getValue(2L), 1e-6f) // the taste alone
         assertEquals(1.0f, aff.getValue(3L), 1e-4f)
         assertTrue(4L !in aff)
         // no taste: own only
-        val plain = generator.buildAffinityMap(tracks)
+        val plain = generator.buildAffinityMap(tracks.map { it.asPool() })
         assertTrue(2L !in plain)
     }
 
@@ -77,8 +77,8 @@ class MixGeneratorTasteTest {
         val tracks = (1L..6L).map { track(it) }
         library(tracks)
 
-        assertTrue(generator.buildAffinityMap(tracks).isEmpty())
-        val aff = generator.buildAffinityMap(tracks, taste(weights = mapOf(SongKey.songKey("Track 4", "Artist 4") to 1.0)))
+        assertTrue(generator.buildAffinityMap(tracks.map { it.asPool() }).isEmpty())
+        val aff = generator.buildAffinityMap(tracks.map { it.asPool() }, taste(weights = mapOf(SongKey.songKey("Track 4", "Artist 4") to 1.0)))
         assertEquals(mapOf(4L to 0.6f), aff)
 
         // 0.6 x 0.40 = 0.24 of score, more than the jitter's 0.10 can undo

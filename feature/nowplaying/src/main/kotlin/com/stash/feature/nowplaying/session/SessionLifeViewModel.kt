@@ -21,8 +21,9 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * The room's life (Sessions step 4): the feed under the crowd, built from what happens in the session and kept only
- * for it; saying a phrase; telling the room about a save; and "Hi all" lit for a newcomer's first seconds.
+ * The room's life (Sessions step 4): the room's feed, built from what happens in the session (arrivals, phrases, the
+ * faces people send) and kept only for it; saying a phrase; telling the room about a save; and "Hi all" lit for a
+ * newcomer's first seconds.
  */
 @HiltViewModel
 class SessionLifeViewModel @Inject constructor(
@@ -42,7 +43,7 @@ class SessionLifeViewModel @Inject constructor(
 
     private val _greet = MutableStateFlow(false)
 
-    /** True for a listener's first [GREET_MS] in a session: "Hi all" is lit in the tray. */
+    /** True for a listener's first [GREET_MS] in a session: "Hi all" is lit among the room's phrases. */
     val greet: StateFlow<Boolean> = _greet.asStateFlow()
 
     private val _energy = MutableStateFlow(0)
@@ -60,6 +61,12 @@ class SessionLifeViewModel @Inject constructor(
     /** Test seam for the clock. */
     internal var clock: () -> Long = { System.currentTimeMillis() }
 
+    /**
+     * New face lines in the feed, at most four a second (the floaters' own limit, [ReactionGate]): a full room sends
+     * far more than anyone can read. A face that folds into its sender's line always counts.
+     */
+    private var faceGate = ReactionGate()
+
     /** The song (by the room's key) already announced as a favourite, so its line is said once. */
     private var favouriteSaid = -1
     private var lastSongSaid = false
@@ -74,6 +81,7 @@ class SessionLifeViewModel @Inject constructor(
                     _feed.value = Feed()
                     _activity.value = ActivityLog()
                     requestsSeen.clear()
+                    faceGate = ReactionGate()
                     energyAt.clear()
                     countEnergy()
                     favouriteSaid = -1
@@ -90,7 +98,7 @@ class SessionLifeViewModel @Inject constructor(
                 val room = session() ?: return@collect
                 if (said.from != room.myId) energised()
                 if (said.phrase !in RoomProtocol.PHRASES) return@collect // a newer app's: nothing to show
-                add(FeedLine.Said(nameOf(room, said.from), said.phrase))
+                add(FeedLine.Said(nameOf(room, said.from), said.phrase), said.from)
                 note(RoomActivity.Kind.PHRASE, said.from, nameOf(room, said.from), said.phrase)
             }
         }
@@ -98,13 +106,20 @@ class SessionLifeViewModel @Inject constructor(
             controller.reactions.collect { reaction ->
                 val room = session() ?: return@collect
                 if (reaction.from != room.myId) energised()
-                if (faceText(reaction.emoji) != null) note(RoomActivity.Kind.FACE, reaction.from, nameOf(room, reaction.from), reaction.emoji)
+                // One this app doesn't know (a newer app's face, or an emoji) shows as nothing, here as over the cover.
+                if (faceText(reaction.emoji) == null) return@collect
+                val name = nameOf(room, reaction.from)
+                note(RoomActivity.Kind.FACE, reaction.from, name, reaction.emoji)
+                // Into the feed too, this phone's own included (the room sends it back): "Sam  ʕ•ᴥ•ʔ".
+                val line = FeedLine.Reacted(name, reaction.emoji)
+                val now = clock()
+                if (_feed.value.foldsAt(line, now, reaction.from) >= 0 || faceGate.allow(now)) add(line, reaction.from)
             }
         }
         viewModelScope.launch {
             controller.deckOuts.collect { out ->
                 val room = session() ?: return@collect
-                if (out.memberId != room.myId) add(FeedLine.OffDecks(nameOf(room, out.memberId)))
+                if (out.memberId != room.myId) add(FeedLine.OffDecks(nameOf(room, out.memberId)), out.memberId)
             }
         }
         viewModelScope.launch {
@@ -113,7 +128,7 @@ class SessionLifeViewModel @Inject constructor(
                 if (event.kind == SessionEvent.Kind.JOINED && event.memberId != room.myId) {
                     // A regular is greeted as one: the room marks them in its members.
                     val regular = room.members.firstOrNull { it.id == event.memberId }?.regular == true
-                    add(if (regular) FeedLine.Back(event.name) else FeedLine.Joined(event.name))
+                    add(if (regular) FeedLine.Back(event.name) else FeedLine.Joined(event.name), event.memberId)
                     note(RoomActivity.Kind.JOIN, event.memberId, event.name?.takeIf(String::isNotBlank), "")
                 }
             }
@@ -165,7 +180,8 @@ class SessionLifeViewModel @Inject constructor(
     private fun nameOf(room: ListenTogetherState.InRoom, id: String): String? =
         (room.members.firstOrNull { it.id == id }?.name ?: room.names[id])?.takeIf(String::isNotBlank)
 
-    private fun add(line: FeedLine) = _feed.update { it.add(line, clock()) }
+    /** [who]: the member the line is about, for their face beside it. */
+    private fun add(line: FeedLine, who: String? = null) = _feed.update { it.add(line, clock(), who) }
 
     private fun note(kind: RoomActivity.Kind, who: String, name: String?, what: String) =
         _activity.update { it.add(kind, who, name, what, clock()) }

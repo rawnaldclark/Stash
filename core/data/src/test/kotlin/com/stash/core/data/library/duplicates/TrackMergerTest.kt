@@ -6,6 +6,9 @@ import com.stash.core.data.db.StashDatabase
 import com.stash.core.data.db.dao.findByYoutubeIdOrAlias
 import com.stash.core.data.db.dao.findBySpotifyUriOrAlias
 import com.stash.core.data.db.dao.getByIdOrMerged
+import com.stash.core.data.db.entity.CloudUploadEntity
+import com.stash.core.data.db.entity.CloudUploadOrigin
+import com.stash.core.data.db.entity.CloudUploadState
 import com.stash.core.data.db.entity.DuplicateDismissalEntity
 import com.stash.core.data.db.entity.LyricsEntity
 import com.stash.core.data.db.entity.TrackAliasEntity
@@ -24,10 +27,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 /**
  * [TrackMerger] on a real database: everything that pointed at the merged-away row points at the
- * row that stays, nothing is listed twice, and what can't be merged is left exactly as it was.
+ * row that stays, nothing is listed twice, and what can't be merged is left exactly as it was, with
+ * its reason named ([MergeRefusal]).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [33])
@@ -64,7 +69,7 @@ class TrackMergerTest {
 
         val merged = merger.merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE, now = 99L)
 
-        assertNotNull(merged)
+        assertTrue(merged is TrackMerger.Merged)
         assertNull("the merged-away row is gone", f.row(gone))
         // Both in one playlist: one membership, the kept row's place, the user's mark kept.
         assertEquals(1, f.count("SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id = $both"))
@@ -165,7 +170,7 @@ class TrackMergerTest {
 
     @Test fun `custom order, sync undo, Spotify resolution and cloud upload state move to the kept row`() = runBlocking {
         val kept = f.song(youtubeId = "keptVideo1", file = "/music/k.flac")
-        val gone = f.song(youtubeId = "otherVideo1")
+        val gone = f.song(youtubeId = "otherVideo1", file = "/music/o.opus")
         val other = f.song(title = "Other Song", youtubeId = "otherSong01")
         val pl = f.playlist("Ordered")
         f.member(pl, gone, position = 0)
@@ -181,18 +186,16 @@ class TrackMergerTest {
             "INSERT INTO spotify_resolution (trackId, status, spotifyUri, matchedIsrc, titleSim, durDeltaSec, resolvedAtMs, " +
                 "expiresAtMs, attempts) VALUES ($gone, 'MATCHED', 'spotify:track:so', NULL, 1.0, 0, 0, 9, 1)",
         )
-        w.execSQL("INSERT INTO cloud_accounts (provider, remote_id, display_name, connected_at) VALUES ('drive', 'r', 'Me', 0)")
-        w.execSQL(
-            "INSERT INTO cloud_uploads (track_id, account_id, state, origin, queued_at, updated_at) " +
-                "VALUES ($gone, (SELECT MAX(id) FROM cloud_accounts), 'DONE', 'AUTO', 0, 0)",
-        )
+        // A finished upload, as real ones are: with the link to its Drive file.
+        f.backUp(gone)
 
-        assertNotNull(merger.merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertTrue("merged, not refused (${refusals()})", merger.merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE) is TrackMerger.Merged)
 
         assertEquals("its place in the custom order", 7, f.count("SELECT rank FROM playlist_order_entries WHERE playlist_id = $pl AND track_id = $kept"))
         assertEquals(1, f.count("SELECT COUNT(*) FROM sync_undo_memberships WHERE track_id = $kept AND locally_added = 1"))
         assertEquals(1, f.count("SELECT COUNT(*) FROM spotify_resolution WHERE trackId = $kept"))
         assertEquals(1, f.count("SELECT COUNT(*) FROM cloud_uploads WHERE track_id = $kept"))
+        assertEquals(1, f.count("SELECT COUNT(*) FROM cloud_items WHERE track_id = $kept"))
         assertEquals(
             "nothing left on the merged-away id",
             0,
@@ -200,9 +203,26 @@ class TrackMergerTest {
                 "SELECT (SELECT COUNT(*) FROM playlist_order_entries WHERE track_id = $gone) + " +
                     "(SELECT COUNT(*) FROM sync_undo_memberships WHERE track_id = $gone) + " +
                     "(SELECT COUNT(*) FROM spotify_resolution WHERE trackId = $gone) + " +
-                    "(SELECT COUNT(*) FROM cloud_uploads WHERE track_id = $gone)",
+                    "(SELECT COUNT(*) FROM cloud_uploads WHERE track_id = $gone) + " +
+                    "(SELECT COUNT(*) FROM cloud_items WHERE track_id = $gone)",
             ),
         )
+    }
+
+    @Test fun `an upload still waiting moves to a kept row that has none`() = runBlocking {
+        val kept = f.song(youtubeId = "keptVideo1", file = "/music/k.flac")
+        val gone = f.song(youtubeId = "otherVideo1", file = "/music/o.opus")
+        db.cloudDao().putUpload(
+            CloudUploadEntity(
+                trackId = gone, accountId = f.driveAccount(), state = CloudUploadState.QUEUED.name,
+                origin = CloudUploadOrigin.MANUAL.name, queuedAt = 1L, updatedAt = 1L,
+            ),
+        )
+
+        assertTrue(merger.merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE) is TrackMerger.Merged)
+
+        assertEquals("no link, nothing to agree with: it stays queued", CloudUploadState.QUEUED.name, db.cloudDao().getUpload(kept)?.state)
+        assertEquals(0, f.count("SELECT COUNT(*) FROM cloud_items"))
     }
 
     @Test fun `the kept row's own order, undo snapshot and resolution win, and the other's go`() = runBlocking {
@@ -224,7 +244,7 @@ class TrackMergerTest {
                 "($gone, 'MATCHED', 'spotify:track:so', NULL, 1.0, 0, 0, 9, 1)",
         )
 
-        assertNotNull(merger.merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertTrue(merger.merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE) is TrackMerger.Merged)
 
         assertEquals(3, f.count("SELECT rank FROM playlist_order_entries WHERE track_id = $kept"))
         assertEquals(0, f.count("SELECT position FROM sync_undo_memberships WHERE track_id = $kept"))
@@ -252,7 +272,7 @@ class TrackMergerTest {
         f.member(pl, gone, position = 1)
         f.member(pl, third, position = 2)
 
-        assertNotNull(merger.merge(kept, gone, TrackMergeLogEntity.REASON_AUTO_MERGE))
+        assertTrue(merger.merge(kept, gone, TrackMergeLogEntity.REASON_AUTO_MERGE) is TrackMerger.Merged)
 
         assertEquals(2, f.count("SELECT track_count FROM playlists WHERE id = $pl"))
         assertEquals(2, f.count("SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id = $pl"))
@@ -262,7 +282,7 @@ class TrackMergerTest {
         val explicit = f.song(youtubeId = "explicit001", explicit = true, file = "/music/e.flac")
         val clean = f.song(youtubeId = "clean000001", explicit = false)
 
-        assertNull(merger.merge(explicit, clean, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals(TrackMerger.Refused(MergeRefusal.EXPLICIT_VS_CLEAN), merger.merge(explicit, clean, TrackMergeLogEntity.REASON_USER_MERGE))
 
         assertNotNull(f.row(explicit)); assertNotNull(f.row(clean))
         assertEquals(0, f.count("SELECT COUNT(*) FROM track_aliases"))
@@ -273,8 +293,8 @@ class TrackMergerTest {
         val flagged = f.song(youtubeId = "flagged0001", file = "/music/wrong.flac", flagged = true)
         val stub = f.stub()
 
-        assertNull(merger.merge(flagged, stub, TrackMergeLogEntity.REASON_USER_MERGE))
-        assertNull(merger.merge(stub, flagged, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals(TrackMerger.Refused(MergeRefusal.FLAGGED), merger.merge(flagged, stub, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals(TrackMerger.Refused(MergeRefusal.FLAGGED), merger.merge(stub, flagged, TrackMergeLogEntity.REASON_USER_MERGE))
 
         assertNotNull(f.row(flagged)); assertNotNull(f.row(stub))
     }
@@ -283,19 +303,117 @@ class TrackMergerTest {
         val bare = f.song(youtubeId = "bareVideo01")
         val withFile = f.song(youtubeId = "fileVideo01", file = "/music/only.flac")
 
-        assertNull(merger.merge(keeperId = bare, loserId = withFile, reason = TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals(TrackMerger.Refused(MergeRefusal.ONLY_FILE), merger.merge(keeperId = bare, loserId = withFile, reason = TrackMergeLogEntity.REASON_USER_MERGE))
         assertEquals("/music/only.flac", f.row(withFile)!!.filePath)
     }
 
     @Test fun `a local file and a running download are never merged`() = runBlocking {
         val local = f.song(source = MusicSource.LOCAL, file = "/music/mine.mp3")
         val stub = f.stub()
-        assertNull(merger.merge(local, stub, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals(TrackMerger.Refused(MergeRefusal.LOCAL_FILE), merger.merge(local, stub, TrackMergeLogEntity.REASON_USER_MERGE))
 
         val kept = f.song(youtubeId = "keptVideo1", file = "/music/k.flac")
         f.download(stub, DownloadStatus.IN_PROGRESS)
-        assertNull("its file is landing right now", merger.merge(kept, stub, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals("its file is landing right now", TrackMerger.Refused(MergeRefusal.DOWNLOAD_RUNNING), merger.merge(kept, stub, TrackMergeLogEntity.REASON_USER_MERGE))
         assertNotNull(f.row(stub))
+    }
+
+    // ── Downloads backed up to Google Drive (owner's "Merge all stuck at 43") ───────────────────
+
+    @Test fun `a download backed up to Google Drive merges as the kept row and keeps its backup`() = runBlocking {
+        val kept = f.song(youtubeId = "keptVideo1", file = "/music/k.opus")
+        val driveFile = f.backUp(kept)
+        val gone = f.song(youtubeId = "otherVideo1", plays = 3)
+
+        val outcome = merger.merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE)
+
+        assertTrue("merged, not refused (${refusals()})", outcome is TrackMerger.Merged)
+        assertNull(f.row(gone))
+        assertEquals(3, f.row(kept)!!.playCount)
+        assertEquals("the backup stays with the kept row", driveFile, db.cloudDao().getItemForTrack(kept)?.itemId)
+        assertEquals(CloudUploadState.DONE.name, db.cloudDao().getUpload(kept)?.state)
+    }
+
+    @Test fun `a download backed up to Google Drive merges away, and its backup moves to the kept row`() = runBlocking {
+        val kept = f.song(youtubeId = "keptVideo1", file = "/music/k.flac", format = "flac")
+        val gone = f.song(youtubeId = "otherVideo1", file = "/music/o.opus")
+        val driveFile = f.backUp(gone)
+
+        val outcome = merger.merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE)
+
+        assertTrue("merged, not refused (${refusals()})", outcome is TrackMerger.Merged)
+        assertNull(f.row(gone))
+        val link = db.cloudDao().getItemForTrack(kept)
+        assertEquals("the Drive copy is still known, as the kept row's", driveFile, link?.itemId)
+        assertEquals("one link, never a second song for the scan", 1, f.count("SELECT COUNT(*) FROM cloud_items"))
+        val upload = db.cloudDao().getUpload(kept)!!
+        assertEquals(CloudUploadState.DONE.name, upload.state)
+        assertEquals(driveFile, upload.driveFileId)
+        assertTrue("the merge log says the backup moved", db.duplicateDao().recentLog(1).single().detail.contains(driveFile))
+    }
+
+    @Test fun `a backup that moves to a kept row waiting in the backup queue is not uploaded again`() = runBlocking {
+        val kept = f.song(youtubeId = "keptVideo1", file = "/music/k.flac", format = "flac")
+        val gone = f.song(youtubeId = "otherVideo1", file = "/music/o.opus")
+        val driveFile = f.backUp(gone)
+        val account = f.driveAccount()
+        db.cloudDao().putUpload(
+            CloudUploadEntity(
+                trackId = kept, accountId = account, state = CloudUploadState.QUEUED.name,
+                origin = CloudUploadOrigin.BACKUP.name, queuedAt = 5L, updatedAt = 5L, sessionUri = "session", sessionSize = 9L,
+            ),
+        )
+
+        val outcome = merger.merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE, now = 50L)
+
+        assertTrue("merged, not refused (${refusals()})", outcome is TrackMerger.Merged)
+        val upload = db.cloudDao().getUpload(kept)!!
+        assertEquals("the song is in Drive already: nothing more to send", CloudUploadState.DONE.name, upload.state)
+        assertEquals(driveFile, upload.driveFileId)
+        assertNull("its session is spent", upload.sessionUri)
+        assertEquals(0, db.cloudDao().countQueuedUploads(listOf(-1L)))
+        assertEquals(driveFile, db.cloudDao().getItemForTrack(kept)?.itemId)
+    }
+
+    @Test fun `two downloads each backed up to Google Drive are not merged, and nothing changes`() = runBlocking {
+        val kept = f.song(youtubeId = "keptVideo1", file = "/music/k.flac", plays = 1)
+        val gone = f.song(youtubeId = "otherVideo1", file = "/music/o.opus", plays = 2)
+        f.backUp(kept, driveFileId = "driveKept")
+        f.backUp(gone, driveFileId = "driveGone")
+
+        assertEquals(TrackMerger.Refused(MergeRefusal.BOTH_BACKED_UP), merger.merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals(TrackMerger.Refused(MergeRefusal.BOTH_BACKED_UP), merger.merge(gone, kept, TrackMergeLogEntity.REASON_USER_MERGE))
+
+        assertEquals(2, f.row(gone)!!.playCount)
+        assertEquals(1, f.row(kept)!!.playCount)
+        assertEquals("driveKept", db.cloudDao().getItemForTrack(kept)?.itemId)
+        assertEquals("driveGone", db.cloudDao().getItemForTrack(gone)?.itemId)
+        assertEquals(0, f.count("SELECT COUNT(*) FROM track_merge_log"))
+        assertEquals(0, f.count("SELECT COUNT(*) FROM track_aliases"))
+    }
+
+    @Test fun `a real cloud song is never merged, on either side, backed-up partner or not`() = runBlocking {
+        val cloud = f.cloudSong()
+        val stub = f.stub()
+        val download = f.song(youtubeId = "keptVideo1", file = "/music/k.flac")
+        f.backUp(download)
+
+        assertEquals(TrackMerger.Refused(MergeRefusal.CLOUD_SONG), merger.merge(cloud, stub, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals(TrackMerger.Refused(MergeRefusal.CLOUD_SONG), merger.merge(stub, cloud, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals(TrackMerger.Refused(MergeRefusal.CLOUD_SONG), merger.merge(download, cloud, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals(TrackMerger.Refused(MergeRefusal.CLOUD_SONG), merger.merge(cloud, download, TrackMergeLogEntity.REASON_USER_MERGE))
+
+        assertNotNull(f.row(cloud)); assertNotNull(f.row(stub)); assertNotNull(f.row(download))
+        assertEquals("pickedFile1", db.cloudDao().getItemForTrack(cloud)?.itemId)
+        assertEquals(0, f.count("SELECT COUNT(*) FROM track_merge_log"))
+    }
+
+    @Test fun `the same row twice and a row that is gone are refused by name`() = runBlocking {
+        val kept = f.song(youtubeId = "keptVideo1", file = "/music/k.flac")
+
+        assertEquals(TrackMerger.Refused(MergeRefusal.SAME_ROW), merger.merge(kept, kept, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertEquals(TrackMerger.Refused(MergeRefusal.MISSING_ROW), merger.merge(kept, 9_999L, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertNotNull(f.row(kept))
     }
 
     @Test fun `a merged-away row's not-a-duplicate marks move to the kept row`() = runBlocking {
@@ -309,4 +427,7 @@ class TrackMergerTest {
         val marks = db.duplicateDao().allDismissals().map { it.trackA to it.trackB }
         assertEquals(listOf(minOf(kept, third) to maxOf(kept, third)), marks)
     }
+
+    /** What the merger logged about refusals, for a failure message. */
+    private fun refusals(): String = ShadowLog.getLogsForTag("TrackMerger").joinToString { it.msg }
 }

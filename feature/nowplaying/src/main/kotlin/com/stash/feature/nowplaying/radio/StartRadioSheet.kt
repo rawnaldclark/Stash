@@ -84,6 +84,7 @@ import com.stash.core.ui.components.SheetNavigationBarUnscrimmed
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
+import com.stash.core.media.R as MediaR
 import java.util.Locale
 
 /**
@@ -568,9 +569,9 @@ private fun DepthTiles(state: StartRadioState, onDepth: (RadioDepth) -> Unit) {
             state.recent.map { it.artUrl }).filterNotNull().distinct()
     }
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DepthTile(RadioDepth.CLOSE, R.string.radio_depth_close, R.string.radio_depth_close_note, covers, 0, state.depth, onDepth, Modifier.weight(1f))
-        DepthTile(RadioDepth.MIXED, R.string.radio_depth_mixed, R.string.radio_depth_mixed_note, covers, 1, state.depth, onDepth, Modifier.weight(1f))
-        DepthTile(RadioDepth.FAR, R.string.radio_depth_far, R.string.radio_depth_far_note, covers, 2, state.depth, onDepth, Modifier.weight(1f))
+        DepthTile(RadioDepth.CLOSE, MediaR.string.radio_depth_close, MediaR.string.radio_depth_close_note, covers, 0, state.depth, onDepth, Modifier.weight(1f))
+        DepthTile(RadioDepth.MIXED, MediaR.string.radio_depth_mixed, MediaR.string.radio_depth_mixed_note, covers, 1, state.depth, onDepth, Modifier.weight(1f))
+        DepthTile(RadioDepth.FAR, MediaR.string.radio_depth_far, MediaR.string.radio_depth_far_note, covers, 2, state.depth, onDepth, Modifier.weight(1f))
     }
 }
 

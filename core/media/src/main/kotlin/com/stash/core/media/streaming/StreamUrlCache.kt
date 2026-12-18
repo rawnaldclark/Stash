@@ -211,7 +211,19 @@ class StreamUrlCache @Inject constructor(
         }
         val entry = Entry(url, expiryElapsedMs = elapsedMsProvider() + ttlMs)
         synchronized(lock) { cache[trackId] = entry }
+        _found.tryEmit(trackId)
     }
+
+    private val _found = kotlinx.coroutines.flow.MutableSharedFlow<Long>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+
+    /**
+     * Each track a link was just stored for: Tuning measures a piece of a stream once the player's own resolve
+     * (or its look-ahead) has found it, and never asks for a link itself ([com.stash.core.media.tuning.SongPieces]).
+     */
+    val found: kotlinx.coroutines.flow.SharedFlow<Long> get() = _found
 
     fun invalidate(trackId: Long) {
         synchronized(lock) { cache.remove(trackId) }

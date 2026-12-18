@@ -15,7 +15,9 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import com.stash.core.data.prefs.HiResOutputMode
 import com.stash.core.data.prefs.HiResOutputPreference
+import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqController
+import com.stash.core.media.equalizer.EqDacGate
 import com.stash.core.media.equalizer.LoudnessController
 import com.stash.core.media.equalizer.dsp.dspActivation
 import com.stash.core.media.tuning.TuningController
@@ -110,6 +112,8 @@ class OutputSession(
      * [HiResOutputController.bitPerfectEngaged].
      */
     val mainPlayback: Boolean,
+    /** The clock a starting song's wait for its tuning reading is counted on; the tests hand in their own. */
+    nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     /** What the player's decoder is being fed (from AnalyticsListener.onAudioInputFormatChanged). */
     @Volatile var source: SourceFormat? = null
@@ -126,18 +130,17 @@ class OutputSession(
      */
     @Volatile var trackGainDb: Float? = null
 
-    /**
-     * How far THIS player's current song sits from the 440 grid, in cents, as measured (true tuning): Tuning
-     * shifts by the chosen reference over the song's own tuning. 0 for a standard recording and for a song with
-     * no reading. Per player for the reason [trackGainDb] is: a crossfade plays two songs at once.
-     */
-    @Volatile var tuningCents: Float = 0f
+    /** Which song the frames this player writes belong to, to the frame; fed by its renderers and its sink. */
+    val songs = com.stash.core.media.tuning.SongStreams()
 
     /**
-     * True while this player's song has no stored reading and is being measured as it plays
-     * ([com.stash.core.media.tuning.LiveTuning]): its audio goes to the song monitor.
+     * How far THIS player's current song sits from the 440 grid (true tuning), fixed at the song's first frame
+     * and held to its last: Tuning shifts by the chosen reference over the song's own tuning. Per player for
+     * the reason [trackGainDb] is: a crossfade plays two songs at once, each at its own. Until the playback
+     * service gives it somewhere to read from ([com.stash.core.media.tuning.SongShiftHold.readings]) every
+     * song is a standard recording, as in the previews.
      */
-    @Volatile var tuningLive: Boolean = false
+    val shift = com.stash.core.media.tuning.SongShiftHold(songs, nowMs = nowMs)
 }
 
 /**
@@ -168,9 +171,10 @@ class OutputSession(
 class HiResOutputController @Inject constructor(
     @ApplicationContext context: Context,
     preference: HiResOutputPreference,
-    eqController: EqController,
+    private val eqController: EqController,
     loudnessController: LoudnessController,
     private val tuning: TuningController,
+    private val eqDacGate: EqDacGate,
 ) {
     private val audioManager: AudioManager = context.getSystemService(AudioManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -189,9 +193,9 @@ class HiResOutputController @Inject constructor(
     private val _source = MutableStateFlow<SourceFormat?>(null)
     val source: StateFlow<SourceFormat?> = _source.asStateFlow()
 
-    /** Whether any EQ / normalization stage is currently shaping the sound. */
+    /** Whether any EQ / normalization stage is currently shaping the sound (the equalizer as the output hears it). */
     val dspActive: StateFlow<Boolean> =
-        combine(eqController.state, loudnessController.state) { e, l -> dspActivation(e, l).any }
+        combine(eqController.heard, loudnessController.state) { e, l -> dspActivation(e, l).any }
             .stateIn(scope, SharingStarted.Eagerly, false)
 
     /** True while the audible output is bit-perfect: EQ, normalization and crossfade are bypassed. */
@@ -243,6 +247,14 @@ class HiResOutputController @Inject constructor(
         }
         // A stream whose pitch stage couldn't be built plays untuned: plan again without tuning
         // (back to bit-perfect where that was given up for it).
+        // The equalizer came to play on a bit-perfect DAC (its answer "Use equalizer"), or stopped: bit-perfect steps
+        // aside for it, or comes back, as for Tuning. Its settings only: a held compare or a dragged band never moves it.
+        scope.launch {
+            eqController.plan.map { it.shapes }.distinctUntilChanged().drop(1).collect {
+                Log.i(TAG, if (it) "equalizer on: bit-perfect steps aside" else "equalizer off")
+                recheckLiveOutputs()
+            }
+        }
         scope.launch {
             tuning.stageFailures.drop(1).collect {
                 Log.w(TAG, "tuning stage unavailable for a stream: replanning without it")
@@ -254,6 +266,7 @@ class HiResOutputController @Inject constructor(
                 override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
                     // A re-attached DAC gets another try at what it refused.
                     addedDevices.forEach { refusals.forgetDevice(it.id) }
+                    publishDac()
                     recheckLiveOutputs()
                 }
                 override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
@@ -262,6 +275,7 @@ class HiResOutputController @Inject constructor(
                         applied.remove(it.id)
                         refusals.forgetDevice(it.id)
                     }
+                    publishDac()
                     recheckLiveOutputs()
                 }
             },
@@ -290,6 +304,7 @@ class HiResOutputController @Inject constructor(
             MixerApi34.plan(
                 audioManager, device, m, sampleRate, channelCount, session.speed, bitPerfectHeld,
                 tuning.isRetunedFor(sampleRate, channelCount),
+                equalizer = eqController.plan.value.shapes,
             ),
         )
     }
@@ -395,6 +410,7 @@ class HiResOutputController @Inject constructor(
     /** [output]'s AudioTrack moved to another device (playback thread). */
     fun onRouted(output: StashAudioOutput) {
         if (!output.session.mainPlayback) return
+        publishDac()
         publishIfActive(output)
         recheck(output)
     }
@@ -417,6 +433,7 @@ class HiResOutputController @Inject constructor(
         if (newMode == mode) return
         mode = newMode
         if (newMode == HiResOutputMode.STANDARD) releaseAll()
+        publishDac()
         // A new mode asks for different things: let refused configurations be tried again.
         refusals.clear()
         recheckLiveOutputs()
@@ -480,6 +497,27 @@ class HiResOutputController @Inject constructor(
         } catch (e: RuntimeException) {
             Log.w(TAG, "clearPreferredMixerAttributes failed", e)
         }
+    }
+
+    /**
+     * Tells the equalizer which DAC the music goes to when it could play bit-perfect there ([EqDacGate]: it asks the
+     * DAC once whether the equalizer may take bit-perfect from it): Bit-perfect mode, Android 14, the media route a
+     * USB device that offers a bit-perfect mixer. Null anywhere else.
+     */
+    private fun publishDac() {
+        eqDacGate.setDac(runCatching { bitPerfectDac() }.getOrNull())
+    }
+
+    private fun bitPerfectDac(): BitPerfectDac? {
+        if (mode != HiResOutputMode.BIT_PERFECT || Build.VERSION.SDK_INT < 34) return null
+        val music = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        val device = routedDevice(music) ?: return null
+        if (!device.isUsb() || !MixerApi34.offersBitPerfect(audioManager, device)) return null
+        val name = device.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "USB DAC"
+        return BitPerfectDac(key = "usb:$name", name = name)
     }
 
     private fun routedDevice(attributes: AudioAttributes): AudioDeviceInfo? =
@@ -546,6 +584,7 @@ private object MixerApi34 {
         speed: Float,
         bitPerfectHeld: Boolean,
         tuned: Boolean,
+        equalizer: Boolean,
     ): OutputPlan {
         val platform: List<AudioMixerAttributes> =
             runCatching { audioManager.getSupportedMixerAttributes(device) }.getOrDefault(emptyList())
@@ -565,9 +604,14 @@ private object MixerApi34 {
                 index = i,
             )
         }
-        return when (val d = MixerSelection.choose(options, mode, sampleRate, channelCount, speed, bitPerfectHeld, tuned)) {
+        return when (val d = MixerSelection.choose(options, mode, sampleRate, channelCount, speed, bitPerfectHeld, tuned, equalizer)) {
             is MixerDecision.Configure -> OutputPlan(d, d.trackFormat, device, platform[d.option.index])
             is MixerDecision.Shared -> OutputPlan(d, SampleFormat.FLOAT, device, null)
         }
     }
+
+    /** [device] offers a bit-perfect mixer at some rate. */
+    fun offersBitPerfect(audioManager: AudioManager, device: AudioDeviceInfo): Boolean =
+        runCatching { audioManager.getSupportedMixerAttributes(device) }.getOrDefault(emptyList())
+            .any { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
 }

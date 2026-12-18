@@ -8,7 +8,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FindReplace
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
@@ -47,6 +50,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Sensors
@@ -122,6 +126,10 @@ internal data class ActionVisualState(
      * strings.xml, so the screen resolves them (`cast.playOnLine`); empty only where no label shows (the editor's icon).
      */
     val castLabel: String = "",
+    /** The equalizer shapes what plays. */
+    val eqOn: Boolean = false,
+    /** View Artist's words, from strings.xml (`R.string.np_action_view_artist`); empty only where no label shows. */
+    val viewArtistLabel: String = "",
 ) {
 }
 
@@ -165,12 +173,15 @@ internal fun actionVisual(action: NowPlayingAction, s: ActionVisualState, pinned
     NowPlayingAction.SHARE -> ActionVisual(Icons.Default.Share, "Share song")
     NowPlayingAction.POST_TO_COMMUNITY -> ActionVisual(Icons.Default.Public, "Post to Community")
     NowPlayingAction.VIEW_ALBUM -> ActionVisual(Icons.Default.Album, "View Album")
+    NowPlayingAction.VIEW_ARTIST -> ActionVisual(Icons.Default.Person, s.viewArtistLabel)
     // Shows the speed when it isn't 1x, and Tuning when it isn't 440 (both live in its sheet).
     NowPlayingAction.PLAYBACK_SPEED -> ActionVisual(
         Icons.Default.Speed,
         speedActionLabel(s.speed, s.tuningMark),
         active = speedActionActive(s.speed, s.tuningHz),
     )
+    // Opens the Sound sheet; tinted while the equalizer shapes the sound.
+    NowPlayingAction.SOUND -> ActionVisual(Icons.Default.GraphicEq, "Equalizer", active = s.eqOn)
     // Opens the sheet with the streaming switches from Settings; the switches show their state.
     NowPlayingAction.STREAM_QUALITY -> ActionVisual(Icons.Default.HighQuality, "Streaming quality")
     NowPlayingAction.DOWNLOAD -> ActionVisual(
@@ -186,10 +197,12 @@ internal fun actionVisual(action: NowPlayingAction, s: ActionVisualState, pinned
 
 /**
  * The pin editor's name for an action: what it is, not its current state ("Radio", not "Stop radio"). Play on's is
- * `R.string.play_on_title` (the editor row reads it), so it has none here.
+ * `R.string.play_on_title` and View Artist's `R.string.np_action_view_artist` (the editor row reads them), so they
+ * have none here.
  */
 internal fun editorLabel(action: NowPlayingAction): String = when (action) {
     NowPlayingAction.CAST -> ""
+    NowPlayingAction.VIEW_ARTIST -> ""
     NowPlayingAction.RADIO -> "Radio"
     NowPlayingAction.LYRICS -> "Lyrics"
     NowPlayingAction.QUEUE -> "Queue"
@@ -200,6 +213,7 @@ internal fun editorLabel(action: NowPlayingAction): String = when (action) {
     NowPlayingAction.POST_TO_COMMUNITY -> "Post to Community"
     NowPlayingAction.VIEW_ALBUM -> "View Album"
     NowPlayingAction.PLAYBACK_SPEED -> "Playback speed"
+    NowPlayingAction.SOUND -> "Equalizer"
     NowPlayingAction.STREAM_QUALITY -> "Streaming quality"
     NowPlayingAction.DOWNLOAD -> "Download"
     NowPlayingAction.FLAG_WRONG_MATCH -> "Flag as Wrong Match"
@@ -223,6 +237,7 @@ internal fun editorLabel(action: NowPlayingAction): String = when (action) {
  *   Download pin, or ⋮ when Download isn't in the row, so it isn't a silent job.
  * @param fullArt Whether the full art layout is on, for its toggle left of ⋮; null for no toggle
  *   (no art to show).
+ * @param onLongAction A long press on a pinned action; only Radio has one (Radio options).
  */
 @Composable
 internal fun NowPlayingTopBar(
@@ -241,6 +256,7 @@ internal fun NowPlayingTopBar(
     dismissModifier: Modifier = Modifier,
     fullArt: Boolean? = null,
     onToggleFullArt: () -> Unit = {},
+    onLongAction: (NowPlayingAction) -> Unit = {},
 ) {
     val slot = fit.slotDp.dp
     val row = fit.row
@@ -260,7 +276,7 @@ internal fun NowPlayingTopBar(
                 Box(Modifier.size(CAST_SLOT_DP.dp), contentAlignment = Alignment.Center) { castButton() }
                 return@forEach
             }
-            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction)
+            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction, onLongAction)
         }
 
         // ⋮ — always present AND always tappable. While a download is in flight and Download is
@@ -294,7 +310,7 @@ internal fun NowPlayingTopBar(
         }
 
         row.trailing.forEach { action ->
-            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction)
+            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction, onLongAction)
         }
     }
 }
@@ -311,6 +327,7 @@ private fun ActionSlot(
     radioTuning: Boolean,
     radioLock: Boolean,
     onAction: (NowPlayingAction) -> Unit,
+    onLongAction: (NowPlayingAction) -> Unit,
 ) {
     // The toggle fades over 250 ms; the accent itself is taken as it is, so the album colour's own
     // crossfade isn't chased by a second tween every frame.
@@ -326,7 +343,12 @@ private fun ActionSlot(
                 color = accent,
                 modifier = Modifier.matchParentSize(),
             )
-            TopBarRadio(v.label, tint, slot) { if (!radioTuning) onAction(action) }
+            TopBarRadio(
+                description = v.label,
+                tint = tint,
+                slot = slot,
+                onLongClick = { if (!radioTuning) onLongAction(action) },
+            ) { if (!radioTuning) onAction(action) }
         }
         NowPlayingAction.DOWNLOAD -> if (isDownloading) SlotSpinner(slot, ink) else {
             TopBarIcon(v.icon, v.label, tint, slot) { onAction(action) }
@@ -361,21 +383,25 @@ private fun TopBarIcon(
     }
 }
 
-/** The radio pin: [TopBarIcon]'s slot and ripple around the live Signal glyph. */
+/** The radio pin: [TopBarIcon]'s slot and ripple around the live Signal glyph. A long press is Radio options. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TopBarRadio(
     description: String,
     tint: Color,
     slot: Dp,
+    onLongClick: () -> Unit,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .size(slot)
-            .clickable(
+            .combinedClickable(
                 interactionSource = null,
                 indication = ripple(bounded = false, radius = slot / 2),
                 role = Role.Button,
+                onLongClickLabel = stringResource(R.string.np_radio_options),
+                onLongClick = onLongClick,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
@@ -426,6 +452,11 @@ internal fun NowPlayingOptionsSheet(
      * ([canFindBetterMatch]); null hides it. Not an action to pin: it is about this song's version, not the player.
      */
     onFindBetterMatch: (() -> Unit)? = null,
+    /**
+     * "Radio options", the Start a radio sheet, while Settings' "Start radio right away" makes the radio button skip
+     * it; null hides it. Right after Start radio when that is in the menu, else last. Not an action to pin.
+     */
+    onRadioOptions: (() -> Unit)? = null,
 ) {
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -472,11 +503,20 @@ internal fun NowPlayingOptionsSheet(
                         if (i > 0) Spacer(modifier = Modifier.height(8.dp))
                         val v = actionVisual(action, visualState)
                         SheetOptionRow(icon = v.icon, label = v.label, onClick = { onAction(action) })
+                        if (action == NowPlayingAction.RADIO) onRadioOptions?.let { RadioOptionsRow(it) }
                     }
+                    if (NowPlayingAction.RADIO !in menu) onRadioOptions?.let { RadioOptionsRow(it, first = menu.isEmpty()) }
                 }
             }
         }
     }
+}
+
+/** The menu's "Radio options" row: an ordinary [SheetOptionRow] with the radio's glyph. */
+@Composable
+private fun RadioOptionsRow(onClick: () -> Unit, first: Boolean = false) {
+    if (!first) Spacer(modifier = Modifier.height(8.dp))
+    SheetOptionRow(icon = RadioSignal.Icon, label = stringResource(R.string.np_radio_options), onClick = onClick)
 }
 
 /**
@@ -653,8 +693,12 @@ private fun PinRow(
     modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
-    // Play on's name comes from strings.xml (Remote v2); the others are still words here.
-    val label = if (action == NowPlayingAction.CAST) stringResource(R.string.play_on_title) else editorLabel(action)
+    // Play on's and View Artist's names come from strings.xml; the others are still words here.
+    val label = when (action) {
+        NowPlayingAction.CAST -> stringResource(R.string.play_on_title)
+        NowPlayingAction.VIEW_ARTIST -> stringResource(R.string.np_action_view_artist)
+        else -> editorLabel(action)
+    }
     val onSurface = MaterialTheme.colorScheme.onSurface
     val pinTint by animateColorAsState(
         when {

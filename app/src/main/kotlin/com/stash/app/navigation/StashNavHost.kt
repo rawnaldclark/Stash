@@ -66,7 +66,6 @@ import com.stash.feature.search.MoodScreen
 import com.stash.feature.search.SearchScreen
 import com.stash.feature.settings.BlockedSongsScreen
 import com.stash.feature.settings.SettingsHubScreen
-import com.stash.feature.settings.equalizer.EqualizerScreen
 import com.stash.feature.settings.libraryhealth.LibraryHealthScreen
 import com.stash.feature.sync.FailedDownloadsScreen
 import com.stash.feature.sync.DownloadManagementScreen
@@ -165,6 +164,8 @@ private fun StashNavGraph(
     val nowPlaying: NowPlayingViewModel = hiltViewModel()
     // Sessions: the app's one Go live (GoLiveHost, in the scaffold).
     val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current
+    // The Sound sheet (the equalizer), over whatever is showing: Settings' Equalizer rows open it in place.
+    val openSound = com.stash.core.ui.components.LocalOpenSound.current
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -345,18 +346,6 @@ private fun StashNavGraph(
                 onNavigateToArtist = { artistName ->
                     navController.navigate(ArtistDetailRoute(artistName))
                 },
-                onNavigateToRemoteAlbum = { albumId, name, artUrl, artistName ->
-                    navController.navigate(
-                        SearchAlbumRoute(
-                            browseId = albumId,
-                            title = name,
-                            artist = artistName,
-                            thumbnailUrl = artUrl,
-                            year = null,
-                            source = com.stash.data.ytmusic.model.AlbumSource.YOUTUBE,
-                        ),
-                    )
-                },
                 onSelectionModeChanged = onSelectionModeChanged,
                 // The empty library's buttons: real tab switches (Back and the tab bar behave
                 // as if tapped), and Accounts the way Sync's Re-authenticate opens it.
@@ -496,9 +485,10 @@ private fun StashNavGraph(
                     navController.navigate(SettingsAppearanceRoute)
                     navController.navigate(SettingsHomeLayoutRoute)
                 },
+                // Through Audio & Quality, where its row is, the Sound sheet over it.
                 onOpenEqualizer = {
                     navController.navigate(SettingsAudioQualityRoute)
-                    navController.navigate(EqualizerRoute)
+                    openSound?.invoke() ?: navController.navigate(EqualizerRoute)
                 },
                 onOpenAddons = { navController.navigate(SettingsAddonsRoute) },
                 // Through Library & Storage, where its row is, so Back from a search hit lands there.
@@ -528,7 +518,7 @@ private fun StashNavGraph(
                 androidx.hilt.navigation.compose.hiltViewModel(settingsEntry)
             com.stash.feature.settings.SettingsAudioQualityScreen(
                 onBack = { navController.popBackStack() },
-                onNavigateToEqualizer = { navController.navigate(EqualizerRoute) },
+                onNavigateToEqualizer = { openSound?.invoke() ?: navController.navigate(EqualizerRoute) },
                 onNavigateToLosslessSources = { navController.navigate(SettingsLosslessSourcesRoute) },
                 viewModel = viewModel,
             )
@@ -687,11 +677,11 @@ private fun StashNavGraph(
             )
         }
 
+        // The Equalizer is the Sound sheet now: a link to its old screen opens the sheet over the screen it came from.
         composable<EqualizerRoute> {
-            AboveChrome {
-                EqualizerScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                )
+            LaunchedEffect(Unit) {
+                navController.popBackStack()
+                openSound?.invoke()
             }
         }
 

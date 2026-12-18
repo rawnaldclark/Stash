@@ -56,9 +56,10 @@ internal object BrowserSongs {
         val source = rebuiltTrackSource(extras, youtubeId)
         return Track(
             id = id,
-            title = meta.title?.toString().orEmpty(),
-            artist = meta.artist?.toString().orEmpty(),
-            album = meta.albumTitle?.toString().orEmpty(),
+            // The song's own words (a browser finds the music by them), not a catalog's it may be showing.
+            title = com.stash.core.media.streaming.PlayingAs.rowTitle(meta)?.toString().orEmpty(),
+            artist = com.stash.core.media.streaming.PlayingAs.rowArtist(meta)?.toString().orEmpty(),
+            album = com.stash.core.media.streaming.PlayingAs.rowAlbum(meta)?.toString().orEmpty(),
             durationMs = extras?.getLong(StashPlaybackService.EXTRA_TRACK_DURATION_MS, 0L) ?: 0L,
             youtubeId = youtubeId,
             spotifyUri = extras?.getString(EXTRA_TRACK_SPOTIFY_URI),

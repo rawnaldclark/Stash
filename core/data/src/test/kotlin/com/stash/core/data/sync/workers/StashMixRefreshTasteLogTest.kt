@@ -18,6 +18,7 @@ import com.stash.core.data.lastfm.LastFmCredentials
 import com.stash.core.data.lastfm.LastFmSessionPreference
 import com.stash.core.data.mix.MixGenerator
 import com.stash.core.data.mix.MixSeedGenerator
+import com.stash.core.data.mix.stubLibrary
 import com.stash.core.data.mix.MixSeedStrategy
 import com.stash.core.data.mix.TagPoolBuilder
 import com.stash.core.data.record.MixTaste
@@ -53,7 +54,7 @@ class StashMixRefreshTasteLogTest {
 
     @Before fun setUp() {
         ShadowLog.clear()
-        coEvery { trackDao.getAllDownloaded() } returns (1L..5L).map { TrackEntity(id = it, title = "Track $it", artist = "Artist $it", canonicalTitle = "t$it", canonicalArtist = "a$it", isDownloaded = true) }
+        trackDao.stubLibrary((1L..5L).map { TrackEntity(id = it, title = "Track $it", artist = "Artist $it", canonicalTitle = "t$it", canonicalArtist = "a$it", isDownloaded = true) })
         coEvery { listeningEventDao.getTopArtistsSince(any(), any()) } returns listOf(ListeningEventDao.ArtistPlayCount("Played Here Artist", 3))
         coEvery { recipeDao.getById(1L) } returns recipe
         coEvery { recipeDao.getActive() } returns listOf(recipe)

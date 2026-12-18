@@ -180,10 +180,12 @@ class DuplicateCleanup @Inject constructor(
             // Two stubs, neither with a file: the more played, else the older.
             else -> listOf(stub, twin).sortedWith(DuplicateRules.keeperOrder).let { it[0] to it[1] }
         }
-        val merged = merger.mergeInTransaction(
+        // A twin backed up to Google Drive merges like any download (its link stays with it, or moves
+        // to the stub that holds the file); both backed up is refused, and skipped here.
+        val outcome = merger.mergeInTransaction(
             keeperId = keeper.id, loserId = loser.id, reason = TrackMergeLogEntity.REASON_AUTO_MERGE, now = now,
         )
-        return if (merged != null) Summary(merged = 1) else Summary(skipped = 1)
+        return if (outcome is TrackMerger.Merged) Summary(merged = 1) else Summary(skipped = 1)
     }
 
     private fun orphanLine(stub: TrackEntity, now: Long) = TrackMergeLogEntity(

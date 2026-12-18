@@ -180,6 +180,7 @@ class SignalPathExplainerTest {
         assertThat(detail(BitPerfectMiss.LISTEN_TOGETHER))
             .isEqualTo("Matched to 96 kHz / 24-bit, not resampled (bit-perfect is off during Listen Together)")
         assertThat(detail(BitPerfectMiss.SPEED)).endsWith("(bit-perfect needs 1x speed)")
+        assertThat(detail(BitPerfectMiss.EQUALIZER)).endsWith("(bit-perfect is off for the equalizer)")
         assertThat(detail(BitPerfectMiss.NOT_OFFERED)).endsWith("(bit-perfect not offered at this rate)")
     }
 

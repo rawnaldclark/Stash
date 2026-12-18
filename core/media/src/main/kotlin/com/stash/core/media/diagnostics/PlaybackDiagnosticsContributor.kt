@@ -10,7 +10,7 @@ import com.stash.core.data.prefs.AutoplayRadioPreference
 import com.stash.core.data.prefs.CrossfadePreference
 import com.stash.core.media.equalizer.EqStore
 import com.stash.core.media.equalizer.LoudnessStore
-import com.stash.core.media.equalizer.PresetCatalog
+import com.stash.core.media.equalizer.EqLooks
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -71,15 +71,15 @@ class PlaybackDiagnosticsContributor @Inject constructor(
         val eq = eqStore.read()
         return buildString {
             appendLine("Crossfade:              " + if (crossfade.enabled.first()) "on · ${crossfade.durationMs.first() / 1000} s" else "off")
-            appendLine("Equalizer:              " + if (eq.enabled) "on · ${presetName(eq.presetId)}" else "off")
+            appendLine("Equalizer:              " + if (eq.on) "on · ${lookName(eq.look)}" else "off")
             appendLine("Loudness normalization: " + onOff(loudnessStore.read().enabled))
             append("Autoplay radio:         " + onOff(autoplayRadio.enabled.first()))
         }
     }
 
-    /** A built-in preset by name. A saved preset's name is the user's own words, so it stays out. */
-    private fun presetName(id: String): String =
-        PresetCatalog.byId(id)?.name ?: if (id == "custom") "Custom" else "a saved preset"
+    /** A built-in look by name. A saved look's name is the user's own words, so it stays out. */
+    private fun lookName(id: String?): String =
+        if (id == null) "Custom" else EqLooks.builtIn(id)?.name ?: "a saved look"
 
     private fun outputBlock(): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "Output now:             n/a (Android <13)"

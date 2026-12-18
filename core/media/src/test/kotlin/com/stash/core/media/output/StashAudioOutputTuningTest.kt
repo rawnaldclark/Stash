@@ -4,7 +4,7 @@ import android.media.AudioDeviceInfo
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.audio.AudioOutput
 import com.google.common.truth.Truth.assertThat
-import com.stash.core.media.equalizer.EqState
+import com.stash.core.media.equalizer.EqPlan
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.dsp.FixedDelayFakeStage
 import com.stash.core.media.equalizer.dsp.FloatDspChain
@@ -94,8 +94,8 @@ class StashAudioOutputTuningTest {
         streamSampleRate = RATE,
         plan = plan,
         dsp = FloatDspChain(
-            { EqState() },
-            { LoudnessState(enabled = true, currentTrackGainDb = 0f) },
+            { EqPlan.OFF },
+            { LoudnessState(enabled = false) },
             { hz },
             PitchStageFactory { _, ch -> FixedDelayFakeStage(ch, LATENCY).also { stages += it } },
         ),
@@ -322,7 +322,7 @@ class StashAudioOutputTuningTest {
         val out = StashAudioOutput(
             inner = track, inFormat = SampleFormat.FLOAT, outFormat = SampleFormat.FLOAT, channelCount = CH,
             streamSampleRate = RATE, plan = sharedPlan(),
-            dsp = FloatDspChain({ EqState() }, { LoudnessState() }, { hz }, PitchStageFactory { _, _ -> null }),
+            dsp = FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, { hz }, PitchStageFactory { _, _ -> null }),
             controller = controller, session = OutputSession(mainPlayback = true),
             platformAttributes = mockk(relaxed = true), bufferTier = 1,
         )
@@ -378,7 +378,7 @@ class StashAudioOutputTuningTest {
             inner = track, inFormat = SampleFormat.FLOAT, outFormat = SampleFormat.FLOAT, channelCount = CH,
             streamSampleRate = RATE, plan = sharedPlan(),
             dsp = FloatDspChain(
-                { EqState() }, { LoudnessState() }, { hz },
+                { EqPlan.OFF }, { LoudnessState(enabled = false) }, { hz },
                 PitchStageFactory { _, ch -> FixedDelayFakeStage(ch, LATENCY).also { stages += it } },
             ),
             controller = controller, session = OutputSession(mainPlayback = true),

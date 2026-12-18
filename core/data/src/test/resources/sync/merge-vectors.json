@@ -1,7 +1,7 @@
 {
 	"kind": "stash-sync-merge-vectors",
 	"v": 1,
-	"note": "Mirror merge rules of sync-v1 (docs/sync-v1.md \"Merge rules\"). Songs are named by the keys of \"songs\"; HLCs are [wallMs, counter, deviceId]. Frozen: see \"Test vectors\". A playlists.merge case with \"baseHash\" (the hash of its \"base\") runs §7.3 step 4, with its \"ancestor\" (the version the remote's \"parent\" names, as this device kept it) or none; a case without \"baseHash\" runs the rules without step 4, as a device that doesn't keep it.",
+	"note": "Mirror merge rules of sync-v1 (docs/sync-v1.md \"Merge rules\"). Songs are named by the keys of \"songs\"; HLCs are [wallMs, counter, deviceId]. Frozen: see \"Test vectors\". A playlists.merge case with \"baseHash\" (the hash of its \"base\") runs §7.3 step 4, with its \"ancestor\" (the version the remote's \"parent\" names, as this device kept it) or none; a case without \"baseHash\" runs the rules without step 4, as a device that doesn't keep it. Like records may carry \"likedOn\" (sync-v1 §7.1 \"Where a like was made\"; absent: unknown). A likes.diff \"liked\" entry carries its origins as \"likedOn\" (absent: unknown); a case's \"owns\" is the origins the device decides (absent: it decides them all). likes.fill is the fill of §7.1 rule 4 alone: each of \"reads\" in order, over \"state\".",
 	"songs": {
 		"pink": {
 			"title": "Pink + White",
@@ -557,6 +557,565 @@
 						]
 					}
 				]
+			},
+			{
+				"name": "likedOn: a newer record replaces the origins",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash",
+							"spotify"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							20,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"spotify"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							20,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"spotify"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: a newer record without it leaves the origins unknown",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							20,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							20,
+							0,
+							"d_web"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: a newer unlike drops it",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							20,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							20,
+							0,
+							"d_web"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: a newer like after a tombstone brings its origins",
+				"state": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							10,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							20,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"soundcloud"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							20,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"soundcloud"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: the same stamp fills a missing one",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: the same stamp never clears one",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: the same stamp never changes one",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash",
+							"youtube"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: the same stamp never changes on, and never fills a tombstone",
+				"state": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: an empty one is a value: it fills, and is then never changed",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": []
+					},
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": []
+					}
+				]
+			},
+			{
+				"name": "likedOn: an older record fills nothing",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							20,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"spotify"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							20,
+							0,
+							"d_web"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: a fill finds its record by sameSong and keeps the record's song; a new song keeps its origins",
+				"state": [
+					{
+						"s": "pinkW",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": "halo",
+						"on": true,
+						"at": [
+							11,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash",
+							"soundcloud"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pinkW",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": "halo",
+						"on": true,
+						"at": [
+							11,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash",
+							"soundcloud"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: ops in order: a fill, then a newer record replaces it, then its echo changes nothing",
+				"state": [
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"ops": [
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							12,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					},
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							12,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash",
+							"youtube"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							12,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				]
 			}
 		],
 		"diff": [
@@ -856,6 +1415,1258 @@
 							100,
 							0,
 							"d_phone"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: other origins here send a change",
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash",
+							"spotify"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"spotify"
+						]
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_web"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"spotify"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: the same origins send nothing",
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"spotify",
+							"youtube"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"spotify",
+							"youtube"
+						]
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_web"
+				],
+				"expect": []
+			},
+			{
+				"name": "likedOn: unknown origins here never send on their own",
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"spotify"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink"
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_web"
+				],
+				"expect": []
+			},
+			{
+				"name": "likedOn: a base without it reads as stash: stash here sends nothing",
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_web"
+				],
+				"expect": []
+			},
+			{
+				"name": "likedOn: a base without it reads as stash: a service here sends a change",
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"spotify"
+						]
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_web"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"spotify"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: a base without it reads as stash: stash and a service here send a change",
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"stash",
+							"youtube"
+						]
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_web"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash",
+							"youtube"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: a new like carries its origins; one with unknown origins goes without",
+				"base": [],
+				"liked": [
+					{
+						"s": "halo",
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": "ivy"
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_web"
+				],
+				"expect": [
+					{
+						"s": "halo",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_web"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: liked again after a tombstone, with its origins",
+				"base": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							10,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_web"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: an empty set here is a value, and is sent",
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": []
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_web"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_web"
+						],
+						"likedOn": []
+					}
+				]
+			},
+			{
+				"name": "likedOn: an unlike carries no origins",
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"liked": [],
+				"at": [
+					100,
+					0,
+					"d_web"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							100,
+							0,
+							"d_web"
+						]
+					}
+				]
+			},
+			{
+				"name": "likedOn: an external like after a mirrored unlike is still not sent back",
+				"owns": [
+					"stash",
+					"spotify"
+				],
+				"base": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							10,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"spotify"
+						],
+						"external": true
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": []
+			},
+			{
+				"name": "owns: un-hearted on the phone, still on its Spotify list: the Spotify like goes on",
+				"owns": [
+					"stash",
+					"spotify"
+				],
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash",
+							"spotify"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"spotify"
+						],
+						"external": true
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"spotify"
+						]
+					}
+				]
+			},
+			{
+				"name": "owns: a service the phone has no list for is kept from the base",
+				"owns": [
+					"stash",
+					"spotify"
+				],
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_pc"
+						],
+						"likedOn": [
+							"stash",
+							"youtube"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": []
+			},
+			{
+				"name": "owns: un-hearted here, the base's other service stays",
+				"owns": [
+					"stash",
+					"spotify"
+				],
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_pc"
+						],
+						"likedOn": [
+							"stash",
+							"youtube"
+						]
+					}
+				],
+				"liked": [],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				]
+			},
+			{
+				"name": "owns: a service the phone has a list for is its own word",
+				"owns": [
+					"stash",
+					"spotify",
+					"youtube"
+				],
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_pc"
+						],
+						"likedOn": [
+							"stash",
+							"youtube"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				]
+			},
+			{
+				"name": "owns: nothing left here and nothing kept: an unlike",
+				"owns": [
+					"stash",
+					"spotify"
+				],
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_pc"
+						],
+						"likedOn": [
+							"stash",
+							"spotify"
+						]
+					}
+				],
+				"liked": [],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						]
+					}
+				]
+			},
+			{
+				"name": "owns: a like the phone holds nothing of stays as it is",
+				"owns": [
+					"stash",
+					"spotify"
+				],
+				"base": [
+					{
+						"s": "halo",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_pc"
+						],
+						"likedOn": [
+							"soundcloud"
+						]
+					}
+				],
+				"liked": [],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": []
+			},
+			{
+				"name": "owns: the relabel: a service-only like the base reads as stash goes again, with its service",
+				"owns": [
+					"stash",
+					"spotify",
+					"youtube"
+				],
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"youtube"
+						],
+						"external": true
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				]
+			},
+			{
+				"name": "owns: a base without likedOn is stash, which the phone decides: not liked here, an unlike",
+				"owns": [
+					"stash"
+				],
+				"base": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"liked": [],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						]
+					}
+				]
+			},
+			{
+				"name": "owns: a base tombstone keeps nothing",
+				"owns": [
+					"stash"
+				],
+				"base": [
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							10,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "pink",
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				]
+			},
+			{
+				"name": "owns: likes here in library order, then the base's in base order",
+				"owns": [
+					"stash",
+					"spotify"
+				],
+				"base": [
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							1,
+							0,
+							"d_pc"
+						],
+						"likedOn": [
+							"stash",
+							"youtube"
+						]
+					},
+					{
+						"s": "nights",
+						"on": true,
+						"at": [
+							1,
+							0,
+							"d_pc"
+						],
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": "solo",
+						"on": true,
+						"at": [
+							1,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"liked": [
+					{
+						"s": "halo",
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": "nights",
+						"likedOn": [
+							"stash",
+							"spotify"
+						]
+					}
+				],
+				"at": [
+					100,
+					0,
+					"d_phone"
+				],
+				"expect": [
+					{
+						"s": "halo",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": "nights",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash",
+							"spotify"
+						]
+					},
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					},
+					{
+						"s": "solo",
+						"on": false,
+						"at": [
+							100,
+							0,
+							"d_phone"
+						]
+					}
+				]
+			}
+		],
+		"fill": [
+			{
+				"name": "the same record read again fills a missing likedOn",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"reads": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"youtube"
+						]
+					}
+				]
+			},
+			{
+				"name": "a newer or an older record read again changes nothing (a fill, never an apply)",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					},
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"reads": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							20,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": "pink",
+						"on": false,
+						"at": [
+							30,
+							0,
+							"d_web"
+						]
+					},
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							5,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"spotify"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					},
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				]
+			},
+			{
+				"name": "never a song the records lack",
+				"state": [],
+				"reads": [
+					{
+						"s": "halo",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"expect": []
+			},
+			{
+				"name": "never changes a known one, never fills a tombstone",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"spotify"
+						]
+					},
+					{
+						"s": "ivy",
+						"on": false,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"reads": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					},
+					{
+						"s": "ivy",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"spotify"
+						]
+					},
+					{
+						"s": "ivy",
+						"on": false,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				]
+			},
+			{
+				"name": "found by sameSong: the record keeps its own song",
+				"state": [
+					{
+						"s": "pinkW",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"reads": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash",
+							"spotify"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pinkW",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash",
+							"spotify"
+						]
+					}
+				]
+			},
+			{
+				"name": "two ISRCs are two songs: nothing filled",
+				"state": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						]
+					}
+				],
+				"reads": [
+					{
+						"s": "pinkB",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "pink",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_web"
+						]
+					}
+				]
+			},
+			{
+				"name": "reads in order: one without likedOn fills nothing, the first with one fills",
+				"state": [
+					{
+						"s": "nights",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					}
+				],
+				"reads": [
+					{
+						"s": "nights",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						]
+					},
+					{
+						"s": "nights",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"soundcloud"
+						]
+					},
+					{
+						"s": "nights",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"stash"
+						]
+					}
+				],
+				"expect": [
+					{
+						"s": "nights",
+						"on": true,
+						"at": [
+							10,
+							0,
+							"d_phone"
+						],
+						"likedOn": [
+							"soundcloud"
 						]
 					}
 				]

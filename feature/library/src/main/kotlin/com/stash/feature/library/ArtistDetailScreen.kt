@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,6 +73,11 @@ import com.stash.core.ui.components.DetailTrackRow
 import com.stash.core.ui.components.NowPlayingJumpChip
 import com.stash.core.ui.components.SearchFilterBar
 import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.MusicPageLinks
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
+import com.stash.core.model.toPageQuery
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
 import com.stash.core.ui.selection.SelectionAction
 import com.stash.core.ui.selection.removeDownloadsNeedsConfirm
@@ -121,6 +127,19 @@ fun ArtistDetailScreen(
     // single-track path that shares the same SaveToPlaylistSheet composable.
     var showBatchSave by remember { mutableStateOf(false) }
 
+    // The sort sheet: the Library's own, with this page's sorts only.
+    var sortOpen by remember { mutableStateOf(false) }
+    if (sortOpen) {
+        LibrarySortFilterSheet(
+            sortOrder = state.sortOrder,
+            sortList = SortList.ARTIST_PAGE,
+            showSourceFilter = false,
+            onSortSelected = viewModel::setSortOrder,
+            onDismiss = { sortOpen = false },
+            title = androidx.compose.ui.res.stringResource(R.string.library_sort_sheet_title_sort_only),
+        )
+    }
+
     // Snackbar for the batch download roll-up summaries.
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
@@ -158,6 +177,7 @@ fun ArtistDetailScreen(
                         onShuffle = { viewModel.shuffleAll() },
                         onStartRadio = viewModel::startArtistRadio,
                         onToggleSearch = { viewModel.toggleSearch() },
+                        onOpenSort = { sortOpen = true },
                     )
                 }
 
@@ -291,6 +311,8 @@ fun ArtistDetailScreen(
     }
 
     // ── Track options bottom sheet ───────────────────────────────────────
+    // View Artist only for a song whose first credited act is someone else: for this artist it would open this page.
+    val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
         ModalBottomSheet(
             onDismissRequest = { selectedTrack = null },
@@ -322,6 +344,9 @@ fun ArtistDetailScreen(
                     selectedTrack = null
                 },
                 onShare = { trackToShare = it; selectedTrack = null },
+                onViewAlbum = musicPages.viewAlbumOf { selectedTrack = null },
+                onViewArtist = musicPages.viewArtistOf { selectedTrack = null }
+                    ?.takeIf { MusicPageLinks.showArtist(selectedTrack!!.toPageQuery(), onArtistPage = state.artistName) },
                 onDownload = {
                     viewModel.queueDownload(it.id)
                     selectedTrack = null
@@ -408,17 +433,19 @@ private fun ArtistDetailHeader(
     onShuffle: () -> Unit,
     onStartRadio: () -> Unit,
     onToggleSearch: () -> Unit,
+    onOpenSort: () -> Unit,
 ) {
     val extendedColors = StashTheme.extendedColors
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // ── Back button row ─────────────────────────────────────────────
+        // ── Back button row: Back, and the sort (the Library's Tune icon, top right as there) ──
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(start = 8.dp, top = 8.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             IconButton(
                 onClick = onBack,
@@ -432,6 +459,21 @@ private fun ArtistDetailHeader(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            IconButton(
+                onClick = onOpenSort,
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(
+                        color = extendedColors.glassBackground,
+                        shape = CircleShape,
+                    ),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Tune,
+                    contentDescription = androidx.compose.ui.res.stringResource(R.string.library_sort_artist_page_button),
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }

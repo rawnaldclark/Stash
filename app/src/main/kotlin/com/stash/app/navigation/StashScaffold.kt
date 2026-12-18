@@ -38,7 +38,6 @@ import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import com.stash.core.ui.components.LocalChromeBlurEnabled
 import com.stash.core.ui.components.LocalChromeBlurHolds
-import com.stash.data.ytmusic.model.AlbumSource
 import com.stash.feature.community.CommunityPostingHost
 import com.stash.feature.settings.cloud.CloudSaveHost
 import com.stash.feature.community.rememberCommunityPosting
@@ -85,6 +84,7 @@ import com.stash.core.ui.components.LocalBottomChromeInset
 import com.stash.core.ui.components.LocalAppSnackbar
 import com.stash.core.ui.components.rememberAppSnackbar
 import com.stash.core.ui.components.LocalChromeHazeState
+import com.stash.core.ui.components.LocalMusicPages
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -332,6 +332,9 @@ fun StashScaffold(
     // The Start a radio sheet (recommendations v2): one for the whole app, opened by any radio button.
     com.stash.feature.nowplaying.radio.StartRadioHost()
 
+    // Every menu's View Artist / View Album, the player's and the queue's included: provided below as LocalMusicPages.
+    val musicPages = rememberMusicPages(navController, playerSheet)
+
     // The one-time duplicate cleanup merged songs that were in the library twice: say so once, on
     // any screen. Marked shown after the snackbar goes, so a closed app shows it at the next open.
     LaunchedEffect(lifecycleOwner, tidyNotices) {
@@ -378,6 +381,8 @@ fun StashScaffold(
     // Sessions: one Go live for the Sessions screen, Your station and Now Playing, with its first-time sheet over
     // them all. On the air, the player opens on the session.
     com.stash.feature.nowplaying.session.GoLiveHost(onOpened = { playerSheet.expand() }) {
+    // The Sound sheet (the equalizer), once for the app: Now Playing and Settings open it, over whatever shows.
+    com.stash.feature.settings.equalizer.SoundSheetHost {
     // The sheet after leaving a session, and the room's lines, once for the app.
     com.stash.feature.nowplaying.session.SessionLeaveHost()
     // The recap of a session that ended around this phone.
@@ -387,6 +392,7 @@ fun StashScaffold(
         LocalPlayerSheet provides playerSheet,
         LocalChromeBlurEnabled provides chromeBlurEnabled,
         LocalChromeBlurHolds provides chromeBlurHolds,
+        LocalMusicPages provides musicPages,
     ) {
     // The bottom chrome's height (Scaffold's bottom padding), for the snackbar's place.
     var bottomChromeHeight by remember { mutableStateOf(0.dp) }
@@ -546,24 +552,12 @@ fun StashScaffold(
     // The player sheet over everything: scrim, the card growing into Now Playing, the travelling cover.
     PlayerSheetOverlay(
         state = playerSheet,
-        // From the player to an artist or album: the player collapses and the page opens behind
-        // it; Back from there returns to where you were before the player.
+        // From the player's artist line to the artist: the player collapses and the page opens behind
+        // it; Back from there returns to where you were before the player. (View Album and View Artist
+        // go through LocalMusicPages, which does the same.)
         onNavigateToArtist = { id, name, avatar, focusAlbum ->
             playerSheet.collapse()
             navController.navigate(SearchArtistRoute(id, name, avatar, focusAlbum))
-        },
-        onNavigateToAlbum = { albumId, name, artUrl, artistName ->
-            playerSheet.collapse()
-            navController.navigate(
-                SearchAlbumRoute(
-                    browseId = albumId,
-                    title = name,
-                    artist = artistName,
-                    thumbnailUrl = artUrl,
-                    year = null,
-                    source = AlbumSource.YOUTUBE,
-                ),
-            )
         },
         // "Find a better match": the song is flagged; the player collapses and Failed Matches
         // opens on it, its finder searching. Back returns to where you were before the player.
@@ -617,6 +611,7 @@ fun StashScaffold(
     }
     }
     }
+    } // SoundSheetHost
     } // GoLiveHost
     }
     }

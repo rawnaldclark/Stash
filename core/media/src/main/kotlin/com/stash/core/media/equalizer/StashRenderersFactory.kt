@@ -15,6 +15,8 @@ import com.stash.core.media.equalizer.dsp.FloatDspChain
 import com.stash.core.media.equalizer.dsp.PitchStageFactory
 import com.stash.core.media.output.HiResOutputController
 import com.stash.core.media.output.OutputSession
+import com.stash.core.media.output.SongTapAudioSink
+import com.stash.core.media.output.SongTapRenderer
 import com.stash.core.media.output.StashAudioOutputProvider
 import com.stash.core.media.tuning.TuningController
 
@@ -86,7 +88,7 @@ class StashRenderersFactory(
     /** Where [songMonitor]'s readings go: the playback service sets it. Called on a background thread. */
     @Volatile var onSongReading: ((com.stash.core.media.tuning.TuningMonitor.Reading) -> Unit)? = null
 
-    /** Measures this player's song itself while it has no stored reading ([OutputSession.tuningLive]). */
+    /** Measures this player's song itself while it has no settled reading ([com.stash.core.media.tuning.SongShift.measure]). */
     val songMonitor: com.stash.core.media.tuning.TuningMonitor? =
         if (mainPlayback) com.stash.core.media.tuning.TuningMonitor { _, reading -> if (reading != null) onSongReading?.invoke(reading) } else null
 
@@ -108,13 +110,13 @@ class StashRenderersFactory(
         val audioTrackProvider = AudioTrackAudioOutputProvider.Builder(context)
             .setAudioTrackBufferSizeProvider(OneXBufferSizeProvider)
             .build()
-        return DefaultAudioSink.Builder(context)
+        val sink = DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(true)
             .setEnableAudioOutputPlaybackParameters(true)
             .setAudioOutputProvider(
                 StashAudioOutputProvider(audioTrackProvider, hiResOutputController, outputSession) {
                     FloatDspChain(
-                        eqState = { eqController.state.value },
+                        eqPlan = { eqController.plan.value }, // worked out off this thread
                         loudnessState = {
                             // This player's own song gain (see OutputSession.trackGainDb).
                             val shared = loudnessController.state.value
@@ -124,14 +126,33 @@ class StashRenderersFactory(
                         },
                         tuningHz = tuningController::outputHz,
                         pitchStages = PitchStageFactory(tuningController::newStage),
-                        songCents = { outputSession.tuningCents },
+                        song = outputSession.shift,
                         monitor = tuningMonitor,
                         songMonitor = songMonitor,
-                        measureSong = { outputSession.tuningLive },
                     )
                 },
             )
             .build()
+        // Tuning needs to know which song each frame belongs to: the sink says when the next stream's buffers start.
+        return SongTapAudioSink(sink, outputSession.songs)
+    }
+
+    /** As Media3 builds them, each telling [OutputSession.songs] which song the streams it is given belong to. */
+    override fun buildAudioRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        audioSink: AudioSink,
+        eventHandler: android.os.Handler,
+        eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener,
+        out: ArrayList<androidx.media3.exoplayer.Renderer>,
+    ) {
+        val from = out.size
+        super.buildAudioRenderers(
+            context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, out,
+        )
+        for (i in from until out.size) out[i] = SongTapRenderer(out[i], outputSession.songs)
     }
 
     /**

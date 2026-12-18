@@ -80,9 +80,18 @@ class AddonRefs @Inject constructor(
     /**
      * The add-on's own item for a song: [remoteId] is what `/stream` takes. [durationMs]: the
      * item's own length, when this lookup made the match and the item states one (a ref read back
-     * from the table has none: there is no column for it).
+     * from the table has none: there is no column for it). [catalog]: what the add-on says the
+     * item is (its title, artist, album when this lookup made the match, cover), only from an
+     * add-on whose cover is used too ([keepsArtwork]); null from one Stash doesn't vouch for.
      */
-    data class Ref(val remoteId: String, val artwork: String?, val isrc: String?, val confidence: Float, val durationMs: Long? = null) {
+    data class Ref(
+        val remoteId: String,
+        val artwork: String?,
+        val isrc: String?,
+        val confidence: Float,
+        val durationMs: Long? = null,
+        val catalog: com.stash.core.model.CatalogDetails? = null,
+    ) {
         override fun toString(): String = "Ref(confidence=$confidence)"
     }
 
@@ -121,7 +130,8 @@ class AddonRefs @Inject constructor(
                 if (missFresh(row, pass, now)) return Found.Miss
                 Log.i(TAG, "ref hit ${addon.id}")
                 // A row kept before cover art stopped being taken from such add-ons may still hold one.
-                return Found.Hit(Ref(row.remoteId!!, row.artwork.takeIf { keepsArtwork(addon) }, null, row.confidence))
+                val art = row.artwork.takeIf { keepsArtwork(addon) }
+                return Found.Hit(Ref(row.remoteId!!, art, null, row.confidence, catalog = catalogOf(addon, row.title, row.artist, null, art)))
             }
             // No match at all (a search found none): every pass, for 14 days.
             if (row.remoteId == null && row.resolvedAt > 0 && now - row.resolvedAt < TidalClient.MISS_TTL_MS) return Found.Miss
@@ -443,7 +453,10 @@ class AddonRefs @Inject constructor(
                 ),
             )
         }
-        return Ref(item.id, art, item.isrc, confidence, item.durationMs?.takeIf { it > 0 })
+        return Ref(
+            item.id, art, item.isrc, confidence, item.durationMs?.takeIf { it > 0 },
+            catalog = catalogOf(addon, item.title, item.artist, item.album, art),
+        )
     }
 
     /**
@@ -584,6 +597,16 @@ class AddonRefs @Inject constructor(
          * the user's own Tidal server never come through here and keep theirs.
          */
         fun keepsArtwork(addon: InstalledAddon): Boolean = addon.trust != Trust.UNOFFICIAL
+
+        /**
+         * What [addon] says its item is, for showing while that item plays and for a downloaded
+         * file's tags: under the cover's own rule ([keepsArtwork]), so an add-on Stash doesn't
+         * vouch for names nothing on screen and in no file. Null too when it gave no title.
+         */
+        fun catalogOf(
+            addon: InstalledAddon, title: String?, artist: String?, album: String?, artwork: String?,
+        ): com.stash.core.model.CatalogDetails? =
+            if (keepsArtwork(addon)) com.stash.core.model.CatalogDetails.of(title, artist, album, artwork) else null
 
         /**
          * Whether a lookup for [addon] may match by search (review-882 J3): always for a play; for

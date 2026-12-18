@@ -81,6 +81,7 @@
       "!/apple-touch-icon.png",
       "!/social-preview.jpg",
       "!/robots.txt",
+      "!/ads.txt",
       "!/sitemap-*",
       "!/privacy"
     ]

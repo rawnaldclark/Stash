@@ -46,6 +46,8 @@ import com.stash.core.media.output.toSourceFormat
 import com.stash.core.media.streaming.PrefetchOrchestrator
 import com.stash.core.media.streaming.StashMediaSourceFactory
 import com.stash.core.media.streaming.StreamingMediaSourceFactory
+import com.stash.core.media.streaming.forThisPlayOnly
+import com.stash.core.media.streaming.usableDownload
 import com.stash.core.media.widget.skippedOne
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -455,6 +457,39 @@ class StashPlaybackService : MediaLibraryService() {
     private var likeObserverJob: Job? = null
 
     /**
+     * Keeps the playing song's item showing what its audio is: a trusted catalog's own title,
+     * artist, album and cover while that catalog's match is what is heard, the row's otherwise
+     * ([com.stash.core.media.streaming.PlayingAsKeeper]). Here, on the player, so it holds for the
+     * notification, the lock screen, the widget, a car and a Bluetooth display, with or without the
+     * app's own screen. Nothing is kept while a speaker or a browser plays (the master sits
+     * stopped) or in a Listen Together session (the song is the room's, not this queue's).
+     */
+    private val playingAsKeeper = com.stash.core.media.streaming.PlayingAsKeeper(
+        scope = serviceScope,
+        master = { crossfadeEngine?.masterPlayer?.takeIf { !isCasting && !listenTogetherController.active.value } },
+        guess = ::guessHeard,
+    )
+
+    /**
+     * What the placeholder of song [trackId] will most likely play, from what is on the phone
+     * already: the link a look-ahead resolved, else Tidal's cached match when a play would ask
+     * Tidal ([com.stash.core.media.streaming.StreamSourceRegistry.cachedCatalog]). No request, no
+     * allowance spent. Null for a downloaded song (its file plays, and its tags say what it is),
+     * for a song with no row, and when nothing is known.
+     */
+    private suspend fun guessHeard(trackId: Long): com.stash.core.media.streaming.Heard? =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val row = trackDao.getById(trackId) ?: return@withContext null
+            if (row.usableDownload(this@StashPlaybackService) != null) return@withContext null
+            // A fallback kept for one play (Tidal was busy) is not what a new play of the song takes.
+            streamUrlCache.get(trackId)?.takeIf { !it.forThisPlayOnly }
+                ?.let { return@withContext com.stash.core.media.streaming.Heard.of(it) }
+            streamResolver.cachedCatalog(row)?.let {
+                com.stash.core.media.streaming.Heard(com.stash.core.media.streaming.TidalStreamResolver.ORIGIN, it, it.coverArtUrl)
+            }
+        }
+
+    /**
      * Periodic position-poll that drives [PrefetchOrchestrator]. Started
      * when playback becomes active, cancelled when it stops or when a
      * track transition occurs (a new poll is started for the next track).
@@ -602,6 +637,16 @@ class StashPlaybackService : MediaLibraryService() {
         // where the song is, for the next song's look-ahead.
         override fun onEvents(player: Player, events: Player.Events) {
             publishPlayingSong(player)
+            // A new song, a changed queue, newly read tracks: what the song shows is checked
+            // against what its audio is. A comparison, so its own write ends here.
+            playingAsKeeper.onEvents(player, events)
+            // The same song now shown with other words (the keeper's write, or tags read from the file):
+            // Discord is otherwise told only at a transition, a pause or a seek.
+            if (events.contains(Player.EVENT_MEDIA_METADATA_CHANGED) &&
+                !events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) && !isCasting
+            ) {
+                updateDiscordPresence(player.currentMediaItem, player.isPlaying)
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -861,6 +906,8 @@ class StashPlaybackService : MediaLibraryService() {
                 cloudLinkResolver, ::cloudHttpDataSource, ::cloudAuthorizedHttpDataSource,
             ),
             cloudCopies = cloudCopyFinder,
+            // What each placeholder really opened, for what the playing song shows.
+            onSlotOpened = playingAsKeeper::onSlotOpened,
         )
         this.mediaSourceFactory = mediaSourceFactory
 
@@ -1001,7 +1048,10 @@ class StashPlaybackService : MediaLibraryService() {
                 .map { com.stash.core.model.TuningMath.isRetuned(it) }
                 .distinctUntilChanged()
                 .drop(1)
-                .collect { crossfadeEngine?.rebuildIdleOutputs() }
+                .collect { retuned ->
+                    crossfadeEngine?.rebuildIdleOutputs()
+                    if (retuned) crossfadeEngine?.masterPlayer?.let(::prepareSongReadings)
+                }
         }
 
         // The service is up — tell the repository so it (re)connects its
@@ -1299,6 +1349,7 @@ class StashPlaybackService : MediaLibraryService() {
             localSessionPlayer.follow(master)
             mediaSession?.player = localSessionPlayer
             widgetFeed?.follow(master)
+            playingAsKeeper.onMaster(master)
             if (handoff.mediaItemIndex in 0 until master.mediaItemCount) {
                 master.seekTo(handoff.mediaItemIndex, handoff.positionMs)
             }
@@ -1481,9 +1532,10 @@ class StashPlaybackService : MediaLibraryService() {
             contentId = contentId,
             url = "",
             contentType = "",
-            title = metadata.title?.toString(),
-            artist = metadata.artist?.toString(),
-            album = metadata.albumTitle?.toString(),
+            // The row's words, not a catalog's the phone's slot may show: the browser finds and plays its own audio.
+            title = com.stash.core.media.streaming.PlayingAs.rowTitle(metadata)?.toString(),
+            artist = com.stash.core.media.streaming.PlayingAs.rowArtist(metadata)?.toString(),
+            album = com.stash.core.media.streaming.PlayingAs.rowAlbum(metadata)?.toString(),
             artworkUrl = null,
             durationMs = metadata.extras?.getLong(EXTRA_TRACK_DURATION_MS, 0L) ?: 0L,
             song = song,
@@ -1735,16 +1787,22 @@ class StashPlaybackService : MediaLibraryService() {
         // depth, rate). Per player: the crossfade spare reports its next song
         // early, and only becomes "the source" once its output is audible.
         val session = renderersFactory.outputSession
-        renderersFactory.onSongReading = { reading -> onSongReading(session, reading) }
+        // Tuning: each play asks the readings book once, at its first frame, and tells what it settled on.
+        session.shift.readings = songReadings
+        session.shift.onHeld = tuningController::reportHeld
+        renderersFactory.onSongReading = { reading -> songReadings.heard(session, session.shift.held, reading) }
         // Each player normalizes its OWN song: the crossfade spare primes the
         // next song (a transition on the spare), so it fades in at that song's
         // level while the master keeps the outgoing song's.
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateSessionLoudness(session, mediaItem)
-                renderersFactory.songMonitor?.restart()
-                followSessionTuning(session, mediaItem)
-                renderersFactory.tuningMonitor?.restart()
+                prepareSongReadings(player)
+            }
+
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                // The next song may be another one now (a queue edit, shuffle).
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) prepareSongReadings(player)
             }
         })
         player.addAnalyticsListener(object : AnalyticsListener {
@@ -1929,6 +1987,9 @@ class StashPlaybackService : MediaLibraryService() {
      */
     @OptIn(UnstableApi::class)
     private fun onCrossfadeSwap(newMaster: ExoPlayer) {
+        // The spare was primed on its own copy of the slot's item, and the listener moves without an
+        // event: the new song is made to show what it plays before the session ever reads it.
+        playingAsKeeper.onMaster(newMaster)
         localSessionPlayer.follow(newMaster)
         widgetFeed?.follow(newMaster)
         listenedPlayer?.removeListener(playerListener)
@@ -2179,93 +2240,57 @@ class StashPlaybackService : MediaLibraryService() {
         }
     }
 
-    /** Each player's watch on its current song's tuning (see [followSessionTuning]). Main thread only. */
-    private val tuningWatches = HashMap<com.stash.core.media.output.OutputSession, kotlinx.coroutines.Job>()
+    // ---- Tuning: what each song reads as, known before its first frame ----
+    // Kept apart from the rest of the service: nothing below touches what is shown as playing.
 
-    /** One play of a song on one player, for true tuning. Its fields are the main thread's. */
-    private class TuningPlay(val trackId: Long?) {
-        val live = com.stash.core.media.tuning.LiveTuning()
-
-        /** The song had no stored reading when it started: it is measured as it plays. */
-        var measuredLive = false
-
-        /** This play kept its own reading on the song: the row coming back isn't news. */
-        var storedOwn = false
-        var first = true
-    }
-
-    private val tuningPlays = java.util.concurrent.ConcurrentHashMap<com.stash.core.media.output.OutputSession, TuningPlay>()
+    @Inject lateinit var streamQualityPolicy: com.stash.core.media.streaming.StreamQualityPolicy
 
     /**
-     * Keeps [session]'s tuning offset at its current song's stored reading. A song with none starts as a
-     * standard recording (0) and is measured as it plays ([onSongReading]). The row is followed, so a whole-file
-     * reading that lands while the song plays (the background pass, or "Measure again") takes over at once.
+     * The readings each play asks once, at its first frame ([com.stash.core.media.tuning.SongShiftHold]); see
+     * [com.stash.core.media.tuning.SongReadingBook] for where they come from and
+     * [com.stash.core.media.tuning.SongPieces] for what is measured ahead, and when it isn't.
      */
-    private fun followSessionTuning(
-        session: com.stash.core.media.output.OutputSession,
-        mediaItem: MediaItem?,
-    ) {
-        tuningWatches.remove(session)?.cancel()
-        session.tuningCents = 0f
-        session.tuningLive = false
-        if (mediaItem == null) {
-            tuningPlays.remove(session)
-            return
-        }
-        val trackId = mediaItem.mediaId.toLongOrNull()
-        val play = TuningPlay(trackId)
-        tuningPlays[session] = play
-        if (trackId == null) {
-            // Not a library song: nothing stored to read, nowhere to keep a reading. Measured for this play.
-            play.measuredLive = true
-            session.tuningLive = true
-            return
-        }
-        tuningWatches[session] = serviceScope.launch {
-            songTunings.observe(trackId).collect { tuning ->
-                val notMeasured = tuning is com.stash.core.model.tuning.SongTuning.NotMeasured
-                if (play.first) {
-                    play.first = false
-                    if (notMeasured) {
-                        play.measuredLive = true
-                        session.tuningLive = true
-                    } else {
-                        session.tuningCents = tuning.appliedCents
-                    }
-                } else if (!notMeasured && !(play.measuredLive && play.storedOwn)) {
-                    // A whole-file reading arrived: it is better than what the first seconds said.
-                    play.measuredLive = false
-                    session.tuningLive = false
-                    session.tuningCents = tuning.appliedCents
+    private val songReadings: com.stash.core.media.tuning.SongReadingBook by lazy {
+        val pieces = com.stash.core.media.tuning.SongPieces(
+            song = { trackId ->
+                trackDao.getById(trackId)?.let { com.stash.core.media.tuning.SongPieces.Song(it.filePath, it.durationMs.takeIf { ms -> ms > 0 }) }
+            },
+            streamOf = streamUrlCache::get,
+            streamFound = streamUrlCache.found,
+            streamingAllowed = ::streamAllowedNow,
+            dataSaver = { streamQualityPolicy.dataSaverApplies() },
+            metered = { streamQualityPolicy.isMetered() },
+            tuningOn = tuningController::isRetuned,
+            measureFile = { path, durationMs -> songTunings.measureFilePiece(path, durationMs)?.let { com.stash.core.media.tuning.SongReadingBook.Piece(it.cents, it.confidence) } },
+            measureStream = { url, durationMs -> songTunings.measureStreamPiece(url, durationMs)?.let { com.stash.core.media.tuning.SongReadingBook.Piece(it.cents, it.confidence) } },
+            measureWholeFile = { trackId -> songTunings.measureSoon(trackId) },
+        )
+        com.stash.core.media.tuning.SongReadingBook(
+            scope = serviceScope,
+            io = kotlinx.coroutines.Dispatchers.IO,
+            rowTuning = songTunings::observe,
+            notes = com.stash.core.media.tuning.SongReadingNotes(java.io.File(noBackupFilesDir, "tuning-readings.tsv")),
+            piece = pieces::measure,
+            storeOnRow = { trackId, cents, confidence ->
+                // A row that already has a measurement keeps it: the whole file's reading beats a minute's.
+                if (trackDao.getById(trackId) == null) false
+                else {
+                    trackDao.updateTuningIfUnmeasured(trackId, cents, confidence, System.currentTimeMillis())
+                    true
                 }
-            }
-        }
+            },
+            log = { android.util.Log.i("TuningMonitor", it) },
+        )
     }
 
     /**
-     * A reading of [session]'s song so far, measured as it plays (a background thread calls this).
-     * [com.stash.core.media.tuning.LiveTuning] decides whether to shift by it and whether to keep it. A song with
-     * a file on this phone isn't kept from here: the background pass measures all of it.
+     * Starts finding out what [player]'s current song and the one after it read as, so their first frames find
+     * the answer waiting. Only while music is retuned: at standard pitch nothing is asked, read or fetched.
      */
-    private fun onSongReading(
-        session: com.stash.core.media.output.OutputSession,
-        reading: com.stash.core.media.tuning.TuningMonitor.Reading,
-    ) {
-        val play = tuningPlays[session] ?: return
-        serviceScope.launch {
-            if (tuningPlays[session] !== play || !play.measuredLive) return@launch
-            val decision = play.live.on(reading)
-            decision.applyCents?.let {
-                session.tuningCents = it
-                android.util.Log.i("TuningMonitor", "song reads %+.2f c of 440 after %.0f s as it plays: shifting by that".format(java.util.Locale.US, it, reading.seconds))
-            }
-            val store = decision.store ?: return@launch
-            val trackId = play.trackId ?: return@launch
-            val row = trackDao.getById(trackId) ?: return@launch
-            if (row.filePath?.let { java.io.File(it).exists() } == true) return@launch
-            play.storedOwn = true
-            trackDao.updateTuning(trackId, store.cents, store.confidence, System.currentTimeMillis())
-        }
+    private fun prepareSongReadings(player: Player) {
+        if (!tuningController.isRetuned()) return
+        val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let(player::getMediaItemAt)
+        songReadings.prepare(listOfNotNull(player.currentMediaItem, next).map { com.stash.core.media.output.songKeyOf(it) })
     }
 
     private var lastTrackId: Long? = null
@@ -2543,9 +2568,10 @@ class StashPlaybackService : MediaLibraryService() {
     ): Long = likeTargetResolver.resolve(
         candidateId = candidateId,
         youtubeId = youtubeId,
-        title = metadata.title?.toString().orEmpty(),
-        artist = metadata.artist?.toString().orEmpty(),
-        album = metadata.albumTitle?.toString().orEmpty(),
+        // The row's words: a like names the song, not the catalog title it may be showing.
+        title = com.stash.core.media.streaming.PlayingAs.rowTitle(metadata)?.toString().orEmpty(),
+        artist = com.stash.core.media.streaming.PlayingAs.rowArtist(metadata)?.toString().orEmpty(),
+        album = com.stash.core.media.streaming.PlayingAs.rowAlbum(metadata)?.toString().orEmpty(),
         albumArtist = metadata.albumArtist?.toString().orEmpty(),
     )
 

@@ -6,6 +6,7 @@ import androidx.media3.exoplayer.audio.AudioOutput
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.equalizer.plansOf
 import com.stash.core.media.equalizer.dsp.FloatDspChain
 import io.mockk.mockk
 import io.mockk.verify
@@ -58,7 +59,8 @@ class StashAudioOutputTest {
 
     private val controller = mockk<HiResOutputController>(relaxed = true)
     private var eq = EqState()
-    private var loudness = LoudnessState(enabled = true, currentTrackGainDb = 0f)
+    /** Off: with loudness on, the limiter's delay is in every stream (the EQ tests below bring it themselves). */
+    private var loudness = LoudnessState(enabled = false)
 
     private fun sharedPlan() =
         OutputPlan(MixerDecision.Shared(MixerDecision.Reason.MODE_STANDARD), SampleFormat.FLOAT, null, null)
@@ -73,6 +75,7 @@ class StashAudioOutputTest {
         inFormat: SampleFormat,
         plan: OutputPlan,
         speed: Float = 1f,
+        dsp: FloatDspChain = FloatDspChain(plansOf { eq }, { loudness }),
     ) = StashAudioOutput(
         inner = inner,
         inFormat = inFormat,
@@ -80,7 +83,7 @@ class StashAudioOutputTest {
         channelCount = 2,
         streamSampleRate = 48_000,
         plan = plan,
-        dsp = FloatDspChain({ eq }, { loudness }),
+        dsp = dsp,
         controller = controller,
         session = OutputSession(mainPlayback = true).also { it.speed = speed },
         platformAttributes = mockk(relaxed = true),
@@ -114,7 +117,7 @@ class StashAudioOutputTest {
     }
 
     @Test fun `active EQ shapes the stream, partial writes keep exact accounting`() {
-        eq = EqState(enabled = true, preampDb = -6.0206f)
+        eq = EqState(on = true, bands = List(10) { -6.0 }) // a cut: the filters shape it, the limiter's delay comes in
         val inner = FakeOutput(capacity = 12) // 1.5 float frames per call
         val out = output(inner, SampleFormat.FLOAT, sharedPlan())
         val buf = floats(0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f)
@@ -125,12 +128,12 @@ class StashAudioOutputTest {
             assertThat(buf.position() % 8).isEqualTo(0)
         }
         assertThat(calls).isGreaterThan(0)
-        val got = inner.bytes.asBuffer()
-        assertThat(got.getFloat(0)).isWithin(1e-4f).of(0.25f)
+        // Every frame the "AudioTrack" took is accounted for: the three written and the delay's silence ahead of them.
+        assertThat(inner.bytes.size() % 8).isEqualTo(0)
     }
 
     @Test fun `bit-perfect at unity volume is the exact integer image of the source`() {
-        eq = EqState(enabled = true, gainsDb = floatArrayOf(6f, 6f, 6f, 6f, 6f)) // must be bypassed
+        eq = EqState(on = true, bands = List(10) { 6.0 }) // must be bypassed
         val inner = FakeOutput()
         val out = output(inner, SampleFormat.FLOAT, bitPerfectPlan(SampleFormat.INT24))
         out.setVolume(1f)
@@ -140,6 +143,54 @@ class StashAudioOutputTest {
         val left = (b[0].toInt() and 0xFF) or ((b[1].toInt() and 0xFF) shl 8) or (b[2].toInt() shl 16)
         assertThat(left).isEqualTo(1234567)
         assertThat(inner.lastVolume).isEqualTo(1f)
+    }
+
+    /** [frames] stereo frames of [value]. */
+    private fun frames(frames: Int, value: Float = 0.1f): ByteBuffer = floats(*FloatArray(frames * 2) { value })
+
+    @Test fun `bit-perfect never puts the limiter in - no delay, so the position is the track's`() {
+        eq = EqState(on = true, bands = List(10) { 6.0 }) // bypassed: and its limiter with it
+        val dsp = FloatDspChain(plansOf { eq }, { loudness })
+        val out = output(FakeOutput(), SampleFormat.FLOAT, bitPerfectPlan(SampleFormat.INT24), dsp = dsp)
+        repeat(20) { out.write(frames(480), 1, 0L) }
+        assertThat(dsp.latencyFrames).isEqualTo(0)
+    }
+
+    @Test fun `the EQ on from a stream's first frame - the limiter's delay is in at once, counted, and played out at the end`() {
+        eq = EqState(on = true, bands = listOf(3.0) + List(9) { 0.0 })
+        val dsp = FloatDspChain(plansOf { eq }, { loudness })
+        val inner = FakeOutput()
+        val out = output(inner, SampleFormat.FLOAT, sharedPlan(), dsp = dsp)
+        val written = 10 * 480
+        repeat(10) { out.write(frames(480), 1, 0L) }
+        val lag = dsp.latencyFrames
+        assertThat(lag).isGreaterThan(0)
+        val got = inner.bytes.asBuffer()
+        for (f in 0 until lag) assertThat(got.getFloat(f * 8)).isEqualTo(0f) // its delay of silence first
+        assertThat(got.getFloat(lag * 8)).isNotEqualTo(0f)
+        // End of stream: the frames still in the look-ahead come out, so every frame written is heard.
+        out.stop()
+        assertThat(inner.bytes.size()).isEqualTo((written + lag) * 8)
+    }
+
+    @Test fun `the EQ switched on under a playing stream - its delay comes in once, by a fade, and every frame is still played`() {
+        val dsp = FloatDspChain(plansOf { eq }, { loudness })
+        val inner = FakeOutput()
+        val out = output(inner, SampleFormat.FLOAT, sharedPlan(), dsp = dsp)
+        repeat(10) { out.write(frames(480), 1, 0L) } // the stream is playing, untouched
+        assertThat(dsp.latencyFrames).isEqualTo(0)
+        eq = EqState(on = true, bands = listOf(3.0) + List(9) { 0.0 })
+        val lags = ArrayList<Int>()
+        repeat(100) {
+            out.write(frames(480), 1, 0L)
+            lags += dsp.latencyFrames
+        }
+        // The position steps back by the look-ahead (5 ms) once, at the change: no slide, nothing after.
+        assertThat(dsp.latencyFrames).isGreaterThan(0)
+        assertThat(lags.distinct()).containsExactly(dsp.latencyFrames)
+        // End of stream: what the look-ahead holds comes out, so every frame written is heard.
+        out.stop()
+        assertThat(inner.bytes.size()).isEqualTo((110 * 480 + dsp.latencyFrames) * 8)
     }
 
     @Test fun `bit-perfect applies the player's volume itself, keeping the track at unity`() {

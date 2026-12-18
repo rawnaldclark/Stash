@@ -23,7 +23,8 @@ data class SharedCanonicalKey(val title: String, val artist: String)
  * "Moves" use `UPDATE OR IGNORE` where the table's key includes the track id (lyrics, tags, the
  * custom order, undo snapshots, cloud uploads): the row that stays keeps its own entry, and the
  * merged-away row's leftover goes with it (CASCADE, or an explicit delete where there is no foreign
- * key).
+ * key). The Google Drive backup link is the exception ([moveCloudLink]): it moves only to a row
+ * without one, and never silently drops.
  */
 @Dao
 interface DuplicateDao {
@@ -99,6 +100,38 @@ interface DuplicateDao {
     @Query("UPDATE OR IGNORE cloud_uploads SET track_id = :keeperId WHERE track_id = :loserId")
     suspend fun moveCloudUploads(loserId: Long, keeperId: Long)
 
+    /**
+     * The merged-away row's Google Drive backup link moves to the kept row, so the Drive scan still
+     * knows that copy as this song. Called only when the kept row has no link of its own
+     * ([com.stash.core.data.library.duplicates.MergeRefusal.BOTH_BACKED_UP] refuses the merge
+     * otherwise), so a plain UPDATE: a clash would fail the merge's transaction rather than drop the
+     * link the way `OR IGNORE` would.
+     */
+    @Query("UPDATE cloud_items SET track_id = :keeperId WHERE track_id = :loserId")
+    suspend fun moveCloudLink(loserId: Long, keeperId: Long)
+
+    /** The provider's id of the file [trackId] is linked to (a Drive backup, or a cloud song's own file). */
+    @Query("SELECT item_id FROM cloud_items WHERE track_id = :trackId")
+    suspend fun cloudItemIdOf(trackId: Long): String?
+
+    /**
+     * [trackId]'s upload row agrees with the backup link it just took over in a merge: DONE, on the
+     * link's account, naming the link's Drive file, session spent. Without this a row still waiting
+     * (backup's queue, "Back up N existing", a failed try) would upload the kept file as a second
+     * copy, and re-linking the song to it would orphan the first copy, which the next Drive scan
+     * would file as a new song. No row, no change.
+     */
+    @Query(
+        """
+        UPDATE cloud_uploads SET state = 'DONE',
+            account_id = (SELECT i.account_id FROM cloud_items i WHERE i.track_id = :trackId),
+            drive_file_id = (SELECT i.item_id FROM cloud_items i WHERE i.track_id = :trackId),
+            session_uri = NULL, session_size = NULL, session_md5 = NULL, error = NULL, updated_at = :now
+        WHERE track_id = :trackId AND EXISTS (SELECT 1 FROM cloud_items i WHERE i.track_id = :trackId)
+        """,
+    )
+    suspend fun uploadFollowsLink(trackId: Long, now: Long)
+
     @Query("UPDATE OR IGNORE spotify_resolution SET trackId = :keeperId WHERE trackId = :loserId")
     suspend fun moveSpotifyResolution(loserId: Long, keeperId: Long)
 
@@ -142,9 +175,24 @@ interface DuplicateDao {
     )
     suspend fun moveWaitingDownloads(loserId: Long, keeperId: Long, youtubeUrl: String?): Int
 
-    /** A cloud song's own row (a Dropbox / OneDrive file): never merged. */
+    /**
+     * Whether [trackId] has a `cloud_items` row (0 or 1): a cloud song's own file (source CLOUD,
+     * never merged), or, on a download, its Google Drive backup link.
+     */
     @Query("SELECT COUNT(*) FROM cloud_items WHERE track_id = :trackId")
     suspend fun cloudItemCount(trackId: Long): Int
+
+    @Query("SELECT track_id FROM cloud_items WHERE track_id IN (:trackIds)")
+    suspend fun linkedAmongRaw(trackIds: List<Long>): List<Long>
+
+    /** Of [trackIds], the rows with a `cloud_items` row ([cloudItemCount]), chunked for the bind cap. */
+    suspend fun linkedAmong(trackIds: List<Long>): List<Long> = trackIds.distinct().chunkedForBind { linkedAmongRaw(it) }
+
+    @Query("SELECT DISTINCT track_id FROM download_queue WHERE status = 'IN_PROGRESS' AND track_id IN (:trackIds)")
+    suspend fun downloadingAmongRaw(trackIds: List<Long>): List<Long>
+
+    /** Of [trackIds], the rows with a download running ([runningDownloadCount]), chunked for the bind cap. */
+    suspend fun downloadingAmong(trackIds: List<Long>): List<Long> = trackIds.distinct().chunkedForBind { downloadingAmongRaw(it) }
 
     // ── "Not a duplicate" ───────────────────────────────────────────────
 

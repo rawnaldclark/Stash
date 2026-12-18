@@ -1,5 +1,6 @@
 package com.stash.core.media
 
+import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -8,14 +9,18 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.prefs.RadioStartPreference
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.radio.RadioSeed
 import com.stash.core.data.radio.RadioSession
 import com.stash.core.data.radio.RadioStationGenerator
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.sync.TrackIdentityEvents
-import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.media.radio.InternetStation
+import com.stash.core.media.radio.RadioPick
+import com.stash.core.media.radio.RadioSheet
+import com.stash.core.media.radio.RadioSheetRequest
+import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrlCache
 import com.stash.core.model.PlaybackSource
@@ -28,13 +33,17 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class PlayerRepositoryRadioTest {
@@ -435,5 +444,128 @@ class PlayerRepositoryRadioTest {
 
         assertThat(items.captured.map { it.mediaId }).containsExactly("7", "105").inOrder()
         coVerify(exactly = 1) { musicRepository.ensureTrackPersisted(any()) }
+    }
+
+    // -- A radio button: the sheet, or with "Start radio right away" on, the station at once -------------------------
+
+    /**
+     * The player as the app builds it for a radio button: the sheet's holder and the saved switch. Its own start-up
+     * work runs first, on relaxed stores (as PlayerRepositoryAutoplayRadioTest's does), with the service up so the
+     * controller stays.
+     */
+    private fun pressablePlayer(startsAtOnce: Boolean, sheet: RadioSheet): PlayerRepositoryImpl = PlayerRepositoryImpl(
+        context = ApplicationProvider.getApplicationContext(),
+        playbackStateStore = playbackStateStore,
+        musicRepository = mockk(relaxed = true) { every { trackDeletions } returns MutableSharedFlow() },
+        streamingPreference = streamingPreference,
+        streamResolver = mockk(relaxed = true),
+        streamUrlCache = mockk<StreamUrlCache>(relaxUnitFun = true).also { every { it.get(any()) } returns null },
+        connectivity = connectivity,
+        trackDao = trackDao,
+        playbackResumer = PlaybackResumer(playbackStateStore, trackDao),
+        radioEngines = radioEngines(radioGenerator),
+        trackIdentityEvents = trackIdentityEvents,
+        playbackSessionBus = PlaybackSessionBus().apply { onServiceCreated() },
+        radioSheet = sheet,
+        radioStartPreference = object : RadioStartPreference {
+            override val atOnce = flowOf(startsAtOnce)
+            override suspend fun setAtOnce(on: Boolean) = Unit
+        },
+    ).also {
+        it.controllerDeferred = controller
+        runMain()
+        it.controllerDeferred = controller
+    }
+
+    /** The player's coroutines run on the main looper: this runs what a press queued there (no clock, no thread). */
+    private fun runMain() = shadowOf(Looper.getMainLooper()).idle()
+
+    private val pressed = RadioPick.Song("Alison", "Slowdive", ytVideoId = "v1")
+
+    @Test fun `a radio button opens the sheet when Start radio right away is off`() = runTest {
+        val sheet = RadioSheet()
+        val player = pressablePlayer(startsAtOnce = false, sheet = sheet)
+
+        player.requestRadio(pressed, keepCurrent = true)
+        runMain()
+
+        assertThat(sheet.request.value).isEqualTo(RadioSheetRequest(pressed, keepCurrent = true))
+        coVerify(exactly = 0) { radioGenerator.start(any()) }
+    }
+
+    @Test fun `with Start radio right away on, a radio button starts the station at once and opens no sheet`() = runTest {
+        val sheet = RadioSheet()
+        val player = pressablePlayer(startsAtOnce = true, sheet = sheet)
+        coEvery { radioGenerator.start(any()) } returns (mockk<RadioSession>(relaxed = true) to listOf(track(1), track(2)))
+
+        player.requestRadio(pressed, keepCurrent = false)
+        runMain()
+
+        coVerify(exactly = 1) { radioGenerator.start(RadioSeed.Song("Alison", "Slowdive", "v1")) }
+        verify { controller.setMediaItems(any<List<MediaItem>>(), 0, 0L) }
+        assertThat(player.radioSeedLabel.value).isEqualTo("Alison")
+        assertThat(sheet.request.value).isNull()
+        assertThat(player.radioStarting.value).isFalse()
+    }
+
+    @Test fun `a station that didn't start is told in a toast, in the sheet's own words`() = runTest {
+        val player = pressablePlayer(startsAtOnce = true, sheet = RadioSheet())
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val messages = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { player.userMessages.collect { messages += it } }
+
+        coEvery { streamingPreference.current() } returns false // Download mode plays only what is on the phone
+        player.requestRadio(pressed, keepCurrent = false)
+        runMain()
+        coEvery { streamingPreference.current() } returns true
+        coEvery { radioGenerator.start(any()) } returns (mockk<RadioSession>(relaxed = true) to emptyList())
+        player.requestRadio(pressed, keepCurrent = false)
+        runMain()
+
+        assertThat(messages).containsExactly(
+            context.getString(R.string.radio_failed_download_mode),
+            context.getString(R.string.radio_failed_no_station),
+        ).inOrder()
+    }
+
+    @Test fun `with Start radio right away on, a playlist still opens the sheet`() = runTest {
+        val sheet = RadioSheet()
+        val player = pressablePlayer(startsAtOnce = true, sheet = sheet)
+        val playlist = RadioPick.Playlist(3L, "Shoegaze")
+
+        player.requestRadio(playlist, keepCurrent = false)
+        runMain()
+
+        assertThat(sheet.request.value).isEqualTo(RadioSheetRequest(playlist))
+        coVerify(exactly = 0) { radioGenerator.start(any()) }
+    }
+
+    @Test fun `presses while the station is built do nothing, and it shows as starting`() = runTest {
+        val sheet = RadioSheet()
+        val player = pressablePlayer(startsAtOnce = true, sheet = sheet)
+        val built = CompletableDeferred<Pair<RadioSession, List<Track>>>()
+        coEvery { radioGenerator.start(any()) } coAnswers { built.await() }
+
+        player.requestRadio(pressed, keepCurrent = false)
+        runMain()
+        assertThat(player.radioStarting.value).isTrue()
+        player.requestRadio(RadioPick.Artist("Slowdive"), keepCurrent = false)
+        runMain()
+        built.complete(mockk<RadioSession>(relaxed = true) to listOf(track(1)))
+        runMain()
+
+        coVerify(exactly = 1) { radioGenerator.start(any()) }
+        assertThat(sheet.request.value).isNull()
+        assertThat(player.radioStarting.value).isFalse()
+    }
+
+    @Test fun `the sheet opens by itself whatever the switch says`() = runTest {
+        val sheet = RadioSheet()
+        val player = pressablePlayer(startsAtOnce = true, sheet = sheet)
+
+        player.openRadioSheet(pressed, keepCurrent = true)
+
+        assertThat(sheet.request.value).isEqualTo(RadioSheetRequest(pressed, keepCurrent = true))
+        coVerify(exactly = 0) { radioGenerator.start(any()) }
     }
 }

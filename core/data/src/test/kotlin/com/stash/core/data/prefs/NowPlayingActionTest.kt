@@ -49,6 +49,23 @@ class NowPlayingActionTest {
         assertEquals(setOf(NowPlayingAction.RADIO, NowPlayingAction.SHARE), NowPlayingAction.parsePins(setOf("RADIO", "SHARE")))
     }
 
+    // ── View Artist ──────────────────────────────────────────────────────────────────────────
+
+    @Test fun `View Artist is saved by its name and sits next to View Album`() {
+        assertEquals(setOf(NowPlayingAction.VIEW_ARTIST, NowPlayingAction.SHARE), NowPlayingAction.parsePins(setOf("VIEW_ARTIST", "SHARE")))
+        val entries = NowPlayingAction.entries
+        assertEquals(entries.indexOf(NowPlayingAction.VIEW_ALBUM) + 1, entries.indexOf(NowPlayingAction.VIEW_ARTIST))
+        assertEquals(false, NowPlayingAction.VIEW_ARTIST in NowPlayingAction.DefaultPins)
+    }
+
+    @Test fun `every action saved before View Artist existed still reads back`() {
+        val before = listOf(
+            "CAST", "RADIO", "LYRICS", "QUEUE", "LISTEN_TOGETHER", "GO_LIVE", "SAVE_TO_PLAYLIST", "SHARE",
+            "POST_TO_COMMUNITY", "VIEW_ALBUM", "PLAYBACK_SPEED", "STREAM_QUALITY", "DOWNLOAD", "FLAG_WRONG_MATCH",
+        )
+        before.forEach { name -> assertEquals(name, NowPlayingAction.parsePins(setOf(name)).single().name) }
+    }
+
     @Test fun `Cast pins like any action and counts toward the cap`() {
         val four = setOf(NowPlayingAction.RADIO, NowPlayingAction.QUEUE, NowPlayingAction.LYRICS, NowPlayingAction.SHARE)
         val five = NowPlayingAction.togglePin(four, NowPlayingAction.CAST)

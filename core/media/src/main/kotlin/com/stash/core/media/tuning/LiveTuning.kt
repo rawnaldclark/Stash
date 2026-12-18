@@ -1,76 +1,45 @@
 package com.stash.core.media.tuning
 
-import kotlin.math.abs
-
 /**
- * The rule for a song heard for the first time, measured while it plays (true tuning, spec 2026-11-21, decision 2):
- * when a reading of the song so far is good enough to shift by, when a later one replaces it, and when it is worth
- * keeping for the next play. One per play of a song; fed each reading of [TuningMonitor] on the song's own audio,
- * before the pitch stage.
+ * What to keep of a song measured while it plays, for its next play. One per play of a song; fed each reading of
+ * [TuningMonitor] on the song's own audio, before the pitch stage.
+ *
+ * Nothing here changes the play that is running: a song's shift is fixed at its first frame and held to its last
+ * ([SongShiftHold]). Before 2026-12-14 the first confident reading was shifted to at once, twelve seconds or more
+ * into the song, and that was the pitch moving mid-song.
  *
  * Real songs set the numbers (TuningCorpusReport, "how soon the reading settles"): most read within 1.5 cents of
  * their whole-song tuning after 12 to 20 seconds, but an intro can sit somewhere else, and a few are 8 to 19 cents
- * out until later. So the first confident reading is used, and the song goes on being measured: a reading that
- * has moved is followed, and only one that rests on a minute of audio is kept.
+ * out until later. So only a reading that rests on a minute of the song is kept, once.
  */
 class LiveTuning {
 
-    /**
-     * @param applyCents the song's offset to shift by from now on, or null to leave playback as it is.
-     * @param store a reading to keep on the song for its next play, or null.
-     */
-    data class Decision(val applyCents: Float?, val store: Stored?)
-
+    /** A reading to keep on the song. */
     data class Stored(val cents: Float, val confidence: Float)
 
-    /** What playback is shifting by, once a reading was good enough; null before. */
-    var appliedCents: Float? = null
-        private set
-    private var appliedConfidence = 0f
     private var stored = false
 
-    fun on(reading: TuningMonitor.Reading): Decision {
-        var apply: Float? = null
-        val bar = if (appliedCents == null) FIRST_CONFIDENCE else LATER_CONFIDENCE
-        if (reading.confidence >= bar && reading.seconds >= FIRST_SECONDS) {
-            val cents = reading.cents.toFloat()
-            val held = appliedCents
-            if (held == null || apart(cents, held) > MOVE_CENTS) {
-                appliedCents = cents
-                appliedConfidence = reading.confidence.toFloat()
-                apply = cents
-            }
+    /** [reading] of the song so far: what to keep of it, or null (too early, not sure enough, or already kept). */
+    fun on(reading: TuningMonitor.Reading): Stored? {
+        if (stored) return null
+        val keep = when {
+            reading.seconds >= STORE_SECONDS && reading.confidence >= STORE_CONFIDENCE -> true
+            // Two minutes in and still not sure: kept as it reads (speech and drums as "nothing to read"), so the
+            // next play doesn't measure again.
+            reading.seconds >= LAST_CALL_SECONDS -> true
+            else -> false
         }
-
-        var store: Stored? = null
-        val held = appliedCents
-        if (held != null && reading.seconds >= STORE_SECONDS && (apply != null || !stored)) {
-            store = Stored(held, appliedConfidence)
-        } else if (held == null && !stored && reading.seconds >= NO_PITCH_SECONDS && !reading.measured) {
-            // Two minutes in and nothing to read: speech, drums. Kept, so the next play doesn't say "measuring".
-            store = Stored(reading.cents.toFloat(), reading.confidence.toFloat())
-        }
-        if (store != null) stored = true
-        return Decision(apply, store)
-    }
-
-    /** The distance between two offsets round the 100-cent circle. */
-    private fun apart(a: Float, b: Float): Float {
-        val d = abs(a - b) % 100f
-        return if (d > 50f) 100f - d else d
+        if (!keep) return null
+        stored = true
+        return Stored(reading.cents.toFloat(), reading.confidence.toFloat())
     }
 
     companion object {
-        /** The first reading to shift by must be this sure and rest on this much audio. */
-        const val FIRST_CONFIDENCE = 0.7
-        const val FIRST_SECONDS = 12.0
-
-        /** A later reading replaces it when it has moved this far, and is at least this sure. */
-        const val MOVE_CENTS = 3f
-        const val LATER_CONFIDENCE = 0.5
-
-        /** A reading is kept for the next play once it rests on this much of the song. */
+        /** A reading is kept once it rests on this much of the song, and is this sure. */
         const val STORE_SECONDS = 60.0
-        const val NO_PITCH_SECONDS = 120.0
+        const val STORE_CONFIDENCE = 0.5
+
+        /** Whatever a song reads as after this long is kept, sure or not. */
+        const val LAST_CALL_SECONDS = 120.0
     }
 }

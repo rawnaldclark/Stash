@@ -44,15 +44,23 @@ function isoTime(value) {
  * (`is_public: false`) is listed as "Anonymous" with no message: the list is public (every Stash install's Home
  * ticker, and `Access-Control-Allow-Origin: *`), so their name and message are never stored at all.
  */
+/**
+ * `text` on one line: every run of spaces, line breaks, tabs and other control characters becomes one space, ends
+ * trimmed.
+ * The apps' ticker is a single line of text. A line break in one donor's message (Ko-fi lets them type one) put
+ * every supporter after it on a second line the Android app never draws: its tape ran blank for most of the loop.
+ */
+export const oneLine = (text) => String(text ?? "").replace(/[\s\u0085\p{Cc}]+/gu, " ").trim();
+
 export function supporterEntry(payload, now = new Date()) {
     const isPublic = payload.is_public !== false;
     // Ko-fi's `amount` is in the donation's own currency: a ¥1000 tip used to show as "$1000". Converted like the
     // goal is (src/access.js); a currency with no known rate shows 0 rather than a wrong dollar figure.
     const cents = toUsdCents(payload.amount, payload.currency);
     return {
-        name: (isPublic && payload.from_name ? payload.from_name : "Anonymous").slice(0, 40),
+        name: (oneLine(isPublic ? payload.from_name : "") || "Anonymous").slice(0, 40),
         amountUsd: cents === null ? 0 : Math.floor(cents / 100),
-        message: (isPublic ? payload.message || "" : "").slice(0, 280),
+        message: oneLine(isPublic ? payload.message : "").slice(0, 280),
         timestamp: payload.timestamp || now.toISOString(),
     };
 }

@@ -38,9 +38,13 @@ import java.nio.ByteOrder
  * 440 Hz, float in and out) the buffer goes straight to the AudioTrack,
  * untouched and uncopied.
  *
- * Frame accounting is exact (see [ConvertingWriter]). Only Tuning adds latency
- * (its pitch stage delays the audio by 200 ms, frames still 1:1), and only
- * while it is in the path, so this stage owns the consequences:
+ * Frame accounting is exact (see [ConvertingWriter]). Tuning adds latency (its
+ * pitch stage delays the audio by 200 ms, frames still 1:1), and so does the
+ * limiter's look-ahead (5 ms) while the settings want it (a curve that shapes
+ * the sound, loudness normalization on): in from a stream's first frame, the
+ * same for every song, and moved under a playing song only by a change of
+ * setting, with a crossfade ([com.stash.core.media.equalizer.dsp.GuardStage]);
+ * only while they are in the path, so this stage owns the consequences:
  * - [getPositionUs] reports what is being heard, not what was written, so
  *   lyrics and Listen Together's drift measurement stay in time;
  * - [stop] (end of stream) feeds the stage that much silence so the last
@@ -48,7 +52,10 @@ import java.nio.ByteOrder
  *   the position reaches what it wrote: without the tail the queue's last
  *   song would never end);
  * - Tuning switched on or off mid-stream rebuilds the stream at its current
- *   position ([requestReplan]), since its delay can't change without a jump.
+ *   position ([requestReplan]), since its delay can't change without a jump;
+ * - a stream's first frame is held back, briefly and without blocking, while
+ *   its song's tuning reading is on its way ([write]), so the song starts at
+ *   the pitch it keeps.
  * Otherwise position, gapless and end-of-stream behave as without us. The
  * AudioTrack's own buffer is kept at Media3's 1x size up to 2x speed
  * ([TrackBufferSizing]).
@@ -167,6 +174,15 @@ class StashAudioOutput(
         if (dsp.tuningEngaged != tuningWantedHere()) {
             if (framesWritten == 0L) dsp.engageTuning(!dsp.tuningEngaged) else if (playing) replanRequested = true
         }
+        // A retuned song is shifted by one amount from its first frame to its last. While that amount is
+        // still being looked up (its row read, a piece of it measured), nothing of the stream is written yet:
+        // "not taken" here is what a full AudioTrack answers, and DefaultAudioSink offers the same buffer again
+        // on the player's next pass. The wait is bounded (SongShiftHold.START_WAIT_MS) and only where the
+        // frame would follow silence anyway: a stream's first, or the next song's after the player ran dry
+        // waiting for it (a stream found late). Never mid-song, never at a gapless join.
+        if (dsp.tuningEngaged && !bitPerfect && !stopping && !session.shift.isSettled()) {
+            if ((framesWritten == 0L || ranDry()) && !session.shift.readyToStart()) return false
+        }
         // DefaultAudioSink only treats the error as recoverable once audio has
         // been written; before that it would be fatal, so wait one buffer.
         if (replanRequested && framesWritten > 0 && playing) {
@@ -189,8 +205,21 @@ class StashAudioOutput(
             )
         }
         framesWritten += (buffer.position() - before) / inFrameSize
+        // Frames went out without the chain: the stream has started, so a limiter wanted later fades its delay in.
+        if (!dspOn && buffer.position() > before) dsp.bypassed()
         publishTuning()
         return handled
+    }
+
+    /**
+     * True when the AudioTrack has played all it was given: the listener hears silence, so the next frame
+     * needn't follow at once. (What Tuning's stage still holds of the last song comes out with the next frames.)
+     */
+    private fun ranDry(): Boolean {
+        val handedOver = framesWritten - dsp.latencyFrames
+        if (handedOver <= 0) return true
+        val played = super.getPositionUs()
+        return played >= handedOver * 1_000_000L / streamSampleRate - RAN_DRY_SLACK_US
     }
 
     /** Tells the controller when what this stream is retuned to changed (the signal path says it). */
@@ -290,7 +319,7 @@ class StashAudioOutput(
         val done = try {
             writer.write(
                 t,
-                process = { samples, frames -> dsp.process(samples, frames) },
+                process = { samples, frames -> dsp.process(samples, frames, tail = true) },
                 sink = { out -> inner.write(out, 1, lastPresentationTimeUs) },
             )
         } catch (e: Exception) {
@@ -316,6 +345,9 @@ class StashAudioOutput(
 
     private companion object {
         const val TAG = "StashAudioOutput"
+
+        /** [ranDry] calls the AudioTrack empty this close to its end: one player pass, nothing a listener hears as a gap. */
+        const val RAN_DRY_SLACK_US = 20_000L
     }
 
     /** What this stream looks like right now, for the signal path. */

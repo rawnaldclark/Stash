@@ -64,6 +64,23 @@ interface MirrorDao {
     )
     suspend fun likes(): List<LikedRow>
 
+    /**
+     * The services whose Liked Songs list this phone syncs (sync-v1 §7.1 rule 7, `owns`): one row per Spotify, YouTube Music or
+     * SoundCloud Liked Songs playlist here, as `spotify`, `youtube`, `soundcloud` (another source is left out). The same lists, read
+     * the same way, as [likes] and [WebLibraryExportDao.likePlaces] read: a list here, active or not, is one this phone speaks for.
+     */
+    @Query(
+        """
+        SELECT DISTINCT CASE
+            WHEN p.source = 'SPOTIFY' THEN 'spotify'
+            WHEN p.source = 'YOUTUBE' THEN 'youtube'
+            ELSE 'soundcloud'
+        END AS place
+        FROM playlists p WHERE p.type = 'LIKED_SONGS' AND p.source IN ('SPOTIFY', 'YOUTUBE', 'SOUNDCLOUD')
+        """,
+    )
+    suspend fun likeServices(): List<String>
+
     /** This phone's own plays (never one from another device) that started at or after [since], newest first. */
     @Query(
         """
@@ -191,10 +208,19 @@ interface MirrorDao {
 
     // ------------------------------------------------------------------------------------- the change signal's cheap digests
 
-    /** Likes: how many and the newest like time (a like or an unlike moves one of them). */
+    /**
+     * Likes: how many and the newest like time (a like or an unlike moves one of them), and where they are liked (sync-v1 §7.1,
+     * `likedOn`): how many are Stash likes, and the songs on each Liked Songs list. A heart taken off a song still on Spotify, or a
+     * hearted song a Spotify sync adds to its list, changes no like but changes what the mirror sends.
+     */
     @Query(
         """
-        SELECT COUNT(*) || ':' || COALESCE(SUM(t.id), 0) || ':' || COALESCE(MAX(t.stash_liked_at), 0) FROM tracks t
+        SELECT COUNT(*) || ':' || COALESCE(SUM(t.id), 0) || ':' || COALESCE(MAX(t.stash_liked_at), 0) || ':' || COUNT(t.stash_liked_at)
+          || ':' || (
+            SELECT COUNT(*) || '/' || COALESCE(SUM(pt.track_id), 0) FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id
+            WHERE pt.removed_at IS NULL AND p.type IN ('LIKED_SONGS', 'STASH_LIKED')
+          )
+        FROM tracks t
         WHERE t.stash_liked_at IS NOT NULL OR EXISTS (
             SELECT 1 FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id
             WHERE pt.track_id = t.id AND pt.removed_at IS NULL AND p.type IN ('LIKED_SONGS', 'STASH_LIKED')

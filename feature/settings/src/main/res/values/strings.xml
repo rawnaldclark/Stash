@@ -653,6 +653,12 @@
     <string name="settings_radio_engine_stash_desc">Artists near what you started from, past the obvious ones, and nothing you heard lately. Works without a YouTube Music account.</string>
     <string name="settings_radio_engine_classic">Stash Classic</string>
     <string name="settings_radio_engine_classic_desc">The first Stash radio: the closest artists\' best-known songs, with the one you started from every other song.</string>
+    <!-- A switch: a radio button starts the station at once instead of opening the Start a radio sheet -->
+    <string name="settings_radio_start_at_once_title">Start radio right away</string>
+    <string name="settings_radio_start_at_once_desc">Skip the radio sheet and use your saved engine and reach. Radio options in Now Playing still opens it.</string>
+    <!-- How far a Stash station goes from what it starts from; its choices are Close, Mixed and Far out -->
+    <string name="settings_radio_reach_title">Radio reach</string>
+    <string name="settings_radio_reach_desc">How far a station goes from what it starts from</string>
     <string name="settings_crossfade_title">Crossfade</string>
     <string name="settings_crossfade_desc">Blend into the next song. Skips still cut.</string>
     <!-- Settings > Playback, last line. Stash follows Android's Battery Saver on its own; there is no Stash switch for it. -->
@@ -1101,6 +1107,11 @@
         <item quantity="one">%1$d pair with different version words is left out: only you can tell those apart.</item>
         <item quantity="other">%1$d pairs with different version words are left out: only you can tell those apart.</item>
     </plurals>
+    <!-- In the Merge all question: pairs that can't be merged right now; each of their cards has a line saying why. -->
+    <plurals name="settings_duplicates_merge_all_cant_merge">
+        <item quantity="one">%1$d pair that can\'t be merged now is left out. Its card says why.</item>
+        <item quantity="other">%1$d pairs that can\'t be merged now are left out. Each card says why.</item>
+    </plurals>
     <string name="settings_duplicates_merge_all_yes">Merge all</string>
     <string name="settings_duplicates_merge_all_progress">Merging %1$d of %2$d</string>
     <string name="settings_duplicates_merge_all_stop">Stop</string>
@@ -1110,6 +1121,12 @@
     </plurals>
     <string name="settings_duplicates_merge_all_done_some_failed">Merged %1$d. %2$d couldn\'t be merged.</string>
     <string name="settings_duplicates_merge_all_stopped">Stopped. Merged %1$d.</string>
+    <string name="settings_duplicates_merge_all_stopped_some_failed">Stopped. Merged %1$d. %2$d couldn\'t be merged.</string>
+    <!-- Why a pair is still listed: a line on its card, and after Merge all, following "Merged 40. 4 couldn't be merged." Each is a whole sentence. -->
+    <string name="settings_duplicates_why_backed_up_twice">Both are backed up to Google Drive as separate files, so they can\'t be merged.</string>
+    <string name="settings_duplicates_why_downloading">A download is still running. Try again when it\'s done.</string>
+    <string name="settings_duplicates_why_changed">A song changed since the list was read.</string>
+    <string name="settings_duplicates_why_error">Something went wrong while merging.</string>
     <string name="settings_library_health_section_lyrics">Lyrics</string>
     <string name="settings_library_health_fetch_lyrics_title">Fetch lyrics</string>
     <string name="settings_library_health_fetch_lyrics_queued_desc">Queued, waiting for a suitable connection. Tap to start now on any network.</string>
@@ -1154,6 +1171,62 @@
     <string name="settings_equalizer_preset_classical">Classical</string>
     <string name="settings_equalizer_save_preset_dialog_title">Save Preset</string>
     <string name="settings_equalizer_preset_name_label">Preset name</string>
+
+    <!-- The Sound sheet (equalizer B, spec 2026-12-16): over Now Playing and from Settings > Audio & Quality > Equalizer. -->
+    <string name="sound_title">Sound</string>
+    <string name="sound_close">Close</string>
+    <!-- The row of look chips (built-in looks, then the listener's saved ones). Read by TalkBack. -->
+    <string name="sound_looks">Looks</string>
+    <string name="sound_look_flat">Flat</string>
+    <string name="sound_look_bass">Bass</string>
+    <string name="sound_look_warm">Warm</string>
+    <string name="sound_look_bright">Bright</string>
+    <string name="sound_look_vocal">Vocal</string>
+    <string name="sound_look_quiet">Quiet listening</string>
+    <string name="sound_off">Equalizer off. You hear the song as it was made.</string>
+    <!-- %1$s is a USB DAC's name, e.g. "FiiO KA3". -->
+    <string name="sound_off_bit_perfect">Equalizer off. Bit-perfect to %1$s.</string>
+    <string name="sound_comparing">Without the equalizer, at the same loudness</string>
+    <string name="sound_compare">Hold to compare</string>
+    <!-- Over the curve while "Hold to compare" is held. -->
+    <string name="sound_compare_pill">EQ off · same loudness</string>
+    <string name="sound_comparing_state">Comparing</string>
+    <string name="sound_reset">Reset</string>
+    <string name="sound_save_look">Save as look</string>
+    <!-- On the save button while a saved look is chosen. %1$s is the look's name. -->
+    <string name="sound_saved_as">Saved as %1$s</string>
+    <string name="sound_bass">Bass</string>
+    <string name="sound_treble">Treble</string>
+    <!-- A gain, e.g. "+2 dB", "−0.5 dB", "0 dB". %1$s is the signed number. -->
+    <string name="sound_db">%1$s dB</string>
+    <string name="sound_axis_db">dB</string>
+    <string name="sound_axis_hz">Hz</string>
+    <!-- A band's frequency for TalkBack and the drag bubble: "125 Hz", "1 kHz". -->
+    <string name="sound_band_hz">%1$s Hz</string>
+    <string name="sound_band_khz">%1$s kHz</string>
+    <string name="sound_save_title">Save as look</string>
+    <string name="sound_rename_title">Rename look</string>
+    <string name="sound_look_name">Name</string>
+    <string name="sound_save">Save</string>
+    <string name="sound_rename">Rename</string>
+    <string name="sound_delete">Delete</string>
+    <string name="sound_cancel">Cancel</string>
+    <!-- %1$d is the most looks one can save (12). -->
+    <string name="sound_looks_full">You have %1$d saved looks. Delete one (press and hold it) to save another.</string>
+    <!-- %1$s is the cast receiver's name, e.g. "Living room TV". -->
+    <string name="sound_cast_title">Casting to %1$s</string>
+    <string name="sound_cast_body">The equalizer can\'t change this cast: the device plays the music itself. It comes back when you stop casting.</string>
+    <!-- %1$s is a USB DAC's name, e.g. "FiiO KA3". -->
+    <string name="sound_dac_line">%1$s (USB DAC)</string>
+    <string name="sound_bit_perfect">Bit-perfect</string>
+    <string name="sound_not_bit_perfect">Not bit-perfect</string>
+    <string name="sound_dac_title">Use the equalizer on this DAC?</string>
+    <!-- %1$s is a USB DAC's name, e.g. "FiiO KA3". -->
+    <string name="sound_dac_body">%1$s can play your songs bit-perfect. With the equalizer on, Stash shapes the sound first, so it won\'t be bit-perfect.</string>
+    <string name="sound_dac_note">Stash asks once for each DAC. You can change it later in Sound.</string>
+    <string name="sound_dac_use">Use equalizer</string>
+    <string name="sound_dac_keep">Keep bit-perfect</string>
+    <string name="settings_loudness_title">Loudness normalization</string>
 
     <!-- Settings > Link Stash on the Web -->
     <string name="settings_web_link_remove_device_title">Remove %s?</string>

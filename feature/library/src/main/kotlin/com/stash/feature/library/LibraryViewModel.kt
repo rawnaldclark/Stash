@@ -14,7 +14,6 @@ import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.sync.FlacUpgradeEnqueuer
 import com.stash.core.media.PlayerRepository
-import com.stash.core.model.AlbumNavTarget
 import com.stash.core.model.MusicSource
 import com.stash.core.model.PlaylistType
 import com.stash.data.download.files.LocalImportCoordinator
@@ -108,7 +107,6 @@ class LibraryViewModel @Inject constructor(
     private val playlistImageHelper: PlaylistImageHelper,
     private val localImportCoordinator: LocalImportCoordinator,
     private val streamingPreference: StreamingPreference,
-    private val ytMusicApiClient: com.stash.data.ytmusic.YTMusicApiClient,
     private val flacUpgradeEnqueuer: FlacUpgradeEnqueuer,
     private val libraryPreferencesStore: LibraryPreferencesStore,
     private val libraryDeepLinkController: com.stash.core.data.navigation.LibraryDeepLinkController,
@@ -204,7 +202,7 @@ class LibraryViewModel @Inject constructor(
     // persisted (now-stale) value. Set synchronously in the setter —
     // by the time the async read's continuation resumes, this is
     // already true if the user acted first.
-    @Volatile private var sortOrderUserSet = false
+    @Volatile private var sortsUserSet = emptySet<LibraryTab>()
     @Volatile private var sourceFilterUserSet = false
 
     init {
@@ -215,16 +213,16 @@ class LibraryViewModel @Inject constructor(
         // hardcoded defaults for one frame — same tolerated flash pattern as
         // NowPlayingViewModel.ambientAnimationEnabled starting null.
         viewModelScope.launch {
-            val sort = libraryPreferencesStore.getSortOrder()
+            val sorts = libraryPreferencesStore.loadLibrarySorts()
             val filter = libraryPreferencesStore.getSourceFilter()
             _controls.update {
                 it.copy(
-                    sortOrder = if (sortOrderUserSet) it.sortOrder else sort,
+                    sorts = sorts.keeping(it.sorts, sortsUserSet),
                     sourceFilter = if (sourceFilterUserSet) it.sourceFilter else filter,
                 )
             }
             // Cold start with Genre saved: the screen's first "shown" may have come before this read.
-            if (!sortOrderUserSet && sort == SortOrder.GENRE) onGenreSortOpened()
+            if (LibraryTab.TRACKS !in sortsUserSet && sorts.songs == SortOrder.GENRE) onGenreSortOpened()
         }
     }
 
@@ -364,11 +362,17 @@ class LibraryViewModel @Inject constructor(
      * The Artists tab's cards, each counting what its artist page lists ([buildArtistCards]).
      * Built here, not in the [uiState] pipeline, so typing a search or switching tabs doesn't
      * redo the credit index; and only when the DAO rows actually change (every tracks write
-     * re-runs the query, a play count included).
+     * re-runs the query, a play count included). The rows' plays change on every listen, and only
+     * Most played and Recently played read them: under any other Artists sort a listen leaves the
+     * cards as they are ([samePairsApartFromPlays]); switching to one of the two reads them afresh.
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val artistCards: Flow<List<ArtistInfo>> = combine(
-        musicRepository.getAllArtists()
-            .distinctUntilChanged()
+        _controls.map { it.sorts.artists.readsPlays }.distinctUntilChanged()
+            .flatMapLatest { plays ->
+                val pairs = musicRepository.getAllArtists()
+                if (plays) pairs.distinctUntilChanged() else pairs.distinctUntilChanged(::samePairsApartFromPlays)
+            }
             .map { buildArtistCards(it) },
         artistImageDao.observeAll().distinctUntilChanged(),
     ) { cards, images ->
@@ -421,7 +425,7 @@ class LibraryViewModel @Inject constructor(
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val genreGrouping: Flow<ArtistGenreIndex?> = artistGenreRepository?.let { repository ->
-        _controls.map { it.sortOrder == SortOrder.GENRE }
+        _controls.map { it.sorts.songs == SortOrder.GENRE }
             .distinctUntilChanged()
             .flatMapLatest { genreSort ->
                 if (genreSort) {
@@ -497,48 +501,12 @@ class LibraryViewModel @Inject constructor(
                     || it.artist.lowercase().contains(query)
         }
 
-        // -- Apply sort order --
-        val sortedTracks = when (controls.sortOrder) {
-            // Already newest first: both library queries ORDER BY date_added DESC, and the filters
-            // above keep that order. Sorting 80k songs again on every emission was pure churn.
-            // Genre: the section grouping is a later stage ([genreGrouping]); this is its fallback order.
-            SortOrder.RECENT, SortOrder.GENRE -> filteredTracks
-            SortOrder.ALPHABETICAL -> filteredTracks.sortedWith(compareBy(alphabeticalOrder) { it.title })
-            SortOrder.MOST_PLAYED -> filteredTracks.sortedByDescending { it.playCount }
-            SortOrder.DURATION -> filteredTracks.sortedByDescending { it.durationMs }
-        }
-        val sortedPlaylists = when (controls.sortOrder) {
-            // RECENT uses date_added (stable across syncs) not last_synced
-            // — the latter reshuffles the list every sync run. See
-            // PlaylistEntity.dateAdded + migration v12→v13 (issue #13).
-            SortOrder.RECENT, SortOrder.GENRE -> filteredPlaylists.sortedByDescending { it.dateAdded }
-            SortOrder.ALPHABETICAL -> filteredPlaylists.sortedWith(compareBy(alphabeticalOrder) { it.name })
-            // Playlists don't track a per-playlist play_count; use
-            // trackCount as the most-relevant "size" signal so this
-            // chip produces a visible ordering change instead of a
-            // silent no-op.
-            SortOrder.MOST_PLAYED -> filteredPlaylists.sortedByDescending { it.trackCount }
-            // Playlists have no duration — fall back to the RECENT ordering.
-            SortOrder.DURATION -> filteredPlaylists.sortedByDescending { it.dateAdded }
-        }.let { sorted ->
-            val (pinned, rest) = sorted.partition { it.pinned }
-            pinned.sortedBy { it.name.lowercase() } + rest
-        }
-        // Sort artists/albums — default by track count descending (most tracks first)
-        val sortedArtists = when (controls.sortOrder) {
-            SortOrder.RECENT, SortOrder.GENRE -> filteredArtists.sortedByDescending { it.trackCount }
-            SortOrder.ALPHABETICAL -> filteredArtists.sortedWith(compareBy(alphabeticalOrder) { it.name })
-            SortOrder.MOST_PLAYED -> filteredArtists.sortedByDescending { it.trackCount }
-            SortOrder.DURATION -> filteredArtists.sortedByDescending { it.totalDurationMs }
-        }
-        val sortedAlbums = when (controls.sortOrder) {
-            // A saved album has a real date: the newest saved first.
-            SortOrder.RECENT, SortOrder.GENRE -> filteredAlbums.sortedByDescending { it.dateAdded }
-            SortOrder.ALPHABETICAL -> filteredAlbums.sortedWith(compareBy(alphabeticalOrder) { it.name })
-            // Albums carry no play count or duration — the longest tracklist first.
-            SortOrder.MOST_PLAYED -> filteredAlbums.sortedByDescending { it.trackCount }
-            SortOrder.DURATION -> filteredAlbums.sortedByDescending { it.trackCount }
-        }
+        // -- Apply each list's sort (LibrarySorting.kt). Songs under Recently added and Genre keep
+        // the database's order (newest first): sorting a whole library again was pure churn.
+        val sortedTracks = sortSongs(filteredTracks, controls.sorts.songs)
+        val sortedPlaylists = sortPlaylists(filteredPlaylists, controls.sorts.playlists)
+        val sortedArtists = sortArtists(filteredArtists, controls.sorts.artists)
+        val sortedAlbums = sortAlbums(filteredAlbums, controls.sorts.albums)
 
         // Split into multi-track (primary) and single-track (collapsed)
         val multiTrackArtists = sortedArtists.filter { it.trackCount >= 2 }
@@ -547,7 +515,7 @@ class LibraryViewModel @Inject constructor(
         LibraryUiState(
             activeTab = controls.activeTab,
             searchQuery = controls.searchQuery,
-            sortOrder = controls.sortOrder,
+            sorts = controls.sorts,
             sourceFilter = controls.sourceFilter,
             tracks = sortedTracks,
             playlists = sortedPlaylists,
@@ -568,7 +536,7 @@ class LibraryViewModel @Inject constructor(
         // Genre sort: cut the (already filtered) songs into genre sections. Its own stage so a
         // player event or a play-count write does not regroup, and a new batch of genres does not
         // re-run the filters. Until the genres have loaded the songs stay a flat list.
-        if (libraryState.sortOrder != SortOrder.GENRE || genres == null) {
+        if (libraryState.sorts.songs != SortOrder.GENRE || genres == null) {
             libraryState
         } else {
             val sections = groupTracksByGenre(libraryState.tracks, genres)
@@ -664,7 +632,7 @@ class LibraryViewModel @Inject constructor(
                 // #455: the merged list arrives as each source's playlist glued end to
                 // end in position order, and the sort control never reached it — a song
                 // liked today sat in the middle. Sort here, where the list is complete.
-                sortLikedTracks(narrowed, controls.sortOrder)
+                sortLikedTracks(narrowed, controls.sorts.liked)
             }
         }
             // Same rationale as uiState: dedupe + search filtering is pure
@@ -735,12 +703,12 @@ class LibraryViewModel @Inject constructor(
         _controls.update { it.copy(searchQuery = query) }
     }
 
-    /** Change the sort order for every content list. */
-    fun setSortOrder(order: SortOrder) {
-        sortOrderUserSet = true
-        _controls.update { it.copy(sortOrder = order) }
-        viewModelScope.launch { libraryPreferencesStore.setSortOrder(order) }
-        if (order == SortOrder.GENRE) onGenreSortOpened()
+    /** Change [tab]'s sort (each list keeps its own; see [SortList]). */
+    fun setSortOrder(tab: LibraryTab, order: SortOrder) {
+        sortsUserSet = sortsUserSet + tab
+        _controls.update { it.copy(sorts = it.sorts.with(tab, order)) }
+        viewModelScope.launch { libraryPreferencesStore.setSortOrder(tab.sortList, order) }
+        if (tab == LibraryTab.TRACKS && order == SortOrder.GENRE) onGenreSortOpened()
     }
 
     /**
@@ -756,7 +724,7 @@ class LibraryViewModel @Inject constructor(
 
     /** The Library is on screen (opened, or the app back): with Genre saved as the sort, see [onGenreSortOpened]. */
     fun onLibraryShown() {
-        if (_controls.value.sortOrder == SortOrder.GENRE) onGenreSortOpened()
+        if (_controls.value.sorts.songs == SortOrder.GENRE) onGenreSortOpened()
     }
 
     /** Whether the Songs list is being scrolled; the Genre grouping waits for it to rest. */
@@ -1288,89 +1256,7 @@ class LibraryViewModel @Inject constructor(
             }
         }
     }
-
-    /**
-     * One-shot navigation targets emitted when the user taps "View Album"
-     * from a track's context sheet. Mirrors NowPlayingViewModel's
-     * albumNavEvents — same shape, same reasoning (extraBufferCapacity so
-     * a config-change re-subscribe right after emit doesn't drop it).
-     */
-    private val _albumNavEvents = MutableSharedFlow<com.stash.core.model.AlbumNavTarget>(
-    extraBufferCapacity = 1,
-    )
-    val albumNavEvents: SharedFlow<com.stash.core.model.AlbumNavTarget> =
-        _albumNavEvents.asSharedFlow()
-
-    private val _resolvingAlbumTrackId = MutableStateFlow<Long?>(null)
-    /** Non-null id of the track whose "View Album" resolve is in flight. */
-    val resolvingAlbumTrackId: StateFlow<Long?> = _resolvingAlbumTrackId.asStateFlow()
-
-    /**
-     * "View Album" tap from a Library track's context sheet. Resolves
-     * [track]'s album via YT Music search and emits a nav target. No-op if
-     * a resolve is already running for this track, or the track has no
-     * album tag. Opens the real remote album page — deliberately NOT the
-     * local Albums tab (which just filters this device's downloaded tracks).
-     */
-    fun onViewAlbumTapped(track: Track) {
-        if (_resolvingAlbumTrackId.value == track.id) return
-        if (track.album.isBlank()) {
-            _userMessages.tryEmit("This track has no album info")
-            return
-        }
-        val artistName = track.albumArtist.ifBlank { track.artist }
-        _resolvingAlbumTrackId.value = track.id
-        viewModelScope.launch {
-            try {
-                val album = ytMusicApiClient.resolveAlbum(track.album, artistName)
-                if (album != null) {
-                    _albumNavEvents.emit(
-                        com.stash.core.model.AlbumNavTarget(
-                            albumId = album.id,
-                            name = album.title,
-                            artUrl = album.thumbnailUrl,
-                            artistName = artistName,
-                        ),
-                    )
-                } else {
-                    _userMessages.tryEmit("Couldn't find this album")
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _userMessages.tryEmit("Couldn't find this album")
-            } finally {
-                if (_resolvingAlbumTrackId.value == track.id) _resolvingAlbumTrackId.value = null
-            }
-        }
-    }
 }
-
-/**
- * Internal holder for user-driven UI controls so they can be combined
- * with the data flows in a single [combine] call.
- */
-/**
- * The Liked tab's sort. "Recently added" means recently LIKED here: the newest
- * like on top whichever source it came from (Stash, Spotify, YouTube Music,
- * Last.fm), falling back to the library add date for a row that predates the
- * like timestamps. The other orders mirror the Songs tab.
- */
-internal fun sortLikedTracks(tracks: List<Track>, order: SortOrder): List<Track> = when (order) {
-    SortOrder.RECENT, SortOrder.GENRE -> {
-        // Tracks with a real like timestamp first, newest like on top. Synced likes
-        // carry none (dateAdded is download time, which scrambles them by album), so
-        // they keep the incoming order = sync position = Spotify's newest-first.
-        val (stamped, synced) = tracks.partition { it.likedAtOrNull() != null }
-        stamped.sortedByDescending { it.likedAtOrNull() } + synced
-    }
-    SortOrder.ALPHABETICAL -> tracks.sortedWith(compareBy(alphabeticalOrder) { it.title })
-    SortOrder.MOST_PLAYED -> tracks.sortedByDescending { it.playCount }
-    SortOrder.DURATION -> tracks.sortedByDescending { it.durationMs }
-}
-
-private fun Track.likedAtOrNull(): Long? =
-    listOfNotNull(stashLikedAt, spotifySavedAt, ytMusicSavedAt, lastFmLovedAt).maxOrNull()
 
 /** The Genre grouping takes newly found genres once the list has been at rest this long. */
 private const val GENRE_REST_MS = 4_000L
@@ -1378,10 +1264,14 @@ private const val GENRE_REST_MS = 4_000L
 /** How long a typed Library query must sit still before the list pipeline re-runs on it. */
 private const val SEARCH_SETTLE_MS = 150L
 
+/**
+ * Internal holder for user-driven UI controls so they can be combined
+ * with the data flows in a single [combine] call.
+ */
 private data class ControlState(
     val activeTab: LibraryTab = LibraryTab.TRACKS,
     val searchQuery: String = "",
-    val sortOrder: SortOrder = SortOrder.RECENT,
+    val sorts: LibrarySorts = LibrarySorts(),
     val sourceFilter: SourceFilter = SourceFilter.ALL,
 )
 

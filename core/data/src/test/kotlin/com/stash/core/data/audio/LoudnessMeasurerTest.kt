@@ -33,7 +33,7 @@ class LoudnessMeasurerTest {
     private val alwaysCharging = io.mockk.mockk<ChargingMonitor> {
         io.mockk.every { isCharging() } returns true
     }
-    private val measurer = LoudnessMeasurer(fakeBridge, fakeTrackDao, alwaysCharging)
+    private val measurer = LoudnessMeasurer(fakeBridge, fakeTrackDao, alwaysCharging, io.mockk.mockk(relaxed = true))
 
     private val createdTempFiles = mutableListOf<File>()
 
@@ -110,7 +110,7 @@ class LoudnessMeasurerTest {
         val pausingBridge = PausingFakeFFmpegBridge(
             output = resource("ffmpeg_output/normal.txt"),
         )
-        val serialMeasurer = LoudnessMeasurer(pausingBridge, fakeTrackDao, alwaysCharging)
+        val serialMeasurer = LoudnessMeasurer(pausingBridge, fakeTrackDao, alwaysCharging, io.mockk.mockk(relaxed = true))
         val file = tempFile("dummy.mp3")
 
         val first = async { serialMeasurer.measure(file) }

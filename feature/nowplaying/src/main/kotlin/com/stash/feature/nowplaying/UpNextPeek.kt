@@ -3,6 +3,8 @@ package com.stash.feature.nowplaying
 import com.stash.core.common.primaryArtist
 import com.stash.core.model.RepeatMode
 import com.stash.core.model.Track
+import com.stash.core.model.shownArtist
+import com.stash.core.model.shownTitle
 import com.stash.core.model.share.SharedTrack
 
 /**
@@ -36,7 +38,7 @@ internal fun upNextPeek(queue: List<Track>, currentIndex: Int, repeatMode: Repea
     }
     if (nextIndex == currentIndex) return UpNextPeek.SameSongAgain
     val next = queue[nextIndex]
-    return UpNextPeek.Song(next.title, next.artist.primaryArtist())
+    return UpNextPeek.Song(next.shownTitle, next.shownArtist.primaryArtist())
 }
 
 /**

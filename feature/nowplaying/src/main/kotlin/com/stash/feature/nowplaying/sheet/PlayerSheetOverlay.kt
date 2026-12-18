@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.stash.core.model.shownArt
 import com.stash.core.ui.ambient.rememberReducedMotion
 import com.stash.feature.nowplaying.NowPlayingScreen
 import com.stash.feature.nowplaying.NowPlayingViewModel
@@ -80,7 +81,6 @@ import kotlin.math.roundToInt
 fun PlayerSheetOverlay(
     state: PlayerSheetState,
     onNavigateToArtist: (id: String, name: String, avatarUrl: String?, focusAlbum: String?) -> Unit,
-    onNavigateToAlbum: (albumId: String, name: String, artUrl: String?, artistName: String) -> Unit,
     /** "Find a better match": open Failed Matches on this (just flagged) song, its finder searching. */
     onFixMatch: (trackId: Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -127,7 +127,6 @@ fun PlayerSheetOverlay(
                 NowPlayingScreen(
                     onDismiss = state::collapse,
                     onNavigateToArtist = onNavigateToArtist,
-                    onNavigateToAlbum = onNavigateToAlbum,
                     onFixMatch = onFixMatch,
                     viewModel = viewModel,
                     sheet = state,
@@ -250,7 +249,7 @@ private fun CoverTraveller(state: PlayerSheetState, viewModel: NowPlayingViewMod
     DisposableEffect(state) { onDispose { state.travellerReady = false } }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val track = uiState.currentTrack
-    val artModel: Any? = track?.albumArtPath ?: track?.albumArtUrl
+    val artModel: Any? = track?.shownArt
     val request = rememberNpArtRequest(artModel)
     val missingArtColor = MaterialTheme.colorScheme.surfaceVariant
     val missingArt = remember(missingArtColor) { ColorPainter(missingArtColor) }

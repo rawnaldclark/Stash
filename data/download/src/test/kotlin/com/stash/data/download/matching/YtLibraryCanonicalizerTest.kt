@@ -19,6 +19,7 @@ import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -127,6 +128,52 @@ class YtLibraryCanonicalizerTest {
             // null here — any() rejects null, so use anyOrNull() for these two.
             album = anyOrNull(),
             albumArtUrl = anyOrNull(),
+            durationMs = any(),
+        )
+    }
+
+    @Test
+    fun `the swap never puts a video frame over the row's album cover`() = runTest {
+        val searchExecutor = mock<InnerTubeSearchExecutor>()
+        val trackDao = mock<TrackDao>()
+        // Every candidate's picture a video frame: whichever wins, it must not replace the cover.
+        val candidates = smoothCriminalCandidates().map { it.copy(thumbnail = "https://i.ytimg.com/vi/${it.id}/hqdefault.jpg") }
+        whenever(searchExecutor.verifyVideo("h_D3VFfhvs4")).thenReturn(
+            InnerTubeSearchExecutor.VideoVerification(
+                title = "Smooth Criminal (Official Video)",
+                isPlayable = true,
+                musicVideoType = MusicVideoType.OMV,
+            ),
+        )
+        whenever(searchExecutor.search(any(), any())).thenReturn(candidates)
+        whenever(trackDao.updateYoutubeIdIfUnclaimed(any(), any())).thenReturn(1)
+        val canonicalizer = YtLibraryCanonicalizer(
+            searchExecutor = searchExecutor,
+            matchScorer = MatchScorer(TrackMatcher()),
+            trackDao = trackDao,
+            trackMatcher = TrackMatcher(),
+            trackIdentityEvents = mock(),
+        )
+        val track = Track(
+            id = 514,
+            title = "Smooth Criminal (Official Video)",
+            artist = "Michael Jackson",
+            durationMs = 566_000,
+            source = MusicSource.YOUTUBE,
+            youtubeId = "h_D3VFfhvs4",
+            albumArtUrl = "https://i.scdn.co/image/ab67616d0000b273bad",
+        )
+
+        canonicalizer.canonicalize(track, "h_D3VFfhvs4")
+
+        // Null: the query's COALESCE keeps the row's cover.
+        verify(trackDao).updateCanonicalMetadata(
+            trackId = eq(514L),
+            title = any(),
+            canonicalTitle = any(),
+            canonicalArtist = any(),
+            album = anyOrNull(),
+            albumArtUrl = isNull(),
             durationMs = any(),
         )
     }

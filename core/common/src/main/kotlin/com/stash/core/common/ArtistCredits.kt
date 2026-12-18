@@ -143,6 +143,12 @@ fun songArtist(artist: String, albumArtist: String): String {
     return if (named) albumArtist else artist
 }
 
+/**
+ * The one act a song's "View Artist" opens: the act its own credit names ([songArtist]), and of a collaboration the
+ * first one credited ([primaryArtist]), as Stats and Top open one. Blank when the song names no artist.
+ */
+fun pageArtist(artist: String, albumArtist: String): String = songArtist(artist, albumArtist).primaryArtist().trim()
+
 /** [name]'s words with case and accents folded, padded with spaces: " t rex " for "T. Rex". */
 private fun creditWords(name: String): String {
     val bare = Normalizer.normalize(name, Normalizer.Form.NFD).replace(COMBINING_MARKS, "")

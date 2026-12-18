@@ -1,5 +1,8 @@
 package com.stash.core.data.weblink.mirror
 
+import com.stash.core.data.weblink.merge.LikeRec
+import com.stash.core.data.weblink.merge.LikeState
+import com.stash.core.data.weblink.merge.LikesMerge
 import com.stash.core.data.weblink.merge.PlaysMerge
 import com.stash.core.data.weblink.merge.SyncHashes
 import com.stash.core.model.weblink.SongIndex
@@ -35,7 +38,7 @@ object MirrorView {
 
     /**
      * One batch from [device] at log position [seq]. Likes: last writer wins by `at` (a like the view lacks is added, tombstones
-     * too). Plays: grow-only; `clearPlays` drops the sender's plays before `before`, or with `all` every play and raises the mark.
+     * too); the same record read again only fills a missing `likedOn`, and keeps its `seq` (sync-v1 §7.1 rule 4). Plays: grow-only; `clearPlays` drops the sender's plays before `before`, or with `all` every play and raises the mark.
      * Playlists: the last version in log order; a read-only one only from the phone ([fromPhone]).
      */
     fun applyBatch(view: SpaceView, device: String, seq: Long, ops: List<MirrorOp>, fromPhone: Boolean): SpaceView {
@@ -55,9 +58,13 @@ object MirrorView {
                     val i = idx.find(op.s)
                     if (i == null) {
                         idx.add(op.s, likes.size)
-                        likes += ViewLike(op.s, op.on, op.at, seq)
-                    } else if (op.at > likes[i].at) {
-                        likes[i] = ViewLike(likes[i].s, op.on, op.at, seq)
+                        likes += viewLike(op.s, op, seq)
+                    } else {
+                        when (LikesMerge.over(likes[i], op)) {
+                            LikesMerge.Over.REPLACE -> likes[i] = viewLike(likes[i].s, op, seq)
+                            LikesMerge.Over.FILL -> likes[i] = likes[i].copy(likedOn = op.likedOn)
+                            null -> Unit
+                        }
                     }
                 }
                 is MirrorOp.Play -> {
@@ -98,15 +105,28 @@ object MirrorView {
         return SpaceView(likes, sorted, clearedBefore, playlists, joined, clearedSeq)
     }
 
-    /** The view a snapshot gives: every record as written at its `uptoSeq`. */
-    fun fromState(st: MirrorState): SpaceView = SpaceView(
-        likes = st.likes.map { ViewLike(it.s, it.on, it.at, st.uptoSeq) },
+    /** A view record of [s] that says what [o] says: `likedOn` only on a like that has one. */
+    fun viewLike(s: com.stash.core.data.weblink.handoff.WireSong, o: LikeState, seq: Long) = ViewLike(s, o.on, o.at, seq, o.likedOn?.takeIf { o.on })
+
+    /**
+     * The view a snapshot gives: every record as written at its `uptoSeq`. [prev]: the view this device had, whose likes fill the
+     * new view's missing `likedOn` (the fill alone: the same record only; sync-v1 §7.1 rule 9), so a snapshot written by a device
+     * that predates `likedOn` loses nothing this device holds.
+     */
+    fun fromState(st: MirrorState, prev: SpaceView? = null): SpaceView = SpaceView(
+        likes = st.likes.map { viewLike(it.s, it, st.uptoSeq) }.let { likes ->
+            if (prev == null || prev.likes.isEmpty()) likes else fillViewLikes(likes, prev.likes.map { LikeRec.of(it.s, it) }).recs
+        },
         plays = st.plays.map { ViewPlay(it.s, it.playedAt, it.device, st.uptoSeq) }.sortedByDescending { it.playedAt },
         clearedBefore = st.playsClearedBefore,
         playlists = st.playlists.associate { it.id to ViewPl(it.name, it.items, FollowRec.of(it.follow), it.ro, it.at, it.hash, st.uptoSeq) },
         joined = st.joined.map { it.key },
         clearedSeq = if (st.playsClearedBefore != 0L) st.uptoSeq else 0,
     )
+
+    /** [LikesMerge.fill] over view records: a record that takes a `likedOn` keeps its `seq`. */
+    fun fillViewLikes(likes: List<ViewLike>, reads: List<LikeRec<out com.stash.core.model.weblink.SongIdentity>>): LikesMerge.Filled<ViewLike> =
+        LikesMerge.fill(likes, reads, { it.s }, { r, o -> r.copy(likedOn = o) })
 
     /** Leaves out what the space held of each kind from before it was last turned on (`since`). */
     fun sinceFilter(view: SpaceView, c: MirrorConfig): SpaceView = SpaceView(
@@ -135,7 +155,7 @@ object MirrorView {
     fun stateOf(view: SpaceView, uptoSeq: Long): MirrorState =
         MirrorState(
             uptoSeq = uptoSeq,
-            likes = view.likes.map { MirrorState.StateLike(it.s, it.on, it.at) },
+            likes = view.likes.map { MirrorState.StateLike(it.s, it.on, it.at, it.likedOn?.takeIf { _ -> it.on }) },
             plays = view.plays.map { MirrorState.StatePlay(it.s, it.playedAt, it.device) },
             playsClearedBefore = view.clearedBefore,
             playlists = view.playlists

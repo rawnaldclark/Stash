@@ -151,6 +151,26 @@ object ArtUrlUpgrader {
     }
 
     /**
+     * Whether a sync may put its cover [incoming] in place of the cover a song's row has ([stored]).
+     *
+     * A sync brings a song's cover with every run. For a song found on YouTube that is the video's
+     * own thumbnail, and it used to replace whatever the row held: also the album cover a lossless
+     * match had put there (Tidal's, Qobuz's, an add-on's), so every sync put the video frame back in
+     * the library's lists. So a video frame only replaces nothing, or another video frame (the
+     * thumbnail of a re-uploaded video). Any other cover a sync brings (Spotify's, YouTube Music's
+     * own album art) is an album cover, and replaces what is stored as before.
+     *
+     * Which cover is a video frame is told by [isYouTubeVideoThumbnail], the one signal the
+     * download and streaming paths already upgrade covers by. No list of catalog hosts is kept: an
+     * add-on's covers can sit on any host, and the row does not record where its cover came from.
+     */
+    fun syncMayReplace(stored: String?, incoming: String?): Boolean {
+        if (incoming.isNullOrBlank() || incoming == stored) return false
+        if (stored.isNullOrBlank()) return true
+        return !isYouTubeVideoThumbnail(incoming) || isYouTubeVideoThumbnail(stored)
+    }
+
+    /**
      * The next URL to try when [url] came back 404, or null when there is
      * nothing left to try. Both upgraded hosts aim high and step down.
      *
