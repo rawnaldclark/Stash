@@ -715,6 +715,7 @@ class StashPlaybackService : MediaLibraryService() {
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             keepTimelineOrder()
+            crossfadeEngine?.masterPlayer?.let { shuffleFromPlayingSong.onTimelineChanged(it, ownOrder = keepTimelineOrderOn) }
             // While casting, "play" means the speaker: never start the stopped master.
             val master = activePlayer ?: return
             when (resumePlayGate.onTimelineChanged(
@@ -730,9 +731,13 @@ class StashPlaybackService : MediaLibraryService() {
         override fun onRepeatModeChanged(repeatMode: Int) = updateCustomLayout()
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             keepTimelineOrder()
+            crossfadeEngine?.masterPlayer?.let { shuffleFromPlayingSong.onShuffleModeChanged(it, ownOrder = keepTimelineOrderOn) }
             updateCustomLayout()
         }
     }
+
+    /** Puts the playing song first whenever Media3 shuffles a queue that isn't in [keepTimelineOrderOn]'s care. */
+    private val shuffleFromPlayingSong = ShuffleFromPlayingSong()
 
     /** See [COMMAND_KEEP_TIMELINE_ORDER]. Main thread; internal for tests. */
     internal var keepTimelineOrderOn = false
@@ -1989,6 +1994,8 @@ class StashPlaybackService : MediaLibraryService() {
         mediaSession?.player = newMaster
         widgetFeed?.follow(newMaster)
         listenedPlayer?.removeListener(playerListener)
+        // The same queue on the other player, its shuffle order carried over: not a new queue to shuffle.
+        shuffleFromPlayingSong.follow(newMaster)
         newMaster.addListener(playerListener)
         listenedPlayer = newMaster
         // The listener moved without an event: tell the gate the new master's state, or a playing
