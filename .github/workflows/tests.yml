@@ -218,15 +218,20 @@ jobs:
       # security provider. When that is the JVM's first TLS connection it crashes ("unhandled field class ECFieldF2m")
       # and the module's tests fail. With the jars already in ~/.m2 it opens no connection. One jar per SDK level the
       # tests use (26, 27, 33, 34), at the versions of Robolectric 4.13: change them together.
+      # A stalled download is dropped after 15 s and retried. If it can't be done in 5 minutes the tests run anyway and
+      # Robolectric fetches the jars itself, as before.
       - name: Download Robolectric's Android jars
+        timeout-minutes: 5
+        continue-on-error: true
         run: |
+          get() { curl -fsSL --connect-timeout 10 --speed-limit 100000 --speed-time 15 --retry 5 --retry-all-errors "$@"; }
           for v in 8.0.0_r4-robolectric-r1-i6 8.1.0-robolectric-4611349-i6 13-robolectric-9030017-i6 14-robolectric-10818077-i6; do
             dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$v"
             jar="android-all-instrumented-$v.jar"
             url="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$jar"
             mkdir -p "$dir"
-            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$jar" "$url"
-            echo "$(curl -fsSL --retry 5 --retry-all-errors "$url.sha512" | cut -c1-128)  $RUNNER_TEMP/$jar" | sha512sum -c -
+            get -o "$RUNNER_TEMP/$jar" "$url"
+            echo "$(get --max-time 30 "$url.sha512" | cut -c1-128)  $RUNNER_TEMP/$jar" | sha512sum -c -
             mv "$RUNNER_TEMP/$jar" "$dir/$jar"
           done
 
