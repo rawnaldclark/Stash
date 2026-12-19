@@ -54,4 +54,73 @@ class DiscographyMergerTest {
         assertEquals(listOf("Creep", "Loveless"), out.map { it.title })
         assertEquals(AlbumSource.YOUTUBE, out.first { it.title == "Creep" }.source)
     }
+
+    private fun qb(t: String, tracks: Int) = qb(t, "1991").copy(trackCount = tracks)
+
+    private fun added(yt: List<String>, vararg qobuz: AlbumSummary, singles: List<String> = emptyList()) =
+        DiscographyMerger.gapFill(yt.map { yt(it, "2016") }, qobuz.toList(), singles.map { yt(it, "1991") })
+            .filter { it.source == AlbumSource.QOBUZ }.map { it.title }
+
+    @Test fun `an album YouTube only has as a deluxe reissue gets its original`() {
+        assertEquals(
+            listOf("Homework"),
+            added(
+                listOf("Homework (25th Anniversary Edition)"),
+                qb("Homework (Remixes)", 15), qb("Homework (25th Anniversary Edition)", 31), qb("Homework", 16),
+            ),
+        )
+    }
+
+    @Test fun `a remaster with the original track list stands in for a missing original`() {
+        assertEquals(
+            listOf("Badmotorfinger (25th Anniversary Remaster)"),
+            added(
+                listOf("Badmotorfinger (Super Deluxe Edition)"),
+                qb("Badmotorfinger (Super Deluxe Edition)", 47), qb("Badmotorfinger (25th Anniversary Remaster)", 12),
+            ),
+        )
+    }
+
+    @Test fun `the plain title wins over a shorter or equal remaster, once`() {
+        assertEquals(
+            listOf("Core"),
+            added(listOf("Core (Super Deluxe Edition)"), qb("Core (2017 Remaster)", 12), qb("Core", 12), qb("Core", 12)),
+        )
+    }
+
+    @Test fun `no other edition is added when YouTube has the album`() {
+        val others = arrayOf(qb("Nevermind (Deluxe Edition)", 40), qb("Nevermind", 13), qb("Nevermind (Remastered)", 12))
+        assertEquals(emptyList<String>(), added(listOf("Nevermind"), *others))
+        assertEquals(emptyList<String>(), added(listOf("Nevermind", "Nevermind (Super Deluxe Edition)"), *others))
+        assertEquals(emptyList<String>(), added(listOf("Nevermind (Remastered 2011)"), *others))
+    }
+
+    @Test fun `reissues and other takes never stand in for the original`() {
+        assertEquals(
+            emptyList<String>(),
+            added(
+                listOf("Superunknown (20th Anniversary)"),
+                qb("Superunknown (20th Anniversary)", 15), qb("Superunknown (Deluxe Edition)", 32), qb("Superunknown (Live)", 12),
+            ),
+        )
+        assertEquals(
+            emptyList<String>(),
+            added(listOf("Catch A Fire (Deluxe Edition)"), qb("Catch A Fire (50th Anniversary)", 20)),
+        )
+    }
+
+    @Test fun `a concert only YouTube marks as live is not added again`() {
+        assertEquals(emptyList<String>(), added(listOf("Blues Jam in Chicago, Vol. 2 (Live)"), qb("Blues Jam in Chicago, Vol. 2", 18)))
+    }
+
+    @Test fun `words in brackets that belong to the name are no edition`() {
+        assertEquals(
+            emptyList<String>(),
+            added(listOf("Scary Monsters (And Super Creeps)"), qb("Scary Monsters (And Super Creeps) (2017 Remaster)", 10)),
+        )
+    }
+
+    @Test fun `a deluxe single on YouTube's Singles shelf brings no album`() {
+        assertEquals(emptyList<String>(), added(listOf("Creep (Deluxe)"), qb("Creep", 6), singles = listOf("Creep")))
+    }
 }

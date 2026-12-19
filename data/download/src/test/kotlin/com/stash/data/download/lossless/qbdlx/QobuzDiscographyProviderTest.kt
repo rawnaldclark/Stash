@@ -98,6 +98,26 @@ class QobuzDiscographyProviderTest {
         assertThat(out.singles.map { it.title }).containsExactly("Soon")
     }
 
+    /** The edition comes in a field of its own: Qobuz titles both of these "Badmotorfinger". */
+    @Test
+    fun `an album YouTube has only as a deluxe edition gets its original from Qobuz`() = runTest {
+        coEvery { apiClient.searchArtists(any(), any()) } returns listOf(QbdlxArtistItem(1, "My Bloody Valentine"))
+        coEvery { apiClient.getArtistAlbums(any(), any()) } returns listOf(
+            qAlbum("Badmotorfinger", tracksCount = 47).copy(id = "big", version = "Super Deluxe Edition"),
+            qAlbum("Badmotorfinger", tracksCount = 12).copy(id = "original", version = "25th Anniversary Remaster"),
+        )
+
+        val out = provider().mergeInto(
+            "My Bloody Valentine",
+            listOf(ytAlbum("Badmotorfinger (Super Deluxe Edition)", "2016")),
+            emptyList(),
+        )
+
+        val added = out.albums.single { it.source == AlbumSource.QOBUZ }
+        assertThat(added.id).isEqualTo("original")
+        assertThat(added.title).isEqualTo("Badmotorfinger (25th Anniversary Remaster)")
+    }
+
     // (c2) cover-album filter ──────────────────────────────────────────────
     @Test
     fun `cover albums credited to other artists are filtered out`() = runTest {
