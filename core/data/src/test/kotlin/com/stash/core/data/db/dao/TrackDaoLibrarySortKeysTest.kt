@@ -87,8 +87,8 @@ class TrackDaoLibrarySortKeysTest {
         listOf(3L, 1L, 4L, 2L).forEach { insert(it, artist = "A", added = 1_000) }
         insert(5, artist = "A", added = 2_000)
 
-        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), dao.getLibraryByDateAdded().first().map { it.id })
-        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), dao.getLibraryWithOnlineByDateAdded().first().map { it.id })
+        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), dao.libraryRows().map { it.id })
+        assertEquals(listOf(5L, 4L, 3L, 2L, 1L), dao.libraryRowsWithOnline().map { it.id })
     }
 
     @Test fun `an artist page's songs of one album and title come in row order`() = runTest {

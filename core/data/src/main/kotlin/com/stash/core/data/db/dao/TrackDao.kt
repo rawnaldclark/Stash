@@ -370,7 +370,7 @@ private const val LIBRARY_ROW_COLUMNS = """
 
 /**
  * "In your library", over a `tracks` row aliased `t`: exactly the songs Library's Songs tab lists
- * in Stream only ([TrackDao.getLibraryWithOnlineByDateAdded]). Every downloaded song, plus a song
+ * in Stream only ([TrackDao.getLibraryWithOnlineIdsByDateAdded]). Every downloaded song, plus a song
  * that isn't downloaded when its match wasn't dismissed and it sits in an active playlist that
  * is not a Stash or Daily mix and not a share link. Never a blocked song.
  *
@@ -770,25 +770,18 @@ interface TrackDao {
     // ── List queries (all reactive) ─────────────────────────────────────
 
     /**
-     * The Library Songs feed: downloaded tracks, most-recently-added first,
-     * blocklist-filtered, narrow [LibraryTrackRow] projection (see its kdoc
-     * for the #380 CursorWindow story). `is_downloaded = 1` lives in SQL —
-     * the repository used to fetch every stub row and drop them in memory.
-     * `@Transaction` pins each emission to one snapshot so a concurrent
-     * playlist delete can't change the table between CursorWindow refills.
+     * The Library's Songs list in Download mode, as ids: every downloaded song that isn't blocked,
+     * newest first. Their rows come from [getLibraryRows], a few hundred at a time
+     * ([com.stash.core.data.repository.LibrarySongs]): reading 66,000 whole rows in one go took
+     * more memory than some phones allow, again after every counted listen.
+     *
+     * `@Transaction` pins each emission to one snapshot, so a concurrent playlist delete can't
+     * change the table between CursorWindow refills (#380).
      */
     @Transaction
     @Query(
         """
-        SELECT t.id, t.title, t.artist, t.album, t.album_artist, t.duration_ms,
-               t.file_path, t.file_format, t.quality_kbps, t.file_size_bytes,
-               t.source, t.spotify_uri, t.youtube_id, t.soundcloud_id, t.soundcloud_permalink, t.soundcloud_preview, t.album_art_url,
-               t.album_art_path, t.date_added, t.last_played, t.play_count,
-               t.is_downloaded, t.match_confidence, t.match_dismissed, t.isrc,
-               t.explicit, t.bits_per_sample, t.sample_rate_hz,
-               t.spotify_saved_at, t.ytmusic_saved_at, t.lastfm_loved_at,
-               t.stash_liked_at, t.is_streamable, t.is_streamable_checked_at,
-               t.metadata_embedded_at, t.lyrics_fetched_at
+        SELECT t.id
         FROM tracks t
         LEFT JOIN track_blocklist bl
             ON bl.canonical_key = (t.canonical_artist || '|' || t.canonical_title)
@@ -801,22 +794,24 @@ interface TrackDao {
         ORDER BY t.date_added DESC, t.id DESC
         """
     )
-    fun getLibraryByDateAdded(): Flow<List<LibraryTrackRow>>
+    fun getLibraryIdsByDateAdded(): Flow<List<Long>>
 
     /**
-     * Songs feed with online tracks: everything downloaded, plus not-downloaded
+     * [getLibraryIdsByDateAdded] with online tracks: everything downloaded, plus not-downloaded
      * tracks that sit in an active, non-mix playlist ([IN_LIBRARY], which the
      * Artists and Albums "In your library" filter shares).
      */
     @Transaction
     @Query(
-        "SELECT " + LIBRARY_ROW_COLUMNS + """
-        FROM tracks t
-        WHERE """ + IN_LIBRARY + """
+        "SELECT t.id FROM tracks t WHERE " + IN_LIBRARY + """
         ORDER BY t.date_added DESC, t.id DESC
         """
     )
-    fun getLibraryWithOnlineByDateAdded(): Flow<List<LibraryTrackRow>>
+    fun getLibraryWithOnlineIdsByDateAdded(): Flow<List<Long>>
+
+    /** The Songs list's rows of [ids], in no particular order; an id that is gone has none. At most 900 ids. */
+    @Query("SELECT " + LIBRARY_ROW_COLUMNS + " FROM tracks t WHERE t.id IN (:ids)")
+    suspend fun getLibraryRows(ids: List<Long>): List<LibraryTrackRow>
 
     /**
      * Candidate tracks for a "by artist" query.
