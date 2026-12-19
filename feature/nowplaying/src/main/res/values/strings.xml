@@ -88,6 +88,7 @@
          %1$s is the person's name on Spicy Lyrics (linked to their profile there). "Lyrics by Spicy Lyrics" stays in English. -->
     <string name="lyrics_credit_uploaded_by">Uploaded by %1$s</string>
     <string name="lyrics_credit_made_by">Made by %1$s</string>
+    <string name="lyrics_credit_submitted_by">Submitted by %1$s</string>
 
     <!-- Listen Together, guests add songs (spec 2026-11-04). The host's switch in the Session sheet. -->
     <string name="listen_guests_add_title">Let guests add songs</string>
