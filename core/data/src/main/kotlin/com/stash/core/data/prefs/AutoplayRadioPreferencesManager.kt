@@ -19,15 +19,14 @@ private val Context.autoplayRadioDataStore: DataStore<Preferences> by preference
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
-/** DataStore-backed [AutoplayRadioPreference]; one boolean, on by default (owner, 2026-11-13);
- * a stored value, the user's tap, always wins.
- */
+/** Stores queue-end autoplay and opt-in song tap radio independently. */
 @Singleton
 class AutoplayRadioPreferencesManager @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : AutoplayRadioPreference {
 
     private val enabledKey = booleanPreferencesKey("autoplay_radio_enabled")
+    private val songTapRadioKey = booleanPreferencesKey("song_tap_radio")
 
     override val enabled: Flow<Boolean> = context.autoplayRadioDataStore.data.map { prefs ->
         prefs[enabledKey] ?: true
@@ -35,5 +34,13 @@ class AutoplayRadioPreferencesManager @Inject constructor(
 
     override suspend fun setEnabled(value: Boolean) {
         context.autoplayRadioDataStore.edit { prefs -> prefs[enabledKey] = value }
+    }
+
+    override val songTapRadio: Flow<Boolean> = context.autoplayRadioDataStore.data.map { prefs ->
+        prefs[songTapRadioKey] ?: false
+    }
+
+    override suspend fun setSongTapRadio(value: Boolean) {
+        context.autoplayRadioDataStore.edit { prefs -> prefs[songTapRadioKey] = value }
     }
 }

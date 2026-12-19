@@ -31,6 +31,8 @@ import kotlin.math.roundToInt
  * the page scrolled to that row with a short highlight ([SettingsFocusRequest]).
  */
 enum class SettingsKey {
+    // Playback: song taps
+    SONG_TAP_RADIO,
     // Playback
     STREAM_ON_CELLULAR, ONLINE_OR_OFFLINE, AUTOPLAY_RADIO, RADIO_START_AT_ONCE, RADIO_REACH, CROSSFADE, HEADPHONE_RESUME, LYRICS,
     BATTERY_SAVER, LYRICS_RECHECK,

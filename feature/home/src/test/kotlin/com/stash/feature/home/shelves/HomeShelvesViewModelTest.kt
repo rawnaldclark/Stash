@@ -225,7 +225,7 @@ class HomeShelvesViewModelTest {
         vm.playRow(row, 2, "Because you like Africa")
         runCurrent()
         val queue = argumentCaptor<List<Track>>()
-        verifyBlocking(player) { setQueue(queue.capture(), eq(2), eq(PlaybackSource.Listening("Because you like Africa"))) }
+        verifyBlocking(player) { playSongFromList(queue.capture(), eq(2), eq(PlaybackSource.Listening("Because you like Africa"))) }
         assertThat(queue.firstValue.map { it.youtubeId }).isEqualTo(row.songs.map { it.videoId })
         assertThat(queue.firstValue.all { it.source == MusicSource.YOUTUBE && it.isStreamable }).isTrue()
         assertThat(queue.firstValue[2].durationMs).isEqualTo(200_000L)

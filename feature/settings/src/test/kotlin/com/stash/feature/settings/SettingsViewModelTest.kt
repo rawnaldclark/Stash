@@ -206,6 +206,21 @@ class SettingsViewModelTest {
         coVerify { autoplayRadioPreference.setEnabled(true) }
     }
 
+    @Test
+    fun `song tap radio reflects the stored choice and toggles separately from autoplay`() = runTest {
+        every { autoplayRadioPreference.songTapRadio } returns flowOf(true)
+        val vm = newVm()
+        assertThat(vm.songTapRadio.value).isFalse()
+        val job = launch { vm.songTapRadio.collect {} }
+        advanceUntilIdle()
+        assertThat(vm.songTapRadio.value).isTrue()
+        vm.onSongTapRadioToggle(false)
+        advanceUntilIdle()
+        coVerify { autoplayRadioPreference.setSongTapRadio(false) }
+        coVerify(exactly = 0) { autoplayRadioPreference.setEnabled(any()) }
+        job.cancel()
+    }
+
     // -- Radio engine (2026-11-15) -------------------------------------------------------
 
     @Test
