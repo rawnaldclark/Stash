@@ -4,6 +4,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -23,6 +28,7 @@ internal class AndroidTidalSession(
     private val access: ComponentName,
 ) : TidalSession {
     private val sessions = context.getSystemService(MediaSessionManager::class.java)
+    private val audio = context.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var controller: MediaController? = null
     private var bound: ServiceConnection? = null
@@ -51,13 +57,81 @@ internal class AndroidTidalSession(
         }
 
     private val callback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) { onChange?.invoke() }
-        override fun onMetadataChanged(metadata: MediaMetadata?) { onChange?.invoke() }
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            val plays = state?.state == PlaybackState.STATE_PLAYING
+            if (plays && !playing) claimSoon()
+            playing = plays
+            onChange?.invoke()
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            if (playing) claimSoon()
+            onChange?.invoke()
+        }
+
         override fun onSessionDestroyed() {
             controller?.unregisterCallback(this)
             controller = null
             onChange?.invoke()
         }
+    }
+
+    private var playing = false
+
+    override var keepButtons: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            main.removeCallbacks(letGo)
+            // Let go a moment after Tidal's own sound: the buttons stay with who was heard last.
+            if (value) claimSoon() else main.postDelayed(letGo, LET_GO_MS)
+        }
+
+    private var silence: AudioTrack? = null
+    private val claim = Runnable { if (playing && keepButtons) playSilence() }
+    private val letGo = Runnable { stopSilence() }
+
+    /**
+     * Headphone buttons go to the app that started a sound last, and in Tidal "next" does nothing for a song asked for by name.
+     * So after Tidal's sound has started Stash plays silence of its own for as long as its song plays there, and the buttons
+     * reach Stash's player. Twice, as a slow connection can hold Tidal's sound back.
+     */
+    private fun claimSoon() {
+        main.removeCallbacks(claim)
+        main.postDelayed(claim, 800)
+        main.postDelayed(claim, 3_000)
+    }
+
+    private fun playSilence() {
+        stopSilence()
+        // A second app's sound would take a USB DAC off Tidal's exact output.
+        if (audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == AudioDeviceInfo.TYPE_USB_DEVICE }) return
+        try {
+            val samples = ShortArray(SILENCE_RATE)
+            silence = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder().setSampleRate(SILENCE_RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(samples.size * 2)
+                .build()
+                .apply {
+                    write(samples, 0, samples.size)
+                    setLoopPoints(0, samples.size, -1)
+                    play()
+                }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "couldn't keep the headphone buttons", e)
+        }
+    }
+
+    private fun stopSilence() {
+        silence?.release()
+        silence = null
     }
 
     override suspend fun open(): Boolean {
@@ -134,6 +208,9 @@ internal class AndroidTidalSession(
     override fun seekTo(positionMs: Long) { controller?.transportControls?.seekTo(positionMs) }
 
     override fun close() {
+        playing = false
+        main.removeCallbacks(claim)
+        keepButtons = false
         controller?.unregisterCallback(callback)
         controller = null
         unbind()
@@ -142,6 +219,8 @@ internal class AndroidTidalSession(
     private companion object {
         const val TAG = "TidalApp"
         const val BROWSER_SERVICE = "android.media.browse.MediaBrowserService"
+        const val SILENCE_RATE = 48_000
+        const val LET_GO_MS = 1_500L
         const val START_TIMEOUT_MS = 10_000L
     }
 }

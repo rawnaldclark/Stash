@@ -1,5 +1,6 @@
 package com.stash.core.media.tidal
 
+import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import org.junit.Test
 
@@ -21,6 +22,13 @@ class TidalMatchTest {
         check(true, "Halo", "Beyonce", 261_000, "Halo", "Beyoncé", 261_000)
         check(true, "Superhero", "Metro Boomin, Future", 182_000, "Superhero (Heroes & Villains) [with Future]", "Metro Boomin", 182_000)
         check(true, "Midnight City (Eric Prydz Private Remix)", "M83", 0, "Midnight City (Eric Prydz Private Remix)", "M83", 361_000)
+    }
+
+    @Test fun `a music video's length says less`() {
+        val lump = TidalNow("TRACK::1", "Lump", "The Presidents of the United States of America", 134_000, TidalNow.State.PLAYING, 0, 0)
+        assertThat(TidalMatch.isSong("Lump", "The Presidents of the United States of America", 158_000, lump)).isFalse()
+        assertThat(TidalMatch.isSong("Lump", "The Presidents of the United States of America", 158_000, lump, lengthIsTheSongs = false)).isTrue()
+        assertThat(TidalMatch.isSong("Lump", "The Presidents of the United States of America", 720_000, lump, lengthIsTheSongs = false)).isFalse()
     }
 
     @Test fun `another song, artist, version or length`() {

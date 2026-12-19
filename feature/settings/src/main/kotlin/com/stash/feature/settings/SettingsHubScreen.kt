@@ -59,7 +59,6 @@ fun SettingsHubScreen(
     onOpenAbout: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenLosslessSources: () -> Unit,
-    onOpenTidalApp: () -> Unit,
     onOpenEqualizer: () -> Unit,
     /** Settings › Add-ons: the play order, each add-on's page, Add from a link (add-ons phase 4 §2.1). */
     onOpenAddons: () -> Unit,
@@ -106,7 +105,6 @@ fun SettingsHubScreen(
             SettingsPage.AUDIO to context.getString(R.string.settings_audio_quality_title),
             SettingsPage.LOSSLESS_SOURCES to context.getString(R.string.settings_audio_quality_title) +
                 " › " + context.getString(R.string.settings_lossless_sources_title),
-            SettingsPage.TIDAL_APP to context.getString(R.string.settings_audio_quality_title),
             SettingsPage.EQUALIZER to context.getString(R.string.settings_audio_quality_title) +
                 " › " + context.getString(R.string.settings_equalizer_title),
             SettingsPage.ADDONS to context.getString(R.string.settings_addons_title),
@@ -126,7 +124,6 @@ fun SettingsHubScreen(
         SettingsPage.PLAYBACK -> onOpenPlayback()
         SettingsPage.AUDIO -> onOpenAudioQuality()
         SettingsPage.LOSSLESS_SOURCES -> onOpenLosslessSources()
-        SettingsPage.TIDAL_APP -> onOpenTidalApp()
         SettingsPage.EQUALIZER -> onOpenEqualizer()
         SettingsPage.ADDONS -> onOpenAddons()
         SettingsPage.ACCOUNTS -> onOpenAccounts()

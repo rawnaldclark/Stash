@@ -32,7 +32,7 @@ internal fun TidalAppSheet(onStop: () -> Unit, onDismiss: () -> Unit) {
         properties = com.stash.core.ui.components.sheetBarsFollow(ground),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp)) {
-            Text(stringResource(R.string.tidal_playing_line), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.tidal_playing_line), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 stringResource(R.string.tidal_sheet_lead),
                 style = MaterialTheme.typography.bodyMedium,
@@ -54,7 +54,7 @@ internal fun TidalAppSheet(onStop: () -> Unit, onDismiss: () -> Unit) {
 @Composable
 private fun Fact(name: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(name, style = MaterialTheme.typography.bodyLarge)
+        Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         Text(
             value,
             style = MaterialTheme.typography.bodyMedium,

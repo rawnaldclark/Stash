@@ -17,15 +17,20 @@ import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
 import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.media.streaming.STASH_RESOLVE_SCHEME
 import com.stash.core.model.MusicSource
+import com.stash.data.download.lossless.TrackQuery
+import com.stash.data.download.lossless.forLibrarySource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -65,6 +70,11 @@ class TidalApp @Inject constructor(
 
     /** The song playing now plays in the Tidal app. */
     val playing: StateFlow<Boolean> = _playing.asStateFlow()
+
+    private val _stopped = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Tidal stopped in the middle of a song, as it does when the account starts playing on another device. */
+    val stopped: SharedFlow<Unit> = _stopped.asSharedFlow()
 
     /** Songs Tidal didn't play, by media id, and until when the phone plays them without asking Tidal again. */
     private val missing = HashMap<String, Long>()
@@ -121,24 +131,36 @@ class TidalApp @Inject constructor(
     internal fun mediaFor(item: MediaItem, contentId: String): CastMedia? {
         if (!wants(item)) return null
         val song = BrowserSongs.trackOf(item)
+        // As every other source is asked: an upload's "Artist - Song (Official Video)" by the song's own words.
+        val query = TrackQuery(
+            artist = song.artist,
+            title = song.title,
+            album = song.album.takeIf { it.isNotBlank() },
+            durationMs = song.durationMs.takeIf { it > 0 },
+        ).forLibrarySource(song.source, song.musicVideoType, hasVideoId = !song.youtubeId.isNullOrBlank())
         return CastMedia(
             contentId = contentId,
             url = "",
             contentType = "",
-            title = song.title,
-            artist = song.artist,
+            title = query.title,
+            artist = query.artist,
             album = song.album.takeIf { it.isNotBlank() },
             artworkUrl = null,
             durationMs = song.durationMs,
+            lengthIsTheSongs = query.durationReliable,
         )
     }
 
     internal fun remote(scope: CoroutineScope): TidalAppRemote = TidalAppRemote(
         session = AndroidTidalSession(context, access),
         scope = scope,
-        matches = { asked, playing -> TidalMatch.isSong(asked.title.orEmpty(), asked.artist.orEmpty(), asked.durationMs, playing) },
+        matches = { asked, playing -> TidalMatch.isSong(asked.title.orEmpty(), asked.artist.orEmpty(), asked.durationMs, playing, asked.lengthIsTheSongs) },
         clock = SystemClock::elapsedRealtime,
         onAsked = ::noteAsked,
+        onStopped = {
+            diagnostics.recordCast("Tidal app: stopped by itself")
+            _stopped.tryEmit(Unit)
+        },
     )
 
     private fun noteAsked(media: CastMedia, outcome: TidalAppRemote.Outcome) {

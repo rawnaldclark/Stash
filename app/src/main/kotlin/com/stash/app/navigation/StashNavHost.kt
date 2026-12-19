@@ -457,10 +457,6 @@ private fun StashNavGraph(
                     navController.navigate(SettingsAudioQualityRoute)
                     navController.navigate(SettingsLosslessSourcesRoute)
                 },
-                onOpenTidalApp = {
-                    navController.navigate(SettingsAudioQualityRoute)
-                    navController.navigate(SettingsTidalAppRoute)
-                },
                 onOpenHomeLayout = {
                     navController.navigate(SettingsAppearanceRoute)
                     navController.navigate(SettingsHomeLayoutRoute)

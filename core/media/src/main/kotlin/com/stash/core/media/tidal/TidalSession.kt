@@ -32,6 +32,9 @@ internal interface TidalSession {
     /** Called whenever [now] may have changed. While a song plays that is many times a second. */
     var onChange: (() -> Unit)?
 
+    /** Whether headphone buttons should reach Stash: while its song plays there. Off when the user plays Tidal by hand. */
+    var keepButtons: Boolean
+
     /** Reaches the Tidal app, starting it in the background if it isn't running. False when that doesn't work. */
     suspend fun open(): Boolean
 

@@ -97,6 +97,8 @@ data class CastMedia(
     val song: WireSong? = null,
     /** "Playing from" (the queue's source label), shown by a browser. */
     val from: String? = null,
+    /** False when [durationMs] may be a music video's, with its intro and outro, and not the song's. */
+    val lengthIsTheSongs: Boolean = true,
 )
 
 data class CastStatus(

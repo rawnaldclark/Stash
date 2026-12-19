@@ -2036,7 +2036,7 @@
     <string name="tidal_app_row">Play in your Tidal app</string>
     <string name="tidal_app_row_on">On</string>
     <string name="tidal_app_row_off">Streams play on your own Tidal plan</string>
-    <string name="tidal_app_title">Your Tidal, played from Stash</string>
+    <string name="tidal_app_title">Your Tidal,\nplayed from Stash</string>
     <string name="tidal_app_title_on">You\'re set</string>
     <string name="tidal_app_lead">Songs play in the Tidal app on this phone, on your own plan. Stash keeps the queue.</string>
     <string name="tidal_app_lead_on">Songs you stream now play in your Tidal app. Downloads, and songs Tidal doesn\'t have, play in Stash as before.</string>
@@ -2044,7 +2044,7 @@
     <string name="tidal_app_step_app_found">Found on this phone. Make sure you\'re signed in there.</string>
     <string name="tidal_app_step_app_missing">Not on this phone yet. You need a paid Tidal plan.</string>
     <string name="tidal_app_step_control">Let Stash control Tidal</string>
-    <string name="tidal_app_step_control_line">Android calls this notification access. Stash only uses it to play, pause and skip in Tidal. It doesn\'t read your notifications.</string>
+    <string name="tidal_app_step_control_line">Android calls this notification access, and warns that it can read your notifications. Stash only uses it to play, pause and skip in Tidal.</string>
     <string name="tidal_app_step_control_done">Allowed</string>
     <string name="tidal_app_get">Get Tidal</string>
     <string name="tidal_app_allow">Allow control</string>

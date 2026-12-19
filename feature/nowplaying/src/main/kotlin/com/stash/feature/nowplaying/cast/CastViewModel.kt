@@ -81,6 +81,9 @@ class CastViewModel @Inject constructor(
     /** The song plays in the phone's own Tidal app. */
     val inTidalApp: StateFlow<Boolean> = tidalApp?.playing ?: kotlinx.coroutines.flow.MutableStateFlow(false)
 
+    /** Tidal stopped in the middle of a song ([PlayOnNotices] says so). */
+    val tidalStopped: kotlinx.coroutines.flow.Flow<Unit> = tidalApp?.stopped ?: kotlinx.coroutines.flow.emptyFlow()
+
     /** "Stop using my Tidal": the song carries on in Stash. */
     fun stopUsingTidalApp() {
         viewModelScope.launch { tidalApp?.setEnabled(false) }

@@ -106,6 +106,7 @@ fun SettingsAudioQualityScreen(
             val tidalSetup by tidalApp.setup.collectAsStateWithLifecycle()
             SettingsNavRow(
                 title = stringResource(R.string.tidal_app_row),
+                modifier = Modifier.settingsTarget(SettingsKey.TIDAL_APP),
                 subtitle = stringResource(if (tidalSetup.ready) R.string.tidal_app_row_on else R.string.tidal_app_row_off),
                 onClick = onNavigateToTidalApp,
             )

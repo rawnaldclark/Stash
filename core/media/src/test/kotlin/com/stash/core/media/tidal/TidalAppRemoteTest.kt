@@ -23,6 +23,7 @@ class TidalAppRemoteTest {
     private inner class FakeTidal : TidalSession {
         val calls = mutableListOf<String>()
         var opens = true
+        override var keepButtons = false
         override var now: TidalNow? = TidalNow(null, null, null, 0, TidalNow.State.STOPPED, 0, 0)
         override var onChange: (() -> Unit)? = null
         override suspend fun open(): Boolean = opens.also { if (it && now == null) now = TidalNow(null, null, null, 0, TidalNow.State.STOPPED, 0, 0) }
@@ -43,12 +44,14 @@ class TidalAppRemoteTest {
     private val tidal = FakeTidal()
     private val outcomes = mutableListOf<String>()
     private val seen = mutableListOf<CastStatus>()
+    private var stops = 0
     private val remote = TidalAppRemote(
         session = tidal,
         scope = scope.backgroundScope,
         matches = { asked, playing -> asked.title == playing.title },
         clock = { clock },
         onAsked = { media, outcome -> outcomes += "${media.title} $outcome" },
+        onStopped = { stops++ },
     ).also { r -> r.addListener { seen += r.status } }
 
     private fun media(title: String, n: Int = 1) =
@@ -103,6 +106,54 @@ class TidalAppRemoteTest {
         tidal.starts("B")
         assertThat(remote.status.playerState).isEqualTo(PlayerState.PLAYING)
         assertThat(seen.none { it.contentId == "B#1" && it.positionMs > 1_000 }).isTrue()
+    }
+
+    @Test fun `headphone buttons are Stash's while its song plays, and Tidal's once the user picks a song there`() {
+        playing("A")
+        assertThat(tidal.keepButtons).isTrue()
+        remote.pause()
+        assertThat(tidal.keepButtons).isFalse()
+        remote.play()
+        assertThat(tidal.keepButtons).isTrue()
+        scope.advanceTimeBy(5_000)
+        tidal.starts("picked by hand")
+        assertThat(tidal.keepButtons).isFalse()
+    }
+
+    @Test fun `a pause nobody asked for as a song starts is played over once, a later one shows`() {
+        playing("A")
+        scope.advanceTimeBy(1_000)
+        val paused = { tidal.set(tidal.now!!.copy(state = TidalNow.State.PAUSED, positionMs = 1_000, positionAtMs = clock)) }
+        paused()
+        assertThat(tidal.calls).containsExactly("play")
+        assertThat(remote.status.playerState).isEqualTo(PlayerState.PLAYING)
+        paused()
+        assertThat(tidal.calls).containsExactly("play")
+        assertThat(remote.status.playerState).isEqualTo(PlayerState.PAUSED)
+        seen.clear()
+        scope.advanceTimeBy(2_600)
+        assertThat(seen.map { it.playerState }).contains(PlayerState.PAUSED)
+    }
+
+    @Test fun `a pause from Stash stays one`() {
+        playing("A")
+        remote.pause()
+        scope.advanceTimeBy(5_000)
+        assertThat(tidal.calls).containsExactly("pause")
+        assertThat(remote.status.playerState).isEqualTo(PlayerState.PAUSED)
+    }
+
+    @Test fun `the account starts playing on another device`() {
+        playing("A")
+        scope.advanceTimeBy(20_000)
+        // As on the phone: no pause, the session just says it holds nothing.
+        repeat(2) { tidal.set(tidal.now!!.copy(state = TidalNow.State.STOPPED, positionMs = 20_000, positionAtMs = clock)) }
+        assertThat(stops).isEqualTo(1)
+        assertThat(remote.status.playerState).isEqualTo(PlayerState.PAUSED)
+        remote.play()
+        scope.runCurrent()
+        assertThat(tidal.calls).containsExactly("song A")
+        assertThat(remote.status.positionMs).isEqualTo(20_000)
     }
 
     @Test fun `with nothing next Tidal is stopped before it plays a pick of its own`() {
@@ -207,8 +258,7 @@ class TidalAppRemoteTest {
 
     @Test fun `a closed Tidal app is started again where it was`() {
         playing("A")
-        scope.advanceTimeBy(40_000)
-        tidal.set(tidal.now!!.copy(positionMs = 40_000, positionAtMs = clock))
+        scope.advanceTimeBy(40_000) // Tidal told only the song's start
         tidal.set(null)
         scope.runCurrent()
         assertThat(tidal.calls).containsExactly("song A")
@@ -219,6 +269,7 @@ class TidalAppRemoteTest {
 
     @Test fun `a song's running position is not news, a pause there is`() {
         playing("A")
+        scope.advanceTimeBy(5_000)
         seen.clear()
         repeat(50) {
             scope.advanceTimeBy(30)

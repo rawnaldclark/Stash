@@ -32,6 +32,8 @@ internal class TidalAppRemote(
     private val clock: () -> Long,
     /** How asking for a song went. */
     private val onAsked: (media: CastMedia, outcome: Outcome) -> Unit = { _, _ -> },
+    /** Tidal stopped by itself in the middle of a song. */
+    private val onStopped: () -> Unit = {},
 ) : CastRemote {
 
     enum class Outcome { PLAYING, OTHER_SONG, NOTHING, NO_APP }
@@ -79,6 +81,13 @@ internal class TidalAppRemote(
     private var endJob: Job? = null
     private var lastReported: Pair<PlayerState, String?>? = null
 
+    /** Stash paused Tidal, so a pause there is no news. */
+    private var ourPause = false
+
+    /** The one time a song that was paused as it started is played again. */
+    private var playedAgain = false
+    private var pauseJob: Job? = null
+
     private val listeners = LinkedHashSet<() -> Unit>()
 
     init {
@@ -121,7 +130,7 @@ internal class TidalAppRemote(
         next = null
         dropAsk()
         // The song before stops here: were this one not found, it would play on under it.
-        if (phase == Phase.ON && session.now?.state != TidalNow.State.PAUSED) session.pause()
+        if (phase == Phase.ON && session.now?.state != TidalNow.State.PAUSED) pauseTidal()
         hold(media, startPositionMs)
         if (autoplay) askFor(media, startPositionMs) else changed()
     }
@@ -144,7 +153,10 @@ internal class TidalAppRemote(
             Phase.ON -> when (session.now?.state) {
                 // Stopped there (a "previous" press in Tidal does that), or its session is gone: play alone starts nothing.
                 null, TidalNow.State.STOPPED -> askFor(media, status.positionMs)
-                else -> session.play()
+                else -> {
+                    ourPause = false
+                    session.play()
+                }
             }
             else -> Unit
         }
@@ -153,14 +165,14 @@ internal class TidalAppRemote(
     override fun pause() {
         val media = current ?: return
         when (phase) {
-            Phase.ON -> session.pause()
+            Phase.ON -> pauseTidal()
             Phase.ASKED -> {
                 // Not heard yet: forget the request. Tidal may start it a moment later all the same, so pause that too.
                 val at = seekOnceOnMs
                 dropAsk()
                 hold(media, at)
                 quietUntilMs = clock() + FIND_TIMEOUT_MS
-                session.pause()
+                pauseTidal()
                 changed()
             }
             else -> Unit
@@ -189,7 +201,7 @@ internal class TidalAppRemote(
     override fun stop() {
         dropAsk()
         endJob?.cancel()
-        if (phase == Phase.ON || phase == Phase.ASKED) session.pause()
+        if (phase == Phase.ON || phase == Phase.ASKED) pauseTidal()
         next = null
         current = null
         phase = Phase.NONE
@@ -212,6 +224,11 @@ internal class TidalAppRemote(
     }
 
     // ── Asking for a song ───────────────────────────────────────────────
+
+    private fun pauseTidal() {
+        ourPause = true
+        session.pause()
+    }
 
     private fun hold(media: CastMedia, positionMs: Long) {
         endJob?.cancel()
@@ -277,15 +294,45 @@ internal class TidalAppRemote(
         if (phase == Phase.HELD && now?.state == TidalNow.State.PLAYING && clock() < quietUntilMs &&
             current?.let { matches(it, now) } == true
         ) {
-            return session.pause()
+            return pauseTidal()
         }
         if (phase != Phase.ON) return
         when {
             now == null -> lost()
             now.id != null && now.id != currentId && asked == null -> elsewhere()
             else -> {
+                if (now.state == TidalNow.State.PAUSED && !ourPause && asked == null) onPauseThere()
                 settle(now)
+                // Not paused but stopped: Tidal does that when the account starts playing on another device. Play asks again.
+                if (settled && asked == null && now.state == TidalNow.State.STOPPED && lastReported?.first == PlayerState.PLAYING &&
+                    (now.durationMs <= 0 || expectedPositionMs() < now.durationMs - MISSED_END_MS)
+                ) {
+                    Log.i(TAG, "Tidal stopped by itself at $lastPositionMs")
+                    onStopped()
+                }
                 reportIfChanged()
+            }
+        }
+    }
+
+    /**
+     * Tidal paused and Stash didn't ask. Right as a song starts that is Android's late word of the audio focus Stash held a moment
+     * before it handed the song over: it plays on. Later it is the user's, in Tidal or by another app's sound, and it shows here;
+     * said once more after a moment, as the session player takes a pause right after its own play for an echo.
+     */
+    private fun onPauseThere() {
+        if (!playedAgain && clock() - tookUpAtMs < STARTING_MS) {
+            playedAgain = true
+            Log.i(TAG, "paused as it started: played again")
+            session.play()
+            return
+        }
+        if (pauseJob?.isActive == true) return
+        pauseJob = scope.launch {
+            delay(PAUSE_AGAIN_MS)
+            if (phase == Phase.ON && !ourPause && session.now?.state == TidalNow.State.PAUSED) {
+                settled = true
+                changed()
             }
         }
     }
@@ -305,6 +352,8 @@ internal class TidalAppRemote(
         seekOnceOnMs = startMs
         tookUpAtMs = clock()
         settled = false
+        ourPause = false
+        playedAgain = false
         Log.i(TAG, "plays ${asked.media.contentId} as ${now.id}, ${tookUpAtMs - asked.atMs} ms after asking")
         onAsked(asked.media, Outcome.PLAYING)
         settle(now)
@@ -335,14 +384,14 @@ internal class TidalAppRemote(
             // The queue changed while this one was asked for: nothing to fail, the song before is simply over.
             else -> {
                 phase = Phase.FINISHED
-                session.pause()
+                pauseTidal()
                 return changed()
             }
         }
         current = media
         heldMs = at
         phase = Phase.FAILED
-        session.pause() // whatever Tidal found instead, or the song before's end
+        pauseTidal() // whatever Tidal found instead, or the song before's end
         changed()
     }
 
@@ -372,7 +421,7 @@ internal class TidalAppRemote(
         val length = session.now?.durationMs ?: current?.durationMs ?: 0L
         heldMs = length
         phase = Phase.FINISHED
-        session.pause()
+        pauseTidal()
         changed()
     }
 
@@ -381,21 +430,22 @@ internal class TidalAppRemote(
         val media = current ?: return
         endJob?.cancel()
         val length = media.durationMs
-        if (length > 0 && lastPositionMs >= length - MISSED_END_MS) {
+        val at = expectedPositionMs()
+        if (length > 0 && at >= length - MISSED_END_MS) {
             // The song ended a little before its stated length, and this is Tidal's own pick after it.
             Log.i(TAG, "Tidal went on by itself after ${media.contentId}")
             finish()
             return
         }
-        Log.i(TAG, "another song was picked in Tidal: hands off at $lastPositionMs")
-        hold(media, lastPositionMs)
+        Log.i(TAG, "another song was picked in Tidal: hands off at $at")
+        hold(media, at)
         changed()
     }
 
     /** Tidal's session went away (the app was closed): start it again where it was, if it played. */
     private fun lost() {
         val media = current ?: return
-        val at = lastPositionMs
+        val at = expectedPositionMs()
         endJob?.cancel()
         if (lastReported?.first == PlayerState.PAUSED) {
             hold(media, at)
@@ -406,6 +456,7 @@ internal class TidalAppRemote(
         }
     }
 
+    /** The last position told; a playing song has gone on since ([expectedPositionMs]), as Tidal may tell only its start. */
     private var lastPositionMs = 0L
 
     /** A song's position comes many times a second; only what it does, and a jump, is news. */
@@ -427,6 +478,8 @@ internal class TidalAppRemote(
         lastPositionMs = s.positionMs
         lastPositionAtMs = clock()
         lastReported = s.playerState to s.contentId
+        session.keepButtons = s.playerState == PlayerState.PLAYING || s.playerState == PlayerState.LOADING ||
+            s.playerState == PlayerState.BUFFERING
         watchEnd()
         listeners.toList().forEach { it() }
     }
@@ -448,6 +501,8 @@ internal class TidalAppRemote(
         private const val SAME_SONG_MS = 1_500L
         private const val SEEK_WORTH_MS = 1_000L
         private const val MISSED_END_MS = 3_000L
+        private const val STARTING_MS = 4_000L
+        private const val PAUSE_AGAIN_MS = 2_500L
         private const val JUMP_MS = 1_500L
     }
 }
