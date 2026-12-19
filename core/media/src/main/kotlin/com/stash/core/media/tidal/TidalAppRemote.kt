@@ -56,7 +56,8 @@ internal class TidalAppRemote(
         FAILED,
     }
 
-    private class Ask(val media: CastMedia, val startMs: Long, val beforeId: String?, val atMs: Long)
+    /** [ahead]: asked for as the song before it ends, so that end (and Tidal's own pick after it) may show first. */
+    private class Ask(val media: CastMedia, val startMs: Long, val beforeId: String?, val atMs: Long, val ahead: Boolean)
 
     private var current: CastMedia? = null
     private var phase = Phase.NONE
@@ -78,6 +79,12 @@ internal class TidalAppRemote(
     private var ask: Ask? = null
     private var askJob: Job? = null
     private var timeoutJob: Job? = null
+    private var pickJob: Job? = null
+    private var tookUpAhead = false
+
+    /** Until when a song Tidal didn't start in time may still start there, after Stash gave up on it. */
+    private var lateUntilMs = 0L
+    private var lingerJob: Job? = null
     private var endJob: Job? = null
     private var lastReported: Pair<PlayerState, String?>? = null
 
@@ -110,6 +117,8 @@ internal class TidalAppRemote(
                     !settled -> PlayerState.BUFFERING
                     now?.state == TidalNow.State.PLAYING -> PlayerState.PLAYING
                     now?.state == TidalNow.State.BUFFERING -> PlayerState.BUFFERING
+                    // Tidal stops the song before while it looks for the next one: that is nobody's pause.
+                    ask != null && !ourPause -> PlayerState.BUFFERING
                     else -> PlayerState.PAUSED
                 } to IdleReason.NONE
             }
@@ -215,10 +224,32 @@ internal class TidalAppRemote(
     override fun addListener(listener: () -> Unit) { listeners += listener }
     override fun removeListener(listener: () -> Unit) { listeners -= listener }
 
-    /** Done with Tidal: what it plays for Stash stops, and the app is let go. */
+    /**
+     * Done with Tidal: what it plays for Stash stops, and the app is let go. After a song Tidal didn't start in time (a slow
+     * connection) it is watched a little longer: started late, that song would play under the phone's own.
+     */
     fun dispose() {
         stop()
         listeners.clear()
+        val leftMs = lateUntilMs - clock()
+        if (leftMs <= 0) return close()
+        session.onChange = {
+            if (session.now?.state == TidalNow.State.PLAYING) {
+                Log.i(TAG, "Tidal started late what Stash gave up on: stopped")
+                session.pause()
+                close()
+            }
+        }
+        lingerJob = scope.launch {
+            delay(leftMs)
+            close()
+        }
+    }
+
+    /** Lets go at once: another remote takes over, or [dispose] is through. */
+    fun close() {
+        lingerJob?.cancel()
+        lingerJob = null
         session.onChange = null
         session.close()
     }
@@ -251,13 +282,13 @@ internal class TidalAppRemote(
         send(media, startMs)
     }
 
-    private fun send(media: CastMedia, startMs: Long) {
+    private fun send(media: CastMedia, startMs: Long, ahead: Boolean = false) {
         askJob = scope.launch {
             if (!session.open()) {
                 if (ask == null) fail(media, Outcome.NO_APP)
                 return@launch
             }
-            ask = Ask(media, startMs, session.now?.id, clock())
+            ask = Ask(media, startMs, session.now?.id, clock(), ahead)
             session.playSong(media.title.orEmpty(), media.artist.orEmpty(), media.album)
             timeoutJob?.cancel()
             timeoutJob = scope.launch {
@@ -272,6 +303,8 @@ internal class TidalAppRemote(
         askJob = null
         timeoutJob?.cancel()
         timeoutJob = null
+        pickJob?.cancel()
+        pickJob = null
         ask = null
     }
 
@@ -280,7 +313,17 @@ internal class TidalAppRemote(
         val asked = ask
         if (asked != null && now != null) {
             if (now.id != null && now.id != asked.beforeId) {
-                return if (matches(asked.media, now)) takeUp(asked, now) else fail(asked.media, Outcome.OTHER_SONG)
+                if (matches(asked.media, now)) return takeUp(asked, now)
+                // Asked for as the song before ended: that end can come first, with Tidal's own pick after it, and then ours.
+                val waitMs = asked.atMs + OWN_PICK_MS - clock()
+                if (!asked.ahead || waitMs <= 0) return fail(asked.media, Outcome.OTHER_SONG)
+                if (pickJob?.isActive != true) {
+                    pickJob = scope.launch {
+                        delay(waitMs)
+                        onSession()
+                    }
+                }
+                return
             }
             // The song Tidal already held, asked for again: its id can't change, so its start is what shows.
             val since = clock() - asked.atMs
@@ -351,6 +394,7 @@ internal class TidalAppRemote(
         heldMs = startMs
         seekOnceOnMs = startMs
         tookUpAtMs = clock()
+        tookUpAhead = asked.ahead
         settled = false
         ourPause = false
         playedAgain = false
@@ -376,6 +420,7 @@ internal class TidalAppRemote(
         Log.i(TAG, "couldn't play ${media.contentId}: $outcome")
         dropAsk()
         endJob?.cancel()
+        if (outcome == Outcome.NOTHING) lateUntilMs = clock() + LATE_MS
         onAsked(media, outcome)
         val at = if (current?.contentId == media.contentId) heldMs else 0L
         when {
@@ -409,7 +454,7 @@ internal class TidalAppRemote(
             val media = next
             if (media != null) {
                 Log.i(TAG, "asks for ${media.contentId} before the song ends")
-                send(media, 0L)
+                send(media, 0L, ahead = true)
                 return@launch
             }
             delay((now.durationMs - END_LEAD_MS - now.positionAt(clock())).coerceAtLeast(0))
@@ -429,6 +474,11 @@ internal class TidalAppRemote(
     private fun elsewhere() {
         val media = current ?: return
         endJob?.cancel()
+        if (tookUpAhead && clock() - tookUpAtMs < OWN_PICK_MS) {
+            // Ours had just started as the song before ended, and Tidal's own pick for that end came after it: ours again.
+            Log.i(TAG, "Tidal's own pick came after ${media.contentId}: asked again")
+            return askFor(media, 0L)
+        }
         val length = media.durationMs
         val at = expectedPositionMs()
         if (length > 0 && at >= length - MISSED_END_MS) {
@@ -490,8 +540,14 @@ internal class TidalAppRemote(
         /** A song Tidal has starts within about a second (two on a cold app, after [TidalSession.open]). */
         const val FIND_TIMEOUT_MS = 6_000L
 
-        /** How long before the end the next song is asked for: measured 0.5 to 0.7 s from asking to hearing it. */
-        const val NEXT_LEAD_MS = 700L
+        /** How long before the end the next song is asked for: measured 0.4 to 0.9 s from asking to hearing it. */
+        const val NEXT_LEAD_MS = 1_000L
+
+        /** How long after asking ahead another song may be Tidal's own pick for the song that ended. */
+        private const val OWN_PICK_MS = 2_000L
+
+        /** Seen on a slow connection: a song started 18 s after it was asked for. */
+        const val LATE_MS = 60_000L
 
         /** With nothing next, Tidal is paused this long before the end, ahead of its own pick. */
         const val END_LEAD_MS = 300L

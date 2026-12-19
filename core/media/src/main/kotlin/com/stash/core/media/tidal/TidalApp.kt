@@ -151,7 +151,14 @@ class TidalApp @Inject constructor(
         )
     }
 
-    internal fun remote(scope: CoroutineScope): TidalAppRemote = TidalAppRemote(
+    private var lastRemote: TidalAppRemote? = null
+
+    internal fun remote(scope: CoroutineScope): TidalAppRemote {
+        lastRemote?.close() // one that still watched for a late start
+        return newRemote(scope).also { lastRemote = it }
+    }
+
+    private fun newRemote(scope: CoroutineScope): TidalAppRemote = TidalAppRemote(
         session = AndroidTidalSession(context, access),
         scope = scope,
         matches = { asked, playing -> TidalMatch.isSong(asked.title.orEmpty(), asked.artist.orEmpty(), asked.durationMs, playing, asked.lengthIsTheSongs) },

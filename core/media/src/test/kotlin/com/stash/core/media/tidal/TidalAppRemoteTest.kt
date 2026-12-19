@@ -90,7 +90,7 @@ class TidalAppRemoteTest {
     @Test fun `the next song is asked for just before the end and takes over`() {
         playing("A")
         remote.setNext(media("B"))
-        scope.advanceTimeBy(LENGTH - 701)
+        scope.advanceTimeBy(LENGTH - 1_001)
         scope.runCurrent()
         assertThat(tidal.calls).isEmpty()
         scope.advanceTimeBy(2)
@@ -191,10 +191,14 @@ class TidalAppRemoteTest {
     @Test fun `a next song Tidal hasn't got fails as that song`() {
         playing("A")
         remote.setNext(media("B"))
-        scope.advanceTimeBy(LENGTH - 699)
+        scope.advanceTimeBy(LENGTH - 999)
         scope.runCurrent()
         scope.advanceTimeBy(1_500)
         tidal.starts("Tidal's own pick")
+        assertThat(outcomes).containsExactly("A PLAYING") // ours may still come
+        scope.advanceTimeBy(600)
+        scope.runCurrent()
+        assertThat(outcomes).containsExactly("A PLAYING", "B OTHER_SONG").inOrder()
         assertThat(remote.status.contentId).isEqualTo("B#1")
         assertThat(remote.status.idleReason).isEqualTo(IdleReason.ERROR)
         assertThat(tidal.calls.last()).isEqualTo("pause")
@@ -278,6 +282,73 @@ class TidalAppRemoteTest {
         assertThat(seen).isEmpty()
         tidal.set(tidal.now!!.copy(state = TidalNow.State.PAUSED))
         assertThat(seen.map { it.playerState }).containsExactly(PlayerState.PAUSED)
+    }
+
+    private fun askedAhead(title: String) {
+        remote.setNext(media(title))
+        scope.advanceTimeBy(LENGTH - 999)
+        scope.runCurrent()
+        assertThat(tidal.calls).containsExactly("song $title")
+    }
+
+    @Test fun `Tidal stopping the song before while it looks for the next one is no pause`() {
+        playing("A")
+        askedAhead("B")
+        seen.clear()
+        tidal.set(tidal.now!!.copy(state = TidalNow.State.PAUSED, positionMs = -1, positionAtMs = clock))
+        assertThat(remote.status.playerState).isEqualTo(PlayerState.BUFFERING)
+        assertThat(seen.map { it.playerState }).doesNotContain(PlayerState.PAUSED)
+        scope.advanceTimeBy(400)
+        tidal.starts("B")
+        assertThat(remote.status.contentId).isEqualTo("B#1")
+        assertThat(remote.status.playerState).isEqualTo(PlayerState.PLAYING)
+    }
+
+    @Test fun `Tidal's own pick for the song that ended, before ours, is waited out`() {
+        playing("A")
+        askedAhead("B")
+        scope.advanceTimeBy(700)
+        tidal.starts("Tidal's own pick")
+        scope.advanceTimeBy(300)
+        tidal.starts("B")
+        scope.advanceTimeBy(3_000)
+        assertThat(outcomes).containsExactly("A PLAYING", "B PLAYING").inOrder()
+        assertThat(remote.status.contentId).isEqualTo("B#1")
+        assertThat(remote.status.playerState).isEqualTo(PlayerState.PLAYING)
+    }
+
+    @Test fun `Tidal's own pick right after ours started is answered by asking again`() {
+        playing("A")
+        askedAhead("B")
+        scope.advanceTimeBy(800)
+        tidal.starts("B")
+        scope.advanceTimeBy(900)
+        tidal.calls.clear()
+        tidal.starts("Tidal's own pick")
+        scope.runCurrent()
+        assertThat(tidal.calls).containsExactly("song B")
+        scope.advanceTimeBy(500)
+        tidal.starts("B")
+        assertThat(remote.status.contentId).isEqualTo("B#1")
+        assertThat(remote.status.playerState).isEqualTo(PlayerState.PLAYING)
+    }
+
+    @Test fun `a song Tidal starts late, after Stash gave up on it, is stopped there`() {
+        remote.load(media("A"), 0, autoplay = true)
+        scope.advanceTimeBy(6_001)
+        assertThat(outcomes).containsExactly("A NOTHING")
+        remote.dispose()
+        assertThat(tidal.calls).doesNotContain("close")
+        scope.advanceTimeBy(12_000)
+        tidal.starts("A")
+        assertThat(tidal.now!!.state).isEqualTo(TidalNow.State.PAUSED)
+        assertThat(tidal.calls.last()).isEqualTo("close")
+    }
+
+    @Test fun `with nothing late to watch for, Tidal is let go at once`() {
+        playing("A")
+        remote.dispose()
+        assertThat(tidal.calls.last()).isEqualTo("close")
     }
 
     private companion object {
