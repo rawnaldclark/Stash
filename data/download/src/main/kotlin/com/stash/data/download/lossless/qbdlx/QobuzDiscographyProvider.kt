@@ -198,10 +198,10 @@ class QobuzDiscographyProvider @Inject constructor(
 
 private fun QbdlxAlbumItem.toAlbumSummary(artistName: String) = AlbumSummary(
     id = id,
-    title = title,
+    title = titleWithEdition(),
     artist = artist?.name?.ifBlank { artistName } ?: artistName,
     thumbnailUrl = image?.large ?: image?.small ?: image?.thumbnail,
-    year = release_date_original, // "YYYY-MM-DD"; DiscographyMerger parses the year
+    year = release_date_original?.take(4), // the year alone, as on YouTube's cards beside it
     source = AlbumSource.QOBUZ,
     trackCount = tracks_count.takeIf { it > 0 }, // #481: tells the album screen it's an album
 )
