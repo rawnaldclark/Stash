@@ -44,6 +44,9 @@ sealed interface CastConnection {
 interface CastRemote {
     val status: CastStatus
 
+    /** The music still comes out of this phone (its Tidal app plays): the volume is the phone's own, not a receiver's. */
+    val onThisPhone: Boolean get() = false
+
     /** Plays [media] now, replacing whatever the receiver held, including a song [setNext] queued. */
     fun load(media: CastMedia, startPositionMs: Long, autoplay: Boolean)
 

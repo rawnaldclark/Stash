@@ -1,0 +1,171 @@
+package com.stash.core.media.tidal
+
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
+import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
+import androidx.media3.common.MediaItem
+import com.stash.core.data.prefs.StreamingPreference
+import com.stash.core.data.prefs.TidalAppPreference
+import com.stash.core.media.EXTRA_OTHER_VERSION
+import com.stash.core.media.cast.BrowserSongs
+import com.stash.core.media.cast.CastMedia
+import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
+import com.stash.core.media.streaming.ConnectivityMonitor
+import com.stash.core.media.streaming.STASH_RESOLVE_SCHEME
+import com.stash.core.model.MusicSource
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+
+/** How far playing through the phone's Tidal app is set up. */
+data class TidalAppSetup(
+    val installed: Boolean = false,
+    /** Stash has notification access, which lets it control the Tidal app's player. */
+    val access: Boolean = false,
+    /** The user wants it ([TidalAppPreference]). */
+    val enabled: Boolean = false,
+) {
+    val ready: Boolean get() = installed && access && enabled
+}
+
+/**
+ * Playing this phone's streams in its own Tidal app, with the user's own Tidal account: whether that is set up, and which songs
+ * go there. Songs that are files on the phone, or in the user's cloud, play in Stash as ever; so does one Tidal hasn't got.
+ */
+@Singleton
+class TidalApp @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val preference: TidalAppPreference,
+    private val streaming: StreamingPreference,
+    private val connectivity: ConnectivityMonitor,
+    private val diagnostics: PlaybackDiagnosticsLog,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val access = ComponentName(context, TidalAccessService::class.java)
+    private val phone = MutableStateFlow(look())
+
+    val setup: StateFlow<TidalAppSetup> = combine(phone, preference.enabled) { phone, enabled -> phone.copy(enabled = enabled) }
+        .stateIn(scope, SharingStarted.Eagerly, phone.value)
+
+    private val _playing = MutableStateFlow(false)
+
+    /** The song playing now plays in the Tidal app. */
+    val playing: StateFlow<Boolean> = _playing.asStateFlow()
+
+    /** Songs Tidal didn't play, by media id, and until when the phone plays them without asking Tidal again. */
+    private val missing = HashMap<String, Long>()
+    private var failuresInARow = 0
+    private var restUntilMs = 0L
+
+    suspend fun setEnabled(enabled: Boolean) = preference.setEnabled(enabled)
+
+    /** Looks again: the user may be back from installing Tidal, or from the notification access screen. */
+    fun refresh() {
+        phone.value = look()
+    }
+
+    /** The system screen where the user lets Stash control the Tidal app: straight at Stash's row where Android can. */
+    fun accessScreen(): android.content.Intent =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, access.flattenToString())
+        } else {
+            android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        }
+
+    private fun look() = TidalAppSetup(
+        installed = runCatching { context.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess,
+        access = context.getSystemService(NotificationManager::class.java)?.isNotificationListenerAccessGranted(access) == true,
+    )
+
+    /** Whether [item] goes to the Tidal app: set up, a song that would stream, and not one Tidal failed to play lately. */
+    internal fun wants(item: MediaItem?): Boolean {
+        if (item == null || !setup.value.ready) return false
+        val uri = item.localConfiguration?.uri ?: return false
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != STASH_RESOLVE_SCHEME && scheme != "http" && scheme != "https") return false
+        if (item.mediaMetadata.extras?.getString(EXTRA_OTHER_VERSION) != null) return false // a version the user chose by hand
+        val song = BrowserSongs.trackOf(item)
+        if (song.source == MusicSource.CLOUD || song.source == MusicSource.SOUNDCLOUD || song.soundCloudId != null) return false
+        if (song.title.isBlank() || song.artist.isBlank()) return false
+        return !resting(item.mediaId)
+    }
+
+    /** The same, before there is an item: a stream the phone needn't look up, since the Tidal app will play it. */
+    internal fun wantsStream(mediaId: String, source: MusicSource, soundCloudId: String?): Boolean =
+        setup.value.ready && source != MusicSource.CLOUD && source != MusicSource.SOUNDCLOUD && soundCloudId == null && !resting(mediaId)
+
+    private fun resting(mediaId: String): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        return now < restUntilMs || now < (missing[mediaId] ?: 0L)
+    }
+
+    /** Streaming is allowed now: online, and not on mobile data the user keeps Stash off. */
+    internal suspend fun mayStream(): Boolean =
+        connectivity.isConnected() && (!connectivity.isCellular() || streaming.streamOnCellular.first())
+
+    internal fun mediaFor(item: MediaItem, contentId: String): CastMedia? {
+        if (!wants(item)) return null
+        val song = BrowserSongs.trackOf(item)
+        return CastMedia(
+            contentId = contentId,
+            url = "",
+            contentType = "",
+            title = song.title,
+            artist = song.artist,
+            album = song.album.takeIf { it.isNotBlank() },
+            artworkUrl = null,
+            durationMs = song.durationMs,
+        )
+    }
+
+    internal fun remote(scope: CoroutineScope): TidalAppRemote = TidalAppRemote(
+        session = AndroidTidalSession(context, access),
+        scope = scope,
+        matches = { asked, playing -> TidalMatch.isSong(asked.title.orEmpty(), asked.artist.orEmpty(), asked.durationMs, playing) },
+        clock = SystemClock::elapsedRealtime,
+        onAsked = ::noteAsked,
+    )
+
+    private fun noteAsked(media: CastMedia, outcome: TidalAppRemote.Outcome) {
+        if (outcome == TidalAppRemote.Outcome.PLAYING) {
+            failuresInARow = 0
+            return
+        }
+        diagnostics.recordCast("Tidal app: $outcome")
+        val now = SystemClock.elapsedRealtime()
+        // "PlayingId#3" → the media id the load was for.
+        missing[media.contentId.substringBeforeLast('#')] = now + MISSING_FOR_MS
+        // Not one song but Tidal itself (signed out, offline, paused by the account playing elsewhere): leave it a while.
+        if (outcome != TidalAppRemote.Outcome.OTHER_SONG && ++failuresInARow >= GIVE_UP_AFTER) {
+            Log.w("TidalApp", "$failuresInARow songs in a row didn't start: Stash plays by itself for a while")
+            failuresInARow = 0
+            restUntilMs = now + REST_MS
+        }
+    }
+
+    internal fun notePlaying(on: Boolean) {
+        _playing.value = on
+    }
+
+    internal companion object {
+        const val PACKAGE = "com.aspiro.tidal"
+        private const val MISSING_FOR_MS = 6 * 60 * 60_000L
+        private const val GIVE_UP_AFTER = 3
+        private const val REST_MS = 10 * 60_000L
+    }
+}

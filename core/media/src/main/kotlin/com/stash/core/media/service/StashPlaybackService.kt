@@ -572,7 +572,7 @@ class StashPlaybackService : MediaLibraryService() {
     @Volatile private var computerName: String? = null
 
     /** What the cast wrapper plays through: a Chromecast, or a linked browser (Remote v2). Null while it plays here. */
-    private enum class CastKind { SPEAKER, BROWSER }
+    private enum class CastKind { SPEAKER, BROWSER, TIDAL }
     private var castKind: CastKind? = null
 
     /** The kind picked last: when both have a receiver for a moment (a switch), the newest pick wins. */
@@ -591,6 +591,15 @@ class StashPlaybackService : MediaLibraryService() {
     private val browserQueueListener = object : Player.Listener {
         override fun onTimelineChanged(timeline: Timeline, reason: Int) = refreshBrowserPhoneOnly()
     }
+
+    /**
+     * The phone's own Tidal app plays the songs that stream, when the user set that up ([com.stash.core.media.tidal.TidalApp]):
+     * through the same wrapper as a speaker, but song by song. A song that is on the phone, or that Tidal hasn't got, comes back
+     * to the master ([playHereInstead]), and the next one that streams goes to Tidal again ([maybePlayInTidal]).
+     */
+    @Inject lateinit var tidalApp: com.stash.core.media.tidal.TidalApp
+    private var tidalRemote: com.stash.core.media.tidal.TidalAppRemote? = null
+    private val onTidal: Boolean get() = isCasting && castKind == CastKind.TIDAL
 
     /** A browser plays the queue: nothing is resolved or served on this phone (spec 2026-11-03 §2.3). */
     private val onBrowser: Boolean get() = isCasting && castKind == CastKind.BROWSER
@@ -664,6 +673,7 @@ class StashPlaybackService : MediaLibraryService() {
             prefetchOrchestrator.resetSession()
             // While casting the master is stopped; castListener drives presence and the poll.
             if (isCasting) return
+            maybePlayInTidal()
             val master = crossfadeEngine?.masterPlayer
             updateDiscordPresence(mediaItem, master?.isPlaying == true)
             if (master?.isPlaying == true) {
@@ -691,6 +701,7 @@ class StashPlaybackService : MediaLibraryService() {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             headphoneResumeGate.onPlayWhenReadyChanged(playWhenReady, reason)
             refreshPlayerIdle()
+            if (playWhenReady && !isCasting) maybePlayInTidal()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1147,6 +1158,10 @@ class StashPlaybackService : MediaLibraryService() {
                 followCastOutputs()
             }
         }
+        // Switched off (or Tidal removed) while it plays: the song carries on here.
+        serviceScope.launch {
+            tidalApp.setup.map { it.ready }.distinctUntilChanged().collect { if (!it && onTidal) exitCast(resume = true) }
+        }
         // The notification names the browser ("On Chrome on Windows").
         serviceScope.launch {
             browserOutputs.session.map { it?.name }.distinctUntilChanged().collect { if (onBrowser) triggerNotificationUpdate() }
@@ -1167,6 +1182,8 @@ class StashPlaybackService : MediaLibraryService() {
             playerIdle.value = idle
             // A browser streams for itself: no locks, and nothing resolved ahead on this phone (it won't play it).
             if (castKind == CastKind.SPEAKER) updateCastLocks(idle)
+            // Tidal holds its own locks for its sound; Stash only has to be awake for the song's end.
+            if (castKind == CastKind.TIDAL) if (idle) releaseCastLocks() else acquireCastWakeLock()
             if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                 updateDiscordPresence(player.currentMediaItem, player.isPlaying)
                 if (player.isPlaying && castKind == CastKind.SPEAKER) {
@@ -1191,6 +1208,8 @@ class StashPlaybackService : MediaLibraryService() {
         when {
             browser != null && (speaker == null || newestCastKind == CastKind.BROWSER) -> enterCast(browser, CastKind.BROWSER)
             speaker != null -> enterCast(speaker, CastKind.SPEAKER)
+            // Neither a speaker nor a browser, and the phone's own Tidal app plays: that is no output to come back from.
+            onTidal -> Unit
             // Back here: "This phone" (or a browser that never answered) carries on, anything else leaves it paused (D2).
             else -> exitCast(resume = castKind == CastKind.BROWSER && browserOutputs.takeResumeOnPhone())
         }
@@ -1215,7 +1234,10 @@ class StashPlaybackService : MediaLibraryService() {
                 if (kind != castKind && !useCastKind(kind)) return
                 android.util.Log.i("StashPlayback", "cast: receiver changed ($kind), moving playback to it")
                 playbackDiagnosticsLog.recordCast("receiver changed: $kind")
-                wrapper.attach(master, remote, wrapper.currentPosition, wrapper.playWhenReady, castFeed(kind))
+                val fromMs = wrapper.currentPosition
+                val playing = wrapper.playWhenReady
+                wrapper.attach(master, remote, fromMs, playing, castFeed(kind))
+                letGoOfTidal()
                 castKind = kind
                 browserOutputs.noteServed(kind == CastKind.BROWSER)
                 refreshBrowserPhoneOnly()
@@ -1236,6 +1258,7 @@ class StashPlaybackService : MediaLibraryService() {
         // The two exclude each other (spec §3): Listen Together owns the player for the session.
         if (listenTogetherController.active.value) {
             android.util.Log.i("StashPlayback", "cast: refused during Listen Together")
+            if (kind == CastKind.TIDAL) return letGoOfTidal()
             if (kind == CastKind.SPEAKER) {
                 castDevices.disconnect()
             } else {
@@ -1258,6 +1281,7 @@ class StashPlaybackService : MediaLibraryService() {
         ).also { castPlayer = it }
         castKind = kind
         browserOutputs.noteServed(kind == CastKind.BROWSER)
+        tidalApp.notePlaying(kind == CastKind.TIDAL)
         wrapper.attach(master, remote, positionMs, playWhenReady, castFeed(kind))
         master.addListener(browserQueueListener)
         refreshBrowserPhoneOnly()
@@ -1269,7 +1293,7 @@ class StashPlaybackService : MediaLibraryService() {
         playerIdle.value = idle
         if (kind == CastKind.SPEAKER) updateCastLocks(idle)
         // Whatever the prefetch poll was resolving for the phone is no longer wanted: a browser resolves its own songs.
-        if (kind == CastKind.BROWSER) {
+        if (kind != CastKind.SPEAKER) {
             prefetchPollJob?.cancel()
             prefetchPollJob = null
         }
@@ -1303,7 +1327,7 @@ class StashPlaybackService : MediaLibraryService() {
                     return false
                 }
             }
-            CastKind.BROWSER -> {
+            CastKind.BROWSER, CastKind.TIDAL -> {
                 castServer?.stop()
                 castDashFiles?.clear()
                 releaseCastLocks()
@@ -1321,7 +1345,56 @@ class StashPlaybackService : MediaLibraryService() {
             skipsUnsendable = true,
             onSkipped = browserOutputs::noteSkipped,
         )
+        CastKind.TIDAL -> com.stash.core.media.cast.CastFeed(
+            mediaFor = { item, contentId -> if (tidalMayStream) tidalApp.mediaFor(item, contentId) else null },
+            prepare = { item, done ->
+                if (!tidalApp.wants(item)) {
+                    done(true)
+                } else {
+                    serviceScope.launch {
+                        tidalMayStream = tidalApp.mayStream()
+                        done(true)
+                    }
+                }
+            },
+            playHere = ::playHereInstead,
+        )
     }
+
+    /** Streaming was allowed (online, mobile data) when the last song was made ready for Tidal; if not, the phone says so itself. */
+    private var tidalMayStream = true
+
+    /** The master is on a song that streams and the Tidal app plays those: hand it over. Posted: it runs inside the master's own events. */
+    private fun maybePlayInTidal() {
+        if (!tidalApp.wants(crossfadeEngine?.masterPlayer?.currentMediaItem)) return
+        mainHandler.post {
+            serviceScope.launch {
+                // Offline, or mobile data kept off: the phone deals with that as it always does.
+                if (!tidalApp.mayStream()) return@launch
+                val item = crossfadeEngine?.masterPlayer?.currentMediaItem
+                if (destroying || isCasting || listenTogetherController.active.value || !tidalApp.wants(item)) return@launch
+                val remote = tidalApp.remote(serviceScope).also { tidalRemote = it }
+                enterCast(remote, CastKind.TIDAL)
+            }
+        }
+    }
+
+    /** [item] isn't one for Tidal (it is on the phone, or Tidal hasn't got it): the master plays it, where the queue is. */
+    private fun playHereInstead(item: MediaItem) {
+        mainHandler.post {
+            if (!onTidal || crossfadeEngine?.masterPlayer?.currentMediaItem?.mediaId != item.mediaId) return@post
+            exitCast(resume = true)
+        }
+    }
+
+    /** Stops what the Tidal app plays for Stash and lets the app go. */
+    private fun letGoOfTidal() {
+        tidalRemote?.dispose()
+        tidalRemote = null
+        tidalApp.notePlaying(false)
+    }
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     /**
      * Takes playback back from the receiver: the master gets the session and
@@ -1336,6 +1409,7 @@ class StashPlaybackService : MediaLibraryService() {
         val play = resume && wrapper.playWhenReady
         val handoff = wrapper.detach()
         wrapper.removeListener(castListener)
+        letGoOfTidal()
         castServer?.stop()
         castDashFiles?.clear()
         releaseCastLocks()
@@ -1621,13 +1695,17 @@ class StashPlaybackService : MediaLibraryService() {
         if (idle) releaseCastLocks() else acquireCastLocks()
     }
 
-    /** The phone serves audio while the screen is off, so the CPU and Wi-Fi must stay awake. */
-    private fun acquireCastLocks() {
+    private fun acquireCastWakeLock() {
         if (castWakeLock == null) {
             castWakeLock = getSystemService(android.os.PowerManager::class.java)
                 .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "Stash:cast")
                 .apply { setReferenceCounted(false); acquire() }
         }
+    }
+
+    /** The phone serves audio while the screen is off, so the CPU and Wi-Fi must stay awake. */
+    private fun acquireCastLocks() {
+        acquireCastWakeLock()
         if (castWifiLock == null) {
             // The same lock media3 takes for WAKE_MODE_NETWORK. Since Android 14
             // the platform turns it into a LOW_LATENCY lock, which only holds
@@ -1953,7 +2031,7 @@ class StashPlaybackService : MediaLibraryService() {
         val nextIndex = player.nextMediaItemIndex
         if (nextIndex == C.INDEX_UNSET) return
         val nextItem = runCatching { player.getMediaItemAt(nextIndex) }.getOrNull() ?: return
-        if (!isNextResolved(nextItem)) return
+        if (!isNextResolved(nextItem) || tidalApp.wants(nextItem)) return
         val nextId = nextItem.mediaId
         val remaining = mediaToWallMs(player.duration - player.currentPosition, speed)
 
@@ -2057,7 +2135,7 @@ class StashPlaybackService : MediaLibraryService() {
         }
         // A paused speaker gets CAST_IDLE_STOP_TIMEOUT_MS; the ticker keeps
         // re-firing every IDLE_STOP_TIMEOUT_MS until then.
-        if (isCasting) {
+        if (isCasting && !onTidal) {
             val idleFor = android.os.SystemClock.elapsedRealtime() - (castIdleSinceMs ?: return)
             if (idleFor < CAST_IDLE_STOP_TIMEOUT_MS) return
         }
@@ -2487,7 +2565,7 @@ class StashPlaybackService : MediaLibraryService() {
         val computer = computerSession
         if (computer != null && session !== computer) return
         val inSession = ::listenTogetherController.isInitialized && listenTogetherController.active.value
-        super.onUpdateNotification(session, startInForegroundRequired || inSession || isCasting)
+        super.onUpdateNotification(session, startInForegroundRequired || inSession || (isCasting && !onTidal))
     }
 
     @OptIn(UnstableApi::class)
@@ -2537,10 +2615,11 @@ class StashPlaybackService : MediaLibraryService() {
         if (isCasting) {
             if (castKind == CastKind.BROWSER) {
                 browserOutputs.end(com.stash.core.media.cast.BrowserOutputs.Stop.SERVICE)
-            } else {
+            } else if (castKind == CastKind.SPEAKER) {
                 castDevices.disconnect()
             }
         }
+        letGoOfTidal()
         castServer?.stop()
         castDashFiles?.clear()
         releaseCastLocks()
@@ -2619,7 +2698,7 @@ class StashPlaybackService : MediaLibraryService() {
                 exitCast()
                 if (kind == CastKind.BROWSER) {
                     browserOutputs.end(com.stash.core.media.cast.BrowserOutputs.Stop.LISTEN_TOGETHER)
-                } else {
+                } else if (kind == CastKind.SPEAKER) {
                     castDevices.disconnect()
                 }
             }
@@ -2732,7 +2811,7 @@ class StashPlaybackService : MediaLibraryService() {
         val shouldResume = headphoneResumeGate.shouldResume(
             hasActiveCall = audioManager?.mode != android.media.AudioManager.MODE_NORMAL,
             isInListenTogether = ::listenTogetherController.isInitialized && listenTogetherController.active.value,
-            isCasting = isCasting,
+            isCasting = isCasting && !onTidal, // Tidal plays on this phone, through the same headphones
             hasMediaItems = player.mediaItemCount > 0,
             playWhenReady = player.playWhenReady,
         )
