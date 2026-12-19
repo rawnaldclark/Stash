@@ -58,6 +58,8 @@ class TidalWires @Inject constructor(
     private val own: OwnTidalServer,
     /** Settings › Add-ons' switch on the Tidal row (add-ons plan phase 4 §2.8); everything on in hand-built tests. */
     private val switches: PlayOrderSwitches = PlayOrderSwitches.allOn(),
+    /** The listener's own Tidal account (Settings › Lossless sources), sent to the Tidal add-on; none in hand-built tests. */
+    private val accounts: TidalAccountSource = TidalAccountSource.NONE,
 ) {
     /** Where a lookup goes, before it is bound to a wire. */
     sealed interface Route {
@@ -65,7 +67,8 @@ class TidalWires @Inject constructor(
             override fun toString(): String = "Relay(userOwned=${relay.userOwned})"
         }
 
-        data class Addon(val addon: InstalledAddon) : Route
+        /** [account]: the listener's own Tidal account, sent to this (first-party) add-on with each call; null for the pool. */
+        data class Addon(val addon: InstalledAddon, val account: TidalAccount? = null) : Route
     }
 
     /** The first-party Tidal add-on, when it is loaded and can search and stream. */
@@ -107,7 +110,11 @@ class TidalWires @Inject constructor(
         }
         val relay = ownerRelay()
         val setAside = forced == TidalDebugSettings.Wire.AUTO && relay != null && v1SetAside()
-        if (forced != TidalDebugSettings.Wire.LEGACY && !setAside) tidalAddon()?.let { return Route.Addon(it) }
+        if (forced != TidalDebugSettings.Wire.LEGACY && !setAside) tidalAddon()?.let {
+            // The listener's own Tidal account rides on the add-on's calls, behind the install's pass and the add-on's
+            // own limits. An expired or refused token is not offered (usable() is null): the pool answers instead.
+            return Route.Addon(it, accounts.usable())
+        }
         if (forced == TidalDebugSettings.Wire.V1) return null
         return relay?.let { Route.Relay(it) }
     }
@@ -147,7 +154,7 @@ class TidalWires @Inject constructor(
     /** The wire for a lookup, bound to its server; null = the rung is off. */
     suspend fun current(clock: () -> Long): TidalWire? = when (val r = route()) {
         is Route.Relay -> legacy.bind(r.relay, clock)
-        is Route.Addon -> v1.bind(r.addon, clock)
+        is Route.Addon -> v1.bind(r.addon, clock, r.account)
         null -> null
     }
 
@@ -160,7 +167,7 @@ class TidalWires @Inject constructor(
         val d = debug.state.value
         val r = route()
         val what = when (r) {
-            is Route.Addon -> TidalWire.Kind.V1.label
+            is Route.Addon -> TidalWire.Kind.V1.label + if (r.account != null) " (your Tidal account)" else ""
             is Route.Relay -> TidalWire.Kind.LEGACY.label + if (r.relay.userOwned) " (your own server)" else ""
             null -> if (switchedOff()) "off (switched off in Add-ons)" else "off"
         }

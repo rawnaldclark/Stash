@@ -73,6 +73,8 @@ class AddonV1Wire @Inject constructor(
     private val quota: LosslessQuota,
     /** Told of a 401 from a first-party add-on: this install's pass may have been withdrawn (anti-leech step 3). */
     private val installPass: TidalInstallPass? = null,
+    /** Told when the add-on says Tidal refused the listener's own token, so the route stops offering it. */
+    private val accounts: TidalAccountSource = TidalAccountSource.NONE,
 ) {
     /** Hard failures in a row, per route: see the class doc. */
     private val searchHardFailures = AtomicInteger()
@@ -105,9 +107,11 @@ class AddonV1Wire @Inject constructor(
         val hard = when (failure) {
             null -> false
             is AddonFailure.InvalidResponse -> true
-            is AddonFailure.Refused -> when (failure.code) {
-                ErrorCode.UNAUTHORIZED, ErrorCode.BAD_REQUEST -> true
-                ErrorCode.UNAVAILABLE -> return
+            is AddonFailure.Refused -> when {
+                // About the listener's own token, not about the face: the add-on read our call.
+                failure.userTokenRefused -> false
+                failure.code == ErrorCode.UNAUTHORIZED || failure.code == ErrorCode.BAD_REQUEST -> true
+                failure.code == ErrorCode.UNAVAILABLE -> return
                 else -> false
             }
             else -> return
@@ -121,16 +125,28 @@ class AddonV1Wire @Inject constructor(
     }
 
     /** This wire on [addon]; [clock] is the client's (tests drive it). */
-    fun bind(addon: InstalledAddon, clock: () -> Long): TidalWire = Bound(addon, clock)
+    fun bind(addon: InstalledAddon, clock: () -> Long, account: TidalAccount? = null): TidalWire = Bound(addon, clock, account)
 
-    private inner class Bound(private val addon: InstalledAddon, private val clock: () -> Long) : TidalWire {
+    private inner class Bound(
+        private val addon: InstalledAddon,
+        private val clock: () -> Long,
+        private val account: TidalAccount?,
+    ) : TidalWire {
         override val kind = TidalWire.Kind.V1
         override val owner: Boolean = addon.firstParty
-        override val serverKey: String = addon.base
+        // Its own key when the listener's account rides along: a miss or a pause learned on it is not the pool's.
+        override val serverKey: String = if (account != null) addon.base + "#account" else addon.base
+        private val userHeaders: Map<String, String> = account?.let { TidalAccountHeaders.of(it) } ?: emptyMap()
+
+        /** The add-on said Tidal refused the listener's token: this account is not offered again until replaced. */
+        private suspend fun heardAboutToken(failure: AddonFailure?) {
+            if (account != null && failure is AddonFailure.Refused && failure.userTokenRefused) accounts.markRejected(account.token)
+        }
 
         override suspend fun search(q: String): WireReply<List<TidalCandidate>> {
-            val r = client.search(addon, q, limit = SEARCH_LIMIT, paced = false, circuit = false)
+            val r = client.search(addon, q, limit = SEARCH_LIMIT, paced = false, circuit = false, userHeaders = userHeaders)
             heard(searchHardFailures, (r as? AddonResult.Failed)?.failure, clock())
+            heardAboutToken((r as? AddonResult.Failed)?.failure)
             return when (r) {
                 is AddonResult.Ok -> WireReply.Ok(r.value.tracks.map { it.toCandidate() })
                 is AddonResult.Failed -> failure(r.failure)
@@ -140,8 +156,9 @@ class AddonV1Wire @Inject constructor(
         override suspend fun stream(
             id: String, mode: TidalStreamMode, title: String, artist: String, cdOnly: Boolean,
         ): WireReply<TidalWireStream> {
-            val r = client.stream(addon, id, request(mode, cdOnly), paced = false, circuit = false)
+            val r = client.stream(addon, id, request(mode, cdOnly), paced = false, circuit = false, userHeaders = userHeaders)
             heard(streamHardFailures, (r as? AddonResult.Failed)?.failure, clock())
+            heardAboutToken((r as? AddonResult.Failed)?.failure)
             return when (r) {
                 is AddonResult.Ok -> {
                     val info = r.value
@@ -161,6 +178,8 @@ class AddonV1Wire @Inject constructor(
         }
 
         private fun refused(f: AddonFailure.Refused, cdAsk: Boolean): WireReply<Nothing> {
+            // This one lookup fails; the route stops offering the token (heardAboutToken) and the next ones use the pool.
+            if (f.userTokenRefused) return WireReply.Error(f.status)
             val now = clock()
             val retryMs = f.retryAfterSec?.let { it * 1000L }
             return when (f.code) {

@@ -1837,6 +1837,20 @@
     <string name="settings_qobuz_token_label">User auth token</string>
     <string name="settings_qobuz_token_hint">From play.qobuz.com or open.qobuz.com (user_auth_token)</string>
 
+    <!-- Tidal token -->
+    <string name="settings_tidal_account_title">Your Tidal account</string>
+    <string name="settings_tidal_account_desc">Paste your Tidal refresh token to play from your own subscription instead of Stash\'s shared one. The token is kept encrypted on this phone. Stash\'s Tidal add-on trades it for short-lived access whenever it is needed, a few hours apart, and does not keep it. Only that short-lived access goes with each song you play.</string>
+    <string name="settings_tidal_token_label">Tidal refresh token</string>
+    <string name="settings_tidal_token_hint">A long token that starts with eyJ and has no expiry date</string>
+    <string name="settings_tidal_account_connected">Connected</string>
+    <string name="settings_tidal_account_rejected">Tidal refused your token. Stash will try it again in a few minutes. If this keeps happening, paste a new refresh token.</string>
+    <string name="settings_tidal_error_empty">Paste your Tidal refresh token.</string>
+    <string name="settings_tidal_error_malformed">That doesn\'t look like a Tidal token. It is a long text starting with eyJ.</string>
+    <string name="settings_tidal_error_rejected">Tidal refused that token. Make sure it is the refresh token, not the access token, and that it has not been revoked.</string>
+    <string name="settings_tidal_error_no_lossless">That Tidal account has no plan that plays full songs, so Tidal would only give it previews or AAC.</string>
+    <string name="settings_tidal_error_unreachable">Couldn\'t check that token. Check your connection and try again.</string>
+    <string name="settings_tidal_error_failed">Couldn\'t connect that token. Please try again.</string>
+
     <!-- Stash accounts (optional): the welcome screen. Shown over the listener's own covers. -->
     <string name="account_cd_wordmark">Stash</string>
     <string name="account_welcome_title">Your music.\nEvery device.</string>

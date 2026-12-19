@@ -67,6 +67,9 @@ fun SettingsLosslessSourcesScreen(
     val qbdlxExpired by viewModel.qbdlxExpired.collectAsStateWithLifecycle()
     val qobuzConnectedEmail by viewModel.qobuzConnectedEmail.collectAsStateWithLifecycle()
     val qobuzHasLogin by viewModel.qobuzHasLogin.collectAsStateWithLifecycle()
+    val tidalAccount by viewModel.tidalAccount.collectAsStateWithLifecycle()
+    val tidalConnecting by viewModel.tidalConnecting.collectAsStateWithLifecycle()
+    val tidalConnectError by viewModel.tidalConnectError.collectAsStateWithLifecycle()
     val losslessRouting by viewModel.losslessRouting.collectAsStateWithLifecycle()
     val qobuzConnecting by viewModel.qobuzConnecting.collectAsStateWithLifecycle()
     val qobuzConnectError by viewModel.qobuzConnectError.collectAsStateWithLifecycle()
@@ -219,6 +222,82 @@ fun SettingsLosslessSourcesScreen(
                                 ) {
                                     Text(stringResource(R.string.settings_connect))
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // -- Bring your own Tidal account -------------
+                // A pasted Tidal access token, sent to Stash's Tidal relay with each Tidal request so it plays the
+                // listener's own subscription instead of the shared pool. The relay keeps nothing of it.
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.settings_tidal_account_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val account = tidalAccount
+                    val needsToken = account == null || account.paused
+                    if (account != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (account.paused) {
+                                stringResource(R.string.settings_tidal_account_rejected)
+                            } else {
+                                stringResource(R.string.settings_tidal_account_connected)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (needsToken) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
+                        TextButton(onClick = viewModel::onDisconnectTidal) {
+                            Text(stringResource(R.string.settings_disconnect))
+                        }
+                    }
+                    if (needsToken) {
+                        var tidalToken by remember { mutableStateOf("") }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.settings_tidal_account_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = tidalToken,
+                            onValueChange = { tidalToken = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.settings_tidal_token_label)) },
+                            supportingText = { Text(stringResource(R.string.settings_tidal_token_hint)) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                        )
+                        tidalConnectError?.let { err ->
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(
+                                    when (err) {
+                                        SettingsViewModel.TidalConnectError.EMPTY -> R.string.settings_tidal_error_empty
+                                        SettingsViewModel.TidalConnectError.MALFORMED -> R.string.settings_tidal_error_malformed
+                                        SettingsViewModel.TidalConnectError.REJECTED -> R.string.settings_tidal_error_rejected
+                                        SettingsViewModel.TidalConnectError.NO_LOSSLESS -> R.string.settings_tidal_error_no_lossless
+                                        SettingsViewModel.TidalConnectError.UNREACHABLE -> R.string.settings_tidal_error_unreachable
+                                        SettingsViewModel.TidalConnectError.FAILED -> R.string.settings_tidal_error_failed
+                                    },
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Button(
+                            onClick = { viewModel.onConnectTidalToken(tidalToken) { tidalToken = "" } },
+                            enabled = !tidalConnecting && tidalToken.isNotBlank(),
+                        ) {
+                            if (tidalConnecting) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text(stringResource(R.string.settings_connect))
                             }
                         }
                     }
