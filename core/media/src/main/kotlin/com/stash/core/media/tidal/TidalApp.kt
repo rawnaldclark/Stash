@@ -77,9 +77,9 @@ class TidalApp @Inject constructor(
     val stopped: SharedFlow<Unit> = _stopped.asSharedFlow()
 
     /** Songs Tidal didn't play, by media id, and until when the phone plays them without asking Tidal again. */
-    private val missing = HashMap<String, Long>()
+    private val missing = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private var failuresInARow = 0
-    private var restUntilMs = 0L
+    @Volatile private var restUntilMs = 0L
 
     suspend fun setEnabled(enabled: Boolean) = preference.setEnabled(enabled)
 

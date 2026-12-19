@@ -922,6 +922,13 @@ class StashPlaybackService : MediaLibraryService() {
             cloudCopies = cloudCopyFinder,
             // What each placeholder really opened, for what the playing song shows.
             onSlotOpened = playingAsKeeper::onSlotOpened,
+            // A song the Tidal app will play isn't looked up here too.
+            beforeResolve = { song ->
+                playingSongClock.leaveTo(song.id) {
+                    !isCasting && !listenTogetherController.active.value &&
+                        tidalApp.wantsStream(song.id.toString(), song.source, song.soundCloudId)
+                }
+            },
         )
         this.mediaSourceFactory = mediaSourceFactory
 

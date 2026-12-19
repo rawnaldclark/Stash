@@ -99,6 +99,8 @@ class StashMediaSourceFactory(
      * what the playing song shows by it ([PlayingAsKeeper]). Null in tests that don't ask.
      */
     private val onSlotOpened: ((slot: android.net.Uri, stream: StreamUrl?) -> Unit)? = null,
+    /** Called before a song is looked up: waits while another app is to play it ([PlayingSongClock.leaveTo]). Null: none does. */
+    private val beforeResolve: (suspend (com.stash.core.data.db.entity.TrackEntity) -> Unit)? = null,
 ) : MediaSource.Factory {
 
     private val resolver = resolver
@@ -159,6 +161,7 @@ class StashMediaSourceFactory(
                 addonDelegate = addonSourceFactory?.let { f -> { f.createDataSource() } },
                 onOpened = onOpenedFor(OpenedStream.beingCreated()),
                 onSlotOpened = onSlotOpened,
+                beforeResolve = beforeResolve,
             )
         }
 
@@ -223,6 +226,7 @@ class StashMediaSourceFactory(
         if (cached != null) return cached
         val entity = (if (uri.getQueryParameter("sc") == "1" && row?.soundCloudId == null) null else placeholderEntity(trackDao, trackId, uri))
             ?: return null
+        if (!isRowOverride(uri)) beforeResolve?.invoke(entity)
         val first = resolveServable(entity)
         val settled = busyLookAhead?.settle(trackId, first) {
             resolver.resolveLosslessOnly(entity)?.takeIf { urlCache.isServable(it) }
