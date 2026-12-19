@@ -44,6 +44,7 @@ fun SettingsAudioQualityScreen(
     onBack: () -> Unit,
     onNavigateToEqualizer: () -> Unit,
     onNavigateToLosslessSources: () -> Unit,
+    onNavigateToTidalApp: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -99,6 +100,15 @@ fun SettingsAudioQualityScreen(
                     onClick = onNavigateToLosslessSources,
                 )
             }
+        }
+        streaming += {
+            val tidalApp: com.stash.feature.settings.tidal.TidalAppViewModel = hiltViewModel()
+            val tidalSetup by tidalApp.setup.collectAsStateWithLifecycle()
+            SettingsNavRow(
+                title = stringResource(R.string.tidal_app_row),
+                subtitle = stringResource(if (tidalSetup.ready) R.string.tidal_app_row_on else R.string.tidal_app_row_off),
+                onClick = onNavigateToTidalApp,
+            )
         }
         if (lossless) {
             // Data saver only acts on mobile data (a metered network): Wi-Fi keeps its tier, and

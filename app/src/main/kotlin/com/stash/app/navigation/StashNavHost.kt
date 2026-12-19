@@ -457,6 +457,10 @@ private fun StashNavGraph(
                     navController.navigate(SettingsAudioQualityRoute)
                     navController.navigate(SettingsLosslessSourcesRoute)
                 },
+                onOpenTidalApp = {
+                    navController.navigate(SettingsAudioQualityRoute)
+                    navController.navigate(SettingsTidalAppRoute)
+                },
                 onOpenHomeLayout = {
                     navController.navigate(SettingsAppearanceRoute)
                     navController.navigate(SettingsHomeLayoutRoute)
@@ -496,8 +500,12 @@ private fun StashNavGraph(
                 onBack = { navController.popBackStack() },
                 onNavigateToEqualizer = { openSound?.invoke() ?: navController.navigate(EqualizerRoute) },
                 onNavigateToLosslessSources = { navController.navigate(SettingsLosslessSourcesRoute) },
+                onNavigateToTidalApp = { navController.navigate(SettingsTidalAppRoute) },
                 viewModel = viewModel,
             )
+        }
+        composable<SettingsTidalAppRoute> {
+            com.stash.feature.settings.tidal.TidalAppScreen(onBack = { navController.popBackStack() })
         }
         composable<SettingsLosslessSourcesRoute> { backStackEntry ->
             val settingsEntry = remember(backStackEntry) { navController.getBackStackEntry(SettingsRoute) }

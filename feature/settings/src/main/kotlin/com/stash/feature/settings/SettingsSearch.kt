@@ -4,7 +4,7 @@ import android.content.Context
 import com.stash.feature.settings.components.SettingsKey
 
 /** Where a search result lives; the hub opens that page. */
-enum class SettingsPage { PLAYBACK, AUDIO, LOSSLESS_SOURCES, EQUALIZER, ADDONS, ACCOUNTS, LIBRARY, YOUR_STASH, APPEARANCE, HOME_LAYOUT, ABOUT }
+enum class SettingsPage { PLAYBACK, AUDIO, LOSSLESS_SOURCES, TIDAL_APP, EQUALIZER, ADDONS, ACCOUNTS, LIBRARY, YOUR_STASH, APPEARANCE, HOME_LAYOUT, ABOUT }
 
 /**
  * One searchable setting: its name as the screen shows it, the page it is on,
@@ -105,6 +105,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_loudness_title), SettingsPage.AUDIO, listOf("loudness", "normalization", "normalisation", "volume", "replaygain", "level"), key = SettingsKey.LOUDNESS),
         // Lossless sources
         SettingsSearchEntry(s(R.string.settings_lossless_sources_title), SettingsPage.LOSSLESS_SOURCES, listOf("routing", "allowance", "daily limit", "quota", "tidal", "qobuz"), key = SettingsKey.LOSSLESS_SOURCES),
+        SettingsSearchEntry(s(R.string.tidal_app_row), SettingsPage.TIDAL_APP, listOf("tidal", "own account", "subscription", "login", "sign in", "flac")),
         SettingsSearchEntry(s(R.string.settings_qobuz_account_title), SettingsPage.LOSSLESS_SOURCES, listOf("sign in", "login", "subscription"), key = SettingsKey.QOBUZ_ACCOUNT),
         SettingsSearchEntry(s(R.string.settings_supporter_offer), SettingsPage.LOSSLESS_SOURCES, listOf("supporter", "ko fi", "kofi", "unlock", "code", "donate"), key = SettingsKey.SUPPORTER_OFFER),
         // Add-ons (add-ons phase 4): the play order, each add-on's switch and page, Add from a link. The
