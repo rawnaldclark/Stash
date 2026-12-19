@@ -218,7 +218,6 @@ class CrossfadeEngine(
     }
 
     private fun requestFocus() {
-        if (focusRequest != null) return
         val attrs = android.media.AudioAttributes.Builder()
             .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
             .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -227,11 +226,26 @@ class CrossfadeEngine(
             .setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener(focusListener)
             .build()
-        if (audioManager.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            focusRequest = req
-        } else {
-            playerA.playWhenReady = false
-            onFocusPause?.invoke()
+        when (audioManager.requestAudioFocus(req)) {
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+                // Replace any stale request (e.g. we kept it registered across a
+                // transient loss but the system gave focus to a call) with the one
+                // the system just granted.
+                focusRequest?.let { previous ->
+                    if (previous !== req) audioManager.abandonAudioFocusRequest(previous)
+                }
+                focusRequest = req
+            }
+            else -> {
+                // A call (or another app) kept focus. The user explicitly asked to
+                // play, so don't undo playWhenReady: audio focus is advisory, not a
+                // gate on output (Spotify and friends keep playing here too). Drop
+                // the stale request so the call's eventual GAIN can't resume us a
+                // second time, and so the next play asks the system again.
+                focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                focusRequest = null
+                pausedForFocusLoss = false
+            }
         }
     }
 
