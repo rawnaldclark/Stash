@@ -207,7 +207,7 @@ class LibraryViewModel @Inject constructor(
 
     init {
         // What mirrors with Stash on the web, for the delete question (no network).
-        mirror?.let { m -> viewModelScope.launch { m.load() } }
+        mirror?.let { m -> if (m.status.value.config == null) viewModelScope.launch { m.load() } }
         // Seed the persisted sort/filter before anything downstream reads
         // _controls. uiState's initialValue still starts at ControlState()'s
         // hardcoded defaults for one frame — same tolerated flash pattern as
