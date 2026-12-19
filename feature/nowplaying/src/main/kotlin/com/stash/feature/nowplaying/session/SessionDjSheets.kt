@@ -23,7 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -114,7 +114,7 @@ internal fun RequestSheet(room: ListenTogetherState.InRoom, viewModel: SessionDj
     val full = waiting >= MAX_WAITING
     val host = hostName(room) ?: stringResource(R.string.dj_the_host)
 
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = ground,
@@ -227,7 +227,7 @@ internal fun RequestsSheet(room: ListenTogetherState.InRoom, viewModel: SessionD
     val ground = StashTheme.extendedColors.elevatedSurface
     val waiting = remember(room.requests, room.members, room.names) { waitingRequests(room) }
     val autoAccept = room.session?.autoAccept == true
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = ground,
