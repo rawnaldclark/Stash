@@ -489,8 +489,8 @@ class CloudDaoTest {
 
     @Test fun `a cloud song is in the Library before it is downloaded, in both modes`() = runTest {
         val id = cloudSong("lib")
-        assertTrue(db.trackDao().getLibraryByDateAdded().first().any { it.id == id })
-        val online = db.trackDao().getLibraryWithOnlineByDateAdded().first().single { it.id == id }
+        assertTrue(db.trackDao().libraryRows().any { it.id == id })
+        val online = db.trackDao().libraryRowsWithOnline().single { it.id == id }
         assertEquals("stash-cloud://onedrive/$accountId/lib?v=c1", online.cloudUri)
         assertFalse(online.isDownloaded)
         assertTrue(db.trackDao().getAllArtists(includeNotDownloaded = false, libraryOnly = false).first().any { it.artist == "Artist" })
