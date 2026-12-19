@@ -3,6 +3,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
+import com.stash.core.ui.icons.RadioSignal
 import com.stash.core.ui.icons.StashNavIcons
 import kotlinx.serialization.Serializable
 
@@ -11,6 +12,7 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
     HOME(StashNavIcons.Home, StashNavIcons.Home, com.stash.app.R.string.nav_home, HomeRoute),
     LIBRARY(StashNavIcons.Library, StashNavIcons.Library, com.stash.app.R.string.nav_library, LibraryRoute),
     SEARCH(StashNavIcons.Search, StashNavIcons.Search, com.stash.app.R.string.nav_search, SearchRoute),
+    RADIO(RadioSignal.Icon, RadioSignal.Icon, com.stash.app.R.string.nav_radio, RadioRoute),
     SYNC(StashNavIcons.Sync, StashNavIcons.Sync, com.stash.app.R.string.nav_sync, SyncRoute),
     SETTINGS(StashNavIcons.Settings, StashNavIcons.Settings, com.stash.app.R.string.nav_settings, SettingsRoute),
 }
@@ -18,6 +20,7 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
 @Serializable data object HomeRoute
 @Serializable data object LibraryRoute
 @Serializable data object SearchRoute
+@Serializable data object RadioRoute
 @Serializable data object SyncRoute
 @Serializable data object SettingsRoute
 @Serializable data object NowPlayingRoute

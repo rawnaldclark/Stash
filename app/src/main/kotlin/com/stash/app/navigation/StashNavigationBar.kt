@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -107,7 +106,6 @@ fun StashNavigationBar(
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .height(NavBarHeight)
                 .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TopLevelDestination.entries.forEach { dest ->
                 StashNavItem(

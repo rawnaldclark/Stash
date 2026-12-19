@@ -56,6 +56,7 @@ data class NowPlayingUiState(
     val isStreaming: Boolean = false,
     /** What the current queue is playing from — shown in the queue sheet header. */
     val source: PlaybackSource = PlaybackSource.Unknown,
+    val broadcast: com.stash.core.model.Broadcast? = null,
 ) {
 
     /** `true` when a track is loaded and ready to display. */

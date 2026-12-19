@@ -23,6 +23,10 @@ import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
+import com.stash.core.media.radio.InternetStation
+import com.stash.core.media.radio.broadcastInfo
+import com.stash.core.media.radio.isBroadcast
+import com.stash.core.media.radio.mediaItem
 import com.stash.core.media.service.StashPlaybackService
 import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.media.streaming.PlayingAs
@@ -639,7 +643,7 @@ class PlayerRepositoryImpl @Inject constructor(
     private val radioGrowMutex = Mutex()
 
     /** What actually played, for Back under shuffle ([skipPrevious]). Main thread. */
-    private val playHistory = PlayHistory()
+    private var playHistory = PlayHistory()
 
     /**
      * The LOGICAL playback queue — the user-intended track order. Since the
@@ -2019,6 +2023,110 @@ class PlayerRepositoryImpl @Inject constructor(
             source = com.stash.core.model.PlaybackSource.Library,
         )
         return true
+    }
+
+    // A controller can omit localConfiguration. Match the original station by media ID rather than
+    // persisting stream URLs in session metadata or guessing from a possibly duplicated name.
+    private var lastTuned: Pair<String, InternetStation>? = null
+    private val _currentStation = MutableStateFlow<InternetStation?>(null)
+    override val currentStation = _currentStation.asStateFlow()
+
+    // Capture the actual timeline, not the displayed shuffle walk or just persisted IDs.
+    // A scanned file may have no library row, and a large queue includes an off-player window.
+    private inner class MusicBeforeBroadcast(controller: MediaController) {
+        private val items = List(controller.mediaItemCount) { controller.getMediaItemAt(it) }
+        private val index = controller.currentMediaItemIndex
+        private val position = controller.currentPosition.coerceAtLeast(0L)
+        private val shuffle = controller.shuffleModeEnabled
+        private val repeat = controller.repeatMode
+        private val window = queueWindow
+        private val pinned = windowPinned
+        private val order = if (window == null) shuffleWalk(controller) else null
+        private val tracks = currentQueueTracks
+        private val source = currentSource
+        private val sourceIds = sourceTrackIds
+        private val history = playHistory
+        private val library = librarySnapshot
+        private val growingLibrary = libraryShuffleActive
+        private val station = radioStation
+        private val seed = _radioSeedLabel.value
+        private val ghost = _playerState.value.takeIf { items.isEmpty() }
+
+        fun restore(controller: MediaController) {
+            controller.shuffleModeEnabled = shuffle
+            controller.repeatMode = repeat
+            currentQueueTracks = tracks
+            currentSource = source
+            sourceTrackIds = sourceIds
+            playHistory = history
+            librarySnapshot = library
+            libraryShuffleActive = growingLibrary
+            radioStation = station
+            radioActive = station != null
+            _radioSeedLabel.value = seed
+            queueWindow = window
+            windowPinned = pinned
+            windowUnconfirmed = window != null && items.isEmpty()
+            if (ghost != null) {
+                // A cold-start queue has no timeline until Play. Keep it that way.
+                ghostSession = true
+                _playerState.value = ghost
+                controller.clearMediaItems()
+                return
+            }
+            if (window != null) setKeepTimelineOrder(controller, true)
+            controller.setMediaItems(items, index.coerceIn(items.indices), position)
+            if (order != null) {
+                controller.sendCustomCommand(
+                    SessionCommand(StashPlaybackService.COMMAND_SET_SHUFFLE_ORDER, Bundle.EMPTY),
+                    Bundle().apply { putIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER, order.toIntArray()) },
+                )
+            }
+        }
+    }
+
+    private var musicBeforeBroadcast: MusicBeforeBroadcast? = null
+
+    override suspend fun tuneIn(station: InternetStation): StreamRoutingResult {
+        if (InternetStation.direct(station.url) == null) return StreamRoutingResult.NotAvailable
+        if (!streamAllowed()) return StreamRoutingResult.DownloadMode
+        if (!connectivity.isConnected()) return StreamRoutingResult.NoConnectivity
+        if (mobileDataBlocksStreams()) return StreamRoutingResult.CellularRefused
+        val controller = ensureController() ?: return StreamRoutingResult.NotAvailable
+        if (listenTogetherOwnsQueue || playsOnBrowser || computer?.current() != null ||
+            controller.deviceInfo.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE
+        ) return StreamRoutingResult.NotAvailable
+
+        val item = station.mediaItem()
+        if (controller.currentMediaItem?.isBroadcast != true) {
+            musicBeforeBroadcast = if (controller.mediaItemCount > 0 || ghostQueueActive()) {
+                MusicBeforeBroadcast(controller)
+            } else null
+        }
+        stopRadio()
+        libraryShuffleActive = false
+        librarySnapshot = emptyList()
+        dropWindow("live radio")
+        currentQueueTracks = emptyList()
+        playHistory = PlayHistory()
+        cascadeGuard.onUserTransport()
+        lastTuned = item.mediaId to station
+        controller.setMediaItem(item)
+        controller.prepare()
+        controller.play()
+        return StreamRoutingResult.Item(item)
+    }
+
+    override fun stopBroadcast() {
+        val controller = controllerDeferred ?: return
+        if (controller.currentMediaItem?.isBroadcast != true) return
+        val music = musicBeforeBroadcast
+        musicBeforeBroadcast = null
+        lastTuned = null
+        _currentStation.value = null
+        controller.playWhenReady = false
+        controller.stop()
+        music?.restore(controller) ?: controller.clearMediaItems()
     }
 
     override suspend fun startRadio(
@@ -4199,7 +4307,10 @@ class PlayerRepositoryImpl @Inject constructor(
             if (queueWindow != null) windowUnconfirmed = true
             // #462: the kept snapshot becomes a paused ghost, or the reconnect's first
             // (empty) refresh wipes it and the app reopens to "Not Playing".
-            if (_playerState.value.currentTrack != null) {
+            if (_playerState.value.broadcast != null) {
+                _currentStation.value = null
+                _playerState.value = PlayerState()
+            } else if (_playerState.value.currentTrack != null) {
                 ghostSession = true
                 // No spinner either: a snapshot taken mid-load would keep play disabled.
                 _playerState.value = _playerState.value.copy(isPlaying = false, isBuffering = false, playWhenReady = false)
@@ -4209,6 +4320,10 @@ class PlayerRepositoryImpl @Inject constructor(
 
     /** Listener that forwards Media3 player events into [_playerState]. */
     internal val playerListener = object : Player.Listener { // internal: test seam
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            controllerDeferred?.takeIf { it.currentMediaItem?.isBroadcast == true }?.let(::updateState)
+        }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // Another song, or this one again: its first load is not a stall (resolveAgainIfBusyFallbackStalls).
@@ -4226,8 +4341,9 @@ class PlayerRepositoryImpl @Inject constructor(
             if (heldOverTrackId == null) holdOverIfFromGoneAddon(controller)
             // Safety net: keep the chosen speed across transitions / queue rebuilds. Not in a session,
             // where drift correction nudges the speed on purpose.
-            if (!listenTogetherOwnsQueue && controller.playbackParameters.speed != _playbackSpeed.value) {
-                controller.setPlaybackSpeed(_playbackSpeed.value)
+            val speed = if (mediaItem?.isBroadcast == true) 1f else _playbackSpeed.value
+            if (!listenTogetherOwnsQueue && controller.playbackParameters.speed != speed) {
+                controller.setPlaybackSpeed(speed)
             }
             // Defense in depth: the existing onPlayerError recovery catches
             // PlaybackException-driven failures, but some failure modes (audio
@@ -4379,6 +4495,11 @@ class PlayerRepositoryImpl @Inject constructor(
         override fun onPlayerError(error: PlaybackException) {
             val controller = controllerDeferred
             val current = controller?.currentMediaItem
+            if (current?.isBroadcast == true) {
+                // No alternate song resolver or queue skip can repair a station that went offline.
+                updateState(controller)
+                return
+            }
             val failingTitle = current?.mediaMetadata?.title?.toString()
             val scheme = current?.localConfiguration?.uri?.scheme
             val streamOrigin = current?.mediaMetadata?.extras?.getString(EXTRA_STREAM_ORIGIN)
@@ -5114,6 +5235,26 @@ class PlayerRepositoryImpl @Inject constructor(
             if (controller.mediaItemCount == 0) return
             ghostSession = false
         }
+        val live = controller.currentMediaItem
+        _currentStation.value = lastTuned?.takeIf { it.first == live?.mediaId }?.second
+        if (live?.isBroadcast == true) {
+            val metadata = controller.mediaMetadata
+            val failed = controller.playerError != null || controller.playbackState == Player.STATE_ENDED
+            // Keep the last music queue for resumption. A station is neither a queue row nor a YouTube video.
+            _playerState.value = PlayerState(
+                isPlaying = controller.isPlaying,
+                isStreaming = true,
+                isBuffering = controller.playbackState == Player.STATE_BUFFERING,
+                playWhenReady = controller.playWhenReady && !failed,
+                broadcast = broadcastInfo(
+                    live.mediaMetadata.station.toString(), metadata.title?.toString(), metadata.artist?.toString(), failed,
+                ),
+            )
+            return
+        }
+        // Starting music directly (including from another controller) supersedes the saved queue.
+        musicBeforeBroadcast = null
+        lastTuned = null
         confirmWindow(controller)
         // Artwork upgrade for the playing track: see [maybeStampCurrentItemQuality].
         // It is now id-guarded so it runs once per track — its extras write does

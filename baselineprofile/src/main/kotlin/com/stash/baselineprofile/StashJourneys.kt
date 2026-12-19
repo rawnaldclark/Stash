@@ -20,7 +20,7 @@ private const val WAIT_MS = 10_000L
 private const val SETTLE_MS = 1_500L
 
 /** The tab bar's tabs, left to right. */
-internal val TABS = listOf("Home", "Library", "Search", "Sync", "Settings")
+internal val TABS = listOf("Home", "Library", "Search", "Radio", "Sync", "Settings")
 
 /**
  * Cold start to Home: Home is up when its tab bar is and its list has something to scroll.
@@ -50,7 +50,7 @@ internal fun MacrobenchmarkScope.switchTabs() {
 }
 
 /**
- * A tab, tapped by its place: the bar's five tabs share its width equally. Not found by label: only the open tab's
+ * A tab, tapped by its place: the bar's tabs share its width equally. Not found by label: only the open tab's
  * label is drawn (UiAutomator doesn't see a transparent one), and the screen redraws all the time, so a found object
  * often goes stale before it is tapped.
  */
