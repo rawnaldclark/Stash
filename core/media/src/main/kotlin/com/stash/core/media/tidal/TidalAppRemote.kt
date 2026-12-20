@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
  *   [FIND_TIMEOUT_MS], is an error on that song, and the phone plays it the normal way.
  * - **The next song**: Tidal's session takes no queue, and at a song's end Tidal goes on to a pick of its own. So the next song
  *   is asked for [NEXT_LEAD_MS] before the end (it takes about half a second to start), and with none Tidal is paused just
- *   before the end and the song reported finished.
+ *   before the end and the song reported finished. When Tidal's pick comes all the same, the next song is asked for once more.
  * - **Hands off**: when Tidal plays a song Stash didn't ask for, the user picked it there. Stash shows paused and leaves Tidal
  *   alone; play in Stash asks for Stash's song again, where it was.
  *
@@ -298,6 +298,16 @@ internal class TidalAppRemote(
         }
     }
 
+    /** What Tidal shows in place of the song asked for, once per thing shown: the only word on why a song didn't match. */
+    private var saidOther: String? = null
+
+    private fun sayOther(asked: Ask, now: TidalNow) {
+        val shown = "${now.id} \"${now.title}\" by ${now.artist}, ${now.durationMs} ms, ${now.state}"
+        if (shown == saidOther) return
+        saidOther = shown
+        Log.i(TAG, "asked for ${asked.media.contentId} (${asked.media.durationMs} ms), ${clock() - asked.atMs} ms on Tidal shows $shown")
+    }
+
     private fun dropAsk() {
         askJob?.cancel()
         askJob = null
@@ -314,9 +324,17 @@ internal class TidalAppRemote(
         if (asked != null && now != null) {
             if (now.id != null && now.id != asked.beforeId) {
                 if (matches(asked.media, now)) return takeUp(asked, now)
+                sayOther(asked, now)
                 // Asked for as the song before ended: that end can come first, with Tidal's own pick after it, and then ours.
                 val waitMs = asked.atMs + OWN_PICK_MS - clock()
-                if (!asked.ahead || waitMs <= 0) return fail(asked.media, Outcome.OTHER_SONG)
+                if (!asked.ahead) return fail(asked.media, Outcome.OTHER_SONG)
+                if (waitMs <= 0) {
+                    // Tidal's own pick came and ours never did (seen on a phone: asked for as the song ended, the request
+                    // was lost). Asked once more, now as any song: what shows next is the answer.
+                    Log.i(TAG, "Tidal went on by itself in place of ${asked.media.contentId}: asked again")
+                    dropAsk()
+                    return send(asked.media, asked.startMs)
+                }
                 if (pickJob?.isActive != true) {
                     pickJob = scope.launch {
                         delay(waitMs)
@@ -342,7 +360,8 @@ internal class TidalAppRemote(
         if (phase != Phase.ON) return
         when {
             now == null -> lost()
-            now.id != null && now.id != currentId && asked == null -> elsewhere()
+            // Not while a song is on its way to being asked for (Tidal's own pick shows meanwhile, see above).
+            now.id != null && now.id != currentId && asked == null && askJob?.isActive != true -> elsewhere()
             else -> {
                 if (now.state == TidalNow.State.PAUSED && !ourPause && asked == null) onPauseThere()
                 settle(now)

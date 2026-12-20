@@ -23,10 +23,13 @@ class TidalAppRemoteTest {
     private inner class FakeTidal : TidalSession {
         val calls = mutableListOf<String>()
         var opens = true
+        var openMs = 0L
         override var keepButtons = false
         override var now: TidalNow? = TidalNow(null, null, null, 0, TidalNow.State.STOPPED, 0, 0)
         override var onChange: (() -> Unit)? = null
-        override suspend fun open(): Boolean = opens.also { if (it && now == null) now = TidalNow(null, null, null, 0, TidalNow.State.STOPPED, 0, 0) }
+        override suspend fun open(): Boolean = opens.also {
+            if (openMs > 0) kotlinx.coroutines.delay(openMs)
+        }.also { if (it && now == null) now = TidalNow(null, null, null, 0, TidalNow.State.STOPPED, 0, 0) }
         override fun playSong(title: String, artist: String, album: String?) { calls += "song $title" }
         override fun play() { calls += "play"; set(now!!.copy(state = TidalNow.State.PLAYING, positionAtMs = clock)) }
         override fun pause() {
@@ -198,6 +201,11 @@ class TidalAppRemoteTest {
         assertThat(outcomes).containsExactly("A PLAYING") // ours may still come
         scope.advanceTimeBy(600)
         scope.runCurrent()
+        // It didn't: asked once more, and Tidal answers with another song again.
+        assertThat(tidal.calls.count { it == "song B" }).isEqualTo(2)
+        assertThat(outcomes).containsExactly("A PLAYING")
+        scope.advanceTimeBy(500)
+        tidal.starts("Not B either")
         assertThat(outcomes).containsExactly("A PLAYING", "B OTHER_SONG").inOrder()
         assertThat(remote.status.contentId).isEqualTo("B#1")
         assertThat(remote.status.idleReason).isEqualTo(IdleReason.ERROR)
@@ -315,6 +323,54 @@ class TidalAppRemoteTest {
         assertThat(outcomes).containsExactly("A PLAYING", "B PLAYING").inOrder()
         assertThat(remote.status.contentId).isEqualTo("B#1")
         assertThat(remote.status.playerState).isEqualTo(PlayerState.PLAYING)
+    }
+
+    @Test fun `Tidal's own pick in place of ours is answered by asking again`() {
+        playing("A")
+        askedAhead("B")
+        scope.advanceTimeBy(900)
+        tidal.starts("Tidal's own pick")
+        scope.advanceTimeBy(1_200)
+        scope.runCurrent()
+        assertThat(tidal.calls).containsExactly("song B", "song B")
+        assertThat(remote.status.contentId).isEqualTo("A#1")
+        scope.advanceTimeBy(400)
+        tidal.starts("B")
+        assertThat(outcomes).containsExactly("A PLAYING", "B PLAYING").inOrder()
+        assertThat(remote.status.contentId).isEqualTo("B#1")
+        assertThat(remote.status.playerState).isEqualTo(PlayerState.PLAYING)
+        assertThat(tidal.calls).doesNotContain("pause")
+    }
+
+    @Test fun `while it is being asked for again, Tidal's own pick isn't taken for the user's`() {
+        playing("A")
+        askedAhead("B")
+        scope.advanceTimeBy(900)
+        tidal.starts("Tidal's own pick")
+        tidal.openMs = 50
+        scope.advanceTimeBy(1_110) // the wait is over and the second request is on its way
+        tidal.set(tidal.now!!.copy(positionMs = 1_100, positionAtMs = clock))
+        // Neither handed to the user (paused) nor taken for the end of the song before (finished, and paused in Tidal).
+        assertThat(remote.status.idleReason).isEqualTo(IdleReason.NONE)
+        assertThat(remote.status.playerState).isNotEqualTo(PlayerState.PAUSED)
+        assertThat(tidal.calls).doesNotContain("pause")
+        scope.advanceTimeBy(400)
+        tidal.starts("B")
+        assertThat(remote.status.contentId).isEqualTo("B#1")
+        assertThat(remote.status.playerState).isEqualTo(PlayerState.PLAYING)
+    }
+
+    @Test fun `asked again and Tidal plays nothing of ours, the song fails once the wait is over`() {
+        playing("A")
+        askedAhead("B")
+        scope.advanceTimeBy(900)
+        tidal.starts("Tidal's own pick")
+        scope.advanceTimeBy(1_200)
+        scope.runCurrent()
+        scope.advanceTimeBy(6_001)
+        assertThat(outcomes).containsExactly("A PLAYING", "B NOTHING").inOrder()
+        assertThat(remote.status.idleReason).isEqualTo(IdleReason.ERROR)
+        assertThat(tidal.calls.last()).isEqualTo("pause")
     }
 
     @Test fun `Tidal's own pick right after ours started is answered by asking again`() {
