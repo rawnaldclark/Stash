@@ -106,6 +106,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_loudness_title), SettingsPage.AUDIO, listOf("loudness", "normalization", "normalisation", "volume", "replaygain", "level"), key = SettingsKey.LOUDNESS),
         // Lossless sources
         SettingsSearchEntry(s(R.string.settings_lossless_sources_title), SettingsPage.LOSSLESS_SOURCES, listOf("routing", "allowance", "daily limit", "quota", "tidal", "qobuz"), key = SettingsKey.LOSSLESS_SOURCES),
+        SettingsSearchEntry(s(R.string.tidal_app_row), SettingsPage.AUDIO, listOf("tidal", "own account", "subscription", "login", "sign in", "flac"), key = SettingsKey.TIDAL_APP),
         SettingsSearchEntry(s(R.string.settings_qobuz_account_title), SettingsPage.LOSSLESS_SOURCES, listOf("sign in", "login", "subscription"), key = SettingsKey.QOBUZ_ACCOUNT),
         SettingsSearchEntry(s(R.string.settings_supporter_offer), SettingsPage.LOSSLESS_SOURCES, listOf("supporter", "ko fi", "kofi", "unlock", "code", "donate"), key = SettingsKey.SUPPORTER_OFFER),
         // Add-ons (add-ons phase 4): the play order, each add-on's switch and page, Add from a link. The

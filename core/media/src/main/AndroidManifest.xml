@@ -20,6 +20,8 @@
         <intent>
             <action android:name="android.service.notification.NotificationListenerService" />
         </intent>
+        <!-- The phone's own Tidal app, which plays Stash's streams when the user sets that up. -->
+        <package android:name="com.aspiro.tidal" />
     </queries>
 
     <application>
@@ -37,6 +39,23 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
                 <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
             </intent-filter>
+        </service>
+
+        <!--
+          Notification access, the only way Android lets one app control another's player. It is for controlling the Tidal
+          app; every kind of notification is switched off for it, so Android 12 and later hand it none.
+        -->
+        <service
+            android:name="com.stash.core.media.tidal.TidalAccessService"
+            android:exported="true"
+            android:label="@string/tidal_access_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="conversations|alerting|silent|ongoing" />
         </service>
 
         <receiver

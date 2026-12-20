@@ -303,6 +303,7 @@ fun NowPlayingScreen(
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     // Signal path (hi-res output): opened by tapping the quality line.
     var showSignalPath by remember { mutableStateOf(false) }
+    var showTidalApp by remember { mutableStateOf(false) }
     val signalPathViewModel: com.stash.feature.nowplaying.ui.SignalPathViewModel = hiltViewModel()
     val signalVerdict by signalPathViewModel.verdict.collectAsStateWithLifecycle()
     var showCustomTimerDialog by remember { mutableStateOf(false) }
@@ -338,6 +339,7 @@ fun NowPlayingScreen(
     val castConnection by castViewModel.connection.collectAsStateWithLifecycle()
     // Where the music plays: this phone, a speaker or a linked browser (Remote v2 §6).
     val playOn by castViewModel.playOn.collectAsStateWithLifecycle()
+    val inTidalApp by castViewModel.inTidalApp.collectAsStateWithLifecycle()
     val phoneOnlyIds by castViewModel.phoneOnly.collectAsStateWithLifecycle()
     // The receiver decodes (a speaker or a browser): speed is no longer the phone's.
     val casting = castConnection is com.stash.core.media.cast.CastConnection.Connected || playOn.onBrowser
@@ -954,6 +956,16 @@ fun NowPlayingScreen(
         )
     }
 
+    if (showTidalApp) {
+        com.stash.feature.nowplaying.cast.TidalAppSheet(
+            onStop = {
+                castViewModel.stopUsingTidalApp()
+                showTidalApp = false
+            },
+            onDismiss = { showTidalApp = false },
+        )
+    }
+
     if (showSignalPath) {
         // A cloud song names its account: with two Google Drives, that's which one it plays from.
         val cloudSource by androidx.compose.runtime.produceState<String?>(null, track?.id, track?.cloudUri) {
@@ -1561,7 +1573,16 @@ fun NowPlayingScreen(
                                     // the line so the user knows playback is using their connection.
                                     if (track != null) {
                                         val qualityText = trackQualityText(track)
-                                        if (qualityText != null) {
+                                        if (inTidalApp && !playOn.elsewhere) {
+                                            // Tidal makes the sound, and doesn't say in what quality.
+                                            Spacer(modifier = Modifier.height(spacing.artistToQuality.dp))
+                                            QualityLine(
+                                                qualityText = androidx.compose.ui.res.stringResource(R.string.tidal_playing_line),
+                                                isStreaming = true,
+                                                onClick = { showTidalApp = true },
+                                                alignStart = alignStart,
+                                            )
+                                        } else if (qualityText != null) {
                                             Spacer(modifier = Modifier.height(spacing.artistToQuality.dp))
                                             // The live verdict ("Bit-perfect", "Hi-Res") rides on the end;
                                             // tapping opens the full signal path, the only place that

@@ -10,6 +10,8 @@
     <string name="shuffle_play">Shuffle Play</string>
     <string name="resuming_channel_name">Playback</string>
     <string name="resuming_notification_title">Resuming…</string>
+    <!-- The app's row on Android's notification access screen, which lets Stash control the phone's Tidal app. -->
+    <string name="tidal_access_label">Stash: play in your Tidal app</string>
     <string name="cast_no_wifi">Can\'t cast: connect your phone to the same Wi-Fi as the speaker</string>
     <!-- The media notification's line while a linked browser plays this phone's queue (Remote v2), before the artist.
          %1$s: the browser, as linked ("Chrome on Windows"). -->

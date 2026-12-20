@@ -9,6 +9,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.Test
@@ -41,12 +43,13 @@ class StashMediaSourceFactoryBusyTest {
     private fun opus(busyUntil: Long?) =
         StreamUrl("https://yt.example/42.webm", System.currentTimeMillis() + 6 * 3_600_000, codec = "opus", origin = "youtube", losslessBusyUntilMs = busyUntil)
 
-    private fun factory(lookAhead: BusyLookAhead?) = StashMediaSourceFactory(
+    private fun factory(lookAhead: BusyLookAhead?, beforeResolve: (suspend (TrackEntity) -> Unit)? = null) = StashMediaSourceFactory(
         ApplicationProvider.getApplicationContext(), mockk(relaxed = true),
         { null }, { false }, OkHttpClient(), resolver, cache, dao,
         resolveBeforeSourcePick = { true },
         resolveDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
         busyLookAhead = lookAhead,
+        beforeResolve = beforeResolve,
     )
 
     @Test fun `the next song's look-ahead waits out a busy Tidal and plays and keeps its FLAC`() = runTest {
@@ -98,5 +101,30 @@ class StashMediaSourceFactoryBusyTest {
 
         assertThat(played).isEqualTo(noLossless)
         coVerify(exactly = 0) { resolver.resolve(any(), any(), any(), any()) }
+    }
+
+    @Test fun `a song another app will play is looked up here only once that app hasn't got it`() = runTest {
+        val clock = PlayingSongClock().apply { elapsedMs = { testScheduler.currentTime } }
+        clock.publish(playing, 36_000, 109_000, playing = true, speed = 1f, joinLeadMs = 0)
+        coEvery { resolver.resolve(any(), true, true, false) } returns flac
+        var elsewhere = true
+        val asking = async { factory(null) { clock.leaveTo(it.id) { elsewhere } }.resolveForSource(song, uri) }
+
+        advanceTimeBy(60_000) // the song before it still plays
+        coVerify(exactly = 0) { resolver.resolve(any(), any(), any(), any()) }
+        clock.publish(song, 0, 213_000, playing = false, speed = 1f, joinLeadMs = 0)
+        advanceTimeBy(500)
+        coVerify(exactly = 0) { resolver.resolve(any(), any(), any(), any()) }
+        elsewhere = false // the other app hasn't got it
+        assertThat(asking.await()).isEqualTo(flac)
+    }
+
+    @Test fun `a song nobody took is looked up here after a moment`() = runTest {
+        val clock = PlayingSongClock().apply { elapsedMs = { testScheduler.currentTime } }
+        clock.publish(song, 0, 213_000, playing = true, speed = 1f, joinLeadMs = 0)
+        coEvery { resolver.resolve(any(), true, true, false) } returns flac
+
+        assertThat(factory(null) { clock.leaveTo(it.id) { true } }.resolveForSource(song, uri)).isEqualTo(flac)
+        assertThat(testScheduler.currentTime).isEqualTo(PlayingSongClock.HAND_OVER_MS)
     }
 }

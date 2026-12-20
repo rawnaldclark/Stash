@@ -180,6 +180,8 @@ class LazyResolvingDataSource(
      * the link cache cannot say once a later resolve has replaced its entry. Null: nobody asks.
      */
     private val onSlotOpened: ((slot: Uri, stream: StreamUrl?) -> Unit)? = null,
+    /** Called before a song is looked up, outside the deadline ([StashMediaSourceFactory]). Null: nothing to wait for. */
+    private val beforeResolve: (suspend (TrackEntity) -> Unit)? = null,
 ) : DataSource {
 
     private var active: DataSource? = null
@@ -359,6 +361,7 @@ class LazyResolvingDataSource(
 
     private fun resolveBlocking(trackId: Long, uri: Uri): StreamUrl? = try {
         runBlocking {
+            if (beforeResolve != null && !overridesRow(uri)) placeholderEntity(trackDao, trackId, uri)?.let { beforeResolve.invoke(it) }
             withTimeout(resolveDeadlineMs) {
                 // DAO first; a track with no Room row (search-surface synthetic
                 // id) falls back to the resolver inputs carried in the URI's
