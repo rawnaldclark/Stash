@@ -555,6 +555,11 @@ fun NowPlayingScreen(
     val lyricsPosition = viewModel.currentPositionMs.collectAsStateWithLifecycle()
     val playerPosition = viewModel.positionMs.collectAsStateWithLifecycle()
     val liveLyricsEnabled by viewModel.liveLyricsBarEnabled.collectAsStateWithLifecycle()
+    // The live line over the cover (ui/CoverLyricsLine): timed lyrics with live lyrics on. Kept while it closes.
+    val coverLyrics = remember(lyricsState, liveLyricsEnabled) {
+        com.stash.feature.nowplaying.ui.liveBarModeFor(lyricsState, liveLyricsEnabled) as? com.stash.feature.nowplaying.ui.LiveBarMode.Live
+    }
+    val lastCoverLyrics = remember { mutableStateOf<com.stash.feature.nowplaying.ui.LiveBarMode.Live?>(null) }.also { if (coverLyrics != null) it.value = coverLyrics }.value
     val lyricsSyncOffsetMs by viewModel.lyricsSyncOffsetMs.collectAsStateWithLifecycle()
     val lyricsOutputOffset by viewModel.lyricsOutputOffset.collectAsStateWithLifecycle()
     val appleLyricsEnabled by viewModel.appleLyricsEnabled.collectAsStateWithLifecycle()
@@ -1488,6 +1493,30 @@ fun NowPlayingScreen(
                                     // crowded top icon row); symmetric horizontal padding keeps the
                                     // title/artist block optically centred under the album art.
                                     // Settings > Appearance > Button beside the title: the sleep timer,
+                                    // The live lyrics line, when it is on and the song's lyrics are timed: large, over the
+                                    // bottom of the cover and right above the title. It opens and closes with the lyrics,
+                                    // and the cover takes or gives the room.
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = coverLyrics != null,
+                                        enter = androidx.compose.animation.fadeIn(tween(350)) + androidx.compose.animation.expandVertically(tween(350)),
+                                        exit = androidx.compose.animation.fadeOut(tween(200)) + androidx.compose.animation.shrinkVertically(tween(250)),
+                                    ) {
+                                        val live = coverLyrics ?: lastCoverLyrics
+                                        if (live != null) {
+                                            Column {
+                                                com.stash.feature.nowplaying.ui.CoverLyricsLine(
+                                                    mode = live,
+                                                    currentPositionMs = { lyricsPosition.value },
+                                                    isPlaying = uiState.isPlaying && !uiState.isBuffering,
+                                                    playbackSpeed = playbackSpeed,
+                                                    ink = npInk(),
+                                                    alignStart = alignStart,
+                                                    onTap = viewModel::onShowLyrics,
+                                                )
+                                                Spacer(modifier = Modifier.height(10.dp))
+                                            }
+                                        }
+                                    }
                                     // nothing, or one of the actions (none while it can't be used here).
                                     val titleAction = titleButton.action?.takeIf { isActionAvailable(it, actionCtx) }
                                     TrackInfoBlock(
@@ -1580,7 +1609,8 @@ fun NowPlayingScreen(
                                 // screens (the scaffold hides MiniPlayer on this route), directly
                                 // above the nav bar. Zero-height when Hidden, so the content
                                 // column keeps the full screen for lyric-less tracks.
-                                WithAlbumChrome { barChrome ->
+                                // Not with the live line over the cover: that is the lyrics, and a tap on it opens them.
+                                if (coverLyrics == null) WithAlbumChrome { barChrome ->
                                     LiveLyricsBar(
                                         state = lyricsState,
                                         currentPositionMs = { lyricsPosition.value },
