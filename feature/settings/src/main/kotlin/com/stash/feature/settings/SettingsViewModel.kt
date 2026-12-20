@@ -156,6 +156,7 @@ class SettingsViewModel @Inject constructor(
     private val radioStartPreference: com.stash.core.data.prefs.RadioStartPreference,
     private val radioDepthPreference: com.stash.core.data.prefs.RadioDepthPreference,
     private val headphonePreference: com.stash.core.data.prefs.HeadphonePreference,
+    private val otherAppSoundPreference: com.stash.core.data.prefs.OtherAppSoundPreference,
     private val databaseBackupManager: DatabaseBackupManager,
     private val listenBrainzPreference: com.stash.core.data.listenbrainz.ListenBrainzPreference,
     private val listenBrainzApiClient: com.stash.core.data.listenbrainz.ListenBrainzApiClient,
@@ -521,6 +522,17 @@ class SettingsViewModel @Inject constructor(
 
     fun onHeadphoneResumeOnReconnectToggle(enabled: Boolean) {
         viewModelScope.launch { headphonePreference.setResumeOnReconnect(enabled) }
+    }
+
+    val otherAppSound: kotlinx.coroutines.flow.StateFlow<com.stash.core.data.prefs.OtherAppSound> =
+        otherAppSoundPreference.choice.stateIn(
+            viewModelScope,
+            kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
+            com.stash.core.data.prefs.OtherAppSound.LOWER,
+        )
+
+    fun onOtherAppSoundChange(choice: com.stash.core.data.prefs.OtherAppSound) {
+        viewModelScope.launch { otherAppSoundPreference.setChoice(choice) }
     }
 
     fun onAutoplayRadioToggle(enabled: Boolean) {
