@@ -2,15 +2,18 @@ package com.stash.core.data.prefs
 
 import kotlinx.coroutines.flow.Flow
 
-/** What the music does while another app asks to be heard for a moment: directions, a message tone, a call. */
+/**
+ * What the music does under another app's short sound that only asks for room: directions, a message tone.
+ * A sound that asks for silence (a call, a voice message) pauses the music whatever is chosen here.
+ */
 enum class OtherAppSound {
-    /** Quieter under a sound that only asks for room (directions, a tone); paused for one that asks for silence. */
+    /** Quieter until the sound ends. */
     LOWER,
 
-    /** Paused for any of them, and playing again when it ends. */
+    /** Paused, and playing again when the sound ends. */
     PAUSE,
 
-    /** Carries on at full volume. Only an app that takes over for good (another player) still stops it. */
+    /** Carries on at full volume. */
     KEEP,
 }
 

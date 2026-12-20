@@ -132,8 +132,8 @@ class CrossfadeEngine(
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 focusAway = true
-                // "Keep playing" plays on through a call or a voice message too.
-                if (otherAppSound != OtherAppSound.KEEP) pauseForShortLoss()
+                // A call, a voice message, an assistant: these ask for silence, whatever the choice.
+                pauseForShortLoss()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 focusAway = true

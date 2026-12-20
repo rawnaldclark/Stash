@@ -21,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 /**
  * Settings › Playback › When another app plays sound. Three kinds of loss reach the engine: one that
  * only asks for room (directions, a tone), one that asks for silence for a while (a call), and one
- * for good (another player). The choice decides the first two; the third always stops the music.
+ * for good (another player). The choice decides the first; the other two always stop the music.
  */
 @RunWith(RobolectricTestRunner::class) // ExoPlayer's static init reads Build fields
 class CrossfadeEngineOtherAppSoundTest {
@@ -117,11 +117,11 @@ class CrossfadeEngineOtherAppSoundTest {
         assertThat(requests.single().willPauseWhenDucked()).isTrue()
     }
 
-    @Test fun `keep - a call changes nothing`() = runTest {
+    @Test fun `keep - a call still pauses the music, and its end brings it back`() = runTest {
         val engine = engine(backgroundScope, OtherAppSound.KEEP)
 
         engine.hears(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
-        assertThat(masterPlayWhenReady).isTrue()
+        assertThat(masterPlayWhenReady).isFalse()
         engine.hears(AudioManager.AUDIOFOCUS_GAIN)
 
         assertThat(masterPlayWhenReady).isTrue()

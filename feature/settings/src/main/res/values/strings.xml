@@ -673,13 +673,13 @@
     <string name="settings_playing_section">Playing</string>
     <string name="settings_other_apps_section">Other apps</string>
     <string name="settings_other_app_sound_title">When another app plays sound</string>
-    <string name="settings_other_app_sound_desc">Directions, message tones, calls</string>
+    <string name="settings_other_app_sound_desc">Directions and message tones. Calls always pause the music.</string>
     <string name="settings_other_app_sound_lower">Lower Stash</string>
-    <string name="settings_other_app_sound_lower_desc">Music gets quieter under directions and tones, and pauses for calls.</string>
+    <string name="settings_other_app_sound_lower_desc">Music gets quieter until the other sound ends.</string>
     <string name="settings_other_app_sound_pause">Pause Stash</string>
-    <string name="settings_other_app_sound_pause_desc">Music pauses for any of them and comes back after.</string>
+    <string name="settings_other_app_sound_pause_desc">Music pauses and comes back when the other sound ends.</string>
     <string name="settings_other_app_sound_keep">Keep playing</string>
-    <string name="settings_other_app_sound_keep_desc">Music stays at full volume, even during calls. Another music app still takes over.</string>
+    <string name="settings_other_app_sound_keep_desc">Music stays at full volume and the other sound plays over it.</string>
     <string name="settings_headphones_section">Headphones</string>
     <string name="settings_headphone_resume_on_reconnect_title">Resume when headphones reconnect</string>
     <string name="settings_headphone_resume_on_reconnect_desc">If unplugging paused the music, it picks up again when they\'re back within a few minutes.</string>
