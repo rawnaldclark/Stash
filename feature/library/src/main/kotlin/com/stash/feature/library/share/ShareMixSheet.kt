@@ -15,7 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -60,7 +60,7 @@ fun ShareMixSheet(
         if (justCreated && s is ShareMixUiState.Shared) { justCreated = false; sendLink(context, s.name, trackCount, s.url) }
         if (s is ShareMixUiState.NotShared && s.error != null) justCreated = false
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    StashModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
             Text("Share mix", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))

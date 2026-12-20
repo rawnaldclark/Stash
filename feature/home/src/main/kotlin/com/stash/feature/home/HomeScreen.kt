@@ -79,7 +79,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -853,7 +853,7 @@ fun HomeScreen(
             val sheetState = rememberModalBottomSheetState()
             val isStashMix = uiState.yourMixes.any { it.id == id }
             val isCustom = id in uiState.customMixPlaylistIds
-            ModalBottomSheet(
+            StashModalBottomSheet(
                 onDismissRequest = { actionSheetMixId = null },
                 sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -952,7 +952,7 @@ fun HomeScreen(
         val pinned = uiState.yourPlaylists.firstOrNull { it.id == id }
         if (pinned != null) {
             val sheetState = rememberModalBottomSheetState()
-            ModalBottomSheet(
+            StashModalBottomSheet(
                 onDismissRequest = { pinnedSheetPlaylistId = null },
                 sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -1006,7 +1006,7 @@ fun HomeScreen(
         val hero = uiState.hero
         if (hero != null) {
             val sheetState = rememberModalBottomSheetState()
-            ModalBottomSheet(
+            StashModalBottomSheet(
                 onDismissRequest = { heroActionSheet = false },
                 sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,

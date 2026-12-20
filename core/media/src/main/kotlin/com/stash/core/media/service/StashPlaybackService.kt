@@ -195,6 +195,7 @@ class StashPlaybackService : MediaLibraryService() {
     @Inject lateinit var playbackDiagnosticsLog: com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
     @Inject lateinit var handoffPublisher: com.stash.core.media.handoff.HandoffPublisher
     @Inject lateinit var headphonePreference: com.stash.core.data.prefs.HeadphonePreference
+    @Inject lateinit var otherAppSoundPreference: com.stash.core.data.prefs.OtherAppSoundPreference
 
     /** Resume when headphones reconnect: watches outputs and calls [onHeadphonesConnected]; created in onCreate. */
     private var headphoneConnectionObserver: HeadphoneConnectionObserver? = null
@@ -1058,6 +1059,8 @@ class StashPlaybackService : MediaLibraryService() {
         // Cache crossfade prefs for the poll's prepare/fire decisions.
         serviceScope.launch { crossfadePreference.enabled.collect { onCrossfadePreference(it) } }
         serviceScope.launch { crossfadePreference.durationMs.collect { crossfadeDurationMs = it } }
+        // Settings › Playback › When another app plays sound: lower, pause or keep playing.
+        serviceScope.launch { otherAppSoundPreference.choice.collect { crossfadeEngine?.otherAppSound = it } }
         serviceScope.launch {
             hiResOutputController.bitPerfectEngaged.collect { setCrossfadeHeldForBitPerfect(it) }
         }
