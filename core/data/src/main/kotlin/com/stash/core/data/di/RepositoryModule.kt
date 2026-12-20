@@ -102,6 +102,10 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindOtherAppSoundPreference(impl: com.stash.core.data.prefs.OtherAppSoundPreferencesManager): com.stash.core.data.prefs.OtherAppSoundPreference
+
+    @Binds
+    @Singleton
     abstract fun bindRecordInMixesPreference(impl: com.stash.core.data.prefs.RecordInMixesPreferencesManager): com.stash.core.data.prefs.RecordInMixesPreference
 
     @Binds
