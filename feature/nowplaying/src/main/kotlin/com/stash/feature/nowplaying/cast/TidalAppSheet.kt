@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -18,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.feature.nowplaying.R
 
 /** What is different while a song plays in the phone's Tidal app, opened from the player's "Playing in your Tidal app" line. */
@@ -25,7 +25,7 @@ import com.stash.feature.nowplaying.R
 @Composable
 internal fun TidalAppSheet(onStop: () -> Unit, onDismiss: () -> Unit) {
     val ground = com.stash.core.ui.theme.StashTheme.extendedColors.elevatedSurface
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = ground,
