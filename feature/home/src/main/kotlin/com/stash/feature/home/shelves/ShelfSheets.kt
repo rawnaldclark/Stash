@@ -25,7 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -77,7 +77,7 @@ internal fun ShelfSongSheet(song: TrackSummary?, viewModel: HomeShelvesViewModel
     val musicPages = LocalMusicPages.current
     if (song != null) {
         val surface = StashTheme.extendedColors.elevatedSurface
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetOpensFully(),
             containerColor = surface,
@@ -139,7 +139,7 @@ internal fun ShelfAlbumSheet(
     if (album == null) return
     val surface = StashTheme.extendedColors.elevatedSurface
     val role = LocalListenTogetherRole.current
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetOpensFully(),
         containerColor = surface,

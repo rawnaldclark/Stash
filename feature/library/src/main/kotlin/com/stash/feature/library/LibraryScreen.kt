@@ -86,7 +86,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1237,7 +1237,7 @@ private fun LikedTab(
     val musicPages = LocalMusicPages.current
     selectedTrack?.let { track ->
         val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { selectedTrack = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -1706,7 +1706,7 @@ private fun PlaylistsGrid(
     // ── Context-menu bottom sheet ───────────────────────────────────────
     selectedPlaylist?.let { playlist ->
         val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { selectedPlaylist = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -2180,7 +2180,7 @@ private fun TracksTab(
     val musicPages = LocalMusicPages.current
     selectedTrack?.let { track ->
         val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { selectedTrack = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -2449,7 +2449,7 @@ private fun ArtistsGrid(
     // ── Context-menu bottom sheet ───────────────────────────────────────
     selectedArtist?.let { artist ->
         val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { selectedArtist = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -2668,7 +2668,7 @@ private fun AlbumsGrid(
     val musicPages = LocalMusicPages.current
     selectedAlbum?.let { album ->
         val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { selectedAlbum = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
