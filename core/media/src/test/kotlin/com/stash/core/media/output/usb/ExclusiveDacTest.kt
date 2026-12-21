@@ -124,7 +124,7 @@ class ExclusiveDacTest {
         run(3_000)
         assertThat(levels.kept).isEmpty()
 
-        dac.setLevel(9)
+        host.turn(9)
         run(3_000)
         assertThat(host.dac.levels).containsExactly(5, 6, 7, 8, 9).inOrder()
         assertThat(levels.kept).isEmpty() // it may have been a slip
@@ -141,7 +141,7 @@ class ExclusiveDacTest {
 
     @Test fun `a new song starts at the level the last one was turned to`() {
         val first = playing()
-        dac.setLevel(12)
+        host.turn(12)
         run(2_000)
         first.release()
         playing(48_000)
@@ -152,14 +152,14 @@ class ExclusiveDacTest {
         levels.kept[KEY] = 10
         playing()
         val from = host.now
-        dac.setLevel(DacVolume.TOP)
+        host.turn(DacVolume.TOP)
         while (host.dac.levels.lastOrNull() != DacVolume.TOP) run(FakeHost.PUMP_MS)
         assertThat(host.now - from).isAtLeast(1_100)
         assertThat(host.dac.levels).isInStrictOrder()
-        dac.setLevel(3)
+        host.turn(3)
         run(FakeHost.PUMP_MS * 2)
         assertThat(host.dac.levels.last()).isEqualTo(3)
-        dac.setLevel(-5)
+        host.turn(0)
         run(FakeHost.PUMP_MS * 2)
         assertThat(host.dac.levels.last()).isEqualTo(0)
     }
@@ -395,7 +395,7 @@ class ExclusiveDacTest {
         levels.kept[KEY] = 20
         playing()
         host.dac.scale = UsbAudioDevice.SCALE_REFUSED
-        dac.setLevel(DacVolume.TOP)
+        host.turn(DacVolume.TOP)
         run(10_000)
         dac.handBack()
         run(20)
@@ -403,7 +403,7 @@ class ExclusiveDacTest {
 
         playing()
         host.dac.scale = UsbAudioDevice.SCALE_REFUSED
-        dac.setLevel(10)
+        host.turn(10)
         run(2_000)
         assertThat(levels.kept).containsExactly(KEY, 10)
     }
@@ -411,7 +411,7 @@ class ExclusiveDacTest {
     @Test fun `a slider flung to the top and the DAC pulled out in shock is not where it starts the next time`() {
         levels.kept[KEY] = 10
         playing()
-        dac.setLevel(DacVolume.TOP)
+        host.turn(DacVolume.TOP)
         run(3_000)
         assertThat(host.dac.levels.last()).isEqualTo(DacVolume.TOP)
         host.dac.pulled = true
@@ -423,7 +423,7 @@ class ExclusiveDacTest {
     @Test fun `a new song in the middle of getting louder goes on from there`() {
         levels.kept[KEY] = 10
         val first = playing()
-        dac.setLevel(DacVolume.TOP)
+        host.turn(DacVolume.TOP)
         run(200)
         val at = host.dac.levels.last()
         assertThat(at).isLessThan(20)
@@ -440,7 +440,7 @@ class ExclusiveDacTest {
     @Test fun `a DAC the listener has no level of gets louder more slowly`() {
         playing()
         val from = host.now
-        dac.setLevel(14)
+        host.turn(14)
         while (host.dac.levels.lastOrNull() != 14) run(FakeHost.PUMP_MS)
         assertThat(host.now - from).isAtLeast(1_300)
     }
@@ -450,13 +450,60 @@ class ExclusiveDacTest {
         val first = playing()
         first.release()
         stream(48_000).play()
-        dac.setLevel(5) // before the DAC's thread has come to the new song
+        host.turn(5) // before the DAC's thread has come to the new song
         dac.runPending()
         assertThat(dac.volume.value?.level).isEqualTo(5)
-        dac.stepLevel(+1)
+        host.turn(host.slider + 1)
         assertThat(dac.volume.value?.level).isEqualTo(6)
         run(200)
         assertThat(host.dac.levels.last()).isEqualTo(6)
+    }
+
+    /** What the first run on a phone showed: the keys move Android's volume and nothing else. */
+    @Test fun `the volume keys move the DAC, whose level Android's volume shows from the start`() {
+        host.sliderTop = 25
+        host.slider = 25 // as somebody leaves it who sets the volume on the amplifier
+        playing()
+        assertThat(host.slider).isEqualTo(3) // 4 of 40
+        assertThat(dac.volume.value?.level).isEqualTo(FakeStream.FIRST_LEVEL)
+        repeat(4) {
+            host.turn(host.slider + 1)
+            run(1_000)
+        }
+        assertThat(host.dac.levels.last()).isEqualTo(11) // 7 of 25
+        repeat(14) { host.turn(host.slider - 1) }
+        run(100)
+        assertThat(host.dac.levels.last()).isEqualTo(0)
+    }
+
+    @Test fun `showing the DAC's level is not the listener choosing one`() {
+        playing()
+        run(10_000)
+        assertThat(levels.kept).isEmpty()
+        playing(48_000)
+        assertThat(host.dac.starts).containsExactly(-1, -1)
+    }
+
+    @Test fun `Android's volume moved while Android has the DAC is nothing to the DAC's level`() {
+        levels.kept[KEY] = 17
+        host.turn(3)
+        playing()
+        assertThat(host.dac.starts).containsExactly(17)
+        assertThat(host.slider).isEqualTo(17)
+        dac.handBack()
+        run(20)
+        host.turn(DacVolume.TOP)
+        run(10_000)
+        assertThat(levels.kept).containsExactly(KEY, 17)
+    }
+
+    @Test fun `with Android's music on Bluetooth headphones a key is still one level`() {
+        host.elsewhere = true
+        playing()
+        host.slider = 30
+        host.turn(31)
+        run(1_000)
+        assertThat(host.dac.levels.last()).isEqualTo(FakeStream.FIRST_LEVEL + 1)
     }
 
     // ---- never the phone's speaker ---------------------------------------------------------------------------

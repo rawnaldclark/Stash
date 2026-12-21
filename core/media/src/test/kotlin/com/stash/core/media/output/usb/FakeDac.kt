@@ -60,6 +60,21 @@ internal class FakeHost : DacHost {
         capped += db
     }
 
+    /** Android's media volume, with as many steps as the DAC has levels unless [sliderTop] says otherwise. */
+    var sliderTop = DacVolume.TOP
+    var slider = DacVolume.TOP
+    override var onVolume: ((VolumeMove) -> Unit)? = null
+    override fun showLevel(level: () -> Int?) {
+        slider = AndroidVolume.indexAt(level() ?: return, sliderTop)
+    }
+
+    /** The listener puts Android's media volume at [to], with the slider or the keys. */
+    fun turn(to: Int) {
+        val from = slider
+        slider = to.coerceIn(0, sliderTop)
+        if (slider != from) onVolume?.invoke(VolumeMove(from, slider, sliderTop, ofDac = !elsewhere))
+    }
+
     override fun othersPlaying() = others
     override var onOurs: ((Boolean) -> Unit)? = null
     override fun dacIsOurs(ours: Boolean) {

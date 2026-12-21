@@ -36,7 +36,7 @@ data class DacFormat(val sampleRate: Int, val sample: SampleFormat, val channels
     val frameSize: Int get() = sample.frameSize(channels)
 }
 
-/** The DAC's volume while Stash has it: what the volume keys and the system's slider move, 0 to [TOP]. */
+/** The DAC's volume while Stash has it, 0 to [TOP]: what Android's media volume stands for meanwhile ([AndroidVolume]). */
 data class DacVolume(val dac: String, val level: Int) {
     companion object {
         const val TOP = UsbAudioDevice.TOP_LEVEL
@@ -89,6 +89,12 @@ interface DacHost {
     /** Turns Android's own media volume down, never up, to at most [db] below the USB output's full volume. */
     fun noLouderThan(db: Double)
 
+    /** Told each time the listener moves Android's media volume while the DAC is Stash's ([dacIsOurs]). Main thread. */
+    var onVolume: ((VolumeMove) -> Unit)?
+
+    /** Has Android's media volume, when it is the one of its USB output, show [level] (asked for when it is set; null: leave it). */
+    fun showLevel(level: () -> Int?)
+
     /** Something other than Stash's own USB stream is playing sound on this phone, or a call is on. */
     fun othersPlaying(): Boolean
 
@@ -118,12 +124,15 @@ interface DacHost {
  * told to pause ([lost]), and what was waiting stays silent until it is played again ([losses]).
  *
  * HEARING SAFETY
- * - A level only ever comes from the listener ([setLevel], or what they had on this DAC before); a DAC they never set
- *   one on starts quiet, which the driver sees to.
+ * - A level only ever comes from the listener ([moved], or what they had on this DAC before); a DAC they never set one
+ *   on starts quiet, which the driver sees to.
+ * - The volume keys move Android's own media volume, and the DAC follows ([AndroidVolume]). It may stand at full when the
+ *   DAC is taken: it is made to show the DAC's level then, never the other way round, and no press of "quieter" makes
+ *   the DAC louder, whatever it shows.
  * - A level is kept together with the scale it was chosen on, and a louder one only once it has lasted. When the DAC's
  *   volume control did not do as told, only a quieter one is kept: where that control stood is not known.
- * - The volume keys move Android's own volume no more while Stash has the DAC, so it may stand at full. It is brought
- *   down to what was heard last before anything plays through Android on the DAC again.
+ * - Android's steps are other decibels than the DAC's levels: its volume is brought down to what was heard last before
+ *   anything plays through Android on the DAC again.
  */
 @Singleton
 class ExclusiveDac internal constructor(
@@ -299,17 +308,18 @@ class ExclusiveDac internal constructor(
         withTimeoutOrNull(RETURN_MS + 2 * PAUSE_MS) { while (returning()) delay(RETURN_TICK_MS) }
     }
 
-    /** The listener wants the DAC at [level]. */
-    fun setLevel(level: Int) = move { level }
+    init {
+        host.onVolume = ::moved
+    }
 
-    /** The listener wants the DAC [by] levels louder or, below 0, quieter. */
-    fun stepLevel(by: Int) = move { it + by }
-
-    private fun move(to: (Int) -> Int) {
+    /** The listener moved Android's media volume: the DAC follows. */
+    private fun moved(move: VolumeMove) {
         synchronized(volumeLock) {
             val now = _volume.value ?: return
-            wanted = to(now.level).coerceIn(0, DacVolume.TOP)
-            _volume.value = now.copy(level = wanted)
+            val level = AndroidVolume.moved(now.level, move)
+            if (level == now.level) return
+            wanted = level
+            _volume.value = now.copy(level = level)
         }
         post { held?.let(::takeWanted) }
     }
@@ -473,6 +483,7 @@ class ExclusiveDac internal constructor(
             h.movedAt = now
         } else if (h.unkept && now - h.movedAt > (if (h.level > h.before) KEEP_LOUDER_MS else KEEP_QUIETER_MS)) {
             h.unkept = false
+            host.log("the listener has ${h.dac.name} at ${h.level} of ${DacVolume.TOP}")
             keep(h)
         }
     }
@@ -549,6 +560,7 @@ class ExclusiveDac internal constructor(
         h.level = h.stream.start(if (h.level >= 0 && h.target >= 0) minOf(h.level, h.target) else h.target)
         if (h.target < 0) host.log("no level was ever chosen on this DAC: it starts quiet, at ${h.level} of ${DacVolume.TOP}")
         showVolume(h)
+        host.showLevel { _volume.value?.level }
         // Told right away for a new stream: what the last one was says nothing about this one.
         h.untouchedSince = 0L
     }

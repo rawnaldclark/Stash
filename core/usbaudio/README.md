@@ -24,7 +24,7 @@ The driver bypasses Android's volume: what is written is what the DAC plays. The
   listener chose on this very DAC before, or `NO_LEVEL`. With `NO_LEVEL` the software gain is at -30 dB or lower AND
   the DAC's own control is down: some DACs have a control that does nothing, and nobody can tell from here.
 
-`setLevel` is for the volume keys. Nothing else may pass a level, and no level is ever written down that the listener
+`setLevel` is for the listener's volume. Nothing else may pass a level, and no level is ever written down that the listener
 did not choose (`DacLevelPreference`, by the DAC's model and the scale the level was chosen on, `levelScale()`).
 
 ## The player's side (`core/media/src/main/kotlin/com/stash/core/media/output/usb`)
@@ -35,17 +35,25 @@ did not choose (`DacLevelPreference`, by the DAC's model and the scale the level
 - `ExclusiveAudioOutput`: what Media3 writes to in the AudioTrack's place. For a stream that loses the DAC,
   `StashAudioOutput` has the player build another one at its position.
 - `AndroidDacHost`: the USB devices, the permission question (once per plug-in, when a song plays), the wake lock.
-- `DacVolumePlayer`: the media session's player while Stash has the DAC, so that the volume keys reach it.
+- `AndroidVolume`: Android's media volume as the DAC's volume control. The keys and the slider move Android's volume for
+  its USB output on every phone, also while Stash has the DAC; `AndroidDacHost` hears of it and the DAC's level follows.
 
 While Stash has the DAC, Android may lose its own route to it and call that "headphones unplugged": Stash's players
 ignore it for that time, and the driver itself notices a real unplug (the player pauses). After a hand-back no
 ordinary stream starts until Android has the DAC again, or it would play on the phone's speaker. If Android never gets
 it (unplugged on the way, or 4 s without), the player pauses, and what was waiting stays silent until it is played again.
 
-Volume: the listener's level is kept per DAC model and per scale (the DAC's own control, or software gain alone). A
+Volume: when Stash takes the DAC, Android's slider is made to show the DAC's level (never the other way round: it may
+stand at full), and from then on the level follows the slider. "Quieter" never makes the DAC louder, whatever Android's
+volume stands at. The media session stays an ordinary, local one: a session with a volume of its own ("remote", as for a
+Cast speaker) gets no volume keys on phones whose Android has `config_volumeAdjustmentForRemoteGroupSessions` off, such
+as the Pixel 5 (Android 14). There the level would be stuck at the quiet start. While nothing plays through Android
+itself, the first press of a key only brings the slider up; that is Android's own rule.
+
+The listener's level is kept per DAC model and per scale (the DAC's own control, or software gain alone). A
 louder one is kept once it has lasted 5 s. If the DAC's control doesn't do as told, it goes back to where it was found,
 the software gain takes over, and only a quieter level is kept. Before anything plays through Android on the DAC again,
-Android's own media volume is brought down to what was heard last: the volume keys did not move it meanwhile.
+Android's own media volume is brought down to what was heard last: its steps are other decibels than the levels.
 
 If the app is killed while it has the DAC, nobody asks the kernel's driver back. The next song in this mode takes the
 DAC again; in any other mode it has to be plugged in again.

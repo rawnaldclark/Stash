@@ -539,9 +539,6 @@ class StashPlaybackService : MediaLibraryService() {
      */
     private var crossfadeHeldForSleep = false
 
-    /** What the session shows of the phone's player while Stash's own USB driver has the DAC ([forSession]). */
-    private var dacPlayer: com.stash.core.media.output.usb.DacVolumePlayer? = null
-
     /** The pause under way is for a DAC pulled out: see [onDacLost]. */
     private var pausingForDac = false
 
@@ -1078,20 +1075,6 @@ class StashPlaybackService : MediaLibraryService() {
         val dac = hiResOutputController.exclusiveDac
         dac.followOurs { ours -> crossfadeEngine?.setHandleAudioBecomingNoisy(!ours) }
         serviceScope.launch { dac.lost.collect { onDacLost() } }
-        serviceScope.launch {
-            var hadDac = false
-            dac.volume.collect { volume ->
-                if (hadDac != (volume != null)) {
-                    hadDac = volume != null
-                    // A cast and a Listen Together room show the session a player of their own.
-                    val master = crossfadeEngine?.masterPlayer
-                    if (master != null && !isCasting && !listenTogetherController.active.value) {
-                        mediaSession?.player = forSession(master)
-                    }
-                }
-                dacPlayer?.volumeChanged()
-            }
-        }
         // Tuning on or off: rebuild the idle players' outputs now, while silent, not on resume
         // or at the start of the next crossfade (see CrossfadeEngine.rebuildIdleOutputs).
         serviceScope.launch {
@@ -1475,7 +1458,7 @@ class StashPlaybackService : MediaLibraryService() {
         val master = crossfadeEngine?.masterPlayer
         master?.removeListener(browserQueueListener)
         if (master != null) {
-            mediaSession?.player = forSession(master)
+            mediaSession?.player = master
             widgetFeed?.follow(master)
             playingAsKeeper.onMaster(master)
             if (handoff.mediaItemIndex in 0 until master.mediaItemCount) {
@@ -2029,18 +2012,6 @@ class StashPlaybackService : MediaLibraryService() {
     }
 
     /**
-     * [master] as the session shows it: itself, or, while Stash's own USB driver has the DAC, wrapped so that the
-     * volume keys reach the DAC.
-     */
-    @OptIn(UnstableApi::class)
-    private fun forSession(master: Player): Player {
-        val dac = hiResOutputController.exclusiveDac
-        if (dac.volume.value == null) return master
-        return dacPlayer?.also { it.rewrap(master) }
-            ?: com.stash.core.media.output.usb.DacVolumePlayer(master, dac).also { dacPlayer = it }
-    }
-
-    /**
      * The DAC Stash's own USB driver played on is gone: pause, as Android does for headphones, or the song would go on
      * over the phone's speaker. Counted as such an unplug, so that plugging it in again resumes.
      */
@@ -2151,7 +2122,7 @@ class StashPlaybackService : MediaLibraryService() {
         // The spare was primed on its own copy of the slot's item, and the listener moves without an
         // event: the new song is made to show what it plays before the session ever reads it.
         playingAsKeeper.onMaster(newMaster)
-        mediaSession?.player = forSession(newMaster)
+        mediaSession?.player = newMaster
         widgetFeed?.follow(newMaster)
         listenedPlayer?.removeListener(playerListener)
         // The same queue on the other player, its shuffle order carried over: not a new queue to shuffle.
@@ -2851,7 +2822,7 @@ class StashPlaybackService : MediaLibraryService() {
             m.playWhenReady = false // the restored queue must come back paused, never auto-playing
             m.stop()
             m.clearMediaItems() // PlayerRepositoryImpl puts the user's own queue back on sessionEnds
-            mediaSession?.player = forSession(m)
+            mediaSession?.player = m
             widgetFeed?.follow(m)
             setCrossfadeSuspended(false)
             hiResOutputController.setBitPerfectHeld(false)
@@ -3535,8 +3506,7 @@ class StashPlaybackService : MediaLibraryService() {
         /**
          * The master ExoPlayer when it holds the session's queue: the session's own player, or the
          * one behind the cast wrapper, which forwards queue edits to it and casts its order
-         * ([com.stash.core.media.cast.CastSessionPlayer]), or behind the one that only moves the
-         * volume of a USB DAC ([forSession]). Null in Listen Together, whose player
+         * ([com.stash.core.media.cast.CastSessionPlayer]). Null in Listen Together, whose player
          * holds the room's one song.
          */
         @OptIn(UnstableApi::class)
@@ -3544,9 +3514,7 @@ class StashPlaybackService : MediaLibraryService() {
             val master = crossfadeEngine?.masterPlayer ?: return null
             val player = session.player
             val casting = castPlayer?.takeIf { it.isAttached }
-            return master.takeIf {
-                player === master || (casting != null && player === casting) || (dacPlayer != null && player === dacPlayer)
-            }
+            return master.takeIf { player === master || (casting != null && player === casting) }
         }
 
         /** [COMMAND_PLAY_NEXT_SHUFFLED]: an error result whenever nothing was inserted. */

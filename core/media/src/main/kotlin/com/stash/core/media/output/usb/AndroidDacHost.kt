@@ -154,6 +154,75 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
     override fun androidPlaysToPhone(): Boolean =
         musicGoesTo()?.all { it.type in PHONE } ?: outputs().all { it.type in PHONE || it.type == AudioDeviceInfo.TYPE_TELEPHONY }
 
+    @Volatile override var onVolume: ((VolumeMove) -> Unit)? = null
+
+    /** Android's media volume as last seen or set here, so that what Stash sets isn't taken for the listener's. */
+    @Volatile private var volumeSeen = -1
+
+    private val volumeMoved = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val audio = audio ?: return
+            if (intent.getIntExtra(EXTRA_STREAM, -1) != AudioManager.STREAM_MUSIC) return
+            try {
+                val from: Int
+                val to: Int
+                if (intent.action == MUTE_CHANGED) {
+                    val muted = intent.getBooleanExtra(EXTRA_MUTED, false)
+                    from = if (muted) volumeSeen else 0
+                    to = if (muted) 0 else audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                } else {
+                    to = intent.getIntExtra(EXTRA_VOLUME, -1)
+                    from = intent.getIntExtra(EXTRA_VOLUME_BEFORE, volumeSeen)
+                }
+                if (to < 0 || to == volumeSeen) return
+                volumeSeen = to
+                onVolume?.invoke(
+                    VolumeMove(from, to, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), ofDac = androidPlaysToDac()),
+                )
+            } catch (e: RuntimeException) {
+                log("Android's volume could not be followed: $e")
+            }
+        }
+    }
+
+    /** Main thread, like what it hears. */
+    private fun followVolume(follow: Boolean) {
+        runCatching { context.unregisterReceiver(volumeMoved) } // it may not be registered
+        if (!follow) return
+        try {
+            volumeSeen = audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: -1
+            // Only the system sends these.
+            val filter = IntentFilter(VOLUME_CHANGED).apply { addAction(MUTE_CHANGED) }
+            ContextCompat.registerReceiver(context, volumeMoved, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        } catch (e: RuntimeException) {
+            log("Android's volume can't be followed: $e")
+        }
+    }
+
+    override fun showLevel(level: () -> Int?) {
+        main.post {
+            val audio = audio ?: return@post
+            val wanted = level() ?: return@post
+            // With Bluetooth headphones on, say, it is their volume.
+            if (!androidPlaysToDac()) return@post
+            try {
+                val stream = AudioManager.STREAM_MUSIC
+                val top = audio.getStreamMaxVolume(stream)
+                val now = audio.getStreamVolume(stream)
+                if (AndroidVolume.levelAt(now, top) != wanted) {
+                    val index = AndroidVolume.indexAt(wanted, top)
+                    volumeSeen = index
+                    audio.setStreamVolume(stream, index, 0)
+                }
+                // Android may not have taken it: a volume above its "safe" one needs the listener's word first.
+                volumeSeen = audio.getStreamVolume(stream)
+                log("Android's volume shows the DAC's level, $wanted of ${DacVolume.TOP}: $volumeSeen of $top (it was at $now)")
+            } catch (e: RuntimeException) {
+                log("Android's volume could not show the DAC's level: $e")
+            }
+        }
+    }
+
     override fun noLouderThan(db: Double) {
         val audio = audio ?: return
         try {
@@ -171,6 +240,7 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
             var index = now
             while (index > lowest && dbAt(index) > db) index--
             if (index == now) return
+            volumeSeen = index
             audio.setStreamVolume(stream, index, 0)
             log("the DAC was at %.0f dB: Android's volume goes from %d to %d of %d".format(db, now, audio.getStreamVolume(stream), top))
         } catch (e: RuntimeException) {
@@ -191,10 +261,10 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
     @SuppressLint("WakelockTimeout") // held for as long as Stash has the DAC, which ends 30 s after the music
     override fun dacIsOurs(ours: Boolean) {
         if (ours) runCatching { awake?.acquire() } else runCatching { awake?.release() }
-        val change = onOurs ?: return
         val done = CountDownLatch(1)
         main.post {
-            change(ours)
+            followVolume(ours)
+            onOurs?.invoke(ours)
             done.countDown()
         }
         // A main thread that is busy for longer costs a pause the listener undoes, not the song.
@@ -207,6 +277,14 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
 
     private companion object {
         const val ACTION_ANSWER = "com.stash.core.media.output.usb.DAC_ANSWER"
+
+        /** The system's word on a stream's volume. Android has these names, but not for apps; Media3 uses the first too. */
+        const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        const val MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION"
+        const val EXTRA_STREAM = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+        const val EXTRA_VOLUME = "android.media.EXTRA_VOLUME_STREAM_VALUE"
+        const val EXTRA_VOLUME_BEFORE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
+        const val EXTRA_MUTED = "android.media.EXTRA_STREAM_VOLUME_MUTED"
 
         /** The audio class's subclass for the interfaces that carry sound. */
         const val AUDIO_STREAMING = 2
