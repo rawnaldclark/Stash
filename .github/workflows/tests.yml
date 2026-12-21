@@ -44,6 +44,40 @@ jobs:
         working-directory: core/mornye/rust
         run: cargo test --locked -j 2
 
+  # Stash's own USB audio driver (core/usbaudio): the driver core against an in-memory DAC and the descriptors of
+  # real DACs (rust/), and the session, trace and report of the JNI library (jni/). No phone and no NDK: both crates
+  # test on the runner, and on Linux the core also checks its usbfs structure sizes and ioctl numbers.
+  usbaudio-rust:
+    name: USB audio Rust tests
+    if: >-
+      github.event_name != 'push' ||
+      github.ref == 'refs/heads/master' ||
+      contains(github.event.head_commit.message, '[do test]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@1.100.0
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            core/usbaudio/rust
+            core/usbaudio/jni
+
+      - name: Test the driver core
+        working-directory: core/usbaudio/rust
+        run: cargo test --locked
+
+      - name: Test the JNI library's session, trace and report
+        working-directory: core/usbaudio/jni
+        run: cargo test --locked
+
   # Compiles the unit-test source set of EVERY module. This is the gate the
   # repo was missing: `unit-tests` below runs only :core:media, and
   # `assembleDebug` compiles main sources only — so a test that no longer

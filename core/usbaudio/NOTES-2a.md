@@ -21,41 +21,24 @@ Delete this file when 2a is merged.
   `com.stash.core.usbaudio.UsbAudioException(kind: String, message: String)`.
   The ONLY start is `startFirst` (`Session::start_first` + `quiet_enough`, both unit-tested).
 
-## Half done (pushed as WIP, NEVER RUN THROUGH GRADLE)
+## Done since (pushed)
 
-- `core/usbaudio/build.gradle.kts` (trimmed copy of mornye's CargoNdkTask; `-Pstash.usbaudio=skip`,
-  `-Pstash.usbaudio.abis=`), `core/usbaudio/consumer-rules.pro`, `include(":core:usbaudio")` in
-  `settings.gradle.kts`, `implementation(project(":core:usbaudio"))` in `app/build.gradle.kts`.
-  The module has NO Kotlin sources yet (the folders `src/main/kotlin/com/stash/core/usbaudio` and `src/test/...`
-  are not in git because they are empty). No Gradle command has been run on any of it.
+- `:core:usbaudio` builds through Gradle and has its Kotlin: `UsbAudioNative`, `UsbAudioException`, `UsbAudioStats`,
+  `UsbAudioSink` + `UsbAudioDevice`, `UsbAudioPump`. `./gradlew :core:usbaudio:testDebugUnitTest`: 11 JVM tests pass
+  (stats mapping 4, pump loop 7).
+- The app takes the module as `debugImplementation` (was `implementation`): no player uses the driver yet, so a
+  release APK carries neither the library nor the wrapper. Flip it when Media3 uses it.
+- CI: job `usbaudio-rust` in `tests.yml` (`cargo test --locked` in both crates); `codeql.yml` skips the native build
+  (`-Dorg.gradle.project.stash.usbaudio=skip`); `setup-mornye-rust` caches `core/usbaudio/jni` too. None of it has
+  run on GitHub yet (pushes to this branch only run CI with `[do test]` in the message).
 
 ## Next steps, in order
 
-1. Kotlin in `core/usbaudio/src/main/kotlin/com/stash/core/usbaudio/`:
-   - `UsbAudioNative` (object, `System.loadLibrary("stash_usbaudio_jni")`, `isLoaded`, `@JvmStatic external` for the
-     15 methods above, same names),
-   - `UsbAudioException(val kind: String, message: String) : Exception(message)` (the constructor signature
-     `(String, String)` is what the native side calls and what consumer-rules.pro keeps),
-   - `UsbAudioStats` (data class from the LongArray, positions as in `jni/src/session.rs` `mod stat`, 18 values),
-   - `UsbAudioDevice` (handle wrapper: open(fd, rawDescriptors), describe, configure, startFirst, write,
-     endOfStream, pump, stats, pause, resume, flush, stop, trace, close(): String; the caller keeps the
-     `UsbDeviceConnection` open and does no transfers of its own on it),
-   - `UsbAudioPump` (dedicated thread, THREAD_PRIORITY_AUDIO, optional feeder callback before each pump, ends with
-     Drained / Stopped / Failed(UsbAudioException)).
-   - JVM tests for the stats mapping and the pump loop (against a small interface, not the native library).
-2. CI: a `usbaudio-rust` job in `.github/workflows/tests.yml` (`cargo test --locked` in `core/usbaudio/rust` and
-   `core/usbaudio/jni`); `codeql.yml` GRADLE_OPTS gets `-Dorg.gradle.project.stash.usbaudio=skip`;
-   `.github/actions/setup-mornye-rust` cache also covers `core/usbaudio/jni`; optionally
-   `-Pstash.usbaudio.abis=arm64-v8a,armeabi-v7a` on the two assembleRelease lines.
-3. Debug probe in `app/src/debug`: `UsbProbeActivity` (exported, `android:permission="android.permission.DUMP"`
-   like the debug receivers, `--es cmd describe|tone|stop`, `--ei rate/bits/seconds`, seconds capped at 15), log tag
-   `UsbProbe`, file under `getExternalFilesDir(null)/usb-probe/`, tone generator at -20 dBFS (1 kHz, short fade in
-   and out) with its unit test in `app/src/testDebug`. USB permission: PendingIntent FLAG_MUTABLE with
-   `setPackage`, receiver RECEIVER_NOT_EXPORTED; handle denial, a detach broadcast, and log whether Android lists a
-   USB audio output again after close (AudioManager.getDevices).
-4. `./gradlew :app:assembleDebug` (copy local.properties from the main checkout first, never commit it; one Gradle
-   at a time; push before starting it), then check that the release manifest has no probe.
-5. `core/usbaudio/README.md` with the adb lines; update `core/usbaudio/rust/README.md` ("not wired into Gradle yet"
+1. Debug probe in `app/src/debug/kotlin/com/stash/app/debug/usbprobe/` (see the task text in the session that
+   started this: describe / tone / unattended `auto`), its JVM tests in `app/src/testDebug`.
+2. `./gradlew :app:assembleDebug` (local.properties is copied into the worktree, gitignored; one Gradle at a time),
+   then check that the release manifest has no probe.
+3. `core/usbaudio/README.md` with the adb lines; update `core/usbaudio/rust/README.md` ("not wired into Gradle yet"
    is no longer true).
 
 ## Decisions worth keeping
