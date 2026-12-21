@@ -275,9 +275,14 @@ class HiResOutputControllerTest {
 
     private fun plan(session: OutputSession = OutputSession(mainPlayback = true)) = controller.prepare(44_100, 2, session, music)
 
+    /** An AudioTrack that takes whatever it is given. */
+    private fun track() = mockk<androidx.media3.exoplayer.audio.AudioOutput>(relaxed = true) {
+        every { write(any(), any(), any()) } answers { firstArg<java.nio.ByteBuffer>().run { position(limit()) }; true }
+    }
+
     /** The stream the player would get for [plan], on the fake DAC where the plan says so. */
     private fun streamFor(plan: OutputPlan, session: OutputSession = OutputSession(mainPlayback = true)): StashAudioOutput {
-        val inner = (plan.decision as? MixerDecision.Exclusive)?.let { exclusive.stream(it, 0) } ?: mockk(relaxed = true)
+        val inner = (plan.decision as? MixerDecision.Exclusive)?.let { exclusive.stream(it, 0) } ?: track()
         return StashAudioOutput(
             inner = inner, inFormat = SampleFormat.FLOAT, outFormat = plan.trackFormat, channelCount = 2,
             streamSampleRate = 44_100, plan = plan,
@@ -309,7 +314,7 @@ class HiResOutputControllerTest {
         runCurrent()
         assertThat(host.dac.format).isEqualTo(44_100 to 24)
         // 0.5 in 24 bits, little-endian: not one bit of it changed.
-        assertThat(host.dac.heard.toByteArray().take(6)).containsExactly(0, 0, 64, 0, 0, 64).inOrder()
+        assertThat(host.dac.heard.toByteArray().take(6).map { it.toInt() }).containsExactly(0, 0, 64, 0, 0, 64).inOrder()
         assertThat(controller.crossfadeHeld.value).isTrue()
         assertThat(controller.bitPerfectEngaged.value).isFalse() // the EQ is not bypassed
         val driver = controller.signalPath.value!!.stages.first { it.title == SignalPathExplainer.DRIVER_TITLE }
@@ -397,9 +402,7 @@ class HiResOutputControllerTest {
             exclusive.runPending()
             assertThat(host.dac.closed).isTrue()
 
-            val track = mockk<androidx.media3.exoplayer.audio.AudioOutput>(relaxed = true) {
-                every { write(any(), any(), any()) } answers { firstArg<java.nio.ByteBuffer>().run { position(limit()) }; true }
-            }
+            val track = track()
             val plan = plan()
             val next = StashAudioOutput(
                 inner = track, inFormat = SampleFormat.FLOAT, outFormat = plan.trackFormat, channelCount = 2,
@@ -460,16 +463,5 @@ class HiResOutputControllerTest {
         controller.releaseAll()
         exclusive.runPending()
         assertThat(host.dac.closed).isTrue()
-    }
-
-    @Test fun `the diagnostics carry the driver's lines in its mode only`() = runTest(dispatcher) {
-        runCurrent()
-        assertThat(controller.diagnostics()).doesNotContain("JA11")
-        choose(HiResOutputMode.EXCLUSIVE)
-        plan()
-        val text = controller.diagnostics()
-        assertThat(text).contains("DAC: JA11 (2972:0047), Stash may use it")
-        assertThat(text).contains("declares 24-bit, 2 ch: 44100/48000/96000")
-        assertThat(text).doesNotContain("/dev/bus")
     }
 }

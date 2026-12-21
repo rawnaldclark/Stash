@@ -866,7 +866,7 @@ private object MixerApi34 {
             val d = MixerSelection.choose(options, mode, sampleRate, channelCount, speed, bitPerfectHeld, tuned, equalizer, refused)
         ) {
             is MixerDecision.Configure -> OutputPlan(d, d.trackFormat, device, platform[d.option.index])
-            is MixerDecision.Shared -> OutputPlan(d, SampleFormat.FLOAT, device, null)
+            is MixerDecision.Shared, is MixerDecision.Exclusive -> OutputPlan(d, SampleFormat.FLOAT, device, null)
         }
         return plan to query
     }

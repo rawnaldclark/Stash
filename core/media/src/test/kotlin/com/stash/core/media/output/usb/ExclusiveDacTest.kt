@@ -13,7 +13,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertThrows
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 
 /**
  * Stash's own USB output against a DAC and a phone that are fakes, on a clock of the test's. The engine's thread is the
@@ -21,6 +23,8 @@ import org.junit.Test
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class ExclusiveDacTest {
+    @get:Rule val limit: Timeout = Timeout.seconds(30)
+
     private val host = FakeHost()
     private val levels = FakeLevels()
     private val scope = CoroutineScope(Dispatchers.Unconfined + Job())
@@ -366,6 +370,21 @@ class ExclusiveDacTest {
         dac.handBack()
         run(20)
         assertThat(dac.untouched.value).isFalse()
+    }
+
+    @Test fun `the diagnostics say what the DAC declares, what was refused and how the last hand-back went`() {
+        playing()
+        dac.handBack()
+        host.openFails = UsbAudioException("transport", "claim refused")
+        run(20)
+        stream(48_000).play()
+        dac.runPending()
+        val text = dac.diagnostics()
+        assertThat(text).contains("DAC: JA11 (2972:0047), Stash may use it")
+        assertThat(text).contains("declares 24-bit, 2 ch: 44100/48000/96000")
+        assertThat(text).contains("refused the DAC: UsbAudioException(transport): claim refused")
+        assertThat(text).contains("last hand-back")
+        assertThat(text).doesNotContain("/dev/bus")
     }
 
     @Test fun `on its own thread a song goes through whole and the DAC comes back`() {

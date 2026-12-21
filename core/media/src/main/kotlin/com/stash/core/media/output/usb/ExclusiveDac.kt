@@ -507,7 +507,9 @@ class ExclusiveDac internal constructor(
 
     private fun doPause(stream: ExclusiveAudioOutput) {
         if (playing !== stream) return
-        held?.run { stream.pause(); idleSince = nowMs() }
+        val h = held ?: return
+        h.stream.pause()
+        h.idleSince = nowMs()
     }
 
     private fun doRelease(stream: ExclusiveAudioOutput) {
@@ -517,11 +519,10 @@ class ExclusiveDac internal constructor(
             return
         }
         playing = null
-        held?.run {
-            idleSince = idleSince ?: nowMs()
-            this.stream.pause()
-            this.stream.flush()
-        }
+        val h = held ?: return
+        h.idleSince = h.idleSince ?: nowMs()
+        h.stream.pause()
+        h.stream.flush()
     }
 
     private fun failed(e: UsbAudioException) {
