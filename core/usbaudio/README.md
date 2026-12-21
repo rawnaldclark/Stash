@@ -85,6 +85,9 @@ adb shell ls /sdcard/Android/data/com.stash.app.debug/files/usb-probe/
 adb pull /sdcard/Android/data/com.stash.app.debug/files/usb-probe/ usb-probe-logs
 ```
 
+A command sent while the probe is showing goes to the same screen (`am start` then prints "intent has been delivered
+to currently running top-most instance"); one command runs at a time, so send `stop` before the next.
+
 (In Git Bash put `MSYS_NO_PATHCONV=1` before an adb line that has a phone path in it. If adb may not read the
 app's folder on some phone, logcat has every line of the file.)
 
@@ -98,7 +101,7 @@ app's folder on some phone, logcat has every line of the file.)
   logs a line of numbers every second (frames, packets ok / failed / lost, transfer errors, underruns, the rate the
   DAC's feedback reports and the last raw report), stops, closes, and logs how the hand-back went
   (`hand-back: ... CONFIRMED` only when the kernel says its driver holds the DAC again), then what Android's audio
-  lists.
+  lists and, where an app may read them, the kernel's sound cards.
 - **auto**, the unattended run: waits for a DAC (one that is attached already is used), leaves it to Android for 2 s,
   gets the permission, then in ONE session: describe, a tone at each of 44100, 48000 and 96000 Hz that the DAC
   offers (8 s each; a rate it does not list is logged as `SKIPPING`), close. Then a reopen check: the DAC is taken

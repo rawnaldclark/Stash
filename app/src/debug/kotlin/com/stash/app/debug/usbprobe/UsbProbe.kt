@@ -125,7 +125,6 @@ internal object UsbProbe {
                     is ProbeCommand.Describe -> run.describe()
                     is ProbeCommand.Tone -> run.tone(command)
                     is ProbeCommand.Auto -> run.auto(command)
-                    else -> Unit
                 }
             } catch (e: Throwable) {
                 // Nothing here may take the app down: a probe that crashes tells nobody anything.
@@ -241,9 +240,11 @@ internal object UsbProbe {
          */
         fun auto(command: ProbeCommand.Auto) {
             var round = 0
+            var previous: String? = null
             while (cancel == null) {
                 round += 1
-                val device = awaitDac(afterUnplug = round > 1) ?: break
+                val device = awaitDac(previous) ?: break
+                previous = device.deviceName
                 log("auto: round $round on ${device.deviceName}; leaving the DAC to Android for ${SETTLE_MS} ms first")
                 if (!pause(SETTLE_MS)) break
                 if (!attached(device)) {
@@ -322,11 +323,14 @@ internal object UsbProbe {
             return dacs[0]
         }
 
-        /** Waits for a DAC to be attached; with [afterUnplug], for the one that is there to leave first. Null when stopped. */
-        private fun awaitDac(afterUnplug: Boolean): UsbDevice? {
-            var mustLeave = afterUnplug
+        /**
+         * Waits for a DAC to be attached. After a round, [previous] names the DAC that round ran on: it must leave
+         * first (Android gives a device that is plugged in again a new name). Null when stopped.
+         */
+        private fun awaitDac(previous: String?): UsbDevice? {
+            var mustLeave = previous != null
             log(
-                if (afterUnplug) "auto: waiting for the DAC to be unplugged and plugged in again (cmd stop ends the probe)"
+                if (mustLeave) "auto: waiting for the DAC to be unplugged and plugged in again (cmd stop ends the probe)"
                 else "auto: waiting for a USB audio device (plug the DAC in; one that is attached already is used)",
             )
             var waited = 0L
@@ -335,7 +339,7 @@ internal object UsbProbe {
                 if (dac == null) {
                     if (mustLeave) log("auto: the DAC was unplugged")
                     mustLeave = false
-                } else if (!mustLeave) {
+                } else if (!mustLeave || dac.deviceName != previous) {
                     logDevice(dac)
                     return dac
                 }
@@ -463,7 +467,7 @@ internal object UsbProbe {
                 connection.close()
                 log("close: the connection is closed" + if (attached(device)) "" else " (the DAC is no longer attached)")
                 pause(1_500, evenWhenStopped = true)
-                androidAudio("after the DAC was handed back")
+                androidAudio("after the connection was closed")
             }
         }
 
@@ -512,7 +516,11 @@ internal object UsbProbe {
             }
             traced(dac)
             try {
-                log("tone: ${dac.startFirst()}")
+                val started = dac.startFirst()
+                log("tone: $started")
+                if (started.contains("the DAC's own volume")) {
+                    log("tone: the DAC's volume control stays where the start put it; the probe never raises it (unplugging the DAC resets it)")
+                }
             } catch (e: UsbAudioException) {
                 log("tone: the start was REFUSED (${e.kind}): ${e.message}")
                 log("tone: nothing was played")
