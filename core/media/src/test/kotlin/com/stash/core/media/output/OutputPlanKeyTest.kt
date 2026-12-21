@@ -41,9 +41,9 @@ class OutputPlanKeyTest {
     }
 
     @Test fun `the reason stays on the plan for the signal path`() {
-        val plan = shared(MixerDecision.Reason.RATE_UNSUPPORTED_BY_DAC)
+        val plan = shared(MixerDecision.Reason.RATE_NOT_OFFERED)
         assertThat((plan.decision as MixerDecision.Shared).reason)
-            .isEqualTo(MixerDecision.Reason.RATE_UNSUPPORTED_BY_DAC)
+            .isEqualTo(MixerDecision.Reason.RATE_NOT_OFFERED)
     }
 
     @Test fun `on the shared mixer the track format is not part of the set-up`() {
