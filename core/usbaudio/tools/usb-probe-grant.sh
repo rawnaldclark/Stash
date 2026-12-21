@@ -11,7 +11,8 @@
 # The program is UsbProbeShellGrant in the debug APK (app/src/debug), run with app_process. It has not been run on
 # a phone yet: whether it works, and whether it outlives the cable being pulled, is what the log file tells.
 
-PKG=com.stash.app.debug
+# Another package (a side-by-side copy of the debug app): PKG=com.stash.app.usbprobe sh usb-probe-grant.sh check
+PKG=${PKG:-com.stash.app.debug}
 MAIN=com.stash.app.debug.usbprobe.UsbProbeShellGrant
 LOG=/data/local/tmp/usb-probe-grant.log
 
