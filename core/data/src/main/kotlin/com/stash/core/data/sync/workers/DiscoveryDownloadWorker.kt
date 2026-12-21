@@ -153,7 +153,7 @@ class DiscoveryDownloadWorker @AssistedInject constructor(
      */
     private suspend fun safeUpdateForeground(title: String, text: String, progress: Float) {
         // Only from the screen (#1109); off screen, or refused, the drain goes on as a plain job.
-        foregroundPromotion.show(buildForegroundInfo(title, text, progress)) { setForeground(it) }
+        foregroundPromotion.show { setForeground(buildForegroundInfo(title, text, progress)) }
     }
 
     /** Into the foreground only from the screen (#1109). */

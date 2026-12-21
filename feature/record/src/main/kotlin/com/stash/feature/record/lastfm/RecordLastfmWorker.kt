@@ -72,7 +72,7 @@ class RecordLastfmWorker @AssistedInject constructor(
     /** The notification, kept up to date (best effort: a job that can't be promoted carries on as a plain one). */
     private suspend fun promote(p: LastfmProgress?) {
         // Off screen (the job ran again after the app was gone, or Stash casts with the screen off) or refused: a plain job
-        promotion.show(foregroundInfo(p)) { setForeground(it) }
+        promotion.show { setForeground(foregroundInfo(p)) }
     }
 
     private fun foregroundInfo(p: LastfmProgress?): ForegroundInfo {

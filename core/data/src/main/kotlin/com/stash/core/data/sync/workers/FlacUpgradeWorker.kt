@@ -140,7 +140,7 @@ class FlacUpgradeWorker @AssistedInject constructor(
     private val promotion = ForegroundPromotion()
 
     private suspend fun safeSetForeground(info: ForegroundInfo) {
-        promotion.show(info) { setForeground(it) }
+        promotion.show { setForeground(info) }
     }
 
     private fun createForegroundInfo(text: String, progress: Float): ForegroundInfo {

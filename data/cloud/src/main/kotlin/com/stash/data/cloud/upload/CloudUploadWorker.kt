@@ -78,7 +78,7 @@ class CloudUploadWorker @AssistedInject constructor(
         val text = if (left > 1) "$title · $left left" else title
         val percent = if (total > 0) (sent * 100 / total).toInt() else 0
         // Off screen (or refused): carry on as a plain job.
-        promotion.show(foregroundInfo(text, percent, if (total > 0) 100 else 0)) { setForeground(it) }
+        promotion.show { setForeground(foregroundInfo(text, percent, if (total > 0) 100 else 0)) }
     }
 
     private fun foregroundInfo(text: String, progress: Int, max: Int): ForegroundInfo {

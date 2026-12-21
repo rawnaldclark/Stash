@@ -1517,7 +1517,7 @@ class TrackDownloadWorker @AssistedInject constructor(
      * [DiscoveryDownloadWorker.safeUpdateForeground].
      */
     private suspend fun safeSetForeground(info: ForegroundInfo) {
-        foregroundPromotion.show(info) { setForeground(it) }
+        foregroundPromotion.show { setForeground(info) }
     }
 
     /**

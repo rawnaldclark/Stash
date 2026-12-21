@@ -40,16 +40,17 @@ class ForegroundPromotion(private val mayPromote: () -> Boolean = ::mayPromoteNo
     private var refused = false
 
     /**
-     * Puts the job in the foreground with [info], or updates its notification when it already is.
+     * Puts the job in the foreground, or updates its notification when it already is, by running [promote]:
+     * the job builds its `ForegroundInfo` and calls its own `setForeground` there. Building it inside
+     * counts too, so a notification that can't be built (WorkManager not ready) is a refusal, not a crash.
      * Never throws but for cancellation: a refusal is logged and the job carries on in the background.
      *
-     * @param setForeground The job's own `setForeground`.
      * @return whether the job is in the foreground now.
      */
-    suspend fun <T> show(info: T, setForeground: suspend (T) -> Unit): Boolean {
+    suspend fun show(promote: suspend () -> Unit): Boolean {
         if (!promoted && (refused || !mayPromote())) return false
         return try {
-            setForeground(info)
+            promote()
             promoted = true
             true
         } catch (e: CancellationException) {

@@ -49,7 +49,7 @@ class SendToComputerWorker @AssistedInject constructor(
     private val promotion = ForegroundPromotion()
 
     private suspend fun foreground(done: Int, total: Int) {
-        promotion.show(info(done, total)) { setForeground(it) }
+        promotion.show { setForeground(info(done, total)) }
     }
 
     private fun info(done: Int, total: Int): ForegroundInfo {

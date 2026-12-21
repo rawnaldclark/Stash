@@ -155,7 +155,7 @@ class LyricsTtmlUpgradeWorker @AssistedInject constructor(
 
     private suspend fun promoteToForeground(done: Int, total: Int) {
         // Off screen (or refused): carry on as a plain background job.
-        promotion.show(foregroundInfo(done, total)) { setForeground(it) }
+        promotion.show { setForeground(foregroundInfo(done, total)) }
     }
 
     private fun foregroundInfo(done: Int, total: Int): ForegroundInfo {

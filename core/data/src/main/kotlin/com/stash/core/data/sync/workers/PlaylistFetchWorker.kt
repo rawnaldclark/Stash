@@ -394,7 +394,7 @@ class PlaylistFetchWorker @AssistedInject constructor(
      */
     private suspend fun promoteToForeground(): Boolean =
         // Only from the screen (#1109): off screen, or refused, it fetches as a regular job.
-        ForegroundPromotion().show(getForegroundInfo()) { setForeground(it) }
+        ForegroundPromotion().show { setForeground(getForegroundInfo()) }
 
     override suspend fun doWork(): Result {
         startedAtMs = clock.nowMs()
