@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -35,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.common.extensions.pluralize
+import com.stash.core.data.playlistfile.PlaylistTextExport
 import com.stash.core.model.community.PostTarget
 import com.stash.core.ui.components.LocalPostToCommunity
 
@@ -107,7 +111,43 @@ fun ShareMixSheet(
                     s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
+            ExportSection(playlistId, playlistName, trackCount)
         }
+    }
+}
+
+/**
+ * Save as text file (issue #1111): the playlist as a song a line, "Artist - Title", saved where the listener picks, to keep
+ * or to take to another app. Offered whether or not the mix has a link.
+ */
+@Composable
+private fun ExportSection(
+    playlistId: Long,
+    playlistName: String,
+    trackCount: Int,
+    viewModel: PlaylistExportViewModel = hiltViewModel(key = "export-$playlistId"),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(PlaylistTextExport.MIME_TYPE)) { uri ->
+        viewModel.save(playlistId, uri?.toString())
+    }
+    Spacer(Modifier.height(16.dp))
+    HorizontalDivider()
+    Spacer(Modifier.height(12.dp))
+    Text("Export", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "A text file with a song a line, \"Artist - Title\". Other apps and playlist converters can read it.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(
+        onClick = { picker.launch(viewModel.fileName(playlistName)) },
+        enabled = !state.working && trackCount > 0,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(if (state.working) "Saving…" else "Save as text file") }
+    state.message?.let {
+        Text(it, color = if (state.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
