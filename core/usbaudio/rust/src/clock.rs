@@ -138,6 +138,29 @@ fn get_cur<T: UsbTransport + ?Sized>(
     get_exact(t, setup, data)
 }
 
+/// The rate a UAC2 clock source says it is at right now. Reads only: safe while a stream is open.
+pub fn read_uac2<T: UsbTransport + ?Sized>(
+    t: &mut T,
+    function: &AudioFunction,
+    source: u8,
+) -> std::result::Result<u32, TransportError> {
+    let mut current = [0u8; 4];
+    get_cur(t, function, source, SAMPLING_FREQUENCY, &mut current).map(|()| u32::from_le_bytes(current))
+}
+
+/// The rate a UAC1 data endpoint says it is at right now (GET_CUR on its sampling frequency control). Plenty of
+/// UAC1 devices do not answer this.
+pub fn read_uac1<T: UsbTransport + ?Sized>(t: &mut T, endpoint: u8) -> std::result::Result<u32, TransportError> {
+    let setup = Setup {
+        request_type: request_type::CLASS_ENDPOINT_IN,
+        request: request::UAC1_GET_CUR,
+        value: SAMPLING_FREQUENCY << 8,
+        index: endpoint as u16,
+    };
+    let mut current = [0u8; 3];
+    get_exact(t, setup, &mut current).map(|()| u32::from_le_bytes([current[0], current[1], current[2], 0]))
+}
+
 /// Follows the clock entity a terminal names to its clock source. A selector with several inputs is asked which one
 /// it is on; one with a single input is not asked.
 pub fn resolve<T: UsbTransport + ?Sized>(t: &mut T, function: &AudioFunction, terminal_clock: u8) -> Result<ClockPath> {
@@ -260,10 +283,7 @@ pub fn set_uac2<T: UsbTransport + ?Sized>(
 ) -> Result<RateCheck> {
     debug_assert_eq!(function.version, UacVersion::V2);
     let source = rates.source;
-    let read = |t: &mut T| -> std::result::Result<u32, TransportError> {
-        let mut current = [0u8; 4];
-        get_cur(t, function, source, SAMPLING_FREQUENCY, &mut current).map(|()| u32::from_le_bytes(current))
-    };
+    let read = |t: &mut T| read_uac2(t, function, source);
     let already = read(t).ok();
     if already != Some(rate) {
         match rates.offers(rate) {
@@ -321,10 +341,8 @@ pub fn set_uac1<T: UsbTransport + ?Sized>(
     };
     set(t, setup(request_type::CLASS_ENDPOINT_OUT, request::UAC1_SET_CUR), &bytes[..3])
         .map_err(|e| Error::Clock(format!("endpoint {endpoint:#04x} refused {rate} Hz: {e}")))?;
-    let mut current = [0u8; 3];
-    match get_exact(t, setup(request_type::CLASS_ENDPOINT_IN, request::UAC1_GET_CUR), &mut current) {
-        Ok(()) => {
-            let now = u32::from_le_bytes([current[0], current[1], current[2], 0]);
+    match read_uac1(t, endpoint) {
+        Ok(now) => {
             if now == rate {
                 Ok(RateCheck::Confirmed)
             } else {

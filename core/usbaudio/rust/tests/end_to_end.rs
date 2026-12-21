@@ -796,3 +796,53 @@ fn a_dac_found_silent_stays_at_its_quietest_on_a_first_start() {
     output.configure(song(48000, 16, 2)).unwrap();
     assert_eq!(output.first_start().unwrap(), StartVolume::Hardware { level: -127 * 256 });
 }
+
+#[test]
+fn the_dac_can_be_asked_which_rate_it_is_at() {
+    // UAC2: the clock source of the stream in use answers.
+    let mut output = uac2(no_ramp());
+    assert_eq!(output.read_device_rate(), Err(Error::State("the output is not configured")));
+    output.configure(song(44100, 16, 2)).unwrap();
+    assert_eq!(output.read_device_rate(), Ok(Some(44100)));
+    // Asked, not remembered: a clock that moved by itself is seen.
+    output.transport_mut().clock_mut(41).current = 48000;
+    assert_eq!(output.read_device_rate(), Ok(Some(48000)));
+
+    // UAC1: the endpoint answers, or the device has nothing to say.
+    let mut output = uac1();
+    output.configure(song(48000, 16, 2)).unwrap();
+    assert_eq!(output.read_device_rate(), Ok(Some(48000)));
+    output.transport_mut().endpoint_rate_readable = false;
+    assert_eq!(output.read_device_rate(), Ok(None));
+    output.transport_mut().unplug();
+    assert_eq!(output.read_device_rate(), Err(Error::Transport(TransportError::Disconnected)));
+}
+
+#[test]
+fn the_clocks_are_listed_as_the_device_answered() {
+    let mut output = uac2(no_ramp());
+    let clocks = output.clocks().entries().to_vec();
+    assert_eq!(clocks.len(), 1);
+    // The terminal names selector 40; the rates are those of source 41 behind it.
+    assert_eq!((clocks[0].control_interface, clocks[0].terminal_clock), (0, 40));
+    let rates = clocks[0].rates.as_ref().unwrap();
+    assert_eq!((rates.source, rates.current), (41, Some(48000)));
+    assert_eq!(rates.discrete(), ALL_RATES);
+    // A UAC1 device has no clock entities.
+    assert!(uac1().clocks().entries().is_empty());
+}
+
+#[test]
+fn every_setting_gets_a_verdict_for_a_song_and_choosing_agrees_with_it() {
+    let mut output = uac2(no_ramp());
+    let clocks = output.clocks().clone();
+    let (speed, _) = output.speed();
+    let verdicts = stash_usbaudio::format::survey(output.configuration(), song(96000, 24, 2), speed, &clocks);
+    assert_eq!(verdicts.len(), 3, "one verdict per playback setting, in descriptor order");
+    assert_eq!(verdicts.iter().map(|(o, _)| o.alt_setting).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!(verdicts[0].1.as_ref().unwrap_err().to_string(), "only 16-bit");
+    assert_eq!(verdicts[1].1.as_ref().unwrap().padding_bits, 0);
+    assert_eq!(verdicts[2].1.as_ref().unwrap().padding_bits, 8);
+    // What is chosen is the best of the settings that got a candidate.
+    assert_eq!(output.configure(song(96000, 24, 2)).unwrap().setting, *verdicts[1].1.as_ref().unwrap());
+}

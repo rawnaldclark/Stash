@@ -309,6 +309,13 @@ impl<T: UsbTransport> UsbOutput<T> {
         }
     }
 
+    /// The clocks behind the DAC's playback streams with what each said about its rates when asked (UAC2; a UAC1
+    /// device has none, its rates are in its descriptors).
+    pub fn clocks(&mut self) -> &ClockTable {
+        self.survey_clocks();
+        &self.clocks
+    }
+
     /// Every playback setting of the DAC with the rates it runs at, for a settings screen or a log.
     pub fn settings(&mut self) -> Vec<Offered> {
         self.survey_clocks();
@@ -444,6 +451,39 @@ impl<T: UsbTransport> UsbOutput<T> {
 
     pub fn format(&self) -> Option<&ActiveFormat> {
         self.active.as_ref().map(|a| &a.format)
+    }
+
+    /// Asks the DAC which rate it is at right now: the clock source of the stream in use (UAC2), or its endpoint
+    /// (UAC1). `None` when the device has nothing to ask or does not answer (a UAC1 endpoint without a sampling
+    /// frequency control, or one that takes the rate and will not report it). Reads only.
+    pub fn read_device_rate(&mut self) -> Result<Option<u32>> {
+        let active = self.active.as_ref().ok_or(Error::State("the output is not configured"))?;
+        let setting = &active.format.setting;
+        let answer = match setting.version {
+            UacVersion::V2 => {
+                let function = self.device.configurations[self.config]
+                    .functions
+                    .iter()
+                    .find(|f| f.control_interface == setting.control_interface)
+                    .expect("a candidate comes from a function of this configuration");
+                let source = setting
+                    .terminal_clock
+                    .and_then(|clock| self.clocks.get(setting.control_interface, clock))
+                    .and_then(|entry| entry.rates.as_ref().ok())
+                    .map(|rates| rates.source);
+                let Some(source) = source else { return Ok(None) };
+                clock::read_uac2(&mut self.transport, function, source)
+            }
+            _ if setting.endpoint.sampling_frequency_control => {
+                clock::read_uac1(&mut self.transport, setting.endpoint.address)
+            }
+            _ => return Ok(None),
+        };
+        match answer {
+            Ok(rate) => Ok(Some(rate)),
+            Err(TransportError::Disconnected) => Err(TransportError::Disconnected.into()),
+            Err(_) => Ok(None),
+        }
     }
 
     /// What the app must know about this DAC's volume before starting. Needs a configured output: the volume

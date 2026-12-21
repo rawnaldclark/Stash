@@ -69,6 +69,12 @@ struct DisconnectClaim {
 }
 
 #[repr(C)]
+struct GetDriver {
+    interface: c_uint,
+    driver: [u8; 256],
+}
+
+#[repr(C)]
 struct UsbfsIoctl {
     ifno: c_int,
     ioctl_code: c_int,
@@ -116,6 +122,7 @@ const _: () = assert!(std::mem::offset_of!(IsoUrb, packets) == size_of::<Urb>())
 
 const USBDEVFS_CONTROL: u32 = ioc(IOC_READ | IOC_WRITE, 0, size_of::<CtrlTransfer>());
 const USBDEVFS_SETINTERFACE: u32 = ioc(IOC_READ, 4, size_of::<SetInterface>());
+const USBDEVFS_GETDRIVER: u32 = ioc(IOC_WRITE, 8, size_of::<GetDriver>());
 const USBDEVFS_SUBMITURB: u32 = ioc(IOC_READ, 10, size_of::<Urb>());
 const USBDEVFS_DISCARDURB: u32 = ioc(IOC_NONE, 11, 0);
 const USBDEVFS_REAPURBNDELAY: u32 = ioc(IOC_WRITE, 13, size_of::<*mut c_void>());
@@ -149,6 +156,7 @@ const _: () = assert!(
         && USBDEVFS_CONTROL == 0xc010_5500
 );
 const _: () = assert!(size_of::<IsoPacketDesc>() == 12 && size_of::<SetInterface>() == 8);
+const _: () = assert!(size_of::<GetDriver>() == 260 && USBDEVFS_GETDRIVER == 0x4104_5508);
 
 const USBDEVFS_URB_TYPE_ISO: u8 = 0;
 /// Schedule the transfer in the first free (micro)frame after the ones already queued. An idle endpoint starts as
@@ -177,7 +185,12 @@ pub struct UsbDevFs {
     pending: usize,
     submitted: u64,
     scratch: Vec<IsoPacket>,
+    /// What happened around claims and releases, for a log ([`UsbTransport::take_notes`]).
+    notes: Vec<String>,
 }
+
+/// Notes kept when nobody collects them.
+const MAX_NOTES: usize = 256;
 
 // The raw pointers inside point into this value's own heap allocations, and the file descriptor is only used through
 // `&mut self`: moving the whole thing to the streaming thread is sound.
@@ -218,14 +231,54 @@ impl UsbDevFs {
         if own < 0 {
             return Err(map_errno(errno()));
         }
-        Ok(Self { fd: own, slots: Vec::new(), pending: 0, submitted: 0, scratch: Vec::with_capacity(MAX_PACKETS) })
+        Ok(Self {
+            fd: own,
+            slots: Vec::new(),
+            pending: 0,
+            submitted: 0,
+            scratch: Vec::with_capacity(MAX_PACKETS),
+            notes: Vec::new(),
+        })
     }
 
-    fn ioctl<A>(&self, request: u32, argument: *mut A) -> Result<c_int, TransportError> {
+    /// The request, with the kernel's own error number when it fails.
+    fn ioctl_errno<A>(&self, request: u32, argument: *mut A) -> Result<c_int, i32> {
         // SAFETY: every caller passes a pointer to a live value of the type the request is defined for (or null for
         // requests without an argument); `fd` is open per the contract of `new`.
         let result = unsafe { libc::ioctl(self.fd, request as _, argument) };
-        if result < 0 { Err(map_errno(errno())) } else { Ok(result) }
+        if result < 0 { Err(errno()) } else { Ok(result) }
+    }
+
+    fn ioctl<A>(&self, request: u32, argument: *mut A) -> Result<c_int, TransportError> {
+        self.ioctl_errno(request, argument).map_err(map_errno)
+    }
+
+    fn note(&mut self, text: String) {
+        if self.notes.len() < MAX_NOTES {
+            self.notes.push(text);
+        }
+    }
+
+    /// The name of the kernel driver bound to an interface ("snd-usb-audio"; "usbfs" for a claim made through a
+    /// device file), `None` when it has none. Asks and changes nothing.
+    fn driver_of(&self, interface: u8) -> Result<Option<String>, i32> {
+        let mut request = GetDriver { interface: interface as c_uint, driver: [0; 256] };
+        match self.ioctl_errno(USBDEVFS_GETDRIVER, &mut request) {
+            Ok(_) => {
+                let end = request.driver.iter().position(|b| *b == 0).unwrap_or(request.driver.len());
+                Ok(Some(String::from_utf8_lossy(&request.driver[..end]).into_owned()))
+            }
+            Err(code) if code == libc::ENODATA => Ok(None),
+            Err(code) => Err(code),
+        }
+    }
+
+    fn driver_text(&self, interface: u8) -> String {
+        match self.driver_of(interface) {
+            Ok(Some(name)) => format!("driver {name:?}"),
+            Ok(None) => "no driver".into(),
+            Err(code) => format!("driver unknown (errno {code})"),
+        }
     }
 
     fn control(&mut self, setup: Setup, data: *mut u8, length: usize, timeout: Duration) -> Result<usize, TransportError> {
@@ -377,20 +430,31 @@ impl UsbTransport for UsbDevFs {
 
     fn claim_interface(&mut self, interface: u8, detach_kernel_driver: bool) -> Result<(), TransportError> {
         let mut number = interface as c_uint;
+        let before = self.driver_text(interface);
         if !detach_kernel_driver {
-            return self.ioctl(USBDEVFS_CLAIMINTERFACE, &mut number).map(|_| ());
+            let claimed = self.ioctl_errno(USBDEVFS_CLAIMINTERFACE, &mut number);
+            self.note(format!("interface {interface}: {before}; CLAIMINTERFACE {}", outcome(&claimed)));
+            return claimed.map(|_| ()).map_err(map_errno);
         }
         // Disconnect whatever driver holds the interface and claim it, in one step (Linux 3.7 and later).
         let mut request = DisconnectClaim { interface: number, flags: 0, driver: [0; 256] };
-        match self.ioctl(USBDEVFS_DISCONNECT_CLAIM, &mut request) {
+        let claimed = self.ioctl_errno(USBDEVFS_DISCONNECT_CLAIM, &mut request);
+        self.note(format!("interface {interface}: {before}; DISCONNECT_CLAIM {}", outcome(&claimed)));
+        match claimed.map_err(map_errno) {
             Ok(_) => Ok(()),
             Err(TransportError::Unsupported) => {
                 // The two-step way, as Android's own `claimInterface(force = true)` does it. No driver bound is not
                 // an error here (ENODATA).
                 let mut disconnect =
                     UsbfsIoctl { ifno: interface as c_int, ioctl_code: USBDEVFS_DISCONNECT as c_int, data: ptr::null_mut() };
-                let _ = self.ioctl(USBDEVFS_IOCTL, &mut disconnect);
-                self.ioctl(USBDEVFS_CLAIMINTERFACE, &mut number).map(|_| ())
+                let disconnected = self.ioctl_errno(USBDEVFS_IOCTL, &mut disconnect);
+                let claimed = self.ioctl_errno(USBDEVFS_CLAIMINTERFACE, &mut number);
+                self.note(format!(
+                    "interface {interface}: DISCONNECT {}, CLAIMINTERFACE {}",
+                    outcome(&disconnected),
+                    outcome(&claimed)
+                ));
+                claimed.map(|_| ()).map_err(map_errno)
             }
             Err(e) => Err(e),
         }
@@ -398,14 +462,18 @@ impl UsbTransport for UsbDevFs {
 
     fn release_interface(&mut self, interface: u8, reattach_kernel_driver: bool) -> Result<(), TransportError> {
         let mut number = interface as c_uint;
-        self.ioctl(USBDEVFS_RELEASEINTERFACE, &mut number)?;
+        let released = self.ioctl_errno(USBDEVFS_RELEASEINTERFACE, &mut number);
+        self.note(format!("interface {interface}: RELEASEINTERFACE {}", outcome(&released)));
+        released.map_err(map_errno)?;
         if reattach_kernel_driver {
             // Asks the kernel to probe drivers for the interface again. An interface another driver already took
             // (the audio driver binds a whole function from its control interface) answers with an error that
             // means nothing here.
             let mut connect =
                 UsbfsIoctl { ifno: interface as c_int, ioctl_code: USBDEVFS_CONNECT as c_int, data: ptr::null_mut() };
-            let _ = self.ioctl(USBDEVFS_IOCTL, &mut connect);
+            let connected = self.ioctl_errno(USBDEVFS_IOCTL, &mut connect);
+            let after = self.driver_text(interface);
+            self.note(format!("interface {interface}: CONNECT {}; now {after}", outcome(&connected)));
         }
         Ok(())
     }
@@ -489,6 +557,18 @@ impl UsbTransport for UsbDevFs {
     fn pending(&self) -> usize {
         self.pending
     }
+
+    fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
+    }
+}
+
+/// How a request ended, for a note: "ok", or the kernel's error number with what this driver takes it to mean.
+fn outcome(result: &Result<c_int, i32>) -> String {
+    match result {
+        Ok(_) => "ok".into(),
+        Err(code) => format!("failed, errno {code} ({})", map_errno(*code)),
+    }
 }
 
 impl Drop for UsbDevFs {
@@ -526,6 +606,7 @@ mod tests {
     fn ioctl_numbers_match_the_kernel_headers() {
         assert_eq!(USBDEVFS_CONTROL, 0xc018_5500);
         assert_eq!(USBDEVFS_SETINTERFACE, 0x8008_5504);
+        assert_eq!(USBDEVFS_GETDRIVER, 0x4104_5508);
         assert_eq!(USBDEVFS_SUBMITURB, 0x8038_550a);
         assert_eq!(USBDEVFS_DISCARDURB, 0x0000_550b);
         assert_eq!(USBDEVFS_REAPURBNDELAY, 0x4008_550d);
@@ -576,6 +657,13 @@ mod tests {
         assert_eq!(device.reap(wait, &mut |_| panic!("nothing to reap")), Err(TransportError::Unsupported));
         assert_eq!(device.cancel_all(), Ok(()));
         assert_eq!(device.release_interface(0, true), Err(TransportError::Unsupported));
+        // Every claim and release left a note with the kernel's own error number, and they are handed over once.
+        let notes = device.take_notes();
+        assert_eq!(notes.len(), 4, "{notes:?}");
+        assert!(notes[0].contains("DISCONNECT_CLAIM failed, errno 25"), "{notes:?}");
+        assert!(notes[1].contains("DISCONNECT failed, errno 25"), "{notes:?}");
+        assert!(notes[3].contains("RELEASEINTERFACE failed, errno 25"), "{notes:?}");
+        assert!(device.take_notes().is_empty());
         drop(device);
         // The caller's descriptor was left open.
         assert!(file.metadata().is_ok());

@@ -138,6 +138,13 @@ pub trait UsbTransport {
 
     /// The transfers submitted and not yet reaped.
     fn pending(&self) -> usize;
+
+    /// What the transport noticed about the host on the way, for a log: which driver held an interface, how a claim
+    /// was made, whether the kernel's driver took the device back. Each call hands over the notes made since the
+    /// last one. Nothing the driver's decisions depend on.
+    fn take_notes(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// How long a control request may take. USB allows a device 500 ms for the data stage of a standard request; class

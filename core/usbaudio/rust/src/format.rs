@@ -76,6 +76,11 @@ impl ClockTable {
     pub fn get(&self, control_interface: u8, terminal_clock: u8) -> Option<&ClockEntry> {
         self.entries.iter().find(|e| (e.control_interface, e.terminal_clock) == (control_interface, terminal_clock))
     }
+
+    /// Every clock that was asked, in the order they were asked.
+    pub fn entries(&self) -> &[ClockEntry] {
+        &self.entries
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -427,6 +432,31 @@ fn captures(function: &AudioFunction) -> bool {
         .any(|a| a.data_endpoint.as_ref().is_some_and(|e| e.is_in()))
 }
 
+/// Every playback setting of `config` judged for `source`, in descriptor order and unranked: the candidate it makes,
+/// or why it is passed over. For a log or a settings screen; [`choose`] is what picks, from these same verdicts.
+pub fn survey(
+    config: &Configuration,
+    source: SourceFormat,
+    speed: Speed,
+    clocks: &ClockTable,
+) -> Vec<(Offered, std::result::Result<Candidate, Refusal>)> {
+    let mut out = Vec::new();
+    for function in &config.functions {
+        for stream in &function.streams {
+            for alt in stream.alt_settings.iter().filter(|a| a.is_playback() || a.version == UacVersion::V3) {
+                if alt.version == UacVersion::V3 && alt.number == 0 {
+                    continue;
+                }
+                out.push((
+                    offered(function, stream.number, alt, clocks),
+                    judge(function, stream.number, alt, source, speed, clocks),
+                ));
+            }
+        }
+    }
+    out
+}
+
 /// Every setting of `config` that carries `source` unchanged, best first; or why none does.
 ///
 /// `clocks` must hold an entry for the clock of every UAC2 playback terminal (see [`crate::output`] for how it is
@@ -443,17 +473,10 @@ pub fn choose(
     if !matches!(source.bits, 16 | 24 | 32) || source.channels == 0 || source.sample_rate == 0 {
         return Err(Box::new(NoFormat { source, refused }));
     }
-    for function in &config.functions {
-        for stream in &function.streams {
-            for alt in stream.alt_settings.iter().filter(|a| a.is_playback() || a.version == UacVersion::V3) {
-                if alt.version == UacVersion::V3 && alt.number == 0 {
-                    continue;
-                }
-                match judge(function, stream.number, alt, source, speed, clocks) {
-                    Ok(candidate) => candidates.push(candidate),
-                    Err(why) => refused.push((offered(function, stream.number, alt, clocks), why)),
-                }
-            }
+    for (offered, verdict) in survey(config, source, speed, clocks) {
+        match verdict {
+            Ok(candidate) => candidates.push(candidate),
+            Err(why) => refused.push((offered, why)),
         }
     }
     if candidates.is_empty() {
