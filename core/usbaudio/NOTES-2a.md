@@ -64,11 +64,28 @@ Delete this file when 2a is merged.
 - NOT run: anything on a phone; CodeQL (it only runs for master and PRs), so its `stash.usbaudio=skip` line is
   untried there.
 
+## First run on a phone (2026-12-21, Pixel 5, Android 14, kernel 4.19)
+
+The DAC was a generic USB-C headphone adapter, 001f:0b21 "USB Audio": UAC1 at full speed, adaptive, ONE playback
+setting (48 kHz, 16-bit) and a microphone.
+
+- Works: the shell grant, taking the DAC from `snd-usb-audio`, the description, 8 s at 48 kHz (8000 packets, none
+  failed or short, no underrun, rate confirmed by the DAC), handing it back (the kernel's driver holds it again, twice),
+  and playing through Android afterwards. Whether the tone was HEARD is for the owner to say.
+- Not shown: 44.1 kHz, 96 kHz, 24-bit, an asynchronous DAC, a feedback endpoint, UAC2, high speed. This adapter has none
+  of them; the probe skipped 44100 and 96000 with the right reason.
+- Found and fixed: the adapter gives its volume range as 0x8000 to 0x80ff ("-128 dB" to "-127 dB") and sits at the
+  top of it, which is its full volume. The first-start rule took that for a very quiet level and sent the samples
+  unchanged. Now a range whose loudest level is at or below -40 dB is not a volume control (software gain at -30 dB
+  instead), and a first start is also 40 dB below the DAC's own loudest level. The fix has run against the fake DAC
+  with this adapter's bytes, not yet on the adapter.
+- `cmd media_session volume --set` is ignored on that phone, so the songs before the probe started at 25 of 25. A
+  script that plays anything must set the volume another way, read it back, and not play when it is not as asked.
+
 ## Next steps, in order
 
-1. The parent installs the debug APK and runs the probe on the Pixel 5 with the DAC (`core/usbaudio/README.md`,
-   "The USB permission without a tap"). Nothing has run on a phone yet, including `UsbProbeShellGrant`.
-2. From the probe's log: fix what the real DAC shows, then milestone 2b (Media3).
+1. Milestone 2b (Media3).
+2. A run on a DAC that has 44.1 kHz, best an asynchronous one.
 
 ## Decisions worth keeping
 

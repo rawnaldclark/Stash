@@ -16,9 +16,9 @@ import java.lang.reflect.InvocationTargetException
  * the package the device's default handler (`setDevicePackage`, the dialog's "always" box), which only does
  * something when the probe's attach alias is enabled.
  *
- * Both calls are hidden from apps and are reached here by name, which a program started by the shell may do. Read
- * from the Android 14 source and NOT yet run on a phone: if a name or a signature differs there, this prints which
- * and ends, and nothing is granted.
+ * Both calls are hidden from apps and are reached here by name, which a program started by the shell may do. The
+ * grant has worked on a Pixel 5 with Android 14 (2026-12-21); `--always` has not been tried. If a name or a signature
+ * differs on another version, this prints which and ends, and nothing is granted.
  *
  * It waits for DACs (a USB device with an audio streaming interface) and grants each one as it appears, until
  * `--wait` seconds have passed, so it can be started before the cable is moved from the PC to the DAC.

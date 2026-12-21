@@ -33,7 +33,7 @@ Built like `:core:mornye`: a Gradle task runs `cargo ndk` for every ABI when an 
 ## Tests
 
 ```
-cd core/usbaudio/rust && cargo test --locked     # the core: 105 tests on Windows, 108 on Linux
+cd core/usbaudio/rust && cargo test --locked     # the core: 107 tests on Windows, 110 on Linux
 cd core/usbaudio/jni  && cargo test --locked     # session, trace, report, ring: 27 tests
 ./gradlew :core:usbaudio:testDebugUnitTest       # the Kotlin wrapper: 11 tests
 ./gradlew :app:testDebugUnitTest --tests "com.stash.app.debug.usbprobe.*"   # the probe's tone and plan

@@ -788,6 +788,70 @@ fn gain_above_0_db_in_the_dac_is_not_offered_and_odd_ranges_are_survived() {
     assert_eq!(output.first_start().unwrap(), StartVolume::Software { gain_db: volume::FIRST_START_SOFTWARE_DB });
 }
 
+/// The descriptors of a generic USB-C headphone adapter (001f:0b21 "USB Audio"), as read on a Pixel 5 on 2026-12-21:
+/// UAC1 at full speed, one playback setting (48 kHz, 16-bit) and a microphone.
+#[rustfmt::skip]
+const ADAPTER_001F_0B21: [u8; 236] = [
+    0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x40, 0x1f, 0x00, 0x21, 0x0b, 0x00, 0x01, 0x01, 0x02, 0x03, 0x01, 0x09, 0x02,
+    0xda, 0x00, 0x04, 0x01, 0x00, 0x80, 0x32, 0x09, 0x04, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x0a, 0x24, 0x01, 0x00,
+    0x01, 0x47, 0x00, 0x02, 0x01, 0x02, 0x0c, 0x24, 0x02, 0x01, 0x01, 0x01, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00, 0x0a, 0x24,
+    0x06, 0x02, 0x01, 0x01, 0x03, 0x00, 0x00, 0x00, 0x09, 0x24, 0x03, 0x03, 0x01, 0x03, 0x00, 0x02, 0x00, 0x0c, 0x24, 0x02,
+    0x04, 0x01, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x09, 0x24, 0x06, 0x05, 0x04, 0x01, 0x03, 0x00, 0x00, 0x09, 0x24,
+    0x03, 0x06, 0x01, 0x01, 0x00, 0x05, 0x00, 0x09, 0x04, 0x01, 0x00, 0x00, 0x01, 0x02, 0x00, 0x00, 0x09, 0x04, 0x01, 0x01,
+    0x01, 0x01, 0x02, 0x00, 0x00, 0x07, 0x24, 0x01, 0x01, 0x01, 0x01, 0x00, 0x0b, 0x24, 0x02, 0x01, 0x02, 0x02, 0x10, 0x01,
+    0x80, 0xbb, 0x00, 0x09, 0x05, 0x03, 0x09, 0x80, 0x01, 0x01, 0x00, 0x00, 0x07, 0x25, 0x01, 0x01, 0x01, 0x01, 0x00, 0x09,
+    0x04, 0x02, 0x00, 0x00, 0x01, 0x02, 0x00, 0x00, 0x09, 0x04, 0x02, 0x01, 0x01, 0x01, 0x02, 0x00, 0x00, 0x07, 0x24, 0x01,
+    0x06, 0x01, 0x01, 0x00, 0x0b, 0x24, 0x02, 0x01, 0x01, 0x02, 0x10, 0x01, 0x80, 0xbb, 0x00, 0x09, 0x05, 0x83, 0x05, 0xd0,
+    0x00, 0x01, 0x00, 0x00, 0x07, 0x25, 0x01, 0x01, 0x00, 0x00, 0x00, 0x09, 0x04, 0x03, 0x00, 0x01, 0x03, 0x00, 0x00, 0x00,
+    0x09, 0x21, 0x01, 0x02, 0x00, 0x01, 0x22, 0x36, 0x00, 0x07, 0x05, 0x82, 0x03, 0x10, 0x00, 0x01,
+];
+
+#[test]
+fn a_dac_whose_loudest_level_claims_to_be_inaudible_is_not_believed() {
+    // That adapter answers MIN 0x8000, MAX 0x80ff, RES 1 and is found at MAX: 256 steps counted up from the bottom of
+    // the scale. Read as decibels its FULL volume is "-127 dB", and music through Android was loud at that setting.
+    let raw = ADAPTER_001F_0B21;
+    let mut device = FakeDevice::new(&raw).full_speed();
+    *device.volume_mut(2, 0) =
+        stash_usbaudio::fake::FakeVolume { min: -32768, max: -32513, res: 1, current: -32513, muted: false };
+    let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+    output.configure(song(48000, 16, 2)).unwrap();
+    let facts = output.safety().unwrap();
+    assert!(!facts.hardware_volume, "{facts:?}");
+    assert_eq!(
+        facts.why_not.as_deref(),
+        Some("the DAC calls its loudest level -127.0 dB (range -128.0 to -127.0 dB): its volume figures cannot be believed")
+    );
+    // So it starts as a DAC without a volume control, and none of its levels passes for a quiet one.
+    assert_eq!(output.first_start().unwrap(), StartVolume::Software { gain_db: volume::FIRST_START_SOFTWARE_DB });
+    assert!(matches!(output.start(StartVolume::Hardware { level: -32513 }), Err(Error::Safety(_))));
+    assert!(matches!(output.start(StartVolume::Software { gain_db: 0.0 }), Err(Error::Safety(_))));
+    output.start(output.first_start().unwrap()).unwrap();
+    assert_eq!(output.transport().volume(2, 0).current, -32513, "its volume control was left alone");
+    assert!(!output.is_bit_perfect());
+}
+
+#[test]
+fn a_first_start_is_40_db_below_the_dacs_own_loudest_level_too() {
+    let raw = uac2_dac(true);
+    let start = |min: i16, max: i16| {
+        let mut device = FakeDevice::new(&raw).with_clock(41, &ALL_RATES, 48000);
+        *device.volume_mut(10, 0) =
+            stash_usbaudio::fake::FakeVolume { min: min * 256, max: max * 256, res: 256, current: max * 256, muted: false };
+        let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+        output.configure(song(48000, 16, 2)).unwrap();
+        output.first_start().unwrap()
+    };
+    let software = StartVolume::Software { gain_db: volume::FIRST_START_SOFTWARE_DB };
+    // Its loudest is called -20 dB: -40 dB would be only 20 dB down from there.
+    assert_eq!(start(-100, -20), StartVolume::Hardware { level: -60 * 256 });
+    // It cannot go 40 dB below its own loudest: software, although -45 dB is under the ceiling.
+    assert_eq!(start(-45, -35), software);
+    // From the ceiling down, the scale is not in decibels at all.
+    assert_eq!(start(-100, -40), software);
+    assert_eq!(start(-100, 0), StartVolume::Hardware { level: volume::FIRST_START_CEILING });
+}
+
 #[test]
 fn a_dac_found_silent_stays_at_its_quietest_on_a_first_start() {
     let mut output = uac2(no_ramp());

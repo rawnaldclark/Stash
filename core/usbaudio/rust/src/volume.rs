@@ -155,6 +155,14 @@ impl VolumeRange {
         let steps = (value - self.min as i32) / self.res as i32;
         (self.min as i32 + steps * self.res as i32) as i16
     }
+
+    /// The loudest level a first start may use: [`FIRST_START_CEILING`], and as far below the loudest level this DAC
+    /// has. The figures are the DAC's own word, and what a start needs is a level far below its full volume, whatever
+    /// number the DAC gives that.
+    pub fn first_start_ceiling(&self) -> i16 {
+        let below_max = (self.max as i32 + FIRST_START_CEILING as i32).max(i16::MIN as i32) as i16;
+        FIRST_START_CEILING.min(below_max)
+    }
 }
 
 /// The DAC's volume control, opened: its range is known and its level can be set.
@@ -172,6 +180,10 @@ pub struct HardwareVolume {
 impl HardwareVolume {
     /// Reads the range and the current level of every channel of every target. Fails when a control does not answer
     /// or its range is impossible: a volume that cannot be read cannot be trusted with anybody's hearing.
+    ///
+    /// Also fails when the DAC's loudest level is at or below [`FIRST_START_CEILING`]. No DAC is that quiet at full
+    /// volume: such a control counts steps in the wrong place on the scale (a USB-C adapter was found whose 256 steps
+    /// run from "-128 dB" to "-127 dB", the last one being full volume), so its levels say nothing about loudness.
     pub fn open<T: UsbTransport + ?Sized>(
         t: &mut T,
         function: &AudioFunction,
@@ -210,6 +222,15 @@ impl HardwareVolume {
         }
         if min >= max {
             return Err(Error::Volume("the channels' volume ranges do not overlap".into()));
+        }
+        if max <= FIRST_START_CEILING {
+            let db = |level: i16| level as f64 / DB as f64;
+            return Err(Error::Volume(format!(
+                "the DAC calls its loudest level {:.1} dB (range {:.1} to {:.1} dB): its volume figures cannot be believed",
+                db(max),
+                db(min),
+                db(max)
+            )));
         }
         volume.range = VolumeRange { min, max, res };
         volume.current = volume.read(t)?;
@@ -401,15 +422,15 @@ pub enum StartVolume {
 
 impl StartVolume {
     /// What a first start must use on this DAC, when the app holds no level the user chose for it before: the DAC's
-    /// own volume at [`FIRST_START_CEILING`] or lower when it can go that low, otherwise software gain at
+    /// own volume at [`VolumeRange::first_start_ceiling`] or lower when it can go that low, otherwise software gain at
     /// [`FIRST_START_SOFTWARE_DB`].
     pub fn first(facts: &SafetyFacts, volume: Option<&HardwareVolume>) -> Self {
         match volume {
             // A volume control whose quietest level is above the ceiling cannot make a first start safe by itself:
             // such a DAC starts like one without a control.
-            Some(v) if facts.hardware_volume && v.range.min <= FIRST_START_CEILING => {
+            Some(v) if facts.hardware_volume && v.range.min <= v.range.first_start_ceiling() => {
                 // Never louder than the DAC already was, and never louder than the ceiling.
-                Self::Hardware { level: v.range.quantise(FIRST_START_CEILING.min(v.at_open)) }
+                Self::Hardware { level: v.range.quantise(v.range.first_start_ceiling().min(v.at_open)) }
             }
             _ => Self::Software { gain_db: FIRST_START_SOFTWARE_DB },
         }

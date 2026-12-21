@@ -134,15 +134,21 @@ impl PcmSource for RingSource<'_> {
 }
 
 /// The second lock on the first start: whatever the rule in the core returns, nothing louder than the first-start
-/// levels gets past here, and full scale never does.
-pub fn quiet_enough(start: &StartVolume) -> Result<(), Error> {
+/// levels gets past here, and full scale never does. `loudest` is the loudest level of the DAC's own volume control,
+/// when it has one: a level counts as quiet only when it is far below that as well.
+pub fn quiet_enough(start: &StartVolume, loudest: Option<i16>) -> Result<(), Error> {
+    let far_below = |level: i16| {
+        loudest.is_some_and(|loudest| loudest as i32 - level as i32 >= -(volume::FIRST_START_CEILING as i32))
+    };
     match *start {
-        StartVolume::Hardware { level } if level <= volume::FIRST_START_CEILING => Ok(()),
+        StartVolume::Hardware { level } if level <= volume::FIRST_START_CEILING && far_below(level) => Ok(()),
         StartVolume::Software { gain_db } if gain_db <= volume::FIRST_START_SOFTWARE_DB => Ok(()),
         StartVolume::Hardware { level } => Err(Error::Safety(format!(
-            "a first start with the DAC's volume at {:.1} dB is louder than the {:.0} dB allowed",
+            "a first start with the DAC's volume at {:.1} dB is louder than allowed: at most {:.0} dB, and as far below \
+             the DAC's loudest level ({})",
             level as f64 / volume::DB as f64,
-            volume::FIRST_START_CEILING as f64 / volume::DB as f64
+            volume::FIRST_START_CEILING as f64 / volume::DB as f64,
+            loudest.map_or("not known".to_string(), |l| format!("{:.1} dB", l as f64 / volume::DB as f64))
         ))),
         StartVolume::Software { gain_db } => Err(Error::Safety(format!(
             "a first start with software gain at {gain_db:.1} dB is louder than the {:.0} dB allowed",
@@ -212,7 +218,7 @@ impl<T: UsbTransport> Session<T> {
     pub fn start_first(&mut self) -> Result<String, Fail> {
         self.open_only()?;
         let start = self.output.first_start()?;
-        quiet_enough(&start)?;
+        quiet_enough(&start, self.output.hardware_volume().map(|v| v.range().max))?;
         self.output.start(start)?;
         let mut text = format!("started with {}", report::start_text(&start));
         if let (StartVolume::Hardware { .. }, Some(volume)) = (start, self.output.hardware_volume()) {
@@ -451,7 +457,7 @@ mod tests {
             StartVolume::Software { gain_db: -30.0 },
             StartVolume::Software { gain_db: -96.0 },
         ] {
-            assert_eq!(quiet_enough(&quiet), Ok(()), "{quiet:?}");
+            assert_eq!(quiet_enough(&quiet, Some(0)), Ok(()), "{quiet:?}");
         }
         for loud in [
             StartVolume::Hardware { level: db(-40) + 1 },
@@ -465,8 +471,15 @@ mod tests {
             StartVolume::FullScale { user_accepted: false },
             StartVolume::FullScale { user_accepted: true },
         ] {
-            assert!(matches!(quiet_enough(&loud), Err(Error::Safety(_))), "{loud:?}");
+            assert!(matches!(quiet_enough(&loud, Some(0)), Err(Error::Safety(_))), "{loud:?}");
         }
+        // A level is quiet only next to the DAC's loudest one, and that has to be known. The first line is a real
+        // adapter (001f:0b21): it calls its full volume -127 dB.
+        for (level, loudest) in [(-32513, Some(-32513)), (db(-50), Some(db(-20))), (db(-127), None)] {
+            let start = StartVolume::Hardware { level };
+            assert!(matches!(quiet_enough(&start, loudest), Err(Error::Safety(_))), "{level} of {loudest:?}");
+        }
+        assert_eq!(quiet_enough(&StartVolume::Hardware { level: db(-60) }, Some(db(-20))), Ok(()));
     }
 
     #[test]
