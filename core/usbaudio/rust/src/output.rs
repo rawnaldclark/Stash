@@ -17,7 +17,7 @@ use crate::error::{Error, Result, TransportError};
 use crate::format::{self, Candidate, ClockEntry, ClockTable, Offered, Preferences, SourceFormat};
 use crate::pcm::{Packer, SoftwareGain};
 use crate::schedule::{Feedback, PacketSchedule};
-use crate::transport::{CONTROL_TIMEOUT, IsoCompletion, Setup, Speed, TransferStatus, UsbTransport, request_type};
+use crate::transport::{CONTROL_TIMEOUT, IsoCompletion, Setup, Speed, TransferStatus, UsbTransport, request_type, set};
 use crate::volume::{self, HardwareVolume, SafetyFacts, StartVolume, VolumeTopology};
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -163,6 +163,10 @@ pub struct UsbOutput<T: UsbTransport> {
     stats: Stats,
     next_tag: u64,
     closed: bool,
+    /// Each volume channel as it was the first time this output saw it (the request that puts it back, the level),
+    /// and whether this output has set any volume since.
+    found_volume: Vec<(Setup, i16)>,
+    volume_set: bool,
 }
 
 impl<T: UsbTransport> UsbOutput<T> {
@@ -220,6 +224,8 @@ impl<T: UsbTransport> UsbOutput<T> {
             active: None,
             stats: Stats::default(),
             next_tag: 1,
+            found_volume: Vec::new(),
+            volume_set: false,
             closed: false,
         };
         let controls: Vec<u8> = output
@@ -426,6 +432,14 @@ impl<T: UsbTransport> UsbOutput<T> {
             Some(targets) => HardwareVolume::open(t, function, targets),
             None => Err(Error::Volume("no volume control on the way to the DAC's output".into())),
         };
+        if let Ok(volume) = &volume {
+            // Only the first sighting counts: by the next song the level is this driver's own.
+            for (put_back, level) in volume.found() {
+                if !self.found_volume.iter().any(|(known, _)| known == put_back) {
+                    self.found_volume.push((*put_back, *level));
+                }
+            }
+        }
         let packets_per_transfer =
             (self.options.transfer_micros as u64 / setting.interval.micros()).clamp(1, 128) as usize;
         let transfer_frames = packets_per_transfer * setting.capacity_frames as usize;
@@ -506,7 +520,10 @@ impl<T: UsbTransport> UsbOutput<T> {
     pub fn set_hardware_volume(&mut self, level: i16) -> Result<i16> {
         let active = self.active.as_mut().ok_or(Error::State("the output is not configured"))?;
         match active.volume.as_mut() {
-            Ok(volume) => volume.set(&mut self.transport, level),
+            Ok(volume) => {
+                self.volume_set = true;
+                volume.set(&mut self.transport, level)
+            }
             Err(e) => Err(e.clone()),
         }
     }
@@ -549,6 +566,7 @@ impl<T: UsbTransport> UsbOutput<T> {
         let gain_db = match start {
             StartVolume::Hardware { level } => {
                 let volume = active.volume.as_mut().map_err(|e| e.clone())?;
+                self.volume_set = true;
                 let now = volume.set(&mut self.transport, level)?;
                 // A level below the DAC's range was brought up to its quietest: louder than this start was allowed.
                 if now as i32 > level as i32 + volume.range().res as i32 {
@@ -751,14 +769,22 @@ impl<T: UsbTransport> UsbOutput<T> {
 
     /// Stops the stream and gives the DAC back: every interface is released and, with
     /// [`OutputOptions::reattach_kernel_driver`], the kernel's driver is asked to take the DAC again, which returns
-    /// it to Android's audio system. Best effort and safe to call twice; an unplugged device needs none of it.
+    /// it to Android's audio system. A volume this output has set goes back to the level it was found at, once the
+    /// stream has stopped: left at a first start's level the DAC would be nearly silent in every other app, for good
+    /// on one that remembers it. Best effort and safe to call twice; an unplugged device needs none of it.
     pub fn close(&mut self) {
         if self.closed {
             return;
         }
         self.closed = true;
-        let _ = self.stop();
+        let stopped = self.stop();
         self.active = None;
+        // With the stream still open the level found could be heard with the song on it: then it stays quiet.
+        if stopped.is_ok() && self.volume_set {
+            for (put_back, level) in std::mem::take(&mut self.found_volume) {
+                let _ = set(&mut self.transport, put_back, &level.to_le_bytes());
+            }
+        }
         self.release_all();
     }
 }

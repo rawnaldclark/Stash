@@ -175,6 +175,8 @@ pub struct HardwareVolume {
     /// The loudest channel, as last read from the device.
     current: i16,
     at_open: i16,
+    /// The request that puts each channel back at the level it was found at, and that level.
+    found: Vec<(Setup, i16)>,
 }
 
 impl HardwareVolume {
@@ -199,6 +201,7 @@ impl HardwareVolume {
             range: VolumeRange { min: i16::MIN, max: i16::MAX, res: 1 },
             current: SILENCE,
             at_open: SILENCE,
+            found: Vec::new(),
         };
         let (mut min, mut max, mut res) = (i16::MIN, i16::MAX, 1u16);
         for target in volume.targets.clone() {
@@ -233,7 +236,15 @@ impl HardwareVolume {
             )));
         }
         volume.range = VolumeRange { min, max, res };
-        volume.current = volume.read(t)?;
+        for target in volume.targets.clone() {
+            for channel in &target.volume_channels {
+                let level = volume.read_channel(t, target.unit, *channel)?;
+                let put_back =
+                    volume.setup(false, volume.cur_request(false), FeatureControl::Volume, target.unit, *channel);
+                volume.found.push((put_back, level));
+                volume.current = volume.current.max(level);
+            }
+        }
         volume.at_open = volume.current;
         Ok(volume)
     }
@@ -299,15 +310,19 @@ impl HardwareVolume {
         let mut loudest = SILENCE;
         for target in &self.targets {
             for channel in &target.volume_channels {
-                let mut data = [0u8; 2];
-                let setup = self.setup(true, self.cur_request(true), FeatureControl::Volume, target.unit, *channel);
-                get_exact(t, setup, &mut data)
-                    .map_err(|e| Error::Volume(format!("unit {} does not report its volume: {e}", target.unit)))?;
-                loudest = loudest.max(i16::from_le_bytes(data));
+                loudest = loudest.max(self.read_channel(t, target.unit, *channel)?);
             }
         }
         self.current = loudest;
         Ok(loudest)
+    }
+
+    fn read_channel<T: UsbTransport + ?Sized>(&self, t: &mut T, unit: u8, channel: u8) -> Result<i16> {
+        let mut data = [0u8; 2];
+        let setup = self.setup(true, self.cur_request(true), FeatureControl::Volume, unit, channel);
+        get_exact(t, setup, &mut data)
+            .map_err(|e| Error::Volume(format!("unit {unit} does not report its volume: {e}")))?;
+        Ok(i16::from_le_bytes(data))
     }
 
     /// Puts every channel at `value` (1/256 dB), brought into the range and onto a step, never louder than asked.
@@ -366,6 +381,11 @@ impl HardwareVolume {
 
     pub fn targets(&self) -> &[VolumeTarget] {
         &self.targets
+    }
+
+    /// Every channel as it was found: the request that puts it back, and the level to send with it.
+    pub fn found(&self) -> &[(Setup, i16)] {
+        &self.found
     }
 }
 

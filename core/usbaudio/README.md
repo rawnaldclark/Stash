@@ -33,7 +33,7 @@ Built like `:core:mornye`: a Gradle task runs `cargo ndk` for every ABI when an 
 ## Tests
 
 ```
-cd core/usbaudio/rust && cargo test --locked     # the core: 107 tests on Windows, 110 on Linux
+cd core/usbaudio/rust && cargo test --locked     # the core: 109 tests on Windows, 112 on Linux
 cd core/usbaudio/jni  && cargo test --locked     # session, trace, report, ring: 27 tests
 ./gradlew :core:usbaudio:testDebugUnitTest       # the Kotlin wrapper: 11 tests
 ./gradlew :app:testDebugUnitTest --tests "com.stash.app.debug.usbprobe.*"   # the probe's tone and plan
@@ -58,7 +58,7 @@ val pump = UsbAudioPump(dac, feeder = { /* dac.write(...) what the queue takes *
 pump.start()                                                      // ends Drained, Stopped or Failed(reason)
 dac.endOfStream(); dac.stats(); dac.pause(); dac.resume(); dac.flush()
 dac.stop()                                                        // the stream; the DAC stays taken
-dac.close()                                                       // releases it, asks the kernel's driver back; returns the log
+dac.close()                                                       // volume back as found, released, the kernel's driver asked back; returns the log
 connection.close()
 ```
 
@@ -118,9 +118,11 @@ the app is killed in the middle of a tone, the kernel releases the interfaces wi
 kernel's driver back: unplug the DAC and plug it in again.
 
 **Safety**: the tone is at -20 dBFS and only ever starts through `startFirst` (-40 dB on the DAC's own volume, or
--30 dB of software gain), so it is quiet: -60 or -50 dB below full scale. The probe raises no volume, and after a
-tone a DAC with a volume control is LEFT at the first-start level (unplugging it resets it). If the driver refuses
-the start, the log says why and nothing is played.
+-30 dB of software gain), so it is quiet: -60 or -50 dB below full scale. The probe raises no volume; when the DAC is
+handed back, the driver puts a volume control it has set back where it found it. If the driver refuses the start, the
+log says why and nothing is played.
+
+For somebody else's phone there is the DAC test app, `tools/dactest`: the same probe with buttons instead of adb.
 
 ## The USB permission without a tap
 

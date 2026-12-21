@@ -853,6 +853,45 @@ fn a_first_start_is_40_db_below_the_dacs_own_loudest_level_too() {
 }
 
 #[test]
+fn a_dac_is_handed_back_at_the_volume_it_was_found_at() {
+    // Its two channels were found at different levels, and two songs were played.
+    let mut output = uac1();
+    output.transport_mut().volume_mut(2, 1).current = -3 * 256;
+    output.transport_mut().volume_mut(2, 2).current = -5 * 256;
+    for rate in [44100, 48000] {
+        output.configure(song(rate, 16, 2)).unwrap();
+        output.start(output.first_start().unwrap()).unwrap();
+        play_out(&mut output, &mut MemorySource::new(song_bytes(rate as usize * 4 / 10)));
+        assert_eq!(output.transport().volume(2, 1).current, -40 * 256);
+        output.stop().unwrap();
+        assert_eq!(output.transport().volume(2, 1).current, -40 * 256, "quiet for as long as the driver has it");
+    }
+    output.close();
+    assert_eq!(output.transport().volume(2, 1).current, -3 * 256);
+    assert_eq!(output.transport().volume(2, 2).current, -5 * 256);
+    // Only once the stream was at its idle setting, and while the control interface was still held.
+    let events = &output.transport().events;
+    let put_back = events
+        .iter()
+        .position(|e| matches!(e, Event::ControlOut(s, data) if s.value == 0x0201 && *data == (-3i16 * 256).to_le_bytes()))
+        .expect("the volume is put back");
+    let idle = events.iter().rposition(|e| *e == Event::SetAlt { interface: 1, alt: 0 }).unwrap();
+    assert!(idle < put_back, "{events:?}");
+    assert!(output.transport().violations.is_empty(), "{:?}", output.transport().violations);
+}
+
+#[test]
+fn a_volume_the_driver_never_set_is_not_written_at_all() {
+    let mut output = uac1();
+    output.configure(song(44100, 16, 2)).unwrap();
+    output.start(StartVolume::Software { gain_db: -30.0 }).unwrap();
+    play_out(&mut output, &mut MemorySource::new(song_bytes(4410 * 4)));
+    output.close();
+    let volume_writes = output.transport().events.iter();
+    assert_eq!(volume_writes.filter(|e| matches!(e, Event::ControlOut(s, _) if s.value >> 8 == 0x02)).count(), 0);
+}
+
+#[test]
 fn a_dac_found_silent_stays_at_its_quietest_on_a_first_start() {
     let mut output = uac2(no_ramp());
     // 0x8000: the value that means silence.

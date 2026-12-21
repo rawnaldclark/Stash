@@ -77,8 +77,9 @@ class UsbAudioDevice private constructor(private val handle: Long) : UsbAudioSin
     fun trace(): String = UsbAudioNative.trace(handle)
 
     /**
-     * Stops, releases every interface and asks the kernel's driver back, which returns the DAC to Android. Safe to
-     * call twice and on an unplugged device. Returns the log of how it went (empty the second time).
+     * Stops, puts the DAC's own volume back where it was found if it was set, releases every interface and asks the
+     * kernel's driver back, which returns the DAC to Android. Safe to call twice and on an unplugged device. Returns
+     * the log of how it went (empty the second time).
      */
     fun close(): String = UsbAudioNative.close(handle)
 

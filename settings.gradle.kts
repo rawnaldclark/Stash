@@ -59,5 +59,8 @@ include(":feature:record")
 
 include(":data:soundcloud")
 
+// A small app of its own to send to somebody with a DAC (tools/dactest/README.md); no part of Stash.
+include(":tools:dactest")
+
 // Records the app's Baseline Profile on a phone (app/src/main/baselineProfiles); never part of an ordinary build.
 include(":baselineprofile")
