@@ -72,6 +72,8 @@ dependencies {
     implementation(project(":core:addons"))
     // Mornye extensions: the data source that reads their songs.
     implementation(project(":core:mornye"))
+    // Stash's own USB audio driver (Hi-Res output > Stash USB driver): output/usb.
+    implementation(project(":core:usbaudio"))
     // Cloud storage (Dropbox / OneDrive): stash-cloud:// items resolve through data:cloud.
     implementation(project(":data:cloud"))
     // YT Music client for the streaming-fallback search-by-metadata path

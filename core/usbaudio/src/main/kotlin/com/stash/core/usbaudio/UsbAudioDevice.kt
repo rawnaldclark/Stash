@@ -17,10 +17,22 @@ interface UsbAudioSink {
     fun stats(): UsbAudioStats
 }
 
+/** All that Stash's player asks of an opened DAC ([UsbAudioDevice]); tests stand a fake in its place. */
+interface UsbAudioStream : UsbAudioSink {
+    fun configure(sampleRate: Int, bits: Int, channels: Int): String
+    fun start(level: Int): Int
+    fun setLevel(level: Int)
+    fun pause()
+    fun resume()
+    fun flush(): Long
+    fun trace(): String
+    fun close(): String
+}
+
 /**
  * One opened USB DAC, driven by Stash's own driver, past Android's mixer.
  *
- * The order of things: [open], then [configure] for a format, then [startFirst], then [write] from whoever has the
+ * The order of things: [open], then [configure] for a format, then [start] (or [startFirst]), then [write] from whoever has the
  * song while one thread calls [pump] over and over ([UsbAudioPump]); [endOfStream] and a pump that returns true end a
  * song; [stop] ends the stream, [close] gives the DAC back to Android. A next song of another format is [stop] (or a
  * drained pump) and [configure] again.
@@ -31,10 +43,10 @@ interface UsbAudioSink {
  * The caller keeps the `UsbDeviceConnection` open for as long as this lives, does no transfers of its own on it, and
  * closes it after [close].
  *
- * HEARING SAFETY: the driver bypasses Android's volume. The only start there is, is [startFirst] (the DAC's own
- * volume at -40 dB or lower, else software gain at -30 dB, fading in). Nothing here raises a level.
+ * HEARING SAFETY: the driver bypasses Android's volume. [startFirst] starts quiet, always. [start] and [setLevel] take a
+ * level: only ever one the listener chose, for this very DAC (see [UsbAudioNative]).
  */
-class UsbAudioDevice private constructor(private val handle: Long) : UsbAudioSink {
+class UsbAudioDevice private constructor(private val handle: Long) : UsbAudioStream {
 
     /** The DAC in words: what it offers, each refused setting's reason, what it answered when asked. Changes nothing. */
     fun describe(): String = UsbAudioNative.describe(handle)
@@ -44,7 +56,7 @@ class UsbAudioDevice private constructor(private val handle: Long) : UsbAudioSin
      * what was set and what the DAC said about it (the rate read back, its volume). The queue is emptied. Nothing
      * plays until [startFirst].
      */
-    fun configure(sampleRate: Int, bits: Int, channels: Int): String =
+    override fun configure(sampleRate: Int, bits: Int, channels: Int): String =
         UsbAudioNative.configure(handle, sampleRate, bits, channels)
 
     /**
@@ -52,6 +64,15 @@ class UsbAudioDevice private constructor(private val handle: Long) : UsbAudioSin
      * is refused ([UsbAudioException.SAFETY], [UsbAudioException.VOLUME]) not one sample was played.
      */
     fun startFirst(): String = UsbAudioNative.startFirst(handle)
+
+    /**
+     * Starts playing what is written, fading in, at [level] (0 to [TOP_LEVEL]): the one the listener last chose for this
+     * DAC, or [NO_LEVEL], which starts quiet. Returns the level it started at. Refused, not one sample was played.
+     */
+    override fun start(level: Int): Int = UsbAudioNative.start(handle, level)
+
+    /** Moves the volume to [level], playing or paused. */
+    override fun setLevel(level: Int) = UsbAudioNative.setLevel(handle, level)
 
     override fun write(data: ByteArray, offset: Int, length: Int): Int = UsbAudioNative.write(handle, data, offset, length)
 
@@ -62,28 +83,34 @@ class UsbAudioDevice private constructor(private val handle: Long) : UsbAudioSin
     override fun stats(): UsbAudioStats = UsbAudioStats.from(UsbAudioNative.stats(handle))
 
     /** Silence instead of the song, with the stream kept running. */
-    fun pause() = UsbAudioNative.pause(handle)
+    override fun pause() = UsbAudioNative.pause(handle)
 
     /** Plays on after [pause], at the level it was at, fading in. */
-    fun resume() = UsbAudioNative.resume(handle)
+    override fun resume() = UsbAudioNative.resume(handle)
 
     /** Drops what is queued, here and on the endpoint (a seek); the frames of the song dropped from the endpoint. */
-    fun flush(): Long = UsbAudioNative.flush(handle)
+    override fun flush(): Long = UsbAudioNative.flush(handle)
 
     /** Stops the stream; the DAC stays taken. [configure] opens a stream again. */
     fun stop() = UsbAudioNative.stop(handle)
 
     /** What was done on the bus since the last call, in lines (claims and releases with the kernel's errno, requests). */
-    fun trace(): String = UsbAudioNative.trace(handle)
+    override fun trace(): String = UsbAudioNative.trace(handle)
 
     /**
      * Stops, puts the DAC's own volume back where it was found if it was set, releases every interface and asks the
      * kernel's driver back, which returns the DAC to Android. Safe to call twice and on an unplugged device. Returns
      * the log of how it went (empty the second time).
      */
-    fun close(): String = UsbAudioNative.close(handle)
+    override fun close(): String = UsbAudioNative.close(handle)
 
     companion object {
+        /** The loudest level: the DAC's full volume (`level::TOP` in `jni/src/level.rs`). A step is 1.5 dB near the top. */
+        const val TOP_LEVEL = 40
+
+        /** For [start]: the listener has chosen no level for this DAC yet. */
+        const val NO_LEVEL = -1
+
         /** Whether this build has the driver at all. */
         val isAvailable: Boolean get() = UsbAudioNative.isLoaded
 

@@ -124,6 +124,15 @@ class StashAudioOutput(
 
     private val bitPerfect: Boolean get() = plan.bitPerfect
 
+    /** Android puts no volume on this stream (a bit-perfect mixer, or none at all), so it is done here. */
+    private val ownVolume: Boolean get() = plan.bitPerfect || plan.exclusive
+
+    /** play() came while the DAC was on its way back to Android: the AudioTrack starts once it is there. See [startTrack]. */
+    private var trackWaits = false
+
+    /** stop() came while [trackWaits]. */
+    private var stopWaits = false
+
     /** Tuning belongs in this stream: wanted, and not bit-perfect (whose plan never has it). */
     private fun tuningWantedHere(): Boolean = !bitPerfect && dsp.tuningWanted()
 
@@ -166,6 +175,7 @@ class StashAudioOutput(
 
     override fun write(buffer: ByteBuffer, encodedAccessUnitCount: Int, presentationTimeUs: Long): Boolean {
         lastPresentationTimeUs = presentationTimeUs
+        if (!startTrack()) return false
         // Tuning switched on or off under this stream. Before its first frame (or after a
         // flush) the stage just steps in or out; mid-stream its delay would skip or repeat a
         // moment, so the stream is rebuilt at its position instead, like a route change: once it
@@ -190,7 +200,7 @@ class StashAudioOutput(
             throw AudioOutput.WriteException(AudioTrack.ERROR_DEAD_OBJECT, /* isRecoverable= */ true)
         }
         val dspOn = !bitPerfect && dsp.isActive()
-        val softVolume = bitPerfect && (playerVolume != 1f || volume.isActive)
+        val softVolume = ownVolume && (playerVolume != 1f || volume.isActive)
         val before = buffer.position()
         val handled = if (!writer.hasPending && !dspOn && !softVolume && inFormat == outFormat) {
             inner.write(buffer, encodedAccessUnitCount, presentationTimeUs)
@@ -234,11 +244,28 @@ class StashAudioOutput(
     override fun play() {
         playing = true
         controller.activate(this)
+        if (!plan.exclusive && controller.exclusiveDac.returning()) trackWaits = true else super.play()
+    }
+
+    /**
+     * Starts an AudioTrack that waits for the DAC to be back with Android: before that Android has no way to it, and the
+     * song would come out of the phone's speaker. Polled from [write] and [getPositionUs]. False: still waiting.
+     */
+    private fun startTrack(): Boolean {
+        if (!trackWaits) return true
+        if (controller.exclusiveDac.returning()) return false
+        trackWaits = false
         super.play()
+        if (stopWaits) {
+            stopWaits = false
+            stop()
+        }
+        return true
     }
 
     override fun pause() {
         playing = false
+        trackWaits = false
         super.pause()
     }
 
@@ -249,6 +276,7 @@ class StashAudioOutput(
         framesWritten = 0
         tail = null
         stopping = false
+        stopWaits = false
         writer.flush()
         dsp.reset()
         volume.snapTo(playerVolume)
@@ -257,9 +285,9 @@ class StashAudioOutput(
 
     override fun setVolume(volume: Float) {
         playerVolume = volume
-        if (bitPerfect) {
-            // Android applies no volume to a bit-perfect stream: do it here,
-            // ramped, and keep the track itself at unity.
+        if (ownVolume) {
+            // Android applies no volume to a bit-perfect stream, nor to one on
+            // Stash's own USB driver: do it here, ramped, and keep the track itself at unity.
             this.volume.setTarget(volume)
             inner.setVolume(1f)
         } else {
@@ -289,6 +317,7 @@ class StashAudioOutput(
      * ([stop]); the sink polls this until the position reaches what it wrote.
      */
     override fun getPositionUs(): Long {
+        if (!startTrack()) return 0L
         if (tail != null && pushTail()) super.stop()
         val position = super.getPositionUs()
         val lag = latencyUs
@@ -304,6 +333,10 @@ class StashAudioOutput(
      */
     override fun stop() {
         if (stopping) return
+        if (trackWaits) {
+            stopWaits = true
+            return
+        }
         stopping = true
         val lag = dsp.latencyFrames
         if (lag > 0 && !bitPerfect) {
@@ -334,6 +367,7 @@ class StashAudioOutput(
     override fun release() {
         try {
             playing = false
+            trackWaits = false
             tail = null
             audioTrack?.removeOnRoutingChangedListener(routingListener)
             controller.unregister(this)
@@ -363,15 +397,22 @@ class StashAudioOutput(
             mixer = p.mixerPath,
             mixerSampleRate = when (decision) {
                 is MixerDecision.Configure -> decision.option.sampleRate
+                is MixerDecision.Exclusive -> decision.format.sampleRate
                 is MixerDecision.Shared -> controller.sharedMixerSampleRate()
             },
-            mixerFormat = (decision as? MixerDecision.Configure)?.option?.format,
-            device = routed?.toOutputDevice(),
+            mixerFormat = when (decision) {
+                is MixerDecision.Configure -> decision.option.format
+                is MixerDecision.Exclusive -> decision.format.sample
+                is MixerDecision.Shared -> null
+            },
+            device = (decision as? MixerDecision.Exclusive)?.let { OutputDevice(OutputDeviceKind.USB, it.dac.name) }
+                ?: routed?.toOutputDevice(),
             mode = controller.mode,
             bitPerfectMiss = (decision as? MixerDecision.Configure)?.bitPerfectMiss,
             sharedReason = (decision as? MixerDecision.Shared)?.reason,
             offeredRates = (decision as? MixerDecision.Shared)?.offeredRates.orEmpty(),
             tuningHz = publishedTuningHz,
+            exclusiveMiss = p.exclusiveMiss,
         )
     }
 }

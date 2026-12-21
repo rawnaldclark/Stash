@@ -337,6 +337,13 @@ class CrossfadeEngine(
     fun isNextReady(): Boolean =
         ::playerB.isInitialized && playerB.playbackState == Player.STATE_READY
 
+    /** Whether "headphones unplugged" pauses the players: not while Stash's own USB driver has the DAC. */
+    fun setHandleAudioBecomingNoisy(handle: Boolean) {
+        if (!::playerA.isInitialized || !::playerB.isInitialized) return
+        playerA.setHandleAudioBecomingNoisy(handle)
+        playerB.setHandleAudioBecomingNoisy(handle)
+    }
+
     /** Diagnostics: the spare's current playbackState and primed item. */
     fun spareState(): Int = if (::playerB.isInitialized) playerB.playbackState else -1
     fun spareId(): String? = if (::playerB.isInitialized) playerB.currentMediaItem?.mediaId else null

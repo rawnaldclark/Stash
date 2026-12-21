@@ -10,9 +10,10 @@ import android.util.Log
  *
  * Use it through [UsbAudioDevice].
  *
- * HEARING SAFETY: the driver bypasses Android's volume, so what is written is what the DAC plays. The only way to
- * start playing is [startFirst]; there is no call that starts at full scale and none that raises a level. Keep it
- * that way (`jni/src/session.rs` says why).
+ * HEARING SAFETY: the driver bypasses Android's volume, so what is written is what the DAC plays. [startFirst] always
+ * starts quiet; [start] starts at a level the listener chose for this very DAC, or quiet when there is none;
+ * [setLevel] is for what the listener asks with the volume keys. Nothing else may pass a level
+ * (`jni/src/session.rs` and `jni/src/level.rs` say why).
  */
 object UsbAudioNative {
     private const val TAG = "UsbAudio"
@@ -43,6 +44,15 @@ object UsbAudioNative {
 
     /** The only start: the DAC's own volume at -40 dB or lower, else software gain at -30 dB, fading in. */
     @JvmStatic external fun startFirst(handle: Long): String
+
+    /** What a DAC declares in its raw descriptors, as numbers ([UsbAudioOffer.read]). Takes and changes nothing. */
+    @JvmStatic external fun offers(rawDescriptors: ByteArray): IntArray
+
+    /** Starts at the level the listener chose for this DAC before, or below 0 for none: then quiet. The level started at. */
+    @JvmStatic external fun start(handle: Long, level: Int): Int
+
+    /** Moves the volume to [level] (0 to [UsbAudioDevice.TOP_LEVEL]): the listener asked for it. */
+    @JvmStatic external fun setLevel(handle: Long, level: Int)
 
     /** Queues whole frames of the song; the bytes taken (0 when the queue is full). Never waits for the pump. */
     @JvmStatic external fun write(handle: Long, data: ByteArray, offset: Int, length: Int): Int

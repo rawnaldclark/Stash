@@ -1778,7 +1778,11 @@ class PlayerRepositoryImpl @Inject constructor(
     private fun otherVersionController(trackId: Long): MediaController? {
         if (listenTogetherOwnsQueue || playsOnBrowser || computer?.current() != null) return null
         val controller = controllerDeferred ?: return null
-        if (controller.deviceInfo.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE) return null
+        // "Remote" is a Cast speaker, except on a USB DAC Stash drives itself: that is this phone's own queue.
+        val device = controller.deviceInfo
+        if (device.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE &&
+            !com.stash.core.media.output.usb.DacVolumePlayer.isUsbDac(device)
+        ) return null
         val id = controller.currentMediaItem?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L) ?: 0L
         return controller.takeIf { id != 0L && id == trackId && !isScannedTrackId(id) }
     }
