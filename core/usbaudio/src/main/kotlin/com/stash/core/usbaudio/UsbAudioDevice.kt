@@ -22,6 +22,8 @@ interface UsbAudioStream : UsbAudioSink {
     fun configure(sampleRate: Int, bits: Int, channels: Int): String
     fun start(level: Int): Int
     fun setLevel(level: Int)
+    fun levelScale(): Int
+    fun levelDb(level: Int): Double
     fun pause()
     fun resume()
     fun flush(): Long
@@ -74,6 +76,15 @@ class UsbAudioDevice private constructor(private val handle: Long) : UsbAudioStr
     /** Moves the volume to [level], playing or paused. */
     override fun setLevel(level: Int) = UsbAudioNative.setLevel(handle, level)
 
+    /**
+     * What the levels move on this DAC as it is configured: [SCALE_DAC], [SCALE_SOFTWARE] or [SCALE_REFUSED]. A level is
+     * the same loudness again only on the scale it was chosen on; one chosen on [SCALE_REFUSED] must not be kept.
+     */
+    override fun levelScale(): Int = UsbAudioNative.levelScale(handle)
+
+    /** How far below the DAC's full volume [level] is, in dB. */
+    override fun levelDb(level: Int): Double = UsbAudioNative.levelDb(handle, level)
+
     override fun write(data: ByteArray, offset: Int, length: Int): Int = UsbAudioNative.write(handle, data, offset, length)
 
     override fun endOfStream() = UsbAudioNative.endOfStream(handle)
@@ -110,6 +121,15 @@ class UsbAudioDevice private constructor(private val handle: Long) : UsbAudioStr
 
         /** For [start]: the listener has chosen no level for this DAC yet. */
         const val NO_LEVEL = -1
+
+        /** For [levelScale] (`scale_kind` in `jni/src/session.rs`): the DAC's own control, software gain below it. */
+        const val SCALE_DAC = 0
+
+        /** The software gain alone: the DAC has no control to use. */
+        const val SCALE_SOFTWARE = 1
+
+        /** The software gain alone, because the DAC's control did not do as told. */
+        const val SCALE_REFUSED = 2
 
         /** Whether this build has the driver at all. */
         val isAvailable: Boolean get() = UsbAudioNative.isLoaded

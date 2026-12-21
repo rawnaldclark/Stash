@@ -49,6 +49,17 @@ pub struct FakeVolume {
     pub res: i16,
     pub current: i16,
     pub muted: bool,
+    /// Answers a level it is sent with a stall.
+    pub refuses: bool,
+    /// Reports this level whatever it is at.
+    pub reports: Option<i16>,
+}
+
+impl FakeVolume {
+    /// A working control, unmuted; all in 1/256 dB.
+    pub fn new(min: i16, max: i16, res: i16, current: i16) -> Self {
+        Self { min, max, res, current, muted: false, refuses: false, reports: None }
+    }
 }
 
 struct Pending {
@@ -163,7 +174,7 @@ impl FakeDevice {
                             if volume != ControlAccess::Absent || mute != ControlAccess::Absent {
                                 device.volumes.insert(
                                     (*id, channel),
-                                    FakeVolume { min: -127 * 256, max: 0, res: 256, current: 0, muted: false },
+                                    FakeVolume::new(-127 * 256, 0, 256, 0),
                                 );
                             }
                         }
@@ -331,7 +342,9 @@ impl FakeDevice {
                 let uac1 = function.version == UacVersion::V1;
                 match (control, setup.request, uac1) {
                     (0x01, 0x81, true) | (0x01, 0x01, false) => vec![volume.muted as u8],
-                    (0x02, 0x81, true) | (0x02, 0x01, false) => volume.current.to_le_bytes().to_vec(),
+                    (0x02, 0x81, true) | (0x02, 0x01, false) => {
+                        volume.reports.unwrap_or(volume.current).to_le_bytes().to_vec()
+                    }
                     (0x02, 0x82, true) => volume.min.to_le_bytes().to_vec(),
                     (0x02, 0x83, true) => volume.max.to_le_bytes().to_vec(),
                     (0x02, 0x84, true) => volume.res.to_le_bytes().to_vec(),
@@ -385,6 +398,7 @@ impl FakeDevice {
                 let volume = self.volumes.get_mut(&(entity_id, channel)).ok_or(TransportError::Stall)?;
                 match (control, data.len()) {
                     (0x01, 1) => volume.muted = data[0] != 0,
+                    (0x02, 2) if volume.refuses => return Err(TransportError::Stall),
                     (0x02, 2) => {
                         // A real control settles on a level it has.
                         let asked = i16::from_le_bytes([data[0], data[1]]);

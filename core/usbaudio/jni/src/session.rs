@@ -175,6 +175,19 @@ pub struct Session<T: UsbTransport> {
     control_refused: bool,
 }
 
+/// What the levels 0 to [`level::TOP`] move on this DAC. The Kotlin side has the same numbers (`UsbAudioDevice`).
+///
+/// HEARING SAFETY: a level is only the same loudness again on the scale it was chosen on, so it is kept together with
+/// this, and one chosen on [`REFUSED`] is not kept at all: where the control stood then is not known.
+pub mod scale_kind {
+    /// The DAC's own control with the software gain below it.
+    pub const DAC: i32 = 0;
+    /// The software gain alone: the DAC has no control to use.
+    pub const SOFTWARE: i32 = 1;
+    /// The software gain alone, because the DAC did not do as told.
+    pub const REFUSED: i32 = 2;
+}
+
 impl<T: UsbTransport> Session<T> {
     /// Takes the DAC over (see `UsbOutput::open`). When that fails, the failure carries what was tried and how
     /// each step ended.
@@ -245,19 +258,39 @@ impl<T: UsbTransport> Session<T> {
         Scale::new(volume.map(|v| v.range()))
     }
 
+    /// Which of [`scale_kind`] the levels are on, in the format configured now.
+    pub fn scale_kind(&self) -> Result<i32, Fail> {
+        self.open_only()?;
+        Ok(match self.scale().at(0).hardware {
+            _ if self.control_refused => scale_kind::REFUSED,
+            Some(_) => scale_kind::DAC,
+            None => scale_kind::SOFTWARE,
+        })
+    }
+
+    /// See [`Scale::below_full_db`].
+    pub fn below_full_db(&self, level: u8) -> Result<f64, Fail> {
+        self.open_only()?;
+        Ok(self.scale().below_full_db(level))
+    }
+
+    /// Puts the DAC's own control at `control`. False when it did not take it, twice: it isn't used again then.
+    fn move_control(&mut self, control: i16) -> bool {
+        let taken = (0..2).any(|_| self.output.set_hardware_volume(control).is_ok());
+        self.control_refused |= !taken;
+        taken
+    }
+
     /// Starts playing what is written, fading in, at `level` (0 to [`level::TOP`]): the one the listener last chose for
     /// this DAC. None when they have not: then at the scale's first level, which is quiet whatever the DAC is like.
     /// Returns the level it started at. When it fails, nothing was played.
     pub fn start(&mut self, level: Option<u8>) -> Result<u8, Fail> {
         self.open_only()?;
         if let Some(control) = self.scale().at(level.unwrap_or(0)).hardware
-            && let Err(e) = self.output.set_hardware_volume(control)
+            && !self.move_control(control)
         {
-            if matches!(e, Error::Transport(TransportError::Disconnected)) {
-                return Err(e.into());
-            }
             // Refused, or reported back louder than it was set: not a control to rely on.
-            self.control_refused = true;
+            self.output.give_up_hardware_volume(true);
         }
         let scale = self.scale();
         let at = level.map_or(scale.first(), |chosen| chosen.min(level::TOP));
@@ -278,13 +311,12 @@ impl<T: UsbTransport> Session<T> {
         let mut setting = self.scale().at(level);
         if let Some(control) = setting.hardware
             && self.output.hardware_volume().is_some_and(|v| v.current() != control)
-            && let Err(e) = self.output.set_hardware_volume(control)
+            && !self.move_control(control)
         {
-            if matches!(e, Error::Transport(TransportError::Disconnected)) {
-                return Err(e.into());
-            }
-            self.control_refused = true;
             setting = self.scale().at(level);
+            self.output.set_software_gain(setting.software_db, LEVEL_RAMP_MS)?;
+            self.output.give_up_hardware_volume(false);
+            return Ok(());
         }
         Ok(self.output.set_software_gain(setting.software_db, LEVEL_RAMP_MS)?)
     }
@@ -390,7 +422,7 @@ impl<T: UsbTransport> Session<T> {
 mod tests {
     use super::*;
     use crate::support::{song_bytes, uac1_dongle, uac2_dac};
-    use stash_usbaudio::fake::{FakeDevice, FakeVolume};
+    use stash_usbaudio::fake::{Event, FakeDevice, FakeVolume};
 
     const RATES: [u32; 4] = [44100, 48000, 88200, 96000];
     const OUT: u8 = 0x01;
@@ -481,7 +513,7 @@ mod tests {
     fn a_volume_control_that_cannot_reach_minus_40_db_is_not_trusted_with_a_first_start() {
         let raw = uac2_dac(true);
         let mut device = FakeDevice::new(&raw).with_clock(41, &RATES, 48000);
-        *device.volume_mut(10, 0) = FakeVolume { min: -20 * 256, max: 0, res: 256, current: 0, muted: false };
+        *device.volume_mut(10, 0) = FakeVolume::new(-20 * 256, 0, 256, 0);
         let (mut session, shared) = session(device, &raw);
         session.configure(48000, 16, 2).unwrap();
         assert!(session.start_first().unwrap().starts_with("started with software gain at -30.0 dB"));
@@ -573,6 +605,73 @@ mod tests {
         // And a song of another rate goes on at the level it was at.
         session.configure(44100, 16, 2).unwrap();
         assert_eq!(session.start(Some(40)).unwrap(), 40);
+    }
+
+    fn volume_events(session: &Session<FakeDevice>) -> Vec<i16> {
+        let level = |e: &Event| match e {
+            Event::ControlOut(s, data) if s.value >> 8 == 0x02 && s.index >> 8 == 10 => {
+                Some(i16::from_le_bytes([data[0], data[1]]))
+            }
+            _ => None,
+        };
+        fake(session).events.iter().filter_map(level).collect()
+    }
+
+    #[test]
+    fn a_control_refused_at_the_start_goes_back_before_a_sample_and_the_software_gain_does_the_level() {
+        let (mut session, shared) = uac2(true);
+        session.configure(48000, 16, 2).unwrap();
+        assert_eq!(session.scale_kind().unwrap(), scale_kind::DAC);
+        // It does as told and says it did not.
+        session.output.transport_mut().inner_mut().volume_mut(10, 0).reports = Some(0);
+        assert_eq!(session.start(Some(20)).unwrap(), 20);
+        assert_eq!(session.scale_kind().unwrap(), scale_kind::REFUSED);
+        assert_eq!(fake(&session).volume(10, 0).current, 0, "back where it was found");
+        assert_eq!(fake(&session).out_packets_seen(), 0);
+        assert!(play_on(&mut session, &shared, 24000) <= 1037, "level 20 is -30 dB, in software now");
+    }
+
+    #[test]
+    fn a_control_refused_while_playing_never_lets_a_louder_moment_through() {
+        let (mut session, shared) = uac2(true);
+        session.configure(48000, 16, 2).unwrap();
+        session.start(Some(20)).unwrap();
+        play_on(&mut session, &shared, 24000);
+        assert_eq!(shared.stats()[stat::BIT_PERFECT], 1, "the control does it: full-scale samples are on their way");
+        assert_eq!(fake(&session).volume(10, 0).current, -30 * 256);
+        session.output.transport_mut().inner_mut().volume_mut(10, 0).reports = Some(0);
+        session.set_level(19).unwrap();
+        // Told twice, and not moved back yet: what is on its way was made for the control where it is.
+        assert_eq!(volume_events(&session).len(), 3);
+        shared.write(&full_scale(9600));
+        let mut before = 0;
+        for _ in 0..10_000 {
+            before = fake(&session).received(OUT).len();
+            session.pump(Duration::ZERO).unwrap();
+            if fake(&session).volume(10, 0).current == 0 {
+                break;
+            }
+        }
+        assert_eq!(fake(&session).volume(10, 0).current, 0, "back where it was found");
+        // Whatever the DAC gets from here on is at the software gain.
+        let quiet = (32768.0 * 10f64.powf(-31.5 / 20.0)) as i32 + 2;
+        for _ in 0..200 {
+            session.pump(Duration::ZERO).unwrap();
+        }
+        let after = &fake(&session).received(OUT)[before..];
+        assert!(after.len() > 4800 && peak_16(after) > quiet / 2 && peak_16(after) <= quiet, "{}", peak_16(after));
+        assert_eq!(session.scale_kind().unwrap(), scale_kind::REFUSED);
+    }
+
+    #[test]
+    fn a_control_that_refuses_once_is_asked_again_and_one_that_never_moved_is_left_alone() {
+        let (mut session, _) = uac2(true);
+        session.configure(48000, 16, 2).unwrap();
+        session.output.transport_mut().inner_mut().volume_mut(10, 0).refuses = true;
+        assert_eq!(session.start(None).unwrap(), 20, "the software scale's own first level");
+        assert_eq!(session.scale_kind().unwrap(), scale_kind::REFUSED);
+        assert_eq!(fake(&session).volume(10, 0).current, 0);
+        assert_eq!(uac2(false).0.scale_kind().unwrap(), scale_kind::SOFTWARE);
     }
 
     #[test]

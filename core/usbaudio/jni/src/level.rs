@@ -71,6 +71,15 @@ impl Scale {
         Setting { hardware, software_db }
     }
 
+    /// How far below the DAC's full volume `level` is, in dB (0 at the top, negative infinity at level 0): what an
+    /// ordinary stream of Android's must not exceed when it takes over. A control that does nothing isn't known here:
+    /// then this is lower than what is heard.
+    pub fn below_full_db(&self, level: u8) -> f64 {
+        let s = self.at(level);
+        let control = s.hardware.zip(self.range).map_or(0.0, |(h, r)| (h as f64 - r.max as f64) / DB as f64);
+        s.software_db + control
+    }
+
     /// Where a DAC starts the first time, when the listener has chosen no level for it yet: the loudest level whose
     /// software gain alone is as low as a first start must be.
     pub fn first(&self) -> u8 {
@@ -88,8 +97,7 @@ mod tests {
 
     /// How far below full volume a level is, on a DAC whose control works, in dB.
     fn total(scale: &Scale, level: u8) -> f64 {
-        let s = scale.at(level);
-        s.software_db + s.hardware.map_or(0.0, |h| (h - scale.range.unwrap().max) as f64 / DB as f64)
+        scale.below_full_db(level)
     }
 
     fn scales() -> Vec<Scale> {

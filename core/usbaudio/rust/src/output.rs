@@ -147,6 +147,16 @@ struct Active {
     gain_db: f64,
 }
 
+/// Where giving up on the DAC's own volume control stands (see [`UsbOutput::give_up_hardware_volume`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PutBack {
+    No,
+    /// Not before the software gain has arrived where it was sent.
+    AfterRamp,
+    /// Not before every transfer with an earlier tag has left: they were made at the gain before.
+    AfterTag(u64),
+}
+
 const FEEDBACK_TAG: u64 = u64::MAX;
 
 pub struct UsbOutput<T: UsbTransport> {
@@ -167,6 +177,7 @@ pub struct UsbOutput<T: UsbTransport> {
     /// and whether this output has set any volume since.
     found_volume: Vec<(Setup, i16)>,
     volume_set: bool,
+    put_back: PutBack,
 }
 
 impl<T: UsbTransport> UsbOutput<T> {
@@ -226,6 +237,7 @@ impl<T: UsbTransport> UsbOutput<T> {
             next_tag: 1,
             found_volume: Vec::new(),
             volume_set: false,
+            put_back: PutBack::No,
             closed: false,
         };
         let controls: Vec<u8> = output
@@ -528,6 +540,28 @@ impl<T: UsbTransport> UsbOutput<T> {
         }
     }
 
+    /// The DAC's own control can't be relied on: from now on the software gain does it all, and the control goes back to
+    /// the level it was found at. Left where it is it could be anywhere, and what a software gain sounds like would
+    /// change by as much once it moves.
+    ///
+    /// While playing, the caller has set the software gain for this first; the control only moves when that gain is
+    /// reached and nothing louder is on its way to the DAC any more. `before_start`: [`Self::start`] follows, and with
+    /// nothing on its way the control moves at once.
+    pub fn give_up_hardware_volume(&mut self, before_start: bool) {
+        if before_start && self.active.as_ref().is_none_or(|a| a.in_flight.is_empty() && a.filled_frames == 0) {
+            self.put_volume_back();
+        } else {
+            self.put_back = PutBack::AfterRamp;
+        }
+    }
+
+    /// Sends every channel's level as it was found. Best effort.
+    fn put_volume_back(&mut self) {
+        for (put_back, level) in &self.found_volume {
+            let _ = set(&mut self.transport, *put_back, &level.to_le_bytes());
+        }
+    }
+
     pub fn set_hardware_mute(&mut self, mute: bool) -> Result<()> {
         let active = self.active.as_mut().ok_or(Error::State("the output is not configured"))?;
         match active.volume.as_mut() {
@@ -632,7 +666,7 @@ impl<T: UsbTransport> UsbOutput<T> {
     /// Queues transfers until [`OutputOptions::transfers_in_flight`] are on the endpoint, then collects finished
     /// ones, waiting up to `wait` when none has finished yet.
     pub fn pump(&mut self, source: &mut dyn PcmSource, wait: Duration) -> Result<Pumped> {
-        let Self { transport, active, stats, options, next_tag, .. } = self;
+        let Self { transport, active, stats, options, next_tag, put_back, .. } = self;
         let active = active.as_mut().ok_or(Error::State("the output is not configured"))?;
         let endpoint = active.format.setting.endpoint.address;
         let wire_frame = active.format.setting.wire.frame_bytes();
@@ -710,7 +744,21 @@ impl<T: UsbTransport> UsbOutput<T> {
         if active.failed_packets_in_a_row * packet_micros >= 1_000_000 {
             return Err(Error::Stream("the DAC has taken no audio for a second".into()));
         }
-        Ok(Pumped { completed, drained: active.finished && active.in_flight.is_empty() })
+        let pumped = Pumped { completed, drained: active.finished && active.in_flight.is_empty() };
+        if *put_back == PutBack::AfterRamp
+            && !(active.playing && active.packer.gain().is_some_and(|g| g.is_ramping()))
+        {
+            // One more: the transfer being filled may hold frames from before the ramp's end.
+            *put_back = PutBack::AfterTag(*next_tag + 1);
+        }
+        if let PutBack::AfterTag(tag) = *put_back
+            && *next_tag >= tag
+            && active.in_flight.iter().all(|t| t.tag >= tag)
+        {
+            *put_back = PutBack::No;
+            self.put_volume_back();
+        }
+        Ok(pumped)
     }
 
     /// Drops everything queued on the endpoint (a seek, or a stop) and waits for the host to hand it all back.
@@ -781,9 +829,7 @@ impl<T: UsbTransport> UsbOutput<T> {
         self.active = None;
         // With the stream still open the level found could be heard with the song on it: then it stays quiet.
         if stopped.is_ok() && self.volume_set {
-            for (put_back, level) in std::mem::take(&mut self.found_volume) {
-                let _ = set(&mut self.transport, put_back, &level.to_le_bytes());
-            }
+            self.put_volume_back();
         }
         self.release_all();
     }

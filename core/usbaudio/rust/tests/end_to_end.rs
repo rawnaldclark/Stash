@@ -767,7 +767,7 @@ fn gain_above_0_db_in_the_dac_is_not_offered_and_odd_ranges_are_survived() {
     let mut device = FakeDevice::new(&raw).with_clock(41, &ALL_RATES, 48000);
     // -60 dB to +12 dB in steps the device reports as 0, found at +12 dB.
     *device.volume_mut(10, 0) =
-        stash_usbaudio::fake::FakeVolume { min: -60 * 256, max: 12 * 256, res: 0, current: 12 * 256, muted: false };
+        stash_usbaudio::fake::FakeVolume::new(-60 * 256, 12 * 256, 0, 12 * 256);
     let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
     output.configure(song(48000, 16, 2)).unwrap();
     let facts = output.safety().unwrap();
@@ -813,7 +813,7 @@ fn a_dac_whose_loudest_level_claims_to_be_inaudible_is_not_believed() {
     let raw = ADAPTER_001F_0B21;
     let mut device = FakeDevice::new(&raw).full_speed();
     *device.volume_mut(2, 0) =
-        stash_usbaudio::fake::FakeVolume { min: -32768, max: -32513, res: 1, current: -32513, muted: false };
+        stash_usbaudio::fake::FakeVolume::new(-32768, -32513, 1, -32513);
     let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
     output.configure(song(48000, 16, 2)).unwrap();
     let facts = output.safety().unwrap();
@@ -837,7 +837,7 @@ fn a_first_start_is_40_db_below_the_dacs_own_loudest_level_too() {
     let start = |min: i16, max: i16| {
         let mut device = FakeDevice::new(&raw).with_clock(41, &ALL_RATES, 48000);
         *device.volume_mut(10, 0) =
-            stash_usbaudio::fake::FakeVolume { min: min * 256, max: max * 256, res: 256, current: max * 256, muted: false };
+            stash_usbaudio::fake::FakeVolume::new(min * 256, max * 256, 256, max * 256);
         let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
         output.configure(song(48000, 16, 2)).unwrap();
         output.first_start().unwrap()

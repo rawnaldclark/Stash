@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JThrowable, JValue};
-use jni::sys::{jboolean, jbyte, jint, jintArray, jlong, jlongArray, jstring};
+use jni::sys::{jboolean, jbyte, jdouble, jint, jintArray, jlong, jlongArray, jstring};
 
 use session::{Fail, Session, Shared};
 use trace::lock;
@@ -326,6 +326,27 @@ pub extern "system" fn Java_com_stash_core_usbaudio_UsbAudioNative_start(
     guard(&mut env, 0, |_| {
         let chosen = (level >= 0).then(|| level.min(level::TOP as jint) as u8);
         Ok(lock(&find(handle)?.session).start(chosen)? as jint)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_stash_core_usbaudio_UsbAudioNative_levelScale(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jint {
+    guard(&mut env, 0, |_| lock(&find(handle)?.session).scale_kind())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_stash_core_usbaudio_UsbAudioNative_levelDb(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    level: jint,
+) -> jdouble {
+    guard(&mut env, 0.0, |_| {
+        lock(&find(handle)?.session).below_full_db(level.clamp(0, level::TOP as jint) as u8)
     })
 }
 
