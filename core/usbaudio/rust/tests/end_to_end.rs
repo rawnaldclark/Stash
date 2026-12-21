@@ -731,3 +731,68 @@ fn calls_out_of_order_are_errors_and_not_panics() {
     output.configure(song(48000, 16, 2)).unwrap();
     assert!(matches!(output.resume(), Err(Error::State(_))), "resume before any start");
 }
+
+#[test]
+fn a_volume_control_that_cannot_go_quiet_enough_does_not_make_a_first_start_safe() {
+    let raw = uac2_dac(true);
+    let mut device = FakeDevice::new(&raw).with_clock(41, &ALL_RATES, 48000);
+    // A control from -20 dB to 0 dB, found at 0 dB.
+    device.volume_mut(10, 0).min = -20 * 256;
+    let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+    output.configure(song(48000, 16, 2)).unwrap();
+    let facts = output.safety().unwrap();
+    assert!(facts.hardware_volume);
+    assert_eq!(facts.range_db, Some((-20.0, 0.0)));
+    // The first start is the software one, as on a DAC with no control.
+    assert_eq!(output.first_start().unwrap(), StartVolume::Software { gain_db: volume::FIRST_START_SOFTWARE_DB });
+    // Asking the hardware for -40 dB would leave it at -20 dB: refused, and nothing of the song is sent.
+    let error = output.start(StartVolume::Hardware { level: -40 * 256 }).unwrap_err();
+    assert_eq!(
+        error,
+        Error::Safety("the DAC's quietest level is -20.0 dB, above the -40.0 dB this start asked for".into())
+    );
+    let mut source = MemorySource::new(song_bytes(48000 * 4 / 10));
+    output.pump(&mut source, NO_WAIT).unwrap();
+    assert_eq!(source.position, 0);
+    // A level it has is fine.
+    output.flush().unwrap();
+    output.start(StartVolume::Hardware { level: -20 * 256 }).unwrap();
+    play_out(&mut output, &mut source);
+    assert!(output.is_bit_perfect());
+}
+
+#[test]
+fn gain_above_0_db_in_the_dac_is_not_offered_and_odd_ranges_are_survived() {
+    let raw = uac2_dac(true);
+    let mut device = FakeDevice::new(&raw).with_clock(41, &ALL_RATES, 48000);
+    // -60 dB to +12 dB in steps the device reports as 0, found at +12 dB.
+    *device.volume_mut(10, 0) =
+        stash_usbaudio::fake::FakeVolume { min: -60 * 256, max: 12 * 256, res: 0, current: 12 * 256, muted: false };
+    let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+    output.configure(song(48000, 16, 2)).unwrap();
+    let facts = output.safety().unwrap();
+    assert_eq!(facts.range_db, Some((-60.0, 0.0)));
+    assert_eq!(facts.level_at_open_db, Some(12.0));
+    assert_eq!(output.set_hardware_volume(6 * 256).unwrap(), 0);
+    assert_eq!(output.first_start().unwrap(), StartVolume::Hardware { level: volume::FIRST_START_CEILING });
+
+    // A control whose range makes no sense (minimum above maximum) is no volume control.
+    let mut device = FakeDevice::new(&raw).with_clock(41, &ALL_RATES, 48000);
+    device.volume_mut(10, 0).min = 0;
+    device.volume_mut(10, 0).max = -10 * 256;
+    let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+    output.configure(song(48000, 16, 2)).unwrap();
+    let facts = output.safety().unwrap();
+    assert!(!facts.hardware_volume);
+    assert!(facts.why_not.unwrap().contains("impossible volume range"));
+    assert_eq!(output.first_start().unwrap(), StartVolume::Software { gain_db: volume::FIRST_START_SOFTWARE_DB });
+}
+
+#[test]
+fn a_dac_found_silent_stays_at_its_quietest_on_a_first_start() {
+    let mut output = uac2(no_ramp());
+    // 0x8000: the value that means silence.
+    output.transport_mut().volume_mut(10, 0).current = i16::MIN;
+    output.configure(song(48000, 16, 2)).unwrap();
+    assert_eq!(output.first_start().unwrap(), StartVolume::Hardware { level: -127 * 256 });
+}

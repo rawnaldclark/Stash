@@ -400,10 +400,14 @@ pub enum StartVolume {
 }
 
 impl StartVolume {
-    /// What a first start must use on this DAC, when the app holds no level the user chose for it before.
+    /// What a first start must use on this DAC, when the app holds no level the user chose for it before: the DAC's
+    /// own volume at [`FIRST_START_CEILING`] or lower when it can go that low, otherwise software gain at
+    /// [`FIRST_START_SOFTWARE_DB`].
     pub fn first(facts: &SafetyFacts, volume: Option<&HardwareVolume>) -> Self {
         match volume {
-            Some(v) if facts.hardware_volume => {
+            // A volume control whose quietest level is above the ceiling cannot make a first start safe by itself:
+            // such a DAC starts like one without a control.
+            Some(v) if facts.hardware_volume && v.range.min <= FIRST_START_CEILING => {
                 // Never louder than the DAC already was, and never louder than the ceiling.
                 Self::Hardware { level: v.range.quantise(FIRST_START_CEILING.min(v.at_open)) }
             }

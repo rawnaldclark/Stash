@@ -124,6 +124,29 @@ const USBDEVFS_CONNECT: u32 = ioc(IOC_NONE, 23, 0);
 const USBDEVFS_DISCONNECT_CLAIM: u32 = ioc(IOC_READ, 27, size_of::<DisconnectClaim>());
 const USBDEVFS_GET_SPEED: u32 = ioc(IOC_NONE, 31, 0);
 
+// Checked when the crate is built, for the target it is built for: the sizes the kernel's own headers give
+// (`struct usbdevfs_urb` and friends on 64-bit; their `...32` counterparts, which the kernel's compat layer uses for
+// 32-bit processes, on 32-bit).
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(
+    size_of::<Urb>() == 56
+        && size_of::<CtrlTransfer>() == 24
+        && size_of::<UsbfsIoctl>() == 16
+        && size_of::<DisconnectClaim>() == 264
+        && USBDEVFS_SUBMITURB == 0x8038_550a
+        && USBDEVFS_CONTROL == 0xc018_5500
+);
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(
+    size_of::<Urb>() == 44
+        && size_of::<CtrlTransfer>() == 16
+        && size_of::<UsbfsIoctl>() == 12
+        && size_of::<DisconnectClaim>() == 264
+        && USBDEVFS_SUBMITURB == 0x802c_550a
+        && USBDEVFS_CONTROL == 0xc010_5500
+);
+const _: () = assert!(size_of::<IsoPacketDesc>() == 12 && size_of::<SetInterface>() == 8);
+
 const USBDEVFS_URB_TYPE_ISO: u8 = 0;
 /// Schedule the transfer in the first free (micro)frame. Without it the kernel takes `start_frame` (0) literally and
 /// the host controller drops every packet as late.

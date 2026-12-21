@@ -500,8 +500,8 @@ impl<T: UsbTransport> UsbOutput<T> {
     }
 
     /// Starts playing the source, at the level `start` describes, fading in from silence. Refused when `start`
-    /// breaks the safety rule ([`volume::check_start`]) or when the DAC does not take the volume it is given: in
-    /// both cases not one sample of the song has been sent.
+    /// breaks the safety rule ([`volume::check_start`]), when the DAC does not take the volume it is given, or when
+    /// its volume cannot go as low as asked: in every case not one sample of the song has been sent.
     pub fn start(&mut self, start: StartVolume) -> Result<()> {
         let facts = self.safety()?;
         volume::check_start(&facts, &start)?;
@@ -509,7 +509,15 @@ impl<T: UsbTransport> UsbOutput<T> {
         let gain_db = match start {
             StartVolume::Hardware { level } => {
                 let volume = active.volume.as_mut().map_err(|e| e.clone())?;
-                volume.set(&mut self.transport, level)?;
+                let now = volume.set(&mut self.transport, level)?;
+                // A level below the DAC's range was brought up to its quietest: louder than this start was allowed.
+                if now as i32 > level as i32 + volume.range().res as i32 {
+                    return Err(Error::Safety(format!(
+                        "the DAC's quietest level is {:.1} dB, above the {:.1} dB this start asked for",
+                        now as f64 / volume::DB as f64,
+                        level as f64 / volume::DB as f64
+                    )));
+                }
                 0.0
             }
             StartVolume::Software { gain_db } => gain_db,
