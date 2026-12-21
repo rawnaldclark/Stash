@@ -629,13 +629,15 @@ impl<T: UsbTransport> UsbOutput<T> {
             active.lengths.clear();
         }
 
-        if let Some(feedback) = active.format.setting.feedback
+        // A feedback endpoint too small for a report (fewer than three bytes) has nothing to say: the packets then
+        // stay at the nominal rate.
+        if let Some(feedback) = active.format.setting.feedback.filter(|f| f.max_packet_bytes() >= 3)
             && !active.feedback_pending
             && !active.finished
         {
             // The device sends 3 bytes at full speed and 4 at high speed. Asked for: exactly what the endpoint
             // declares. The kernel refuses a longer packet (EMSGSIZE), and a shorter one could cut a report off.
-            let length = feedback.max_packet_bytes().clamp(1, 64) as u32;
+            let length = feedback.max_packet_bytes().min(64) as u32;
             transport.submit_iso_in(feedback.address, &[length], FEEDBACK_TAG)?;
             active.feedback_pending = true;
         }

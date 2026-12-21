@@ -6,11 +6,14 @@
 //! and Linux hosts, and nothing to keep in step with an upstream. The interface used here is the kernel's stable
 //! user ABI, `include/uapi/linux/usbdevice_fs.h`; the structures below are transcribed from it.
 //!
-//! What the kernel holds on to: a submitted URB's user structure is written to when it is reaped. Each transfer
-//! therefore lives in a heap slot that never moves and is never freed while the kernel may still hand it back: on
-//! drop everything is cancelled and reaped, and a slot the kernel will not return is leaked rather than freed.
+//! What the kernel holds on to: a submitted URB's user structure is written to when it is reaped (and only then).
+//! Each transfer therefore lives in a heap slot that never moves and is never freed while the kernel may still hand
+//! it back: on drop everything is cancelled and reaped, and a slot the kernel will not return is leaked rather than
+//! freed. The descriptor is duplicated, so the device file stays open for as long as this value lives even if Java
+//! closes its `UsbDeviceConnection` first, and its number cannot be reused by another file underneath.
 //!
-//! Not run anywhere yet: there is no DAC and no phone on the machine this was written on. It compiles for Android.
+//! Not run anywhere yet: there is no DAC and no phone on the machine this was written on. It compiles for Android,
+//! and its structures and ioctl numbers were compared with the kernel's header on 64-bit Linux.
 
 #![allow(unsafe_code)]
 
@@ -148,8 +151,9 @@ const _: () = assert!(
 const _: () = assert!(size_of::<IsoPacketDesc>() == 12 && size_of::<SetInterface>() == 8);
 
 const USBDEVFS_URB_TYPE_ISO: u8 = 0;
-/// Schedule the transfer in the first free (micro)frame. Without it the kernel takes `start_frame` (0) literally and
-/// the host controller drops every packet as late.
+/// Schedule the transfer in the first free (micro)frame after the ones already queued. An idle endpoint starts as
+/// soon as possible either way; the flag matters once the queue is running, where a transfer submitted late is
+/// moved forward as a whole and not sent with its first packets failing as missed.
 const USBDEVFS_URB_ISO_ASAP: c_uint = 0x02;
 
 /// Slots kept for reuse. More transfers than this in flight is a caller's mistake, not a need.
@@ -161,6 +165,8 @@ struct Slot {
     tag: u64,
     /// Submitted and not yet reaped: the kernel may still write to `urb`.
     busy: bool,
+    /// The order of submission, for cancelling the newest first.
+    sequence: u64,
 }
 
 /// A USB device behind a usbfs file descriptor.
@@ -169,6 +175,7 @@ pub struct UsbDevFs {
     /// Boxed: the kernel holds the address of each `urb` between submit and reap.
     slots: Vec<Box<Slot>>,
     pending: usize,
+    submitted: u64,
     scratch: Vec<IsoPacket>,
 }
 
@@ -196,13 +203,22 @@ fn map_errno(code: i32) -> TransportError {
 impl UsbDevFs {
     /// Wraps a usbfs device file descriptor.
     ///
+    /// The descriptor is duplicated: `fd` itself still belongs to whoever opened it and is not closed here, and
+    /// the device file stays open until both it and this value are gone.
+    ///
     /// # Safety
     ///
-    /// `fd` must be an open usbfs descriptor of a USB device (on Android, the one a `UsbDeviceConnection` returns),
-    /// and must stay open until this value has been dropped. The descriptor is not closed here: it belongs to
-    /// whoever opened it. Nothing else may submit or reap URBs on it in the meantime.
-    pub unsafe fn new(fd: c_int) -> Self {
-        Self { fd, slots: Vec::new(), pending: 0, scratch: Vec::with_capacity(MAX_PACKETS) }
+    /// `fd` must be an open usbfs descriptor of a USB device (on Android, the one a `UsbDeviceConnection` returns).
+    /// Nothing else may submit or reap URBs on that device file while this value lives: not through `fd`, and not
+    /// through Java's `UsbRequest` on the same connection. Whoever reaps takes whatever has finished, the other
+    /// side's transfers included.
+    pub unsafe fn new(fd: c_int) -> Result<Self, TransportError> {
+        // SAFETY: duplicating a descriptor has no memory effects; an invalid `fd` is reported as an error.
+        let own = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+        if own < 0 {
+            return Err(map_errno(errno()));
+        }
+        Ok(Self { fd: own, slots: Vec::new(), pending: 0, submitted: 0, scratch: Vec::with_capacity(MAX_PACKETS) })
     }
 
     fn ioctl<A>(&self, request: u32, argument: *mut A) -> Result<c_int, TransportError> {
@@ -240,7 +256,7 @@ impl UsbDevFs {
             None if self.slots.len() < MAX_SLOTS => {
                 // SAFETY: `IsoUrb` is plain integers and raw pointers, for which all-zero is a valid value.
                 let urb: IsoUrb = unsafe { std::mem::zeroed() };
-                self.slots.push(Box::new(Slot { urb, buffer: Vec::new(), tag: 0, busy: false }));
+                self.slots.push(Box::new(Slot { urb, buffer: Vec::new(), tag: 0, busy: false, sequence: 0 }));
                 self.slots.len() - 1
             }
             None => return Err(TransportError::NoResources),
@@ -261,8 +277,11 @@ impl UsbDevFs {
             number_of_packets: lengths.len() as c_int,
             error_count: 0,
             signr: 0,
-            usercontext: index as *mut c_void,
+            usercontext: ptr::null_mut(),
         };
+        // Never null and never mistaken for anything else: the URB's own address. (This driver finds its slot by
+        // the pointer the kernel returns, not by this field.)
+        slot.urb.urb.usercontext = ptr::from_mut(&mut slot.urb).cast();
         for (descriptor, length) in slot.urb.packets.iter_mut().zip(lengths) {
             *descriptor = IsoPacketDesc { length: *length, actual_length: 0, status: 0 };
         }
@@ -273,7 +292,16 @@ impl UsbDevFs {
         let urb: *mut IsoUrb = &mut self.slots[index].urb;
         // The buffer and the URB stay where they are until the slot is reaped: `busy` keeps the slot from reuse, and
         // `Drop` reaps or leaks.
-        self.ioctl(USBDEVFS_SUBMITURB, urb)?;
+        loop {
+            match self.ioctl(USBDEVFS_SUBMITURB, urb) {
+                Ok(_) => break,
+                // Interrupted by a signal before anything was queued: again.
+                Err(TransportError::Os(code)) if code == libc::EINTR => {}
+                Err(e) => return Err(e),
+            }
+        }
+        self.submitted += 1;
+        self.slots[index].sequence = self.submitted;
         self.slots[index].busy = true;
         self.pending += 1;
         Ok(())
@@ -442,11 +470,13 @@ impl UsbTransport for UsbDevFs {
     }
 
     fn cancel_all(&mut self) -> Result<(), TransportError> {
+        // Newest first. Cancelling takes a moment per transfer and the others keep playing meanwhile: taken from the
+        // back, what the DAC still gets is an unbroken run from the front of the queue, then nothing. From the front
+        // it would get the queue with holes in it.
+        let mut order: Vec<usize> = (0..self.slots.len()).filter(|i| self.slots[*i].busy).collect();
+        order.sort_by_key(|i| std::cmp::Reverse(self.slots[*i].sequence));
         let mut gone = false;
-        for index in 0..self.slots.len() {
-            if !self.slots[index].busy {
-                continue;
-            }
+        for index in order {
             let urb: *mut IsoUrb = &mut self.slots[index].urb;
             // EINVAL: the URB has finished already and waits to be reaped. Nothing to cancel.
             if let Err(TransportError::Disconnected) = self.ioctl(USBDEVFS_DISCARDURB, urb) {
@@ -463,28 +493,26 @@ impl UsbTransport for UsbDevFs {
 
 impl Drop for UsbDevFs {
     fn drop(&mut self) {
-        if self.pending == 0 {
-            return;
-        }
-        let _ = self.cancel_all();
-        // The kernel confirms a cancelled URB within a frame or two.
-        for _ in 0..50 {
-            if self.pending == 0 {
-                return;
-            }
-            if self.reap(Duration::from_millis(10), &mut |_| {}).is_err() {
-                break;
+        if self.pending > 0 {
+            let _ = self.cancel_all();
+            // The kernel confirms a cancelled URB within a frame or two.
+            for _ in 0..50 {
+                if self.pending == 0 || self.reap(Duration::from_millis(10), &mut |_| {}).is_err() {
+                    break;
+                }
             }
         }
         if self.pending > 0 {
-            // The kernel still knows these addresses, and a later reap on the same descriptor would write to them:
-            // they must outlive this value. Leaked on purpose.
+            // The kernel still knows these addresses, and a later reap on the same device file (the caller's
+            // descriptor may still be open) would write to them: they must outlive this value. Leaked on purpose.
             for slot in std::mem::take(&mut self.slots) {
                 if slot.busy {
                     std::mem::forget(slot);
                 }
             }
         }
+        // SAFETY: `fd` is this value's own duplicate, made in `new` and closed nowhere else.
+        unsafe { libc::close(self.fd) };
     }
 }
 
@@ -519,5 +547,39 @@ mod tests {
         assert_eq!(std::mem::offset_of!(Urb, buffer), 16);
         assert_eq!(std::mem::offset_of!(Urb, number_of_packets), 36);
         assert_eq!(std::mem::offset_of!(Urb, usercontext), 48);
+    }
+
+    /// The plumbing against a real kernel, as far as it goes without a USB device: a file that is not usbfs answers
+    /// every request with ENOTTY. Nothing here may crash, hang, or close the caller's descriptor.
+    #[test]
+    fn a_descriptor_that_is_not_usbfs_is_refused_cleanly() {
+        use std::os::fd::AsRawFd;
+        let file = std::fs::File::open("/dev/null").unwrap();
+        // SAFETY: an open descriptor; it is not a USB device, which is what this test is about.
+        let mut device = unsafe { UsbDevFs::new(file.as_raw_fd()) }.unwrap();
+        assert_ne!(device.fd, file.as_raw_fd(), "it works on its own duplicate");
+        assert_eq!(device.speed(), None);
+        let get_descriptor = Setup { request_type: 0x80, request: 6, value: 0x0100, index: 0 };
+        let mut data = [0u8; 18];
+        let wait = Duration::from_millis(10);
+        assert_eq!(device.control_in(get_descriptor, &mut data, wait), Err(TransportError::Unsupported));
+        assert_eq!(device.control_out(get_descriptor, &data, wait), Err(TransportError::Invalid));
+        assert_eq!(device.claim_interface(0, true), Err(TransportError::Unsupported));
+        assert_eq!(device.claim_interface(0, false), Err(TransportError::Unsupported));
+        assert_eq!(device.set_alt_setting(0, 1), Err(TransportError::Unsupported));
+        assert_eq!(device.submit_iso_out(0x01, &[0; 8], &[4, 4], 1), Err(TransportError::Unsupported));
+        assert_eq!(device.submit_iso_out(0x01, &[0; 8], &[4, 5], 1), Err(TransportError::Invalid));
+        assert_eq!(device.submit_iso_out(0x81, &[0; 8], &[4, 4], 1), Err(TransportError::Invalid));
+        assert_eq!(device.submit_iso_in(0x81, &[4], 2), Err(TransportError::Unsupported));
+        assert_eq!(device.submit_iso_in(0x81, &[4; 129], 2), Err(TransportError::Invalid));
+        assert_eq!(device.pending(), 0, "a refused transfer is not counted as in flight");
+        assert_eq!(device.reap(wait, &mut |_| panic!("nothing to reap")), Err(TransportError::Unsupported));
+        assert_eq!(device.cancel_all(), Ok(()));
+        assert_eq!(device.release_interface(0, true), Err(TransportError::Unsupported));
+        drop(device);
+        // The caller's descriptor was left open.
+        assert!(file.metadata().is_ok());
+        // SAFETY: -1 is no descriptor at all, and is reported as such.
+        assert!(unsafe { UsbDevFs::new(-1) }.is_err());
     }
 }
