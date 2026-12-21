@@ -6,8 +6,8 @@ compatibility_date = "2026-05-01"
 
 [vars]
 # The Stash Discord server's id (Discord: Settings > Advanced > Developer Mode, then right-click the server >
-# Copy Server ID). TODO(owner): paste it here. Every read is limited to this server.
-DISCORD_GUILD_ID = ""
+# Copy Server ID). Every read is limited to this server.
+DISCORD_GUILD_ID = "1508402965042561054"
 
 # Optional: the channels and categories the bot may read, comma-separated ids. A category covers its channels,
 # and a channel covers its threads. Empty = every channel the bot's role can see, so it's simplest to leave
