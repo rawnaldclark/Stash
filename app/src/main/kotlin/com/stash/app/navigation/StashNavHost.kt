@@ -509,6 +509,11 @@ private fun StashNavGraph(
                 androidx.hilt.navigation.compose.hiltViewModel(settingsEntry)
             com.stash.feature.settings.SettingsLosslessSourcesScreen(
                 onBack = { navController.popBackStack() },
+                // Change order on the routing rows: the play order is dragged on Add-ons (#1112). Reached
+                // from Add-ons (its Qobuz row opens this page), it goes back there instead of stacking another.
+                onOpenAddons = {
+                    if (!navController.popBackStack<SettingsAddonsRoute>(inclusive = false)) navController.navigate(SettingsAddonsRoute)
+                },
                 viewModel = viewModel,
             )
         }

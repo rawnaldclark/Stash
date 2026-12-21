@@ -622,6 +622,8 @@
     <string name="settings_lossless_routing_header">ROUTING</string>
     <string name="settings_lossless_routing_footer">Lossless comes from the sources above. Misses try JioSaavn before falling back to YouTube, shown as \"via YT\" while it plays.</string>
     <string name="settings_sources_check_again">Check again</string>
+    <!-- Under the routing rows on Lossless sources: opens Settings › Add-ons at its Play order, where the rows are dragged. -->
+    <string name="settings_lossless_routing_change_order">Change order</string>
     <string name="settings_sources_checking">Checking…</string>
     <string name="source_state_ready">Ready</string>
     <string name="source_state_off">Off</string>
