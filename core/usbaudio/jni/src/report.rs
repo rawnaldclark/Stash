@@ -518,6 +518,32 @@ mod tests {
         assert!(text.contains("volume in unit 2 channels [1, 2], mute channels [0]"), "{text}");
     }
 
+    /// The debug app's hardware probe reads the format table at the end of this text to choose the tones of its
+    /// unattended run (app/src/debug, `ProbePlan.carried`). The descriptions of two in-memory DACs are kept in
+    /// `tests/fixtures/`, and the probe's own test (app/src/testDebug, `ProbePlanTest`) reads the same files. When
+    /// this test fails because the description changed on purpose, write the files again with
+    /// `UPDATE_DESCRIBE_FIXTURES=1 cargo test the_descriptions_the_probe` and run `ProbePlanTest`: it says whether
+    /// the probe still reads the table.
+    #[test]
+    fn the_descriptions_the_probe_is_tested_with_are_these() {
+        let with_volume = uac2_dac(true);
+        let without = uac2_dac(false);
+        let cases = [
+            ("describe-uac2-fake.txt", described(&with_volume, FakeDevice::new(&with_volume).with_clock(41, &[44100, 48000, 96000], 48000))),
+            ("describe-uac2-fake-48k-only.txt", described(&without, FakeDevice::new(&without).with_clock(41, &[48000], 48000))),
+        ];
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for (name, text) in cases {
+            let path = dir.join(name);
+            if std::env::var_os("UPDATE_DESCRIBE_FIXTURES").is_some() {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(&path, &text).unwrap();
+            }
+            let on_file = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert_eq!(text, on_file.replace("\r\n", "\n"), "{name}: the description changed (see this test's note)");
+        }
+    }
+
     /// Every published descriptor dump the core is tested with: described without a panic, in lines a log takes.
     #[test]
     fn every_real_dac_on_file_is_described_in_short_lines() {

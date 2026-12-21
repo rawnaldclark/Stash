@@ -91,5 +91,41 @@
                 <action android:name="com.stash.debug.ADDON_INDEX" />
             </intent-filter>
         </receiver>
+        <!--
+            Debug only: the hardware probe for Stash's own USB audio driver (core/usbaudio), a scrolling log driven
+            by intent extras from adb (com.stash.app.debug.usbprobe.UsbProbeActivity; the adb lines are in
+            core/usbaudio/README.md). Exported so adb can start it, behind the same DUMP guard as the receivers
+            above. Release builds have neither this screen nor the driver.
+        -->
+        <activity
+            android:name="com.stash.app.debug.usbprobe.UsbProbeActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:launchMode="singleTop"
+            android:taskAffinity="${applicationId}.usbprobe"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <!--
+            Debug only, and OFF unless adb turns it on
+            (adb shell pm enable com.stash.app.debug/com.stash.app.debug.usbprobe.UsbProbeOnAttach): makes the
+            probe a handler for USB audio devices as they are attached. Android then offers "always open" for the
+            device, and once that is set (or set from the shell, core/usbaudio/README.md) plugging the DAC in
+            grants the USB permission and starts the probe's unattended run with no dialog. Off by default so that
+            a debug build does not answer every DAC that is plugged into a phone.
+        -->
+        <activity-alias
+            android:name="com.stash.app.debug.usbprobe.UsbProbeOnAttach"
+            android:targetActivity="com.stash.app.debug.usbprobe.UsbProbeActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_probe_device_filter" />
+        </activity-alias>
     </application>
 </manifest>
