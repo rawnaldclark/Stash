@@ -57,8 +57,12 @@ Delete this file when 2a is merged.
   `USB_DEVICE_ATTACHED`; `:app:dependencies --configuration releaseRuntimeClasspath` does not name `:core:usbaudio`
   (debugRuntimeClasspath does). No `assembleRelease` was run.
 - `-Pstash.usbaudio=skip`: `:app:assembleDebug --dry-run` then has no `:core:usbaudio:cargoNdk` task.
-- NOT run: anything on a phone; the CI jobs on GitHub (see the last commit's CI run, if `[do test]` was pushed);
-  CodeQL (it only runs for master and PRs).
+- GitHub CI on commit c402fe4b (run 50842893873, pushed with `[do test]`): all 8 jobs green. The new job
+  `USB audio Rust tests` on Linux: core 108 pass, jni 27 pass. `Build debug APK` ran both cargoNdk tasks on Linux.
+  `All module unit tests` failed once on `CrossfadeEngineRunOutTest` in :core:media (the known flaky crossfade
+  tests, nothing of this branch) and passed on the one rerun.
+- NOT run: anything on a phone; CodeQL (it only runs for master and PRs), so its `stash.usbaudio=skip` line is
+  untried there.
 
 ## Next steps, in order
 
