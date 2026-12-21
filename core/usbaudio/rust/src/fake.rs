@@ -92,6 +92,8 @@ pub struct FakeDevice {
     pub feedback_override: Option<Vec<u8>>,
     /// The device's buffer, in thousandths of a frame, relative to where it started.
     fifo_millis: i64,
+    /// What the device's clock has consumed beyond whole thousandths of a frame, in millionths of those.
+    fifo_carry: u128,
     fifo_low: i64,
     fifo_high: i64,
     /// Mistakes a real DAC would answer with noise: see the module documentation.
@@ -129,6 +131,7 @@ impl FakeDevice {
             device_rate_millihz: None,
             feedback_override: None,
             fifo_millis: 0,
+            fifo_carry: 0,
             fifo_low: 0,
             fifo_high: 0,
             violations: Vec::new(),
@@ -397,9 +400,11 @@ impl FakeDevice {
 
     fn consume(&mut self, frames: i64, interval: ServiceInterval) {
         let Some(rate) = self.device_rate_millihz else { return };
-        // millihertz * microseconds / 10^6 = thousandths of a frame.
-        let consumed = (rate as u128 * interval.micros() as u128 / 1_000_000) as i64;
-        self.fifo_millis += frames * 1000 - consumed;
+        // millihertz * microseconds / 10^6 = thousandths of a frame; the remainder is carried, so the device's
+        // clock is exact over any length of time.
+        let exact = rate as u128 * interval.micros() as u128 + self.fifo_carry;
+        self.fifo_carry = exact % 1_000_000;
+        self.fifo_millis += frames * 1000 - (exact / 1_000_000) as i64;
         self.fifo_low = self.fifo_low.min(self.fifo_millis);
         self.fifo_high = self.fifo_high.max(self.fifo_millis);
     }

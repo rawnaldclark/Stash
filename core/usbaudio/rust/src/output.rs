@@ -3,8 +3,9 @@
 //! One thread owns a [`UsbOutput`] and calls [`UsbOutput::pump`] in a loop. Each call tops the endpoint's queue up to
 //! [`OutputOptions::transfers_in_flight`] transfers (packet sizes from [`PacketSchedule`], bytes from [`Packer`]),
 //! keeps one transfer waiting on the feedback endpoint, and collects what the host has finished. The song arrives
-//! through [`PcmSource`], which the pump pulls from: when it has less than a transfer needs, the rest of the transfer
-//! is silence. Old audio is never sent twice.
+//! through [`PcmSource`], which the pump pulls from. When the source has less than a transfer needs, the pump waits
+//! for it as long as enough is queued on the endpoint ([`OutputOptions::underrun_floor`]); below that the rest of
+//! the transfer is silence. Old audio is never sent twice.
 //!
 //! The order of things on the device follows the USB Audio specifications and what DACs tolerate: claim, alternate
 //! setting 0, clock (UAC2), alternate setting, endpoint rate (UAC1), volume, then data. The clock is never touched
@@ -38,6 +39,9 @@ pub struct OutputOptions {
     /// Transfers queued on the endpoint at any time. Together with `transfer_micros` this is how long the feeding
     /// thread may be held up before the DAC runs dry, and also the delay between a sample and its sound.
     pub transfers_in_flight: usize,
+    /// While more transfers than this are still queued, a source that has nothing ready is waited for instead of
+    /// being covered with silence: a late producer only becomes an audible underrun once the queue has run this low.
+    pub underrun_floor: usize,
     /// Take the audio interfaces away from the kernel's driver (and so from Android's audio system). Without it the
     /// claim fails on any phone that has already set the DAC up.
     pub detach_kernel_driver: bool,
@@ -54,6 +58,7 @@ impl Default for OutputOptions {
         Self {
             transfer_micros: 4000,
             transfers_in_flight: 12,
+            underrun_floor: 6,
             detach_kernel_driver: true,
             reattach_kernel_driver: true,
             widest: false,
@@ -78,7 +83,8 @@ pub struct Stats {
     pub frames_played: u64,
     /// Frames of silence sent (before the start, while paused, and in underruns).
     pub silence_frames: u64,
-    /// Frames of the song queued on the endpoint and not yet reported as sent.
+    /// Frames of the song taken from the source and not yet reported as sent (queued on the endpoint, or waiting in
+    /// a transfer that is still being filled).
     pub frames_in_flight: u64,
     /// Frames of the song that were queued and thrown away by a flush.
     pub frames_discarded: u64,
@@ -123,9 +129,13 @@ struct Active {
     packer: Packer,
     volume: std::result::Result<HardwareVolume, Error>,
     packets_per_transfer: usize,
+    /// The transfer being built: its packet lengths (empty when none is laid out yet), its size in frames, and how
+    /// many frames of the song are packed into `wire_buf` so far.
+    lengths: Vec<u32>,
+    transfer_frames: usize,
+    filled_frames: usize,
     wire_buf: Vec<u8>,
     source_buf: Vec<u8>,
-    lengths: Vec<u32>,
     in_flight: VecDeque<InFlight>,
     feedback_pending: bool,
     playing: bool,
@@ -309,8 +319,9 @@ impl<T: UsbTransport> UsbOutput<T> {
     /// ([`Error::NoFormat`]). Nothing "close" is ever chosen.
     ///
     /// When the stream is already open on a setting that carries `source` at the same rate, nothing is sent to the
-    /// device and the stream goes on without a gap: that is how two songs of the same rate follow each other. Any
-    /// other change stops the stream first (queued audio is dropped: drain before calling).
+    /// device and the stream goes on without a gap, even in the middle of a transfer: that is how two songs of the
+    /// same rate follow each other (call it when the first song's source has given its last frame, then pump with
+    /// the next song's). Any other change stops the stream first (queued audio is dropped: drain before calling).
     ///
     /// After a change of setting the output sends silence until [`Self::start`].
     pub fn configure(&mut self, source: SourceFormat) -> Result<&ActiveFormat> {
@@ -331,6 +342,9 @@ impl<T: UsbTransport> UsbOutput<T> {
             let mut packer = Packer::new(source.layout(), candidates[0].wire)?;
             packer.set_gain(active.packer.gain().cloned());
             active.packer = packer;
+            // Frames already packed for the transfer being built are in the wire layout, and stay.
+            let transfer_frames = active.packets_per_transfer * candidates[0].capacity_frames as usize;
+            active.source_buf = vec![0; transfer_frames * source.layout().frame_bytes()];
             active.format.source = source;
             active.format.setting = candidates[0].clone();
             active.finished = false;
@@ -406,6 +420,8 @@ impl<T: UsbTransport> UsbOutput<T> {
             wire_buf: vec![0; transfer_frames * setting.wire.frame_bytes()],
             source_buf: vec![0; transfer_frames * source.layout().frame_bytes()],
             lengths: Vec::with_capacity(packets_per_transfer),
+            transfer_frames: 0,
+            filled_frames: 0,
             in_flight: VecDeque::with_capacity(self.options.transfers_in_flight),
             format: ActiveFormat { source, setting, rate_check },
             schedule,
@@ -529,7 +545,8 @@ impl<T: UsbTransport> UsbOutput<T> {
     pub fn stats(&self) -> Stats {
         let mut stats = self.stats;
         if let Some(active) = &self.active {
-            stats.frames_in_flight = active.in_flight.iter().map(|t| t.music_frames).sum();
+            stats.frames_in_flight =
+                active.in_flight.iter().map(|t| t.music_frames).sum::<u64>() + active.filled_frames as u64;
             (stats.feedback_reports, stats.feedback_ignored) = active.schedule.feedback_counts();
         }
         stats
@@ -550,42 +567,52 @@ impl<T: UsbTransport> UsbOutput<T> {
         let source_frame = active.format.source.layout().frame_bytes();
 
         while !active.finished && active.in_flight.len() < options.transfers_in_flight {
-            active.lengths.clear();
-            let mut total_frames = 0usize;
-            for _ in 0..active.packets_per_transfer {
-                let frames = active.schedule.next_packet() as usize;
-                active.lengths.push((frames * wire_frame) as u32);
-                total_frames += frames;
-            }
-            let wire = &mut active.wire_buf[..total_frames * wire_frame];
-            let mut music_frames = 0;
-            if active.playing {
-                let want = &mut active.source_buf[..total_frames * source_frame];
-                let read = source.read(want);
-                let got = read.min(want.len()) / source_frame * source_frame;
-                music_frames = active.packer.pack(&want[..got], wire);
-                if music_frames < total_frames {
-                    if source.ended() {
-                        active.finished = true;
-                    } else {
-                        stats.underruns += 1;
-                        stats.underrun_frames += (total_frames - music_frames) as u64;
-                    }
+            if active.lengths.is_empty() {
+                // Lay the next transfer out: the packet sizes are fixed now, whenever it gets filled.
+                active.transfer_frames = 0;
+                for _ in 0..active.packets_per_transfer {
+                    let frames = active.schedule.next_packet() as usize;
+                    active.lengths.push((frames * wire_frame) as u32);
+                    active.transfer_frames += frames;
                 }
             }
-            // Whatever the song did not fill is silence, written now: this buffer held the previous transfer.
-            wire[music_frames * wire_frame..].fill(0);
-            if active.finished && music_frames == 0 {
-                break;
+            let total = active.transfer_frames;
+            if active.playing && active.filled_frames < total {
+                let want = &mut active.source_buf[..(total - active.filled_frames) * source_frame];
+                let read = source.read(want);
+                let got = read.min(want.len()) / source_frame * source_frame;
+                let room = &mut active.wire_buf[active.filled_frames * wire_frame..total * wire_frame];
+                active.filled_frames += active.packer.pack(&want[..got], room);
+            }
+            if active.filled_frames < total {
+                if active.playing {
+                    if source.ended() {
+                        active.finished = true;
+                        if active.filled_frames == 0 {
+                            break;
+                        }
+                    } else if active.in_flight.len() > options.underrun_floor {
+                        // The producer is late and the endpoint still has plenty queued: wait for it, the frames
+                        // packed so far keep their place.
+                        break;
+                    } else {
+                        stats.underruns += 1;
+                        stats.underrun_frames += (total - active.filled_frames) as u64;
+                    }
+                }
+                // Whatever the song did not fill is silence, written now: this buffer held an earlier transfer.
+                active.wire_buf[active.filled_frames * wire_frame..total * wire_frame].fill(0);
             }
             let tag = *next_tag;
             *next_tag += 1;
-            transport.submit_iso_out(endpoint, wire, &active.lengths, tag)?;
+            transport.submit_iso_out(endpoint, &active.wire_buf[..total * wire_frame], &active.lengths, tag)?;
             active.in_flight.push_back(InFlight {
                 tag,
-                music_frames: music_frames as u64,
-                total_frames: total_frames as u64,
+                music_frames: active.filled_frames as u64,
+                total_frames: total as u64,
             });
+            active.filled_frames = 0;
+            active.lengths.clear();
         }
 
         if let Some(feedback) = active.format.setting.feedback
@@ -644,6 +671,9 @@ impl<T: UsbTransport> UsbOutput<T> {
             }
         }
         active.in_flight.clear();
+        stats.frames_discarded += active.filled_frames as u64;
+        active.filled_frames = 0;
+        active.lengths.clear();
         active.feedback_pending = false;
         active.finished = false;
         active.failed_packets_in_a_row = 0;

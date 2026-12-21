@@ -1,0 +1,733 @@
+//! The whole driver against the in-memory DAC: open, pick a format, set the clock, stream, and check what arrived.
+
+mod support;
+
+use stash_usbaudio::clock::RateCheck;
+use stash_usbaudio::error::{Error, TransportError};
+use stash_usbaudio::fake::{Event, FakeDevice};
+use stash_usbaudio::format::SourceFormat;
+use stash_usbaudio::output::{OutputOptions, PcmSource, SpeedSource, UsbOutput};
+use stash_usbaudio::transport::{Setup, Speed};
+use stash_usbaudio::volume::{self, StartVolume};
+use std::time::Duration;
+use support::{MemorySource, song_bytes, uac1_dongle, uac2_dac};
+
+const ALL_RATES: [u32; 8] = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000];
+const OUT: u8 = 0x01;
+const NO_WAIT: Duration = Duration::ZERO;
+
+fn song(rate: u32, bits: u8, channels: u8) -> SourceFormat {
+    SourceFormat { sample_rate: rate, bits, channels }
+}
+
+/// No fade-in, so the bytes on the wire can be compared with the song from its first sample.
+fn no_ramp() -> OutputOptions {
+    OutputOptions { ramp_ms: 0, ..OutputOptions::default() }
+}
+
+fn uac2(options: OutputOptions) -> UsbOutput<FakeDevice> {
+    let raw = uac2_dac(true);
+    let device = FakeDevice::new(&raw).with_clock(41, &ALL_RATES, 48000);
+    UsbOutput::open(device, &raw, options).unwrap()
+}
+
+/// Pumps until the source has drained. Returns the number of pump calls.
+fn play_out(output: &mut UsbOutput<FakeDevice>, source: &mut dyn PcmSource) -> usize {
+    for calls in 1..100_000 {
+        if output.pump(source, NO_WAIT).unwrap().drained {
+            return calls;
+        }
+    }
+    panic!("the output never drained");
+}
+
+/// The hardware start every test uses unless it is about the start itself: the DAC at -20 dB.
+const QUIET: StartVolume = StartVolume::Hardware { level: -20 * volume::DB };
+
+#[test]
+fn every_byte_of_a_cd_song_arrives_unchanged_on_a_uac2_dac() {
+    let mut output = uac2(no_ramp());
+    let format = output.configure(song(44100, 16, 2)).unwrap().clone();
+    assert_eq!((format.setting.interface, format.setting.alt_setting), (1, 1));
+    assert_eq!(format.setting.padding_bits, 0);
+    assert_eq!(format.rate_check, RateCheck::Confirmed);
+    assert_eq!(output.transport().clock_rate(41), 44100);
+    assert_eq!(output.speed(), (Speed::High, SpeedSource::Reported));
+
+    // Three seconds of song, and a tail that does not fill a transfer.
+    let data = song_bytes(44100 * 4 * 3 + 4 * 37);
+    let mut source = MemorySource::new(data.clone());
+    output.start(QUIET).unwrap();
+    play_out(&mut output, &mut source);
+
+    let received = output.transport().received(OUT);
+    assert_eq!(&received[..data.len()], &data[..], "the song, byte for byte");
+    assert!(received[data.len()..].iter().all(|b| *b == 0), "then silence to the end of the last transfer");
+    assert!(received.len() - data.len() < 4 * 6 * 32, "and no more than one transfer of it");
+
+    // 44.1 kHz in 125 µs packets: 5 or 6 frames each.
+    let sizes = output.transport().packet_sizes(OUT);
+    assert!(sizes.iter().all(|s| *s == 20 || *s == 24));
+    assert_eq!(sizes.iter().sum::<usize>(), received.len());
+
+    let stats = output.stats();
+    assert_eq!(stats.frames_played, data.len() as u64 / 4);
+    assert_eq!((stats.underruns, stats.lost_packets, stats.frames_in_flight), (0, 0, 0));
+    assert!(output.transport().violations.is_empty(), "{:?}", output.transport().violations);
+    assert!(output.is_bit_perfect());
+}
+
+#[test]
+fn the_device_is_set_up_in_the_order_dacs_need() {
+    let mut output = uac2(no_ramp());
+    output.configure(song(96000, 24, 2)).unwrap();
+    let events = &output.transport().events;
+    let position = |wanted: &dyn Fn(&Event) -> bool| {
+        events.iter().position(wanted).unwrap_or_else(|| panic!("missing event in {events:?}"))
+    };
+    let claim_control = position(&|e| *e == Event::Claim { interface: 0, detach: true });
+    let claim_stream = position(&|e| *e == Event::Claim { interface: 1, detach: true });
+    let idle = position(&|e| *e == Event::SetAlt { interface: 1, alt: 0 });
+    // SET CUR of the sampling frequency (control selector 1) on clock source 41 of interface 0: 96000 Hz.
+    let set_rate = position(&|e| {
+        *e == Event::ControlOut(
+            Setup { request_type: 0x21, request: 0x01, value: 0x0100, index: 41 << 8 },
+            96000u32.to_le_bytes().to_vec(),
+        )
+    });
+    let open = position(&|e| *e == Event::SetAlt { interface: 1, alt: 2 });
+    assert!(claim_control < claim_stream && claim_stream < idle && idle < set_rate && set_rate < open, "{events:?}");
+    // The clock was asked for its rates (RANGE) before anything was chosen, and read back after it was set.
+    let range = position(&|e| matches!(e, Event::ControlIn(s) if s.request == 0x02 && s.index == 41 << 8));
+    assert!(range < idle);
+    let read_back = events[set_rate..open]
+        .iter()
+        .any(|e| matches!(e, Event::ControlIn(s) if s.request == 0x01 && s.value == 0x0100 && s.index == 41 << 8));
+    assert!(read_back, "{events:?}");
+    assert!(!events.iter().any(|e| matches!(e, Event::SubmitOut { .. })), "nothing is sent before the first pump");
+}
+
+#[test]
+fn every_rate_and_width_plays_bit_exact_at_high_speed() {
+    for rate in ALL_RATES {
+        for bits in [16u8, 24, 32] {
+            let mut output = uac2(no_ramp());
+            let format = output.configure(song(rate, bits, 2)).unwrap().clone();
+            assert_eq!(format.setting.wire.bit_resolution, bits, "{rate} Hz {bits}-bit");
+            let frame = bits as usize / 8 * 2;
+            let data = song_bytes(rate as usize / 10 * frame + frame * 3);
+            let mut source = MemorySource::new(data.clone());
+            output.start(QUIET).unwrap();
+            play_out(&mut output, &mut source);
+            let received = output.transport().received(OUT);
+            assert_eq!(&received[..data.len()], &data[..], "{rate} Hz {bits}-bit");
+            assert!(received[data.len()..].iter().all(|b| *b == 0));
+            assert_eq!(output.transport().clock_rate(41), rate);
+            assert_eq!(output.stats().frames_played, (data.len() / frame) as u64);
+        }
+    }
+}
+
+#[test]
+fn a_16_bit_song_on_the_widest_setting_is_the_same_samples_over_zero_bytes() {
+    let mut output = uac2(OutputOptions { widest: true, ..no_ramp() });
+    let format = output.configure(song(48000, 16, 2)).unwrap().clone();
+    assert_eq!((format.setting.alt_setting, format.setting.padding_bits), (3, 16));
+    let data = song_bytes(48000 * 4 / 5);
+    let mut source = MemorySource::new(data.clone());
+    output.start(QUIET).unwrap();
+    play_out(&mut output, &mut source);
+    let received = output.transport().received(OUT);
+    for (sample, slot) in data.chunks_exact(2).zip(received.chunks_exact(4)) {
+        assert_eq!(slot, [0, 0, sample[0], sample[1]]);
+    }
+    assert!(output.is_bit_perfect());
+}
+
+#[test]
+fn a_rate_the_dac_lacks_is_refused_and_the_dac_is_left_alone() {
+    let raw = uac2_dac(true);
+    let device = FakeDevice::new(&raw).with_clock(41, &[44100, 48000, 96000], 48000);
+    let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+    let error = output.configure(song(88200, 24, 2)).unwrap_err();
+    let Error::NoFormat(no) = &error else { panic!("{error:?}") };
+    assert_eq!(no.refused.len(), 3);
+    assert!(error.to_string().contains("rate not offered (offers 44100/48000/96000 Hz)"), "{error}");
+    // No stream was opened, and the clock is where it was.
+    assert_eq!(output.transport().alt_setting(1), 0);
+    assert_eq!(output.transport().clock_rate(41), 48000);
+    assert!(!output.transport().events.iter().any(|e| matches!(e, Event::ControlOut(..))));
+    assert!(output.format().is_none());
+    // A rate it does have still works afterwards.
+    assert!(output.configure(song(96000, 24, 2)).is_ok());
+}
+
+#[test]
+fn a_clock_that_takes_a_rate_and_does_not_change_is_caught_by_the_read_back() {
+    let raw = uac2_dac(true);
+    let mut device = FakeDevice::new(&raw);
+    // The clock lists nothing (RANGE stalls) and swallows any SET CUR.
+    device.clock_mut(41).ranges.clear();
+    device.clock_mut(41).ignores_unlisted = true;
+    let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+    let error = output.configure(song(44100, 16, 2)).unwrap_err();
+    assert_eq!(error, Error::Clock("clock source 41 was set to 44100 Hz and reports 48000 Hz".into()));
+    assert_eq!(output.transport().alt_setting(1), 0, "no stream at the wrong rate");
+    // The rate it is at needs no trust: it reads back.
+    assert_eq!(output.configure(song(48000, 16, 2)).unwrap().rate_check, RateCheck::Confirmed);
+}
+
+#[test]
+fn songs_of_the_same_rate_follow_each_other_without_touching_the_device() {
+    let mut output = uac2(no_ramp());
+    // The host finishes one transfer per pump, so the endpoint's queue stays filled, as on a real bus.
+    output.transport_mut().completions_per_reap = 1;
+    output.configure(song(44100, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    // A length that ends in the middle of a transfer, and of a packet.
+    let first = song_bytes(44100 * 4 + 4 * 3);
+    let mut source = MemorySource::new(first.clone());
+    source.ends = false;
+    while source.remaining() > 0 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    // The first song's source is empty and has not ended: the output waits, it does not fill in silence.
+    output.pump(&mut source, NO_WAIT).unwrap();
+    assert_eq!(output.stats().underruns, 0);
+    let events_before = output.transport().events.iter().filter(|e| !matches!(e, Event::SubmitOut { .. } | Event::SubmitIn { .. })).count();
+
+    // The next song: same format. Nothing is sent to the device, and the stream goes on.
+    output.configure(song(44100, 16, 2)).unwrap();
+    let second: Vec<u8> = song_bytes(44100 * 4).into_iter().rev().collect();
+    let mut source = MemorySource::new(second.clone());
+    play_out(&mut output, &mut source);
+    let events_after = output.transport().events.iter().filter(|e| !matches!(e, Event::SubmitOut { .. } | Event::SubmitIn { .. })).count();
+    assert_eq!(events_before, events_after);
+
+    let received = output.transport().received(OUT);
+    let joined: Vec<u8> = first.iter().chain(&second).copied().collect();
+    assert_eq!(&received[..joined.len()], &joined[..], "one song runs into the next with not a byte between");
+    assert_eq!(output.stats().frames_played, 2 * 44100 + 3);
+    assert_eq!(output.stats().underruns, 0);
+}
+
+#[test]
+fn a_song_of_another_width_at_the_same_rate_keeps_the_stream_when_the_setting_holds_it() {
+    let mut output = uac2(no_ramp());
+    output.transport_mut().completions_per_reap = 1;
+    // A 24-bit song first: the stream is on the 24-bit setting.
+    output.configure(song(96000, 24, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let first = song_bytes(96000 / 10 * 6 + 6 * 5);
+    let mut source = MemorySource::new(first.clone());
+    source.ends = false;
+    while source.remaining() > 0 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    // A 16-bit song at the same rate stays on it, padded; no SET_INTERFACE in between.
+    let format = output.configure(song(96000, 16, 2)).unwrap().clone();
+    assert_eq!((format.setting.alt_setting, format.setting.padding_bits), (2, 8));
+    let second = song_bytes(96000 / 10 * 4);
+    let mut source = MemorySource::new(second.clone());
+    play_out(&mut output, &mut source);
+    let set_alts = output.transport().events.iter().filter(|e| matches!(e, Event::SetAlt { .. })).count();
+    assert_eq!(set_alts, 2, "alt 0, then alt 2, once");
+    let received = output.transport().received(OUT);
+    assert_eq!(&received[..first.len()], &first[..]);
+    for (sample, slot) in second.chunks_exact(2).zip(received[first.len()..].chunks_exact(3)) {
+        assert_eq!(slot, [0, sample[0], sample[1]]);
+    }
+}
+
+#[test]
+fn a_change_of_rate_closes_the_stream_before_the_clock_moves() {
+    let mut output = uac2(no_ramp());
+    output.configure(song(44100, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let mut source = MemorySource::new(song_bytes(44100 * 4 / 2));
+    play_out(&mut output, &mut source);
+
+    output.configure(song(96000, 24, 2)).unwrap();
+    assert_eq!(output.transport().clock_rate(41), 96000);
+    assert_eq!(output.transport().alt_setting(1), 2);
+    assert!(output.transport().violations.is_empty(), "{:?}", output.transport().violations);
+    // A new stream starts silent: it needs its own start.
+    let data = song_bytes(96000 * 6 / 4);
+    let mut source = MemorySource::new(data.clone());
+    let before = output.transport().received(OUT).len();
+    output.pump(&mut source, NO_WAIT).unwrap();
+    assert_eq!(source.position, 0, "nothing is pulled from the song before start");
+    assert!(output.transport().received(OUT)[before..].iter().all(|b| *b == 0));
+    assert!(!output.is_bit_perfect());
+    output.flush().unwrap();
+    let before = output.transport().received(OUT).len();
+    output.start(QUIET).unwrap();
+    play_out(&mut output, &mut source);
+    assert_eq!(&output.transport().received(OUT)[before..before + data.len()], &data[..]);
+    // The position counts from the new song.
+    assert_eq!(output.stats().frames_played, data.len() as u64 / 6);
+}
+
+#[test]
+fn an_asynchronous_dac_is_followed_through_its_feedback_and_its_buffer_stays_level() {
+    // The DAC's crystal is 300 ppm fast: it plays 44113.23 frames a second.
+    let run = |feedback_works: bool| {
+        let mut output = uac2(no_ramp());
+        output.transport_mut().set_device_rate_millihz(44_113_230);
+        if !feedback_works {
+            output.transport_mut().feedback_override = Some(vec![0, 0, 0, 0]);
+        }
+        output.configure(song(44100, 16, 2)).unwrap();
+        output.start(QUIET).unwrap();
+        // Two minutes of song.
+        let mut source = MemorySource::new(song_bytes(44100 * 4 * 120));
+        play_out(&mut output, &mut source);
+        let fifo = output.transport().fifo_range_frames();
+        (fifo, output.stats(), output.device_rate_millihz().unwrap())
+    };
+
+    let ((low, high), stats, rate) = run(true);
+    assert!(stats.feedback_reports > 1000, "{stats:?}");
+    assert!((44_113_000..=44_113_230).contains(&rate), "{rate}");
+    // The DAC's buffer never moves by more than the transfers sent before the first report, plus rounding.
+    assert!(low > -40 && high < 40, "buffer drifted between {low} and {high} frames");
+
+    // Without feedback the host sends 44100 a second and the DAC runs dry by 13 frames every second.
+    let ((low, _), stats, rate) = run(false);
+    assert_eq!(stats.feedback_reports, 0);
+    assert_eq!(rate, 44_100_000);
+    assert!(low < -1500, "{low}");
+}
+
+#[test]
+fn the_song_is_bit_exact_while_following_feedback() {
+    let mut output = uac2(no_ramp());
+    output.transport_mut().set_device_rate_millihz(47_990_400); // 200 ppm slow
+    output.configure(song(48000, 24, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let data = song_bytes(48000 * 6 * 5);
+    let mut source = MemorySource::new(data.clone());
+    play_out(&mut output, &mut source);
+    assert_eq!(&output.transport().received(OUT)[..data.len()], &data[..]);
+    // Feedback changes how the frames are spread over packets, never the frames.
+    let sizes = output.transport().packet_sizes(OUT);
+    assert!(sizes.iter().any(|s| *s == 30), "some packets carry five frames instead of six");
+    assert!(sizes.iter().all(|s| *s == 30 || *s == 36));
+}
+
+#[test]
+fn an_underrun_is_silence_and_never_old_audio() {
+    let mut output = uac2(no_ramp());
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let data = song_bytes(48000 * 4);
+    let mut source = MemorySource::new(data.clone());
+    // A producer that delivers in dribs and drabs, and sometimes nothing at all.
+    source.chunk = 4 * 50;
+    let mut calls = 0;
+    loop {
+        calls += 1;
+        if calls % 7 == 0 {
+            source.starve = 3;
+        }
+        if output.pump(&mut source, NO_WAIT).unwrap().drained {
+            break;
+        }
+    }
+    let stats = output.stats();
+    assert!(stats.underruns > 100 && stats.underrun_frames > 0, "{stats:?}");
+    assert_eq!(stats.frames_played, 48000);
+    // The song has no zero byte, silence is all zero: what is left after dropping the zeros must be the song, each
+    // byte once and in order. A repeated or stale buffer would show up here.
+    let received = output.transport().received(OUT);
+    let music: Vec<u8> = received.iter().copied().filter(|b| *b != 0).collect();
+    assert_eq!(music, data);
+    assert_eq!(received.len() as u64, (stats.frames_played + stats.silence_frames) * 4);
+    // And frames were never split: every run of silence is whole frames, starting on a frame boundary.
+    assert!(received.chunks_exact(4).all(|f| f.iter().all(|b| *b == 0) || f.iter().all(|b| *b != 0)));
+}
+
+#[test]
+fn pause_sends_silence_and_resume_goes_on_where_the_song_was() {
+    let mut output = uac2(no_ramp());
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let data = song_bytes(48000 * 4);
+    let mut source = MemorySource::new(data.clone());
+    for _ in 0..10 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    output.pause();
+    let pulled = source.position;
+    for _ in 0..50 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    assert_eq!(source.position, pulled, "a paused output pulls nothing");
+    assert!(!output.is_bit_perfect());
+    let silence = output.stats().silence_frames;
+    assert!(silence > 0);
+    output.resume().unwrap();
+    play_out(&mut output, &mut source);
+    let received = output.transport().received(OUT);
+    let music: Vec<u8> = received.iter().copied().filter(|b| *b != 0).collect();
+    assert_eq!(music, data);
+    assert_eq!(output.stats().frames_played, 48000);
+}
+
+#[test]
+fn a_flush_drops_what_is_queued_and_accounts_for_every_frame() {
+    let mut output = uac2(no_ramp());
+    // The host finishes one transfer per pump: the rest stays queued, as on a real bus.
+    output.transport_mut().completions_per_reap = 1;
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let mut source = MemorySource::new(song_bytes(48000 * 4));
+    for _ in 0..20 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    let before = output.stats();
+    assert!(before.frames_in_flight > 0);
+    assert_eq!(before.frames_played + before.frames_in_flight, source.position as u64 / 4);
+
+    let dropped = output.flush().unwrap();
+    let after = output.stats();
+    assert_eq!(dropped, before.frames_in_flight);
+    assert_eq!(after.frames_in_flight, 0);
+    assert_eq!(after.frames_played, before.frames_played, "dropped frames were not played");
+    assert_eq!(after.frames_played + after.frames_discarded, source.position as u64 / 4);
+    assert_eq!(output.transport().received(OUT).len() as u64, after.frames_played * 4);
+    // It plays on afterwards.
+    output.transport_mut().completions_per_reap = usize::MAX;
+    play_out(&mut output, &mut source);
+    assert_eq!(output.stats().frames_played + dropped, 48000);
+}
+
+#[test]
+fn a_lost_packet_is_a_gap_and_the_song_goes_on() {
+    let mut output = uac2(no_ramp());
+    output.transport_mut().fail_out_packet(1000);
+    output.transport_mut().fail_out_packet(1001);
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let data = song_bytes(48000 * 4);
+    let mut source = MemorySource::new(data.clone());
+    play_out(&mut output, &mut source);
+    let stats = output.stats();
+    assert_eq!(stats.lost_packets, 2);
+    assert_eq!(stats.frames_played, 48000, "the position moves on over the gap");
+    // Two packets of six frames are missing from the wire, and nothing else.
+    let received = output.transport().received(OUT);
+    let cut = 1000 * 24;
+    assert_eq!(&received[..cut], &data[..cut]);
+    assert_eq!(&received[cut..data.len() - 48], &data[cut + 48..]);
+}
+
+#[test]
+fn an_unplugged_dac_ends_the_output_with_an_error_and_closing_is_safe() {
+    let mut output = uac2(no_ramp());
+    output.transport_mut().disconnect_at_out_packet(5000);
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let mut source = MemorySource::new(song_bytes(48000 * 4 * 2));
+    let error = (0..10_000).find_map(|_| output.pump(&mut source, NO_WAIT).err()).expect("the unplug is noticed");
+    assert_eq!(error, Error::Transport(TransportError::Disconnected));
+    assert_eq!(output.transport().received(OUT).len(), 5000 * 24);
+    // Everything afterwards fails the same way or does nothing; none of it panics.
+    assert!(output.pump(&mut source, NO_WAIT).is_err());
+    assert!(output.set_hardware_volume(-30 * volume::DB).is_err());
+    output.close();
+    output.close();
+}
+
+#[test]
+fn a_dac_that_takes_no_packets_at_all_is_reported() {
+    let mut output = uac2(no_ramp());
+    for packet in 0..20_000 {
+        output.transport_mut().fail_out_packet(packet);
+    }
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let mut source = MemorySource::new(song_bytes(48000 * 4 * 3));
+    let error = (0..10_000).find_map(|_| output.pump(&mut source, NO_WAIT).err()).expect("the dead stream is noticed");
+    assert_eq!(error, Error::Stream("the DAC has taken no audio for a second".into()));
+    // One second of packets were tried, not three.
+    assert!((8000..9000).contains(&output.transport().out_packets_seen()), "{}", output.transport().out_packets_seen());
+}
+
+#[test]
+fn closing_gives_the_dac_back_to_the_kernel() {
+    let mut output = uac2(no_ramp());
+    assert!(!output.transport().kernel_holds(0), "open took the control interface from the kernel driver");
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let mut source = MemorySource::new(song_bytes(48000));
+    source.ends = false;
+    for _ in 0..5 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    output.close();
+    let device = output.transport();
+    assert_eq!(device.alt_setting(1), 0, "the stream is closed");
+    assert!(!device.is_claimed(0) && !device.is_claimed(1));
+    assert!(device.kernel_holds(0), "the kernel's driver was asked back");
+    assert!(device.violations.is_empty(), "{:?}", device.violations);
+    assert_eq!(device.events.last(), Some(&Event::Release { interface: 0, reattach: true }));
+    assert!(output.configure(song(48000, 16, 2)).is_err());
+}
+
+#[test]
+fn without_detaching_the_kernel_driver_the_dac_cannot_be_opened() {
+    let raw = uac2_dac(true);
+    let options = OutputOptions { detach_kernel_driver: false, ..OutputOptions::default() };
+    let result = UsbOutput::open(FakeDevice::new(&raw), &raw, options);
+    assert!(matches!(result, Err(Error::Transport(TransportError::Busy))));
+}
+
+// ---- volume and the safety rule ----
+
+#[test]
+fn the_first_start_puts_a_dac_with_volume_control_at_the_ceiling_before_any_sample() {
+    let mut output = uac2(OutputOptions::default());
+    output.configure(song(44100, 16, 2)).unwrap();
+    let facts = output.safety().unwrap();
+    assert!(facts.hardware_volume && facts.hardware_mute);
+    assert_eq!(facts.range_db, Some((-127.0, 0.0)));
+    assert_eq!(facts.level_at_open_db, Some(0.0), "Android left the DAC at full volume");
+    let first = output.first_start().unwrap();
+    assert_eq!(first, StartVolume::Hardware { level: volume::FIRST_START_CEILING });
+
+    output.start(first).unwrap();
+    assert_eq!(output.transport().volume(10, 0).current, -40 * 256);
+    assert_eq!(output.hardware_volume().unwrap().current(), -40 * 256);
+    // The volume was set before the first packet of the song left.
+    let events = &output.transport().events;
+    assert!(!events.iter().any(|e| matches!(e, Event::SubmitOut { .. })));
+
+    // The fade-in is the only stretch that is not bit-perfect.
+    let data = song_bytes(44100 * 4);
+    let mut source = MemorySource::new(data.clone());
+    assert!(!output.is_bit_perfect());
+    play_out(&mut output, &mut source);
+    assert!(output.is_bit_perfect());
+    let received = output.transport().received(OUT);
+    let ramp_bytes = 44100 * volume::RAMP_MS as usize / 1000 * 4;
+    assert_ne!(&received[..ramp_bytes], &data[..ramp_bytes]);
+    assert_eq!(&received[ramp_bytes + 4..data.len()], &data[ramp_bytes + 4..]);
+    // It rises from nothing.
+    let first_sample = i16::from_le_bytes([received[0], received[1]]);
+    assert_eq!(first_sample, 0);
+}
+
+#[test]
+fn a_dac_already_quieter_than_the_ceiling_is_not_made_louder() {
+    let mut output = uac2(OutputOptions::default());
+    output.transport_mut().volume_mut(10, 0).current = -60 * 256;
+    output.configure(song(44100, 16, 2)).unwrap();
+    assert_eq!(output.first_start().unwrap(), StartVolume::Hardware { level: -60 * 256 });
+}
+
+#[test]
+fn full_scale_needs_the_users_word_and_a_refused_start_sends_no_song() {
+    let mut output = uac2(no_ramp());
+    output.configure(song(44100, 16, 2)).unwrap();
+    let refused = output.start(StartVolume::FullScale { user_accepted: false }).unwrap_err();
+    assert!(matches!(refused, Error::Safety(_)), "{refused:?}");
+    let mut source = MemorySource::new(song_bytes(44100 * 4));
+    for _ in 0..20 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    assert_eq!(source.position, 0);
+    assert!(output.transport().received(OUT).iter().all(|b| *b == 0));
+    assert_eq!(output.transport().volume(10, 0).current, 0, "and the DAC's volume was not touched");
+    // With the user's word it plays, and leaves the DAC's volume alone.
+    output.flush().unwrap();
+    output.start(StartVolume::FullScale { user_accepted: true }).unwrap();
+    play_out(&mut output, &mut source);
+    assert_eq!(output.stats().frames_played, 44100);
+    assert_eq!(output.transport().volume(10, 0).current, 0);
+}
+
+#[test]
+fn a_dac_without_volume_control_starts_at_a_low_software_gain_flagged_not_bit_perfect() {
+    let raw = uac2_dac(false);
+    let device = FakeDevice::new(&raw).with_clock(41, &ALL_RATES, 48000);
+    let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+    output.configure(song(48000, 16, 2)).unwrap();
+    let facts = output.safety().unwrap();
+    assert!(!facts.hardware_volume);
+    assert!(facts.why_not.is_some());
+    assert!(output.hardware_volume().is_none());
+
+    let first = output.first_start().unwrap();
+    assert_eq!(first, StartVolume::Software { gain_db: volume::FIRST_START_SOFTWARE_DB });
+    // The hardware route does not exist, and 0 dB is full scale by another name.
+    assert!(matches!(output.start(StartVolume::Hardware { level: -40 * 256 }), Err(Error::Safety(_))));
+    assert!(matches!(output.start(StartVolume::Software { gain_db: 0.0 }), Err(Error::Safety(_))));
+    assert!(matches!(output.start(StartVolume::Software { gain_db: 3.0 }), Err(Error::Safety(_))));
+
+    output.start(first).unwrap();
+    // A full-scale square wave: every sample arrives 30 dB down (a factor of 0.0316), within the dither.
+    let data: Vec<u8> = (0..48000).flat_map(|i| if i % 2 == 0 { 30000i16 } else { -30000 }.to_le_bytes()).collect();
+    let mut source = MemorySource::new(data);
+    play_out(&mut output, &mut source);
+    assert!(!output.is_bit_perfect());
+    let received = output.transport().received(OUT);
+    for (i, sample) in received.chunks_exact(2).take(48000).enumerate() {
+        let value = i16::from_le_bytes([sample[0], sample[1]]) as i32;
+        let expected = if i % 2 == 0 { 949 } else { -949 };
+        assert!((value - expected).abs() <= 2, "sample {i}: {value}");
+    }
+
+    // The user turns it up: still software, still flagged, until it reaches 0 dB.
+    output.set_software_gain(-6.0, 0).unwrap();
+    assert!(matches!(output.set_software_gain(1.0, 0), Err(Error::Safety(_))));
+}
+
+#[test]
+fn a_dac_that_does_not_take_the_volume_it_is_given_does_not_play() {
+    let mut output = uac2(no_ramp());
+    output.configure(song(44100, 16, 2)).unwrap();
+    // The control answers, and stays at 0 dB whatever it is told.
+    output.transport_mut().volume_mut(10, 0).min = 0;
+    output.transport_mut().volume_mut(10, 0).max = 0;
+    let error = output.start(StartVolume::Hardware { level: -40 * 256 }).unwrap_err();
+    assert_eq!(error, Error::Volume("the DAC was set to -40.0 dB and reports 0.0 dB".into()));
+    let mut source = MemorySource::new(song_bytes(44100 * 4));
+    for _ in 0..20 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    assert_eq!(source.position, 0, "not one sample of the song was sent");
+}
+
+#[test]
+fn hardware_volume_follows_requests_within_its_range_and_steps() {
+    let mut output = uac2(no_ramp());
+    output.configure(song(44100, 16, 2)).unwrap();
+    // 1 dB steps: -20.5 dB goes down to -21, never up to -20.
+    assert_eq!(output.set_hardware_volume(-20 * 256 - 128).unwrap(), -21 * 256);
+    assert_eq!(output.set_hardware_volume(i16::MIN).unwrap(), -127 * 256);
+    assert_eq!(output.set_hardware_volume(10 * 256).unwrap(), 0, "no gain above 0 dB");
+    output.set_hardware_mute(true).unwrap();
+    assert!(output.transport().volume(10, 0).muted);
+    output.set_hardware_mute(false).unwrap();
+    assert!(!output.transport().volume(10, 0).muted);
+}
+
+// ---- UAC1 and full speed ----
+
+fn uac1() -> UsbOutput<FakeDevice> {
+    let raw = uac1_dongle();
+    UsbOutput::open(FakeDevice::new(&raw).full_speed(), &raw, no_ramp()).unwrap()
+}
+
+#[test]
+fn a_full_speed_uac1_dongle_gets_44_and_45_frame_packets_and_the_song_unchanged() {
+    let mut output = uac1();
+    assert_eq!(output.speed(), (Speed::Full, SpeedSource::Reported));
+    let format = output.configure(song(44100, 16, 2)).unwrap().clone();
+    assert_eq!((format.setting.alt_setting, format.rate_check), (1, RateCheck::Confirmed));
+    assert_eq!(output.transport().endpoint_rate(OUT), Some(44100));
+    // UAC1: the setting is selected first, then the rate is set on its endpoint.
+    let events = &output.transport().events;
+    let open = events.iter().position(|e| *e == Event::SetAlt { interface: 1, alt: 1 }).unwrap();
+    let set_rate = events
+        .iter()
+        .position(|e| {
+            *e == Event::ControlOut(
+                Setup { request_type: 0x22, request: 0x01, value: 0x0100, index: 0x01 },
+                vec![0x44, 0xac, 0x00],
+            )
+        })
+        .unwrap();
+    assert!(open < set_rate);
+
+    // Per-channel volume and no master: both channels are set.
+    let facts = output.safety().unwrap();
+    assert!(facts.hardware_volume);
+    output.start(output.first_start().unwrap()).unwrap();
+    assert_eq!(output.transport().volume(2, 1).current, -40 * 256);
+    assert_eq!(output.transport().volume(2, 2).current, -40 * 256);
+
+    let data = song_bytes(44100 * 4 * 2);
+    let mut source = MemorySource::new(data.clone());
+    play_out(&mut output, &mut source);
+    assert_eq!(&output.transport().received(OUT)[..data.len()], &data[..]);
+    let sizes = output.transport().packet_sizes(OUT);
+    let cycle = [176, 176, 176, 176, 176, 176, 176, 176, 176, 180];
+    assert!(sizes.chunks_exact(10).all(|c| c == cycle), "{:?}", &sizes[..20]);
+}
+
+#[test]
+fn a_uac1_song_that_only_the_other_setting_carries_goes_there() {
+    let mut output = uac1();
+    let format = output.configure(song(96000, 24, 2)).unwrap().clone();
+    assert_eq!(format.setting.alt_setting, 2);
+    assert_eq!(output.transport().endpoint_rate(OUT), Some(96000));
+    // 44.1 kHz in 24 bits: no setting has both.
+    let error = output.configure(song(44100, 24, 2)).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "no setting of this DAC carries 2 ch 24-bit 44100 Hz unchanged: \
+         interface 1 setting 1 (2 ch 16-bit): only 16-bit; \
+         interface 1 setting 2 (2 ch 24-bit): rate not offered (offers 48000/96000 Hz)"
+    );
+}
+
+#[test]
+fn a_uac1_endpoint_that_will_not_say_its_rate_is_reported_as_unconfirmed() {
+    let raw = uac1_dongle();
+    let mut device = FakeDevice::new(&raw).full_speed();
+    device.endpoint_rate_readable = false;
+    let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+    assert_eq!(output.configure(song(48000, 16, 2)).unwrap().rate_check, RateCheck::SetNotReadBack);
+    assert_eq!(output.transport().endpoint_rate(OUT), Some(48000));
+}
+
+#[test]
+fn the_speed_is_worked_out_when_the_host_will_not_tell() {
+    // An old kernel: no speed from the host. The DAC answers a device qualifier request, so it is at high speed.
+    let raw = uac2_dac(true);
+    let mut device = FakeDevice::new(&raw).with_clock(41, &ALL_RATES, 48000);
+    device.reported_speed = None;
+    let mut output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+    assert_eq!(output.speed(), (Speed::High, SpeedSource::Inferred));
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let mut source = MemorySource::new(song_bytes(48000 * 4 / 10));
+    play_out(&mut output, &mut source);
+    assert!(output.transport().packet_sizes(OUT).iter().all(|s| *s == 24), "six frames every microframe");
+
+    // A USB 1.1 dongle is at full speed without asking.
+    let raw = uac1_dongle();
+    let mut device = FakeDevice::new(&raw).full_speed();
+    device.reported_speed = None;
+    let output = UsbOutput::open(device, &raw, no_ramp()).unwrap();
+    assert_eq!(output.speed(), (Speed::Full, SpeedSource::Inferred));
+}
+
+#[test]
+fn the_settings_of_a_dac_can_be_listed_for_a_settings_screen() {
+    let mut output = uac2(no_ramp());
+    let settings = output.settings();
+    assert_eq!(settings.len(), 3);
+    assert_eq!(settings.iter().map(|s| s.bit_resolution).collect::<Vec<_>>(), [16, 24, 32]);
+    assert!(settings.iter().all(|s| s.rates == ALL_RATES && s.has_feedback && s.channels == 2));
+    let mut output = uac1();
+    let settings = output.settings();
+    assert_eq!(settings[0].rates, [44100, 48000]);
+    assert_eq!(settings[1].rates, [48000, 96000]);
+}
+
+#[test]
+fn calls_out_of_order_are_errors_and_not_panics() {
+    let mut output = uac2(no_ramp());
+    let mut source = MemorySource::new(song_bytes(400));
+    assert!(matches!(output.pump(&mut source, NO_WAIT), Err(Error::State(_))));
+    assert!(matches!(output.start(QUIET), Err(Error::State(_))));
+    assert!(matches!(output.resume(), Err(Error::State(_))));
+    assert!(matches!(output.safety(), Err(Error::State(_))));
+    assert_eq!(output.flush().unwrap(), 0);
+    output.stop().unwrap();
+    output.configure(song(48000, 16, 2)).unwrap();
+    assert!(matches!(output.resume(), Err(Error::State(_))), "resume before any start");
+}
