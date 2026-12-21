@@ -1,0 +1,615 @@
+//! One opened DAC, as the app drives it: everything the JNI layer offers, in plain Rust, over any transport. On a
+//! phone the transport is usbfs; in the tests here it is the core's in-memory DAC.
+//!
+//! HEARING SAFETY. The driver bypasses Android's volume, so what is sent is what the DAC plays. This layer has ONE
+//! way to start playing, [`Session::start_first`]: the core's first-start rule (`StartVolume::first`: the DAC's own
+//! volume at -40 dB or lower, else software gain at -30 dB), checked once more here by [`quiet_enough`] before
+//! anything is started. There is no call that starts at full scale, none that sets a level, and none that raises
+//! one. A caller that needs more (a level the user chose) gets it when the app has a place to keep such a choice,
+//! not before.
+
+use crate::report;
+use crate::ring::Ring;
+use crate::trace::{SharedTrace, Traced, lock};
+use stash_usbaudio::error::{Error, TransportError};
+use stash_usbaudio::format::SourceFormat;
+use stash_usbaudio::output::{OutputOptions, PcmSource, UsbOutput};
+use stash_usbaudio::transport::UsbTransport;
+use stash_usbaudio::volume::{self, StartVolume};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// What went wrong, for the app: a kind it can act on and a text for a log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fail {
+    pub kind: &'static str,
+    pub message: String,
+}
+
+impl Fail {
+    pub fn new(kind: &'static str, message: impl Into<String>) -> Self {
+        Self { kind, message: message.into() }
+    }
+
+    fn closed() -> Self {
+        Self::new("closed", "the USB audio device is closed")
+    }
+}
+
+impl From<Error> for Fail {
+    fn from(e: Error) -> Self {
+        let kind = match &e {
+            Error::Descriptor(_) => "descriptor",
+            Error::Transport(TransportError::Disconnected) => "disconnected",
+            Error::Transport(_) => "transport",
+            Error::NoPlayback(_) => "no_playback",
+            Error::NoFormat(_) => "no_format",
+            Error::Clock(_) => "clock",
+            Error::Volume(_) => "volume",
+            Error::Safety(_) => "safety",
+            Error::Unsupported(_) => "unsupported",
+            Error::Stream(_) => "stream",
+            Error::State(_) => "state",
+        };
+        Self::new(kind, e.to_string())
+    }
+}
+
+/// Where each number of the statistics array sits. `UsbAudioStats.kt` reads the array by these positions.
+pub mod stat {
+    /// Frames of the song the host reports as sent, since the last configure.
+    pub const FRAMES_PLAYED: usize = 0;
+    pub const SILENCE_FRAMES: usize = 1;
+    pub const FRAMES_IN_FLIGHT: usize = 2;
+    pub const FRAMES_DISCARDED: usize = 3;
+    pub const UNDERRUNS: usize = 4;
+    pub const UNDERRUN_FRAMES: usize = 5;
+    /// Packets the driver counts as lost (failed or short).
+    pub const LOST_PACKETS: usize = 6;
+    pub const TRANSFERS_COMPLETED: usize = 7;
+    pub const FEEDBACK_REPORTS: usize = 8;
+    pub const FEEDBACK_IGNORED: usize = 9;
+    /// The rate the DAC says it runs at, in millihertz; -1 before a format is set.
+    pub const DEVICE_RATE_MILLIHZ: usize = 10;
+    /// Packets that went through, since the device was opened.
+    pub const PACKETS_OK: usize = 11;
+    /// Packets that came back with an error status, since the device was opened.
+    pub const PACKETS_FAILED: usize = 12;
+    /// Transfers that came back with an error of their own, plus submissions the host refused.
+    pub const TRANSFER_ERRORS: usize = 13;
+    /// The most recent error status of a packet or transfer (a negative errno); 0 when there was none.
+    pub const LAST_ERROR_STATUS: usize = 14;
+    /// The last feedback report as it came off the bus (little-endian); -1 when there was none.
+    pub const LAST_FEEDBACK_RAW: usize = 15;
+    /// Bytes written and not yet taken by the pump.
+    pub const QUEUED_BYTES: usize = 16;
+    /// 1 while every sample reaches the DAC unchanged.
+    pub const BIT_PERFECT: usize = 17;
+    pub const LEN: usize = 18;
+}
+
+pub type StatsArray = [i64; stat::LEN];
+
+/// What other threads reach without waiting for the pump: the queue the song is written into, and the last
+/// statistics the pump published.
+pub struct Shared {
+    pub ring: Mutex<Ring>,
+    pub stats: Mutex<StatsArray>,
+}
+
+impl Shared {
+    pub fn new() -> Arc<Self> {
+        let mut stats = [0; stat::LEN];
+        stats[stat::DEVICE_RATE_MILLIHZ] = -1;
+        stats[stat::LAST_FEEDBACK_RAW] = -1;
+        Arc::new(Self { ring: Mutex::new(Ring::new()), stats: Mutex::new(stats) })
+    }
+
+    /// Queues whole frames of the song; returns the bytes taken (see [`Ring::write`]).
+    pub fn write(&self, data: &[u8]) -> usize {
+        lock(&self.ring).write(data)
+    }
+
+    pub fn end_of_stream(&self) {
+        lock(&self.ring).end();
+    }
+
+    pub fn stats(&self) -> StatsArray {
+        let mut stats = *lock(&self.stats);
+        stats[stat::QUEUED_BYTES] = lock(&self.ring).len() as i64;
+        stats
+    }
+}
+
+struct RingSource<'a>(&'a Shared);
+
+impl PcmSource for RingSource<'_> {
+    fn read(&mut self, dst: &mut [u8]) -> usize {
+        lock(&self.0.ring).read(dst)
+    }
+
+    fn ended(&self) -> bool {
+        lock(&self.0.ring).finished()
+    }
+}
+
+/// The second lock on the first start: whatever the rule in the core returns, nothing louder than the first-start
+/// levels gets past here, and full scale never does.
+pub fn quiet_enough(start: &StartVolume) -> Result<(), Error> {
+    match *start {
+        StartVolume::Hardware { level } if level <= volume::FIRST_START_CEILING => Ok(()),
+        StartVolume::Software { gain_db } if gain_db <= volume::FIRST_START_SOFTWARE_DB => Ok(()),
+        StartVolume::Hardware { level } => Err(Error::Safety(format!(
+            "a first start with the DAC's volume at {:.1} dB is louder than the {:.0} dB allowed",
+            level as f64 / volume::DB as f64,
+            volume::FIRST_START_CEILING as f64 / volume::DB as f64
+        ))),
+        StartVolume::Software { gain_db } => Err(Error::Safety(format!(
+            "a first start with software gain at {gain_db:.1} dB is louder than the {:.0} dB allowed",
+            volume::FIRST_START_SOFTWARE_DB
+        ))),
+        StartVolume::FullScale { .. } => Err(Error::Safety("a first start is never at full scale".into())),
+    }
+}
+
+/// How much audio the queue holds, in milliseconds: what a writer can be ahead of the pump.
+const QUEUE_MS: u64 = 250;
+
+pub struct Session<T: UsbTransport> {
+    output: UsbOutput<Traced<T>>,
+    trace: SharedTrace,
+    shared: Arc<Shared>,
+    closed: bool,
+}
+
+impl<T: UsbTransport> Session<T> {
+    /// Takes the DAC over (see `UsbOutput::open`). When that fails, the failure carries what was tried and how
+    /// each step ended.
+    pub fn open(transport: T, raw_descriptors: &[u8], shared: Arc<Shared>) -> Result<Self, Fail> {
+        let (traced, trace) = Traced::new(transport);
+        match UsbOutput::open(traced, raw_descriptors, OutputOptions::default()) {
+            Ok(output) => Ok(Self { output, trace, shared, closed: false }),
+            Err(e) => {
+                let mut fail = Fail::from(e);
+                let lines = lock(&trace).take_lines();
+                if !lines.is_empty() {
+                    fail.message.push_str("\nwhat was done:\n");
+                    fail.message.push_str(&lines.join("\n"));
+                }
+                Err(fail)
+            }
+        }
+    }
+
+    fn open_only(&self) -> Result<(), Fail> {
+        if self.closed { Err(Fail::closed()) } else { Ok(()) }
+    }
+
+    /// The DAC in words (see [`report::describe`]). Asks the device; changes nothing.
+    pub fn describe(&mut self) -> Result<String, Fail> {
+        self.open_only()?;
+        Ok(report::describe(&mut self.output))
+    }
+
+    /// Puts the DAC in a format, or fails with why no setting carries it. Returns what was set and what the DAC
+    /// said about it. The queue is emptied. Nothing plays until [`Self::start_first`].
+    pub fn configure(&mut self, sample_rate: u32, bits: u8, channels: u8) -> Result<String, Fail> {
+        self.open_only()?;
+        let source = SourceFormat { sample_rate, bits, channels };
+        let format = self.output.configure(source)?.clone();
+        let capacity_frames = (sample_rate as u64 * QUEUE_MS / 1000).max(4096) as usize;
+        lock(&self.shared.ring).reset(source.layout().frame_bytes(), capacity_frames);
+        let device_rate = self.output.read_device_rate().map_err(|e| e.to_string());
+        let mut lines = report::format_lines(&format, device_rate);
+        let facts = self.output.safety()?;
+        lines.extend(report::volume_lines(&facts, self.output.hardware_volume()));
+        self.publish();
+        Ok(lines.join("\n"))
+    }
+
+    /// Starts playing what is written, at the level a first use of a DAC must start at, fading in. The only start
+    /// there is (see the module's note on safety). Returns what was done; when it is refused, nothing was played.
+    pub fn start_first(&mut self) -> Result<String, Fail> {
+        self.open_only()?;
+        let start = self.output.first_start()?;
+        quiet_enough(&start)?;
+        self.output.start(start)?;
+        let mut text = format!("started with {}", report::start_text(&start));
+        if let (StartVolume::Hardware { .. }, Some(volume)) = (start, self.output.hardware_volume()) {
+            text.push_str(&format!(
+                "; the DAC reports {:.1} dB (it was at {:.1} dB)",
+                volume.current() as f64 / volume::DB as f64,
+                volume.at_open() as f64 / volume::DB as f64
+            ));
+        }
+        text.push_str(&format!("; fade-in {} ms", volume::RAMP_MS));
+        Ok(text)
+    }
+
+    /// Feeds the endpoint from the queue and collects what the host has finished, waiting up to `wait` (see
+    /// `UsbOutput::pump`). True once the end of the stream was marked and its last frame has been sent.
+    pub fn pump(&mut self, wait: Duration) -> Result<bool, Fail> {
+        self.open_only()?;
+        let shared = self.shared.clone();
+        let result = self.output.pump(&mut RingSource(&shared), wait);
+        self.publish();
+        Ok(result?.drained)
+    }
+
+    /// Silence instead of the song, with the stream kept running.
+    pub fn pause(&mut self) -> Result<(), Fail> {
+        self.open_only()?;
+        self.output.pause();
+        Ok(())
+    }
+
+    /// Plays on after a pause, at the level it was at, fading in.
+    pub fn resume(&mut self) -> Result<(), Fail> {
+        self.open_only()?;
+        Ok(self.output.resume()?)
+    }
+
+    /// Drops what is queued, here and on the endpoint (a seek). Returns the frames of the song dropped from the
+    /// endpoint.
+    pub fn flush(&mut self) -> Result<u64, Fail> {
+        self.open_only()?;
+        lock(&self.shared.ring).clear();
+        let dropped = self.output.flush();
+        self.publish();
+        Ok(dropped?)
+    }
+
+    /// Stops the stream; the DAC stays taken. [`Self::configure`] opens a stream again.
+    pub fn stop(&mut self) -> Result<(), Fail> {
+        self.open_only()?;
+        let stopped = self.output.stop();
+        lock(&self.shared.ring).clear();
+        self.publish();
+        Ok(stopped?)
+    }
+
+    /// The lines logged since the last call, and the isochronous counters once anything was streamed.
+    pub fn trace(&mut self) -> String {
+        let mut log = lock(&self.trace);
+        let mut text = log.take_lines().join("\n");
+        if log.iso.out_transfers_submitted + log.iso.submit_errors > 0 {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(log.iso.summary().trim_end());
+        }
+        text
+    }
+
+    /// Stops, releases every interface and asks the kernel's driver back, which returns the DAC to Android. Safe to
+    /// call twice and on an unplugged device. Returns the log of how it went.
+    pub fn close(&mut self) -> String {
+        if !self.closed {
+            self.closed = true;
+            self.output.close();
+            self.publish();
+        }
+        self.trace()
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    /// Puts the numbers where other threads read them.
+    fn publish(&mut self) {
+        let stats = self.output.stats();
+        let iso = lock(&self.trace).iso.clone();
+        let mut out = [0i64; stat::LEN];
+        out[stat::FRAMES_PLAYED] = stats.frames_played as i64;
+        out[stat::SILENCE_FRAMES] = stats.silence_frames as i64;
+        out[stat::FRAMES_IN_FLIGHT] = stats.frames_in_flight as i64;
+        out[stat::FRAMES_DISCARDED] = stats.frames_discarded as i64;
+        out[stat::UNDERRUNS] = stats.underruns as i64;
+        out[stat::UNDERRUN_FRAMES] = stats.underrun_frames as i64;
+        out[stat::LOST_PACKETS] = stats.lost_packets as i64;
+        out[stat::TRANSFERS_COMPLETED] = stats.transfers_completed as i64;
+        out[stat::FEEDBACK_REPORTS] = stats.feedback_reports as i64;
+        out[stat::FEEDBACK_IGNORED] = stats.feedback_ignored as i64;
+        out[stat::DEVICE_RATE_MILLIHZ] = self.output.device_rate_millihz().map_or(-1, |r| r as i64);
+        out[stat::PACKETS_OK] = iso.out_packets_ok as i64;
+        out[stat::PACKETS_FAILED] = iso.out_packets_failed as i64;
+        out[stat::TRANSFER_ERRORS] = (iso.out_transfers_failed + iso.submit_errors) as i64;
+        out[stat::LAST_ERROR_STATUS] = iso.last_status as i64;
+        out[stat::LAST_FEEDBACK_RAW] = iso.last_feedback_raw().map_or(-1, |r| r as i64);
+        out[stat::BIT_PERFECT] = self.output.is_bit_perfect() as i64;
+        *lock(&self.shared.stats) = out;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::support::{song_bytes, uac1_dongle, uac2_dac};
+    use stash_usbaudio::fake::{FakeDevice, FakeVolume};
+
+    const RATES: [u32; 4] = [44100, 48000, 88200, 96000];
+    const OUT: u8 = 0x01;
+
+    fn session(device: FakeDevice, raw: &[u8]) -> (Session<FakeDevice>, Arc<Shared>) {
+        let shared = Shared::new();
+        (Session::open(device, raw, shared.clone()).unwrap(), shared)
+    }
+
+    fn uac2(with_volume: bool) -> (Session<FakeDevice>, Arc<Shared>) {
+        let raw = uac2_dac(with_volume);
+        session(FakeDevice::new(&raw).with_clock(41, &RATES, 48000), &raw)
+    }
+
+    fn fake(session: &Session<FakeDevice>) -> &FakeDevice {
+        session.output.transport().inner()
+    }
+
+    /// Writes all of `song` and pumps until the output has drained, as a writer thread and a pump thread would.
+    fn play(session: &mut Session<FakeDevice>, shared: &Shared, song: &[u8]) {
+        let mut written = 0;
+        for _ in 0..1_000_000 {
+            if written < song.len() {
+                written += shared.write(&song[written..]);
+                if written == song.len() {
+                    shared.end_of_stream();
+                }
+            }
+            if session.pump(Duration::ZERO).unwrap() {
+                return;
+            }
+        }
+        panic!("the output never drained");
+    }
+
+    /// The loudest 16-bit sample in what the DAC received.
+    fn peak_16(received: &[u8]) -> i32 {
+        received.chunks_exact(2).map(|s| (i16::from_le_bytes([s[0], s[1]]) as i32).abs()).max().unwrap_or(0)
+    }
+
+    /// A full-scale 16-bit square wave: the loudest thing a song can be.
+    fn full_scale(frames: usize) -> Vec<u8> {
+        (0..frames * 2).flat_map(|i| if i / 2 % 64 < 32 { i16::MAX } else { i16::MIN }.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn the_only_start_puts_a_dac_with_a_volume_control_at_minus_40_db_before_any_sample() {
+        let (mut session, shared) = uac2(true);
+        let configured = session.configure(44100, 16, 2).unwrap();
+        assert!(configured.contains("hardware volume: yes"), "{configured}");
+        assert!(configured.contains("a first start uses: the DAC's own volume at -40.0 dB"), "{configured}");
+        assert!(configured.contains("rate read back from the DAC: 44100 Hz (as asked)"), "{configured}");
+        assert_eq!(fake(&session).volume(10, 0).current, 0, "the DAC was found at 0 dB, as Android leaves it");
+
+        let started = session.start_first().unwrap();
+        assert_eq!(
+            started,
+            "started with the DAC's own volume at -40.0 dB, samples unchanged; \
+             the DAC reports -40.0 dB (it was at 0.0 dB); fade-in 50 ms"
+        );
+        assert_eq!(fake(&session).volume(10, 0).current, -40 * 256);
+        assert_eq!(fake(&session).out_packets_seen(), 0, "the volume was down before one packet went out");
+
+        let song = full_scale(44100);
+        play(&mut session, &shared, &song);
+        let stats = shared.stats();
+        assert_eq!(stats[stat::FRAMES_PLAYED], 44100);
+        assert_eq!(stats[stat::UNDERRUNS], 0);
+        assert_eq!(fake(&session).volume(10, 0).current, -40 * 256, "and nothing raised it since");
+    }
+
+    #[test]
+    fn the_only_start_on_a_dac_without_a_volume_control_is_software_gain_at_minus_30_db() {
+        let (mut session, shared) = uac2(false);
+        let configured = session.configure(48000, 16, 2).unwrap();
+        assert!(configured.contains("hardware volume: no"), "{configured}");
+        let started = session.start_first().unwrap();
+        assert_eq!(started, "started with software gain at -30.0 dB (not bit-perfect); fade-in 50 ms");
+
+        play(&mut session, &shared, &full_scale(48000));
+        // -30 dB of full scale is 32767 * 10^(-30/20) = 1036: not one sample on the wire is above that.
+        let peak = peak_16(fake(&session).received(OUT));
+        assert!((1000..=1037).contains(&peak), "the loudest sample sent was {peak}");
+        assert_eq!(shared.stats()[stat::BIT_PERFECT], 0);
+    }
+
+    #[test]
+    fn a_volume_control_that_cannot_reach_minus_40_db_is_not_trusted_with_a_first_start() {
+        let raw = uac2_dac(true);
+        let mut device = FakeDevice::new(&raw).with_clock(41, &RATES, 48000);
+        *device.volume_mut(10, 0) = FakeVolume { min: -20 * 256, max: 0, res: 256, current: 0, muted: false };
+        let (mut session, shared) = session(device, &raw);
+        session.configure(48000, 16, 2).unwrap();
+        assert!(session.start_first().unwrap().starts_with("started with software gain at -30.0 dB"));
+        play(&mut session, &shared, &full_scale(4800));
+        assert!(peak_16(fake(&session).received(OUT)) <= 1037);
+        assert_eq!(fake(&session).volume(10, 0).current, 0, "its volume control was left alone");
+    }
+
+    #[test]
+    fn a_uac1_dongle_starts_the_same_way() {
+        let raw = uac1_dongle();
+        let (mut session, shared) = session(FakeDevice::new(&raw).full_speed(), &raw);
+        let configured = session.configure(44100, 16, 2).unwrap();
+        assert!(configured.contains("UAC1"), "{configured}");
+        assert!(session.start_first().unwrap().contains("the DAC's own volume at -40.0 dB"));
+        // Per-channel volume: both channels are down.
+        assert_eq!(fake(&session).volume(2, 1).current, -40 * 256);
+        assert_eq!(fake(&session).volume(2, 2).current, -40 * 256);
+        play(&mut session, &shared, &song_bytes(44100 * 4 / 2));
+        assert_eq!(shared.stats()[stat::FRAMES_PLAYED], 22050);
+    }
+
+    #[test]
+    fn nothing_louder_than_a_first_start_gets_past_the_second_lock() {
+        let db = |d: i16| d * volume::DB;
+        for quiet in [
+            StartVolume::Hardware { level: db(-40) },
+            StartVolume::Hardware { level: db(-127) },
+            StartVolume::Hardware { level: volume::SILENCE },
+            StartVolume::Software { gain_db: -30.0 },
+            StartVolume::Software { gain_db: -96.0 },
+        ] {
+            assert_eq!(quiet_enough(&quiet), Ok(()), "{quiet:?}");
+        }
+        for loud in [
+            StartVolume::Hardware { level: db(-40) + 1 },
+            StartVolume::Hardware { level: db(-20) },
+            StartVolume::Hardware { level: 0 },
+            StartVolume::Hardware { level: i16::MAX },
+            StartVolume::Software { gain_db: -29.9 },
+            StartVolume::Software { gain_db: 0.0 },
+            StartVolume::Software { gain_db: 6.0 },
+            StartVolume::Software { gain_db: f64::NAN },
+            StartVolume::FullScale { user_accepted: false },
+            StartVolume::FullScale { user_accepted: true },
+        ] {
+            assert!(matches!(quiet_enough(&loud), Err(Error::Safety(_))), "{loud:?}");
+        }
+    }
+
+    #[test]
+    fn a_dac_that_does_not_take_its_volume_plays_nothing() {
+        let raw = uac2_dac(true);
+        let mut device = FakeDevice::new(&raw).with_clock(41, &RATES, 48000);
+        // Its quietest level is -10 dB while it claims a range down to -127 dB.
+        device.volume_mut(10, 0).min = -127 * 256;
+        let (mut session, shared) = session(device, &raw);
+        session.configure(48000, 16, 2).unwrap();
+        // The DAC now ignores what it is told and stays at 0 dB.
+        session.output.transport_mut().inner_mut().volume_mut(10, 0).min = 0;
+        session.output.transport_mut().inner_mut().volume_mut(10, 0).max = 0;
+        let refused = session.start_first().unwrap_err();
+        assert!(refused.kind == "volume" || refused.kind == "safety", "{refused:?}");
+        // Pumping after a refused start sends silence only.
+        shared.write(&full_scale(4800));
+        for _ in 0..200 {
+            session.pump(Duration::ZERO).unwrap();
+        }
+        assert_eq!(peak_16(fake(&session).received(OUT)), 0);
+        assert_eq!(shared.stats()[stat::FRAMES_PLAYED], 0);
+    }
+
+    #[test]
+    fn a_format_the_dac_lacks_is_refused_with_the_reason_and_nothing_starts() {
+        let raw = uac2_dac(true);
+        let (mut session, _) = session(FakeDevice::new(&raw).with_clock(41, &[48000], 48000), &raw);
+        let refused = session.configure(44100, 16, 2).unwrap_err();
+        assert_eq!(refused.kind, "no_format");
+        assert!(refused.message.contains("rate not offered (offers 48000 Hz)"), "{}", refused.message);
+        assert_eq!(session.start_first().unwrap_err().kind, "state");
+        assert_eq!(session.pump(Duration::ZERO).unwrap_err().kind, "state");
+        assert_eq!(fake(&session).out_packets_seen(), 0);
+    }
+
+    #[test]
+    fn an_unplug_mid_song_ends_the_pump_with_a_reason_and_closing_is_safe() {
+        let raw = uac2_dac(true);
+        let mut device = FakeDevice::new(&raw).with_clock(41, &RATES, 48000);
+        device.disconnect_at_out_packet(3000);
+        let (mut session, shared) = session(device, &raw);
+        session.configure(48000, 16, 2).unwrap();
+        session.start_first().unwrap();
+        let song = song_bytes(48000 * 4);
+        let mut written = 0;
+        let mut ended = None;
+        for _ in 0..1_000_000 {
+            written += shared.write(&song[written..]);
+            if let Err(fail) = session.pump(Duration::ZERO) {
+                ended = Some(fail);
+                break;
+            }
+        }
+        let fail = ended.expect("the pump ends when the DAC is gone");
+        assert_eq!(fail.kind, "disconnected");
+        assert_eq!(fail.message, "the USB device is gone");
+        assert!(shared.stats()[stat::FRAMES_PLAYED] > 0);
+        let report = session.close();
+        assert!(report.contains("iso out:"), "{report}");
+        assert!(session.is_closed());
+        // Closed is closed: every call says so, none panics, and closing again is nothing.
+        assert_eq!(session.pump(Duration::ZERO).unwrap_err().kind, "closed");
+        assert_eq!(session.configure(48000, 16, 2).unwrap_err().kind, "closed");
+        assert_eq!(session.start_first().unwrap_err().kind, "closed");
+        assert_eq!(session.describe().unwrap_err().kind, "closed");
+        assert_eq!(session.stop().unwrap_err().kind, "closed");
+        assert_eq!(session.close(), "");
+    }
+
+    #[test]
+    fn closing_hands_the_dac_back_and_the_report_says_how() {
+        let (mut session, shared) = uac2(true);
+        assert!(fake(&session).is_claimed(0) && !fake(&session).kernel_holds(0));
+        session.configure(96000, 24, 2).unwrap();
+        session.start_first().unwrap();
+        shared.write(&song_bytes(96000 * 6 / 10));
+        for _ in 0..50 {
+            session.pump(Duration::ZERO).unwrap();
+        }
+        session.stop().unwrap();
+        assert_eq!(fake(&session).alt_setting(1), 0, "the stream is closed");
+        let report = session.close();
+        assert!(report.contains("release interface 1 -> ok"), "{report}");
+        assert!(report.contains("release interface 0 (asking the kernel's driver back) -> ok"), "{report}");
+        assert!(fake(&session).kernel_holds(0), "the kernel's driver has the DAC again");
+        assert!(!fake(&session).is_claimed(0) && !fake(&session).is_claimed(1));
+    }
+
+    #[test]
+    fn an_open_that_fails_says_what_was_tried() {
+        let raw = uac2_dac(true);
+        let mut device = FakeDevice::new(&raw);
+        device.unplug();
+        let Err(fail) = Session::open(device, &raw, Shared::new()) else { panic!("an unplugged DAC opened") };
+        assert_eq!(fail.kind, "disconnected");
+        assert!(fail.message.contains("what was done:"), "{}", fail.message);
+        assert!(fail.message.contains("control in  type 0x80 request 0x08"), "{}", fail.message);
+
+        let Err(fail) = Session::open(FakeDevice::new(&raw), &[1, 2, 3], Shared::new()) else { panic!() };
+        assert_eq!(fail.kind, "descriptor");
+    }
+
+    #[test]
+    fn pause_flush_and_the_published_numbers() {
+        let (mut session, shared) = uac2(true);
+        assert_eq!(shared.stats()[stat::DEVICE_RATE_MILLIHZ], -1);
+        assert_eq!(session.resume().unwrap_err().kind, "state");
+        session.configure(48000, 16, 2).unwrap();
+        assert_eq!(shared.stats()[stat::DEVICE_RATE_MILLIHZ], 48_000_000);
+        session.start_first().unwrap();
+        let song = song_bytes(48000 * 4);
+        let mut written = shared.write(&song);
+        assert!(written > 0 && written < song.len(), "the queue takes a quarter of a second");
+        assert_eq!(shared.stats()[stat::QUEUED_BYTES], written as i64);
+        for _ in 0..40 {
+            session.pump(Duration::ZERO).unwrap();
+            written += shared.write(&song[written..]);
+        }
+        let stats = shared.stats();
+        assert!(stats[stat::FRAMES_PLAYED] > 0 && stats[stat::PACKETS_OK] > 0, "{stats:?}");
+        assert_eq!((stats[stat::PACKETS_FAILED], stats[stat::TRANSFER_ERRORS], stats[stat::LAST_ERROR_STATUS]), (0, 0, 0));
+        assert!(stats[stat::LAST_FEEDBACK_RAW] > 0, "the fake DAC reports its rate: {stats:?}");
+
+        session.pause().unwrap();
+        session.resume().unwrap();
+        let dropped = session.flush().unwrap();
+        assert!(dropped > 0);
+        let stats = shared.stats();
+        assert_eq!(stats[stat::QUEUED_BYTES], 0, "a flush empties the queue too");
+        assert_eq!(stats[stat::FRAMES_DISCARDED], dropped as i64);
+        assert_eq!(stats[stat::FRAMES_IN_FLIGHT], 0);
+    }
+
+    #[test]
+    fn the_description_comes_through_the_session_and_leaves_the_dac_alone() {
+        let (mut session, _) = uac2(true);
+        let text = session.describe().unwrap();
+        assert!(text.contains("== playback settings =="), "{text}");
+        assert_eq!(fake(&session).clock_rate(41), 48000, "describing sets no clock");
+        assert_eq!(fake(&session).volume(10, 0).current, 0, "and no volume");
+        assert_eq!(fake(&session).alt_setting(1), 0);
+        let trace = session.trace();
+        assert!(trace.contains("claim interface 0"), "{trace}");
+        assert!(!trace.contains("control out"), "describing only asks: {trace}");
+    }
+}
