@@ -20,10 +20,11 @@ class SignalPathExplainerTest {
         reason: MixerDecision.Reason? = MixerDecision.Reason.MODE_STANDARD,
         mixerFormat: SampleFormat? = null,
         miss: BitPerfectMiss? = null,
+        offered: List<Int> = emptyList(),
     ) = OutputPathState(
         sampleRate = rate, channelCount = 2, decodedFormat = SampleFormat.FLOAT, trackFormat = track,
         mixer = mixer, mixerSampleRate = mixerRate, mixerFormat = mixerFormat, device = device, mode = mode,
-        bitPerfectMiss = miss, sharedReason = reason,
+        bitPerfectMiss = miss, sharedReason = reason, offeredRates = offered,
     )
 
     /** Match mode on a USB DAC at the source's own rate. */
@@ -91,6 +92,33 @@ class SignalPathExplainerTest {
         // The sheet is the only place resampling is told (the quality line carries no badge for it).
         assertThat(android.detail).startsWith("Resampled to 48 kHz")
         assertThat(android.detail).contains("turn on Hi-Res USB output")
+    }
+
+    @Test fun `a rate the phone leaves out is the phone's doing, never the DAC's`() {
+        val cd = SourceFormat("FLAC", lossless = true, sampleRate = 44_100, bitsPerSample = 16, channelCount = 2)
+        fun android(o: OutputPathState) =
+            SignalPathExplainer.explain(cd, o, dspActive = false)!!.stages.first { it.title == "Android" }.detail
+
+        val cut = out(
+            rate = 44_100, mode = HiResOutputMode.BIT_PERFECT, reason = MixerDecision.Reason.RATE_NOT_OFFERED,
+            offered = listOf(48_000, 88_200, 96_000),
+        )
+        assertThat(android(cut)).isEqualTo(
+            "Resampled to 48 kHz (this phone doesn't offer 44.1 kHz for this DAC; it offers 48, 88.2, 96 kHz)",
+        )
+        assertThat(android(cut)).doesNotContain("your DAC doesn't")
+
+        val nothing = out(rate = 44_100, mode = HiResOutputMode.BIT_PERFECT, reason = MixerDecision.Reason.NOTHING_OFFERED)
+        assertThat(android(nothing))
+            .isEqualTo("Resampled to 48 kHz (this phone gives apps no control of the DAC's sample rate)")
+
+        val refused = out(rate = 44_100, mode = HiResOutputMode.BIT_PERFECT, reason = MixerDecision.Reason.REJECTED)
+        assertThat(android(refused)).isEqualTo("Resampled to 48 kHz (Android refused 44.1 kHz on this DAC)")
+
+        val onlyBitPerfect = out(rate = 44_100, mode = HiResOutputMode.MATCH_RATE, reason = MixerDecision.Reason.BIT_PERFECT_ONLY_AT_RATE)
+        assertThat(android(onlyBitPerfect)).isEqualTo(
+            "Resampled to 48 kHz (at 44.1 kHz this phone offers only bit-perfect, which this song can't have right now)",
+        )
     }
 
     @Test fun `matched USB mixer with a hi-res source is hi-res, not resampled`() {

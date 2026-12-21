@@ -33,6 +33,7 @@ enum class MixerPath {
  * @property bitPerfectMiss bit-perfect was asked for and the output fell back
  *   to rate matching, and why.
  * @property sharedReason why the mixer was left shared, for the explanation line.
+ * @property offeredRates the rates the phone offers for this DAC, when the song's is not among them.
  */
 data class OutputPathState(
     val sampleRate: Int,
@@ -46,6 +47,7 @@ data class OutputPathState(
     val mode: HiResOutputMode,
     val bitPerfectMiss: BitPerfectMiss? = null,
     val sharedReason: MixerDecision.Reason? = null,
+    val offeredRates: List<Int> = emptyList(),
     /** The reference (A4, Hz) this stream is actually retuned to, or null when it isn't. */
     val tuningHz: Float? = null,
 )
@@ -268,6 +270,7 @@ object SignalPathExplainer {
 
     private fun missNote(miss: BitPerfectMiss): String = when (miss) {
         BitPerfectMiss.NOT_OFFERED -> "bit-perfect not offered at this rate"
+        BitPerfectMiss.REFUSED -> "Android refused bit-perfect at this rate"
         BitPerfectMiss.SPEED -> "bit-perfect needs 1x speed"
         BitPerfectMiss.TUNING -> "bit-perfect needs standard tuning"
         BitPerfectMiss.EQUALIZER -> "bit-perfect is off for the equalizer"
@@ -277,8 +280,20 @@ object SignalPathExplainer {
     /** "Retuned to A = 432 Hz". */
     private fun retunedTo(hz: Float): String = "Retuned to A = ${TuningMath.number(hz)} Hz"
 
+    /**
+     * Why Android resamples this song. The list of rates is the phone's own for the DAC, not the DAC's:
+     * a rate missing from it says nothing about the DAC, so the phone is named, never the DAC.
+     */
     private fun sharedHint(o: OutputPathState): String = when (o.sharedReason) {
-        MixerDecision.Reason.RATE_UNSUPPORTED_BY_DAC -> " (your DAC doesn't offer ${khz(o.sampleRate)})"
+        MixerDecision.Reason.NOTHING_OFFERED ->
+            " (this phone gives apps no control of the DAC's sample rate)"
+        MixerDecision.Reason.RATE_NOT_OFFERED ->
+            " (this phone doesn't offer ${khz(o.sampleRate)} for this DAC" +
+                (if (o.offeredRates.isEmpty()) "" else "; it offers ${rates(o.offeredRates)}") + ")"
+        MixerDecision.Reason.BIT_PERFECT_ONLY_AT_RATE ->
+            " (at ${khz(o.sampleRate)} this phone offers only bit-perfect, which this song can't have right now)"
+        MixerDecision.Reason.REJECTED ->
+            if (o.device?.kind == OutputDeviceKind.USB) " (Android refused ${khz(o.sampleRate)} on this DAC)" else ""
         MixerDecision.Reason.MODE_STANDARD ->
             if (o.device?.kind == OutputDeviceKind.USB) " · turn on Hi-Res USB output to avoid this" else ""
         MixerDecision.Reason.UNSUPPORTED_ANDROID ->
@@ -295,8 +310,11 @@ object SignalPathExplainer {
     }
 
     /** 44100 → "44.1 kHz", 96000 → "96 kHz". */
-    fun khz(hz: Int): String {
-        val k = hz / 1000.0
-        return if (hz % 1000 == 0) "${hz / 1000} kHz" else "${"%.1f".format(java.util.Locale.ROOT, k)} kHz"
-    }
+    fun khz(hz: Int): String = "${khzNumber(hz)} kHz"
+
+    /** [48000, 88200, 96000] → "48, 88.2, 96 kHz". */
+    fun rates(hz: List<Int>): String = hz.joinToString(", ") { khzNumber(it) } + " kHz"
+
+    private fun khzNumber(hz: Int): String =
+        if (hz % 1000 == 0) "${hz / 1000}" else "%.1f".format(java.util.Locale.ROOT, hz / 1000.0)
 }
