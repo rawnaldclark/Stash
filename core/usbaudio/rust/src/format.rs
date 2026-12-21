@@ -112,6 +112,10 @@ pub struct Candidate {
     pub endpoint: DataEndpoint,
     /// The feedback endpoint the packets will follow (asynchronous endpoints only).
     pub feedback: Option<FeedbackEndpoint>,
+    /// An asynchronous endpoint with nothing to follow: no feedback endpoint, and no capture stream that could
+    /// stand in for one. The packets go at the nominal rate and the device has to cope, which is also all the
+    /// Linux driver can do for such a device.
+    pub open_loop: bool,
     pub interval: ServiceInterval,
     /// Frames one packet of the endpoint holds.
     pub capacity_frames: u32,
@@ -141,8 +145,8 @@ pub enum Refusal {
     /// The clock sits behind a clock multiplier.
     ClockMultiplier,
     EndpointTooSmall { holds_frames: u32, needs_frames: u32 },
-    /// An asynchronous endpoint with no feedback endpoint of its own: the device expects the host to take the rate
-    /// from its capture stream (implicit feedback), which this driver does not do.
+    /// An asynchronous endpoint with no feedback endpoint of its own in a function that also captures: the device
+    /// expects the host to take the rate from its capture stream (implicit feedback), which this driver does not do.
     ImplicitFeedback,
     /// Every packet must be of the maximum size: not PCM as this driver sends it.
     MaxPacketsOnly,
@@ -365,11 +369,12 @@ fn judge(
         RateList::Unknown => return Err(Refusal::NoFormat),
     };
 
-    if endpoint.max_packets_only {
-        return Err(Refusal::MaxPacketsOnly);
-    }
     let feedback = match endpoint.sync {
-        SyncType::Asynchronous => Some(alt.feedback_endpoint.ok_or(Refusal::ImplicitFeedback)?),
+        SyncType::Asynchronous => match alt.feedback_endpoint {
+            Some(feedback) => Some(feedback),
+            None if captures(function) => return Err(Refusal::ImplicitFeedback),
+            None => None,
+        },
         // Adaptive and synchronous devices follow the host; a feedback endpoint they list anyway is left alone.
         _ => None,
     };
@@ -384,6 +389,15 @@ fn judge(
     if capacity_frames < needs_frames {
         return Err(Refusal::EndpointTooSmall { holds_frames: capacity_frames, needs_frames });
     }
+    // "Only packets of the maximum size": fine when this rate fills every packet exactly and nothing will ever ask
+    // for another size (48 kHz into a 192-byte endpoint, once a millisecond); otherwise it is not PCM as sent here.
+    let always_full = feedback.is_none()
+        && (source.sample_rate as u64 * interval.eighths_of_ms()).is_multiple_of(8000)
+        && capacity_frames == needs_frames
+        && endpoint.max_packet_bytes() == capacity_frames as usize * wire.frame_bytes();
+    if endpoint.max_packets_only && !always_full {
+        return Err(Refusal::MaxPacketsOnly);
+    }
     Ok(Candidate {
         control_interface: function.control_interface,
         interface,
@@ -394,6 +408,7 @@ fn judge(
         padding_bits: format.bit_resolution - source.bits,
         endpoint,
         feedback,
+        open_loop: endpoint.sync == SyncType::Asynchronous && feedback.is_none(),
         interval,
         capacity_frames,
         terminal_link,
@@ -401,6 +416,15 @@ fn judge(
         rate_evidence,
         single_rate,
     })
+}
+
+/// True when the function has a capture stream (a setting with an isochronous IN data endpoint).
+fn captures(function: &AudioFunction) -> bool {
+    function
+        .streams
+        .iter()
+        .flat_map(|s| &s.alt_settings)
+        .any(|a| a.data_endpoint.as_ref().is_some_and(|e| e.is_in()))
 }
 
 /// Every setting of `config` that carries `source` unchanged, best first; or why none does.
@@ -644,16 +668,26 @@ mod tests {
 
     #[test]
     fn asynchronous_without_a_feedback_endpoint_is_refused_and_adaptive_needs_none() {
-        let implicit = config(UacVersion::V2, vec![alt_v2(1, 2, 2, 16, 1024, false)]);
+        // A function that plays and captures, and whose playback endpoint has no feedback endpoint: the rate is
+        // meant to be taken from the capture stream.
+        let mut capture = alt_v2(1, 2, 2, 16, 1024, false);
+        capture.data_endpoint.as_mut().unwrap().address = 0x82;
+        let mut implicit = config(UacVersion::V2, vec![alt_v2(1, 2, 2, 16, 1024, false)]);
+        implicit.functions[0].streams.push(StreamingInterface { number: 2, alt_settings: vec![capture] });
         let no =
             choose(&implicit, song(48000, 16, 2), Speed::High, &clock(&ALL), Preferences::default()).unwrap_err();
         assert_eq!(no.refused[0].1, Refusal::ImplicitFeedback);
+
+        // With no capture stream there is nothing to follow at all: the setting is taken, open loop.
+        let alone = config(UacVersion::V2, vec![alt_v2(1, 2, 2, 16, 1024, false)]);
+        let c = choose(&alone, song(48000, 16, 2), Speed::High, &clock(&ALL), Preferences::default()).unwrap();
+        assert!(c[0].open_loop && c[0].feedback.is_none());
 
         let mut adaptive = alt_v2(1, 2, 2, 16, 1024, true);
         adaptive.data_endpoint = Some(endpoint(SyncType::Adaptive, 1024, 1));
         let adaptive = config(UacVersion::V2, vec![adaptive]);
         let c = choose(&adaptive, song(48000, 16, 2), Speed::High, &clock(&ALL), Preferences::default()).unwrap();
-        assert!(c[0].feedback.is_none());
+        assert!(c[0].feedback.is_none() && !c[0].open_loop);
     }
 
     #[test]

@@ -518,6 +518,8 @@ pub fn parse(raw: &[u8]) -> Result<UsbDevice, Error> {
     // The endpoint a class-specific endpoint descriptor describes: true when it is the data endpoint of the current
     // alternate setting.
     let mut last_endpoint_is_data = false;
+    // A class endpoint descriptor met before the endpoint it belongs to (some devices order them so).
+    let mut early_class_endpoint: Option<RawDescriptor<'_>> = None;
     let mut seen_device = false;
 
     for d in &descriptors {
@@ -551,6 +553,7 @@ pub fn parse(raw: &[u8]) -> Result<UsbDevice, Error> {
             }
             dt::INTERFACE if d.len() >= 9 => {
                 last_endpoint_is_data = false;
+                early_class_endpoint = None;
                 let Some(config) = device.configurations.last_mut() else {
                     notes.push(format!("interface descriptor at byte {} before any configuration", d.offset));
                     scope = Scope::None;
@@ -575,14 +578,24 @@ pub fn parse(raw: &[u8]) -> Result<UsbDevice, Error> {
                 if let (Scope::Streaming(f, s, a), Some(config)) = (&scope, device.configurations.last_mut()) {
                     let alt = &mut config.functions[*f].streams[*s].alt_settings[*a];
                     last_endpoint_is_data = endpoint(d, alt, &mut notes);
+                    if let (true, Some(early)) = (last_endpoint_is_data, early_class_endpoint.take()) {
+                        notes.push(format!(
+                            "the class endpoint descriptor at byte {} comes before its endpoint {:#04x}",
+                            early.offset,
+                            d.u8(2)
+                        ));
+                        class_endpoint(&early, alt);
+                    }
                 }
             }
             dt::CS_ENDPOINT if d.len() >= 4 && d.u8(2) == 0x01 => {
-                if let (Scope::Streaming(f, s, a), Some(config), true) =
-                    (&scope, device.configurations.last_mut(), last_endpoint_is_data)
-                {
+                if let (Scope::Streaming(f, s, a), Some(config)) = (&scope, device.configurations.last_mut()) {
                     let alt = &mut config.functions[*f].streams[*s].alt_settings[*a];
-                    class_endpoint(d, alt);
+                    if last_endpoint_is_data {
+                        class_endpoint(d, alt);
+                    } else if alt.data_endpoint.is_none() {
+                        early_class_endpoint = Some(*d);
+                    }
                 }
             }
             dt::DEVICE if d.len() >= 18 => {
@@ -875,8 +888,11 @@ fn streaming_descriptor(d: &RawDescriptor<'_>, alt: &mut AltSetting, notes: &mut
             let format = alt.format.get_or_insert_with(empty_format);
             format.format_type = d.u8(5);
             format.raw_format = formats;
+            // The bits of bmFormats mean these encodings in Type I only (in Type III bit 0 is AC-3, and so on).
             // RAW_DATA first: a DSD setting that also sets the PCM bit must not be taken for PCM.
-            format.encoding = if formats & 0x8000_0000 != 0 {
+            format.encoding = if format.format_type != 1 {
+                Encoding::Other
+            } else if formats & 0x8000_0000 != 0 {
                 Encoding::RawData
             } else if formats & 0x1 != 0 {
                 Encoding::Pcm

@@ -8,8 +8,9 @@ use stash_usbaudio::output::PcmSource;
 /// followed by each configuration, which is what Android's `UsbDeviceConnection.getRawDescriptors()` returns.
 ///
 /// lsusb prints every field of every descriptor in wire order, so the bytes can be rebuilt field by field. A field's
-/// width comes from its name (USB's own naming: `b` one byte, `w` two, `t` three, `d` four, `i` and `ba` one, `bcd`
-/// and `id` two) and, for bitmaps (`bm`), from the number of hex digits printed. Every rebuilt descriptor is checked
+/// width comes from its name (USB's own naming: `b` one byte, `w` and `wa` two, `t` three, `d` four, `i` and `ba`
+/// one, `bcd` and `id` two) and, for bitmaps (`bm`), from the number of hex digits printed, or from `bLength` when
+/// lsusb printed the bitmap in decimal. Every rebuilt descriptor is checked
 /// against its own `bLength`, and every configuration against its `wTotalLength`: a field read at the wrong width
 /// or a dump cut short fails here, loudly, and never reaches a parser test as wrong bytes.
 ///
@@ -101,7 +102,8 @@ impl Field {
         };
         let by_digits = hex_digits.map(|d| d.div_ceil(2));
         let (width, flexible) = if name.starts_with("bm") {
-            (by_digits.unwrap_or(1), true)
+            // Printed in hex, the digits give the width. Printed in decimal, bLength has to.
+            (by_digits.unwrap_or(1), by_digits.is_none())
         } else if name.starts_with("id") || name.starts_with('w') {
             (2, false)
         } else if name.starts_with('t') {
@@ -128,7 +130,7 @@ fn split_field(line: &str) -> Option<(String, &str)> {
     let value = tokens.next()?;
     let bare = name.split(['[', '(']).next().unwrap_or("");
     let is_field = bare == "MaxPower"
-        || ["bcd", "bma", "bm", "ba", "id", "b", "w", "i", "t", "d"].iter().any(|prefix| {
+        || ["bcd", "bma", "bm", "ba", "Ba", "id", "wa", "b", "w", "i", "t", "d"].iter().any(|prefix| {
             bare.strip_prefix(prefix).is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase()))
         });
     let is_value = value.starts_with("0x") || value.chars().next().is_some_and(|c| c.is_ascii_digit());

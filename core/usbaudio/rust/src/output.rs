@@ -329,7 +329,13 @@ impl<T: UsbTransport> UsbOutput<T> {
             return Err(Error::State("the output is closed"));
         }
         self.survey_clocks();
-        let keep = self.active.as_ref().map(|a| (a.format.setting.interface, a.format.setting.alt_setting));
+        // Staying on the open setting saves a restart only while the rate stays: a change of rate stops the stream
+        // whatever is chosen, so then the best setting is chosen afresh.
+        let keep = self
+            .active
+            .as_ref()
+            .filter(|a| a.format.source.sample_rate == source.sample_rate)
+            .map(|a| (a.format.setting.interface, a.format.setting.alt_setting));
         let preferences = Preferences { keep, widest: self.options.widest };
         let candidates = format::choose(self.configuration(), source, self.speed, &self.clocks, preferences)
             .map_err(Error::NoFormat)?;

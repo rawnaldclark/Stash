@@ -1,0 +1,9 @@
+Page URL:      https://gist.github.com/hyphop/cecacbd60e91882c55f99587a5767167  (gist "tone 2 usb", file tone2usb.txt)
+Downloaded:    https://gist.githubusercontent.com/hyphop/cecacbd60e91882c55f99587a5767167/raw/3cecef882f7f5b15aabf65fdaeb2d02ee438b618/tone2usb.txt
+Fetched:       2026-12-21
+Posted by:     GitHub user "hyphop", gist created 2021-03-29T03:07:08Z
+Device name:   lsusb: "ID 3353:a002 Khadas Tone2 Pro" (XMOS-based UAC2 DAC)
+Command shown: lsusb -v -d3353:a002   (no root: "Couldn't open device"; trailing "can't get device qualifier / debug
+               descriptor" and "cannot read device status" lines from the gist were left out of the cut)
+Cut:           lines 3-765 of the raw gist file (Bus line .. last endpoint of config 2); no line-ending change needed.
+Licence:       none stated (GitHub gist; GitHub ToS applies)
