@@ -34,6 +34,7 @@ include(":core:auth")
 include(":core:network")
 include(":core:addons")
 include(":core:mornye")
+include(":core:usbaudio")
 
 include(":data:spotify")
 include(":data:ytmusic")
