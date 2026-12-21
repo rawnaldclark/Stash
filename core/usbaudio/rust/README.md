@@ -4,7 +4,8 @@ Stash's own USB audio output: a USB Audio Class 1 and 2 driver in user space. It
 file descriptor of an Android `UsbDeviceConnection`, past Android's mixer, so the DAC gets the song's own sample
 rate and bits.
 
-This crate is the driver core. It is not wired into the app or into Gradle yet.
+This crate is the driver core. `../jni` wraps it for Android and `../README.md` says how the Gradle module, the
+Kotlin wrapper and the debug app's hardware probe fit around it.
 
 ## What is where
 

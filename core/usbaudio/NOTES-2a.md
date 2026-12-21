@@ -32,14 +32,23 @@ Delete this file when 2a is merged.
   (`-Dorg.gradle.project.stash.usbaudio=skip`); `setup-mornye-rust` caches `core/usbaudio/jni` too. None of it has
   run on GitHub yet (pushes to this branch only run CI with `[do test]` in the message).
 
+- The probe (app/src/debug/kotlin/com/stash/app/debug/usbprobe/): `UsbProbeActivity` (screen + intent extras),
+  `UsbProbe` (the engine: one command at a time on its own thread; describe, tone, unattended auto with a reopen
+  check), `ProbePlan` + `ProbeCommand` (pure: parsing, which tones auto plays, the stats line, the hand-back
+  verdict), `ProbeTone` (pure: 1 kHz at -20 dBFS, fades), `UsbProbeShellGrant` (a program for the adb shell, run
+  with app_process: grants the USB permission with no dialog). Debug manifest: the activity (DUMP guard) and the
+  alias `UsbProbeOnAttach` (attach intent-filter + `res/xml/usb_probe_device_filter.xml`, disabled by default).
+  Tests: `app/src/testDebug/.../ProbeToneTest`, `ProbePlanTest`.
+- `core/usbaudio/README.md` (the adb lines, the three ways to get the USB permission without a tap and what of it
+  was verified in AOSP source), `core/usbaudio/tools/usb-probe-grant.sh` (runs on the phone).
+- Rust: one new test in `jni/src/report.rs` that pins two descriptions as files (`jni/tests/fixtures/describe-*.txt`),
+  which `ProbePlanTest` reads too. 27 tests in jni now. No other change to the crates.
+
 ## Next steps, in order
 
-1. Debug probe in `app/src/debug/kotlin/com/stash/app/debug/usbprobe/` (see the task text in the session that
-   started this: describe / tone / unattended `auto`), its JVM tests in `app/src/testDebug`.
-2. `./gradlew :app:assembleDebug` (local.properties is copied into the worktree, gitignored; one Gradle at a time),
-   then check that the release manifest has no probe.
-3. `core/usbaudio/README.md` with the adb lines; update `core/usbaudio/rust/README.md` ("not wired into Gradle yet"
-   is no longer true).
+1. See the end of this file for the state of the build checks (the last thing done before each push).
+2. The parent installs the debug APK and runs the probe on the Pixel 5 with the DAC (README, "The USB permission
+   without a tap"). Nothing has run on a phone yet, including `UsbProbeShellGrant`.
 
 ## Decisions worth keeping
 

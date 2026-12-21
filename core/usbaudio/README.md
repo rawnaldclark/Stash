@@ -1,0 +1,198 @@
+# :core:usbaudio
+
+Stash's own USB audio output: a USB Audio Class 1 and 2 driver in user space. It talks to a USB DAC through the file
+descriptor of an Android `UsbDeviceConnection`, past Android's mixer, so the DAC gets a song at its own sample rate
+and bits. It exists because some phones refuse to run a DAC at 44.1 kHz.
+
+No player uses it yet. The debug app has a hardware probe for it (below); a release APK has neither the probe nor
+the driver (`debugImplementation` in `app/build.gradle.kts`).
+
+| Where | What |
+| --- | --- |
+| `rust/` | The driver core, crate `stash-usbaudio`: descriptors, clocks, formats, packets, volume, usbfs. No Android in it. Its own [README](rust/README.md). |
+| `jni/` | Crate `stash-usbaudio-android`, built to `libstash_usbaudio_jni.so`: the session (the one quiet start), the trace of what was done on the bus, the description of a DAC as text, and the JNI entries. |
+| `src/main/kotlin` | `UsbAudioNative` (the JNI door), `UsbAudioDevice` (one opened DAC), `UsbAudioPump` (the thread that feeds it), `UsbAudioStats`, `UsbAudioException`. |
+| `tools/` | `usb-probe-grant.sh`, for the probe on a phone nobody can tap. |
+
+## Hearing safety
+
+The driver bypasses Android's volume: what is written is what the DAC plays. So there is ONE way to start playing,
+`UsbAudioDevice.startFirst()`: the DAC's own volume control at -40 dB or lower, or, when it has none the host can
+set, software gain at -30 dB; fading in. The native library has no call that starts at full scale, none that sets a
+level and none that raises one. Keep it that way until the app has a place to keep a level the user chose.
+
+## Building
+
+Built like `:core:mornye`: a Gradle task runs `cargo ndk` for every ABI when an APK is packaged. It needs Rust
+(rustup) with the Android targets and `cargo-ndk`; no libclang.
+
+- `-Pstash.usbaudio=skip`: no library is built or packaged, `UsbAudioDevice.isAvailable` is false, and the probe says
+  so. CodeQL builds this way.
+- `-Pstash.usbaudio.abis=arm64-v8a`: fewer ABIs (default `arm64-v8a,armeabi-v7a,x86_64`).
+
+## Tests
+
+```
+cd core/usbaudio/rust && cargo test --locked     # the core: 105 tests on Windows, 108 on Linux
+cd core/usbaudio/jni  && cargo test --locked     # session, trace, report, ring: 27 tests
+./gradlew :core:usbaudio:testDebugUnitTest       # the Kotlin wrapper: 11 tests
+./gradlew :app:testDebugUnitTest --tests "com.stash.app.debug.usbprobe.*"   # the probe's tone and plan
+```
+
+None of them needs a phone or a DAC. CI runs the Rust ones in the job `usbaudio-rust`.
+
+`jni/tests/fixtures/describe-*.txt` are descriptions as the driver writes them. The driver's test checks them and
+the probe's test (`ProbePlanTest`) reads them, because the probe's unattended run reads the format table at the end
+of a description. After a change to the description: `UPDATE_DESCRIBE_FIXTURES=1 cargo test the_descriptions_the_probe`
+in `jni/`, then run `ProbePlanTest`.
+
+## Using it from Kotlin
+
+```kotlin
+val connection = usbManager.openDevice(device)                    // needs the USB permission
+val dac = UsbAudioDevice.open(connection.fileDescriptor, connection.rawDescriptors)   // Android's audio loses the DAC here
+dac.describe()                                                    // the DAC in words; changes nothing
+dac.configure(44_100, 16, 2)                                      // or UsbAudioException("no_format") with the reason
+dac.startFirst()                                                  // the only start; refused = nothing was played
+val pump = UsbAudioPump(dac, feeder = { /* dac.write(...) what the queue takes */ })
+pump.start()                                                      // ends Drained, Stopped or Failed(reason)
+dac.endOfStream(); dac.stats(); dac.pause(); dac.resume(); dac.flush()
+dac.stop()                                                        // the stream; the DAC stays taken
+dac.close()                                                       // releases it, asks the kernel's driver back; returns the log
+connection.close()
+```
+
+`UsbAudioSink` is the part a pump and a writer need, so that a Media3 audio output can be tested against a fake.
+
+# The hardware probe (debug builds only)
+
+`app/src/debug/kotlin/com/stash/app/debug/usbprobe/`: `UsbProbeActivity` is a scrolling log, driven by intent extras
+from adb. Everything it does is written to
+
+- logcat, tag `UsbProbe` (the native library's own warnings: tag `UsbAudioNative`),
+- a file per command, `/sdcard/Android/data/com.stash.app.debug/files/usb-probe/usb-probe-<date>-<time>-<command>.txt`,
+  flushed line by line,
+- the screen.
+
+```
+adb shell am start -n com.stash.app.debug/com.stash.app.debug.usbprobe.UsbProbeActivity --es cmd describe
+adb shell am start -n com.stash.app.debug/com.stash.app.debug.usbprobe.UsbProbeActivity --es cmd tone --ei rate 44100 --ei bits 16 --ei seconds 5
+adb shell am start -n com.stash.app.debug/com.stash.app.debug.usbprobe.UsbProbeActivity --ez auto true
+adb shell am start -n com.stash.app.debug/com.stash.app.debug.usbprobe.UsbProbeActivity --es cmd stop
+
+adb logcat -d -s UsbProbe:* UsbAudioNative:*
+adb shell ls /sdcard/Android/data/com.stash.app.debug/files/usb-probe/
+adb pull /sdcard/Android/data/com.stash.app.debug/files/usb-probe/ usb-probe-logs
+```
+
+(In Git Bash put `MSYS_NO_PATHCONV=1` before an adb line that has a phone path in it. If adb may not read the
+app's folder on some phone, logcat has every line of the file.)
+
+- **describe**: finds the attached USB device with an audio streaming interface, gets the USB permission, opens it,
+  hands it to the driver and logs: the phone, the raw descriptors in hex, the claims with the kernel's answers (which
+  kernel driver held each interface, errno), the parsed device, every playback setting, which setting carries which
+  format and why each other one does not, the clock's rate list as the DAC answered, the hardware volume's facts and
+  range, the bus speed. Then it closes: the interfaces are released and the kernel's driver is asked back.
+- **tone**: `rate` (default 48000), `bits` (16, 24 or 32; default 16), `seconds` (default 5, never more than 15).
+  Configures the DAC, logs the rate read back from the DAC's clock, starts through `startFirst`, plays a 1 kHz sine,
+  logs a line of numbers every second (frames, packets ok / failed / lost, transfer errors, underruns, the rate the
+  DAC's feedback reports and the last raw report), stops, closes, and logs how the hand-back went
+  (`hand-back: ... CONFIRMED` only when the kernel says its driver holds the DAC again), then what Android's audio
+  lists.
+- **auto**, the unattended run: waits for a DAC (one that is attached already is used), leaves it to Android for 2 s,
+  gets the permission, then in ONE session: describe, a tone at each of 44100, 48000 and 96000 Hz that the DAC
+  offers (8 s each; a rate it does not list is logged as `SKIPPING`), close. Then a reopen check: the DAC is taken
+  and released once more, with nothing played. Then it waits for the DAC to be unplugged and plugged in again and
+  does it all again, until `cmd stop` or the screen is closed. Extras: `--es rates 44100,48000`, `--ei bits 24`,
+  `--ei seconds 8`.
+- **stop**: ends whatever runs; the DAC is released.
+
+The screen stays on while the probe is showing. An unplug in the middle of anything, a denied permission, a refused
+format or a refused start each end the step with a logged reason, and the driver and the connection are closed. If
+the app is killed in the middle of a tone, the kernel releases the interfaces with the process, but nobody asks the
+kernel's driver back: unplug the DAC and plug it in again.
+
+**Safety**: the tone is at -20 dBFS and only ever starts through `startFirst` (-40 dB on the DAC's own volume, or
+-30 dB of software gain), so it is quiet: -60 or -50 dB below full scale. The probe raises no volume, and after a
+tone a DAC with a volume control is LEFT at the first-start level (unplugging it resets it). If the driver refuses
+the start, the log says why and nothing is played.
+
+## The USB permission without a tap
+
+An app may open a USB device only with the user's permission for that device. `UsbManager.requestPermission` shows a
+system dialog; the grant lasts until the device is unplugged. The probe asks for it when it has to, and takes a
+grant that is already there or that arrives while it waits (it checks `hasPermission` four times a second, for 4 s
+before it asks in the unattended run and for 5 minutes after).
+
+For a phone whose screen cannot be touched, and that has no adb while the DAC is in its only port, there are three
+ways. What is marked VERIFIED was read in the Android 14 source (`android14-release`, on 2026-12-21); nothing here
+has been tried on a phone yet.
+
+### 1. The shell grants it (no tap at all)
+
+```
+adb push core/usbaudio/tools/usb-probe-grant.sh /data/local/tmp/
+adb shell sh /data/local/tmp/usb-probe-grant.sh check     # 3 s in the foreground: must print "granting USB audio devices to com.stash.app.debug (uid ...)" and "done"
+adb shell sh /data/local/tmp/usb-probe-grant.sh 900       # in the background for 15 minutes
+adb shell am start -n com.stash.app.debug/com.stash.app.debug.usbprobe.UsbProbeActivity --ez auto true
+```
+
+Then pull the cable, plug the DAC in, wait about a minute (three tones of 8 s and the rest), plug the phone back
+into the PC and read:
+
+```
+adb shell cat /data/local/tmp/usb-probe-grant.log         # "granted /dev/bus/usb/... to uid ..." if it worked
+adb logcat -d -s UsbProbe:* UsbAudioNative:*
+adb pull /sdcard/Android/data/com.stash.app.debug/files/usb-probe/ usb-probe-logs
+```
+
+The script runs `UsbProbeShellGrant` (a class in the debug APK) with `app_process` as the shell user. It waits for
+USB audio devices and calls `IUsbManager.grantDevicePermission(device, uid)` for each: the call the system's dialog
+makes when OK is tapped.
+
+- VERIFIED: the shell user holds `android.permission.MANAGE_USB` (`packages/Shell/AndroidManifest.xml`), and
+  `UsbService.grantDevicePermission` asks nothing else of its caller. `UsbService` has no shell command
+  (`dumpsys usb ...`, `svc usb ...`) that grants a device permission, and `pm grant` is for other permissions: a
+  program like this is the only way from the shell.
+- VERIFIED: when the cable is pulled, adbd sends a hang-up to the shell process only
+  (`packages/modules/adb/daemon/shell_service.cpp`); `nohup` ignores it.
+- GUESS: that the program runs as written (it reaches hidden system classes by name; `check` proves everything but
+  the grant itself), and that nothing else on this phone ends a shell user's background process when the cable is
+  pulled. The log file says whether it lived and what it granted.
+
+### 2. "Always open" for the DAC (one tap, once; or none with the script)
+
+The debug manifest has an alias of the probe, `UsbProbeOnAttach`, that answers USB audio devices as they are
+attached. It is off until adb turns it on:
+
+```
+adb shell pm enable com.stash.app.debug/com.stash.app.debug.usbprobe.UsbProbeOnAttach
+adb shell pm disable com.stash.app.debug/com.stash.app.debug.usbprobe.UsbProbeOnAttach    # back to normal
+```
+
+While it is on, plugging a DAC in makes Android ask "Open Stash to handle this device?" with an "always" box. Once
+Stash is the DAC's default handler, every later plug-in grants the permission and starts the probe's unattended run
+with no dialog, also after a reboot. The default can be set without the tap: `usb-probe-grant.sh 900 --always` sets
+it (`setDevicePackage`) at the moment it grants.
+
+- VERIFIED: `UsbProfileGroupSettingsManager.deviceAttached` grants the permission to the device's default handler
+  and starts it, with no dialog; an app that is not a system app is only the default after the user said "always"
+  (`UsbConfirmActivity` then calls `setDevicePackage`, which asks for `MANAGE_USB`, which the shell holds). The
+  default is kept per device (vendor, product, names, serial number) in the system's settings.
+- VERIFIED: the dialogs HIDE the "always" box when the DAC has a capture stream and the app does not hold
+  `RECORD_AUDIO` (Stash does not): for such a DAC only the script's `--always` sets the default.
+- VERIFIED: a DAC with a capture stream is refused outright while the phone's microphone privacy switch is on
+  (`UsbUserPermissionManager.hasPermission`).
+- GUESS: all of it on this phone; the first "always" needs a tap or the script.
+
+### 3. adb over Wi-Fi
+
+If the phone can be reached with `adb connect <ip>:5555` while the DAC is plugged in, nothing above is needed: the
+adb lines work as they are, logcat can be watched live, and the dialog can be answered with
+`adb shell input keyevent` / `input tap`. Not tried.
+
+## What has not been proven
+
+Until the probe has run on a phone with a DAC, nothing in this module has talked to real hardware: the usbfs calls,
+taking the DAC from the kernel's driver and handing it back, the feedback endpoint, and whether Android's audio
+plays through the DAC again afterwards. That is what the probe's log is for.
