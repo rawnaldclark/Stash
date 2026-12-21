@@ -607,6 +607,27 @@ mod tests {
         assert_eq!(session.start(Some(40)).unwrap(), 40);
     }
 
+    /// The levels of the first evening on a real adapter (48 kHz, 16 bit, no volume control it can be believed about),
+    /// one step at a time as the player's side moves them: what goes out is as loud as each level says.
+    #[test]
+    fn on_a_dac_without_a_control_every_level_is_heard_as_the_decibels_it_stands_for() {
+        let (mut session, shared) = uac2(false);
+        session.configure(48000, 16, 2).unwrap();
+        let mut at = session.start(None).unwrap();
+        assert_eq!(at, 20);
+        for (goal, decibels) in [(20u8, -30.0), (26, -21.0), (29, -16.5), (11, -43.5)] {
+            while at != goal {
+                at = if goal > at { at + 1 } else { goal };
+                session.set_level(at).unwrap();
+                play_on(&mut session, &shared, 1200);
+            }
+            let heard = 20.0 * (play_on(&mut session, &shared, 12000) as f64 / 32768.0).log10();
+            println!("level {goal}: {heard:.1} dB");
+            assert!((heard - decibels).abs() < 0.2, "level {goal}: {heard:.2} dB, not {decibels}");
+            assert!((session.below_full_db(goal).unwrap() - decibels).abs() < 0.01);
+        }
+    }
+
     fn volume_events(session: &Session<FakeDevice>) -> Vec<i16> {
         let level = |e: &Event| match e {
             Event::ControlOut(s, data) if s.value >> 8 == 0x02 && s.index >> 8 == 10 => {
