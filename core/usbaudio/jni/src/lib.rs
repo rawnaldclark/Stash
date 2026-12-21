@@ -14,6 +14,7 @@
 //!
 //! HEARING SAFETY: the only way to start playing is `startFirst` (see [`session`]).
 
+pub mod level;
 pub mod report;
 pub mod ring;
 pub mod session;
@@ -30,7 +31,7 @@ use std::time::Duration;
 
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JThrowable, JValue};
-use jni::sys::{jboolean, jbyte, jint, jlong, jlongArray, jstring};
+use jni::sys::{jboolean, jbyte, jint, jintArray, jlong, jlongArray, jstring};
 
 use session::{Fail, Session, Shared};
 use trace::lock;
@@ -162,6 +163,24 @@ fn jni_fail(e: jni::errors::Error) -> Fail {
     Fail::new("jni", e.to_string())
 }
 
+/// The PCM settings a DAC declares, from its raw descriptors alone (nothing is asked of the device, nothing taken).
+/// Flat, for the way through JNI: for each setting the bits the DAC reads, its channels, 1 when its rates are not in
+/// the descriptors (a UAC2 clock has to be asked), how many single rates follow and those, how many ranges follow and
+/// each one's minimum and maximum. `UsbAudioOffer.kt` reads it.
+fn offers(raw_descriptors: &[u8]) -> Result<Vec<i32>, Fail> {
+    let device = stash_usbaudio::descriptor::parse(raw_descriptors).map_err(Fail::from)?;
+    let settings = device.configurations.iter().map(stash_usbaudio::format::pcm_settings).find(|s| !s.is_empty());
+    let mut out = Vec::new();
+    for setting in settings.unwrap_or_default() {
+        out.extend([setting.bit_resolution as i32, setting.channels as i32, setting.rates_unknown as i32]);
+        out.push(setting.rates.len() as i32);
+        out.extend(setting.rates.iter().map(|rate| *rate as i32));
+        out.push(setting.rate_ranges.len() as i32);
+        out.extend(setting.rate_ranges.iter().flat_map(|(min, max)| [*min as i32, *max as i32]));
+    }
+    Ok(out)
+}
+
 #[cfg(any(target_os = "android", target_os = "linux"))]
 fn open_transport(fd: jint) -> Result<Device, Fail> {
     // SAFETY: the Kotlin side passes the descriptor of a `UsbDeviceConnection` it keeps open and does not use for
@@ -275,6 +294,50 @@ pub extern "system" fn Java_com_stash_core_usbaudio_UsbAudioNative_startFirst(
         let found = find(handle)?;
         let text = lock(&found.session).start_first()?;
         java_string(env, &text)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_stash_core_usbaudio_UsbAudioNative_offers(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw_descriptors: JByteArray,
+) -> jintArray {
+    guard(&mut env, std::ptr::null_mut(), |env| {
+        if raw_descriptors.is_null() {
+            return Err(Fail::new("argument", "no raw descriptors"));
+        }
+        let raw = env.convert_byte_array(&raw_descriptors).map_err(jni_fail)?;
+        let numbers = offers(&raw)?;
+        let array = env.new_int_array(numbers.len() as jint).map_err(jni_fail)?;
+        env.set_int_array_region(&array, 0, &numbers).map_err(jni_fail)?;
+        Ok(array.into_raw())
+    })
+}
+
+/// `level` below 0: the listener has chosen none for this DAC yet.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_stash_core_usbaudio_UsbAudioNative_start(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    level: jint,
+) -> jint {
+    guard(&mut env, 0, |_| {
+        let chosen = (level >= 0).then(|| level.min(level::TOP as jint) as u8);
+        Ok(lock(&find(handle)?.session).start(chosen)? as jint)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_stash_core_usbaudio_UsbAudioNative_setLevel(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    level: jint,
+) {
+    guard(&mut env, (), |_| {
+        lock(&find(handle)?.session).set_level(level.clamp(0, level::TOP as jint) as u8)
     })
 }
 
@@ -437,6 +500,17 @@ mod tests {
     #[test]
     fn nothing_opens_on_a_host_without_usbfs() {
         assert_eq!(open(3, &[]).unwrap_err().kind, "unsupported");
+    }
+
+    #[test]
+    fn what_a_dac_declares_is_read_without_taking_it() {
+        // The UAC1 dongle: 16 and 24 bits, two channels, its rates in the descriptors.
+        let dongle = offers(&crate::support::uac1_dongle()).unwrap();
+        assert_eq!(dongle[..5], [16, 2, 0, dongle[3], 44100], "{dongle:?}");
+        // The UAC2 DAC: only its clock knows the rates.
+        let dac = offers(&crate::support::uac2_dac(true)).unwrap();
+        assert_eq!(dac[2..5], [1, 0, 0], "{dac:?}");
+        assert!(offers(&[1, 2, 3]).is_err() || offers(&[1, 2, 3]).unwrap().is_empty());
     }
 
     #[test]

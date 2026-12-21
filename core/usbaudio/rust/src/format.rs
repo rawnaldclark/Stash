@@ -301,6 +301,31 @@ pub fn playback_settings(config: &Configuration, clocks: &ClockTable) -> Vec<Off
     out
 }
 
+/// The settings that take plain PCM, from the descriptors alone: what can be known of a DAC before it is taken over.
+/// The rates of a UAC2 device are its clock's to tell, so they are `rates_unknown` here.
+pub fn pcm_settings(config: &Configuration) -> Vec<Offered> {
+    let clocks = ClockTable::default();
+    let mut out = Vec::new();
+    for function in config.functions.iter().filter(|f| f.version != UacVersion::V3) {
+        for stream in &function.streams {
+            for alt in stream.alt_settings.iter().filter(|a| a.is_playback()) {
+                let pcm = alt.format.as_ref().is_some_and(|f| {
+                    f.format_type == 1
+                        && f.encoding == Encoding::Pcm
+                        && f.channels > 0
+                        && (1..=4).contains(&f.subslot_bytes)
+                        && f.bit_resolution > 0
+                        && f.bit_resolution <= f.subslot_bytes * 8
+                });
+                if pcm {
+                    out.push(offered(function, stream.number, alt, &clocks));
+                }
+            }
+        }
+    }
+    out
+}
+
 fn judge(
     function: &AudioFunction,
     interface: u8,

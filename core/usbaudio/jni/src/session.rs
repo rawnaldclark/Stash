@@ -1,13 +1,15 @@
 //! One opened DAC, as the app drives it: everything the JNI layer offers, in plain Rust, over any transport. On a
 //! phone the transport is usbfs; in the tests here it is the core's in-memory DAC.
 //!
-//! HEARING SAFETY. The driver bypasses Android's volume, so what is sent is what the DAC plays. This layer has ONE
-//! way to start playing, [`Session::start_first`]: the core's first-start rule (`StartVolume::first`: the DAC's own
-//! volume at -40 dB or lower, else software gain at -30 dB), checked once more here by [`quiet_enough`] before
-//! anything is started. There is no call that starts at full scale, none that sets a level, and none that raises
-//! one. A caller that needs more (a level the user chose) gets it when the app has a place to keep such a choice,
-//! not before.
+//! HEARING SAFETY. The driver bypasses Android's volume, so what is sent is what the DAC plays. There are two ways to
+//! start playing. [`Session::start_first`] is the probe's: the core's first-start rule (`StartVolume::first`: the DAC's
+//! own volume at -40 dB or lower, else software gain at -30 dB). [`Session::start`] is the player's: at the level the
+//! listener last chose for this DAC on the scale of [`crate::level`], or, when there is none, at that scale's own first
+//! level (software gain at -30 dB or lower, and the DAC's control down as well). Both first starts are checked once more
+//! by [`quiet_enough`] before anything is started. [`Session::set_level`] is for the volume keys: whoever calls it
+//! passes on what the listener asked for and nothing else.
 
+use crate::level::{self, Scale};
 use crate::report;
 use crate::ring::Ring;
 use crate::trace::{SharedTrace, Traced, lock};
@@ -158,6 +160,9 @@ pub fn quiet_enough(start: &StartVolume, loudest: Option<i16>) -> Result<(), Err
     }
 }
 
+/// How long the software gain takes from one level to the next.
+const LEVEL_RAMP_MS: u32 = 30;
+
 /// How much audio the queue holds, in milliseconds: what a writer can be ahead of the pump.
 const QUEUE_MS: u64 = 250;
 
@@ -166,6 +171,8 @@ pub struct Session<T: UsbTransport> {
     trace: SharedTrace,
     shared: Arc<Shared>,
     closed: bool,
+    /// The DAC did not take a level on its own control: it is not used again, the software gain does it all.
+    control_refused: bool,
 }
 
 impl<T: UsbTransport> Session<T> {
@@ -174,7 +181,7 @@ impl<T: UsbTransport> Session<T> {
     pub fn open(transport: T, raw_descriptors: &[u8], shared: Arc<Shared>) -> Result<Self, Fail> {
         let (traced, trace) = Traced::new(transport);
         match UsbOutput::open(traced, raw_descriptors, OutputOptions::default()) {
-            Ok(output) => Ok(Self { output, trace, shared, closed: false }),
+            Ok(output) => Ok(Self { output, trace, shared, closed: false, control_refused: false }),
             Err(e) => {
                 let mut fail = Fail::from(e);
                 let lines = lock(&trace).take_lines();
@@ -230,6 +237,56 @@ impl<T: UsbTransport> Session<T> {
         }
         text.push_str(&format!("; fade-in {} ms", volume::RAMP_MS));
         Ok(text)
+    }
+
+    /// The volume scale of this DAC as it is configured now.
+    fn scale(&self) -> Scale {
+        let volume = self.output.hardware_volume().filter(|_| !self.control_refused);
+        Scale::new(volume.map(|v| v.range()))
+    }
+
+    /// Starts playing what is written, fading in, at `level` (0 to [`level::TOP`]): the one the listener last chose for
+    /// this DAC. None when they have not: then at the scale's first level, which is quiet whatever the DAC is like.
+    /// Returns the level it started at. When it fails, nothing was played.
+    pub fn start(&mut self, level: Option<u8>) -> Result<u8, Fail> {
+        self.open_only()?;
+        if let Some(control) = self.scale().at(level.unwrap_or(0)).hardware
+            && let Err(e) = self.output.set_hardware_volume(control)
+        {
+            if matches!(e, Error::Transport(TransportError::Disconnected)) {
+                return Err(e.into());
+            }
+            // Refused, or reported back louder than it was set: not a control to rely on.
+            self.control_refused = true;
+        }
+        let scale = self.scale();
+        let at = level.map_or(scale.first(), |chosen| chosen.min(level::TOP));
+        let setting = scale.at(at);
+        let start = StartVolume::Software { gain_db: setting.software_db };
+        if level.is_none() {
+            quiet_enough(&start, None)?;
+        }
+        // 0 dB with no control of the DAC's in use is the top of the scale: only the listener turns it up that far.
+        let full = setting.software_db == 0.0 && setting.hardware.is_none();
+        self.output.start(if full { StartVolume::FullScale { user_accepted: true } } else { start })?;
+        Ok(at)
+    }
+
+    /// Moves to `level` while playing or paused: the listener pressed a volume key.
+    pub fn set_level(&mut self, level: u8) -> Result<(), Fail> {
+        self.open_only()?;
+        let mut setting = self.scale().at(level);
+        if let Some(control) = setting.hardware
+            && self.output.hardware_volume().is_some_and(|v| v.current() != control)
+            && let Err(e) = self.output.set_hardware_volume(control)
+        {
+            if matches!(e, Error::Transport(TransportError::Disconnected)) {
+                return Err(e.into());
+            }
+            self.control_refused = true;
+            setting = self.scale().at(level);
+        }
+        Ok(self.output.set_software_gain(setting.software_db, LEVEL_RAMP_MS)?)
     }
 
     /// Feeds the endpoint from the queue and collects what the host has finished, waiting up to `wait` (see
@@ -445,6 +502,89 @@ mod tests {
         assert_eq!(fake(&session).volume(2, 2).current, -40 * 256);
         play(&mut session, &shared, &song_bytes(44100 * 4 / 2));
         assert_eq!(shared.stats()[stat::FRAMES_PLAYED], 22050);
+    }
+
+    /// Pumps `frames` of full scale through a stream that goes on, and returns the loudest 16-bit sample of the last
+    /// quarter of them (past every fade).
+    fn play_on(session: &mut Session<FakeDevice>, shared: &Shared, frames: usize) -> i32 {
+        let song = full_scale(frames);
+        let mut written = 0;
+        for _ in 0..1_000_000 {
+            written += shared.write(&song[written..]);
+            session.pump(Duration::ZERO).unwrap();
+            if written == song.len() && shared.stats()[stat::QUEUED_BYTES] == 0 {
+                let received = fake(session).received(OUT);
+                return peak_16(&received[received.len() - frames / 4 * 4..]);
+            }
+        }
+        panic!("the song was never taken");
+    }
+
+    #[test]
+    fn a_dac_never_used_before_starts_quiet_twice_over() {
+        let (mut session, shared) = uac2(true);
+        session.configure(48000, 16, 2).unwrap();
+        assert_eq!(session.start(None).unwrap(), 4);
+        // The DAC's own control down, and the samples as well: a control that does nothing is still quiet.
+        assert_eq!(fake(&session).volume(10, 0).current, -40 * 256);
+        assert_eq!(fake(&session).out_packets_seen(), 0, "the volume was down before one packet went out");
+        assert!(play_on(&mut session, &shared, 24000) <= 1037);
+    }
+
+    #[test]
+    fn a_level_chosen_before_starts_there_with_the_samples_untouched() {
+        let (mut session, shared) = uac2(true);
+        session.configure(48000, 16, 2).unwrap();
+        assert_eq!(session.start(Some(30)).unwrap(), 30);
+        assert_eq!(fake(&session).volume(10, 0).current, -15 * 256);
+        play_on(&mut session, &shared, 24000);
+        assert_eq!(shared.stats()[stat::BIT_PERFECT], 1);
+    }
+
+    #[test]
+    fn the_volume_keys_move_the_software_gain_first_and_then_the_dacs_control() {
+        let (mut session, shared) = uac2(true);
+        session.configure(48000, 16, 2).unwrap();
+        session.start(None).unwrap();
+        let mut last = play_on(&mut session, &shared, 12000);
+        for level in 5..=14 {
+            session.set_level(level).unwrap();
+            let now = play_on(&mut session, &shared, 12000);
+            assert!(now > last, "level {level}: {now} after {last}");
+            last = now;
+        }
+        assert_eq!(shared.stats()[stat::BIT_PERFECT], 1, "from here on the DAC does it");
+        assert_eq!(fake(&session).volume(10, 0).current, -39 * 256);
+        session.set_level(40).unwrap();
+        assert_eq!(fake(&session).volume(10, 0).current, 0);
+        session.set_level(0).unwrap();
+        assert_eq!(play_on(&mut session, &shared, 12000), 0, "level 0 is silence");
+    }
+
+    #[test]
+    fn a_dac_without_a_control_reaches_full_scale_only_when_the_listener_turns_it_all_the_way_up() {
+        let (mut session, shared) = uac2(false);
+        session.configure(48000, 16, 2).unwrap();
+        assert_eq!(session.start(None).unwrap(), 20);
+        assert!(play_on(&mut session, &shared, 12000) <= 1037);
+        session.set_level(40).unwrap();
+        assert_eq!(play_on(&mut session, &shared, 12000), 32768);
+        assert_eq!(shared.stats()[stat::BIT_PERFECT], 1);
+        // And a song of another rate goes on at the level it was at.
+        session.configure(44100, 16, 2).unwrap();
+        assert_eq!(session.start(Some(40)).unwrap(), 40);
+    }
+
+    #[test]
+    fn a_level_survives_a_pause_and_a_change_while_paused_counts() {
+        let (mut session, shared) = uac2(false);
+        session.configure(48000, 16, 2).unwrap();
+        session.start(Some(30)).unwrap();
+        play_on(&mut session, &shared, 12000);
+        session.pause().unwrap();
+        session.set_level(20).unwrap();
+        session.resume().unwrap();
+        assert!(play_on(&mut session, &shared, 12000) <= 1037, "level 20 is -30 dB here");
     }
 
     #[test]
