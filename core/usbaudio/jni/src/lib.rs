@@ -422,9 +422,13 @@ mod tests {
         use std::os::fd::AsRawFd;
         let raw = crate::support::uac2_dac(true);
         let file = std::fs::File::open("/dev/null").unwrap();
+        // The kernel answers every usbfs request on it with ENOTTY; the driver gives up at the first thing it
+        // cannot do without (the bus speed), before it claims anything.
         let fail = open(file.as_raw_fd(), &raw).unwrap_err();
-        assert_eq!(fail.kind, "transport");
-        assert!(fail.message.contains("DISCONNECT_CLAIM failed, errno 25"), "{}", fail.message);
+        assert_eq!(fail.kind, "unsupported", "{}", fail.message);
+        assert!(fail.message.contains("what was done:"), "{}", fail.message);
+        assert!(fail.message.contains("FAILED: not supported by this USB transport"), "{}", fail.message);
+        assert!(!fail.message.contains("claim interface"), "{}", fail.message);
         assert_eq!(open(-1, &raw).unwrap_err().kind, "transport");
         assert!(lock(&HANDLES).is_empty());
     }
