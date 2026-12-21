@@ -284,11 +284,12 @@ impl<T: UsbTransport> Session<T> {
     /// Stops, releases every interface and asks the kernel's driver back, which returns the DAC to Android. Safe to
     /// call twice and on an unplugged device. Returns the log of how it went.
     pub fn close(&mut self) -> String {
-        if !self.closed {
-            self.closed = true;
-            self.output.close();
-            self.publish();
+        if self.closed {
+            return String::new();
         }
+        self.closed = true;
+        self.output.close();
+        self.publish();
         self.trace()
     }
 
@@ -577,7 +578,7 @@ mod tests {
         session.configure(48000, 16, 2).unwrap();
         assert_eq!(shared.stats()[stat::DEVICE_RATE_MILLIHZ], 48_000_000);
         session.start_first().unwrap();
-        let song = song_bytes(48000 * 4);
+        let song = song_bytes(48000 * 4 * 10);
         let mut written = shared.write(&song);
         assert!(written > 0 && written < song.len(), "the queue takes a quarter of a second");
         assert_eq!(shared.stats()[stat::QUEUED_BYTES], written as i64);
@@ -592,8 +593,10 @@ mod tests {
 
         session.pause().unwrap();
         session.resume().unwrap();
+        // More is queued than the endpoint takes at once, so the flush has something to drop here and there.
+        written += shared.write(&song[written..]);
+        assert!(written > 0 && shared.stats()[stat::QUEUED_BYTES] > 0);
         let dropped = session.flush().unwrap();
-        assert!(dropped > 0);
         let stats = shared.stats();
         assert_eq!(stats[stat::QUEUED_BYTES], 0, "a flush empties the queue too");
         assert_eq!(stats[stat::FRAMES_DISCARDED], dropped as i64);

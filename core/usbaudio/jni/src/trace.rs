@@ -61,10 +61,10 @@ pub struct IsoCounters {
 impl IsoCounters {
     fn count_status(&mut self, status: i32) {
         self.last_status = status;
-        match self.statuses.iter_mut().find(|(s, _)| *s == status) {
-            Some((_, count)) => *count += 1,
-            None if self.statuses.len() < MAX_STATUSES => self.statuses.push((status, 1)),
-            None => {}
+        if let Some(index) = self.statuses.iter().position(|(s, _)| *s == status) {
+            self.statuses[index].1 += 1;
+        } else if self.statuses.len() < MAX_STATUSES {
+            self.statuses.push((status, 1));
         }
     }
 
