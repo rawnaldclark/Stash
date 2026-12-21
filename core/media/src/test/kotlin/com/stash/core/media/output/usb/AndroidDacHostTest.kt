@@ -20,7 +20,9 @@ import org.robolectric.shadows.AudioDeviceInfoBuilder
 
 /** Android's media volume as [AndroidDacHost] hears of it and sets it. The words are the ones the system sends. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34]) // where music goes can be asked from Android 13 on
+// Where music goes can be asked from Android 13 on. Not a newer one: every version more is another copy of Android in the
+// memory all of this module's tests share.
+@Config(sdk = [33])
 class AndroidDacHostTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val audio = context.getSystemService(AudioManager::class.java)
