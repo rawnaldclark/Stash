@@ -83,6 +83,17 @@ class RoomMirrorLibraryTest {
         assertThat(lib.playlist(imported)!!.ro).isFalse()
     }
 
+    @Test fun `issue 1110 - a playlist the mirror wrote here says which mirror id it is a copy of, the phone's own and a service's say none`() = runTest {
+        track("1")
+        val copy = lib.putPlaylist(null, "m_AAAAAAAAAAAAAAAA", "Chill", listOf(song("1"))).id
+        val own = db.playlistDao().insert(PlaylistEntity(name = "Mine", source = MusicSource.BOTH, sourceId = "custom_123", type = PlaylistType.CUSTOM, isActive = true))
+        val spotify = db.playlistDao().insert(PlaylistEntity(name = "Chill", source = MusicSource.SPOTIFY, sourceId = "37i9dQZF1E39vTG3GurFPW", type = PlaylistType.CUSTOM, isActive = true, syncEnabled = true))
+        val read = lib.playlists().associateBy { it.id }
+        assertThat(read.getValue(copy).copyOf).isEqualTo("m_AAAAAAAAAAAAAAAA")
+        assertThat(read.getValue(own).copyOf).isNull()
+        assertThat(read.getValue(spotify).let { it.copyOf to it.ro }).isEqualTo(null to true)
+    }
+
     @Test fun `SoundCloud uploads reach mirror as phone only without playable substitute identifiers`() = runTest {
         val id = db.trackDao().insert(TrackEntity(title = "Exact remix", artist = "Artist",
             source = MusicSource.SOUNDCLOUD, soundCloudId = "123", soundCloudPermalink = "https://soundcloud.com/artist/remix",

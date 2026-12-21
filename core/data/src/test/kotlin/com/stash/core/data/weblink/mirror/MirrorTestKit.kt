@@ -33,6 +33,8 @@ class FakeMirrorLibrary : MirrorLibrary {
         /** This phone's own cover (a JPEG the mirror carries), or null; [otherArt]: a picture the mirror doesn't carry (a service's). */
         var cover: ByteArray? = null,
         var otherArt: Boolean = false,
+        /** The mirror id it was written here as a new playlist for (as the real library's `custom_sync_` source id), or null. */
+        val copyOf: String? = null,
     )
 
     /**
@@ -84,9 +86,9 @@ class FakeMirrorLibrary : MirrorLibrary {
 
     fun likedTitles() = liked.map { it.s.title }.toSet()
 
-    fun addPlaylist(name: String, items: List<WireSong>, ro: Boolean = false, createdAt: Long = 0): Long {
+    fun addPlaylist(name: String, items: List<WireSong>, ro: Boolean = false, createdAt: Long = 0, copyOf: String? = null): Long {
         val id = nextId++
-        playlists[id] = Pl(name, items, ro, createdAt = createdAt)
+        playlists[id] = Pl(name, items, ro, createdAt = createdAt, copyOf = copyOf)
         return id
     }
 
@@ -169,7 +171,7 @@ class FakeMirrorLibrary : MirrorLibrary {
         plays.removeAll { it.playedAt < before && (it.origin != null || it.playedAt >= floor) }
     }
 
-    override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size) }
+    override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size, p.copyOf) }
 
     override suspend fun playlist(localId: Long) =
         playlists[localId]?.let { LocalVersion(it.name, it.items, it.follow, it.ro, it.held, it.overCap, order = it.items.map { s -> idOf(s.title) }) }
@@ -196,7 +198,7 @@ class FakeMirrorLibrary : MirrorLibrary {
             p.items = kept
             return PutPlaylist(localId, held)
         }
-        return PutPlaylist(addPlaylist(name, kept), held)
+        return PutPlaylist(addPlaylist(name, kept, copyOf = mirrorId), held)
     }
 
     /** Every cover write the engine made, by playlist: the JPEG, or null for a removal. */

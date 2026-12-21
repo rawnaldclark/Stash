@@ -227,6 +227,7 @@ class RoomMirrorLibrary internal constructor(
                 ro = isSynced(p),
                 follow = follows[p.id]?.let { Follow(it.shareId, it.version) },
                 songs = dao.playlistCount(p.id),
+                copyOf = p.sourceId.takeIf { it.startsWith(SOURCE_PREFIX) }?.removePrefix(SOURCE_PREFIX),
             )
         }
     }

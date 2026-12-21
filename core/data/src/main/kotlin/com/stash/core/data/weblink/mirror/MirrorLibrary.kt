@@ -5,7 +5,11 @@ import com.stash.core.data.weblink.merge.Follow
 import com.stash.core.data.weblink.merge.LikedSong
 import com.stash.core.data.weblink.merge.PlayRec
 
-/** One of this phone's playlists as the mirror sees it. [ro]: synced from Spotify or YouTube Music (it mirrors phone → web only). */
+/**
+ * One of this phone's playlists as the mirror sees it. [ro]: synced from Spotify or YouTube Music (it mirrors phone → web only).
+ * [copyOf]: the mirror id this playlist was made here for, as a new playlist holding another device's (null: one of this phone's
+ * own, also one that became one of the space's by "same songs = one").
+ */
 data class LocalPlaylist(
     val id: Long,
     val name: String,
@@ -13,6 +17,7 @@ data class LocalPlaylist(
     val ro: Boolean,
     val follow: Follow?,
     val songs: Int,
+    val copyOf: String? = null,
 )
 
 /**
