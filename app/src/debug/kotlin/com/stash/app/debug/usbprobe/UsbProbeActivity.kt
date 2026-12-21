@@ -28,7 +28,8 @@ import android.widget.TextView
  * hold that permission, ordinary apps cannot.
  *
  * The screen stays on while this is showing (the unattended run waits here for a DAC to be plugged in). Closing the
- * screen stops a run in progress, which releases the DAC.
+ * screen, or leaving it for another app, stops a run in progress, which releases the DAC. A system dialog over it
+ * (the USB permission) does not.
  */
 class UsbProbeActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -69,6 +70,16 @@ class UsbProbeActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handle(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        UsbProbe.screenInSight()
+    }
+
+    override fun onStop() {
+        UsbProbe.screenOutOfSight()
+        super.onStop()
     }
 
     override fun onDestroy() {

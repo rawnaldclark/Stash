@@ -44,15 +44,36 @@ Delete this file when 2a is merged.
 - Rust: one new test in `jni/src/report.rs` that pins two descriptions as files (`jni/tests/fixtures/describe-*.txt`),
   which `ProbePlanTest` reads too. 27 tests in jni now. No other change to the crates.
 
+## Build and test state (2026-12-21, Windows host, this worktree)
+
+- `cargo test --locked`: core 105 pass (49 + 37 + 19), jni 27 pass.
+- `./gradlew :core:usbaudio:testDebugUnitTest`: 11 pass. `./gradlew :app:testDebugUnitTest --tests
+  "com.stash.app.debug.usbprobe.*"`: 18 pass (ProbePlanTest 12, ProbeToneTest 6).
+- `./gradlew :app:assembleDebug`: BUILD SUCCESSFUL (19 min cold). The APK (versionName 0.9.128, Room 84, the branch
+  is 2 commits behind origin/master) holds `libstash_usbaudio_jni.so` for arm64-v8a, armeabi-v7a and x86_64, all
+  16 KB-aligned (`tools/check-elf-alignment.py --only libstash_usbaudio`), and the probe activity and its disabled
+  alias in its manifest.
+- Release has nothing of it: `:app:processReleaseMainManifest`'s merged manifest has no `usbprobe` and no
+  `USB_DEVICE_ATTACHED`; `:app:dependencies --configuration releaseRuntimeClasspath` does not name `:core:usbaudio`
+  (debugRuntimeClasspath does). No `assembleRelease` was run.
+- `-Pstash.usbaudio=skip`: `:app:assembleDebug --dry-run` then has no `:core:usbaudio:cargoNdk` task.
+- NOT run: anything on a phone; the CI jobs on GitHub (see the last commit's CI run, if `[do test]` was pushed);
+  CodeQL (it only runs for master and PRs).
+
 ## Next steps, in order
 
-1. See the end of this file for the state of the build checks (the last thing done before each push).
-2. The parent installs the debug APK and runs the probe on the Pixel 5 with the DAC (README, "The USB permission
-   without a tap"). Nothing has run on a phone yet, including `UsbProbeShellGrant`.
+1. The parent installs the debug APK and runs the probe on the Pixel 5 with the DAC (`core/usbaudio/README.md`,
+   "The USB permission without a tap"). Nothing has run on a phone yet, including `UsbProbeShellGrant`.
+2. From the probe's log: fix what the real DAC shows, then milestone 2b (Media3).
 
 ## Decisions worth keeping
 
 - The probe never raises a volume: after a tone on a DAC with a hardware volume, the DAC is left at the first-start
   level (-40 dB or lower). The log says so; a replug resets it. Restoring the level found is for the Media3 work.
 - Android shows a warning in the USB permission dialog for DACs with a capture stream when the app lacks
-  RECORD_AUDIO; it does not refuse. No manifest permission added.
+  RECORD_AUDIO; it does not refuse, but it hides the dialog's "always" box. No manifest permission added.
+- The unattended run is ONE driver session (describe + the tones), so the tone at 44.1 kHz does not depend on a
+  hand-back having worked; the hand-back is checked afterwards by a reopen.
+- A run ends when the probe's screen is out of sight for 3 s: Android may freeze a hidden app with the DAC taken.
+- The probe finds the DAC by polling `UsbManager.getDeviceList` (2 a second), not by attach broadcasts, and takes
+  a USB grant from wherever it comes (dialog, attach handler, shell) by polling `hasPermission`.

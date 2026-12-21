@@ -106,11 +106,13 @@ app's folder on some phone, logcat has every line of the file.)
   gets the permission, then in ONE session: describe, a tone at each of 44100, 48000 and 96000 Hz that the DAC
   offers (8 s each; a rate it does not list is logged as `SKIPPING`), close. Then a reopen check: the DAC is taken
   and released once more, with nothing played. Then it waits for the DAC to be unplugged and plugged in again and
-  does it all again, until `cmd stop` or the screen is closed. Extras: `--es rates 44100,48000`, `--ei bits 24`,
+  does it all again, until `cmd stop` or the screen is closed or left. Extras: `--es rates 44100,48000`, `--ei bits 24`,
   `--ei seconds 8`.
 - **stop**: ends whatever runs; the DAC is released.
 
-The screen stays on while the probe is showing. An unplug in the middle of anything, a denied permission, a refused
+The screen stays on while the probe is showing. Leaving the screen (another app, the display off) for more than 3 s
+ends the run and releases the DAC, because Android may freeze an app nobody sees; a system dialog over it does not
+count. An unplug in the middle of anything, a denied permission, a refused
 format or a refused start each end the step with a logged reason, and the driver and the connection are closed. If
 the app is killed in the middle of a tone, the kernel releases the interfaces with the process, but nobody asks the
 kernel's driver back: unplug the DAC and plug it in again.

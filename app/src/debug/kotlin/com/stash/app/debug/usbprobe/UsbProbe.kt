@@ -11,6 +11,8 @@ import android.hardware.usb.UsbManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -24,6 +26,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -32,9 +35,10 @@ import java.util.concurrent.atomic.AtomicReference
  * under `getExternalFilesDir(null)/usb-probe/` and to [UsbProbeActivity]'s screen. `core/usbaudio/README.md` has
  * the adb lines.
  *
- * One command runs at a time, on one thread of its own, whatever happens to the screen. `stop` and closing the
- * screen end it; however a run ends (done, refused, unplugged, permission denied, stopped), the driver is closed,
- * which releases the DAC and asks the kernel's driver back, and the connection is closed.
+ * One command runs at a time, on one thread of its own. `stop`, closing the screen, and the screen going out of
+ * sight (another app, the display off) end it; however a run ends (done, refused, unplugged, permission denied,
+ * stopped), the driver is closed, which releases the DAC and asks the kernel's driver back, and the connection is
+ * closed.
  *
  * HEARING SAFETY: somebody may have headphones on. A tone only ever starts through the driver's first-start rule
  * (`UsbAudioDevice.startFirst`: the DAC's own volume at -40 dB or lower, else software gain at -30 dB, fading in),
@@ -56,6 +60,9 @@ internal object UsbProbe {
 
     private const val BACKLOG_LINES = 3_000
 
+    /** How long the probe's screen may be out of sight before a run is ended. */
+    private const val HIDDEN_GRACE_MS = 3_000L
+
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "UsbProbe") }
     private val running = AtomicReference<String?>(null)
 
@@ -68,6 +75,27 @@ internal object UsbProbe {
 
     private val screens = CopyOnWriteArraySet<(String) -> Unit>()
     private val backlog = ArrayDeque<String>()
+
+    private val main = Handler(Looper.getMainLooper())
+    private val screensInSight = AtomicInteger(0)
+    private val endWhenHidden = Runnable {
+        if (screensInSight.get() <= 0 && running.get() != null) {
+            // Android may freeze an app nobody sees, in the middle of a tone and with the DAC taken: end the run
+            // and release the DAC instead.
+            stop("the probe's screen is no longer showing")
+        }
+    }
+
+    /** The probe's screen came into sight ([UsbProbeActivity.onStart]). */
+    fun screenInSight() {
+        screensInSight.incrementAndGet()
+        main.removeCallbacks(endWhenHidden)
+    }
+
+    /** The probe's screen went out of sight ([UsbProbeActivity.onStop]): a run ends unless it is back in a moment. */
+    fun screenOutOfSight() {
+        if (screensInSight.decrementAndGet() <= 0) main.postDelayed(endWhenHidden, HIDDEN_GRACE_MS)
+    }
 
     /** Shows every line from now on; returns the lines so far. */
     fun addScreen(screen: (String) -> Unit): List<String> {
