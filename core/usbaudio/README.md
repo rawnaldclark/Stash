@@ -4,22 +4,44 @@ Stash's own USB audio output: a USB Audio Class 1 and 2 driver in user space. It
 descriptor of an Android `UsbDeviceConnection`, past Android's mixer, so the DAC gets a song at its own sample rate
 and bits. It exists because some phones refuse to run a DAC at 44.1 kHz.
 
-No player uses it yet. The debug app has a hardware probe for it (below); a release APK has neither the probe nor
-the driver (`debugImplementation` in `app/build.gradle.kts`).
+The player uses it when the listener picks "Stash USB driver" under Settings > Audio & Quality > Hi-Res output:
+`core/media/.../output/usb/` (below). The debug app also has a hardware probe for it.
 
 | Where | What |
 | --- | --- |
 | `rust/` | The driver core, crate `stash-usbaudio`: descriptors, clocks, formats, packets, volume, usbfs. No Android in it. Its own [README](rust/README.md). |
-| `jni/` | Crate `stash-usbaudio-android`, built to `libstash_usbaudio_jni.so`: the session (the one quiet start), the trace of what was done on the bus, the description of a DAC as text, and the JNI entries. |
-| `src/main/kotlin` | `UsbAudioNative` (the JNI door), `UsbAudioDevice` (one opened DAC), `UsbAudioPump` (the thread that feeds it), `UsbAudioStats`, `UsbAudioException`. |
+| `jni/` | Crate `stash-usbaudio-android`, built to `libstash_usbaudio_jni.so`: the session (the quiet first start, the start at a level chosen before), the volume scale (`level.rs`), the trace of what was done on the bus, the description of a DAC as text, and the JNI entries. |
+| `src/main/kotlin` | `UsbAudioNative` (the JNI door), `UsbAudioDevice` (one opened DAC), `UsbAudioOffer` (what a DAC declares, read without taking it), `UsbAudioPump` (the thread that feeds it), `UsbAudioStats`, `UsbAudioException`. |
 | `tools/` | `usb-probe-grant.sh`, for the probe on a phone nobody can tap. |
 
 ## Hearing safety
 
-The driver bypasses Android's volume: what is written is what the DAC plays. So there is ONE way to start playing,
-`UsbAudioDevice.startFirst()`: the DAC's own volume control at -40 dB or lower, or, when it has none the host can
-set, software gain at -30 dB; fading in. The native library has no call that starts at full scale, none that sets a
-level and none that raises one. Keep it that way until the app has a place to keep a level the user chose.
+The driver bypasses Android's volume: what is written is what the DAC plays. There are two ways to start playing:
+
+- `startFirst()`, the probe's: the DAC's own volume control at -40 dB or lower, or, when it has none the host can
+  set, software gain at -30 dB; fading in.
+- `start(level)`, the player's: at a level from 0 to 40 (`jni/src/level.rs`; 1.5 dB a step near the top) that the
+  listener chose on this very DAC before, or `NO_LEVEL`. With `NO_LEVEL` the software gain is at -30 dB or lower AND
+  the DAC's own control is down: some DACs have a control that does nothing, and nobody can tell from here.
+
+`setLevel` is for the volume keys. Nothing else may pass a level, and no level is ever written down that the listener
+did not choose (`DacLevelPreference`, by the DAC's vendor and product id).
+
+## The player's side (`core/media/src/main/kotlin/com/stash/core/media/output/usb`)
+
+- `ExclusiveDac`: one thread that does everything with the DAC. Takes it at `play()`, keeps it across seeks and songs,
+  gives it back 30 s after the music, at once when another app starts to play after a pause, and when the mode
+  changes, a preview plays or the service ends. `answer` says what a song would be played with, or why not.
+- `ExclusiveAudioOutput`: what Media3 writes to in the AudioTrack's place. A stream that loses the DAC fails its next
+  write as "recoverable", and the player builds another one at its position.
+- `AndroidDacHost`: the USB devices, the permission question (once per plug-in, when a song plays), the wake lock.
+- `DacVolumePlayer`: the media session's player while Stash has the DAC, so that the volume keys reach it.
+
+While Stash has the DAC, Android may lose its own route to it and call that "headphones unplugged": Stash's players
+ignore it for that time, and the driver itself notices a real unplug (the player pauses). After a hand-back no
+ordinary stream starts until Android lists the DAC again, or it would play on the phone's speaker.
+
+If the app is killed while it has the DAC, nobody asks the kernel's driver back: the DAC has to be plugged in again.
 
 ## Building
 
@@ -34,8 +56,9 @@ Built like `:core:mornye`: a Gradle task runs `cargo ndk` for every ABI when an 
 
 ```
 cd core/usbaudio/rust && cargo test --locked     # the core: 109 tests on Windows, 112 on Linux
-cd core/usbaudio/jni  && cargo test --locked     # session, trace, report, ring: 27 tests
-./gradlew :core:usbaudio:testDebugUnitTest       # the Kotlin wrapper: 11 tests
+cd core/usbaudio/jni  && cargo test --locked     # session, levels, trace, report, ring: 39 tests
+./gradlew :core:usbaudio:testDebugUnitTest       # the Kotlin wrapper: 13 tests
+./gradlew :core:media:testDebugUnitTest --tests "com.stash.core.media.output.*"   # the player's side, against a fake DAC
 ./gradlew :app:testDebugUnitTest --tests "com.stash.app.debug.usbprobe.*"   # the probe's tone and plan
 ```
 
@@ -53,7 +76,7 @@ val connection = usbManager.openDevice(device)                    // needs the U
 val dac = UsbAudioDevice.open(connection.fileDescriptor, connection.rawDescriptors)   // Android's audio loses the DAC here
 dac.describe()                                                    // the DAC in words; changes nothing
 dac.configure(44_100, 16, 2)                                      // or UsbAudioException("no_format") with the reason
-dac.startFirst()                                                  // the only start; refused = nothing was played
+dac.startFirst()                                                  // quiet, always; refused = nothing was played
 val pump = UsbAudioPump(dac, feeder = { /* dac.write(...) what the queue takes */ })
 pump.start()                                                      // ends Drained, Stopped or Failed(reason)
 dac.endOfStream(); dac.stats(); dac.pause(); dac.resume(); dac.flush()
@@ -200,6 +223,7 @@ adb lines work as they are, logcat can be watched live, and the dialog can be an
 
 ## What has not been proven
 
-Until the probe has run on a phone with a DAC, nothing in this module has talked to real hardware: the usbfs calls,
-taking the DAC from the kernel's driver and handing it back, the feedback endpoint, and whether Android's audio
-plays through the DAC again afterwards. That is what the probe's log is for.
+One DAC so far has been driven for real (2026-12-21, Pixel 5, by the probe): a UAC1 headphone adapter with one setting,
+48 kHz and 16 bits. Taking it, 8 s of tone without a lost packet, handing it back and playing through Android afterwards
+worked. Not yet seen on hardware: 44.1 kHz, 24 bits, an asynchronous DAC, a feedback endpoint, UAC2, high speed, and
+the player's side as a whole.

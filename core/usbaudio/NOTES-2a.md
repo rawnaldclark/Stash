@@ -84,7 +84,7 @@ setting (48 kHz, 16-bit) and a microphone.
 
 ## Next steps, in order
 
-1. Milestone 2b (Media3).
+1. Milestone 2b (Media3): written 2026-12-21, see README.md, "The player's side". Its run on a phone is owed.
 2. A run on a DAC that has 44.1 kHz, best an asynchronous one.
 
 ## Decisions worth keeping
