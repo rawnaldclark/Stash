@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -14,11 +13,11 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.stash.core.common.work.ForegroundPromotion
 import com.stash.feature.record.R
 import com.stash.feature.record.imports.ImportNotifications
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -39,8 +38,9 @@ class RecordLastfmWorker @AssistedInject constructor(
     private val lastfm: RecordLastfm,
 ) : CoroutineWorker(context, params) {
 
-    private var foregroundOk = true
-    private var foreground = false
+    /** Into the foreground only from the screen (#1109); [ForegroundPromotion.promoted] is whether it got there. */
+    private val promotion = ForegroundPromotion()
+    private val foreground: Boolean get() = promotion.promoted
 
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(null)
 
@@ -71,17 +71,8 @@ class RecordLastfmWorker @AssistedInject constructor(
 
     /** The notification, kept up to date (best effort: a job that can't be promoted carries on as a plain one). */
     private suspend fun promote(p: LastfmProgress?) {
-        if (!foregroundOk) return
-        try {
-            setForeground(foregroundInfo(p))
-            foreground = true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Started from the background (the app was gone when the job ran again): it goes on as a plain job
-            foregroundOk = false
-            Log.w(TAG, "the Last.fm import runs without its notification: ${e.javaClass.simpleName}")
-        }
+        // Off screen (the job ran again after the app was gone, or Stash casts with the screen off) or refused: a plain job
+        promotion.show(foregroundInfo(p)) { setForeground(it) }
     }
 
     private fun foregroundInfo(p: LastfmProgress?): ForegroundInfo {
@@ -109,7 +100,6 @@ class RecordLastfmWorker @AssistedInject constructor(
     }
 
     companion object {
-        private const val TAG = "YourRecord"
         private const val NAME = "record-lastfm"
         /**
          * A run asked for while one goes waits behind it. Not `KEEP`: a run asked for after the last one's end but before its job

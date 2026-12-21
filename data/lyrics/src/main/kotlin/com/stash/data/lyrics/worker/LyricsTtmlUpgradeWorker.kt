@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.stash.core.common.work.ForegroundPromotion
 import com.stash.core.common.notification.OpenStashRequest
 import com.stash.core.common.notification.openStashPendingIntent
 import androidx.hilt.work.HiltWorker
@@ -20,7 +21,6 @@ import com.stash.data.lyrics.ManualFetchResult
 import com.stash.data.lyrics.TtmlUpgradeResult
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
@@ -57,7 +57,8 @@ class LyricsTtmlUpgradeWorker @AssistedInject constructor(
     private val lyricsRepository: LyricsRepository,
 ) : CoroutineWorker(context, params) {
 
-    private var foregroundOk = true
+    /** Into the foreground only from the screen (#1109). */
+    private val promotion = ForegroundPromotion()
 
     /** Required for expedited work on API < 31; also what [promoteToForeground] posts. */
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(0, 0)
@@ -153,16 +154,8 @@ class LyricsTtmlUpgradeWorker @AssistedInject constructor(
     // ── foreground / notifications ──────────────────────────────────────────────────────────────
 
     private suspend fun promoteToForeground(done: Int, total: Int) {
-        if (!foregroundOk) return
-        try {
-            setForeground(foregroundInfo(done, total))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // e.g. foreground start not allowed from the background: carry on as a plain background job.
-            foregroundOk = false
-            Log.w(TAG, "Couldn't promote to foreground; continuing in the background", e)
-        }
+        // Off screen (or refused): carry on as a plain background job.
+        promotion.show(foregroundInfo(done, total)) { setForeground(it) }
     }
 
     private fun foregroundInfo(done: Int, total: Int): ForegroundInfo {

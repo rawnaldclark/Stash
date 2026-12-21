@@ -4,12 +4,12 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.PowerManager
-import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.stash.core.common.work.ForegroundPromotion
 import com.stash.core.data.sync.SyncNotificationManager
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -45,9 +45,11 @@ class SendToComputerWorker @AssistedInject constructor(
         return Result.success()
     }
 
+    /** Into the foreground only from the screen (#1109). */
+    private val promotion = ForegroundPromotion()
+
     private suspend fun foreground(done: Int, total: Int) {
-        runCatching { setForeground(info(done, total)) }
-            .onFailure { Log.w(TAG, "the progress notification was not shown: ${it.javaClass.simpleName}") }
+        promotion.show(info(done, total)) { setForeground(it) }
     }
 
     private fun info(done: Int, total: Int): ForegroundInfo {
@@ -65,7 +67,6 @@ class SendToComputerWorker @AssistedInject constructor(
     }
 
     private companion object {
-        const val TAG = "SendToComputer"
         const val NOTIFICATION_ID = 9012
         /** Tens of gigabytes take a while; the lock is let go when the copy ends, and never held longer than this. */
         const val AWAKE_AT_MOST_MS = 3 * 60 * 60_000L

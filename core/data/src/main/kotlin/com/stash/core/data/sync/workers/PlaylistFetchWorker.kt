@@ -9,6 +9,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.stash.core.common.work.ForegroundPromotion
 import com.stash.core.auth.TokenManager
 import com.stash.core.auth.model.AuthService
 import com.stash.core.auth.spotify.SpotifyAccount
@@ -392,14 +393,8 @@ class PlaylistFetchWorker @AssistedInject constructor(
      * @return whether the fetch now runs in the foreground (no job time limit).
      */
     private suspend fun promoteToForeground(): Boolean =
-        try {
-            setForeground(getForegroundInfo())
-            true
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Log.w(TAG, "setForeground failed (backgrounded / foreground-restricted); fetching as a regular job", e)
-            false
-        }
+        // Only from the screen (#1109): off screen, or refused, it fetches as a regular job.
+        ForegroundPromotion().show(getForegroundInfo()) { setForeground(it) }
 
     override suspend fun doWork(): Result {
         startedAtMs = clock.nowMs()
