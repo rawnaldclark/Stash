@@ -633,9 +633,9 @@ impl<T: UsbTransport> UsbOutput<T> {
             && !active.feedback_pending
             && !active.finished
         {
-            // The device sends 3 bytes at full speed and 4 at high speed; room for what the endpoint declares, so a
-            // report is never cut off as an overflow.
-            let length = feedback.max_packet_bytes().clamp(4, 64) as u32;
+            // The device sends 3 bytes at full speed and 4 at high speed. Asked for: exactly what the endpoint
+            // declares. The kernel refuses a longer packet (EMSGSIZE), and a shorter one could cut a report off.
+            let length = feedback.max_packet_bytes().clamp(1, 64) as u32;
             transport.submit_iso_in(feedback.address, &[length], FEEDBACK_TAG)?;
             active.feedback_pending = true;
         }

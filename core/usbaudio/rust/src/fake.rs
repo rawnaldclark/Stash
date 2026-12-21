@@ -581,7 +581,14 @@ impl UsbTransport for FakeDevice {
         }
         self.events.push(Event::SubmitIn { endpoint });
         let (_, interface, alt) = self.find_endpoint(endpoint).ok_or(TransportError::Invalid)?;
-        if !alt.feedback_endpoint.is_some_and(|e| e.address == endpoint) || !self.claimed.contains(&interface) {
+        let Some(feedback) = alt.feedback_endpoint.filter(|e| e.address == endpoint) else {
+            return Err(TransportError::Invalid);
+        };
+        // The kernel refuses a packet longer than the endpoint's wMaxPacketSize (EMSGSIZE).
+        if !self.claimed.contains(&interface)
+            || packet_lengths.is_empty()
+            || packet_lengths.iter().any(|l| *l as usize > feedback.max_packet_bytes())
+        {
             return Err(TransportError::Invalid);
         }
         self.pending.push_back(Pending {
