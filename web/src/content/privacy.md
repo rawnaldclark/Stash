@@ -80,7 +80,8 @@ LRCLIB, iTunes Search, paxsenix, the Spicy Lyrics proxy, lrc.red and Binimum see
 ### Scrobbling and artist info
 
 - **Last.fm** (`ws.audioscrobbler.com`, and `www.last.fm` for its sign-in page): scrobbling, only if you connect your account, and loved tracks if you also turn on mirroring likes to Last.fm. Official release builds also look things up on Last.fm without needing an account: artist bios on artist pages, missing album art, genre tags for your downloads, and the similar artists, songs and genres behind radios and Stash Mixes (see [What runs without being asked](#what-runs-without-being-asked)). Those lookups go through `stash-lastfm-proxy.rawnaldclark.workers.dev`, a caching Worker the project runs. It sees the artist or song being looked up, never your account, and keeps only Last.fm's answers, for up to 14 days. If the proxy fails, Stash asks Last.fm directly. With your account connected and Stash Mixes on, Stash also reads your top artists and songs, and looks up your downloaded songs under your username, straight from Last.fm.
-- **ListenBrainz** (`api.listenbrainz.org`): optional scrobbling, only if you connect it.
+- **ListenBrainz** (`api.listenbrainz.org`): optional scrobbling, only if you connect it. While it's connected, Settings › Accounts also reads the Weekly Jams and Weekly Exploration playlists ListenBrainz made for you, and opening a ListenBrainz playlist link reads its songs.
+- **Cover Art Archive** (`coverartarchive.org`): covers of the songs in a ListenBrainz playlist you open or add.
 - **MusicBrainz** (`musicbrainz.org`): artist metadata.
 
 ### Discord

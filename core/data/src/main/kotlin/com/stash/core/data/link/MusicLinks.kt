@@ -30,11 +30,14 @@ sealed interface MusicLink {
 
     /** One song (`watch?v=`, `youtu.be/`, `/shorts/`); [listId] is the playlist it was opened from, when it names one worth importing. */
     data class YouTubeSong(val videoId: String, val listId: String?) : MusicLink
+
+    /** A ListenBrainz playlist (`listenbrainz.org/playlist/<mbid>`): Weekly Jams, Weekly Exploration, or anyone's (issue #1113). */
+    data class ListenBrainzPlaylist(val mbid: String) : MusicLink
 }
 
 /**
  * Finds a music link in pasted or shared text ("Check this out https://open.spotify.com/playlist/…?si=…"): the first URL in it
- * that is a Spotify playlist, album or track, or a YouTube (Music) playlist, album or song. Pure, so it can be tested off-device.
+ * that is a Spotify playlist, album or track, a YouTube (Music) playlist, album or song, or a ListenBrainz playlist. Pure, so it can be tested off-device.
  */
 object MusicLinks {
 
@@ -71,6 +74,7 @@ object MusicLinks {
             "spotify.link", "spotify.app.link" -> if (segments.isNotEmpty()) MusicLink.SpotifyShort("https://$host${uri.rawPath}") else null
             "youtube.com", "music.youtube.com" -> youtube(segments, query)
             "youtu.be" -> segments.firstOrNull()?.takeIf { VIDEO_ID.matches(it) }?.let { MusicLink.YouTubeSong(it, importableList(query["list"])) }
+            "listenbrainz.org", "beta.listenbrainz.org" -> listenBrainz(uri, segments)
             else -> null
         }
     }
@@ -101,6 +105,13 @@ object MusicLinks {
             "playlist", "artist", "mix", "video" -> if (rest.isNotEmpty()) MusicLink.TidalUnsupported(kind) else null
             else -> null
         }
+    }
+
+    /** `listenbrainz.org/playlist/<mbid>/` (the page's address, and the `identifier` of its JSPF export), over https only. */
+    private fun listenBrainz(uri: URI, segments: List<String>): MusicLink? {
+        if (uri.scheme?.lowercase() != "https" || uri.userInfo != null || uri.port != -1) return null
+        if (segments.size != 2 || segments[0] != "playlist") return null
+        return segments[1].takeIf { MBID.matches(it) }?.let { MusicLink.ListenBrainzPlaylist(it.lowercase()) }
     }
 
     private fun spotify(kind: String, id: String): MusicLink? {
@@ -150,4 +161,5 @@ object MusicLinks {
     private val SPOTIFY_ID = Regex("""[A-Za-z0-9]{22}""")
     private val VIDEO_ID = Regex("""[A-Za-z0-9_-]{11}""")
     private val LIST_ID = Regex("""[A-Za-z0-9_-]{2,64}""")
+    private val MBID = Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""")
 }

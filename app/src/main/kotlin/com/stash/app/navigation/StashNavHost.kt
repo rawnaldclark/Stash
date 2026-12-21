@@ -573,6 +573,7 @@ private fun StashNavGraph(
                     onBack = { navController.popBackStack() },
                     focusCloud = backStackEntry.toRoute<SettingsAccountsRoute>().cloud,
                     viewModel = viewModel,
+                    onOpenLink = { navController.openMusicLink(it) },
                 )
             }
         }

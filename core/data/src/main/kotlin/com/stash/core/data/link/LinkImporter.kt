@@ -5,6 +5,7 @@ import com.stash.core.data.album.SavedAlbum
 import com.stash.core.data.album.SavedAlbums
 import com.stash.core.data.album.toSavedAlbum
 import com.stash.core.data.db.dao.PlaylistDao
+import com.stash.core.data.listenbrainz.ListenBrainzPlaylistClient
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.weblibrary.ImportSelection
 import com.stash.core.data.weblibrary.ImportedPlaylist
@@ -87,6 +88,7 @@ class LinkImporter @Inject constructor(
     private val playlists: PlaylistDao,
     private val musicRepository: MusicRepository,
     private val soundCloud: SoundCloudLinkImport? = null,
+    private val listenBrainz: ListenBrainzPlaylistClient? = null,
 ) {
 
     /** Reads [link]; never throws but a cancellation. */
@@ -108,6 +110,7 @@ class LinkImporter @Inject constructor(
                 ok(LinkPreview(LinkKind.SONG, e.name, e.tracks.firstOrNull()?.artist, e.coverUrl, SPOTIFY, e.songs(cover = e.coverUrl), SONGS_SOURCE_ID))
             } ?: LinkLoad.Failed(CANT_OPEN)
             is MusicLink.YouTubePlaylist -> youtubePlaylist(link.id)
+            is MusicLink.ListenBrainzPlaylist -> listenBrainzPlaylist(link.mbid)
             is MusicLink.YouTubeAlbum -> youtubeAlbum(link.browseId)
             is MusicLink.YouTubeSong -> youtube.getSong(link.videoId)?.let { s ->
                 val song = WireSong(
@@ -246,6 +249,31 @@ class LinkImporter @Inject constructor(
         )
     }
 
+    /**
+     * A ListenBrainz playlist (issue #1113): Weekly Jams and Weekly Exploration from the ListenBrainz card, or any playlist's
+     * pasted link. Its songs have words only (title, artist, album), so they are matched as a playlist file's are. Each week's
+     * Weekly Jams is a new playlist on ListenBrainz with its own MBID, so each becomes its own playlist here, named as
+     * ListenBrainz names it ("Weekly Jams for rob, week of 2026-12-14 Mon"): last week's stays as it was.
+     */
+    private suspend fun listenBrainzPlaylist(mbid: String): LinkLoad {
+        val client = listenBrainz ?: return LinkLoad.Failed(CANT_OPEN)
+        return when (val r = client.playlist(mbid)) {
+            is ListenBrainzPlaylistClient.Fetch.Ok -> ok(
+                LinkPreview(
+                    kind = LinkKind.PLAYLIST,
+                    name = r.value.title,
+                    byline = r.value.creator,
+                    coverUrl = null,
+                    service = LISTENBRAINZ,
+                    songs = r.value.songs,
+                    sourceId = listenBrainzSourceId(r.value.mbid),
+                ),
+            )
+            ListenBrainzPlaylistClient.Fetch.NotFound -> LinkLoad.Failed(CANT_OPEN_PLAYLIST)
+            ListenBrainzPlaylistClient.Fetch.Unavailable -> LinkLoad.Failed(CANT_OPEN)
+        }
+    }
+
     private suspend fun youtubeAlbum(browseId: String): LinkLoad {
         val album = youtube.getAlbum(browseId)
         if (album.title.isBlank()) return LinkLoad.Failed(CANT_OPEN)
@@ -275,6 +303,7 @@ class LinkImporter @Inject constructor(
 
         private const val SPOTIFY = "Spotify"
         private const val YOUTUBE = "YouTube Music"
+        const val LISTENBRAINZ = "ListenBrainz"
 
         /** A playlist from a link: CUSTOM, shown by Library like every `custom_%` playlist. */
         const val PLAYLIST_PREFIX = "custom_link_"
@@ -285,6 +314,9 @@ class LinkImporter @Inject constructor(
          * saving it twice files it once.
          */
         fun youTubePlaylistSourceId(playlistId: String): String = "${PLAYLIST_PREFIX}yt_${playlistId.removePrefix("VL")}"
+
+        /** The library playlist that keeps ListenBrainz playlist [mbid]. */
+        fun listenBrainzSourceId(mbid: String): String = "${PLAYLIST_PREFIX}lb_${mbid.lowercase()}"
 
         /** The playlist songs pasted one at a time go into. */
         const val SONGS_SOURCE_ID = "custom_link_songs"

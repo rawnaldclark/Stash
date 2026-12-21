@@ -57,6 +57,9 @@ fun SettingsAccountsScreen(
     /** Opened from Your Stash's Cloud rows: Cloud storage, last on the page, is scrolled into view once on arrival. */
     focusCloud: Boolean = false,
     viewModel: SettingsViewModel = hiltViewModel(),
+    /** Opens a music link in Add from a link: ListenBrainz's weekly playlists (issue #1113). */
+    onOpenLink: (String) -> Unit = {},
+    listenBrainzPlaylists: ListenBrainzPlaylistsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
@@ -562,6 +565,9 @@ fun SettingsAccountsScreen(
             onNowPlayingToggle = viewModel::onListenBrainzNowPlayingToggle,
             onSyncNow = viewModel::onSyncListenBrainzNow,
             isDraining = listenBrainzDraining,
+            weekly = listenBrainzPlaylists.weekly.collectAsStateWithLifecycle().value,
+            onOpenWeekly = onOpenLink,
+            onRetryWeekly = listenBrainzPlaylists::refresh,
         )
 
         // Dropbox / OneDrive / Google Drive: the user's own music in their cloud
