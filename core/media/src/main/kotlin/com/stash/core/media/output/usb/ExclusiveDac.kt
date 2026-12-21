@@ -11,20 +11,22 @@ import com.stash.core.usbaudio.UsbAudioStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The USB DAC plugged into the phone. [path] names this plug-in, [key] the model (its level is kept under it), [name] is for people. */
 data class AttachedDac(val path: String, val key: String, val name: String)
@@ -78,7 +80,16 @@ interface DacHost {
     /** Android lists a USB output. */
     fun androidHasDac(): Boolean
 
-    /** Something other than Stash's own USB stream is playing sound on this phone. */
+    /** Music Android plays now would come out of its USB output (not of Bluetooth headphones, say). */
+    fun androidPlaysToDac(): Boolean
+
+    /** Music Android plays now would come out of the phone itself. */
+    fun androidPlaysToPhone(): Boolean
+
+    /** Turns Android's own media volume down, never up, to at most [db] below the USB output's full volume. */
+    fun noLouderThan(db: Double)
+
+    /** Something other than Stash's own USB stream is playing sound on this phone, or a call is on. */
     fun othersPlaying(): Boolean
 
     /** Asks the listener, in Android's own dialog, whether Stash may use [dac]; [answered] once they said yes or no. */
@@ -103,10 +114,16 @@ interface DacHost {
  *
  * The DAC goes back to Android [IDLE_MS] after the last stream paused or ended, at once when something else on the phone
  * starts to play meanwhile, and on [handBack]. Until Android has it ([returning]) an ordinary stream must not start: it
- * would come out of the phone's speaker.
+ * would come out of the phone's speaker. When it can't get it (unplugged on the way, or never taken back) the player is
+ * told to pause ([lost]), and what was waiting stays silent until it is played again ([losses]).
  *
- * HEARING SAFETY: a level only ever comes from the listener ([setLevel], or what they had on this DAC before); a DAC
- * they never set one on starts quiet, which the driver sees to.
+ * HEARING SAFETY
+ * - A level only ever comes from the listener ([setLevel], or what they had on this DAC before); a DAC they never set
+ *   one on starts quiet, which the driver sees to.
+ * - A level is kept together with the scale it was chosen on, and a louder one only once it has lasted. When the DAC's
+ *   volume control did not do as told, only a quieter one is kept: where that control stood is not known.
+ * - The volume keys move Android's own volume no more while Stash has the DAC, so it may stand at full. It is brought
+ *   down to what was heard last before anything plays through Android on the DAC again.
  */
 @Singleton
 class ExclusiveDac internal constructor(
@@ -142,11 +159,19 @@ class ExclusiveDac internal constructor(
     @Volatile var holds: Boolean = false
         private set
 
-    /** Set the moment a hand-back is asked for. */
-    @Volatile private var leaving = false
+    /** Hand-backs asked for so far, and those the DAC's thread is done with. */
+    private val handBacks = AtomicInteger()
+    @Volatile private var handBacksDone = 0
 
-    /** The hand-back's two deadlines on [nowMs]; 0: none is under way. */
-    @Volatile private var returnedAt = 0L
+    /** The DAC is between Stash and Android. Only the DAC's thread moves this. */
+    @Volatile private var away = false
+
+    /** Goes up each time the DAC is lost; see [lost]. A stream that was waiting for the DAC then stays silent. */
+    @Volatile var losses: Int = 0
+        private set
+
+    /** The DAC Android was asked to take back although Stash never had it, by plug-in: once each. */
+    private val rescued = ConcurrentHashMap.newKeySet<String>()
 
     /** What the driver refused, by plug-in: "path" for the DAC as a whole, "path:rate:format:channels" for one format. */
     private val refused = ConcurrentHashMap<String, String>()
@@ -189,6 +214,7 @@ class ExclusiveDac internal constructor(
 
     /** The mode was chosen again: what was refused, by the DAC or by the listener, gets another try. */
     fun forgetRefusals() {
+        rescued.clear()
         refused.clear()
         offers.clear()
         asked.clear()
@@ -201,23 +227,22 @@ class ExclusiveDac internal constructor(
         if (!host.allowed(dac) && asked.add(dac.path)) host.ask(dac, answered)
     }
 
-    /** Android lists a USB output: the only clue to where music goes before Android 13. */
-    val androidHasDac: Boolean get() = host.androidHasDac()
+    /** Music Android plays now would come out of its USB output: the only clue before Android 13. */
+    val androidPlaysToDac: Boolean get() = host.androidPlaysToDac()
+
+    /**
+     * A DAC is plugged in that Stash may use and Android has not got: it never took it back, or Stash was killed while it
+     * had it. Music would come out of the phone, which nobody with a DAC plugged in wants.
+     */
+    fun stranded(): Boolean {
+        if (!host.available || host.androidHasDac()) return false
+        val dac = host.attached() ?: return false
+        return host.allowed(dac) && host.androidPlaysToPhone()
+    }
 
     /** The DAC is on its way back to Android: an ordinary stream started now would play on the phone's speaker. */
-    fun returning(): Boolean {
-        if (leaving) return true
-        val at = returnedAt
-        if (at == 0L) return false
-        val since = nowMs() - at
-        val done = when {
-            since < SETTLE_MS -> false
-            since > RETURN_MS + PAUSE_MS -> true
-            else -> host.androidHasDac() || host.attached() == null
-        }
-        if (done) returnedAt = 0L
-        return !done
-    }
+    // The counters first: [away] is set before a hand-back counts as done.
+    fun returning(): Boolean = handBacksDone != handBacks.get() || away
 
     // ---- the streams' side (playback threads) and the listener's (main) ------------------------------------
 
@@ -231,35 +256,83 @@ class ExclusiveDac internal constructor(
     /**
      * While Stash has the DAC, an "headphones unplugged" from Android is nothing but Android losing its own route to it,
      * and no player of Stash's may pause for it. [change] is told so (true) before the DAC is taken and when it counts
-     * again (false), on the main thread; [ours] is how things stand now.
+     * again (false), and at once how things stand now ([ours]). Main thread.
      */
     fun followOurs(change: ((Boolean) -> Unit)?) {
         host.onOurs = change
+        change?.invoke(ours) // it may have changed since whoever follows was built
     }
 
     val ours: Boolean get() = toldOurs
 
     internal fun play(stream: ExclusiveAudioOutput) {
+        val asked = handBacks.get()
         holds = true // before Android can say the DAC is gone, and be believed
-        post { doPlay(stream) }
+        post { doPlay(stream, asked) }
     }
 
     internal fun pause(stream: ExclusiveAudioOutput) = post { doPause(stream) }
 
     internal fun release(stream: ExclusiveAudioOutput) = post { doRelease(stream) }
 
-    /** Gives the DAC back to Android now, whatever plays on it. */
-    fun handBack() {
-        if (!holds) return
-        leaving = true
-        post { giveBack("asked for") }
+    /**
+     * Gives the DAC back to Android now, whatever plays on it; what was asked to play before this doesn't any more.
+     * [rescue]: also when Stash hasn't got it but Android hasn't either ([stranded]), once per plug-in.
+     */
+    fun handBack(rescue: Boolean = false) {
+        val stranded = if (holds || !rescue) null else host.attached()?.takeIf { stranded() && rescued.add(it.path) }
+        if (!holds && stranded == null) return
+        val number = handBacks.incrementAndGet()
+        post {
+            try {
+                giveBack("asked for")
+                if (stranded != null && !away) rescue(stranded)
+            } finally {
+                handBacksDone = number
+            }
+        }
+    }
+
+    /** [handBack], and back when Android has the DAC, or won't get it. */
+    suspend fun handBackAndWait() {
+        handBack()
+        withTimeoutOrNull(RETURN_MS + 2 * PAUSE_MS) { while (returning()) delay(RETURN_TICK_MS) }
     }
 
     /** The listener wants the DAC at [level]. */
-    fun setLevel(level: Int) {
-        val wanted = level.coerceIn(0, DacVolume.TOP)
-        _volume.update { it?.copy(level = wanted) }
-        post { held?.run { target = wanted; chosen = true } }
+    fun setLevel(level: Int) = move { level }
+
+    /** The listener wants the DAC [by] levels louder or, below 0, quieter. */
+    fun stepLevel(by: Int) = move { it + by }
+
+    private fun move(to: (Int) -> Int) {
+        synchronized(volumeLock) {
+            val now = _volume.value ?: return
+            wanted = to(now.level).coerceIn(0, DacVolume.TOP)
+            _volume.value = now.copy(level = wanted)
+        }
+        post { held?.let(::takeWanted) }
+    }
+
+    /** Guards [wanted] and every change of [_volume]: what is shown is always the listener's last word. */
+    private val volumeLock = Any()
+
+    /** The level the listener asked for that the DAC's thread hasn't taken up yet; below 0: none. */
+    private var wanted = UsbAudioDevice.NO_LEVEL
+
+    private fun takeWanted(h: Held) = synchronized(volumeLock) {
+        if (wanted >= 0) {
+            h.target = wanted
+            h.chosen = true
+        }
+        wanted = UsbAudioDevice.NO_LEVEL
+    }
+
+    private fun showVolume(h: Held?) = synchronized(volumeLock) {
+        if (h == null) wanted = UsbAudioDevice.NO_LEVEL
+        _volume.value = h?.let {
+            DacVolume(it.dac.name, if (wanted >= 0) wanted else if (it.target >= 0) it.target else it.level)
+        }
     }
 
     // ---- the DAC's thread ----------------------------------------------------------------------------------
@@ -267,13 +340,16 @@ class ExclusiveDac internal constructor(
     private class Held(val dac: AttachedDac, val stream: UsbAudioStream) {
         var configured = false
 
-        /** The level the DAC is at (below 0: not started yet, and none was ever chosen on it) and the one it is moving to. */
+        /** The level the DAC is at (below 0: not started yet), and the listener's, which it moves to (below 0: they chose none). */
         var level = UsbAudioDevice.NO_LEVEL
         var target = UsbAudioDevice.NO_LEVEL
 
-        /** [target] is the listener's own choice, to be kept; the quiet first level isn't. */
+        /** [target] was chosen since the DAC was taken, and [level] has moved since it was last kept. */
         var chosen = false
-        var saved = UsbAudioDevice.NO_LEVEL
+        var unkept = false
+
+        /** What was kept for this DAC before; below 0: nothing, the listener is new to it. */
+        var before = UsbAudioDevice.NO_LEVEL
         var movedAt = 0L
 
         /** Since when nothing plays; null while something does. */
@@ -294,8 +370,17 @@ class ExclusiveDac internal constructor(
     /** [DacHost.dacIsOurs] was last told true. */
     @Volatile private var toldOurs = false
 
-    /** Android was given up on for this hand-back, and the player told. */
-    private var gaveUp = false
+    /** While [away]: when the DAC was let go, when Android first had it again, and when it was lost instead (0: not). */
+    private var returnedAt = 0L
+    private var androidSince = 0L
+    private var lostAt = 0L
+
+    /** The DAC that is on its way, and how far below its full volume it was heard last (null: nothing was). */
+    private var leaving: AttachedDac? = null
+    private var leftAtDb: Double? = null
+
+    /** The listener's levels as last read or kept, by [levelKey]; ahead of [levels], which is written later. */
+    private val kept = ConcurrentHashMap<String, Int>()
 
     private fun post(task: () -> Unit) {
         tasks += task
@@ -313,6 +398,7 @@ class ExclusiveDac internal constructor(
         while (true) {
             val task = when {
                 held?.configured == true -> tasks.poll() // the pump below does the waiting
+                away -> tasks.poll(RETURN_TICK_MS, TimeUnit.MILLISECONDS)
                 held != null || toldOurs -> tasks.poll(TICK_MS, TimeUnit.MILLISECONDS)
                 else -> tasks.take()
             }
@@ -326,7 +412,7 @@ class ExclusiveDac internal constructor(
         } catch (e: UsbAudioException) {
             failed(e)
         } catch (e: RuntimeException) {
-            failed(UsbAudioException("internal", e.toString()))
+            failed(UsbAudioException(INTERNAL, e.toString()))
         }
     }
 
@@ -338,19 +424,14 @@ class ExclusiveDac internal constructor(
     /** One turn of the DAC's thread with nothing asked of it: feed the DAC, move its volume, see whether to give it back. */
     internal fun step() {
         val h = held
-        if (h == null) {
-            finishReturn()
-            return
-        }
-        try {
-            if (h.configured) {
-                h.stream.pump(PUMP_WAIT_MS)
-                published(h, h.stream.stats())
-                moveLevel(h)
-            }
-        } catch (e: UsbAudioException) {
-            failed(e)
-            return
+        if (h == null) run(::finishReturn) else run { feed(h) }
+    }
+
+    private fun feed(h: Held) {
+        if (h.configured) {
+            h.stream.pump(PUMP_WAIT_MS)
+            published(h, h.stream.stats())
+            moveLevel(h)
         }
         val idle = h.idleSince ?: return
         val now = nowMs()
@@ -377,27 +458,60 @@ class ExclusiveDac internal constructor(
         }
     }
 
-    /** Down at once, up one level at a time: a slider flung to the top is still a second and a half of getting louder. */
+    /**
+     * Down at once, up one level at a time: a slider flung to the top is still a second and a half of getting louder, and
+     * several on a DAC the listener has no level of yet. Some of those have a volume control that does nothing, and are
+     * at full volume well before the top.
+     */
     private fun moveLevel(h: Held) {
         val now = nowMs()
-        if (h.level != h.target) {
-            if (h.target > h.level && now - h.movedAt < LEVEL_UP_MS) return
+        if (h.target >= 0 && h.level != h.target) {
+            if (h.target > h.level && now - h.movedAt < (if (h.before < 0) LEVEL_UP_NEW_MS else LEVEL_UP_MS)) return
             h.level = if (h.target < h.level) h.target else h.level + 1
+            h.unkept = true
             h.stream.setLevel(h.level)
             h.movedAt = now
-        } else if (h.chosen && h.saved != h.level && now - h.movedAt > SAVE_AFTER_MS) {
-            save(h)
+        } else if (h.unkept && now - h.movedAt > (if (h.level > h.before) KEEP_LOUDER_MS else KEEP_QUIETER_MS)) {
+            h.unkept = false
+            keep(h)
         }
     }
 
-    private fun save(h: Held) {
-        if (!h.chosen || h.saved == h.target) return
-        h.saved = h.target
-        val (key, level) = h.dac.key to h.target
-        scope.launch { runCatching { levels.setLevel(key, level) }.onFailure { host.log("the level was not kept: $it") } }
+    private fun levelKey(dac: AttachedDac, scale: Int) =
+        dac.key + if (scale == UsbAudioDevice.SCALE_SOFTWARE) "/software" else "/dac"
+
+    /** Keeps the level that is heard for the next time, unless it is louder than before and may not be meant (see the class). */
+    private fun keep(h: Held) {
+        if (!h.chosen || h.level < 0) return
+        val scale = h.stream.levelScale()
+        val key = levelKey(h.dac, scale)
+        val level = minOf(h.level, h.target)
+        val before = kept[key] ?: UsbAudioDevice.NO_LEVEL
+        if (level == before) return
+        val lasted = h.level == h.target && nowMs() - h.movedAt > KEEP_LOUDER_MS
+        if (level > before && (scale == UsbAudioDevice.SCALE_REFUSED || !lasted)) return
+        kept[key] = level
+        h.before = level
+        // What is newest when it is written, whichever of two writes comes last.
+        scope.launch {
+            runCatching { levels.setLevel(key, kept.getValue(key)) }.onFailure { host.log("the level was not kept: $it") }
+        }
     }
 
-    private fun doPlay(stream: ExclusiveAudioOutput) {
+    /** What the listener had on this DAC before, on the scale it has in the format just set. */
+    private fun recall(h: Held) {
+        val scale = h.stream.levelScale()
+        if (h.target >= 0 || scale == UsbAudioDevice.SCALE_REFUSED) return
+        val key = levelKey(h.dac, scale)
+        val before = kept[key] ?: runBlocking { runCatching { levels.level(key) }.getOrNull() } ?: return
+        kept[key] = before
+        h.before = before
+        h.target = before
+    }
+
+    /** [asked]: the hand-backs asked for when this was. */
+    private fun doPlay(stream: ExclusiveAudioOutput, asked: Int) {
+        if (asked != handBacks.get()) stream.lose() // one came after it: that is the last word
         if (stream.isLost) {
             holds = held != null
             return // its next write asks for another one
@@ -414,7 +528,6 @@ class ExclusiveDac internal constructor(
     }
 
     private fun begin(stream: ExclusiveAudioOutput) {
-        leaving = false
         val h = held?.takeIf { it.dac.path == stream.dac.path } ?: take(stream) ?: return
         h.idleSince = null
         if (playing === stream) {
@@ -430,13 +543,12 @@ class ExclusiveDac internal constructor(
         h.underruns = stats.underruns
         stream.attach(h.stream)
         playing = stream
-        val at = h.stream.start(h.target)
-        if (h.target < 0) {
-            h.target = at
-            host.log("no level was ever chosen on this DAC: it starts quiet, at $at of ${DacVolume.TOP}")
-        }
-        h.level = at
-        _volume.value = DacVolume(h.dac.name, h.target)
+        takeWanted(h)
+        recall(h)
+        // In the middle of getting louder, a new song goes on from there. With nothing chosen the driver decides, each time.
+        h.level = h.stream.start(if (h.level >= 0 && h.target >= 0) minOf(h.level, h.target) else h.target)
+        if (h.target < 0) host.log("no level was ever chosen on this DAC: it starts quiet, at ${h.level} of ${DacVolume.TOP}")
+        showVolume(h)
         // Told right away for a new stream: what the last one was says nothing about this one.
         h.untouchedSince = 0L
     }
@@ -480,29 +592,24 @@ class ExclusiveDac internal constructor(
             return null
         }
         holds = true
-        returnedAt = 0L
-        gaveUp = false
+        away = false
+        leftAtDb = null
         if (!toldOurs) {
             toldOurs = true
             host.dacIsOurs(true)
         }
         val opened = try {
             host.open(dac)
-        } catch (e: UsbAudioException) {
+        } catch (e: Exception) {
             refused[dac.path] = e.toString()
             lastFailure = e.toString()
             host.log("${dac.name} can't be taken over: $e")
             holds = false
-            returnedAt = nowMs()
+            letGo(dac)
             stream.lose()
             return null
         }
-        val before = runBlocking { runCatching { levels.level(dac.key) }.getOrNull() }
-        return Held(dac, opened).also {
-            it.target = before ?: UsbAudioDevice.NO_LEVEL
-            it.saved = it.target
-            held = it
-        }
+        return Held(dac, opened).also { held = it }
     }
 
     private fun doPause(stream: ExclusiveAudioOutput) {
@@ -531,14 +638,12 @@ class ExclusiveDac internal constructor(
         host.log("the USB driver failed: $e")
         if (h == null) {
             holds = false
-            leaving = false
             return
         }
         if (e.kind == UsbAudioException.DISCONNECTED || host.attached()?.path != h.dac.path) {
+            lose()
             drop(h, gone = true)
             holds = false
-            leaving = false
-            _lost.tryEmit(Unit)
         } else {
             refused[h.dac.path] = e.toString()
             giveBack("the driver failed")
@@ -549,38 +654,86 @@ class ExclusiveDac internal constructor(
         val h = held
         if (h != null) {
             host.log("giving ${h.dac.name} back to Android: $why")
+            letGo(h.dac) // before the DAC is dropped: nothing may start in between
             drop(h, gone = false)
-            gaveUp = false
-            returnedAt = nowMs()
         }
         holds = false
-        leaving = false
     }
 
     private fun drop(h: Held, gone: Boolean) {
-        save(h)
+        takeWanted(h)
+        runCatching { keep(h) }
+        leftAtDb = if (gone || h.level < 0) null else runCatching { h.stream.levelDb(h.level) }.getOrDefault(QUIET_DB)
         playing?.lose(gone)
         playing = null
         held = null
-        _volume.value = null
+        showVolume(null)
         _untouched.value = false
         lastTrace = runCatching { h.stream.close() }.getOrElse { it.toString() }
+        returnedAt = nowMs() // Android can only begin now
     }
 
-    /** After a hand-back: once Android has the DAC, its "headphones unplugged" counts again. */
+    /** From here until [finishReturn] is through with it, [dac] is on its way back to Android. */
+    private fun letGo(dac: AttachedDac) {
+        leaving = dac
+        returnedAt = nowMs()
+        androidSince = 0L
+        lostAt = 0L
+        away = true
+    }
+
+    /** Has the driver take a DAC nobody has and give it straight back, which makes Android's own driver look at it. */
+    private fun rescue(dac: AttachedDac) {
+        host.log("Android hasn't got ${dac.name} although it is plugged in: asking it to take it")
+        letGo(dac)
+        leftAtDb = null
+        runCatching { host.open(dac).close() }.onFailure { host.log("that did not work: $it") }
+        returnedAt = nowMs()
+    }
+
+    /**
+     * Pauses whoever plays, or waits to: the song would go on over the phone's speaker. [returning] stays true for
+     * [PAUSE_MS] more, so that the pause is there before anything can start.
+     */
+    private fun lose() {
+        losses++
+        lostAt = nowMs()
+        away = true
+        _lost.tryEmit(Unit)
+    }
+
+    /** With the DAC on its way: sees whether it has arrived. Then Android's "headphones unplugged" counts again. */
     private fun finishReturn() {
-        val at = returnedAt
-        if (!gaveUp && at != 0L && nowMs() - at > RETURN_MS && returning()) {
-            // Android never took it back. What waits for it would come out of the speaker: pause instead. The waiting
-            // goes on for PAUSE_MS more, so that the pause is there before it ends.
-            gaveUp = true
-            host.log("Android did not take the DAC back within ${RETURN_MS / 1000} s")
-            _lost.tryEmit(Unit)
-        }
-        if (toldOurs && !returning()) {
+        if (away && !arrived()) return
+        away = false
+        if (toldOurs) {
             toldOurs = false
             host.dacIsOurs(false)
         }
+    }
+
+    private fun arrived(): Boolean {
+        val now = nowMs()
+        if (lostAt != 0L) return now - lostAt > PAUSE_MS
+        if (host.attached()?.path != leaving?.path) {
+            host.log("the DAC was unplugged on its way back to Android")
+            lose()
+            return false
+        }
+        if (now - returnedAt < SETTLE_MS) return false
+        if (!host.androidHasDac()) {
+            if (now - returnedAt > RETURN_MS) {
+                host.log("Android did not take the DAC back within ${RETURN_MS / 1000} s")
+                lose()
+            }
+            return false
+        }
+        if (androidSince == 0L) androidSince = now
+        val db = leftAtDb ?: return true
+        // Its volume can only be told once its music goes there. It may not: with Bluetooth headphones on, say.
+        if (host.androidPlaysToDac()) runCatching { host.noLouderThan(db) } else if (now - androidSince < ROUTE_MS) return false
+        leftAtDb = null
+        return true
     }
 
     // ---- diagnostics ---------------------------------------------------------------------------------------
@@ -626,11 +779,25 @@ class ExclusiveDac internal constructor(
         /** After a hand-back the kernel's driver sets the DAC up again; Android can't open it before that. */
         const val SETTLE_MS = 600L
         const val RETURN_MS = 4_000L
+        const val RETURN_TICK_MS = 20L
+
+        /** How long Android may take to send its music to the DAC once it lists it. */
+        const val ROUTE_MS = 1_500L
 
         /** How long a pause asked of the player may take to arrive. */
         const val PAUSE_MS = 500L
         const val LEVEL_UP_MS = 40L
-        const val SAVE_AFTER_MS = 1_000L
+
+        /** The same on a DAC the listener has no level of yet. */
+        const val LEVEL_UP_NEW_MS = 150L
+
+        /** How long a level lasts before it is kept. A louder one longer: it may have been a slip. */
+        const val KEEP_QUIETER_MS = 1_000L
+        const val KEEP_LOUDER_MS = 5_000L
+
+        /** What is taken for the last level when the driver can't say: the driver's own quiet start. */
+        const val QUIET_DB = -30.0
+        const val INTERNAL = "internal"
         const val UNTOUCHED_AFTER_MS = 300L
     }
 }

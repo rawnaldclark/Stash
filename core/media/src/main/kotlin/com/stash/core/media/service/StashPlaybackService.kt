@@ -956,6 +956,7 @@ class StashPlaybackService : MediaLibraryService() {
         // Listen Together: focus pauses bypass ListenTogetherPlayer AND carry no focus reason (see the
         // CrossfadeEngine hooks). Outside a session events is null, so these do nothing.
         engine.onFocusPause = { sessionPlayer.events?.onExternalPause() }
+        engine.onSilenceAsked = { hiResOutputController.exclusiveDac.handBack() }
         engine.onFocusResume = { sessionPlayer.events?.onExternalResume() }
         val player = engine.masterPlayer
         player.audioSessionId = audioSessionId
@@ -1260,7 +1261,7 @@ class StashPlaybackService : MediaLibraryService() {
      * resolves and holds nothing for it.
      */
     @OptIn(UnstableApi::class)
-    private fun enterCast(remote: com.stash.core.media.cast.CastRemote, kind: CastKind) {
+    private fun enterCast(remote: com.stash.core.media.cast.CastRemote, kind: CastKind, wasPlaying: Boolean = false) {
         if (isCasting) {
             // A new receiver without a disconnect in between: a session the SDK
             // resumed as a new one, or the other kind of output picked. Follow it
@@ -1308,9 +1309,10 @@ class StashPlaybackService : MediaLibraryService() {
         setCrossfadeSuspended(true)
         val master = engine.masterPlayer
         val positionMs = master.currentPosition
-        val playWhenReady = master.playWhenReady
+        val playWhenReady = wasPlaying || master.playWhenReady
         master.playWhenReady = false
         master.stop() // keeps the queue and position; nothing plays or buffers on the phone
+        hiResOutputController.exclusiveDac.handBack()
         val wrapper = castPlayer ?: com.stash.core.media.cast.CastSessionPlayer(
             master,
             // Who asked for a volume change (the volume log): read while the session hands the request to the player.
@@ -1410,8 +1412,22 @@ class StashPlaybackService : MediaLibraryService() {
                 if (!tidalApp.mayStream()) return@launch
                 val item = crossfadeEngine?.masterPlayer?.currentMediaItem
                 if (destroying || isCasting || listenTogetherController.active.value || !tidalApp.wants(item)) return@launch
+                // Tidal plays through Android: with the DAC still in Stash's hands its song would start on the speaker.
+                val master = crossfadeEngine?.masterPlayer
+                val dac = hiResOutputController.exclusiveDac
+                val waited = master != null && master.playWhenReady && (dac.holds || dac.returning())
+                if (waited) {
+                    master?.playWhenReady = false
+                    dac.handBackAndWait()
+                    if (destroying || isCasting || listenTogetherController.active.value) return@launch
+                    // Another song meanwhile, and not one for Tidal: the phone plays it, as it was going to.
+                    if (!tidalApp.wants(master?.currentMediaItem)) {
+                        master?.playWhenReady = true
+                        return@launch
+                    }
+                }
                 val remote = tidalApp.remote(serviceScope).also { tidalRemote = it }
-                enterCast(remote, CastKind.TIDAL)
+                enterCast(remote, CastKind.TIDAL, wasPlaying = waited)
             }
         }
     }
@@ -2038,6 +2054,7 @@ class StashPlaybackService : MediaLibraryService() {
         } finally {
             pausingForDac = false
         }
+        sessionPlayer.events?.onExternalPause() // a room is told, as for headphones; outside one there is nobody to tell
     }
 
     /** Holds crossfade off while the output is bit-perfect or on Stash's own USB driver, and restores it after. */
@@ -2834,7 +2851,7 @@ class StashPlaybackService : MediaLibraryService() {
             m.playWhenReady = false // the restored queue must come back paused, never auto-playing
             m.stop()
             m.clearMediaItems() // PlayerRepositoryImpl puts the user's own queue back on sessionEnds
-            mediaSession?.player = m
+            mediaSession?.player = forSession(m)
             widgetFeed?.follow(m)
             setCrossfadeSuspended(false)
             hiResOutputController.setBitPerfectHeld(false)
@@ -3518,7 +3535,8 @@ class StashPlaybackService : MediaLibraryService() {
         /**
          * The master ExoPlayer when it holds the session's queue: the session's own player, or the
          * one behind the cast wrapper, which forwards queue edits to it and casts its order
-         * ([com.stash.core.media.cast.CastSessionPlayer]). Null in Listen Together, whose player
+         * ([com.stash.core.media.cast.CastSessionPlayer]), or behind the one that only moves the
+         * volume of a USB DAC ([forSession]). Null in Listen Together, whose player
          * holds the room's one song.
          */
         @OptIn(UnstableApi::class)
@@ -3526,7 +3544,9 @@ class StashPlaybackService : MediaLibraryService() {
             val master = crossfadeEngine?.masterPlayer ?: return null
             val player = session.player
             val casting = castPlayer?.takeIf { it.isAttached }
-            return master.takeIf { player === master || (casting != null && player === casting) }
+            return master.takeIf {
+                player === master || (casting != null && player === casting) || (dacPlayer != null && player === dacPlayer)
+            }
         }
 
         /** [COMMAND_PLAY_NEXT_SHUFFLED]: an error result whenever nothing was inserted. */

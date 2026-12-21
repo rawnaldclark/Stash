@@ -30,18 +30,25 @@ did not choose (`DacLevelPreference`, by the DAC's vendor and product id).
 ## The player's side (`core/media/src/main/kotlin/com/stash/core/media/output/usb`)
 
 - `ExclusiveDac`: one thread that does everything with the DAC. Takes it at `play()`, keeps it across seeks and songs,
-  gives it back 30 s after the music, at once when another app starts to play after a pause, and when the mode
-  changes, a preview plays or the service ends. `answer` says what a song would be played with, or why not.
-- `ExclusiveAudioOutput`: what Media3 writes to in the AudioTrack's place. A stream that loses the DAC fails its next
-  write as "recoverable", and the player builds another one at its position.
+  gives it back 30 s after the music, at once when another app asks for silence or starts to play after a pause, and
+  when the mode changes, a preview plays, a cast starts or the service ends. `answer` says what a song would be played with, or why not.
+- `ExclusiveAudioOutput`: what Media3 writes to in the AudioTrack's place. For a stream that loses the DAC,
+  `StashAudioOutput` has the player build another one at its position.
 - `AndroidDacHost`: the USB devices, the permission question (once per plug-in, when a song plays), the wake lock.
 - `DacVolumePlayer`: the media session's player while Stash has the DAC, so that the volume keys reach it.
 
 While Stash has the DAC, Android may lose its own route to it and call that "headphones unplugged": Stash's players
 ignore it for that time, and the driver itself notices a real unplug (the player pauses). After a hand-back no
-ordinary stream starts until Android lists the DAC again, or it would play on the phone's speaker.
+ordinary stream starts until Android has the DAC again, or it would play on the phone's speaker. If Android never gets
+it (unplugged on the way, or 4 s without), the player pauses, and what was waiting stays silent until it is played again.
 
-If the app is killed while it has the DAC, nobody asks the kernel's driver back: the DAC has to be plugged in again.
+Volume: the listener's level is kept per DAC model and per scale (the DAC's own control, or software gain alone). A
+louder one is kept once it has lasted 5 s. If the DAC's control doesn't do as told, it goes back to where it was found,
+the software gain takes over, and only a quieter level is kept. Before anything plays through Android on the DAC again,
+Android's own media volume is brought down to what was heard last: the volume keys did not move it meanwhile.
+
+If the app is killed while it has the DAC, nobody asks the kernel's driver back. The next song in this mode takes the
+DAC again; in any other mode it has to be plugged in again.
 
 ## Building
 
@@ -56,7 +63,7 @@ Built like `:core:mornye`: a Gradle task runs `cargo ndk` for every ABI when an 
 
 ```
 cd core/usbaudio/rust && cargo test --locked     # the core: 109 tests on Windows, 112 on Linux
-cd core/usbaudio/jni  && cargo test --locked     # session, levels, trace, report, ring: 39 tests
+cd core/usbaudio/jni  && cargo test --locked     # session, levels, trace, report, ring: 42 tests
 ./gradlew :core:usbaudio:testDebugUnitTest       # the Kotlin wrapper: 13 tests
 ./gradlew :core:media:testDebugUnitTest --tests "com.stash.core.media.output.*"   # the player's side, against a fake DAC
 ./gradlew :app:testDebugUnitTest --tests "com.stash.app.debug.usbprobe.*"   # the probe's tone and plan

@@ -378,7 +378,8 @@ class HiResOutputController @Inject constructor(
         device: AudioDeviceInfo?, sampleRate: Int, channelCount: Int, speed: Float,
     ): Pair<MixerDecision.Exclusive?, ExclusiveMiss?> {
         val toDac = exclusiveDac.holds || exclusiveDac.returning() ||
-            (if (Build.VERSION.SDK_INT >= 33) device?.isUsb() == true else exclusiveDac.androidHasDac)
+            (if (Build.VERSION.SDK_INT >= 33) device?.isUsb() == true else exclusiveDac.androidPlaysToDac) ||
+            exclusiveDac.stranded()
         if (!toDac) return null to null
         return when (val answer = exclusiveDac.answer(sampleRate, channelCount)) {
             null -> null to null
@@ -440,7 +441,9 @@ class HiResOutputController @Inject constructor(
     fun activate(output: StashAudioOutput) {
         val plan = output.plan
         // Any stream of Stash's that Android plays, a preview too, needs the DAC back with Android.
-        if (!plan.exclusive) exclusiveDac.handBack()
+        if (!plan.exclusive) {
+            exclusiveDac.handBack(rescue = mode == HiResOutputMode.EXCLUSIVE && output.session.mainPlayback)
+        }
         if (!output.session.mainPlayback) return
         if (plan.exclusiveMiss == ExclusiveMiss.NOT_ALLOWED) askForDac()
         val device = plan.device

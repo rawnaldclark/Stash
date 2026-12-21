@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.audio.ForwardingAudioOutput
 import com.stash.core.media.equalizer.dsp.FloatDspChain
 import com.stash.core.media.equalizer.dsp.GainRamp
 import com.stash.core.media.output.HiResOutputController.Companion.toOutputDevice
+import com.stash.core.media.output.usb.ExclusiveAudioOutput
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -130,8 +131,14 @@ class StashAudioOutput(
     /** play() came while the DAC was on its way back to Android: the AudioTrack starts once it is there. See [startTrack]. */
     private var trackWaits = false
 
+    /** [com.stash.core.media.output.usb.ExclusiveDac.losses] when play() came. */
+    private var lossesAtPlay = 0
+
     /** stop() came while [trackWaits]. */
     private var stopWaits = false
+
+    /** This stream is on Stash's own USB driver. */
+    private val usb = inner as? ExclusiveAudioOutput
 
     /** Tuning belongs in this stream: wanted, and not bit-perfect (whose plan never has it). */
     private fun tuningWantedHere(): Boolean = !bitPerfect && dsp.tuningWanted()
@@ -193,6 +200,8 @@ class StashAudioOutput(
         if (dsp.tuningEngaged && !bitPerfect && !stopping && !session.shift.isSettled()) {
             if ((framesWritten == 0L || ranDry()) && !session.shift.readyToStart()) return false
         }
+        // The DAC went from under the stream: what follows is another output's, planned from what is known by now.
+        if (usb?.mustRebuild == true) replanRequested = true
         // DefaultAudioSink only treats the error as recoverable once audio has
         // been written; before that it would be fatal, so wait one buffer.
         if (replanRequested && framesWritten > 0 && playing) {
@@ -243,23 +252,30 @@ class StashAudioOutput(
 
     override fun play() {
         playing = true
+        lossesAtPlay = controller.exclusiveDac.losses
         controller.activate(this)
-        if (!plan.exclusive && controller.exclusiveDac.returning()) trackWaits = true else super.play()
+        if (!plan.exclusive && controller.exclusiveDac.returning()) trackWaits = true else playNow()
     }
 
-    /**
-     * Starts an AudioTrack that waits for the DAC to be back with Android: before that Android has no way to it, and the
-     * song would come out of the phone's speaker. Polled from [write] and [getPositionUs]. False: still waiting.
-     */
-    private fun startTrack(): Boolean {
-        if (!trackWaits) return true
-        if (controller.exclusiveDac.returning()) return false
-        trackWaits = false
+    private fun playNow() {
         super.play()
         if (stopWaits) {
             stopWaits = false
             stop()
         }
+    }
+
+    /**
+     * Starts an AudioTrack that waits for the DAC to be back with Android: before that Android has no way to it, and the
+     * song would come out of the phone's speaker. Polled from [write] and [getPositionUs]. False: still waiting, for ever
+     * when the DAC didn't make it: the listener's next play() starts it wherever it goes then.
+     */
+    private fun startTrack(): Boolean {
+        if (!trackWaits) return true
+        val dac = controller.exclusiveDac
+        if (dac.returning() || dac.losses != lossesAtPlay) return false
+        trackWaits = false
+        playNow()
         return true
     }
 

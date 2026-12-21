@@ -1,7 +1,6 @@
 package com.stash.core.media.output.usb
 
 import android.media.AudioDeviceInfo
-import android.media.AudioTrack
 import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
@@ -19,9 +18,9 @@ import java.util.concurrent.CopyOnWriteArraySet
  * Nothing is taken from Android before [play]: a paused app must not hold the DAC. What is written until then (the player
  * fills its output before it starts) waits here, and goes to the driver when [ExclusiveDac] has the DAC in this format.
  *
- * When the DAC goes to someone else or fails ([lose]), the next write fails as "recoverable": the player builds another
- * output at its position, planned from what is known by then. After an unplug it waits for the pause that is on its way
- * ([ExclusiveDac.lost]), so the song doesn't go on over the phone's speaker.
+ * When the DAC goes to someone else or fails ([lose]), the output stage has the player build another output at its
+ * position ([mustRebuild]), planned from what is known by then. After an unplug that waits for the pause that is on its
+ * way ([ExclusiveDac.lost]), so the song doesn't go on over the phone's speaker.
  *
  * Volume and speed are not here: the output stage applies the player's volume to the samples, and at any speed but 1x
  * it plans Android's mixer.
@@ -81,14 +80,23 @@ class ExclusiveAudioOutput internal constructor(
 
     // ---- the playback thread -------------------------------------------------------------------------------
 
+    /**
+     * The song goes on only on another output. Not while paused, nor while another of Stash's streams plays on the DAC:
+     * rebuilt then, this one would only take it back from that one, and so on for ever.
+     *
+     * Never thrown from here: a write of the player's comes in several pieces, and DefaultAudioSink only recovers from a
+     * failure when a whole one has gone through before. [com.stash.core.media.output.StashAudioOutput] knows when.
+     */
+    internal val mustRebuild: Boolean get() = isLost && playing && !waitsForPause && !(taken && owner.busy)
+
     override fun write(buffer: ByteBuffer, encodedAccessUnitCount: Int, presentationTimeUs: Long): Boolean {
-        // DefaultAudioSink only recovers from a failure after the first frame: a lost stream with nothing written takes
-        // one buffer, and fails at the next.
-        if (isLost && written > 0) {
-            // The other stream first: rebuilt now, this one would only take the DAC back from it, and so on for ever.
-            if (!playing || waitsForPause || (taken && owner.busy)) return false
-            throw AudioOutput.WriteException(AudioTrack.ERROR_DEAD_OBJECT, /* isRecoverable= */ true)
+        if (mustRebuild) {
+            // To nowhere: the output that follows starts at what was played.
+            written += buffer.remaining() / format.frameSize
+            buffer.position(buffer.limit())
+            return true
         }
+        if (isLost && written > 0) return false
         if (underran) {
             underran = false
             if (!stopped) listeners.forEach { it.onUnderrun() }
@@ -155,8 +163,9 @@ class ExclusiveAudioOutput internal constructor(
     }
 
     override fun getPositionUs(): Long {
-        // The song's last moment went down with the DAC: call it played, or the queue would wait for it for ever.
-        val frames = if (isLost && stopped) written else minOf(played, written)
+        // The song's last moment went down with the DAC: call it played, or the queue would wait for it for ever. After an
+        // unplug only once the listener has paused and plays on, or the next song would start on the phone's speaker.
+        val frames = if (isLost && stopped && !waitsForPause) written else minOf(played, written)
         if (playing && !advancing && frames > 0) {
             advancing = true
             listeners.forEach { it.onPositionAdvancing(System.currentTimeMillis()) }

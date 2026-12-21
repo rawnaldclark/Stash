@@ -1,6 +1,7 @@
 package com.stash.core.media.output.usb
 
 import com.stash.core.data.prefs.DacLevelPreference
+import com.stash.core.usbaudio.UsbAudioDevice
 import com.stash.core.usbaudio.UsbAudioException
 import com.stash.core.usbaudio.UsbAudioOffer
 import com.stash.core.usbaudio.UsbAudioStats
@@ -14,6 +15,12 @@ internal class FakeHost : DacHost {
     var permitted = true
     var declared = listOf(UsbAudioOffer(24, 2, listOf(44_100, 48_000, 96_000)), UsbAudioOffer(16, 2, listOf(44_100, 48_000)))
     var androidLists = true
+
+    /** Android's music goes to Bluetooth headphones, whatever is plugged in. */
+    var elsewhere = false
+
+    /** What Android's volume was brought down to, in dB. */
+    val capped = mutableListOf<Double>()
     var others = false
     var openFails: Exception? = null
 
@@ -26,6 +33,9 @@ internal class FakeHost : DacHost {
     var question: (() -> Unit)? = null
 
     val dac: FakeStream get() = opened.last()
+
+    /** The scale the levels of the next DAC opened are on. */
+    var scale = UsbAudioDevice.SCALE_DAC
 
     override val available = true
     override fun attached() = plugged
@@ -44,6 +54,12 @@ internal class FakeHost : DacHost {
     }
 
     override fun androidHasDac() = androidLists
+    override fun androidPlaysToDac() = androidLists && !elsewhere
+    override fun androidPlaysToPhone() = !androidLists && !elsewhere
+    override fun noLouderThan(db: Double) {
+        capped += db
+    }
+
     override fun othersPlaying() = others
     override var onOurs: ((Boolean) -> Unit)? = null
     override fun dacIsOurs(ours: Boolean) {
@@ -71,6 +87,7 @@ internal class FakeStream(private val host: FakeHost) : UsbAudioStream {
     var playing = false
     var closed = false
     var pulled = false
+    var scale = host.scale
 
     /** What each start was asked for, and each level set since. */
     val starts = mutableListOf<Int>()
@@ -105,6 +122,10 @@ internal class FakeStream(private val host: FakeHost) : UsbAudioStream {
         check()
         levels += level
     }
+
+    override fun levelScale() = scale
+
+    override fun levelDb(level: Int) = (level - UsbAudioDevice.TOP_LEVEL) * 1.5
 
     @Synchronized override fun write(data: ByteArray, offset: Int, length: Int): Int {
         if (closed) throw UsbAudioException(UsbAudioException.CLOSED, "closed")

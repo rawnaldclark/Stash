@@ -46,7 +46,7 @@ class DacVolumePlayer(player: Player, private val dac: ExclusiveDac) : Forwardin
     override fun handleDecreaseDeviceVolume(flags: Int): ListenableFuture<*> = step(-1)
 
     private fun step(by: Int): ListenableFuture<*> {
-        dac.volume.value?.let { dac.setLevel(it.level + by) }
+        dac.stepLevel(by)
         return Futures.immediateVoidFuture()
     }
 

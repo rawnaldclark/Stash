@@ -101,6 +101,7 @@ class CrossfadeEngine(
         pausedForFocusLoss = playerA.playWhenReady || (transitioning && playerB.playWhenReady)
         playerA.playWhenReady = false
         playerB.playWhenReady = false
+        onSilenceAsked?.invoke()
         onFocusPause?.invoke()
     }
 
@@ -111,6 +112,12 @@ class CrossfadeEngine(
      * tap. Main thread (the focus listener has no handler, so it runs on the main looper).
      */
     var onFocusPause: (() -> Unit)? = null
+
+    /**
+     * Another app has asked for silence, for good or for a while (a call, a voice message, another player): what it plays
+     * belongs on the headphones, so Stash's own USB driver must let go of the DAC. Main thread.
+     */
+    var onSilenceAsked: (() -> Unit)? = null
     var onFocusResume: (() -> Unit)? = null
 
     /** Internal for tests: [AudioFocusRequest]'s listener getter is hidden API. */
@@ -128,6 +135,7 @@ class CrossfadeEngine(
                 playerA.playWhenReady = false
                 playerB.playWhenReady = false
                 abandonFocus()
+                onSilenceAsked?.invoke()
                 onFocusPause?.invoke()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {

@@ -1,9 +1,9 @@
 package com.stash.core.media.output.usb
 
-import androidx.media3.exoplayer.audio.AudioOutput
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.media.output.MixerDecision
 import com.stash.core.media.output.SampleFormat
+import com.stash.core.usbaudio.UsbAudioDevice
 import com.stash.core.usbaudio.UsbAudioException
 import com.stash.core.usbaudio.UsbAudioOffer
 import java.nio.ByteBuffer
@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.junit.After
-import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
@@ -30,6 +29,11 @@ class ExclusiveDacTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined + Job())
     private val dac = ExclusiveDac(host, levels, { host.now }, scope, ownThread = false)
     private var lost = 0
+
+    private companion object {
+        const val KEY = "2972:0047/dac"
+        const val SOFTWARE_KEY = "2972:0047/software"
+    }
 
     init {
         scope.launch { dac.lost.collect { lost++ } }
@@ -123,11 +127,13 @@ class ExclusiveDacTest {
         dac.setLevel(9)
         run(3_000)
         assertThat(host.dac.levels).containsExactly(5, 6, 7, 8, 9).inOrder()
-        assertThat(levels.kept).containsExactly("2972:0047", 9)
+        assertThat(levels.kept).isEmpty() // it may have been a slip
+        run(4_000)
+        assertThat(levels.kept).containsExactly(KEY, 9)
     }
 
     @Test fun `the level chosen on this DAC is where it starts the next time`() {
-        levels.kept["2972:0047"] = 17
+        levels.kept[KEY] = 17
         playing()
         assertThat(host.dac.starts).containsExactly(17)
         assertThat(dac.volume.value?.level).isEqualTo(17)
@@ -143,7 +149,7 @@ class ExclusiveDacTest {
     }
 
     @Test fun `getting louder takes its time, getting quieter does not`() {
-        levels.kept["2972:0047"] = 10
+        levels.kept[KEY] = 10
         playing()
         val from = host.now
         dac.setLevel(DacVolume.TOP)
@@ -170,8 +176,7 @@ class ExclusiveDacTest {
         // Pressed again: this stream can't go on, the player builds another at its position.
         stream.play()
         dac.runPending()
-        assertThrows(AudioOutput.WriteException::class.java) { stream.write(ByteBuffer.wrap(song(stream, 10)), 1, 0) }
-            .also { assertThat(it.isRecoverable).isTrue() }
+        assertThat(stream.mustRebuild).isTrue()
     }
 
     @Test fun `a short pause resumes on the same stream`() {
@@ -201,6 +206,7 @@ class ExclusiveDacTest {
     @Test fun `an unplugging heard of while Stash has the DAC is Android's own, until Android has it back`() {
         val seen = mutableListOf<Boolean>()
         dac.followOurs { seen += it }
+        assertThat(seen).containsExactly(false) // how things stand, at once
         playing()
         assertThat(host.events).containsExactly("ours", "open").inOrder()
         dac.handBack()
@@ -209,10 +215,10 @@ class ExclusiveDacTest {
         assertThat(host.events).containsExactly("ours", "open", "close").inOrder()
         assertThat(dac.returning()).isTrue()
         host.androidLists = true
+        run(20)
         assertThat(dac.returning()).isFalse()
-        run(200)
         assertThat(host.events.last()).isEqualTo("android's")
-        assertThat(seen).containsExactly(true, false).inOrder()
+        assertThat(seen).containsExactly(false, true, false).inOrder()
         assertThat(lost).isEqualTo(0)
     }
 
@@ -251,14 +257,16 @@ class ExclusiveDacTest {
         assertThat(stream.write(more, 1, 0)).isFalse()
         stream.pause()
         assertThat(stream.write(more, 1, 0)).isFalse()
-        run(200)
+        assertThat(dac.returning()).isTrue() // for the next song's stream, should the pause be late
+        run(600)
+        assertThat(dac.returning()).isFalse()
         assertThat(host.events.last()).isEqualTo("android's")
         assertThat(dac.answer(44_100, 2)).isNull()
 
         stream.play() // the listener wants it on the speaker now
         dac.runPending()
         assertThat(dac.holds).isFalse()
-        assertThrows(AudioOutput.WriteException::class.java) { stream.write(more, 1, 0) }
+        assertThat(stream.mustRebuild).isTrue()
     }
 
     @Test fun `the DAC pulled out during a song's last moment does not hold up the queue`() {
@@ -267,6 +275,10 @@ class ExclusiveDacTest {
         host.dac.pulled = true
         host.plugged = null
         run(20)
+        assertThat(stream.positionUs).isLessThan(400_000) // the next song would start on the phone's speaker
+        stream.pause()
+        stream.play()
+        dac.runPending()
         assertThat(stream.positionUs).isEqualTo(400_000)
     }
 
@@ -280,9 +292,10 @@ class ExclusiveDacTest {
         }
         assertThat(host.dac.format).isEqualTo(48_000 to 24)
         assertThat(host.dac.starts).hasSize(2)
+        assertThat(first.mustRebuild).isFalse()
         second.release()
         run(20)
-        assertThrows(AudioOutput.WriteException::class.java) { first.write(more, 1, 0) }
+        assertThat(first.mustRebuild).isTrue()
     }
 
     @Test fun `a format only the open DAC knows it lacks is remembered, with the narrower one tried at once`() {
@@ -292,7 +305,7 @@ class ExclusiveDacTest {
         assertThat(stream.write(ByteBuffer.wrap(song(stream, 10)), 1, 0)).isTrue()
         stream.play()
         dac.runPending()
-        assertThrows(AudioOutput.WriteException::class.java) { stream.write(ByteBuffer.wrap(song(stream, 10)), 1, 0) }
+        assertThat(stream.mustRebuild).isTrue()
         val next = stream()
         assertThat(next.format.sample).isEqualTo(SampleFormat.INT16)
         next.play()
@@ -316,7 +329,7 @@ class ExclusiveDacTest {
         dac.runPending()
         assertThat(dac.holds).isFalse()
         assertThat((dac.answer(44_100, 2) as ExclusiveDac.Answer.No).miss).isEqualTo(ExclusiveMiss.FAILED)
-        assertThrows(AudioOutput.WriteException::class.java) { stream.write(ByteBuffer.wrap(song(stream, 10)), 1, 0) }
+        assertThat(stream.mustRebuild).isTrue()
         run(1_000)
         assertThat(dac.returning()).isFalse()
         assertThat(host.events.last()).isEqualTo("android's")
@@ -331,9 +344,185 @@ class ExclusiveDacTest {
         assertThat(stream.write(ByteBuffer.wrap(song(stream, 10)), 1, 0)).isTrue()
         stream.play()
         dac.runPending()
-        assertThrows(AudioOutput.WriteException::class.java) { stream.write(ByteBuffer.wrap(song(stream, 10)), 1, 0) }
-        run(200)
+        assertThat(stream.mustRebuild).isTrue()
+        // Not tried again at every rebuild, for ever.
+        assertThat((dac.answer(44_100, 2) as ExclusiveDac.Answer.No).miss).isEqualTo(ExclusiveMiss.FAILED)
+        run(1_000)
         assertThat(host.events.last()).isEqualTo("android's")
+    }
+
+    // ---- hearing safety --------------------------------------------------------------------------------------
+
+    @Test fun `Android's volume is brought down to what was heard before anything plays through it again`() {
+        levels.kept[KEY] = 15
+        playing()
+        dac.handBack()
+        run(700)
+        assertThat(dac.returning()).isTrue() // Android hasn't got it yet
+        host.androidLists = true
+        assertThat(host.capped).isEmpty()
+        run(20)
+        assertThat(host.capped).containsExactly(-37.5)
+        assertThat(dac.returning()).isFalse()
+        run(1_000)
+        assertThat(host.capped).hasSize(1)
+    }
+
+    @Test fun `with Bluetooth headphones on there is no volume of the DAC's to bring down, and the wait ends`() {
+        playing()
+        host.elsewhere = true
+        host.androidLists = true
+        dac.handBack()
+        run(1_000)
+        assertThat(dac.returning()).isTrue()
+        run(1_300)
+        assertThat(dac.returning()).isFalse()
+        assertThat(host.capped).isEmpty()
+    }
+
+    @Test fun `a level belongs to the scale it was chosen on`() {
+        levels.kept[SOFTWARE_KEY] = 40
+        playing()
+        assertThat(host.dac.starts).containsExactly(-1)
+        dac.handBack()
+        run(20)
+        host.scale = UsbAudioDevice.SCALE_SOFTWARE
+        playing()
+        assertThat(host.dac.starts).containsExactly(40)
+    }
+
+    @Test fun `on a DAC that did not take its volume a louder level is not kept, a quieter one is`() {
+        levels.kept[KEY] = 20
+        playing()
+        host.dac.scale = UsbAudioDevice.SCALE_REFUSED
+        dac.setLevel(DacVolume.TOP)
+        run(10_000)
+        dac.handBack()
+        run(20)
+        assertThat(levels.kept).containsExactly(KEY, 20)
+
+        playing()
+        host.dac.scale = UsbAudioDevice.SCALE_REFUSED
+        dac.setLevel(10)
+        run(2_000)
+        assertThat(levels.kept).containsExactly(KEY, 10)
+    }
+
+    @Test fun `a slider flung to the top and the DAC pulled out in shock is not where it starts the next time`() {
+        levels.kept[KEY] = 10
+        playing()
+        dac.setLevel(DacVolume.TOP)
+        run(3_000)
+        assertThat(host.dac.levels.last()).isEqualTo(DacVolume.TOP)
+        host.dac.pulled = true
+        host.plugged = null
+        run(20)
+        assertThat(levels.kept).containsExactly(KEY, 10)
+    }
+
+    @Test fun `a new song in the middle of getting louder goes on from there`() {
+        levels.kept[KEY] = 10
+        val first = playing()
+        dac.setLevel(DacVolume.TOP)
+        run(200)
+        val at = host.dac.levels.last()
+        assertThat(at).isLessThan(20)
+        first.release()
+        val second = stream(48_000)
+        second.play()
+        dac.runPending()
+        assertThat(host.dac.starts.last()).isEqualTo(at)
+        assertThat(dac.volume.value?.level).isEqualTo(DacVolume.TOP)
+        run(3_000)
+        assertThat(host.dac.levels.last()).isEqualTo(DacVolume.TOP)
+    }
+
+    @Test fun `a DAC the listener has no level of gets louder more slowly`() {
+        playing()
+        val from = host.now
+        dac.setLevel(14)
+        while (host.dac.levels.lastOrNull() != 14) run(FakeHost.PUMP_MS)
+        assertThat(host.now - from).isAtLeast(1_300)
+    }
+
+    @Test fun `the volume shown is the listener's last word, whatever the DAC's thread is at`() {
+        levels.kept[KEY] = 20
+        val first = playing()
+        first.release()
+        stream(48_000).play()
+        dac.setLevel(5) // before the DAC's thread has come to the new song
+        dac.runPending()
+        assertThat(dac.volume.value?.level).isEqualTo(5)
+        dac.stepLevel(+1)
+        assertThat(dac.volume.value?.level).isEqualTo(6)
+        run(200)
+        assertThat(host.dac.levels.last()).isEqualTo(6)
+    }
+
+    // ---- never the phone's speaker ---------------------------------------------------------------------------
+
+    @Test fun `a play asked for before a hand-back does not undo it`() {
+        playing()
+        host.androidLists = true
+        val skipped = stream(48_000)
+        skipped.play()
+        dac.handBack()
+        assertThat(dac.returning()).isTrue()
+        dac.runPending()
+        assertThat(dac.returning()).isTrue()
+        assertThat(dac.holds).isFalse()
+        assertThat(host.dac.closed).isTrue()
+        assertThat(host.opened).hasSize(1)
+        assertThat(skipped.isLost).isTrue()
+        run(700)
+        assertThat(dac.returning()).isFalse()
+    }
+
+    @Test fun `the DAC pulled out on its way back to Android pauses the music`() {
+        playing()
+        dac.handBack()
+        run(300)
+        host.plugged = null
+        run(100)
+        assertThat(lost).isEqualTo(1)
+        assertThat(dac.losses).isEqualTo(1)
+        assertThat(dac.returning()).isTrue()
+        run(600)
+        assertThat(dac.returning()).isFalse()
+        assertThat(lost).isEqualTo(1)
+    }
+
+    @Test fun `a DAC nobody has is Stash's to play on, and Android is asked once to take it`() {
+        host.androidLists = false
+        assertThat(dac.stranded()).isTrue()
+        dac.handBack()
+        assertThat(dac.returning()).isFalse()
+        dac.handBack(rescue = true)
+        assertThat(dac.returning()).isTrue()
+        run(700)
+        assertThat(host.events).containsExactly("open", "close").inOrder()
+        host.androidLists = true
+        run(20)
+        assertThat(dac.returning()).isFalse()
+        assertThat(dac.stranded()).isFalse()
+
+        host.androidLists = false
+        dac.handBack(rescue = true)
+        assertThat(dac.returning()).isFalse()
+        host.elsewhere = true
+        assertThat(dac.stranded()).isFalse()
+    }
+
+    @Test fun `what waits for the DAC can wait for it to be back with Android`() = kotlinx.coroutines.test.runTest {
+        playing()
+        host.androidLists = true
+        var back = false
+        val waiting = launch { dac.handBackAndWait(); back = true }
+        testScheduler.runCurrent()
+        assertThat(back).isFalse()
+        run(700)
+        waiting.join()
+        assertThat(back).isTrue()
     }
 
     @Test fun `what a DAC declares decides, and Android's permission before that`() {
@@ -363,7 +552,7 @@ class ExclusiveDacTest {
     }
 
     @Test fun `untouched is told for what lasts, not for every fade`() {
-        levels.kept["2972:0047"] = 20
+        levels.kept[KEY] = 20
         val stream = playing()
         play(stream, song(stream, 600))
         assertThat(dac.untouched.value).isTrue()
