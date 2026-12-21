@@ -1,0 +1,758 @@
+//! The output itself: takes a DAC over, puts it in a song's format, and keeps its endpoint fed.
+//!
+//! One thread owns a [`UsbOutput`] and calls [`UsbOutput::pump`] in a loop. Each call tops the endpoint's queue up to
+//! [`OutputOptions::transfers_in_flight`] transfers (packet sizes from [`PacketSchedule`], bytes from [`Packer`]),
+//! keeps one transfer waiting on the feedback endpoint, and collects what the host has finished. The song arrives
+//! through [`PcmSource`], which the pump pulls from: when it has less than a transfer needs, the rest of the transfer
+//! is silence. Old audio is never sent twice.
+//!
+//! The order of things on the device follows the USB Audio specifications and what DACs tolerate: claim, alternate
+//! setting 0, clock (UAC2), alternate setting, endpoint rate (UAC1), volume, then data. The clock is never touched
+//! while a stream is open.
+
+use crate::clock::{self, RateCheck};
+use crate::descriptor::{self, Configuration, UacVersion, UsbDevice};
+use crate::error::{Error, Result, TransportError};
+use crate::format::{self, Candidate, ClockEntry, ClockTable, Offered, Preferences, SourceFormat};
+use crate::pcm::{Packer, SoftwareGain};
+use crate::schedule::{Feedback, PacketSchedule};
+use crate::transport::{CONTROL_TIMEOUT, IsoCompletion, Setup, Speed, TransferStatus, UsbTransport, request_type};
+use crate::volume::{self, HardwareVolume, SafetyFacts, StartVolume, VolumeTopology};
+use std::collections::VecDeque;
+use std::time::Duration;
+
+/// Where the song comes from. Implemented by the queue the player writes into.
+pub trait PcmSource {
+    /// Copies whole frames, in the song's own layout, into `dst`; returns the bytes written. Less than `dst.len()`
+    /// means there is no more right now.
+    fn read(&mut self, dst: &mut [u8]) -> usize;
+
+    /// True when no more audio will ever come: the output plays what it has and reports that it has drained.
+    fn ended(&self) -> bool;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OutputOptions {
+    /// How much audio one transfer carries, in microseconds.
+    pub transfer_micros: u32,
+    /// Transfers queued on the endpoint at any time. Together with `transfer_micros` this is how long the feeding
+    /// thread may be held up before the DAC runs dry, and also the delay between a sample and its sound.
+    pub transfers_in_flight: usize,
+    /// Take the audio interfaces away from the kernel's driver (and so from Android's audio system). Without it the
+    /// claim fails on any phone that has already set the DAC up.
+    pub detach_kernel_driver: bool,
+    /// On close, hand the DAC back to the kernel's driver.
+    pub reattach_kernel_driver: bool,
+    /// Prefer the widest setting over the one closest to the song (see [`crate::format`]).
+    pub widest: bool,
+    /// Length of the fade-in at every start.
+    pub ramp_ms: u32,
+}
+
+impl Default for OutputOptions {
+    fn default() -> Self {
+        Self {
+            transfer_micros: 4000,
+            transfers_in_flight: 12,
+            detach_kernel_driver: true,
+            reattach_kernel_driver: true,
+            widest: false,
+            ramp_ms: volume::RAMP_MS,
+        }
+    }
+}
+
+/// The format the DAC is in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ActiveFormat {
+    pub source: SourceFormat,
+    pub setting: Candidate,
+    /// How sure the driver is that the DAC runs at the song's rate.
+    pub rate_check: RateCheck,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    /// Frames of the song the host reports as sent. The playback position, in frames, since the last
+    /// [`UsbOutput::configure`].
+    pub frames_played: u64,
+    /// Frames of silence sent (before the start, while paused, and in underruns).
+    pub silence_frames: u64,
+    /// Frames of the song queued on the endpoint and not yet reported as sent.
+    pub frames_in_flight: u64,
+    /// Frames of the song that were queued and thrown away by a flush.
+    pub frames_discarded: u64,
+    /// Times the source had less than a transfer needed while playing, and the frames of silence that filled in.
+    pub underruns: u64,
+    pub underrun_frames: u64,
+    /// Packets the host could not send.
+    pub lost_packets: u64,
+    pub transfers_completed: u64,
+    pub feedback_reports: u64,
+    pub feedback_ignored: u64,
+}
+
+/// What one call to [`UsbOutput::pump`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pumped {
+    /// Audio transfers that came back.
+    pub completed: usize,
+    /// The source has ended and its last frame has been sent.
+    pub drained: bool,
+}
+
+/// How the bus speed is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeedSource {
+    /// The host said so.
+    Reported,
+    /// The host did not say (kernels before 4.13 have no way to ask); taken from whether the device answers a
+    /// device qualifier request, which only high-speed capable devices do.
+    Inferred,
+}
+
+struct InFlight {
+    tag: u64,
+    music_frames: u64,
+    total_frames: u64,
+}
+
+struct Active {
+    format: ActiveFormat,
+    schedule: PacketSchedule,
+    packer: Packer,
+    volume: std::result::Result<HardwareVolume, Error>,
+    packets_per_transfer: usize,
+    wire_buf: Vec<u8>,
+    source_buf: Vec<u8>,
+    lengths: Vec<u32>,
+    in_flight: VecDeque<InFlight>,
+    feedback_pending: bool,
+    playing: bool,
+    /// The source ended and its tail has been queued: nothing more is submitted.
+    finished: bool,
+    /// Packets in a row that did not get through, for telling a glitch from a DAC that takes nothing.
+    failed_packets_in_a_row: u64,
+    /// The software gain to return to after a pause.
+    gain_db: f64,
+}
+
+const FEEDBACK_TAG: u64 = u64::MAX;
+
+pub struct UsbOutput<T: UsbTransport> {
+    transport: T,
+    device: UsbDevice,
+    config: usize,
+    options: OutputOptions,
+    speed: Speed,
+    speed_source: SpeedSource,
+    clocks: ClockTable,
+    clocks_surveyed: bool,
+    claimed: Vec<u8>,
+    active: Option<Active>,
+    stats: Stats,
+    next_tag: u64,
+    closed: bool,
+}
+
+impl<T: UsbTransport> UsbOutput<T> {
+    /// Reads the descriptors, finds the configuration the device is in and the speed it runs at, and takes the audio
+    /// control interface of every playback function. From here on Android's audio system no longer has the DAC (with
+    /// [`OutputOptions::detach_kernel_driver`]), until [`Self::close`].
+    pub fn open(mut transport: T, raw_descriptors: &[u8], options: OutputOptions) -> Result<Self> {
+        let device = descriptor::parse(raw_descriptors)?;
+        if device.configurations.is_empty() {
+            return Err(Error::NoPlayback("the device has no configuration descriptor".into()));
+        }
+        let mut current = [0u8; 1];
+        let get_configuration =
+            Setup { request_type: request_type::STANDARD_DEVICE_IN, request: 0x08, value: 0, index: 0 };
+        let config = match transport.control_in(get_configuration, &mut current, CONTROL_TIMEOUT) {
+            Ok(1) if current[0] != 0 => device.configurations.iter().position(|c| c.value == current[0]).ok_or_else(
+                || Error::NoPlayback(format!("the device is in configuration {} and describes none", current[0])),
+            )?,
+            Ok(1) => return Err(Error::NoPlayback("the device is not configured".into())),
+            Err(TransportError::Disconnected) => return Err(TransportError::Disconnected.into()),
+            // A device that will not say is in its first configuration, as far as anyone can tell.
+            _ => 0,
+        };
+        let playable = |c: &Configuration| {
+            c.functions.iter().any(|f| {
+                f.version != UacVersion::V3 && f.streams.iter().any(|s| s.alt_settings.iter().any(|a| a.is_playback()))
+            })
+        };
+        if !playable(&device.configurations[config]) {
+            let uac3 = device.configurations[config].functions.iter().any(|f| f.version == UacVersion::V3);
+            let elsewhere = device.configurations.iter().find(|c| playable(c)).map(|c| c.value);
+            return Err(Error::NoPlayback(match (uac3, elsewhere) {
+                (true, Some(value)) => format!(
+                    "the device is in a USB Audio Class 3 configuration, which is not supported; \
+                     its configuration {value} is one this driver can play on"
+                ),
+                (true, None) => "the device only speaks USB Audio Class 3, which is not supported".into(),
+                (false, _) => "the device has no USB Audio playback stream".into(),
+            }));
+        }
+        let (speed, speed_source) = match transport.speed() {
+            Some(speed) => (speed, SpeedSource::Reported),
+            None => (infer_speed(&mut transport, &device)?, SpeedSource::Inferred),
+        };
+        let mut output = Self {
+            transport,
+            device,
+            config,
+            options,
+            speed,
+            speed_source,
+            clocks: ClockTable::default(),
+            clocks_surveyed: false,
+            claimed: Vec::new(),
+            active: None,
+            stats: Stats::default(),
+            next_tag: 1,
+            closed: false,
+        };
+        let controls: Vec<u8> = output
+            .configuration()
+            .functions
+            .iter()
+            .filter(|f| f.version != UacVersion::V3 && f.streams.iter().any(|s| s.alt_settings.iter().any(|a| a.is_playback())))
+            .map(|f| f.control_interface)
+            .collect();
+        for interface in controls {
+            if let Err(e) = output.claim(interface) {
+                output.release_all();
+                return Err(e);
+            }
+        }
+        Ok(output)
+    }
+
+    fn claim(&mut self, interface: u8) -> Result<()> {
+        if !self.claimed.contains(&interface) {
+            self.transport.claim_interface(interface, self.options.detach_kernel_driver)?;
+            self.claimed.push(interface);
+        }
+        Ok(())
+    }
+
+    fn release_all(&mut self) {
+        // Streaming interfaces first, then control: the reverse of how they were taken. The kernel's driver is asked
+        // back on the control interface only; it takes the function's other interfaces itself.
+        let controls: Vec<u8> = self.configuration().functions.iter().map(|f| f.control_interface).collect();
+        for interface in std::mem::take(&mut self.claimed).into_iter().rev() {
+            let reattach = self.options.reattach_kernel_driver && controls.contains(&interface);
+            let _ = self.transport.release_interface(interface, reattach);
+        }
+    }
+
+    pub fn device(&self) -> &UsbDevice {
+        &self.device
+    }
+
+    /// The configuration the device is in.
+    pub fn configuration(&self) -> &Configuration {
+        &self.device.configurations[self.config]
+    }
+
+    pub fn speed(&self) -> (Speed, SpeedSource) {
+        (self.speed, self.speed_source)
+    }
+
+    pub fn transport(&self) -> &T {
+        &self.transport
+    }
+
+    pub fn transport_mut(&mut self) -> &mut T {
+        &mut self.transport
+    }
+
+    /// Asks every UAC2 clock behind a playback stream for its rates, once.
+    fn survey_clocks(&mut self) {
+        if self.clocks_surveyed {
+            return;
+        }
+        self.clocks_surveyed = true;
+        let config = &self.device.configurations[self.config];
+        for function in config.functions.iter().filter(|f| f.version == UacVersion::V2) {
+            for alt in function.streams.iter().flat_map(|s| &s.alt_settings).filter(|a| a.is_playback()) {
+                let Some(terminal_clock) = format::terminal_clock(function, alt) else { continue };
+                if self.clocks.get(function.control_interface, terminal_clock).is_some() {
+                    continue;
+                }
+                let entry = match clock::resolve(&mut self.transport, function, terminal_clock) {
+                    Ok(path) => ClockEntry {
+                        control_interface: function.control_interface,
+                        terminal_clock,
+                        rates: Ok(clock::query(&mut self.transport, function, path.source)),
+                        through_multiplier: path.through_multiplier,
+                    },
+                    Err(e) => ClockEntry {
+                        control_interface: function.control_interface,
+                        terminal_clock,
+                        rates: Err(e.to_string()),
+                        through_multiplier: false,
+                    },
+                };
+                self.clocks.insert(entry);
+            }
+        }
+    }
+
+    /// Every playback setting of the DAC with the rates it runs at, for a settings screen or a log.
+    pub fn settings(&mut self) -> Vec<Offered> {
+        self.survey_clocks();
+        format::playback_settings(self.configuration(), &self.clocks)
+    }
+
+    /// Puts the DAC in the format of `source`, or fails with why no setting carries it unchanged
+    /// ([`Error::NoFormat`]). Nothing "close" is ever chosen.
+    ///
+    /// When the stream is already open on a setting that carries `source` at the same rate, nothing is sent to the
+    /// device and the stream goes on without a gap: that is how two songs of the same rate follow each other. Any
+    /// other change stops the stream first (queued audio is dropped: drain before calling).
+    ///
+    /// After a change of setting the output sends silence until [`Self::start`].
+    pub fn configure(&mut self, source: SourceFormat) -> Result<&ActiveFormat> {
+        if self.closed {
+            return Err(Error::State("the output is closed"));
+        }
+        self.survey_clocks();
+        let keep = self.active.as_ref().map(|a| (a.format.setting.interface, a.format.setting.alt_setting));
+        let preferences = Preferences { keep, widest: self.options.widest };
+        let candidates = format::choose(self.configuration(), source, self.speed, &self.clocks, preferences)
+            .map_err(Error::NoFormat)?;
+
+        // The same setting at the same rate: only the packing changes.
+        if let Some(active) = self.active.as_mut()
+            && active.format.source.sample_rate == source.sample_rate
+            && Some((candidates[0].interface, candidates[0].alt_setting)) == keep
+        {
+            let mut packer = Packer::new(source.layout(), candidates[0].wire)?;
+            packer.set_gain(active.packer.gain().cloned());
+            active.packer = packer;
+            active.format.source = source;
+            active.format.setting = candidates[0].clone();
+            active.finished = false;
+            return Ok(&self.active.as_ref().expect("active").format);
+        }
+
+        self.stop()?;
+        let mut first_error = None;
+        for candidate in candidates {
+            match self.activate(source, candidate) {
+                Ok(active) => {
+                    self.active = Some(active);
+                    self.stats = Stats::default();
+                    return Ok(&self.active.as_ref().expect("active").format);
+                }
+                Err(Error::Transport(TransportError::Disconnected)) => {
+                    return Err(TransportError::Disconnected.into());
+                }
+                Err(e) => first_error = first_error.or(Some(e)),
+            }
+        }
+        Err(first_error.expect("choose returns at least one candidate"))
+    }
+
+    fn activate(&mut self, source: SourceFormat, setting: Candidate) -> Result<Active> {
+        self.claim(setting.interface)?;
+        let function = self.device.configurations[self.config]
+            .functions
+            .iter()
+            .find(|f| f.control_interface == setting.control_interface)
+            .expect("a candidate comes from a function of this configuration");
+        let t = &mut self.transport;
+        // The zero-bandwidth setting first: the clock must not change under an open stream.
+        t.set_alt_setting(setting.interface, 0)?;
+        let mut rate_check = RateCheck::FixedByDescriptor;
+        if setting.version == UacVersion::V2 {
+            let clock = setting.terminal_clock.expect("a UAC2 candidate has a clock");
+            let entry = self.clocks.get(setting.control_interface, clock).expect("a candidate's clock was surveyed");
+            let rates = entry.rates.as_ref().map_err(|e| Error::Clock(e.clone()))?;
+            rate_check = clock::set_uac2(t, function, rates, source.sample_rate)?;
+        }
+        t.set_alt_setting(setting.interface, setting.alt_setting)?;
+        let after = (|| {
+            if setting.version == UacVersion::V1 {
+                rate_check = clock::set_uac1(
+                    t,
+                    setting.endpoint.address,
+                    setting.endpoint.sampling_frequency_control,
+                    setting.single_rate,
+                    source.sample_rate,
+                )?;
+            }
+            let schedule = PacketSchedule::new(source.sample_rate, setting.interval, setting.capacity_frames)?;
+            let packer = Packer::new(source.layout(), setting.wire)?;
+            Ok((schedule, packer))
+        })();
+        let (schedule, packer) = match after {
+            Ok(parts) => parts,
+            Err(e) => {
+                let _ = t.set_alt_setting(setting.interface, 0);
+                return Err(e);
+            }
+        };
+        let topology = VolumeTopology::of(function, setting.terminal_link);
+        let volume = match topology.targets() {
+            Some(targets) => HardwareVolume::open(t, function, targets),
+            None => Err(Error::Volume("no volume control on the way to the DAC's output".into())),
+        };
+        let packets_per_transfer =
+            (self.options.transfer_micros as u64 / setting.interval.micros()).clamp(1, 128) as usize;
+        let transfer_frames = packets_per_transfer * setting.capacity_frames as usize;
+        Ok(Active {
+            wire_buf: vec![0; transfer_frames * setting.wire.frame_bytes()],
+            source_buf: vec![0; transfer_frames * source.layout().frame_bytes()],
+            lengths: Vec::with_capacity(packets_per_transfer),
+            in_flight: VecDeque::with_capacity(self.options.transfers_in_flight),
+            format: ActiveFormat { source, setting, rate_check },
+            schedule,
+            packer,
+            volume,
+            packets_per_transfer,
+            feedback_pending: false,
+            playing: false,
+            finished: false,
+            failed_packets_in_a_row: 0,
+            gain_db: 0.0,
+        })
+    }
+
+    pub fn format(&self) -> Option<&ActiveFormat> {
+        self.active.as_ref().map(|a| &a.format)
+    }
+
+    /// What the app must know about this DAC's volume before starting. Needs a configured output: the volume
+    /// control is looked for on the path of the stream in use.
+    pub fn safety(&self) -> Result<SafetyFacts> {
+        let active = self.active.as_ref().ok_or(Error::State("the output is not configured"))?;
+        Ok(SafetyFacts::of(active.volume.as_ref()))
+    }
+
+    pub fn hardware_volume(&self) -> Option<&HardwareVolume> {
+        self.active.as_ref().and_then(|a| a.volume.as_ref().ok())
+    }
+
+    /// The start a first use of this DAC must make (see [`StartVolume::first`]).
+    pub fn first_start(&self) -> Result<StartVolume> {
+        Ok(StartVolume::first(&self.safety()?, self.hardware_volume()))
+    }
+
+    /// Sets the DAC's own volume, in 1/256 dB; returns the level it reports afterwards.
+    pub fn set_hardware_volume(&mut self, level: i16) -> Result<i16> {
+        let active = self.active.as_mut().ok_or(Error::State("the output is not configured"))?;
+        match active.volume.as_mut() {
+            Ok(volume) => volume.set(&mut self.transport, level),
+            Err(e) => Err(e.clone()),
+        }
+    }
+
+    pub fn set_hardware_mute(&mut self, mute: bool) -> Result<()> {
+        let active = self.active.as_mut().ok_or(Error::State("the output is not configured"))?;
+        match active.volume.as_mut() {
+            Ok(volume) => volume.set_mute(&mut self.transport, mute),
+            Err(e) => Err(e.clone()),
+        }
+    }
+
+    /// Moves the software gain to `gain_db` (0 or less) over `ramp_ms`. Not bit-perfect unless it ends at 0 dB.
+    pub fn set_software_gain(&mut self, gain_db: f64, ramp_ms: u32) -> Result<()> {
+        let active = self.active.as_mut().ok_or(Error::State("the output is not configured"))?;
+        if gain_db.is_nan() || gain_db > 0.0 {
+            return Err(Error::Safety("software gain above 0 dB is not offered".into()));
+        }
+        let frames = (active.format.source.sample_rate as u64 * ramp_ms as u64 / 1000) as u32;
+        active.gain_db = gain_db;
+        match active.packer.gain_mut() {
+            Some(gain) => gain.ramp_to_db(gain_db, frames),
+            None => {
+                let mut gain = SoftwareGain::silent();
+                gain.set_db(0.0);
+                gain.ramp_to_db(gain_db, frames);
+                active.packer.set_gain(Some(gain));
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts playing the source, at the level `start` describes, fading in from silence. Refused when `start`
+    /// breaks the safety rule ([`volume::check_start`]) or when the DAC does not take the volume it is given: in
+    /// both cases not one sample of the song has been sent.
+    pub fn start(&mut self, start: StartVolume) -> Result<()> {
+        let facts = self.safety()?;
+        volume::check_start(&facts, &start)?;
+        let active = self.active.as_mut().expect("safety() checked that the output is configured");
+        let gain_db = match start {
+            StartVolume::Hardware { level } => {
+                let volume = active.volume.as_mut().map_err(|e| e.clone())?;
+                volume.set(&mut self.transport, level)?;
+                0.0
+            }
+            StartVolume::Software { gain_db } => gain_db,
+            StartVolume::FullScale { .. } => 0.0,
+        };
+        active.gain_db = gain_db;
+        active.fade_in(self.options.ramp_ms);
+        active.playing = true;
+        active.finished = false;
+        Ok(())
+    }
+
+    /// Stops pulling from the source and sends silence instead, which keeps the DAC's clock and its feedback
+    /// running. What is already queued (a few tens of milliseconds) still plays.
+    pub fn pause(&mut self) {
+        if let Some(active) = self.active.as_mut() {
+            active.playing = false;
+            active.finished = false;
+        }
+    }
+
+    /// Plays on after [`Self::pause`], at the level it was at, fading in again.
+    pub fn resume(&mut self) -> Result<()> {
+        let ramp_ms = self.options.ramp_ms;
+        let active = self.active.as_mut().ok_or(Error::State("the output is not configured"))?;
+        if active.packer.gain().is_none() {
+            return Err(Error::State("resume before the first start"));
+        }
+        active.fade_in(ramp_ms);
+        active.playing = true;
+        Ok(())
+    }
+
+    /// True while every sample reaches the DAC exactly as the source gave it (no software gain, no fade running).
+    pub fn is_bit_perfect(&self) -> bool {
+        self.active.as_ref().is_some_and(|a| a.playing && a.packer.is_bit_perfect())
+    }
+
+    pub fn stats(&self) -> Stats {
+        let mut stats = self.stats;
+        if let Some(active) = &self.active {
+            stats.frames_in_flight = active.in_flight.iter().map(|t| t.music_frames).sum();
+            (stats.feedback_reports, stats.feedback_ignored) = active.schedule.feedback_counts();
+        }
+        stats
+    }
+
+    /// The rate the DAC says it really runs at, in millihertz (the nominal rate until it has reported).
+    pub fn device_rate_millihz(&self) -> Option<u64> {
+        self.active.as_ref().map(|a| a.schedule.effective_rate_millihz())
+    }
+
+    /// Queues transfers until [`OutputOptions::transfers_in_flight`] are on the endpoint, then collects finished
+    /// ones, waiting up to `wait` when none has finished yet.
+    pub fn pump(&mut self, source: &mut dyn PcmSource, wait: Duration) -> Result<Pumped> {
+        let Self { transport, active, stats, options, next_tag, .. } = self;
+        let active = active.as_mut().ok_or(Error::State("the output is not configured"))?;
+        let endpoint = active.format.setting.endpoint.address;
+        let wire_frame = active.format.setting.wire.frame_bytes();
+        let source_frame = active.format.source.layout().frame_bytes();
+
+        while !active.finished && active.in_flight.len() < options.transfers_in_flight {
+            active.lengths.clear();
+            let mut total_frames = 0usize;
+            for _ in 0..active.packets_per_transfer {
+                let frames = active.schedule.next_packet() as usize;
+                active.lengths.push((frames * wire_frame) as u32);
+                total_frames += frames;
+            }
+            let wire = &mut active.wire_buf[..total_frames * wire_frame];
+            let mut music_frames = 0;
+            if active.playing {
+                let want = &mut active.source_buf[..total_frames * source_frame];
+                let read = source.read(want);
+                let got = read.min(want.len()) / source_frame * source_frame;
+                music_frames = active.packer.pack(&want[..got], wire);
+                if music_frames < total_frames {
+                    if source.ended() {
+                        active.finished = true;
+                    } else {
+                        stats.underruns += 1;
+                        stats.underrun_frames += (total_frames - music_frames) as u64;
+                    }
+                }
+            }
+            // Whatever the song did not fill is silence, written now: this buffer held the previous transfer.
+            wire[music_frames * wire_frame..].fill(0);
+            if active.finished && music_frames == 0 {
+                break;
+            }
+            let tag = *next_tag;
+            *next_tag += 1;
+            transport.submit_iso_out(endpoint, wire, &active.lengths, tag)?;
+            active.in_flight.push_back(InFlight {
+                tag,
+                music_frames: music_frames as u64,
+                total_frames: total_frames as u64,
+            });
+        }
+
+        if let Some(feedback) = active.format.setting.feedback
+            && !active.feedback_pending
+            && !active.finished
+        {
+            // The device sends 3 bytes at full speed and 4 at high speed; room for what the endpoint declares, so a
+            // report is never cut off as an overflow.
+            let length = feedback.max_packet_bytes().clamp(4, 64) as u32;
+            transport.submit_iso_in(feedback.address, &[length], FEEDBACK_TAG)?;
+            active.feedback_pending = true;
+        }
+
+        let mut gone = false;
+        let completed = transport.reap(wait, &mut |c| gone |= active.completed(&c, stats))?;
+        if gone {
+            return Err(TransportError::Disconnected.into());
+        }
+        // A second without one packet getting through is not a glitch.
+        let packet_micros = active.format.setting.interval.micros();
+        if active.failed_packets_in_a_row * packet_micros >= 1_000_000 {
+            return Err(Error::Stream("the DAC has taken no audio for a second".into()));
+        }
+        Ok(Pumped { completed, drained: active.finished && active.in_flight.is_empty() })
+    }
+
+    /// Drops everything queued on the endpoint (a seek, or a stop) and waits for the host to hand it all back.
+    /// Returns the frames of the song that were dropped. The output goes on sending as before on the next
+    /// [`Self::pump`].
+    pub fn flush(&mut self) -> Result<u64> {
+        let Self { transport, active, stats, .. } = self;
+        let Some(active) = active.as_mut() else { return Ok(0) };
+        let before = stats.frames_discarded;
+        if transport.pending() > 0 {
+            transport.cancel_all()?;
+            // The host confirms a cancelled transfer within a frame or two; a second is a dead device.
+            let mut gone = false;
+            for _ in 0..100 {
+                if transport.pending() == 0 {
+                    break;
+                }
+                match transport.reap(Duration::from_millis(10), &mut |c| gone |= active.completed(&c, stats)) {
+                    Ok(_) => {}
+                    Err(TransportError::Disconnected) => {
+                        gone = true;
+                        break;
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            if gone {
+                return Err(TransportError::Disconnected.into());
+            }
+            if transport.pending() > 0 {
+                return Err(Error::Stream("the host did not return the cancelled transfers".into()));
+            }
+        }
+        active.in_flight.clear();
+        active.feedback_pending = false;
+        active.finished = false;
+        active.failed_packets_in_a_row = 0;
+        Ok(stats.frames_discarded - before)
+    }
+
+    /// Stops the stream: drops what is queued and returns the interface to its zero-bandwidth setting. The DAC stays
+    /// claimed. [`Self::configure`] opens a stream again.
+    pub fn stop(&mut self) -> Result<()> {
+        if self.active.is_none() {
+            return Ok(());
+        }
+        let flushed = self.flush();
+        let active = self.active.take().expect("checked above");
+        flushed?;
+        self.transport.set_alt_setting(active.format.setting.interface, 0)?;
+        Ok(())
+    }
+
+    /// Stops the stream and gives the DAC back: every interface is released and, with
+    /// [`OutputOptions::reattach_kernel_driver`], the kernel's driver is asked to take the DAC again, which returns
+    /// it to Android's audio system. Best effort and safe to call twice; an unplugged device needs none of it.
+    pub fn close(&mut self) {
+        if self.closed {
+            return;
+        }
+        self.closed = true;
+        let _ = self.stop();
+        self.active = None;
+        self.release_all();
+    }
+}
+
+impl<T: UsbTransport> Drop for UsbOutput<T> {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+impl Active {
+    /// Puts the gain stage at silence and ramps it to the level in force.
+    fn fade_in(&mut self, ramp_ms: u32) {
+        let frames = (self.format.source.sample_rate as u64 * ramp_ms as u64 / 1000) as u32;
+        let mut gain = SoftwareGain::silent();
+        gain.ramp_to_db(self.gain_db, frames);
+        self.packer.set_gain(Some(gain));
+    }
+
+    /// Books one finished transfer. True when it says the device is gone.
+    fn completed(&mut self, c: &IsoCompletion<'_>, stats: &mut Stats) -> bool {
+        if c.tag == FEEDBACK_TAG {
+            self.feedback_pending = false;
+            if c.status == TransferStatus::Completed
+                && let Some(packet) = c.packets.first()
+                && packet.status == 0
+            {
+                let report = &c.data[..(packet.actual_length as usize).min(c.data.len())];
+                // Counted inside the schedule; nothing to do with the outcome here.
+                let _: Feedback = self.schedule.on_feedback(report);
+            }
+            return c.status == TransferStatus::Disconnected;
+        }
+        let Some(index) = self.in_flight.iter().position(|t| t.tag == c.tag) else {
+            return c.status == TransferStatus::Disconnected;
+        };
+        let transfer = self.in_flight.remove(index).expect("position");
+        match c.status {
+            TransferStatus::Completed => {
+                let lost = c.packets.iter().filter(|p| p.status != 0 || p.actual_length != p.length).count() as u64;
+                stats.lost_packets += lost;
+                if lost == c.packets.len() as u64 {
+                    self.failed_packets_in_a_row += lost;
+                } else {
+                    self.failed_packets_in_a_row = 0;
+                }
+                // The position moves on over a lost packet: it was a gap in the sound, not a pause in the song.
+                stats.frames_played += transfer.music_frames;
+                stats.silence_frames += transfer.total_frames - transfer.music_frames;
+                stats.transfers_completed += 1;
+                false
+            }
+            TransferStatus::Cancelled => {
+                stats.frames_discarded += transfer.music_frames;
+                false
+            }
+            TransferStatus::Disconnected => true,
+            TransferStatus::Error(_) => {
+                stats.lost_packets += c.packets.len() as u64;
+                self.failed_packets_in_a_row += c.packets.len() as u64;
+                stats.frames_played += transfer.music_frames;
+                false
+            }
+        }
+    }
+}
+
+/// The speed of a device whose host will not tell: full speed when the device predates USB 2.0 or refuses a device
+/// qualifier request (USB 2.0 9.6.2: only a high-speed capable device has that descriptor), high speed when it
+/// answers. A high-speed capable device on a full-speed-only port would be misjudged; phones have no such ports.
+fn infer_speed<T: UsbTransport>(t: &mut T, device: &UsbDevice) -> Result<Speed> {
+    if device.usb_version_bcd < 0x0200 {
+        return Ok(Speed::Full);
+    }
+    let mut qualifier = [0u8; 10];
+    let setup = Setup { request_type: request_type::STANDARD_DEVICE_IN, request: 0x06, value: 0x0600, index: 0 };
+    match t.control_in(setup, &mut qualifier, CONTROL_TIMEOUT) {
+        Ok(n) if n >= 2 && qualifier[1] == descriptor::dt::DEVICE_QUALIFIER => Ok(Speed::High),
+        Ok(_) | Err(TransportError::Stall) => Ok(Speed::Full),
+        Err(TransportError::Disconnected) => Err(TransportError::Disconnected.into()),
+        Err(e) => Err(Error::Unsupported(format!("the USB speed of the device cannot be told: {e}"))),
+    }
+}
