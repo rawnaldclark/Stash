@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.first
  * A DAC that isn't here has never been turned up by the listener, and starts quiet: never write a level nobody chose.
  */
 interface DacLevelPreference {
-    /** The level last chosen on [dac] (its USB vendor and product id), or null. */
+    /** The level last chosen on [dac] (its model, and the volume scale the level is on), or null. */
     suspend fun level(dac: String): Int?
 
     suspend fun setLevel(dac: String, level: Int)

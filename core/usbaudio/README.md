@@ -25,7 +25,7 @@ The driver bypasses Android's volume: what is written is what the DAC plays. The
   the DAC's own control is down: some DACs have a control that does nothing, and nobody can tell from here.
 
 `setLevel` is for the volume keys. Nothing else may pass a level, and no level is ever written down that the listener
-did not choose (`DacLevelPreference`, by the DAC's vendor and product id).
+did not choose (`DacLevelPreference`, by the DAC's model and the scale the level was chosen on, `levelScale()`).
 
 ## The player's side (`core/media/src/main/kotlin/com/stash/core/media/output/usb`)
 
