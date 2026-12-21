@@ -12,7 +12,8 @@ DISCORD_GUILD_ID = "1508402965042561054"
 # Optional: the channels and categories the bot may read, comma-separated ids. A category covers its channels,
 # and a channel covers its threads. Empty = every channel the bot's role can see, so it's simplest to leave
 # this empty and give the bot's role View Channel only where it should read (README step 3).
-ALLOWED_CHANNEL_IDS = ""
+# Set 2026-12-21: app-issues (forum), questions, suggestions (forum).
+ALLOWED_CHANNEL_IDS = "1513407521123995689, 1509542752222974004, 1510638694220955788"
 
 # Posting is off. To let Claude post (for example "this is now issue #123" under a report), set ALLOW_POSTING
 # to "true" AND list the channels in POST_CHANNEL_IDS; with either missing, post_message doesn't exist.
