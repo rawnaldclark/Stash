@@ -1,0 +1,8 @@
+Page URL:      https://gist.github.com/hegge/5133826  (gist "Corda Daccord lsusb -v", file gistfile1.txt)
+Downloaded:    https://gist.githubusercontent.com/hegge/5133826/raw/94cbe671da9739023eb90683721a7d9ebd9f480e/gistfile1.txt
+Fetched:       2026-12-21
+Posted by:     GitHub user "hegge", gist created 2013-03-11T12:10:35Z
+Device name:   gist "Corda Daccord" (Meier Audio); lsusb "ID 0d8c:0309 C-Media Electronics, Inc.", strings "CMEDIA" /
+               "USB2.0 High-Speed True HD Audio"
+Cut:           the whole raw file, lines 1-414. The published file has no final newline; the saved copy adds one LF.
+Licence:       none stated (GitHub gist; GitHub ToS applies)

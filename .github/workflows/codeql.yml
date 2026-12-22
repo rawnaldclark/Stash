@@ -35,11 +35,11 @@ jobs:
       - name: Install NDK and CMake
         uses: ./.github/actions/setup-ndk
 
-      # The autobuild runs Gradle; CodeQL does not analyse Rust, so the Mornye library is not built for it
-      # (the property is read as -Pstash.mornye=skip).
+      # The autobuild runs Gradle; CodeQL does not analyse Rust, so the Mornye library and the USB audio driver
+      # (core/usbaudio) are not built for it (the properties are read as -Pstash.mornye=skip -Pstash.usbaudio=skip).
       - uses: github/codeql-action/autobuild@v3
         env:
-          GRADLE_OPTS: -Dorg.gradle.project.stash.mornye=skip
+          GRADLE_OPTS: -Dorg.gradle.project.stash.mornye=skip -Dorg.gradle.project.stash.usbaudio=skip
 
       - uses: github/codeql-action/analyze@v3
 

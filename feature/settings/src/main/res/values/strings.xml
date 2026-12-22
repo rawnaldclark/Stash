@@ -532,6 +532,7 @@
     <string name="settings_hires_output_title">Hi-Res output</string>
     <string name="settings_hires_value_match_rate">Match DAC</string>
     <string name="settings_hires_value_bit_perfect">Bit-perfect</string>
+    <string name="settings_hires_value_exclusive">USB driver</string>
     <string name="settings_lossless_tier_max_short">Max</string>
     <string name="settings_lossless_tier_hires_short">Hi-Res</string>
     <string name="settings_lossless_tier_cd_short">CD</string>
@@ -574,6 +575,12 @@
     <string name="settings_hires_needs_android_14">Needs Android 14 or newer.</string>
     <string name="settings_hires_mode_bit_perfect">Bit-perfect USB</string>
     <string name="settings_hires_mode_bit_perfect_desc">Untouched audio when your phone offers bit-perfect at the song\'s rate for your DAC. EQ, normalization and crossfade turn off; your DAC sets the volume.</string>
+    <string name="settings_hires_mode_exclusive">Stash USB driver</string>
+    <string name="settings_hires_mode_exclusive_desc">Stash plays to your DAC itself, at each song\'s own sample rate, whatever your phone offers. EQ keeps working and the volume keys set the DAC\'s volume. Crossfade is off, and other apps can\'t use the DAC meanwhile.</string>
+    <string name="settings_hires_exclusive_unavailable">Not available on this phone.</string>
+    <string name="settings_hires_exclusive_dialog_title">Your DAC will start quiet</string>
+    <string name="settings_hires_exclusive_dialog_body">The first song on a DAC starts very quiet. Turn it up with the volume keys while it plays; Stash remembers the level for each DAC.\n\nWhen you play a song after plugging your DAC in, Android asks whether Stash may use it: tap OK.\n\nHalf a minute after you pause, other apps can use the DAC again.</string>
+    <string name="settings_hires_exclusive_confirm">Turn it on</string>
     <string name="settings_hires_footer_note">For USB DACs and USB-C dongles. Bluetooth, the speaker and the headphone jack always go through Android\'s mixer.</string>
     <string name="settings_hires_bit_perfect_dialog_title">Turn your DAC down first</string>
     <string name="settings_hires_bit_perfect_dialog_body">In bit-perfect mode Android doesn\'t touch the volume: your DAC sets it. If your DAC has no volume control of its own, the phone\'s volume keys may stop working and music can play at full level.\n\nTurn the volume down before you press play. EQ, normalization and crossfade are bypassed while bit-perfect is active.</string>

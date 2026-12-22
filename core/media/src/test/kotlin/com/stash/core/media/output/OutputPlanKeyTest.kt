@@ -78,4 +78,28 @@ class OutputPlanKeyTest {
         val live = configured().rejected()
         assertThat(live.needsRebuildFor(configured())).isTrue()
     }
+
+    @Test fun `on Stash's own driver a stream is rebuilt for another format or another DAC, and only then`() {
+        fun exclusive(path: String = "a", rate: Int = 44_100, format: SampleFormat = SampleFormat.INT24) = OutputPlan(
+            MixerDecision.Exclusive(
+                com.stash.core.media.output.usb.AttachedDac(path, "1:2", "DAC"),
+                com.stash.core.media.output.usb.DacFormat(rate, format, 2),
+            ),
+            format, null, null,
+        )
+        assertThat(exclusive().needsRebuildFor(exclusive())).isFalse()
+        assertThat(exclusive().needsRebuildFor(exclusive(path = "b"))).isTrue()
+        assertThat(exclusive().needsRebuildFor(exclusive(rate = 48_000))).isTrue()
+        assertThat(exclusive().needsRebuildFor(exclusive(format = SampleFormat.INT16))).isTrue()
+        assertThat(exclusive().needsRebuildFor(shared(MixerDecision.Reason.NOT_USB))).isTrue()
+        assertThat(shared(MixerDecision.Reason.NOT_USB).needsRebuildFor(exclusive())).isTrue()
+    }
+
+    @Test fun `why it isn't Stash's own driver is told without a rebuild`() {
+        val live = shared(MixerDecision.Reason.NOT_USB)
+        val fresh = live.missed(com.stash.core.media.output.usb.ExclusiveMiss.NOT_ALLOWED)
+        assertThat(live.needsRebuildFor(fresh)).isFalse()
+        assertThat(fresh.withTrackFormat(SampleFormat.INT16).exclusiveMiss)
+            .isEqualTo(com.stash.core.media.output.usb.ExclusiveMiss.NOT_ALLOWED)
+    }
 }

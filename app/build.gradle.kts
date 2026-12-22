@@ -387,6 +387,9 @@ dependencies {
     implementation(project(":core:addons"))
     // Mornye extensions: the Rust engine behind a JNI library (core/mornye/rust); PR 1 is the build and a debug self test.
     implementation(project(":core:mornye"))
+    // Stash's own USB audio driver (core/usbaudio: Rust behind a JNI library), used by core:media's output stage and
+    // by the debug build's hardware probe (app/src/debug, UsbProbeActivity).
+    implementation(project(":core:usbaudio"))
     implementation(project(":feature:home"))
     implementation(project(":feature:library"))
     implementation(project(":feature:nowplaying"))

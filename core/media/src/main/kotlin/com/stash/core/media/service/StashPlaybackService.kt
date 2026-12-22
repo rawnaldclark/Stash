@@ -526,9 +526,9 @@ class StashPlaybackService : MediaLibraryService() {
     private var crossfadeSuspended = false
 
     /**
-     * Bit-perfect output holds crossfade off: a fade is two songs mixed, and a
-     * bit-perfect DAC takes one unaltered stream. Follows
-     * [com.stash.core.media.output.HiResOutputController.bitPerfectEngaged].
+     * Bit-perfect output, and Stash's own USB driver, hold crossfade off: a fade is two
+     * songs mixed, and such a DAC takes one stream. Follows
+     * [com.stash.core.media.output.HiResOutputController.crossfadeHeld].
      */
     private var crossfadeHeldForBitPerfect = false
 
@@ -538,6 +538,9 @@ class StashPlaybackService : MediaLibraryService() {
      * timer's own fade-out. Follows [SleepTimerController.State.EndOfTrack].
      */
     private var crossfadeHeldForSleep = false
+
+    /** The pause under way is for a DAC pulled out: see [onDacLost]. */
+    private var pausingForDac = false
 
     private var listenTogetherSession: com.stash.core.media.listen.ListenTogetherSession? = null
     private var togetherPlayer: com.stash.core.media.listen.ListenTogetherPlayer? = null
@@ -700,7 +703,11 @@ class StashPlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            headphoneResumeGate.onPlayWhenReadyChanged(playWhenReady, reason)
+            // Stash's own USB driver sees its DAC pulled out itself; to the gate it is the same unplug.
+            headphoneResumeGate.onPlayWhenReadyChanged(
+                playWhenReady,
+                if (pausingForDac) Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY else reason,
+            )
             refreshPlayerIdle()
             if (playWhenReady && !isCasting) maybePlayInTidal()
         }
@@ -946,6 +953,7 @@ class StashPlaybackService : MediaLibraryService() {
         // Listen Together: focus pauses bypass ListenTogetherPlayer AND carry no focus reason (see the
         // CrossfadeEngine hooks). Outside a session events is null, so these do nothing.
         engine.onFocusPause = { sessionPlayer.events?.onExternalPause() }
+        engine.onSilenceAsked = { hiResOutputController.exclusiveDac.handBack() }
         engine.onFocusResume = { sessionPlayer.events?.onExternalResume() }
         val player = engine.masterPlayer
         player.audioSessionId = audioSessionId
@@ -1062,8 +1070,11 @@ class StashPlaybackService : MediaLibraryService() {
         // Settings › Playback › When another app plays sound: lower, pause or keep playing.
         serviceScope.launch { otherAppSoundPreference.choice.collect { crossfadeEngine?.otherAppSound = it } }
         serviceScope.launch {
-            hiResOutputController.bitPerfectEngaged.collect { setCrossfadeHeldForBitPerfect(it) }
+            hiResOutputController.crossfadeHeld.collect { setCrossfadeHeldForBitPerfect(it) }
         }
+        val dac = hiResOutputController.exclusiveDac
+        dac.followOurs { ours -> crossfadeEngine?.setHandleAudioBecomingNoisy(!ours) }
+        serviceScope.launch { dac.lost.collect { onDacLost() } }
         // Tuning on or off: rebuild the idle players' outputs now, while silent, not on resume
         // or at the start of the next crossfade (see CrossfadeEngine.rebuildIdleOutputs).
         serviceScope.launch {
@@ -1233,7 +1244,7 @@ class StashPlaybackService : MediaLibraryService() {
      * resolves and holds nothing for it.
      */
     @OptIn(UnstableApi::class)
-    private fun enterCast(remote: com.stash.core.media.cast.CastRemote, kind: CastKind) {
+    private fun enterCast(remote: com.stash.core.media.cast.CastRemote, kind: CastKind, wasPlaying: Boolean = false) {
         if (isCasting) {
             // A new receiver without a disconnect in between: a session the SDK
             // resumed as a new one, or the other kind of output picked. Follow it
@@ -1281,9 +1292,10 @@ class StashPlaybackService : MediaLibraryService() {
         setCrossfadeSuspended(true)
         val master = engine.masterPlayer
         val positionMs = master.currentPosition
-        val playWhenReady = master.playWhenReady
+        val playWhenReady = wasPlaying || master.playWhenReady
         master.playWhenReady = false
         master.stop() // keeps the queue and position; nothing plays or buffers on the phone
+        hiResOutputController.exclusiveDac.handBack()
         val wrapper = castPlayer ?: com.stash.core.media.cast.CastSessionPlayer(
             master,
             // Who asked for a volume change (the volume log): read while the session hands the request to the player.
@@ -1383,8 +1395,22 @@ class StashPlaybackService : MediaLibraryService() {
                 if (!tidalApp.mayStream()) return@launch
                 val item = crossfadeEngine?.masterPlayer?.currentMediaItem
                 if (destroying || isCasting || listenTogetherController.active.value || !tidalApp.wants(item)) return@launch
+                // Tidal plays through Android: with the DAC still in Stash's hands its song would start on the speaker.
+                val master = crossfadeEngine?.masterPlayer
+                val dac = hiResOutputController.exclusiveDac
+                val waited = master != null && master.playWhenReady && (dac.holds || dac.returning())
+                if (waited) {
+                    master?.playWhenReady = false
+                    dac.handBackAndWait()
+                    if (destroying || isCasting || listenTogetherController.active.value) return@launch
+                    // Another song meanwhile, and not one for Tidal: the phone plays it, as it was going to.
+                    if (!tidalApp.wants(master?.currentMediaItem)) {
+                        master?.playWhenReady = true
+                        return@launch
+                    }
+                }
                 val remote = tidalApp.remote(serviceScope).also { tidalRemote = it }
-                enterCast(remote, CastKind.TIDAL)
+                enterCast(remote, CastKind.TIDAL, wasPlaying = waited)
             }
         }
     }
@@ -1869,7 +1895,7 @@ class StashPlaybackService : MediaLibraryService() {
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
-            .setHandleAudioBecomingNoisy(true)
+            .setHandleAudioBecomingNoisy(!hiResOutputController.exclusiveDac.ours)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         // The signal path shows what this player's decoder is fed (codec, bit
@@ -1985,7 +2011,24 @@ class StashPlaybackService : MediaLibraryService() {
         onCrossfadeEnabledChanged(crossfadeAllowed())
     }
 
-    /** Holds crossfade off while the output is bit-perfect, and restores it after. */
+    /**
+     * The DAC Stash's own USB driver played on is gone: pause, as Android does for headphones, or the song would go on
+     * over the phone's speaker. Counted as such an unplug, so that plugging it in again resumes.
+     */
+    private fun onDacLost() {
+        if (isCasting) return
+        val master = crossfadeEngine?.masterPlayer ?: return
+        android.util.Log.i("StashPlayback", "the USB DAC is gone: pausing")
+        pausingForDac = true
+        try {
+            master.playWhenReady = false
+        } finally {
+            pausingForDac = false
+        }
+        sessionPlayer.events?.onExternalPause() // a room is told, as for headphones; outside one there is nobody to tell
+    }
+
+    /** Holds crossfade off while the output is bit-perfect or on Stash's own USB driver, and restores it after. */
     internal fun setCrossfadeHeldForBitPerfect(held: Boolean) {
         if (held == crossfadeHeldForBitPerfect) return
         crossfadeHeldForBitPerfect = held
@@ -2614,6 +2657,7 @@ class StashPlaybackService : MediaLibraryService() {
             // The controller outlives this service: never leave a session's bit-perfect hold behind
             // (shutdown() above normally clears it through exitSession).
             hiResOutputController.setBitPerfectHeld(false)
+            hiResOutputController.exclusiveDac.followOurs(null)
             // Hand the USB DAC back to Android's defaults when Stash stops playing.
             hiResOutputController.releaseAll()
         }

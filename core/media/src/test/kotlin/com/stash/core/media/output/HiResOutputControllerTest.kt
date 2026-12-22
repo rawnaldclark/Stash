@@ -19,8 +19,13 @@ import com.stash.core.media.equalizer.dsp.FixedDelayFakeStage
 import com.stash.core.media.equalizer.dsp.FloatDspChain
 import com.stash.core.media.equalizer.dsp.PitchStageFactory
 import com.stash.core.media.output.HiResOutputController.Companion.RELEASE_GRACE_MS
+import com.stash.core.media.output.usb.ExclusiveDac
+import com.stash.core.media.output.usb.ExclusiveMiss
+import com.stash.core.media.output.usb.FakeHost
+import com.stash.core.media.output.usb.FakeLevels
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,13 +81,15 @@ class HiResOutputControllerTest {
         override fun newStage(sampleRate: Int, channels: Int): PitchStage? =
             if (stageBuilds) FixedDelayFakeStage(channels, 8) else null
     }
+    private val host = FakeHost()
+    private val exclusive = ExclusiveDac(host, FakeLevels(), { host.now }, CoroutineScope(dispatcher), ownThread = false)
     private lateinit var tuning: TuningController
     private lateinit var controller: HiResOutputController
 
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
         tuning = TuningController(tuningPreference, engine)
-        controller = HiResOutputController(context, preference, eq, loudness, tuning, dacGate)
+        controller = HiResOutputController(context, preference, eq, loudness, tuning, dacGate, exclusive)
     }
 
     @After fun tearDown() {
@@ -258,5 +265,462 @@ class HiResOutputControllerTest {
         advanceTimeBy(RELEASE_GRACE_MS / 2)
         runCurrent()
         assertThat(controller.output.value).isNull()
+    }
+
+    // ---- Stash's own USB driver ------------------------------------------------------------------------------
+
+    private val music = mockk<android.media.AudioAttributes>(relaxed = true) {
+        every { usage } returns android.media.AudioAttributes.USAGE_MEDIA
+    }
+
+    private fun plan(session: OutputSession = OutputSession(mainPlayback = true)) = controller.prepare(44_100, 2, session, music)
+
+    /** An AudioTrack that takes whatever it is given. */
+    private fun track() = mockk<androidx.media3.exoplayer.audio.AudioOutput>(relaxed = true) {
+        every { write(any(), any(), any()) } answers { firstArg<java.nio.ByteBuffer>().run { position(limit()) }; true }
+    }
+
+    /** The stream the player would get for [plan] where Android plays it, to be heard on [track]. */
+    private fun on(track: androidx.media3.exoplayer.audio.AudioOutput, plan: OutputPlan = plan(), mainPlayback: Boolean = true): StashAudioOutput {
+        check(!plan.exclusive)
+        return StashAudioOutput(
+            inner = track, inFormat = SampleFormat.FLOAT, outFormat = plan.trackFormat, channelCount = 2,
+            streamSampleRate = 44_100, plan = plan,
+            dsp = FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
+            controller = controller, session = OutputSession(mainPlayback), platformAttributes = music, bufferTier = 1,
+        )
+    }
+
+    /** The stream the player would get for [plan], on the fake DAC where the plan says so. */
+    private fun streamFor(plan: OutputPlan, session: OutputSession = OutputSession(mainPlayback = true)): StashAudioOutput {
+        val inner = (plan.decision as? MixerDecision.Exclusive)?.let { exclusive.stream(it, 0) } ?: track()
+        return StashAudioOutput(
+            inner = inner, inFormat = SampleFormat.FLOAT, outFormat = plan.trackFormat, channelCount = 2,
+            streamSampleRate = 44_100, plan = plan,
+            dsp = FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
+            controller = controller, session = session, platformAttributes = music, bufferTier = 1,
+        )
+    }
+
+    private fun floats(value: Float, frames: Int = 4_410): java.nio.ByteBuffer =
+        java.nio.ByteBuffer.allocateDirect(frames * 8).order(java.nio.ByteOrder.nativeOrder())
+            .also { b -> repeat(frames * 2) { b.putFloat(value) } }.also { it.flip() }
+
+    private fun kotlinx.coroutines.test.TestScope.choose(mode: HiResOutputMode) {
+        preference.mode.value = mode
+        runCurrent()
+    }
+
+    @Test fun `the driver plays the song at its own rate and the path says so`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        val plan = plan()
+        assertThat(plan.exclusive).isTrue()
+        assertThat(plan.trackFormat).isEqualTo(SampleFormat.INT24)
+        val song = streamFor(plan)
+        assertThat(controller.crossfadeHeld.value).isFalse()
+        song.play()
+        song.write(floats(0.5f), 1, 0)
+        exclusive.runPending()
+        repeat(40) { exclusive.step() }
+        runCurrent()
+        assertThat(host.dac.format).isEqualTo(44_100 to 24)
+        // 0.5 in 24 bits, little-endian: not one bit of it changed.
+        assertThat(host.dac.heard.toByteArray().take(6).map { it.toInt() }).containsExactly(0, 0, 64, 0, 0, 64).inOrder()
+        assertThat(controller.crossfadeHeld.value).isTrue()
+        assertThat(controller.bitPerfectEngaged.value).isFalse() // the EQ is not bypassed
+        val driver = controller.signalPath.value!!.stages.first { it.title == SignalPathExplainer.DRIVER_TITLE }
+        assertThat(driver.detail).startsWith("44.1 kHz / 24-bit, past Android's mixer")
+        assertThat(controller.signalPath.value!!.deviceName).isEqualTo("JA11")
+    }
+
+    @Test fun `the player's own volume is done here - no one else would`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        val song = streamFor(plan())
+        song.setVolume(0f)
+        song.flush()
+        val again = streamFor(plan())
+        again.setVolume(0f)
+        again.play()
+        again.write(floats(0.5f), 1, 0)
+        exclusive.runPending()
+        repeat(40) { exclusive.step() }
+        val heard = host.dac.heard.toByteArray()
+        assertThat(heard.size).isGreaterThan(20_000)
+        assertThat(heard.takeLast(600).all { it.toInt() in -1..1 }).isTrue()
+    }
+
+    @Test fun `once Stash has the DAC, Android not listing it changes nothing`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        val song = streamFor(plan())
+        song.play()
+        exclusive.runPending()
+        assertThat(host.androidLists).isFalse()
+        assertThat(plan().key).isEqualTo(song.plan.key)
+    }
+
+    @Test fun `music that does not go to the DAC is left alone`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        host.androidLists = false
+        host.elsewhere = true
+        assertThat(plan().exclusive).isFalse()
+        assertThat(plan().exclusiveMiss).isNull()
+        // Plugged in, and music would come out of the phone: Android never got it back.
+        host.elsewhere = false
+        assertThat(plan().exclusive).isTrue()
+    }
+
+    @Test fun `only the chosen mode uses the driver, and only for the main playback`() = runTest(dispatcher) {
+        for (mode in HiResOutputMode.entries - HiResOutputMode.EXCLUSIVE) {
+            choose(mode)
+            assertThat(plan().exclusive).isFalse()
+        }
+        choose(HiResOutputMode.EXCLUSIVE)
+        assertThat(plan(OutputSession(mainPlayback = false)).exclusive).isFalse()
+    }
+
+    @Test fun `what the driver can't play goes through Android, with the reason`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        assertThat(plan(OutputSession(mainPlayback = true).apply { speed = 1.5f }).exclusiveMiss).isEqualTo(ExclusiveMiss.SPEED)
+        controller.setBitPerfectHeld(true)
+        assertThat(plan().exclusiveMiss).isEqualTo(ExclusiveMiss.LISTEN_TOGETHER)
+        controller.setBitPerfectHeld(false)
+        host.declared = host.declared.map { it.copy(rates = listOf(48_000)) }
+        exclusive.forgetRefusals()
+        assertThat(plan().exclusiveMiss).isEqualTo(ExclusiveMiss.RATE_NOT_ON_DAC)
+    }
+
+    /** It used to start through Android, at that one's volume, and to jump to the DAC's with the yes. */
+    @Test fun `a song that starts without permission waits for the answer, and moves over on yes before it is heard`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        host.permitted = false
+        for (filled in listOf(true, false)) { // whether the player had anything to fill its output with before it starts
+            val track = track()
+            val song = on(track)
+            if (filled) song.write(floats(0.1f), 1, 0)
+            assertThat(host.events).isEmpty()
+            song.play()
+            assertThat(host.events).containsExactly("ask")
+            repeat(4) {
+                assertThat(song.write(floats(0.1f), 1, 0)).isFalse()
+                assertThat(song.positionUs).isEqualTo(0)
+                host.now += 5_000
+            }
+            host.permitted = true
+            host.question!!(true)
+            song.positionUs // the player asks for that as well as writing, in any order
+            if (!filled) assertThat(song.write(floats(0.1f), 1, 0)).isTrue() // it only recovers once something was written
+            val failure = org.junit.Assert.assertThrows(androidx.media3.exoplayer.audio.AudioOutput.WriteException::class.java) {
+                song.write(floats(0.1f), 1, 0)
+            }
+            assertThat(failure.isRecoverable).isTrue()
+            assertThat(plan().exclusive).isTrue()
+            // Until the player has built the next output:
+            song.positionUs
+            assertThat(song.write(floats(0.1f), 1, 0)).isFalse()
+            song.release()
+            io.mockk.verify(exactly = 0) { track.play() }
+
+            exclusive.forgetRefusals()
+            host.permitted = false
+            host.events.clear()
+        }
+    }
+
+    @Test fun `after a no, or without any answer, the song that waited plays through Android`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        host.permitted = false
+        for (no in listOf(true, false)) {
+            exclusive.forgetRefusals()
+            val track = track()
+            val song = on(track)
+            song.play()
+            assertThat(song.write(floats(0.1f), 1, 0)).isFalse()
+            io.mockk.verify(exactly = 0) { track.play() }
+            if (no) host.question!!(false) else host.now += ExclusiveDac.ANSWER_MS
+            assertThat(song.write(floats(0.1f), 1, 0)).isTrue()
+            io.mockk.verify(exactly = 1) { track.play() }
+            // The next one doesn't wait: nobody is asked twice.
+            val next = track()
+            on(next).play()
+            io.mockk.verify(exactly = 1) { next.play() }
+            song.release()
+        }
+        assertThat(host.events).containsExactly("ask", "ask")
+    }
+
+    @Test fun `with the phone locked nobody can answer, and the song plays at once`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        host.permitted = false
+        host.screenOn = false
+        val track = track()
+        on(track).play()
+        assertThat(host.events).containsExactly("ask")
+        io.mockk.verify(exactly = 1) { track.play() }
+    }
+
+    @Test fun `chosen under a playing song, the song falls silent for the question and goes on from where it was`() = runTest(dispatcher) {
+        choose(HiResOutputMode.STANDARD)
+        val track = track()
+        val song = on(track)
+        song.play()
+        assertThat(song.write(floats(0.1f), 1, 0)).isTrue()
+        every { track.positionUs } returns 2_000_000
+        host.permitted = false
+        choose(HiResOutputMode.EXCLUSIVE)
+        assertThat(host.events).containsExactly("ask")
+        repeat(3) {
+            assertThat(song.write(floats(0.1f), 1, 0)).isFalse()
+            assertThat(song.positionUs).isEqualTo(2_000_000)
+        }
+        io.mockk.verify(exactly = 1) { track.pause() }
+        io.mockk.verify(exactly = 1) { track.play() }
+        host.question!!(false)
+        assertThat(song.write(floats(0.1f), 1, 0)).isTrue()
+        io.mockk.verify(exactly = 2) { track.play() }
+
+        // A song whose end is already with Android plays out.
+        song.stop()
+        exclusive.forgetRefusals()
+        controller.onSpeedChanged(song)
+        assertThat(host.events).hasSize(2)
+        song.positionUs
+        io.mockk.verify(exactly = 1) { track.pause() }
+    }
+
+    @Test fun `pulled out while Android asks, the song does not go on over the phone's speaker`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        host.permitted = false
+        val track = track()
+        val song = on(track)
+        song.write(floats(0.1f), 1, 0)
+        song.play()
+        host.unplug()
+        song.requestReplan() // the outputs changed: planned again
+        repeat(3) {
+            song.positionUs
+            assertThat(song.write(floats(0.1f), 1, 0)).isFalse()
+        }
+        host.question!!(false)
+        assertThat(song.write(floats(0.1f), 1, 0)).isFalse()
+        io.mockk.verify(exactly = 0) { track.play() }
+        song.pause()
+        song.play() // the listener's doing
+        org.junit.Assert.assertThrows(androidx.media3.exoplayer.audio.AudioOutput.WriteException::class.java) {
+            song.write(floats(0.1f), 1, 0)
+        }
+    }
+
+    @Test fun `a preview waits for no answer`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        host.permitted = false
+        on(track()).play()
+        assertThat(exclusive.asking()).isTrue()
+        val track = track()
+        on(track, sharedPlan(), mainPlayback = false).play()
+        io.mockk.verify(exactly = 1) { track.play() }
+    }
+
+    @Test fun `nobody is asked for a DAC that is not going to be used`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        host.permitted = false
+        val fast = OutputSession(mainPlayback = true).apply { speed = 1.5f }
+        assertThat(plan(fast).exclusiveMiss).isEqualTo(ExclusiveMiss.SPEED)
+        controller.setBitPerfectHeld(true)
+        val track = track()
+        val plan = plan()
+        assertThat(plan.exclusiveMiss).isEqualTo(ExclusiveMiss.LISTEN_TOGETHER)
+        val song = on(track, plan)
+        song.play()
+        io.mockk.verify(exactly = 1) { track.play() }
+        assertThat(host.events).isEmpty()
+        controller.setBitPerfectHeld(false) // the session is over, the song plays on
+        assertThat(host.events).containsExactly("ask")
+    }
+
+    /** DefaultAudioSink reads the speed back from the output it has and takes that over to the next one. */
+    @Test fun `a speed set on the driver's stream is read back, and has the song go on through Android`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        val session = OutputSession(mainPlayback = true)
+        val song = streamFor(plan(session), session)
+        song.play()
+        song.setPlaybackParameters(androidx.media3.common.PlaybackParameters(1.5f))
+        assertThat(song.playbackParameters.speed).isEqualTo(1.5f)
+        assertThat(plan(session).exclusiveMiss).isEqualTo(ExclusiveMiss.SPEED)
+        song.setPlaybackParameters(androidx.media3.common.PlaybackParameters.DEFAULT)
+        assertThat(plan(session).exclusive).isTrue()
+    }
+
+    /** Plays through the driver until the DAC is pulled out, and what followed from that is over. */
+    private fun kotlinx.coroutines.test.TestScope.playUntilUnplugged() {
+        choose(HiResOutputMode.EXCLUSIVE)
+        val song = streamFor(plan())
+        song.play()
+        song.write(floats(0.1f), 1, 0)
+        exclusive.runPending()
+        repeat(40) { exclusive.step() }
+        host.unplug()
+        exclusive.step()
+        host.now += ExclusiveDac.PAUSE_MS + 1
+        exclusive.step()
+        assertThat(exclusive.returning()).isFalse()
+        assertThat(host.capped).isEmpty() // Android's volume is the speaker's now
+    }
+
+    @Test fun `a DAC plugged in again has its volume with Android settled before another app plays on it`() = runTest(dispatcher) {
+        playUntilUnplugged()
+        host.plugIn()
+        host.elsewhere = true // Android lists it first and sends its music there a moment later
+        val devices = io.mockk.slot<android.media.AudioDeviceCallback>()
+        io.mockk.verify { audioManager.registerAudioDeviceCallback(capture(devices), any()) }
+        devices.captured.onAudioDevicesAdded(emptyArray())
+        runCurrent()
+        assertThat(host.capped).isEmpty()
+        host.elsewhere = false
+        testScheduler.advanceTimeBy(ExclusiveDac.ROUTE_MS)
+        runCurrent()
+        assertThat(host.capped).hasSize(1)
+        devices.captured.onAudioDevicesAdded(emptyArray())
+        assertThat(host.capped).hasSize(1) // once: what the listener does from here is theirs
+    }
+
+    @Test fun `an ordinary stream of Stash's starts at a settled volume, whether word of the DAC has come or not`() = runTest(dispatcher) {
+        playUntilUnplugged()
+        host.plugIn()
+        host.permitted = false
+        val plan = plan()
+        assertThat(plan.exclusive).isFalse()
+        var settled = -1
+        val track = track()
+        every { track.play() } answers { settled = host.capped.size }
+        val song = on(track, plan)
+        host.volumeUnknown = true // Android's sound service is only just starting again
+        song.play()
+        host.volumeUnknown = false
+        assertThat(host.capped).isEmpty()
+        host.question!!(false)
+        song.positionUs
+        assertThat(settled).isEqualTo(1)
+    }
+
+    @Test fun `leaving the mode gives the DAC back, and the next stream waits for it instead of playing on the speaker`() =
+        runTest(dispatcher) {
+            choose(HiResOutputMode.EXCLUSIVE)
+            val song = streamFor(plan())
+            song.play()
+            song.write(floats(0.1f), 1, 0)
+            exclusive.runPending()
+            choose(HiResOutputMode.STANDARD)
+            exclusive.runPending()
+            assertThat(host.dac.closed).isTrue()
+
+            val track = track()
+            val plan = plan()
+            val next = StashAudioOutput(
+                inner = track, inFormat = SampleFormat.FLOAT, outFormat = plan.trackFormat, channelCount = 2,
+                streamSampleRate = 44_100, plan = plan,
+                dsp = FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
+                controller = controller, session = OutputSession(mainPlayback = true), platformAttributes = music, bufferTier = 1,
+            )
+            next.play()
+            assertThat(next.write(floats(0.1f), 1, 0)).isFalse()
+            io.mockk.verify(exactly = 0) { track.play() }
+            host.androidLists = true
+            host.now += ExclusiveDac.SETTLE_MS
+            assertThat(next.write(floats(0.1f), 1, 0)).isFalse()
+            assertThat(host.capped).isEmpty()
+            exclusive.step()
+            assertThat(host.capped).hasSize(1) // Android's volume first, then the song
+            assertThat(next.write(floats(0.1f), 1, 0)).isTrue()
+            io.mockk.verify(exactly = 1) { track.play() }
+        }
+
+    @Test fun `a stream that ended while it waited for the DAC still plays its end`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        val before = streamFor(plan())
+        before.play()
+        exclusive.runPending()
+        choose(HiResOutputMode.STANDARD)
+        val track = mockk<androidx.media3.exoplayer.audio.AudioOutput>(relaxed = true)
+        val plan = plan()
+        val next = StashAudioOutput(
+            inner = track, inFormat = SampleFormat.FLOAT, outFormat = plan.trackFormat, channelCount = 2,
+            streamSampleRate = 44_100, plan = plan,
+            dsp = FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
+            controller = controller, session = OutputSession(mainPlayback = true), platformAttributes = music, bufferTier = 1,
+        )
+        next.play()
+        next.stop()
+        assertThat(next.positionUs).isEqualTo(0)
+        io.mockk.verify(exactly = 0) { track.stop() }
+        exclusive.runPending()
+        host.androidLists = true
+        host.now += ExclusiveDac.SETTLE_MS
+        exclusive.step()
+        next.positionUs
+        io.mockk.verifyOrder {
+            track.play()
+            track.stop()
+        }
+    }
+
+    @Test fun `a stream waiting for a DAC that never arrives stays silent until it is played again`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        streamFor(plan()).play()
+        exclusive.runPending()
+        val track = track()
+        val plan = OutputPlan(MixerDecision.Shared(MixerDecision.Reason.NOT_MAIN_PLAYBACK), SampleFormat.FLOAT, null, null)
+        val preview = StashAudioOutput(
+            inner = track, inFormat = SampleFormat.FLOAT, outFormat = plan.trackFormat, channelCount = 2,
+            streamSampleRate = 44_100, plan = plan,
+            dsp = FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
+            controller = controller, session = OutputSession(mainPlayback = false), platformAttributes = music, bufferTier = 1,
+        )
+        preview.play()
+        exclusive.runPending()
+        host.plugged = null
+        exclusive.step()
+        host.now += ExclusiveDac.PAUSE_MS + 1
+        exclusive.step()
+        assertThat(exclusive.returning()).isFalse()
+        assertThat(preview.write(floats(0.1f), 1, 0)).isFalse()
+        assertThat(preview.positionUs).isEqualTo(0)
+        io.mockk.verify(exactly = 0) { track.play() }
+        preview.pause()
+        preview.play() // the listener, who has seen it stop
+        io.mockk.verify(exactly = 1) { track.play() }
+        assertThat(preview.write(floats(0.1f), 1, 0)).isTrue()
+    }
+
+    @Test fun `the DAC lost at a song's very start is a rebuild, not an error that stops it`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        host.missing += setOf(44_100 to 24, 44_100 to 16) // only the open DAC knows
+        val song = streamFor(plan())
+        song.play()
+        exclusive.runPending()
+        // A write of the player's goes through in several pieces: a failure inside the first one would be final.
+        assertThat(song.write(floats(0.1f, frames = 12_000), 1, 0)).isTrue()
+        val failure = org.junit.Assert.assertThrows(androidx.media3.exoplayer.audio.AudioOutput.WriteException::class.java) {
+            song.write(floats(0.1f, frames = 12_000), 1, 0)
+        }
+        assertThat(failure.isRecoverable).isTrue()
+        assertThat(plan().exclusiveMiss).isEqualTo(ExclusiveMiss.RATE_NOT_ON_DAC)
+    }
+
+    @Test fun `a preview gets the DAC back from the driver too`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        streamFor(plan()).play()
+        exclusive.runPending()
+        stream(mainPlayback = false, plan = sharedPlan()).play()
+        exclusive.runPending()
+        assertThat(host.dac.closed).isTrue()
+    }
+
+    @Test fun `the service's end gives the DAC back`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        streamFor(plan()).play()
+        exclusive.runPending()
+        controller.releaseAll()
+        exclusive.runPending()
+        assertThat(host.dac.closed).isTrue()
     }
 }

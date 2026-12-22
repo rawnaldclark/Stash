@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Debug only: the USB devices the probe's attach alias answers (AndroidManifest.xml, UsbProbeOnAttach): any device
+    with an audio streaming interface (class 1, subclass 2), which is what a USB DAC is.
+-->
+<resources>
+    <usb-device class="1" subclass="2" />
+</resources>

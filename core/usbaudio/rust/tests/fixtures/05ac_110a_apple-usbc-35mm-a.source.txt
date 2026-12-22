@@ -1,0 +1,10 @@
+Page URL:      https://github.com/Dunedan/mbp-2016-linux/issues/94#issuecomment-466390999
+Downloaded:    gh api repos/Dunedan/mbp-2016-linux/issues/comments/466390999 --jq .body
+               (= https://api.github.com/repos/Dunedan/mbp-2016-linux/issues/comments/466390999, field "body")
+Fetched:       2026-12-21
+Posted by:     GitHub user "risen", 2019-02-22T13:09:16Z
+Device name:   issue title "Sound via Apple's USB-C to 3.5mm Headphone Jack Adapter"; poster calls it "this 9$ compact dongle"; lsusb: "ID 05ac:110a Apple, Inc."
+Command shown: # lsusb -s 1:2 -v
+Cut:           lines 10-706 of the comment body (Bus line .. last endpoint of config 3); only change: CRLF -> LF.
+Licence:       none stated (repository has no licence; GitHub ToS applies)
+Note:          poster says the descriptors changed after switching to a working cable (jack detection): this dump is the "working" state, headphones with inline remote.
