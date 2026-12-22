@@ -38,7 +38,7 @@ class InnerTubeClientPlaylistWriteTest {
         }
     }
 
-    @Test fun `create posts the title, a private status and the videos in order, signed in`() = runBlocking {
+    @Test fun `create posts the title, a private status and the videos in order, signed in`() = runBlocking<Unit> {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"playlistId":"PLnew123"}"""))
         val id = client().createPlaylist("Road trip", "Exported from Stash", listOf("aaaaaaaaaaa", "bbbbbbbbbbb"))
         assertEquals("PLnew123", id)
@@ -51,19 +51,19 @@ class InnerTubeClientPlaylistWriteTest {
         assertTrue(sent, sent.contains(""""videoIds":["aaaaaaaaaaa","bbbbbbbbbbb"]"""))
     }
 
-    @Test fun `create is never sent signed out`() = runBlocking {
+    @Test fun `create is never sent signed out`() = runBlocking<Unit> {
         assertNull(client(signedIn = false).createPlaylist("Road trip", "", listOf("aaaaaaaaaaa")))
         assertEquals(0, server.requestCount)
     }
 
-    @Test fun `a refused or empty answer makes no playlist`() = runBlocking {
+    @Test fun `a refused or empty answer makes no playlist`() = runBlocking<Unit> {
         server.enqueue(MockResponse().setResponseCode(403).setBody("no"))
         assertNull(client().createPlaylist("Road trip", "", listOf("aaaaaaaaaaa")))
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"other":1}"""))
         assertNull(client().createPlaylist("Road trip", "", listOf("aaaaaaaaaaa")))
     }
 
-    @Test fun `add sends one ACTION_ADD_VIDEO a video and reads STATUS_SUCCEEDED`() = runBlocking {
+    @Test fun `add sends one ACTION_ADD_VIDEO a video and reads STATUS_SUCCEEDED`() = runBlocking<Unit> {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"STATUS_SUCCEEDED"}"""))
         assertTrue(client().addToPlaylist("VLPLnew123", listOf("ccccccccccc", "ddddddddddd")))
         val r = server.takeRequest()
@@ -74,7 +74,7 @@ class InnerTubeClientPlaylistWriteTest {
         assertTrue(sent, sent.contains(""""addedVideoId":"ddddddddddd""""))
     }
 
-    @Test fun `add fails on any other status`() = runBlocking {
+    @Test fun `add fails on any other status`() = runBlocking<Unit> {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"STATUS_FAILED"}"""))
         assertFalse(client().addToPlaylist("PLnew123", listOf("ccccccccccc")))
     }

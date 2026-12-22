@@ -19,9 +19,9 @@ class YouTubeMusicPlaylistExportTest {
 
     private fun id(n: Int) = "v" + n.toString().padStart(10, '0')
 
-    private fun signedIn(on: Boolean = true) = runBlocking { whenever(client.isSignedIn()).thenReturn(on) }
+    private fun signedIn(on: Boolean = true) = runBlocking<Unit> { whenever(client.isSignedIn()).thenReturn(on) }
 
-    @Test fun `known videos are kept, others searched, and songs with no match listed back`() = runBlocking {
+    @Test fun `known videos are kept, others searched, and songs with no match listed back`() = runBlocking<Unit> {
         signedIn()
         whenever(client.searchCanonicalLookup("Air", "La femme d'argent", null))
             .thenReturn(CanonicalLookup.Found(CanonicalMatch(id(2), null)))
@@ -42,7 +42,7 @@ class YouTubeMusicPlaylistExportTest {
         assertEquals("https://music.youtube.com/playlist?list=PLx", (r as YouTubeMusicExportResult.Created).url)
     }
 
-    @Test fun `a long playlist is made with the first 50 and the rest added 50 at a time, each video once`() = runBlocking {
+    @Test fun `a long playlist is made with the first 50 and the rest added 50 at a time, each video once`() = runBlocking<Unit> {
         signedIn()
         whenever(client.createPlaylist(any(), any(), any(), any())).thenReturn("PLx")
         whenever(client.addToPlaylist(any(), any())).thenReturn(true, false)
@@ -61,7 +61,7 @@ class YouTubeMusicPlaylistExportTest {
         assertTrue(r.notFound.isEmpty())
     }
 
-    @Test fun `signed out makes nothing and searches nothing`() = runBlocking {
+    @Test fun `signed out makes nothing and searches nothing`() = runBlocking<Unit> {
         signedIn(false)
         val r = YouTubeMusicPlaylistExport(client).export("Road trip", listOf(YouTubeExportSong("Air", "Sexy Boy")))
         assertEquals(YouTubeMusicExportResult.NotSignedIn, r)
@@ -69,7 +69,7 @@ class YouTubeMusicPlaylistExportTest {
         verify(client, never()).createPlaylist(any(), any(), any(), any())
     }
 
-    @Test fun `when every search fails no playlist is made and it reads as offline`() = runBlocking {
+    @Test fun `when every search fails no playlist is made and it reads as offline`() = runBlocking<Unit> {
         signedIn()
         whenever(client.searchCanonicalLookup(any(), any(), anyOrNull())).thenReturn(CanonicalLookup.Failed)
         val songs = listOf(YouTubeExportSong("Air", "Sexy Boy"), YouTubeExportSong("Air", "Playground Love"))
@@ -78,7 +78,7 @@ class YouTubeMusicPlaylistExportTest {
         verify(client, never()).createPlaylist(any(), any(), any(), any())
     }
 
-    @Test fun `a refused create is a failure`() = runBlocking {
+    @Test fun `a refused create is a failure`() = runBlocking<Unit> {
         signedIn()
         whenever(client.createPlaylist(any(), any(), any(), any())).thenReturn(null)
         val r = YouTubeMusicPlaylistExport(client).export("Road trip", listOf(YouTubeExportSong("Air", "Sexy Boy", youtubeId = id(1))))
