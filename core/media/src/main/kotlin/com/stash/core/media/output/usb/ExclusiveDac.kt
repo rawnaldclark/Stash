@@ -95,6 +95,9 @@ interface DacHost {
     /** Has Android's media volume, when it is the one of its USB output, show [level] (asked for when it is set; null: leave it). */
     fun showLevel(level: () -> Int?)
 
+    /** Turns Android's media volume a step up or down, with its slider shown; [onVolume] hears of it like of any other. */
+    fun turnVolume(louder: Boolean)
+
     /** Something other than Stash's own USB stream is playing sound on this phone, or a call is on. */
     fun othersPlaying(): Boolean
 
@@ -310,6 +313,18 @@ class ExclusiveDac internal constructor(
 
     init {
         host.onVolume = ::moved
+    }
+
+    /**
+     * A volume key was pressed on one of Stash's own screens. True: it was the DAC's, and is dealt with.
+     *
+     * While a song plays on the DAC nothing plays through Android, and Android gives the keys by what plays: the first
+     * press only brings up its slider, and on some phones (Samsung's, when so set) they turn the ringtone.
+     */
+    fun volumeKey(louder: Boolean): Boolean {
+        if (!busy) return false
+        host.turnVolume(louder)
+        return true
     }
 
     /** The listener moved Android's media volume: the DAC follows. */

@@ -75,6 +75,8 @@ internal class FakeHost : DacHost {
         if (slider != from) onVolume?.invoke(VolumeMove(from, slider, sliderTop, ofDac = !elsewhere))
     }
 
+    override fun turnVolume(louder: Boolean) = turn(if (louder) slider + 1 else slider - 1)
+
     override fun othersPlaying() = others
     override var onOurs: ((Boolean) -> Unit)? = null
     override fun dacIsOurs(ours: Boolean) {

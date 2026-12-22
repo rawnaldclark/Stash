@@ -47,8 +47,12 @@ Volume: when Stash takes the DAC, Android's slider is made to show the DAC's lev
 stand at full), and from then on the level follows the slider. "Quieter" never makes the DAC louder, whatever Android's
 volume stands at. The media session stays an ordinary, local one: a session with a volume of its own ("remote", as for a
 Cast speaker) gets no volume keys on phones whose Android has `config_volumeAdjustmentForRemoteGroupSessions` off, such
-as the Pixel 5 (Android 14). There the level would be stuck at the quiet start. While nothing plays through Android
-itself, the first press of a key only brings the slider up; that is Android's own rule.
+as the Pixel 5 (Android 14). There the level would be stuck at the quiet start.
+
+While Stash has the DAC nothing plays through Android itself, and Android gives the keys by what plays: the first press
+only brings its slider up, and a Samsung phone with "Use volume keys for media" off would turn the ringtone (inferred,
+not tried). So on Stash's own screens `MainActivity` hands the keys to `ExclusiveDac.volumeKey` while a song plays on
+the DAC. In a bottom sheet (a window of its own), in other apps and with the screen off it is still Android's rule.
 
 The listener's level is kept per DAC model and per scale (the DAC's own control, or software gain alone). A
 louder one is kept once it has lasted 5 s. If the DAC's control doesn't do as told, it goes back to where it was found,

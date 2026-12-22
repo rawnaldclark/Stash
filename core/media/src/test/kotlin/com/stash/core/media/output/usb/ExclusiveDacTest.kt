@@ -476,6 +476,22 @@ class ExclusiveDacTest {
         assertThat(host.dac.levels.last()).isEqualTo(0)
     }
 
+    @Test fun `a volume key pressed in Stash is the DAC's while a song plays on it, and else the phone's`() {
+        host.slider = 20
+        assertThat(dac.volumeKey(louder = true)).isFalse()
+        assertThat(host.slider).isEqualTo(20)
+        val stream = playing()
+        assertThat(dac.volumeKey(louder = true)).isTrue()
+        assertThat(dac.volume.value?.level).isEqualTo(FakeStream.FIRST_LEVEL + 1) // at the first press
+        repeat(3) { assertThat(dac.volumeKey(louder = false)).isTrue() }
+        run(100)
+        assertThat(host.dac.levels.last()).isEqualTo(FakeStream.FIRST_LEVEL - 2)
+        stream.pause()
+        run(100)
+        assertThat(dac.volumeKey(louder = true)).isFalse()
+        assertThat(dac.volume.value?.level).isEqualTo(FakeStream.FIRST_LEVEL - 2)
+    }
+
     @Test fun `showing the DAC's level is not the listener choosing one`() {
         playing()
         run(10_000)

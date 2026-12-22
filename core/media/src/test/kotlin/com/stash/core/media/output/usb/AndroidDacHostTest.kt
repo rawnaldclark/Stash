@@ -110,6 +110,18 @@ class AndroidDacHostTest {
         assertThat(moves).containsExactly(VolumeMove(5, 6, top, ofDac = false))
     }
 
+    @Test fun `a turn is one step of the media volume, and heard of like the listener's own`() {
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
+        ours(true)
+        host.turnVolume(louder = true)
+        assertThat(now).isEqualTo(6)
+        say(5, 6) // as the system does then
+        assertThat(moves).containsExactly(VolumeMove(5, 6, top, ofDac = true))
+        host.turnVolume(louder = false)
+        host.turnVolume(louder = false)
+        assertThat(now).isEqualTo(4)
+    }
+
     @Test fun `without a level there is nothing to show`() {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
         ours(true)

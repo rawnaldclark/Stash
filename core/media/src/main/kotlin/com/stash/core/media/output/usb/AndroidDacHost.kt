@@ -223,6 +223,15 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
         }
     }
 
+    override fun turnVolume(louder: Boolean) {
+        val step = if (louder) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+        try {
+            audio?.adjustStreamVolume(AudioManager.STREAM_MUSIC, step, AudioManager.FLAG_SHOW_UI)
+        } catch (e: RuntimeException) {
+            log("Android's volume could not be turned: $e")
+        }
+    }
+
     override fun noLouderThan(db: Double) {
         val audio = audio ?: return
         try {
