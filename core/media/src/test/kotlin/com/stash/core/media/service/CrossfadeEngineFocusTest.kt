@@ -7,6 +7,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.prefs.OtherAppSound
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -67,17 +68,27 @@ class CrossfadeEngineFocusTest {
         return engine
     }
 
-    @Test fun `a crossfade swap requests focus again without abandoning it`() = runTest {
+    @Test fun `a crossfade swap keeps focus without asking again`() = runTest {
         val engine = engine(backgroundScope)
         engine.performTransition(fadeMs = 100) {}
         advanceTimeBy(100)
         runCurrent()
 
         assertThat(engine.masterPlayer).isSameInstanceAs(spare)
-        val requests = mutableListOf<AudioFocusRequest>()
-        verify(exactly = 2) { audioManager.requestAudioFocus(capture(requests)) }
-        assertThat(requests[1]).isSameInstanceAs(requests[0])
+        verify(exactly = 1) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
         verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+    }
+
+    @Test fun `a crossfade that ends during directions lets them speak on`() = runTest {
+        val engine = engine(backgroundScope)
+        engine.performTransition(fadeMs = 100) {}
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        advanceTimeBy(100)
+        runCurrent()
+
+        assertThat(engine.masterPlayer).isSameInstanceAs(spare)
+        // Asking now would take the sound from the navigation app mid-sentence.
+        verify(exactly = 1) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
     }
 
     @Test fun `the call ending resumes what the call paused`() = runTest {
@@ -183,6 +194,81 @@ class CrossfadeEngineFocusTest {
         assertThat(masterPlayWhenReady).isTrue()
         verify(exactly = 2) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
         verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+    }
+
+    @Test fun `played through a call, the music is an ordinary player again when it ends`() = runTest {
+        val requests = mutableListOf<AudioFocusRequest>()
+        every { audioManager.requestAudioFocus(capture(requests)) } returnsMany listOf(
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED, // initial playback
+            AudioManager.AUDIOFOCUS_REQUEST_DELAYED, // user presses play during the call: Stash is in line behind it
+        )
+        val engine = engine(backgroundScope)
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        pressPlay(engine)
+        assertThat(masterPlayWhenReady).isTrue()
+        assertThat(requests.last().acceptsDelayedFocusGain()).isTrue()
+
+        // The call ends, then directions come: they lower the music, and it comes back.
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertThat(masterPlayWhenReady).isTrue()
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        verify { master.volume = 0.2f }
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertThat(masterPlayWhenReady).isTrue()
+
+        // A pause gives focus back: once for the call's loss, once now.
+        masterPlayWhenReady = false
+        masterListeners.forEach { it.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
+        verify(exactly = 2) { audioManager.abandonAudioFocusRequest(any()) }
+    }
+
+    @Test fun `a play during a call that came mid-fade goes on with the outgoing song`() = runTest {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returnsMany listOf(
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED, // initial playback
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED,  // user presses play during the call
+        )
+        var swapped: ExoPlayer? = null
+        val engine = engine(backgroundScope)
+        engine.performTransition(fadeMs = 2_000L) { swapped = it }
+        runCurrent()
+        advanceTimeBy(500)
+
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        pressPlay(engine)
+        advanceTimeBy(10_000)
+        runCurrent()
+
+        // The incoming, paused by the call, isn't promoted: that would be silence at the seam.
+        assertThat(swapped).isNull()
+        assertThat(engine.isTransitioning()).isFalse()
+        verify { spare.stop() }
+        assertThat(masterPlayWhenReady).isTrue()
+    }
+
+    @Test fun `a new choice for other apps' sound made during a call holds after it`() = runTest {
+        val requests = mutableListOf<AudioFocusRequest>()
+        every { audioManager.requestAudioFocus(capture(requests)) } returnsMany listOf(
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED, // initial playback
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED,  // user presses play during the call
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED, // after the call
+        )
+        val engine = engine(backgroundScope)
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        engine.otherAppSound = OtherAppSound.KEEP
+        pressPlay(engine)
+
+        // Refused, Android still has the old request: the new one is asked for when the sound is back.
+        engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+
+        assertThat(requests.map { it.willPauseWhenDucked() }).containsExactly(false, true, true).inOrder()
+        assertThat(masterPlayWhenReady).isTrue()
+    }
+
+    /** A tap on play: the player reports it first, then the session. */
+    private fun pressPlay(engine: CrossfadeEngine) {
+        masterPlayWhenReady = true
+        masterListeners.forEach { it.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
+        engine.onPlayPauseRequested()
     }
 
     @Test fun `a play that regains focus keeps it after the session reports the tap`() = runTest {
