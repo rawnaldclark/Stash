@@ -36,16 +36,24 @@ did not choose (`DacLevelPreference`, by the DAC's model and the scale the level
   `StashAudioOutput` has the player build another one at its position.
 - `AndroidDacHost`: the USB devices, the permission question (once per plug-in, when a song plays), the wake lock.
 - `AndroidVolume`: Android's media volume as the DAC's volume control. The keys and the slider move Android's volume for
-  its USB output on every phone, also while Stash has the DAC; `AndroidDacHost` hears of it and the DAC's level follows.
+  its USB output on every phone, also while Stash has the DAC, and the DAC's level follows. `AndroidDacHost` compares
+  that volume with the last state it saw: the system's words on it come late, leave steps out, and are sent for what
+  Stash sets as well.
 
 While Stash has the DAC, Android may lose its own route to it and call that "headphones unplugged": Stash's players
 ignore it for that time, and the driver itself notices a real unplug (the player pauses). After a hand-back no
 ordinary stream starts until Android has the DAC again, or it would play on the phone's speaker. If Android never gets
 it (unplugged on the way, or 4 s without), the player pauses, and what was waiting stays silent until it is played again.
 
+What is remembered of a plug-in (the permission question, what the DAC refused, that it failed) ends with it: phones count
+their USB devices from the start again when the port is empty, so the next plug-in often has the same name.
+
 Volume: when Stash takes the DAC, Android's slider is made to show the DAC's level (never the other way round: it may
-stand at full), and from then on the level follows the slider. "Quieter" never makes the DAC louder, whatever Android's
-volume stands at. The media session stays an ordinary, local one: a session with a volume of its own ("remote", as for a
+stand at full), and from then on the level follows what the listener does to the slider, which is put right again once
+they are done. "Quieter" never makes the DAC louder, whatever Android's volume stands at, and counts from what is heard,
+also while the level is still climbing. The level climbs 20 ms a step; on a DAC the listener has no level of yet 150 ms,
+and no further than a press beyond what is heard, so that a key held down there stops soon after it is let go. The media
+session stays an ordinary, local one: a session with a volume of its own ("remote", as for a
 Cast speaker) gets no volume keys on phones whose Android has `config_volumeAdjustmentForRemoteGroupSessions` off, such
 as the Pixel 5 (Android 14). There the level would be stuck at the quiet start.
 
@@ -56,8 +64,19 @@ the DAC. In a bottom sheet (a window of its own), in other apps and with the scr
 
 The listener's level is kept per DAC model and per scale (the DAC's own control, or software gain alone). A
 louder one is kept once it has lasted 5 s. If the DAC's control doesn't do as told, it goes back to where it was found,
-the software gain takes over, and only a quieter level is kept. Before anything plays through Android on the DAC again,
-Android's own media volume is brought down to what was heard last: its steps are other decibels than the levels.
+the software gain takes over, and only a quieter level is kept.
+
+Before anything plays through Android on the DAC again, Android's own media volume is brought down to what was heard last:
+its steps are other decibels than the levels. That can be long after the DAC went (it was unplugged, or Bluetooth
+headphones were on), so it is done whenever outputs come and go and before Stash plays through Android (`settle`). If the
+listener turns the DAC down there, Stash starts no louder than that.
+
+Android asks for confirmation above its "safe" volume. Stash puts that question once, not at every song. A DAC that has a
+microphone is kept from every app while microphone access is off in the quick settings, even after "OK" to Android's
+question: the signal path says so.
+
+When the phone stops finishing what is queued for the DAC (nothing comes back for 400 ms), the stream is set up again at
+the same place and level, three times a minute at most, before the DAC is given back to Android as failed.
 
 If the app is killed while it has the DAC, nobody asks the kernel's driver back. The next song in this mode takes the
 DAC again; in any other mode it has to be plugged in again.
@@ -74,8 +93,8 @@ Built like `:core:mornye`: a Gradle task runs `cargo ndk` for every ABI when an 
 ## Tests
 
 ```
-cd core/usbaudio/rust && cargo test --locked     # the core: 109 tests on Windows, 112 on Linux
-cd core/usbaudio/jni  && cargo test --locked     # session, levels, trace, report, ring: 42 tests
+cd core/usbaudio/rust && cargo test --locked     # the core: 126 tests on Windows, a few more on Linux
+cd core/usbaudio/jni  && cargo test --locked     # session, levels, trace, report, ring: 45 tests
 ./gradlew :core:usbaudio:testDebugUnitTest       # the Kotlin wrapper: 13 tests
 ./gradlew :core:media:testDebugUnitTest --tests "com.stash.core.media.output.*"   # the player's side, against a fake DAC
 ./gradlew :app:testDebugUnitTest --tests "com.stash.app.debug.usbprobe.*"   # the probe's tone and plan
@@ -242,7 +261,13 @@ adb lines work as they are, logcat can be watched live, and the dialog can be an
 
 ## What has not been proven
 
-One DAC so far has been driven for real (2026-12-21, Pixel 5, by the probe): a UAC1 headphone adapter with one setting,
-48 kHz and 16 bits. Taking it, 8 s of tone without a lost packet, handing it back and playing through Android afterwards
-worked. Not yet seen on hardware: 44.1 kHz, 24 bits, an asynchronous DAC, a feedback endpoint, UAC2, high speed, and
-the player's side as a whole.
+One DAC so far has been driven for real (2026-12-21, Pixel 5 with Android 14): a UAC1 headphone adapter with one setting,
+48 kHz and 16 bits, and a volume control whose figures can't be believed (-128 to -127 dB), so that Stash's software
+gain does the volume. The probe's tones, songs in the player, seeks, the next song, the volume
+keys, the hand-back and Android's own playback afterwards worked. Not yet seen on hardware: 44.1 kHz, 24 bits, a DAC with
+a volume control of its own, an asynchronous DAC, a feedback endpoint, UAC2, high speed, and a Samsung phone.
+
+What high-speed DACs need comes from sources, not from a test here (2026-12-21): at most 240 packets are queued, because
+a ring segment of the host controller holds 255 and some phones' kernels (Android's 6.12 between May 2025 and spring
+2026) go silent when the ring has to grow; and a seek lets the queue play out instead of cancelling it, because cancelled
+packets keep their place in the ring until new ones have gone through.
