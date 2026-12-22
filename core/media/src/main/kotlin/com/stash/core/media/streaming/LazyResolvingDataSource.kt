@@ -182,6 +182,11 @@ class LazyResolvingDataSource(
     private val onSlotOpened: ((slot: Uri, stream: StreamUrl?) -> Unit)? = null,
     /** Called before a song is looked up, outside the deadline ([StashMediaSourceFactory]). Null: nothing to wait for. */
     private val beforeResolve: (suspend (TrackEntity) -> Unit)? = null,
+    /**
+     * What a [withRowOverride] placeholder was just looked up as, taken once: its source was picked by that
+     * answer, which [urlCache] never holds. Null, or an answer of null: it is looked up here.
+     */
+    private val answered: ((Uri) -> StreamUrl?)? = null,
 ) : DataSource {
 
     private var active: DataSource? = null
@@ -243,16 +248,15 @@ class LazyResolvingDataSource(
             // when stale — see its monotonic-TTL KDoc), so no freshness re-check here.
             // Nor a Data saver one: it serves no lossless link while Data saver applies,
             // so a FLAC link saved on Wi-Fi resolves again here on mobile data.
-            val next = (if (overridesRow(uri)) null else urlCache.get(trackId))
+            val next = (if (overridesRow(uri)) answered?.invoke(uri) else urlCache.get(trackId))
                 ?: resolveBlocking(trackId, uri)
                 ?: throw IOException("stream resolve failed for track $trackId")
             // A DASH MPD (Tidal Hi-Res, an add-on's) cannot be byte-piped into the
             // progressive extractor this source feeds. ResolveFirstMediaSource routes
-            // those to a DASH source up front; reaching here means it was bypassed: an
-            // override item, or an item built before a Tidal server was set or a
-            // DASH-capable add-on was switched on. The player's retry evicts the cached
-            // answer and opens this same source again, which asks again and fails here
-            // the same way; the song is then skipped (review-882 round 3, nit 1).
+            // those to a DASH source up front; reaching here means Tidal or a
+            // DASH-capable add-on was switched on after this song's source was picked
+            // (a song re-opened mid-play whose link had lapsed). The player's retry
+            // prepares the song again, which picks its source again.
             if (next.isDash || next.isHls) {
                 throw IOException("track $trackId resolved to a DASH manifest; needs a DASH media source")
             }
