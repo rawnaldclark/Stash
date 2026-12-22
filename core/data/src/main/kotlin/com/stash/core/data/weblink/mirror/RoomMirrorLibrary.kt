@@ -2,6 +2,7 @@ package com.stash.core.data.weblink.mirror
 
 import android.util.Log
 import androidx.room.withTransaction
+import com.stash.core.data.album.SavedAlbums
 import com.stash.core.data.db.StashDatabase
 import com.stash.core.data.db.dao.MirrorDao
 import com.stash.core.data.db.entity.ListeningEventEntity
@@ -21,6 +22,12 @@ import com.stash.core.data.weblink.merge.LikeOrigins
 import com.stash.core.data.weblink.merge.LikedSong
 import com.stash.core.data.weblink.merge.PlayRec
 import com.stash.core.data.weblink.merge.PlaysMerge
+import com.stash.core.data.weblibrary.WebLibraryFile
+import com.stash.core.data.weblibrary.albumFromOf
+import com.stash.core.data.weblibrary.computerIdOf
+import com.stash.core.data.weblibrary.fromOf
+import com.stash.core.data.weblibrary.isBuiltInMixId
+import com.stash.core.data.weblibrary.stashMixIdOf
 import com.stash.core.model.MusicSource
 import com.stash.core.model.PlaylistType
 import com.stash.core.model.weblink.SongIndex
@@ -230,6 +237,25 @@ class RoomMirrorLibrary internal constructor(
                 copyOf = p.sourceId.takeIf { it.startsWith(SOURCE_PREFIX) }?.removePrefix(SOURCE_PREFIX),
             )
         }
+    }
+
+    override suspend fun listsHere(ids: Set<String>): Map<String, Boolean> = if (ids.isEmpty()) emptyMap() else io {
+        // The built-in Stash Mixes every phone makes itself, whichever it has now; one from Mix Builder by its recipe, below.
+        val here = ids.filter(::isBuiltInMixId).associateWithTo(HashMap<String, Boolean>()) { false }
+        fun found(id: String, shown: Boolean) {
+            if (id in ids) here[id] = shown || here[id] == true
+        }
+        for (p in dao.serviceLists()) {
+            val album = SavedAlbums.isSavedAlbum(p.type, p.source, p.sourceId)
+            val from = if (album) albumFromOf(p) else fromOf(p)
+            if (!album && from == null) continue // this phone's own: the mirror sends it itself
+            found(computerIdOf(p, from, if (album) WebLibraryFile.KIND_ALBUM else WebLibraryFile.KIND_PLAYLIST, fallback = ""), p.isActive)
+        }
+        for (mix in database.webLibraryExportDao().stashMixKeys()) {
+            val id = stashMixIdOf(mix)
+            if (id in ids) found(id, database.playlistDao().getById(mix.playlistId)?.isActive == true)
+        }
+        here
     }
 
     override suspend fun playlist(localId: Long): LocalVersion? = io {

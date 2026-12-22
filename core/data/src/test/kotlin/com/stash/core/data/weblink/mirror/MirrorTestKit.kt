@@ -49,6 +49,9 @@ class FakeMirrorLibrary : MirrorLibrary {
     val playlists = linkedMapOf<Long, Pl>()
     private var nextId = 100L
 
+    /** This phone's lists the mirror never sends, as Send to computer's file names them, with whether each is shown ([listsHere]). */
+    val lists = mutableMapOf<String, Boolean>()
+
     /** Titles this library can't hold (no row could be made for them here). */
     val unholdable = mutableSetOf<String>()
 
@@ -173,6 +176,8 @@ class FakeMirrorLibrary : MirrorLibrary {
 
     override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size, p.copyOf) }
 
+    override suspend fun listsHere(ids: Set<String>) = lists.filterKeys { it in ids }
+
     override suspend fun playlist(localId: Long) =
         playlists[localId]?.let { LocalVersion(it.name, it.items, it.follow, it.ro, it.held, it.overCap, order = it.items.map { s -> idOf(s.title) }) }
 
@@ -283,7 +288,10 @@ class WebSide(private val server: FakeSyncServer, private val browser: FakeBrows
     val head: Long get() = server.spaces.getValue(spaceId).head
 
     /** Writes the settings as the browser (a kind turned on here gets `since` = head and `by` = this browser). */
-    suspend fun configure(likes: Dir? = null, plays: Dir? = null, playlists: Dir? = null, ids: List<String>? = null, by: String? = null) {
+    suspend fun configure(
+        likes: Dir? = null, plays: Dir? = null, playlists: Dir? = null, ids: List<String>? = null, by: String? = null,
+        from: Map<String, String>? = null,
+    ) {
         val cur = config() ?: MirrorConfig.off(Hlc(0, 0, id))
         fun turn(k: KindConfig, d: Dir?) = when {
             d == null -> k
@@ -294,6 +302,7 @@ class WebSide(private val server: FakeSyncServer, private val browser: FakeBrows
             at = Hlc(maxOf(wall, server.serverNow, cur.at.wall + 1), 0, id),
             likes = turn(cur.likes, likes), plays = turn(cur.plays, plays), playlists = turn(cur.playlists, playlists),
             ids = ids ?: cur.ids,
+            from = from ?: cur.from,
         )
         wall = next.at.wall + 1
         val env = SyncCrypto.seal(key(), spaceId, epoch, SyncCrypto.Place.CONFIG, MirrorWire.configJson(next))

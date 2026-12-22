@@ -8,6 +8,7 @@ import com.stash.core.data.db.StashDatabase
 import com.stash.core.data.db.entity.ListeningEventEntity
 import com.stash.core.data.db.entity.PlaylistEntity
 import com.stash.core.data.db.entity.PlaylistTrackCrossRef
+import com.stash.core.data.db.entity.StashMixRecipeEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.social.stash.StashLikedPlaylistRepository
@@ -92,6 +93,38 @@ class RoomMirrorLibraryTest {
         assertThat(read.getValue(copy).copyOf).isEqualTo("m_AAAAAAAAAAAAAAAA")
         assertThat(read.getValue(own).copyOf).isNull()
         assertThat(read.getValue(spotify).let { it.copyOf to it.ro }).isEqualTo(null to true)
+    }
+
+    @Test fun `issue 1110 - a computer's name for a list finds the lists here the mirror never sends, shown or not, and never this phone's own`() = runTest {
+        suspend fun list(source: MusicSource, sourceId: String, type: PlaylistType = PlaylistType.CUSTOM, active: Boolean = true) =
+            db.playlistDao().insert(PlaylistEntity(name = "p", source = source, sourceId = sourceId, type = type, isActive = active))
+        list(MusicSource.SPOTIFY, "5QzYhZ4vJkq0q8bQp2n7Lw")
+        // A mix Spotify offered once and doesn't now stays as a hidden row.
+        list(MusicSource.SPOTIFY, "37i9dQZF1E35w5OSqpLQLs", PlaylistType.DAILY_MIX, active = false)
+        list(MusicSource.YOUTUBE, "VLPLrAXtmErZgOeiKm4sgNOknGvNjby9efdf")
+        list(MusicSource.SOUNDCLOUD, "soundcloud_playlist_7_11")
+        list(MusicSource.SPOTIFY, "album:spotify:6dVIqQ8qmQ5GBnJ9shOYGE")
+        list(MusicSource.BOTH, "album:qobuz:0060254735180")
+        list(MusicSource.BOTH, "custom_123")
+        list(MusicSource.SPOTIFY, "custom_link_5QzYhZ4vJkq0q8bQp2n7Lw")
+        list(MusicSource.BOTH, "album:qobuz_playlist:4711")
+        suspend fun mix(name: String, builtin: Boolean, createdAt: Long, active: Boolean) = db.stashMixRecipeDao().insert(
+            StashMixRecipeEntity(name = name, isBuiltin = builtin, createdAt = createdAt, playlistId = list(MusicSource.BOTH, "stash_mix_$createdAt", PlaylistType.STASH_MIX, active)),
+        )
+        mix("Daily Discover", builtin = true, createdAt = 1, active = true)
+        mix("Gym mix", builtin = false, createdAt = 1_700_000_000_000, active = false)
+        val here = mapOf(
+            "spotify-5QzYhZ4vJkq0q8bQp2n7Lw" to true, "spotify-37i9dQZF1E35w5OSqpLQLs" to false, "youtube-PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf" to true,
+            "soundcloud-playlist_7_11" to true, "spotify-album-6dVIqQ8qmQ5GBnJ9shOYGE" to true, "qobuz-album-0060254735180" to true,
+            // Every phone makes the built-in Stash Mixes itself, also one it hasn't got now.
+            "stash-mix-daily-discover" to true, "stash-mix-throwbacks" to false,
+            "stash-mix-c1700000000000" to false,
+        )
+        val not = setOf(
+            "custom_123", "custom_link_5QzYhZ4vJkq0q8bQp2n7Lw", "qobuz-playlist-4711", "spotify-another", "stash-mix-c1760000000000",
+        )
+        assertThat(lib.listsHere(here.keys + not)).isEqualTo(here)
+        assertThat(lib.listsHere(emptySet())).isEmpty()
     }
 
     @Test fun `SoundCloud uploads reach mirror as phone only without playable substitute identifiers`() = runTest {
