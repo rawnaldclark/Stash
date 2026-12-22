@@ -55,11 +55,6 @@ internal object UsbProbe {
     /** How long an answer to the system's dialog is waited for. Nobody may be there to tap it. */
     private const val PERMISSION_WAIT_MS = 300_000L
 
-    /** How long the guided test waits for somebody to say what they heard. */
-    private const val ANSWER_WAIT_MS = 300_000L
-
-    private val USB_TYPES = setOf(AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY)
-
     /** How long a DAC is left alone after it appears, so that Android finishes setting it up first. */
     private const val SETTLE_MS = 2_000L
 
@@ -139,7 +134,6 @@ internal object UsbProbe {
             is ProbeCommand.Describe -> "describe"
             is ProbeCommand.Tone -> "tone"
             is ProbeCommand.Auto -> "auto"
-            is ProbeCommand.Guided -> "guided"
             is ProbeCommand.Stop -> return stop("cmd stop")
             is ProbeCommand.Invalid -> return say("not run: ${command.why}")
             is ProbeCommand.Help -> return
@@ -159,18 +153,15 @@ internal object UsbProbe {
                     is ProbeCommand.Describe -> run.describe()
                     is ProbeCommand.Tone -> run.tone(command)
                     is ProbeCommand.Auto -> run.auto(command)
-                    is ProbeCommand.Guided -> run.guided()
                 }
             } catch (e: Throwable) {
                 // Nothing here may take the app down: a probe that crashes tells nobody anything.
                 run.log("the probe FAILED with ${e.javaClass.name}: ${e.message}")
                 Log.e(TAG, "probe failure", e)
-                run.failed()
             } finally {
                 run.log("== $name ended ==")
                 run.closeFile()
                 running.set(null)
-                if (command is ProbeCommand.Guided) ProbeGuide.show(run.outcome())
             }
         }
     }
@@ -253,126 +244,10 @@ internal object UsbProbe {
                     ", kernel ${System.getProperty("os.version")}, ABIs ${Build.SUPPORTED_ABIS.joinToString("/")}",
             )
             log("driver: ${UsbAudioDevice.version() ?: "NOT IN THIS BUILD (built with -Pstash.usbaudio=skip, or no library for this ABI)"}")
-            log("safety: a tone is ${ProbeTone.LEVEL_DBFS} dBFS and only starts through the driver's first-start rule; the probe raises no volume of the DAC")
+            log("safety: a tone is ${ProbeTone.LEVEL_DBFS} dBFS and only starts through the driver's first-start rule; the probe raises no volume")
         }
 
         // ---- the commands ----------------------------------------------------------------------------------
-
-        private val findings = ArrayList<String>()
-        private var trouble: String? = null
-        private var notStarted = false
-
-        fun failed() {
-            trouble = "The test itself ran into an error. The report says which."
-        }
-
-        /** How the guided test ended, for its last screen. */
-        fun outcome(): GuideStage.Done {
-            // A test the listener stopped has no trouble to report; what it found up to there still counts.
-            return GuideStage.Done(findings.toList(), trouble, stopped = cancel != null, notStarted, report = file)
-        }
-
-        /**
-         * The test somebody taps through: what Android offers for the DAC, then the DAC as the driver reads it, then
-         * tones, each followed by the question what was heard. The answers go in the log with everything else.
-         */
-        fun guided() {
-            ProbeGuide.show(GuideStage.Working("Looking for your DAC"))
-            val device = attachedDac()
-            if (device == null) {
-                trouble = "No USB DAC was found. Plug it in and try again."
-                notStarted = true
-                return
-            }
-            offered()?.let { findings += it }
-            if (!usb.hasPermission(device)) ProbeGuide.show(GuideStage.Working("Tap OK when Android asks about the DAC"))
-            if (!permission(device, unattended = false)) {
-                trouble = "Android did not give this app access to the DAC, so nothing was played."
-                notStarted = true
-                return
-            }
-            ProbeGuide.show(GuideStage.Working("Reading the DAC"))
-            var opened = false
-            session(device) { dac ->
-                opened = true
-                val report = description(dac)
-                var level = ProbeTone.LEVEL_DBFS
-                for (planned in ProbePlan.GUIDED_TONES) {
-                    if (cancel != null) break
-                    val step = ProbePlan.guidedStep(report, planned)
-                    val tone = planned.copy(rate = step.rate)
-                    val name = ProbePlan.khz(tone.rate) + if (tone.long) ", long tone" else ""
-                    if (step.bits == null) {
-                        log("guided: SKIPPING $name: ${step.why}")
-                        if (!tone.long) findings += "Stash's driver, $name: this DAC does not have it"
-                        continue
-                    }
-                    var heard: GuideAnswer? = null
-                    while (heard == null) {
-                        ProbeGuide.show(GuideStage.Playing(tone, step.bits))
-                        val end = play(dac, tone.rate, step.bits, tone.seconds, level)
-                        if (cancel != null) break
-                        if (end != ToneEnd.PLAYED) {
-                            findings += "Stash's driver, $name: did not play"
-                            break
-                        }
-                        val answer = ask(tone) ?: break
-                        log("guided: $name at $level dBFS: the listener says: ${answer.words}")
-                        val next = if (answer == GuideAnswer.NOTHING) ProbePlan.louder(level) else null
-                        if (next != null) level = next else heard = answer
-                    }
-                    if (heard != null) findings += "Stash's driver, $name: ${heard.words}"
-                    if (!attached(device)) {
-                        trouble = "The DAC was unplugged before the test was over."
-                        break
-                    }
-                }
-                ProbeGuide.show(GuideStage.Working("Giving the DAC back to Android"))
-            }
-            if (!opened && cancel == null) trouble = "Stash's driver could not take over the DAC. The report says why."
-        }
-
-        /** Shows the question and waits for its answer. Null when the test is stopped or nobody answers. */
-        private fun ask(tone: GuidedTone): GuideAnswer? {
-            ProbeGuide.ask(tone)
-            val deadline = SystemClock.elapsedRealtime() + ANSWER_WAIT_MS
-            while (SystemClock.elapsedRealtime() < deadline) {
-                ProbeGuide.takeAnswer()?.let { return it }
-                if (!pause(50)) return null
-            }
-            stop("nobody answered for ${ANSWER_WAIT_MS / 1000} s")
-            return null
-        }
-
-        /** Android's own list for the USB output (Android 14 and later): logged in full, and in a line for the screen. */
-        private fun offered(): String? {
-            if (Build.VERSION.SDK_INT < 34) {
-                log("Android's list for the DAC: only Android 14 and later has one")
-                return null
-            }
-            return try {
-                val output = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in USB_TYPES }
-                if (output == null) {
-                    log("Android's list for the DAC: Android has no USB output")
-                    return "Android has no sound output for this DAC"
-                }
-                val all = audio.getSupportedMixerAttributes(output)
-                val modes = all.map {
-                    ProbePlan.mixerMode(it.format.sampleRate, it.format.encoding, it.format.channelMask, it.format.channelIndexMask, it.mixerBehavior)
-                }.distinct()
-                log("Android's list for the DAC: ${modes.size} mode(s) (${all.size} entries, repeats left out):")
-                modes.forEach { log("  $it") }
-                output.audioProfiles.forEach {
-                    log("  profile: encoding ${it.format} rates ${it.sampleRates.joinToString("/")} channel masks ${it.channelMasks.joinToString("/")} index masks ${it.channelIndexMasks.joinToString("/")}")
-                }
-                val rates = all.map { it.format.sampleRate }.distinct().sorted()
-                if (rates.isEmpty()) "Android offers no choice of sample rate for this DAC"
-                else "Android offers: " + rates.joinToString(", ") { ProbePlan.khz(it) }
-            } catch (e: RuntimeException) {
-                log("Android's list for the DAC: cannot be asked: $e")
-                null
-            }
-        }
 
         fun describe() {
             val device = attachedDac() ?: return
@@ -658,8 +533,8 @@ internal object UsbProbe {
 
         // ---- the tone --------------------------------------------------------------------------------------------
 
-        private fun play(dac: UsbAudioDevice, rate: Int, bits: Int, seconds: Int, levelDbfs: Double = ProbeTone.LEVEL_DBFS): ToneEnd {
-            log("tone: $rate Hz, $bits-bit, 2 channels, $seconds s of 1 kHz at $levelDbfs dBFS")
+        private fun play(dac: UsbAudioDevice, rate: Int, bits: Int, seconds: Int): ToneEnd {
+            log("tone: $rate Hz, $bits-bit, 2 channels, $seconds s of 1 kHz at ${ProbeTone.LEVEL_DBFS} dBFS")
             try {
                 log(dac.configure(rate, bits, 2))
             } catch (e: UsbAudioException) {
@@ -682,7 +557,7 @@ internal object UsbProbe {
                 return if (e.kind == UsbAudioException.DISCONNECTED) ToneEnd.GONE else ToneEnd.REFUSED
             }
 
-            val tone = ProbeTone(rate, bits, 2, rate.toLong() * seconds, levelDbfs)
+            val tone = ProbeTone(rate, bits, 2, rate.toLong() * seconds)
             val buffer = ByteArray(tone.frameBytes * 2048)
             var offset = 0
             var pending = 0
@@ -774,7 +649,8 @@ internal object UsbProbe {
         /** The USB outputs Android's audio system lists, and the kernel's sound cards when the app may read them. */
         private fun androidAudio(moment: String) {
             try {
-                val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in USB_TYPES }
+                val usbTypes = setOf(AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY)
+                val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in usbTypes }
                 if (outputs.isEmpty()) log("Android's audio, $moment: no USB output listed")
                 for (output in outputs) {
                     val address = if (Build.VERSION.SDK_INT >= 28) output.address else "?"

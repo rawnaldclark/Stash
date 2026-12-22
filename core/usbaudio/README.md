@@ -196,8 +196,6 @@ kernel's driver back: unplug the DAC and plug it in again.
 handed back, the driver puts a volume control it has set back where it found it. If the driver refuses the start, the
 log says why and nothing is played.
 
-For somebody else's phone there is the DAC test app, `tools/dactest`: the same probe with buttons instead of adb.
-
 ## The USB permission without a tap
 
 An app may open a USB device only with the user's permission for that device. `UsbManager.requestPermission` shows a

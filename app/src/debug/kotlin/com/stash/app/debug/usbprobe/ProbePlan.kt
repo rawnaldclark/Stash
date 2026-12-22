@@ -15,9 +15,6 @@ internal sealed interface ProbeCommand {
     /** Wait for a DAC, describe it, then a tone at each of [rates] it offers. */
     data class Auto(val rates: List<Int>, val bits: Int, val seconds: Int) : ProbeCommand
 
-    /** The test somebody taps through on their own phone (tools/dactest): see [ProbeGuide]. */
-    data object Guided : ProbeCommand
-
     data object Stop : ProbeCommand
 
     data class Invalid(val why: String) : ProbeCommand
@@ -25,9 +22,6 @@ internal sealed interface ProbeCommand {
 
 /** One tone of the unattended run: played with [bits], or skipped when [bits] is null. [why] goes to the log. */
 internal data class AutoStep(val rate: Int, val bits: Int?, val why: String)
-
-/** One tone of the guided test. A [long] one is there to hear whether the DAC and the phone drift apart. */
-internal data class GuidedTone(val rate: Int, val bits: Int, val seconds: Int, val long: Boolean = false)
 
 /** DEBUG BUILDS ONLY. The probe's decisions that need no phone: what was asked, which tones to play, what a log line says. */
 internal object ProbePlan {
@@ -44,21 +38,6 @@ internal object ProbePlan {
 
     /** The system starts the probe with this action when it is the handler of an attached DAC (the attach alias). */
     const val ACTION_ATTACHED = "android.hardware.usb.action.USB_DEVICE_ATTACHED"
-
-    /** The guided test's tones: CD rate first, it is what the test is about; then the others; then CD rate for long. */
-    val GUIDED_TONES = listOf(
-        GuidedTone(44_100, 16, 6),
-        GuidedTone(48_000, 16, 6),
-        GuidedTone(96_000, 24, 6),
-        GuidedTone(44_100, 16, 30, long = true),
-    )
-
-    /** How much louder a tone is played again when its listener heard nothing. */
-    const val LOUDER_STEP_DB = 7.0
-
-    /** The next level up from [levelDbfs] for somebody who heard nothing at it; null at the loudest the probe goes. */
-    fun louder(levelDbfs: Double): Double? =
-        (levelDbfs + LOUDER_STEP_DB).takeIf { it <= ProbeTone.LOUDEST_DBFS + 1e-9 }
 
     private val BIT_DEPTHS = listOf(16, 24, 32)
 
@@ -151,15 +130,6 @@ internal object ProbePlan {
         }
     }
 
-    /**
-     * How a tone of the guided test is played on the DAC of [report]. The long one goes to 48 kHz when the DAC lacks its
-     * rate: what it is there for (hearing drift) can be heard at any rate.
-     */
-    fun guidedStep(report: String, tone: GuidedTone): AutoStep {
-        val steps = auto(report, if (tone.long) listOf(tone.rate, DEFAULT_RATE) else listOf(tone.rate), tone.bits)
-        return steps.firstOrNull { it.bits != null } ?: steps.first()
-    }
-
     /** One line of numbers for the log, once a second while a tone plays. */
     fun statsLine(seconds: Int, stats: UsbAudioStats): String {
         val rate = stats.deviceRateHz?.let { String.format(Locale.ROOT, "%.3f Hz", it) } ?: "none"
@@ -201,31 +171,6 @@ internal object ProbePlan {
         }
         return "hand-back: released $released of ${released + failed} interfaces" +
             (if (drivers.isEmpty()) "" else "; " + drivers.joinToString(", ")) + ". $verdict"
-    }
-
-    /** 44100 -> "44.1 kHz", 48000 -> "48 kHz". */
-    fun khz(rate: Int): String =
-        (if (rate % 1000 == 0) "${rate / 1000}" else String.format(Locale.ROOT, "%.1f", rate / 1000.0)) + " kHz"
-
-    /**
-     * One mode Android offers for a USB output, in words. [encoding] is an `AudioFormat.ENCODING_*` value and
-     * [behavior] an `AudioMixerAttributes.MIXER_BEHAVIOR_*` one.
-     */
-    fun mixerMode(rate: Int, encoding: Int, channelMask: Int, channelIndexMask: Int, behavior: Int): String {
-        val format = when (encoding) {
-            2 -> "16-bit"
-            4 -> "32-bit float"
-            21 -> "24-bit"
-            22 -> "32-bit"
-            else -> "encoding $encoding"
-        }
-        val channels = if (channelMask != 0) "channels 0x%x".format(Locale.ROOT, channelMask) else "channel index 0x%x".format(Locale.ROOT, channelIndexMask)
-        val how = when (behavior) {
-            0 -> "shared"
-            1 -> "BIT-PERFECT"
-            else -> "behavior $behavior"
-        }
-        return "$rate Hz $format $channels $how"
     }
 
     /** Bytes as lines of hexadecimal, 32 to a line, each with its offset. */

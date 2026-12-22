@@ -12,26 +12,17 @@ import kotlin.math.sin
  * in every channel, as little-endian PCM (24-bit packed in 3 bytes), fading in and out so it neither starts nor ends
  * with a click.
  *
- * HEARING SAFETY: somebody may have headphones on. Every tone is at [LEVEL_DBFS] and [ProbeToneTest] fails if that is
- * raised. The one exception is the guided test, which plays a tone again one step louder when its listener has said
- * they heard NOTHING at the level before ([ProbePlan.louder]), up to [LOUDEST_DBFS]: from inaudible, one step is
- * still quiet, whatever a DAC claims about its volume. The driver's own first-start level (-40 dB on the DAC's volume
- * control, or -30 dB of software gain) comes on top of all of it.
+ * HEARING SAFETY: somebody may have headphones on. The level is a constant, not a parameter: nothing in the probe can
+ * ask for a louder tone, and [ProbeToneTest] fails if the constant is raised. The driver's own first-start level
+ * (-40 dB on the DAC's volume control, or -30 dB of software gain) comes on top of it.
  */
-internal class ProbeTone(
-    val sampleRate: Int,
-    val bits: Int,
-    val channels: Int,
-    val totalFrames: Long,
-    val levelDbfs: Double = LEVEL_DBFS,
-) {
+internal class ProbeTone(val sampleRate: Int, val bits: Int, val channels: Int, val totalFrames: Long) {
     init {
         require(bits == 16 || bits == 24 || bits == 32) { "$bits-bit is not 16, 24 or 32" }
         require(channels in 1..8) { "$channels channels" }
         require(sampleRate in ProbePlan.MIN_RATE..ProbePlan.MAX_RATE) { "$sampleRate Hz" }
         require(totalFrames >= 0) { "$totalFrames frames" }
-        check(LEVEL_DBFS <= -20.0 && LOUDEST_DBFS <= -6.0) { "the probe's levels were raised" }
-        require(levelDbfs <= LOUDEST_DBFS) { "a tone at $levelDbfs dBFS is louder than $LOUDEST_DBFS" }
+        check(LEVEL_DBFS <= -20.0) { "the probe's tone is never louder than -20 dBFS" }
     }
 
     val bytesPerSample: Int = bits / 8
@@ -40,7 +31,7 @@ internal class ProbeTone(
     /** The largest sample value of the format. */
     val fullScale: Long = (1L shl (bits - 1)) - 1
 
-    private val amplitude: Double = fullScale * 10.0.pow(levelDbfs / 20.0)
+    private val amplitude: Double = fullScale * 10.0.pow(LEVEL_DBFS / 20.0)
     private val fadeFrames: Long = min(sampleRate.toLong() * FADE_MS / 1000, totalFrames / 2)
 
     /** The next frame [next] will write. */
@@ -82,9 +73,6 @@ internal class ProbeTone(
     companion object {
         /** The level of the tone's peaks, relative to full scale. Never raise it (see the class note). */
         const val LEVEL_DBFS = -20.0
-
-        /** The loudest a tone gets, step by step, for a listener who keeps hearing nothing. Never raise it either. */
-        const val LOUDEST_DBFS = -6.0
         const val FREQUENCY_HZ = 1000L
         const val FADE_MS = 30L
     }

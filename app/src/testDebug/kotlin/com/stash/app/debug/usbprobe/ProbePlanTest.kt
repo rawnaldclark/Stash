@@ -182,35 +182,6 @@ class ProbePlanTest {
         assertTrue(ProbePlan.handBack("").contains("names no released interface"))
     }
 
-    @Test fun `the guided test starts with the CD rate and ends with it for long`() {
-        val tones = ProbePlan.GUIDED_TONES
-        assertEquals(GuidedTone(44_100, 16, 6), tones.first())
-        assertEquals(GuidedTone(44_100, 16, 30, long = true), tones.last())
-        assertTrue(tones.dropLast(1).none { it.long })
-
-        // A 48 kHz adapter (001f:0b21) as the driver describes it: the CD rate is skipped, the long tone is not.
-        val only48 = """
-            == which setting carries which stereo format (first is the one used) ==
-              44100 Hz 16-bit: NO SETTING carries it
-              44100 Hz 24-bit: NO SETTING carries it
-              48000 Hz 16-bit: interface 1 alt 1 (16-bit in 2 bytes, adaptive, rate listed)
-              48000 Hz 24-bit: NO SETTING carries it
-        """.trimIndent()
-        assertEquals(null, ProbePlan.guidedStep(only48, tones.first()).bits)
-        assertEquals(44_100, ProbePlan.guidedStep(only48, tones.first()).rate)
-        val long = ProbePlan.guidedStep(only48, tones.last())
-        assertEquals(48_000 to 16, long.rate to long.bits)
-    }
-
-    @Test fun `rates and Android's modes read as words`() {
-        assertEquals("44.1 kHz", ProbePlan.khz(44_100))
-        assertEquals("48 kHz", ProbePlan.khz(48_000))
-        assertEquals("176.4 kHz", ProbePlan.khz(176_400))
-        assertEquals("48000 Hz 16-bit channels 0xc shared", ProbePlan.mixerMode(48_000, 2, 0xc, 0, 0))
-        assertEquals("96000 Hz 32-bit channel index 0x3 BIT-PERFECT", ProbePlan.mixerMode(96_000, 22, 0, 3, 1))
-        assertEquals("96000 Hz encoding 99 channels 0xc behavior 7", ProbePlan.mixerMode(96_000, 99, 0xc, 0, 7))
-    }
-
     @Test fun `descriptor bytes are written 32 to a line`() {
         val lines = ProbePlan.hexLines(ByteArray(40) { (it * 7).toByte() })
         assertEquals(2, lines.size)

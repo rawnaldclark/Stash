@@ -92,8 +92,6 @@ setting (48 kHz, 16-bit) and a microphone.
 - The probe never raises a DAC's volume. `close` puts a volume the driver has set back where it was found, channel by
   channel, once the stream is at its idle setting (2026-12-21: a DAC that remembers its volume would otherwise stay
   nearly silent in every other app).
-- The DAC test app (`tools/dactest`) may play a tone again 7 dB louder, twice at most, and only after its listener said
-  they heard nothing: from inaudible one step is still quiet, whatever the DAC claims about its volume.
 - Android shows a warning in the USB permission dialog for DACs with a capture stream when the app lacks
   RECORD_AUDIO; it does not refuse, but it hides the dialog's "always" box. No manifest permission added.
 - The unattended run is ONE driver session (describe + the tones), so the tone at 44.1 kHz does not depend on a

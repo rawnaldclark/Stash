@@ -50,18 +50,6 @@ class ProbeToneTest {
         }
     }
 
-    @Test fun `a tone gets louder only step by step and never past minus 6 dBFS`() {
-        assertEquals("the loudest tone must never be raised", -6.0, ProbeTone.LOUDEST_DBFS, 0.0)
-        val levels = generateSequence(ProbeTone.LEVEL_DBFS) { ProbePlan.louder(it) }.toList()
-        assertEquals(listOf(-20.0, -13.0, -6.0), levels)
-        for (level in levels) {
-            val tone = ProbeTone(48_000, 16, 2, 48_000, level)
-            val peakDb = 20 * log10(render(tone).maxOf { abs(it[0]) }.toDouble() / tone.fullScale)
-            assertEquals(level, peakDb, 0.01)
-        }
-        assertThrows(IllegalArgumentException::class.java) { ProbeTone(48_000, 16, 2, 48_000, -5.9) }
-    }
-
     @Test fun `it is one kilohertz`() {
         val rate = 48_000
         val frames = render(ProbeTone(rate, 16, 2, rate * 3L))
