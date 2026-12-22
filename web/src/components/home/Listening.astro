@@ -29,24 +29,25 @@ const playback = ['5-band equalizer with presets', 'Bass boost', 'Crossfade', 'L
 </FeatureRow>
 
 <style>
-  /* A spec line: monospace, split by rules, no pills. */
+  /* A spec line: plain words split by slashes, no pills. */
   .chips {
     display: flex;
     flex-wrap: wrap;
+    gap: 6px 0;
     margin-top: 28px;
+    padding-top: 14px;
     border-top: 1px solid var(--rule);
   }
 
   .chips li {
-    padding: 12px 16px 0 0;
-    margin-right: 16px;
     color: var(--text);
-    font-family: var(--font-body);
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
+    font-weight: 500;
   }
 
-  .chips li + li {
-    padding-left: 16px;
-    border-left: 1px solid var(--rule);
+  .chips li + li::before {
+    content: '/';
+    margin-inline: 10px;
+    color: var(--text-3);
   }
 </style>
