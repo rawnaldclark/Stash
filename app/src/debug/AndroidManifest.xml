@@ -95,7 +95,7 @@
             Debug only: the hardware probe for Stash's own USB audio driver (core/usbaudio), a scrolling log driven
             by intent extras from adb (com.stash.app.debug.usbprobe.UsbProbeActivity; the adb lines are in
             core/usbaudio/README.md). Exported so adb can start it, behind the same DUMP guard as the receivers
-            above. Release builds have neither this screen nor the driver.
+            above. Release builds have the driver, not this screen.
         -->
         <activity
             android:name="com.stash.app.debug.usbprobe.UsbProbeActivity"
