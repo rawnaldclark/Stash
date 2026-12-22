@@ -341,6 +341,7 @@ class SignalPathExplainerTest {
         assertThat(detail(com.stash.core.media.output.usb.ExclusiveMiss.RATE_NOT_ON_DAC))
             .isEqualTo("Resampled to 48 kHz (your DAC has no 44.1 kHz)")
         assertThat(detail(com.stash.core.media.output.usb.ExclusiveMiss.NOT_ALLOWED)).contains("tap OK when Android asks")
+        assertThat(detail(com.stash.core.media.output.usb.ExclusiveMiss.MICROPHONE_OFF)).contains("while microphone access is off")
         val matched = matched(44_100, SampleFormat.INT24).copy(exclusiveMiss = com.stash.core.media.output.usb.ExclusiveMiss.SPEED)
         assertThat(SignalPathExplainer.explain(flac1644, matched, false)!!.stage("Android").detail)
             .isEqualTo("Matched to 44.1 kHz / 24-bit, not resampled (Stash's USB driver needs 1x speed)")

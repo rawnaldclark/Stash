@@ -323,6 +323,7 @@ class HiResOutputController @Inject constructor(
                         refusals.forgetDevice(it.id)
                         preferencesLost.remove(it.id)
                     }
+                    settleDac()
                     publishDac()
                     recheckLiveOutputs()
                 }
@@ -333,6 +334,7 @@ class HiResOutputController @Inject constructor(
                         refusals.forgetDevice(it.id)
                         preferencesLost.remove(it.id)
                     }
+                    settleDac()
                     publishDac()
                     recheckLiveOutputs()
                 }
@@ -443,6 +445,7 @@ class HiResOutputController @Inject constructor(
         // Any stream of Stash's that Android plays, a preview too, needs the DAC back with Android.
         if (!plan.exclusive) {
             exclusiveDac.handBack(rescue = mode == HiResOutputMode.EXCLUSIVE && output.session.mainPlayback)
+            exclusiveDac.settle()
         }
         if (!output.session.mainPlayback) return
         if (plan.exclusiveMiss == ExclusiveMiss.NOT_ALLOWED) askForDac()
@@ -577,6 +580,20 @@ class HiResOutputController @Inject constructor(
         refusals.clear()
         preferencesLost.clear()
         recheckLiveOutputs()
+    }
+
+    /**
+     * Outputs came or went: Android's volume for the DAC may be louder than the DAC was heard last ([ExclusiveDac.settle]).
+     * Android may list an output a moment before it sends the music there.
+     */
+    private fun settleDac() {
+        exclusiveDac.settle()
+        scope.launch {
+            repeat(3) {
+                delay(ExclusiveDac.ROUTE_MS / 3)
+                exclusiveDac.settle()
+            }
+        }
     }
 
     /** Android asks the listener whether Stash may use the DAC, once per plug-in; "yes" moves the song over. */

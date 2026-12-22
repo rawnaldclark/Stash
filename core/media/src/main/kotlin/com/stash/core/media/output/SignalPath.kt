@@ -299,6 +299,7 @@ object SignalPathExplainer {
     /** Why Stash's own USB driver isn't playing this song of [rate]. Here the DAC itself was asked, not the phone. */
     private fun missNote(miss: ExclusiveMiss, rate: Int): String = when (miss) {
         ExclusiveMiss.NOT_ALLOWED -> "Stash may not use your DAC yet: tap OK when Android asks, or plug it in again"
+        ExclusiveMiss.MICROPHONE_OFF -> "Android blocks this DAC while microphone access is off: turn it on in quick settings"
         ExclusiveMiss.SPEED -> "Stash's USB driver needs 1x speed"
         ExclusiveMiss.LISTEN_TOGETHER -> "Stash's USB driver is off during Listen Together"
         ExclusiveMiss.RATE_NOT_ON_DAC -> "your DAC has no ${khz(rate)}"

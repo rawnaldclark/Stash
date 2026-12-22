@@ -27,6 +27,7 @@ interface UsbAudioStream : UsbAudioSink {
     fun pause()
     fun resume()
     fun flush(): Long
+    fun stop()
     fun trace(): String
     fun close(): String
 }
@@ -99,11 +100,14 @@ class UsbAudioDevice private constructor(private val handle: Long) : UsbAudioStr
     /** Plays on after [pause], at the level it was at, fading in. */
     override fun resume() = UsbAudioNative.resume(handle)
 
-    /** Drops what is queued, here and on the endpoint (a seek); the frames of the song dropped from the endpoint. */
+    /**
+     * Drops what is queued here and lets what the DAC was given already play out, some tens of milliseconds (a seek).
+     * Returns the frames of the song the DAC was given and did not play.
+     */
     override fun flush(): Long = UsbAudioNative.flush(handle)
 
     /** Stops the stream; the DAC stays taken. [configure] opens a stream again. */
-    fun stop() = UsbAudioNative.stop(handle)
+    override fun stop() = UsbAudioNative.stop(handle)
 
     /** What was done on the bus since the last call, in lines (claims and releases with the kernel's errno, requests). */
     override fun trace(): String = UsbAudioNative.trace(handle)

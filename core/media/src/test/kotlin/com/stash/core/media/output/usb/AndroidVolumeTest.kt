@@ -63,14 +63,37 @@ class AndroidVolumeTest {
         }
     }
 
-    @Test fun `Android's volume left at full - one press down on a quiet DAC is one level down`() {
-        assertThat(moved(level = 20, from = 25, to = 24)).isEqualTo(19)
+    @Test fun `Android's volume left at full - one press down on a quiet DAC is one press down`() {
+        assertThat(moved(level = 20, from = 25, to = 24)).isEqualTo(18)
+        assertThat(moved(level = 1, from = 25, to = 24)).isEqualTo(1) // only silence is silent
     }
 
-    @Test fun `the volume of another output moves the DAC by one level at a time, whatever it stands at`() {
-        assertThat(moved(level = 20, from = 3, to = 4, ofDac = false)).isEqualTo(21)
-        assertThat(moved(level = 20, from = 3, to = 25, ofDac = false)).isEqualTo(21)
-        assertThat(moved(level = 20, from = 25, to = 3, ofDac = false)).isEqualTo(19)
+    /** It stood at 12 of 15, for level 32, when the DAC was turned down to 9 from what was heard on the way there. */
+    @Test fun `out of step, louder goes as far as the slider went, not to where it stands`() {
+        assertThat(moved(level = 9, from = 12, to = 13, top = 15)).isEqualTo(12)
+        assertThat(moved(level = 9, from = 12, to = 15, top = 15)).isEqualTo(17)
+        // Android kept it lower than the DAC: louder is still louder.
+        assertThat(moved(level = 30, from = 9, to = 10, top = 15)).isEqualTo(33)
+    }
+
+    @Test fun `out of step, quieter is at least as quiet as the slider says`() {
+        assertThat(moved(level = 30, from = 9, to = 8, top = 15)).isEqualTo(21)
+        assertThat(moved(level = 9, from = 12, to = 11, top = 15)).isEqualTo(6)
+        assertThat(moved(level = 9, from = 12, to = 2, top = 15)).isEqualTo(1)
+    }
+
+    @Test fun `the volume of another output moves the DAC by one press at a time, whatever it stands at`() {
+        assertThat(moved(level = 20, from = 3, to = 4, ofDac = false)).isEqualTo(22)
+        assertThat(moved(level = 20, from = 3, to = 25, ofDac = false)).isEqualTo(22)
+        assertThat(moved(level = 20, from = 25, to = 3, ofDac = false)).isEqualTo(18)
+        assertThat(moved(level = 20, from = 3, to = 4, top = 15, ofDac = false)).isEqualTo(23)
+    }
+
+    @Test fun `a step says a level when it stands for it or is the nearest there is`() {
+        for (top in tops) for (level in 0..DacVolume.TOP) {
+            assertWithMessage("$level of $top").that(AndroidVolume.shows(AndroidVolume.indexAt(level, top), level, top)).isTrue()
+        }
+        assertThat(AndroidVolume.shows(12, 9, 15)).isFalse()
     }
 
     @Test fun `a slider goes where it is put`() {

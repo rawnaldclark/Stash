@@ -358,7 +358,9 @@ class MainActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_VOLUME_DOWN -> false
             else -> return super.dispatchKeyEvent(event)
         }
-        if (event.action == KeyEvent.ACTION_DOWN) volumeKeyTaken = exclusiveDac.get().volumeKey(louder)
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            volumeKeyTaken = exclusiveDac.get().volumeKey(louder, repeat = event.repeatCount > 0)
+        }
         return volumeKeyTaken || super.dispatchKeyEvent(event)
     }
 

@@ -23,7 +23,8 @@ import java.util.concurrent.CopyOnWriteArraySet
  * way ([ExclusiveDac.lost]), so the song doesn't go on over the phone's speaker.
  *
  * Volume and speed are not here: the output stage applies the player's volume to the samples, and at any speed but 1x
- * it plans Android's mixer.
+ * it plans Android's mixer. (The speed asked for is remembered all the same: DefaultAudioSink reads it back, and takes
+ * the answer over to the output that follows.)
  */
 @OptIn(UnstableApi::class)
 class ExclusiveAudioOutput internal constructor(
@@ -179,9 +180,13 @@ class ExclusiveAudioOutput internal constructor(
 
     override fun getAudioSessionId(): Int = audioSessionId
 
-    override fun getPlaybackParameters(): PlaybackParameters = PlaybackParameters.DEFAULT
+    private var parameters = PlaybackParameters.DEFAULT
 
-    override fun setPlaybackParameters(playbackParams: PlaybackParameters) = Unit
+    override fun getPlaybackParameters(): PlaybackParameters = parameters
+
+    override fun setPlaybackParameters(playbackParams: PlaybackParameters) {
+        parameters = playbackParams
+    }
 
     override fun setVolume(volume: Float) = Unit
 

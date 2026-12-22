@@ -387,12 +387,76 @@ class HiResOutputControllerTest {
         song.write(floats(0.1f), 1, 0)
         assertThat(host.events).containsExactly("ask")
         host.permitted = true
-        host.question!!()
+        host.question!!(true)
         runCurrent()
         org.junit.Assert.assertThrows(androidx.media3.exoplayer.audio.AudioOutput.WriteException::class.java) {
             song.write(floats(0.1f), 1, 0)
         }
         assertThat(plan().exclusive).isTrue()
+    }
+
+    /** DefaultAudioSink reads the speed back from the output it has and takes that over to the next one. */
+    @Test fun `a speed set on the driver's stream is read back, and has the song go on through Android`() = runTest(dispatcher) {
+        choose(HiResOutputMode.EXCLUSIVE)
+        val session = OutputSession(mainPlayback = true)
+        val song = streamFor(plan(session), session)
+        song.play()
+        song.setPlaybackParameters(androidx.media3.common.PlaybackParameters(1.5f))
+        assertThat(song.playbackParameters.speed).isEqualTo(1.5f)
+        assertThat(plan(session).exclusiveMiss).isEqualTo(ExclusiveMiss.SPEED)
+        song.setPlaybackParameters(androidx.media3.common.PlaybackParameters.DEFAULT)
+        assertThat(plan(session).exclusive).isTrue()
+    }
+
+    /** Plays through the driver until the DAC is pulled out, and what followed from that is over. */
+    private fun kotlinx.coroutines.test.TestScope.playUntilUnplugged() {
+        choose(HiResOutputMode.EXCLUSIVE)
+        val song = streamFor(plan())
+        song.play()
+        song.write(floats(0.1f), 1, 0)
+        exclusive.runPending()
+        repeat(40) { exclusive.step() }
+        host.unplug()
+        exclusive.step()
+        host.now += ExclusiveDac.PAUSE_MS + 1
+        exclusive.step()
+        assertThat(exclusive.returning()).isFalse()
+        assertThat(host.capped).isEmpty() // Android's volume is the speaker's now
+    }
+
+    @Test fun `a DAC plugged in again has its volume with Android settled before another app plays on it`() = runTest(dispatcher) {
+        playUntilUnplugged()
+        host.plugIn()
+        host.elsewhere = true // Android lists it first and sends its music there a moment later
+        val devices = io.mockk.slot<android.media.AudioDeviceCallback>()
+        io.mockk.verify { audioManager.registerAudioDeviceCallback(capture(devices), any()) }
+        devices.captured.onAudioDevicesAdded(emptyArray())
+        runCurrent()
+        assertThat(host.capped).isEmpty()
+        host.elsewhere = false
+        testScheduler.advanceTimeBy(ExclusiveDac.ROUTE_MS)
+        runCurrent()
+        assertThat(host.capped).hasSize(1)
+        devices.captured.onAudioDevicesAdded(emptyArray())
+        assertThat(host.capped).hasSize(1) // once: what the listener does from here is theirs
+    }
+
+    @Test fun `an ordinary stream of Stash's starts at a settled volume, whether word of the DAC has come or not`() = runTest(dispatcher) {
+        playUntilUnplugged()
+        host.plugIn()
+        host.permitted = false
+        val plan = plan()
+        assertThat(plan.exclusive).isFalse()
+        var settled = -1
+        val track = track()
+        every { track.play() } answers { settled = host.capped.size }
+        StashAudioOutput(
+            inner = track, inFormat = SampleFormat.FLOAT, outFormat = plan.trackFormat, channelCount = 2,
+            streamSampleRate = 44_100, plan = plan,
+            dsp = FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, tuning::outputHz, PitchStageFactory(tuning::newStage)),
+            controller = controller, session = OutputSession(mainPlayback = true), platformAttributes = music, bufferTier = 1,
+        ).play()
+        assertThat(settled).isEqualTo(1)
     }
 
     @Test fun `leaving the mode gives the DAC back, and the next stream waits for it instead of playing on the speaker`() =

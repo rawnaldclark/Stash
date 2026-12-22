@@ -8,7 +8,8 @@ package com.stash.core.usbaudio
  *
  * Kinds, from `jni/src/session.rs`: `descriptor`, `disconnected` (unplugged, or Android took the connection away),
  * `transport`, `no_playback`, `no_format` (no setting of the DAC carries the format unchanged), `clock`, `volume`,
- * `safety` (a start was refused: nothing was played), `unsupported`, `stream`, `state`, `closed`, `argument`, `jni`,
+ * `safety` (a start was refused: nothing was played), `unsupported`, `stream`, `stalled` (the host no longer finishes
+ * what is queued: stopped and configured again, the stream has a new queue), `state`, `closed`, `argument`, `jni`,
  * `panic`. From this side: `unavailable` (the library is not in this build) and `pump` (a feeder threw).
  */
 class UsbAudioException(val kind: String, message: String) : Exception(message) {
@@ -19,6 +20,7 @@ class UsbAudioException(val kind: String, message: String) : Exception(message) 
         const val NO_FORMAT = "no_format"
         const val SAFETY = "safety"
         const val VOLUME = "volume"
+        const val STALLED = "stalled"
         const val CLOSED = "closed"
         const val UNAVAILABLE = "unavailable"
         const val PUMP = "pump"

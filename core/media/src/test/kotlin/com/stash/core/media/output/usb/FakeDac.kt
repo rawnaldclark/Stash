@@ -30,7 +30,7 @@ internal class FakeHost : DacHost {
 
     /** Everything that happened, in order. */
     val events = mutableListOf<String>()
-    var question: (() -> Unit)? = null
+    var question: ((Boolean) -> Unit)? = null
 
     val dac: FakeStream get() = opened.last()
 
@@ -41,7 +41,7 @@ internal class FakeHost : DacHost {
     override fun attached() = plugged
     override fun allowed(dac: AttachedDac) = permitted
     override fun offers(dac: AttachedDac) = declared
-    override fun ask(dac: AttachedDac, answered: () -> Unit) {
+    override fun ask(dac: AttachedDac, answered: (yes: Boolean) -> Unit) {
         events += "ask"
         question = answered
     }
@@ -65,7 +65,8 @@ internal class FakeHost : DacHost {
     var slider = DacVolume.TOP
     override var onVolume: ((VolumeMove) -> Unit)? = null
     override fun showLevel(level: () -> Int?) {
-        slider = AndroidVolume.indexAt(level() ?: return, sliderTop)
+        val wanted = level() ?: return
+        if (!elsewhere && !AndroidVolume.shows(slider, wanted, sliderTop)) slider = AndroidVolume.indexAt(wanted, sliderTop)
     }
 
     /** The listener puts Android's media volume at [to], with the slider or the keys. */
@@ -75,7 +76,32 @@ internal class FakeHost : DacHost {
         if (slider != from) onVolume?.invoke(VolumeMove(from, slider, sliderTop, ofDac = !elsewhere))
     }
 
-    override fun turnVolume(louder: Boolean) = turn(if (louder) slider + 1 else slider - 1)
+    override fun turnVolume(louder: Boolean, level: () -> Int?): Boolean {
+        if (elsewhere) return false
+        showLevel(level)
+        turn(if (louder) slider + 1 else slider - 1)
+        return true
+    }
+
+    override fun step() = if (androidPlaysToDac()) VolumeStep(slider, sliderTop) else null
+
+    override var onUnplugged: ((String) -> Unit)? = null
+
+    /** The DAC is pulled out, whoever has it, and Android says so. */
+    fun unplug() {
+        val path = plugged!!.path
+        plugged = null
+        androidLists = false
+        permitted = false // it ends with the plug-in
+        opened.lastOrNull()?.pulled = true
+        onUnplugged?.invoke(path)
+    }
+
+    /** A DAC is plugged in, under the name the last one had: the phone starts counting again when its port is empty. */
+    fun plugIn(path: String = "/dev/bus/usb/001/002") {
+        plugged = AttachedDac(path, "2972:0047", "JA11")
+        androidLists = true
+    }
 
     override fun othersPlaying() = others
     override var onOurs: ((Boolean) -> Unit)? = null
@@ -104,6 +130,10 @@ internal class FakeStream(private val host: FakeHost) : UsbAudioStream {
     var playing = false
     var closed = false
     var pulled = false
+
+    /** The phone no longer finishes what is queued, until the stream is stopped. */
+    var stalled = false
+    var stops = 0
     var scale = host.scale
 
     /** What each start was asked for, and each level set since. */
@@ -156,6 +186,7 @@ internal class FakeStream(private val host: FakeHost) : UsbAudioStream {
     @Synchronized override fun pump(waitMs: Int): Boolean {
         host.now += FakeHost.PUMP_MS
         check()
+        if (stalled) throw UsbAudioException(UsbAudioException.STALLED, "nothing has come back")
         if (!playing) return false
         val frames = (rate * FakeHost.PUMP_MS / 1000).toInt()
         val got = minOf(frames, queue.size / frameSize)
@@ -186,6 +217,15 @@ internal class FakeStream(private val host: FakeHost) : UsbAudioStream {
         check()
         queue.clear()
         return 0
+    }
+
+    @Synchronized override fun stop() {
+        check()
+        stalled = false
+        stops++
+        format = null
+        playing = false
+        queue.clear()
     }
 
     override fun trace() = ""
