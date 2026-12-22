@@ -161,7 +161,7 @@ private fun ExportSection(
 @Composable
 private fun YouTubeMusicExport(playlistId: Long, playlistName: String, trackCount: Int, viewModel: PlaylistExportViewModel) {
     LaunchedEffect(Unit) { viewModel.checkYouTube() }
-    val yt by viewModel.youTubeState.collectAsStateWithLifecycle()
+    val yt by remember(viewModel, playlistId) { viewModel.youTubeState(playlistId) }.collectAsStateWithLifecycle(YouTubeExportUiState())
     val context = LocalContext.current
     if (!yt.available && yt.message == null) return
     Spacer(Modifier.height(8.dp))

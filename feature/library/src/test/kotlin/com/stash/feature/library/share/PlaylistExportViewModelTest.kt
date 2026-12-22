@@ -1,5 +1,6 @@
 package com.stash.feature.library.share
 
+import androidx.lifecycle.ViewModelStore
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.playlistfile.PlaylistFileExport
 import com.stash.core.data.playlistfile.PlaylistFileExportResult
@@ -11,8 +12,12 @@ import com.stash.data.ytmusic.YouTubeMusicPlaylistExport
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -23,14 +28,15 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 
-/** Issue #1111: the share sheet's "Save as text file". */
+/** Issue #1111: the share sheet's "Save as text file" and "Add to YouTube Music". */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaylistExportViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val export = mockk<PlaylistFileExport>()
     private val youTube = mockk<YouTubeMusicPlaylistExport>()
     private val music = mockk<MusicRepository>()
-    private fun newVm() = PlaylistExportViewModel(export, youTube, music)
+    private val exports = PlaylistYouTubeExports(youTube, music, CoroutineScope(SupervisorJob() + dispatcher))
+    private fun newVm() = PlaylistExportViewModel(export, youTube, exports)
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
 
@@ -68,10 +74,10 @@ class PlaylistExportViewModelTest {
     @Test fun `YouTube Music is offered only with a YouTube sign-in`() = runTest(dispatcher) {
         coEvery { youTube.canExport() } returns false
         val off = newVm(); off.checkYouTube(); advanceUntilIdle()
-        assertThat(off.youTubeState.value.available).isFalse()
+        assertThat(off.youTubeState(7).first().available).isFalse()
         coEvery { youTube.canExport() } returns true
         val on = newVm(); on.checkYouTube(); advanceUntilIdle()
-        assertThat(on.youTubeState.value.available).isTrue()
+        assertThat(on.youTubeState(7).first().available).isTrue()
     }
 
     @Test fun `adding to YouTube Music sends the songs with their videos and lists what wasn't found`() = runTest(dispatcher) {
@@ -82,11 +88,12 @@ class PlaylistExportViewModelTest {
             ),
         )
         val missing = YouTubeExportSong("Nobody", "Unknown song")
-        coEvery { youTube.export("Road trip", any(), any()) } returns
-            YouTubeMusicExportResult.Created("PLx", added = 1, notFound = listOf(missing))
+        val answer = CompletableDeferred<YouTubeMusicExportResult>()
+        coEvery { youTube.export("Road trip", any(), any()) } coAnswers { answer.await() }
         val vm = newVm()
         vm.addToYouTubeMusic(7, "Road trip")
-        assertThat(vm.youTubeState.value.working).isTrue()
+        assertThat(vm.youTubeState(7).first().working).isTrue()
+        answer.complete(YouTubeMusicExportResult.Created("PLx", added = 1, notFound = listOf(missing)))
         advanceUntilIdle()
         coVerify {
             youTube.export(
@@ -95,7 +102,7 @@ class PlaylistExportViewModelTest {
                 any(),
             )
         }
-        val s = vm.youTubeState.value
+        val s = vm.youTubeState(7).first()
         assertThat(s.working).isFalse()
         assertThat(s.isError).isFalse()
         assertThat(s.message).isEqualTo("Added 1 song to a private playlist on YouTube Music.")
@@ -109,9 +116,10 @@ class PlaylistExportViewModelTest {
             YouTubeMusicExportResult.NothingMatched(listOf(YouTubeExportSong("Air", "Sexy Boy")), offline = true)
         val vm = newVm()
         vm.addToYouTubeMusic(7, "Road trip"); advanceUntilIdle()
-        assertThat(vm.youTubeState.value.isError).isTrue()
-        assertThat(vm.youTubeState.value.playlistUrl).isNull()
-        assertThat(vm.youTubeState.value.message).contains("Couldn't reach YouTube Music")
+        val s = vm.youTubeState(7).first()
+        assertThat(s.isError).isTrue()
+        assertThat(s.playlistUrl).isNull()
+        assertThat(s.message).contains("Couldn't reach YouTube Music")
     }
 
     @Test fun `an empty playlist sends nothing to YouTube Music`() = runTest(dispatcher) {
@@ -119,6 +127,42 @@ class PlaylistExportViewModelTest {
         val vm = newVm()
         vm.addToYouTubeMusic(7, "Road trip"); advanceUntilIdle()
         coVerify(exactly = 0) { youTube.export(any(), any(), any()) }
-        assertThat(vm.youTubeState.value.message).isEqualTo("This playlist has no songs to add.")
+        assertThat(vm.youTubeState(7).first().message).isEqualTo("This playlist has no songs to add.")
+    }
+
+    @Test fun `an export goes on when its page is left, and the sheet says what came of it when it is opened again`() = runTest(dispatcher) {
+        coEvery { music.getSongsByPlaylist(7) } returns flowOf(listOf(Track(title = "Paranoid Android", artist = "Radiohead")))
+        val answer = CompletableDeferred<YouTubeMusicExportResult>()
+        coEvery { youTube.export(any(), any(), any()) } coAnswers {
+            thirdArg<(Int, Int) -> Unit>()(1, 3)
+            answer.await()
+        }
+        val page = ViewModelStore()
+        newVm().also { page.put("export-7", it) }.addToYouTubeMusic(7, "Road trip")
+        advanceUntilIdle()
+        page.clear()
+        advanceUntilIdle()
+
+        // Opened again while it is still at it: how far it is, and a tap doesn't start a second one. Another playlist's sheet says nothing of it.
+        val back = newVm()
+        assertThat(back.youTubeState(7).first()).isEqualTo(YouTubeExportUiState(available = true, working = true, done = 1, total = 3))
+        assertThat(back.youTubeState(8).first()).isEqualTo(YouTubeExportUiState())
+        back.addToYouTubeMusic(7, "Road trip")
+        answer.complete(YouTubeMusicExportResult.Created("PLx", added = 1, notFound = emptyList()))
+        advanceUntilIdle()
+        coVerify(exactly = 1) { youTube.export(any(), any(), any()) }
+        assertThat(newVm().youTubeState(7).first().playlistUrl).isEqualTo("https://music.youtube.com/playlist?list=PLx")
+    }
+
+    @Test fun `asked to sign in, the words go once there is a sign-in`() = runTest(dispatcher) {
+        coEvery { music.getSongsByPlaylist(7) } returns flowOf(listOf(Track(title = "Sexy Boy", artist = "Air")))
+        coEvery { youTube.export(any(), any(), any()) } returns YouTubeMusicExportResult.NotSignedIn
+        val vm = newVm()
+        vm.addToYouTubeMusic(7, "Road trip"); advanceUntilIdle()
+        assertThat(vm.youTubeState(7).first().message).contains("Sign in to YouTube")
+        assertThat(vm.youTubeState(7).first().available).isFalse()
+        coEvery { youTube.canExport() } returns true
+        vm.checkYouTube(); advanceUntilIdle()
+        assertThat(vm.youTubeState(7).first()).isEqualTo(YouTubeExportUiState(available = true))
     }
 }
