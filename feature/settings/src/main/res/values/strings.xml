@@ -371,6 +371,15 @@
     <string name="settings_listenbrainz_validating">Checking your token…</string>
     <string name="settings_listenbrainz_connected">Connected</string>
     <string name="settings_listenbrainz_now_playing_title">Show what you\'re playing now</string>
+    <string name="settings_listenbrainz_weekly_jams">Weekly Jams</string>
+    <string name="settings_listenbrainz_weekly_exploration">Weekly Exploration</string>
+    <string name="settings_listenbrainz_daily_jams">Daily Jams</string>
+    <string name="settings_listenbrainz_playlist">ListenBrainz playlist</string>
+    <string name="settings_listenbrainz_weekly_open">Open</string>
+    <string name="settings_listenbrainz_weekly_loading">Looking for your weekly playlists…</string>
+    <string name="settings_listenbrainz_weekly_none_yet">ListenBrainz makes Weekly Jams and Weekly Exploration once it has about a week of your listens.</string>
+    <string name="settings_listenbrainz_weekly_unavailable">Couldn\'t load your weekly playlists.</string>
+    <string name="settings_listenbrainz_weekly_retry">Try again</string>
 
     <!-- Settings > Common / Reusable components -->
     <string name="settings_back">Back</string>

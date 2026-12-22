@@ -1,12 +1,16 @@
 package com.stash.feature.settings.components
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -17,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -24,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.stash.core.data.listenbrainz.ListenBrainzPlaylistKind
 import com.stash.feature.settings.R
 import com.stash.core.ui.R as UiR
 
@@ -34,6 +40,23 @@ sealed interface ListenBrainzState {
     data class Connected(val pendingListens: Int, val nowPlayingEnabled: Boolean) : ListenBrainzState
     data class Error(val message: String) : ListenBrainzState
 }
+
+/** The weekly playlists ListenBrainz makes for the connected listener (issue #1113), as the card shows them. */
+sealed interface ListenBrainzWeekly {
+    /** Not connected, or not asked yet: no rows. */
+    data object Hidden : ListenBrainzWeekly
+    data object Loading : ListenBrainzWeekly
+
+    /** Connected, and ListenBrainz has made none yet (it needs about a week of listens). */
+    data object NoneYet : ListenBrainzWeekly
+
+    /** ListenBrainz couldn't be reached: a row to try again. */
+    data object Unavailable : ListenBrainzWeekly
+    data class Ready(val playlists: List<ListenBrainzWeeklyPlaylist>) : ListenBrainzWeekly
+}
+
+/** One of this week's playlists: which it is, and its page, which Add from a link opens. */
+data class ListenBrainzWeeklyPlaylist(val kind: ListenBrainzPlaylistKind, val url: String)
 
 /** ListenBrainz's brand orange. */
 private val ListenBrainzOrange = Color(0xFFEB743B)
@@ -63,6 +86,10 @@ fun ListenBrainzAccountCard(
     onSyncNow: () -> Unit,
     isDraining: Boolean,
     modifier: Modifier = Modifier,
+    weekly: ListenBrainzWeekly = ListenBrainzWeekly.Hidden,
+    /** Opens a weekly playlist's page in Add from a link. */
+    onOpenWeekly: (String) -> Unit = {},
+    onRetryWeekly: () -> Unit = {},
 ) {
     var showTokenDialog by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state) {
@@ -109,6 +136,7 @@ fun ListenBrainzAccountCard(
                     message = null,
                     onSendNow = onSyncNow,
                 )
+                ListenBrainzWeeklyRows(weekly, onOpenWeekly, onRetryWeekly)
             }
         },
     ) {
@@ -177,4 +205,56 @@ private fun ListenBrainzTokenDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) }
         },
     )
+}
+
+/**
+ * This week's Weekly Jams and Weekly Exploration (and Daily Jams, for those who follow troi-bot), one row each with Open,
+ * which goes to Add from a link: the playlist is added as a pasted one is, and next week's is a playlist of its own.
+ */
+@Composable
+internal fun ListenBrainzWeeklyRows(
+    weekly: ListenBrainzWeekly,
+    onOpen: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    when (weekly) {
+        ListenBrainzWeekly.Hidden -> Unit
+        ListenBrainzWeekly.Loading -> WeeklyRow(stringResource(R.string.settings_listenbrainz_weekly_loading)) {
+            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.padding(12.dp).size(20.dp))
+        }
+        ListenBrainzWeekly.NoneYet -> WeeklyRow(stringResource(R.string.settings_listenbrainz_weekly_none_yet), muted = true) {}
+        ListenBrainzWeekly.Unavailable -> WeeklyRow(stringResource(R.string.settings_listenbrainz_weekly_unavailable), muted = true) {
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.settings_listenbrainz_weekly_retry)) }
+        }
+        is ListenBrainzWeekly.Ready -> weekly.playlists.forEach { playlist ->
+            WeeklyRow(stringResource(weeklyTitle(playlist.kind))) {
+                TextButton(onClick = { onOpen(playlist.url) }) { Text(stringResource(R.string.settings_listenbrainz_weekly_open)) }
+            }
+        }
+    }
+}
+
+internal fun weeklyTitle(kind: ListenBrainzPlaylistKind): Int = when (kind) {
+    ListenBrainzPlaylistKind.WEEKLY_JAMS -> R.string.settings_listenbrainz_weekly_jams
+    ListenBrainzPlaylistKind.WEEKLY_EXPLORATION -> R.string.settings_listenbrainz_weekly_exploration
+    ListenBrainzPlaylistKind.DAILY_JAMS -> R.string.settings_listenbrainz_daily_jams
+    ListenBrainzPlaylistKind.OTHER -> R.string.settings_listenbrainz_playlist
+}
+
+@Composable
+private fun WeeklyRow(text: String, muted: Boolean = false, end: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = SettingsRowPadH, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(vertical = if (muted) 8.dp else 0.dp),
+        )
+        end()
+    }
 }
