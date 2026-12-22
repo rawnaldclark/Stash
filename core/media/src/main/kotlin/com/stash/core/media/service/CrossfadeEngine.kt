@@ -63,11 +63,11 @@ class CrossfadeEngine(
     fun isTransitioning(): Boolean = transitioning
 
     // ── Manual audio focus (shared across both players) ──────────────────────
-    private var focusRequest: AudioFocusRequest? = null
+    private var holdsFocus = false
     private var pausedForFocusLoss = false
 
     /**
-     * Listen Together: focus paused the master (a call, another app, a denied request), or a transient
+     * Listen Together: focus paused the master (a call or another app), or a transient
      * loss ended and the master resumed itself. Needed because these pauses set playWhenReady directly,
      * so the player reports them as PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST, indistinguishable from a
      * tap. Main thread (the focus listener has no handler, so it runs on the main looper).
@@ -217,40 +217,27 @@ class CrossfadeEngine(
         playerA.addListener(masterFocusListener)
     }
 
-    private fun requestFocus() {
+    private val focusRequest: AudioFocusRequest by lazy {
         val attrs = android.media.AudioAttributes.Builder()
             .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
             .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener(focusListener)
             .build()
-        when (audioManager.requestAudioFocus(req)) {
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
-                // Replace any stale request (e.g. we kept it registered across a
-                // transient loss but the system gave focus to a call) with the one
-                // the system just granted.
-                focusRequest?.let { previous ->
-                    if (previous !== req) audioManager.abandonAudioFocusRequest(previous)
-                }
-                focusRequest = req
-            }
-            else -> {
-                // A call (or another app) kept focus. The user explicitly asked to
-                // play, so don't undo playWhenReady: audio focus is advisory, not a
-                // gate on output (Spotify and friends keep playing here too). Drop
-                // the stale request so the call's eventual GAIN can't resume us a
-                // second time, and so the next play asks the system again.
-                focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-                focusRequest = null
-                pausedForFocusLoss = false
-            }
-        }
+    }
+
+    private fun requestFocus() {
+        holdsFocus = audioManager.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        // A denied Play during a call still plays and no longer needs a resume on gain.
+        if (!holdsFocus) pausedForFocusLoss = false
     }
 
     private fun abandonFocus() {
-        focusRequest?.let { audioManager.abandonAudioFocusRequest(it); focusRequest = null }
+        if (!holdsFocus) return
+        audioManager.abandonAudioFocusRequest(focusRequest)
+        holdsFocus = false
     }
 
     /** Stable per-instance tag so field logs name WHICH player each stop hit. */

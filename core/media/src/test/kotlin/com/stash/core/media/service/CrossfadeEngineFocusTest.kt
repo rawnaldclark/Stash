@@ -67,6 +67,19 @@ class CrossfadeEngineFocusTest {
         return engine
     }
 
+    @Test fun `a crossfade swap requests focus again without abandoning it`() = runTest {
+        val engine = engine(backgroundScope)
+        engine.performTransition(fadeMs = 100) {}
+        advanceTimeBy(100)
+        runCurrent()
+
+        assertThat(engine.masterPlayer).isSameInstanceAs(spare)
+        val requests = mutableListOf<AudioFocusRequest>()
+        verify(exactly = 2) { audioManager.requestAudioFocus(capture(requests)) }
+        assertThat(requests[1]).isSameInstanceAs(requests[0])
+        verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+    }
+
     @Test fun `the call ending resumes what the call paused`() = runTest {
         val engine = engine(backgroundScope)
 
@@ -147,7 +160,7 @@ class CrossfadeEngineFocusTest {
         masterListeners.forEach { it.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
         assertThat(masterPlayWhenReady).isTrue()
         verify(exactly = 2) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
-        verify(exactly = 1) { audioManager.abandonAudioFocusRequest(any()) } // the stale request
+        verify(exactly = 1) { audioManager.abandonAudioFocusRequest(any()) } // permanent focus loss
     }
 
     @Test fun `a manual play during a transient call loss plays through the call`() = runTest {
@@ -169,13 +182,12 @@ class CrossfadeEngineFocusTest {
         // The system still denies focus, but the user's play stands.
         assertThat(masterPlayWhenReady).isTrue()
         verify(exactly = 2) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
-        verify(exactly = 1) { audioManager.abandonAudioFocusRequest(any()) } // the stale request
+        verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
     }
 
     @Test fun `a play that regains focus keeps it after the session reports the tap`() = runTest {
         val engine = engine(backgroundScope)
 
-        // Same stale-request scenario as a call taking focus, then focus coming back.
         engine.focusListener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
         masterPlayWhenReady = true
         masterListeners.forEach { it.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
@@ -183,9 +195,7 @@ class CrossfadeEngineFocusTest {
         engine.onPlayPauseRequested()
 
         assertThat(masterPlayWhenReady).isTrue()
-        // The re-request was granted (replacing the stale one), and the later
-        // session callback must not drop it.
         verify(exactly = 2) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
-        verify(exactly = 1) { audioManager.abandonAudioFocusRequest(any()) } // the replaced request
+        verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
     }
 }
