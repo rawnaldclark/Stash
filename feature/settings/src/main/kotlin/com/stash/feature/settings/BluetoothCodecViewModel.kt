@@ -19,21 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/**
- * Drives the "Bluetooth codec" row on Audio & Quality and the screen it opens:
- * the controller's state (the connected headphones, what they are on right now,
- * how the last restore went) and the settings saved per headphones.
- *
- * Its own small ViewModel, like [HiResOutputViewModel]: nothing else on the
- * Audio & Quality screen needs the Bluetooth stack. Both the row and the screen
- * hold a lifecycle reference to the controller, so the current codec shows as soon as
- * Settings is opened, without the playback service having run.
- *
- * "Use current" and "Apply now" only make sense for the headphones that are
- * connected now, so they take no address: the connected one's, from
- * [BluetoothCodecUiState.device]. Editing and forgetting work on any saved
- * headphones, so they name one.
- */
 @HiltViewModel
 class BluetoothCodecViewModel @Inject constructor(
     private val controller: BluetoothCodecController,
@@ -58,17 +43,22 @@ class BluetoothCodecViewModel @Inject constructor(
     val requiredPermission: String? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Manifest.permission.BLUETOOTH_CONNECT else null
 
+    // Each settings owner holds one controller reference only while restore is enabled.
+    private var started = false
+
     init {
-        controller.start()
+        viewModelScope.launch {
+            preference.enabled.collect { enabled ->
+                if (enabled != started) {
+                    if (enabled) controller.start() else controller.stop()
+                    started = enabled
+                }
+            }
+        }
     }
 
-    /**
-     * Lets go of the A2DP proxy when the last of this screen and the row is gone. The playback
-     * service starts and stops the same singleton controller,
-     * so this relies on the controller retaining the proxy until the last owner stops.
-     */
     override fun onCleared() {
-        controller.stop()
+        if (started) controller.stop()
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -79,12 +69,6 @@ class BluetoothCodecViewModel @Inject constructor(
     fun saveCurrent() {
         val address = state.value.device?.address ?: return
         viewModelScope.launch { controller.saveCurrent(address) }
-    }
-
-    /** Re-applies the connected headphones' saved settings now. Nothing when none is connected. */
-    fun applyNow() {
-        val address = state.value.device?.address ?: return
-        viewModelScope.launch { controller.applyNow(address) }
     }
 
     fun forget(address: String) {
@@ -100,17 +84,13 @@ class BluetoothCodecViewModel @Inject constructor(
         viewModelScope.launch { controller.requestAssociation(activity) }
     }
 
-    fun saveProfile(address: String, profile: BluetoothCodecProfile) {
-        viewModelScope.launch { controller.saveProfile(address, profile) }
-    }
-
     /**
      * Asks the controller to look at the Bluetooth stack again: after the
      * Bluetooth permission was granted, or on coming back from the system
      * settings. This does not take a new lifecycle reference.
      */
     fun refresh() {
-        controller.refreshDevices()
+        if (started) controller.refreshDevices()
     }
 
     /** True when Stash may talk to the Bluetooth stack: granted at install before Android 12, asked for since. */

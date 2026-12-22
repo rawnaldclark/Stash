@@ -100,7 +100,6 @@ class StashAudioOutputTuningTest {
             PitchStageFactory { _, ch -> FixedDelayFakeStage(ch, LATENCY).also { stages += it } },
         ),
         controller = controller,
-        codecController = mockk(relaxed = true),
         session = OutputSession(mainPlayback = true),
         platformAttributes = mockk(relaxed = true),
         bufferTier = 1,
@@ -324,7 +323,7 @@ class StashAudioOutputTuningTest {
             inner = track, inFormat = SampleFormat.FLOAT, outFormat = SampleFormat.FLOAT, channelCount = CH,
             streamSampleRate = RATE, plan = sharedPlan(),
             dsp = FloatDspChain({ EqState() }, { LoudnessState() }, { hz }, PitchStageFactory { _, _ -> null }),
-            controller = controller, codecController = mockk(relaxed = true), session = OutputSession(mainPlayback = true),
+            controller = controller, session = OutputSession(mainPlayback = true),
             platformAttributes = mockk(relaxed = true), bufferTier = 1,
         )
         writeAll(out, ramp(64))
@@ -382,7 +381,7 @@ class StashAudioOutputTuningTest {
                 { EqState() }, { LoudnessState() }, { hz },
                 PitchStageFactory { _, ch -> FixedDelayFakeStage(ch, LATENCY).also { stages += it } },
             ),
-            controller = controller, codecController = mockk(relaxed = true), session = OutputSession(mainPlayback = true),
+            controller = controller, session = OutputSession(mainPlayback = true),
             platformAttributes = mockk(relaxed = true), bufferTier = 1,
         )
         assertThrows(IllegalStateException::class.java) { out.release() }

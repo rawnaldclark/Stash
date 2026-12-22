@@ -11,7 +11,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioOutput
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutput
 import androidx.media3.exoplayer.audio.ForwardingAudioOutput
-import com.stash.core.media.bluetooth.BluetoothCodecController
 import com.stash.core.media.equalizer.dsp.FloatDspChain
 import com.stash.core.media.equalizer.dsp.GainRamp
 import com.stash.core.media.output.HiResOutputController.Companion.toOutputDevice
@@ -39,10 +38,6 @@ import java.nio.ByteOrder
  * 440 Hz, float in and out) the buffer goes straight to the AudioTrack,
  * untouched and uncopied.
  *
- * Before the first write or play call, main playback checks the saved Bluetooth
- * codec preference via [BluetoothCodecController.ensureBeforePlayback]. The check
- * is rearmed on pause or flush, and a failed restore never stops playback.
- *
  * Frame accounting is exact (see [ConvertingWriter]). Only Tuning adds latency
  * (its pitch stage delays the audio by 200 ms, frames still 1:1), and only
  * while it is in the path, so this stage owns the consequences:
@@ -69,8 +64,6 @@ class StashAudioOutput(
     plan: OutputPlan,
     private val dsp: FloatDspChain,
     private val controller: HiResOutputController,
-    /** Bluetooth codec restore: asked before a main-playback stream's first sample; see the class doc. */
-    private val codecController: BluetoothCodecController,
     val session: OutputSession,
     val platformAttributes: android.media.AudioAttributes,
     /** The speed tier the AudioTrack's buffer was sized for ([TrackBufferSizing.tierFor]). */
@@ -164,21 +157,7 @@ class StashAudioOutput(
         if (fresh.key == plan.key) plan = fresh
     }
 
-    private var checkedBluetoothCodec = false
-
-    private fun checkBluetoothCodec() {
-        if (!session.mainPlayback || checkedBluetoothCodec) return
-        checkedBluetoothCodec = true
-        // Fail open: a rejected codec change must never stop music.
-        try {
-            codecController.ensureBeforePlayback()
-        } catch (e: Exception) {
-            Log.w(TAG, "codec check before playback failed: ${e.javaClass.simpleName}")
-        }
-    }
-
     override fun write(buffer: ByteBuffer, encodedAccessUnitCount: Int, presentationTimeUs: Long): Boolean {
-        checkBluetoothCodec()
         lastPresentationTimeUs = presentationTimeUs
         // Tuning switched on or off under this stream. Before its first frame (or after a
         // flush) the stage just steps in or out; mid-stream its delay would skip or repeat a
@@ -224,22 +203,21 @@ class StashAudioOutput(
     }
 
     override fun play() {
-        checkBluetoothCodec()
         playing = true
         controller.activate(this)
         super.play()
     }
 
     override fun pause() {
-        checkedBluetoothCodec = false
         playing = false
         super.pause()
     }
 
     override fun flush() {
-        // Media3 also resets its written-frame count. Recheck the codec after a seek or output reset.
+        // Mirrors DefaultAudioSink, which zeroes its written-frame count on
+        // flush: a replan thrown before any new audio is written after a seek
+        // would reach it as NON-recoverable and stop playback.
         framesWritten = 0
-        checkedBluetoothCodec = false
         tail = null
         stopping = false
         writer.flush()

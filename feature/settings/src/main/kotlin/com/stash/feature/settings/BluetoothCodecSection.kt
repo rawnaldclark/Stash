@@ -16,18 +16,6 @@ import com.stash.feature.settings.components.SettingsKey
 import com.stash.feature.settings.components.SettingsValueRow
 import com.stash.feature.settings.components.settingsTarget
 
-/**
- * Audio & Quality > Output > Bluetooth codec: one row opening [BluetoothCodecScreen].
- *
- * Its value is what the connected headphones are on right now ("LDAC · 990 kbps"),
- * or "Off" while the feature is switched off and "No headphones connected" when
- * there are none. The subtitle says when a restore is waiting or went wrong:
- * the reason the controller last gave (no Bluetooth permission, a device
- * permission the system still has to confirm, a phone that doesn't allow it), a
- * saved codec these headphones no longer offer, or a saved codec that differs
- * from the current one and is restored on the next reconnect or before the next
- * song. Nothing while all is well: the value already says it.
- */
 @Composable
 fun BluetoothCodecRow(
     onClick: () -> Unit,
@@ -57,6 +45,7 @@ private fun codecRowValue(state: BluetoothCodecUiState): String {
 
 @Composable
 private fun codecRowSubtitle(state: BluetoothCodecUiState): String? {
+    if (!state.enabled) return null
     val saved = state.saved
     val current = state.status?.current
     return when {

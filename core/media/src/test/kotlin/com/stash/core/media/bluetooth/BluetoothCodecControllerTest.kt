@@ -29,9 +29,7 @@ import org.junit.After
 import org.junit.Test
 
 /**
- * [BluetoothCodecController] against a fake [BluetoothCodecAccess]: restores on reconnect, checks before
- * playback, does not retry a failed restore until the next reconnect, respects the master switch, and
- * shares one instance between the service and the settings screen through start()/stop().
+ * Exercises service startup, reconnects and read-only settings refreshes against a fake Bluetooth stack.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BluetoothCodecControllerTest {
@@ -72,7 +70,7 @@ class BluetoothCodecControllerTest {
         scopes.forEach { it.cancel() }
     }
 
-    private fun TestScope.controller(settleMs: Long = 0L, statusPollMs: Long = 250L): BluetoothCodecController {
+    private fun TestScope.controller(sdk: Int = 33, settleMs: Long = 0L, statusPollMs: Long = 250L): BluetoothCodecController {
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
         scopes += scope
         return BluetoothCodecController(
@@ -84,6 +82,7 @@ class BluetoothCodecControllerTest {
             accessDispatcher = Dispatchers.Unconfined,
             settleMs = settleMs,
             statusPollMs = statusPollMs,
+            sdk = sdk,
         )
     }
 
@@ -106,40 +105,41 @@ class BluetoothCodecControllerTest {
 
     private fun setCalls() = access.calls.count { it == "set" }
     private fun statusCalls() = access.calls.count { it == "codecStatus" }
+    @Test
+    fun `Android 14 with an association writes once and verifies the result`() = runTest {
+        headphonesOn(current = sbc, saved = ldac990)
+        association.associated += address
+        access.afterSet = statusOf(ldac990)
+        val controller = controller(sdk = 34)
+        controller.start(restore = true)
+        advanceUntilIdle()
+        assertThat(setCalls()).isEqualTo(1)
+        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
+    }
 
-    // ---- 1. the master switch ----
 
     @Test
-    fun `feature off - reconnect updates the UI without applying and the playback gate does not ask the stack`() = runTest {
+    fun `disabled reconnect does not touch Bluetooth`() = runTest {
         val controller = started()
-        headphonesOn(current = ldac330, saved = ldac990)
-        preference.enabledFlow.value = false
-
         controller.onBluetoothAudioDeviceConnected()
         advanceUntilIdle()
-
-        assertThat(controller.state.value.lastResult).isNull()
-        assertThat(controller.state.value.status?.current).isEqualTo(ldac330)
-        assertThat(setCalls()).isEqualTo(0)
-        access.calls.clear()
-        assertThat(controller.ensureBeforePlayback()).isFalse()
         assertThat(access.calls).isEmpty()
     }
 
     @Test
-    fun `feature off - the gate returns false even with headphones on the wrong codec`() = runTest {
-        val controller = started()
-        headphonesOn(current = ldac330, saved = ldac990)
-        controller.setEnabled(false)
-        advanceUntilIdle()
-        access.calls.clear()
-
-        assertThat(controller.ensureBeforePlayback()).isFalse()
-        assertThat(access.calls).isEmpty()
+    fun `Android 14 and 15 require authorization before a one-way write`() = runTest {
+        for (sdk in 34..35) {
+            headphonesOn(current = sbc, saved = ldac990)
+            val controller = controller(sdk = sdk)
+            controller.start(restore = true)
+            advanceUntilIdle()
+            assertThat(setCalls()).isEqualTo(0)
+            controller.refreshDevices()
+            advanceUntilIdle()
+            assertThat(controller.state.value.access).isEqualTo(CodecAccessState.NEEDS_ASSOCIATION)
+            controller.stop()
+        }
     }
-
-    // ---- 2. already on the saved settings ----
-
     @Test
     fun `reconnect with the headphones already on the saved settings - already set, nothing sent`() = runTest {
         val controller = started()
@@ -218,30 +218,6 @@ class BluetoothCodecControllerTest {
     }
 
     @Test
-    fun `ignored LDAC quality change is retried after a supported sample rate change`() = runTest {
-        val controller = started()
-        headphonesOn(current = ldac330, saved = ldac990)
-        val capability = BluetoothCodecProfile(BluetoothCodecTypes.LDAC, sampleRate =
-            BluetoothSampleRates.SR_44100 or BluetoothSampleRates.SR_96000)
-        fun withCapability(current: BluetoothCodecProfile) = CodecStatusInfo(current, listOf(capability))
-        access.status = withCapability(ldac330)
-        val requests = mutableListOf<BluetoothCodecProfile>()
-        access.onRequest = { profile ->
-            requests += profile
-            when (requests.size) {
-                1 -> null // Android ignored the direct request.
-                else -> withCapability(profile)
-            }
-        }
-
-        controller.onBluetoothAudioDeviceConnected()
-        advanceUntilIdle()
-
-        assertThat(requests).containsExactly(ldac990, ldac330.copy(sampleRate = BluetoothSampleRates.SR_44100), ldac990).inOrder()
-        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
-    }
-
-    @Test
     fun `the stack never reports the sent settings - failed, and not tried again until a reconnect`() = runTest {
         val controller = started()
         headphonesOn(current = ldac330, saved = ldac990)
@@ -250,16 +226,13 @@ class BluetoothCodecControllerTest {
         advanceUntilIdle()
 
         assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.FAILED)
-        assertThat(setCalls()).isEqualTo(3)
+        assertThat(setCalls()).isEqualTo(1)
         assertThat(statusCalls()).isAtLeast(10)
-
-        assertThat(controller.ensureBeforePlayback()).isFalse()
-        assertThat(setCalls()).isEqualTo(3)
 
         access.afterSet = statusOf(ldac990)
         controller.onBluetoothAudioDeviceConnected()
         advanceUntilIdle()
-        assertThat(setCalls()).isEqualTo(4)
+        assertThat(setCalls()).isEqualTo(2)
         assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
     }
 
@@ -285,7 +258,7 @@ class BluetoothCodecControllerTest {
     // ---- 4. refusals ----
 
     @Test
-    fun `set refused for lack of an association - the state says so and the gate leaves it alone until the next reconnect`() = runTest {
+    fun `set refused for lack of an association can retry on reconnect`() = runTest {
         val controller = started()
         headphonesOn(current = ldac330, saved = ldac990)
         access.refusal = CodecAccessException(CodecAccessState.NEEDS_ASSOCIATION, "no CDM association", null)
@@ -296,13 +269,9 @@ class BluetoothCodecControllerTest {
         assertThat(controller.state.value.access).isEqualTo(CodecAccessState.NEEDS_ASSOCIATION)
         assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.FAILED_NO_ASSOCIATION)
         assertThat(setCalls()).isEqualTo(1)
-
-        // The stack would take the call now, but this connection's failure is remembered.
         access.refusal = null
         access.state = CodecAccessState.READY
         access.afterSet = statusOf(ldac990)
-        assertThat(controller.ensureBeforePlayback()).isFalse()
-        assertThat(setCalls()).isEqualTo(1)
 
         controller.onBluetoothAudioDeviceConnected()
         advanceUntilIdle()
@@ -376,77 +345,6 @@ class BluetoothCodecControllerTest {
         assertThat(setCalls()).isEqualTo(0)
     }
 
-    // ---- 7. the gate ----
-
-    @Test
-    fun `gate with the headphones already on the saved settings - true after one status read`() = runTest {
-        val controller = started()
-        headphonesOn(current = ldac990, saved = ldac990)
-
-        assertThat(controller.ensureBeforePlayback()).isTrue()
-        runCurrent()
-
-        assertThat(statusCalls()).isEqualTo(1)
-        assertThat(setCalls()).isEqualTo(0)
-        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.ALREADY_SET)
-    }
-
-    @Test
-    fun `gate with other settings - sends them and waits for the stack`() = runTest {
-        val controller = started()
-        headphonesOn(current = ldac330, saved = ldac990)
-        access.afterSet = statusOf(ldac990)
-        access.pollsBeforeApplied = 2
-
-        // Blocking, on the calling thread: the fake answers after two polls without real time passing.
-        assertThat(controller.ensureBeforePlaybackSuspending()).isTrue()
-        assertThat(setCalls()).isEqualTo(1)
-        advanceUntilIdle()
-        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
-    }
-
-    @Test
-    fun `gate with no headphones, nothing saved or no status - false`() = runTest {
-        val controller = started()
-        preference.enabledFlow.value = true
-        assertThat(controller.ensureBeforePlayback()).isFalse()
-        assertThat(statusCalls()).isEqualTo(0)
-
-        headphonesOn(current = ldac990, saved = ldac990)
-        preference.devicesFlow.value = emptyMap()
-        assertThat(controller.ensureBeforePlayback()).isFalse()
-        assertThat(statusCalls()).isEqualTo(0)
-
-        preference.devicesFlow.value = mapOf(address to ldac990)
-        access.nullReads = 1_000
-        assertThat(controller.ensureBeforePlaybackSuspending()).isFalse()
-        assertThat(setCalls()).isEqualTo(0)
-    }
-
-    // ---- the settings screen ----
-
-    @Test
-    fun `apply now sends the saved settings whatever happened before`() = runTest {
-        val controller = started()
-        headphonesOn(current = ldac330, saved = ldac990)
-        controller.onBluetoothAudioDeviceConnected()
-        advanceUntilIdle()
-        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.FAILED)
-
-        access.afterSet = statusOf(ldac990)
-        assertThat(controller.applyNow(address)).isEqualTo(RestoreResult.APPLIED)
-        runCurrent()
-        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
-        assertThat(controller.ensureBeforePlaybackSuspending()).isTrue()
-    }
-
-    @Test
-    fun `apply now with nothing saved - failed`() = runTest {
-        val controller = started()
-        assertThat(controller.applyNow(address)).isEqualTo(RestoreResult.FAILED)
-        assertThat(access.calls).isEmpty()
-    }
-
     @Test
     fun `use current settings keeps what the stack reports`() = runTest {
         val controller = started()
@@ -455,8 +353,8 @@ class BluetoothCodecControllerTest {
         controller.saveCurrent(address)
         advanceUntilIdle()
 
-        assertThat(preference.devicesFlow.value).containsExactly(address, ldac330)
-        assertThat(controller.state.value.saved).isEqualTo(ldac330)
+        assertThat(preference.devicesFlow.value).containsExactly(address, ldac330.copy(deviceName = headphones.name))
+        assertThat(controller.state.value.saved).isEqualTo(ldac330.copy(deviceName = headphones.name))
     }
 
     @Test
@@ -467,28 +365,36 @@ class BluetoothCodecControllerTest {
         advanceUntilIdle()
         assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.FAILED)
 
+        association.associated += address
         controller.forget(address)
         advanceUntilIdle()
 
         assertThat(preference.devicesFlow.value).isEmpty()
         assertThat(controller.state.value.saved).isNull()
-        assertThat(controller.ensureBeforePlayback()).isFalse()
+        assertThat(association.associated).isEmpty()
+        assertThat(controller.state.value.lastResult).isNull()
     }
 
     @Test
-    fun `the switch turning on with headphones connected restores at once`() = runTest {
-        val controller = started()
+    fun `service restores once and refreshing after a listener change does not undo it`() = runTest {
+        val controller = controller()
         access.device = headphones
         access.status = statusOf(ldac330)
         access.afterSet = statusOf(ldac990)
         preference.devicesFlow.value = mapOf(address to ldac990)
 
-        controller.setEnabled(true)
+        preference.enabledFlow.value = true
+        controller.start(restore = true)
         advanceUntilIdle()
 
         assertThat(setCalls()).isEqualTo(1)
         assertThat(controller.state.value.enabled).isTrue()
         assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
+        access.status = statusOf(sbc)
+        controller.refreshDevices()
+        advanceUntilIdle()
+        assertThat(setCalls()).isEqualTo(1)
+        assertThat(controller.state.value.status?.current).isEqualTo(sbc)
     }
 
     @Test
@@ -523,6 +429,7 @@ class BluetoothCodecControllerTest {
     @Test
     fun `authorization refreshes current and available codecs even without a saved profile`() = runTest {
         val controller = started()
+        preference.enabledFlow.value = true
         access.device = headphones
         access.readRefusal = CodecAccessException(CodecAccessState.NEEDS_ASSOCIATION, "CDM association", null)
         controller.refreshDevices()
@@ -649,7 +556,6 @@ class BluetoothCodecControllerTest {
 
         /** What the stack reports once a send has taken effect, and the reads that still answer [status] first. */
         var afterSet: CodecStatusInfo? = null
-        var onRequest: ((BluetoothCodecProfile) -> CodecStatusInfo?)? = null
         var pollsBeforeApplied = 0
         private var pendingPolls = 0
         private var pendingStatus: CodecStatusInfo? = null
@@ -685,7 +591,7 @@ class BluetoothCodecControllerTest {
         override fun setCodecPreference(address: String, profile: BluetoothCodecProfile) {
             calls += "set"
             refusal?.let { state = it.state; throw it }
-            pendingStatus = onRequest?.invoke(profile) ?: afterSet
+            pendingStatus = afterSet
             pendingPolls = pollsBeforeApplied
             sent = profile
             state = CodecAccessState.READY
@@ -703,6 +609,7 @@ class BluetoothCodecControllerTest {
         private var answer: ((Boolean) -> Unit)? = null
 
         override fun hasAssociation(address: String): Boolean = address in associated
+        override fun forget(address: String) { associated.remove(address) }
 
         override fun requestAssociation(activity: Activity, address: String, displayName: String, onResult: (Boolean) -> Unit) {
             requests += address

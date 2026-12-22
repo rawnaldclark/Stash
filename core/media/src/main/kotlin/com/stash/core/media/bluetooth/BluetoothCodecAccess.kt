@@ -72,8 +72,7 @@ interface BluetoothCodecAccess {
  * send is built with the public builder on 13+ and with the hidden nine-argument constructor before,
  * which Android 11–12 only give through the hidden-API exemption (HiddenApiBypass).
  *
- * The proxy is acquired on first use and callers may be blocking (the playback thread's
- * `ensureBeforePlayback`), so a call waits up to [PROXY_WAIT_MS] for it to arrive.
+ * The controller acquires the proxy off the playback thread, waiting up to [PROXY_WAIT_MS].
  */
 @Singleton
 class ReflectionBluetoothCodecAccess @Inject constructor(

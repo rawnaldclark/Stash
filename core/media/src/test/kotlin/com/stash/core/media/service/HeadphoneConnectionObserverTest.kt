@@ -38,7 +38,6 @@ class HeadphoneConnectionObserverTest {
     private val scope = TestScope()
     private val preference = FakeHeadphonePreference(on = true)
     private var callbacks = 0
-    private var a2dpCallbacks = 0
     private lateinit var audio: ShadowAudioManager
     private lateinit var observer: HeadphoneConnectionObserver
 
@@ -46,7 +45,7 @@ class HeadphoneConnectionObserverTest {
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         audio = shadowOf(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
-        observer = HeadphoneConnectionObserver(context, scope, preference, onBluetoothA2dpConnected = { a2dpCallbacks++ }) { callbacks++ }
+        observer = HeadphoneConnectionObserver(context, scope, preference) { callbacks++ }
     }
 
     @After
@@ -72,7 +71,6 @@ class HeadphoneConnectionObserverTest {
         observer.start()
         scope.advanceUntilIdle()
         assertEquals(0, callbacks)
-        assertEquals(0, a2dpCallbacks)
     }
 
     @Test
@@ -126,44 +124,6 @@ class HeadphoneConnectionObserverTest {
         assertEquals(0, callbacks)
     }
 
-    // ---- Bluetooth codec restore: told of an A2DP reconnect whatever the resume setting ----
-
-    @Test
-    fun bluetoothA2dpConnected_settingOff_stillCallsTheCodecRestoreCallback() {
-        // The codec restore is its own feature: it must not depend on "Resume when headphones reconnect".
-        preference.resumeOnReconnect.value = false
-        observer.start()
-        audio.addOutputDevice(mockDevice(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 70), true)
-        scope.advanceTimeBy(HeadphoneConnectionObserver.DEBOUNCE_MS - 1)
-        scope.runCurrent()
-        assertEquals(0, a2dpCallbacks) // after the same debounce as the resume
-        scope.advanceUntilIdle()
-        assertEquals(1, a2dpCallbacks)
-        assertEquals(0, callbacks)
-    }
-
-    @Test
-    fun bluetoothA2dpFollowedByItsOtherProfiles_callsTheCodecRestoreCallbackOnce() {
-        // A2DP first, then the headset's other profiles: each restarts the debounce, and the A2DP
-        // fact must survive them rather than be decided by the last event alone.
-        observer.start()
-        audio.addOutputDevice(mockDevice(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 71), true)
-        audio.addOutputDevice(mockDevice(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, id = 72), true)
-        audio.addOutputDevice(mockDevice(AudioDeviceInfo.TYPE_BLE_HEADSET, id = 73), true)
-        scope.advanceUntilIdle()
-        assertEquals(1, a2dpCallbacks)
-        assertEquals(1, callbacks)
-    }
-
-    @Test
-    fun wiredHeadsetConnected_doesNotCallTheCodecRestoreCallback() {
-        observer.start()
-        audio.addOutputDevice(mockDevice(AudioDeviceInfo.TYPE_WIRED_HEADSET, id = 74), true)
-        scope.advanceUntilIdle()
-        assertEquals(0, a2dpCallbacks)
-        assertEquals(1, callbacks) // the resume path is as before
-    }
-
     @Test
     fun release_dropsAPendingCallback_andStopsListening() {
         observer.start()
@@ -172,7 +132,6 @@ class HeadphoneConnectionObserverTest {
         audio.addOutputDevice(mockDevice(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, id = 61), true)
         scope.advanceUntilIdle()
         assertEquals(0, callbacks)
-        assertEquals(0, a2dpCallbacks)
     }
 
     // ---- the headphone filter ----

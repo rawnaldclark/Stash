@@ -91,8 +91,8 @@ class StashPlaybackService : MediaLibraryService() {
     @Inject lateinit var loudnessController: LoudnessController
     @Inject lateinit var hiResOutputController: com.stash.core.media.output.HiResOutputController
     @Inject lateinit var tuningController: com.stash.core.media.tuning.TuningController
-    /** Bluetooth codec restore (spec 2026-12-13): started in onCreate, told of A2DP reconnects by [headphoneConnectionObserver]. */
-    @Inject lateinit var codecController: com.stash.core.media.bluetooth.BluetoothCodecController
+    @Inject lateinit var codecPreference: com.stash.core.data.prefs.BluetoothCodecPreference
+    @Inject lateinit var codecController: dagger.Lazy<com.stash.core.media.bluetooth.BluetoothCodecController>
     @Inject lateinit var trackDao: TrackDao
     @Inject lateinit var songTunings: com.stash.core.data.audio.SongTunings
     @Inject lateinit var streamingPreference: com.stash.core.data.prefs.StreamingPreference
@@ -965,13 +965,22 @@ class StashPlaybackService : MediaLibraryService() {
             context = this,
             scope = serviceScope,
             headphonePreference = headphonePreference,
-            // Bluetooth codec restore (spec 2026-12-13): told of every A2DP reconnect, whatever the
-            // resume setting says. The service scope is the main thread, as the controller expects.
-            onBluetoothA2dpConnected = { codecController.onBluetoothAudioDeviceConnected() },
             onHeadphonesConnected = ::onHeadphonesConnected,
         ).apply { start() }
-        // Follows the connected headphones from here on (the A2DP proxy); idempotent.
-        codecController.start()
+        serviceScope.launch {
+            var started = false
+            var serviceStartup = true
+            try {
+                codecPreference.enabled.distinctUntilChanged().collect { enabled ->
+                    if (enabled) codecController.get().start(restore = serviceStartup)
+                    else if (started) codecController.get().stop()
+                    serviceStartup = false
+                    started = enabled
+                }
+            } finally {
+                if (started) codecController.get().stop()
+            }
+        }
 
         serviceScope.launch {
             streamingPreference.enabled.collect { allowed ->
@@ -1724,7 +1733,7 @@ class StashPlaybackService : MediaLibraryService() {
             )
             .build()
         val renderersFactory = StashRenderersFactory(
-            this, eqController, loudnessController, hiResOutputController, tuningController, codecController, mainPlayback = true,
+            this, eqController, loudnessController, hiResOutputController, tuningController, mainPlayback = true,
         )
         val player = ExoPlayer.Builder(this)
             .setRenderersFactory(renderersFactory)
@@ -2493,8 +2502,6 @@ class StashPlaybackService : MediaLibraryService() {
         if (::handoffPublisher.isInitialized) handoffPublisher.stop()
         headphoneConnectionObserver?.release()
         headphoneConnectionObserver = null
-        // The codec controller is a singleton that outlives this service: let go of the A2DP proxy it holds.
-        if (::codecController.isInitialized) codecController.stop()
         prefetchPollJob?.cancel()
         crossfadePollJob?.cancel()
         sleepTimerNotificationJob?.cancel()

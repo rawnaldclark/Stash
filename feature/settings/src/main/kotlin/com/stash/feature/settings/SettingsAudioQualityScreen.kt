@@ -42,9 +42,9 @@ private enum class QualitySheet { WIFI, CELLULAR, DOWNLOAD_MODE, FLAC_TIER, YOUT
 @Composable
 fun SettingsAudioQualityScreen(
     onBack: () -> Unit,
+    onNavigateToBluetoothCodec: () -> Unit = {},
     onNavigateToEqualizer: () -> Unit,
     onNavigateToLosslessSources: () -> Unit,
-    onNavigateToBluetoothCodec: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {

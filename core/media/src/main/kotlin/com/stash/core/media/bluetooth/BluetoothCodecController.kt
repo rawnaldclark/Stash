@@ -7,19 +7,18 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import com.stash.core.data.prefs.BluetoothCodecPreference
 import com.stash.core.model.bluetooth.BluetoothCodecProfile
-import com.stash.core.model.bluetooth.BluetoothCodecTypes
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +29,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,25 +52,7 @@ data class BluetoothCodecUiState(
 
 enum class RestoreResult { APPLIED, ALREADY_SET, NOT_APPLICABLE, FAILED_NO_ASSOCIATION, FAILED }
 
-/**
- * Puts Bluetooth headphones back on the codec Stash keeps for them, and says how that is going.
- *
- * Two triggers share one check ([restore]): a reconnect waits for the stack to settle
- * ([SETTLE_MS]), reads the status (it can be missing for a moment after connecting, so it is
- * polled for up to [STATUS_TIMEOUT_MS]), and applies the saved settings when they differ; the
- * gate the output stage calls before a stream's first sample ([ensureBeforePlayback]) does the
- * same without the wait, bounded to [ENSURE_TIMEOUT_MS], so nothing plays in the wrong codec
- * and a normal start costs one status read. `setCodecConfigPreference` is asynchronous, so an
- * apply is verified by polling the status again ([VERIFY_POLL_MS], up to [VERIFY_TIMEOUT_MS]).
- *
- * Nothing happens while the master switch is off. A restore that failed, or was refused for
- * lack of a Companion Device Manager association, is remembered for the connection: the gate
- * does not retry it on every song, only after the next reconnect. Only one restore runs at a
- * time; a reconnect during one restarts it.
- *
- * Both the playback service and the settings screen start and stop this singleton, so
- * [start] and [stop] are reference-counted: see their docs.
- */
+/** Service startup and A2DP connections restore once. Settings and codec changes only read status. */
 @Singleton
 class BluetoothCodecController @VisibleForTesting internal constructor(
     @ApplicationContext private val context: Context,
@@ -87,7 +67,7 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
     private val statusPollMs: Long = STATUS_POLL_MS,
     private val verifyPollMs: Long = VERIFY_POLL_MS,
     private val verifyTimeoutMs: Long = VERIFY_TIMEOUT_MS,
-    private val ensureTimeoutMs: Long = ENSURE_TIMEOUT_MS,
+    private val sdk: Int = Build.VERSION.SDK_INT,
 ) {
     @Inject
     constructor(
@@ -97,9 +77,6 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         association: CompanionDeviceAssociation,
     ) : this(
         context, preference, access, association,
-        // Main: the service and the settings ViewModel call start()/stop()/onBluetoothAudioDeviceConnected()
-        // from the main thread, and a reconnect restarts the running restore. The Bluetooth calls
-        // themselves are made from [accessDispatcher]; the loops here are delays and status reads.
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     )
 
@@ -109,8 +86,6 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         val status: CodecStatusInfo? = null,
         val busy: Boolean = false,
         val lastResult: RestoreResult? = null,
-        /** The headphones whose restore failed or was refused on this connection; the gate leaves them alone until they reconnect. */
-        val latched: String? = null,
     )
 
     private val internal = MutableStateFlow(Internal())
@@ -136,13 +111,13 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
     /** The restore a reconnect started; a reconnect during a restore cancels and replaces it. */
     @Volatile private var reconnectJob: Job? = null
 
-    /** Only one restore at a time, whoever started it (the reconnect trigger, the gate, the settings screen). */
+    private var refreshJob: Job? = null
     private val restoreLock = Mutex()
 
     private val connectionReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
             if (intent.action == ACTION_CODEC_CONFIG_CHANGED) {
-                scope.launch { refresh() }
+                refreshDevices()
                 return
             }
             if (intent.action != BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) return
@@ -156,25 +131,19 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         }
     }
 
-    /**
-     * Starts following the connected headphones: acquires the A2DP proxy (lazily, through the first
-     * call), registers for A2DP connection broadcasts and reads the current codec for the screen.
-     *
-     * Reference-counted, because the playback service and the settings screen both start and stop
-     * this one singleton: the first call does the acquiring and registering, further calls only
-     * refresh; each call needs its own [stop].
-     */
-    fun start() {
+    /** Service and settings share a receiver. Opening settings must not reapply a saved codec. */
+    fun start(restore: Boolean = false) {
         if (startCount.incrementAndGet() == 1) registerConnectionReceiver()
-        refreshDevices()
+        if (restore) onBluetoothAudioDeviceConnected() else refreshDevices()
     }
 
     /** Rechecks Bluetooth after a permission change without acquiring another lifecycle reference. */
     fun refreshDevices() {
         if (startCount.get() == 0) return
-        // A fresh look: the user may have granted the permission or the association since the last failure.
-        internal.update { it.copy(latched = null) }
-        scope.launch { refresh(waitForStatus = true) }
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
+            if (preference.enabled.first()) refresh()
+        }
     }
 
     /**
@@ -186,6 +155,8 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         if (!releaseStart()) return
         reconnectJob?.cancel()
         reconnectJob = null
+        refreshJob?.cancel()
+        refreshJob = null
         unregisterConnectionReceiver()
         access.release()
         internal.update { Internal() }
@@ -200,60 +171,21 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         }
     }
 
-    /**
-     * Trigger 1: a Bluetooth A2DP output just appeared (called on the main thread by the playback
-     * service, from its audio-device observer, and by the A2DP connection broadcast). Restarts the
-     * restore for the new connection: what had failed for the previous one is tried again.
-     */
+    /** A2DP broadcasts are the sole reconnect trigger. */
     fun onBluetoothAudioDeviceConnected() {
         if (startCount.get() == 0) return // nobody is running the feature (see [start])
-        internal.update { it.copy(latched = null) }
         reconnectJob?.cancel()
         reconnectJob = scope.launch { restoreAfterReconnect() }
     }
 
-    /**
-     * Trigger 2: called on the playback thread before the first sample of a stream is written. Returns
-     * once the active device is on its saved settings or it has given up (bounded wait, ~1.5 s).
-     * Cheap (one status read) when nothing needs doing. Never throws.
-     *
-     * False when there is no device, the feature is off, nothing is saved for it or a failure is
-     * latched for this connection; true when the headphones are on their saved settings, whether
-     * they already were or were just put there.
-     */
-    fun ensureBeforePlayback(): Boolean = runBlocking {
-        withTimeoutOrNull(ensureTimeoutMs) { ensureBeforePlaybackSuspending() } ?: false
-    }
-
-    /** [ensureBeforePlayback] without the blocking and the bound, for the callers that already have both. */
-    internal suspend fun ensureBeforePlaybackSuspending(): Boolean {
-        if (!preference.enabled.first()) return false
-        val device = viaAccess { access.activeDevice() } ?: run {
-            sampleAccess()
-            return false
-        }
-        publishDevice(device)
-        val saved = preference.devices.first().savedFor(device.address) ?: return false
-        if (internal.value.latched.isAddress(device.address)) return false
-        val outcome = restore(device.address, saved, statusTimeoutMs = ensureTimeoutMs, allowRenegotiation = false)
-        return outcome == RestoreResult.APPLIED || outcome == RestoreResult.ALREADY_SET
-    }
-
     suspend fun setEnabled(enabled: Boolean) {
-        val was = preference.enabled.first()
         preference.setEnabled(enabled)
-        // Switched on with headphones already connected: restore now rather than at the next song.
-        if (enabled && !was) restoreConnected(statusTimeoutMs)
-    }
-
-    suspend fun saveProfile(address: String, profile: BluetoothCodecProfile) {
-        preference.save(address, profile)
-        // New settings for these headphones: whatever failed before is worth another try.
-        unlatch(address)
     }
 
     /** Saves what the device is on right now as its settings. Nothing to save when the stack has no status yet. */
     suspend fun saveCurrent(address: String) {
+        if (!preference.enabled.first()) return
+        reconnectJob?.cancel()
         val device = viaAccess { access.activeDevice() } ?: return
         if (!device.address.isAddress(address)) return
         publishDevice(device)
@@ -264,30 +196,28 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
             return
         }
         if (status == null) return
-        preference.save(address, status.current)
-        internal.update { it.copy(status = status, access = access.state) }
+        preference.save(address, status.current.copy(deviceName = device.name))
+        internal.update { it.copy(status = status, access = access.state, lastResult = null) }
+        checkAssociation(address)
     }
 
     suspend fun forget(address: String) {
+        if (internal.value.device?.address.isAddress(address)) reconnectJob?.cancel()
         preference.forget(address)
-        unlatch(address)
-    }
-
-    /** Re-applies the saved settings now, whatever happened before. [RestoreResult.FAILED] when nothing is saved. */
-    suspend fun applyNow(address: String): RestoreResult {
-        val saved = preference.devices.first().savedFor(address) ?: return RestoreResult.FAILED
-        unlatch(address)
-        return restore(address, saved, statusTimeoutMs) ?: RestoreResult.FAILED
+        viaAccess { association.forget(address) }
+        internal.update {
+            if (it.device?.address.isAddress(address)) it.copy(lastResult = null, access = access.state) else it
+        }
     }
 
     /** Starts the system confirmation; true once an association exists. Then applies the saved settings again. */
     suspend fun requestAssociation(activity: Activity): Boolean {
         val device = internal.value.device ?: viaAccess { access.activeDevice() } ?: return false
         val address = device.address
-        val associated = association.hasAssociation(address) || askForAssociation(activity, device)
-        if (!associated) return false
-        associationArrived(address)
-        refresh(waitForStatus = true)
+        val associated = viaAccess { association.hasAssociation(address) } || askForAssociation(activity, device)
+        if (!associated || !preference.enabled.first()) return false
+        access.onAssociationGranted()
+        refresh()
         // The user asked for this because the restore was refused: finish it now.
         if (preference.enabled.first()) {
             preference.devices.first().savedFor(address)?.let { restore(address, it, statusTimeoutMs) }
@@ -314,10 +244,7 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
     private suspend fun restoreAfterReconnect() {
         // The stack is still negotiating: the status, and what the headphones accept, settle shortly.
         delay(settleMs)
-        if (!preference.enabled.first()) {
-            refresh(waitForStatus = true)
-            return
-        }
+        if (!preference.enabled.first()) return
         restoreConnected(statusTimeoutMs)
     }
 
@@ -332,80 +259,46 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         val saved = preference.devices.first().savedFor(device.address)
         publishDevice(device)
         if (saved == null) {
-            refresh(waitForStatus = true)
+            refresh()
             return null
         }
-        val outcome = restore(device.address, saved, statusTimeoutMs)
-        if (outcome != null) internal.update { it.copy(lastResult = outcome) }
-        return outcome
+        return restore(device.address, saved, statusTimeoutMs)
     }
 
-    /**
-     * The shared middle of every trigger, for the headphones at [address]: wait for the status (up to
-     * [statusTimeoutMs]; null when it never came or was refused), then [RestoreResult.ALREADY_SET]
-     * when it already matches, [RestoreResult.NOT_APPLICABLE] when the headphones no longer offer
-     * the saved codec, otherwise apply and verify. A refusal or a failed verify is latched.
-     */
     private suspend fun restore(
         address: String,
         saved: BluetoothCodecProfile,
         statusTimeoutMs: Long,
-        allowRenegotiation: Boolean = true,
     ): RestoreResult? =
         restoreLock.withLock {
             internal.update { it.copy(busy = true) }
             try {
                 val status = awaitStatus(address, statusTimeoutMs) ?: return@withLock null
-                if (status.selectable.none(saved::sameCodecAs)) return@withLock finish(address, RestoreResult.NOT_APPLICABLE)
-                if (saved.matches(status.current)) return@withLock finish(address, RestoreResult.ALREADY_SET)
+                if (status.selectable.none(saved::sameCodecAs)) return@withLock finish(RestoreResult.NOT_APPLICABLE)
+                if (saved.matches(status.current)) return@withLock finish(RestoreResult.ALREADY_SET)
+                if (!checkAssociation(address)) return@withLock RestoreResult.FAILED_NO_ASSOCIATION
+                if (!preference.enabled.first() || preference.devices.first().savedFor(address) != saved) return@withLock null
                 try {
                     viaAccess { access.setCodecPreference(address, saved) }
                     Log.i(TAG, "codec preference sent: ${saved.describe()}")
-                    val applied = verifyProfile(address, saved) ||
-                        (allowRenegotiation && retryLdacQualityChange(address, saved))
-                    if (applied) finish(address, RestoreResult.APPLIED) else {
+                    if (verifyProfile(address, saved)) finish(RestoreResult.APPLIED) else {
                         Log.w(TAG, "codec not confirmed: requested=${saved.describe()}, reported=${internal.value.status?.current?.describe()}")
-                        latch(address, RestoreResult.FAILED)
+                        finish(RestoreResult.FAILED)
                     }
                 } catch (e: CodecAccessException) {
                     Log.w(TAG, "codec request rejected: ${e.state} (${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName})")
-                    latch(address, e)
+                    refused(e)
                 }
             } finally {
                 internal.update { it.copy(busy = false) }
             }
         }
 
-    private suspend fun verifyProfile(address: String, profile: BluetoothCodecProfile, timeoutMs: Long = verifyTimeoutMs): Boolean =
-        withTimeoutOrNull(timeoutMs) {
+    private suspend fun verifyProfile(address: String, profile: BluetoothCodecProfile): Boolean =
+        withTimeoutOrNull(verifyTimeoutMs) {
             while (readStatus(address)?.current?.let(profile::matches) != true) delay(verifyPollMs)
             true
         } == true
-
-    /** An unchanged LDAC stream can ignore a quality-only request. Try one supported rate change, then restore the target. */
-    private suspend fun retryLdacQualityChange(address: String, saved: BluetoothCodecProfile): Boolean {
-        if (saved.codecType != BluetoothCodecTypes.LDAC) return false
-        val status = readStatus(address) ?: return false
-        val current = status.current
-        if (saved.matches(current)) return true
-        if (current.codecType != saved.codecType || !saved.copy(codecSpecific1 = current.codecSpecific1).matches(current)) return false
-        val currentRate = current.sampleRate ?: return false
-        val rates = status.selectable.firstOrNull { it.codecType == saved.codecType }?.sampleRate ?: return false
-        val alternateRate = Integer.lowestOneBit(rates and currentRate.inv())
-        if (alternateRate == 0) return false
-        val primer = current.copy(sampleRate = alternateRate)
-        Log.i(TAG, "retrying LDAC quality after a supported sample rate change")
-        // Even if a new reconnect cancels this attempt, do not leave the temporary preference installed.
-        withContext(NonCancellable) {
-            try {
-                viaAccess { access.setCodecPreference(address, primer) }
-                verifyProfile(address, primer, RENEGOTIATION_TIMEOUT_MS)
-            } finally {
-                viaAccess { access.setCodecPreference(address, saved) }
-            }
-        }
-        return verifyProfile(address, saved)
-    }
 
     /** Reads the status until the stack has one, or null when it does not within [timeoutMs] or refuses. */
     private suspend fun awaitStatus(address: String, timeoutMs: Long): CodecStatusInfo? = try {
@@ -418,7 +311,7 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
             status
         }
     } catch (e: CodecAccessException) {
-        latch(address, e)
+        refused(e)
         null
     }
 
@@ -428,41 +321,27 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
             internal.update { it.copy(status = status ?: it.status, access = access.state) }
         }
 
-    private fun finish(address: String, result: RestoreResult): RestoreResult {
-        internal.update { it.copy(lastResult = result, access = access.state, latched = null) }
-        if (result != RestoreResult.ALREADY_SET) Log.i(TAG, "codec restore: $result")
+    // Android 14+ writes are one-way: a missing association may never throw back to Stash.
+    private suspend fun checkAssociation(address: String): Boolean {
+        if (sdk < 34 || viaAccess { association.hasAssociation(address) }) return true
+        internal.update { it.copy(access = CodecAccessState.NEEDS_ASSOCIATION, lastResult = RestoreResult.FAILED_NO_ASSOCIATION) }
+        return false
+    }
+
+    private fun finish(result: RestoreResult, state: CodecAccessState = access.state): RestoreResult {
+        internal.update { it.copy(lastResult = result, access = state) }
         return result
     }
 
-    /** Remembers that [address] is not on its saved settings and will not be by retrying: the gate leaves it alone until it reconnects. */
-    private fun latch(address: String, result: RestoreResult): RestoreResult {
-        internal.update { it.copy(lastResult = result, access = access.state, latched = address) }
-        Log.w(TAG, "codec restore failed: $result")
-        return result
-    }
-
-    private fun latch(address: String, refusal: CodecAccessException): RestoreResult {
-        internal.update { it.copy(access = refusal.state) }
-        return latch(
-            address,
-            if (refusal.state == CodecAccessState.NEEDS_ASSOCIATION) RestoreResult.FAILED_NO_ASSOCIATION else RestoreResult.FAILED,
-        )
-    }
-
-    private fun unlatch(address: String) {
-        internal.update { if (it.latched.isAddress(address)) it.copy(latched = null) else it }
-    }
-
-    /** The Companion Device Manager association now exists: what the access layer learned about it is out of date. */
-    private fun associationArrived(address: String) {
-        unlatch(address)
-        access.onAssociationGranted()
-    }
+    private fun refused(e: CodecAccessException): RestoreResult = finish(
+        if (e.state == CodecAccessState.NEEDS_ASSOCIATION) RestoreResult.FAILED_NO_ASSOCIATION else RestoreResult.FAILED,
+        e.state,
+    )
 
     // ---- the screen ----
 
     /** Reads the connected headphones and what they are on, so the screen shows it without waiting for a reconnect. */
-    private suspend fun refresh(waitForStatus: Boolean = false) {
+    private suspend fun refresh() {
         val device = viaAccess { access.activeDevice() }
         if (device != null && access.state == CodecAccessState.NEEDS_ASSOCIATION && association.hasAssociation(device.address)) {
             access.onAssociationGranted()
@@ -470,18 +349,18 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         internal.update {
             it.copy(
                 device = device,
+                lastResult = if (device?.address.isAddress(it.device?.address)) it.lastResult else null,
                 status = if (device?.address.isAddress(it.device?.address)) it.status else null,
                 access = access.state,
             )
         }
         if (device == null) return
         try {
-            if (waitForStatus) {
-                withTimeoutOrNull(statusTimeoutMs) {
-                    while (readStatus(device.address) == null) delay(statusPollMs)
-                }
-            } else {
-                readStatus(device.address)
+            withTimeoutOrNull(statusTimeoutMs) {
+                while (readStatus(device.address) == null) delay(statusPollMs)
+            }
+            if (preference.devices.first().savedFor(device.address) != null && access.state == CodecAccessState.READY) {
+                checkAssociation(device.address)
             }
         } catch (e: CodecAccessException) {
             internal.update { it.copy(access = e.state) }
@@ -542,10 +421,6 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         /** Applying is asynchronous: the status is read back this often, this long, before the apply counts as failed. */
         internal const val VERIFY_POLL_MS = 100L
         internal const val VERIFY_TIMEOUT_MS = 1_500L
-        private const val RENEGOTIATION_TIMEOUT_MS = 750L
-
-        /** The whole budget of the playback-thread gate, settle and verify included. */
-        internal const val ENSURE_TIMEOUT_MS = 1_500L
 
         private fun String?.isAddress(address: String?): Boolean = this != null && address != null && equals(address, ignoreCase = true)
 

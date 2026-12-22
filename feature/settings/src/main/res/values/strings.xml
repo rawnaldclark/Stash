@@ -571,7 +571,6 @@
     <string name="settings_hires_bit_perfect_confirm">Use bit-perfect</string>
 
     <!-- Settings > Audio & Quality > Output > Bluetooth codec (BluetoothCodecSection, BluetoothCodecScreen) -->
-    <string name="settings_bluetooth_codec_available">Available on this connection</string>
     <string name="settings_bluetooth_codec_title">Bluetooth codec</string>
     <!-- The row's value: the switch is off, or no headphones are connected, or the stack hasn't said which codec they are on yet. -->
     <string name="settings_bluetooth_codec_value_off">Off</string>
@@ -582,11 +581,11 @@
     <string name="settings_bluetooth_codec_subtitle_needs_association">Needs device permission</string>
     <string name="settings_bluetooth_codec_subtitle_unsupported">Not available on this phone</string>
     <!-- %1$s: the saved codec settings ("LDAC · 990 kbps") -->
-    <string name="settings_bluetooth_codec_subtitle_waiting">Restores %1$s on reconnect and before music starts</string>
+    <string name="settings_bluetooth_codec_subtitle_waiting">Restores %1$s on reconnect</string>
     <string name="settings_bluetooth_codec_subtitle_not_applicable">The saved codec isn\'t supported by these headphones</string>
     <string name="settings_bluetooth_codec_subtitle_failed">Couldn\'t restore the saved codec</string>
     <string name="settings_bluetooth_codec_switch_title">Restore codec on reconnect</string>
-    <string name="settings_bluetooth_codec_switch_subtitle">Re-applies each headphones\' saved codec when they reconnect, and checks again right before music starts.</string>
+    <string name="settings_bluetooth_codec_switch_subtitle">Choose a codec in Android, then tap Save current for each headset. Stash restores it when the headset reconnects.</string>
     <string name="settings_bluetooth_codec_connected_section">Connected now</string>
     <!-- %1$s: the codec the headphones are on ("LDAC · 96 kHz · 24-bit · 990 kbps") -->
     <string name="settings_bluetooth_codec_now">Now: %1$s</string>
@@ -600,7 +599,6 @@
     <string name="settings_bluetooth_codec_saved_section">Saved headphones</string>
     <!-- %1$s: the saved codec settings ("LDAC · 990 kbps") -->
     <string name="settings_bluetooth_codec_saved">Saved: %1$s</string>
-    <string name="settings_bluetooth_codec_not_set">Not set</string>
     <string name="settings_bluetooth_codec_busy">Applying the saved codec…</string>
     <!-- How the last restore of the connected headphones' saved codec went -->
     <string name="settings_bluetooth_codec_result_applied">Saved codec applied</string>
@@ -608,23 +606,11 @@
     <string name="settings_bluetooth_codec_result_not_applicable">The saved codec isn\'t supported by these headphones</string>
     <string name="settings_bluetooth_codec_result_failed_no_association">Needs device permission</string>
     <string name="settings_bluetooth_codec_result_failed">Couldn\'t apply the saved codec</string>
-    <string name="settings_bluetooth_codec_use_current">Use current</string>
-    <string name="settings_bluetooth_codec_apply_now">Apply now</string>
-    <string name="settings_bluetooth_codec_edit">Edit</string>
+    <string name="settings_bluetooth_codec_save_current">Save current</string>
     <string name="settings_bluetooth_codec_forget">Forget</string>
     <!-- %1$s: the headphones' name, or their address -->
     <string name="settings_bluetooth_codec_forget_title">Forget these headphones?</string>
-    <string name="settings_bluetooth_codec_forget_body">Stash stops restoring a codec for %1$s.</string>
-    <string name="settings_bluetooth_codec_editor_title">Saved settings for %1$s</string>
-    <string name="settings_bluetooth_codec_field_codec">Codec</string>
-    <string name="settings_bluetooth_codec_field_sample_rate">Sample rate</string>
-    <string name="settings_bluetooth_codec_field_bit_depth">Bit depth</string>
-    <string name="settings_bluetooth_codec_field_channel_mode">Channel mode</string>
-    <string name="settings_bluetooth_codec_field_ldac_quality">Playback quality</string>
-    <string name="settings_bluetooth_codec_automatic">Automatic</string>
-    <string name="settings_bluetooth_codec_automatic_hint">Let the headphones pick</string>
-    <string name="settings_bluetooth_codec_ldac_adaptive_hint">Adjusts to the connection</string>
-    <string name="settings_bluetooth_codec_save">Save</string>
+    <string name="settings_bluetooth_codec_forget_body">Remove the saved codec and device authorization for %1$s?</string>
 
     <!-- Settings > Audio & Quality > Output > Tuning (TuningSection) -->
     <string name="settings_tuning_title">Tuning</string>

@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 /**
  * What a pair of Bluetooth headphones should be on: the codec and, for each of its
  * settings, either one flag of `android.bluetooth.BluetoothCodecConfig` or null, "let the
- * headphones pick" (the editor's "Automatic"). Stash keeps one per device address
+ * headphones pick". Stash keeps one per device address
  * and compares it with what the Bluetooth stack reports right now ([matches]).
  *
  * A flag of 0 (`*_NONE`) is never stored as a pinned value: a field that is set is a single
@@ -33,6 +33,8 @@ data class BluetoothCodecProfile(
     /** Assigned by the Bluetooth specification, unlike the phone's local [codecType] index. */
     val platformCodecId: Long? = null,
     val platformCodecName: String? = null,
+    /** Last known headset name for the disconnected list; not part of codec matching. */
+    val deviceName: String? = null,
 ) {
     /**
      * Whether [current] (what the stack reports) is this profile: the same codec and, for

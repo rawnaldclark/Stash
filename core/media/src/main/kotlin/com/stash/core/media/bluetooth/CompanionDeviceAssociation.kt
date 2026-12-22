@@ -27,6 +27,7 @@ import javax.inject.Singleton
  */
 interface CompanionDeviceAssociation {
     fun hasAssociation(address: String): Boolean
+    fun forget(address: String)
 
     /**
      * System confirmation for [address]; [onResult] is called once with whether an association now exists.
@@ -70,6 +71,22 @@ class AndroidCompanionDeviceAssociation @Inject constructor(
     @Suppress("DEPRECATION") // The list of MAC addresses is all Android 12 and below expose.
     private fun isAssociatedLegacy(cdm: CompanionDeviceManager, address: String): Boolean =
         cdm.associations.any { it.equals(address, ignoreCase = true) }
+
+    @Suppress("DEPRECATION")
+    override fun forget(address: String) {
+        remembered.edit().remove(address.uppercase()).apply()
+        val cdm = context.getSystemService(CompanionDeviceManager::class.java) ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                cdm.myAssociations.filter { it.deviceMacAddress?.toString().equals(address, ignoreCase = true) }
+                    .forEach { cdm.disassociate(it.id) }
+            } else {
+                cdm.associations.firstOrNull { it.equals(address, ignoreCase = true) }?.let { cdm.disassociate(it) }
+            }
+        } catch (_: RuntimeException) {
+            // The system may already have revoked the association. Never retain the local record.
+        }
+    }
 
     override fun requestAssociation(activity: Activity, address: String, displayName: String, onResult: (Boolean) -> Unit) {
         val done = AtomicBoolean(false)

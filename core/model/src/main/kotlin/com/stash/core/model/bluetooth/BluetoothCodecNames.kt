@@ -44,7 +44,7 @@ object BluetoothChannelModes {
     const val DUAL_CHANNEL = 4
 }
 
-/** English names for the flags above, for the settings rows and the editor (the UI wraps them in resources). */
+/** English names for the flags above, for the settings rows (the UI wraps them in resources). */
 object BluetoothCodecNames {
     fun codec(type: Int): String = when (type) {
         BluetoothCodecTypes.SBC -> "SBC"
