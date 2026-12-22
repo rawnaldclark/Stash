@@ -192,6 +192,9 @@ class MirrorEngine internal constructor(
         /** What the file holds ([savePoint]); null: nothing of this space yet. */
         var stored: MirrorRecord? = null
 
+        /** [MirrorConfig.from] as last looked up in the library, with what [copiesHere] made of it. */
+        var copies: Pair<Map<String, String>, Map<String, Boolean>>? = null
+
         /** A browser's live like changes this run, combined per row: sent on when the run ends ([sendLive]). */
         val liveLikes = LinkedHashMap<Long, LiveLike>()
 
@@ -567,6 +570,7 @@ class MirrorEngine internal constructor(
             // The listener's answer (or choice) is kept even if the run stops later: a stopped run keeps only its last save.
             save(c)
         }
+        tidyServiceCopies(c)
         if (c.info.account != null) accountDefaults(c)
         join(c)
         mirrorNewOnes(c)
@@ -639,7 +643,7 @@ class MirrorEngine internal constructor(
         }
         r.configServerAt = slot.serverAt
         val key = keyOrSettle(c, slot.env.e) ?: return
-        val cfg = try {
+        val read = try {
             MirrorWire.readConfig(SyncCrypto.open(key, c.sp.spaceId, SyncCrypto.Place.CONFIG, slot.env))
         } catch (e: MirrorWireException) {
             if (e.newer) throw e
@@ -647,16 +651,18 @@ class MirrorEngine internal constructor(
         } catch (e: SyncCryptoException) {
             return
         }
-        if (Hlc.fromTheFuture(cfg.at, slot.serverAt)) return
-        r.last = Hlc.recv(r.last, cfg.at, wall(c), c.me)
+        if (Hlc.fromTheFuture(read.at, slot.serverAt)) return
+        r.last = Hlc.recv(r.last, read.at, wall(c), c.me)
         val cur = r.configJson?.let { runCatching { MirrorWire.readConfig(it) }.getOrNull() }
-        if (cur != null && cur.at > cfg.at) return // never back to an older one (sync-v1 §5.2)
+        if (cur != null && cur.at > read.at) return // never back to an older one (sync-v1 §5.2)
+        val cfg = read.keepingFrom(cur)
         if (cfg.newOnes && cur?.newOnes != true) r.newOnesFrom = r.newOnesFrom ?: clock()
         if (!cfg.newOnes) r.newOnesFrom = null
         // A playlist no longer mirrored: its base goes; every copy stays where it is.
         r.basePlaylists = r.basePlaylists.filterKeys { it in cfg.ids }
         r.covers.base = r.covers.base.filterKeys { it in cfg.ids }
         r.pastPlaylists = r.pastPlaylists.filterKeys { it in cfg.ids }
+        r.shadowed = r.shadowed.filterKeys { it in cfg.ids }
         r.configJson = MirrorWire.configJson(cfg)
         c.cfg = cfg
     }
@@ -701,7 +707,7 @@ class MirrorEngine internal constructor(
                 r.pastPlaylists = r.pastPlaylists - gone
                 r.ghosts = r.ghosts - gone
             }
-            next = next.copy(ids = ids.distinct())
+            next = next.copy(ids = ids.distinct()).tidyFrom()
             val stamp = Hlc.tick(maxOf(r.last ?: cur.at, cur.at), wall(c), c.me)
             next = next.copy(at = stamp)
             r.last = stamp
@@ -1191,6 +1197,8 @@ class MirrorEngine internal constructor(
     private suspend fun applyPl(c: Ctx, op: MirrorOp.Pl, hash: String) {
         val r = c.r
         if (op.id in r.letGo) return // let go here: the shared choice drops it on this run; nothing brings it back
+        // A copy of a list here (#1110): the list here is the one. One the listener changed here is mapped, and goes on as theirs.
+        if (op.id in r.shadowed || (op.id !in r.map && op.id in copiesHere(c))) return
         r.everywhere[op.id]?.let { chosen ->
             // Deleted here with "Everywhere", not sent yet: an older remote edit loses (the delete goes); a newer one wins.
             if (op.at <= chosen) return
@@ -1231,7 +1239,7 @@ class MirrorEngine internal constructor(
                 val leftover = r.deleting[op.id]
                 r.deleting = r.deleting - op.id
                 val put = lib.putPlaylist(mapped?.localId ?: leftover, op.id, v.name, v.items, shown = read?.order)
-                r.map = r.map + (op.id to MappedPl(put.id, FollowRec.of(v.follow)))
+                r.map = r.map + (op.id to MappedPl(put.id, FollowRec.of(v.follow), sent = mapped?.sent == true))
                 r.ghosts = ghostsOf(v.items, put.held, lib.playlist(put.id)?.items.orEmpty()).let { g ->
                     if (g.isEmpty()) r.ghosts - op.id else r.ghosts + (op.id to g)
                 }
@@ -1263,8 +1271,12 @@ class MirrorEngine internal constructor(
      */
     private suspend fun adoption(c: Ctx, here: List<LocalPlaylist>, there: List<Pair<String, BasePl>>): List<Adoption> {
         val r = c.r
-        val offered = there.filter { (id, v) -> v.items != null && !v.ro && id !in r.map && id !in r.basePlaylists && id !in r.everywhere && id !in r.letGo }
+        var offered = there.filter { (id, v) -> v.items != null && !v.ro && id !in r.map && id !in r.basePlaylists && id !in r.everywhere && id !in r.letGo && id !in r.shadowed }
         if (here.isEmpty() || offered.isEmpty()) return emptyList()
+        // Two of one name and songs, one of them a computer's copy of a list a service syncs here (#1110): this phone's own
+        // playlist is the other one.
+        val copies = copiesHere(c)
+        if (copies.isNotEmpty()) offered = offered.sortedBy { (id, _) -> id in copies }
         val wanted = offered.mapTo(HashSet()) { (_, v) -> SongKey.fold(v.name) to v.follow?.id }
         val mapped = notOwn(r)
         // One holding songs the mirror doesn't carry (a file with no tags, songs past the cap) is never the same songs: the
@@ -1310,14 +1322,139 @@ class MirrorEngine internal constructor(
         val there = c.cfg.ids.mapNotNull { id ->
             first[id]?.let { a -> id to BasePl(a.op.name, a.op.items, FollowRec.of(a.op.follow), a.op.ro, a.op.at, a.hash) }
         }
-        // Most runs only bring edits of playlists mapped here already: then the library isn't read at all.
-        if (there.none { (id, _) -> id !in c.r.map && id !in c.r.basePlaylists }) return emptySet()
+        // Most runs only bring edits of playlists mapped here already, or of a computer's copies: then the library isn't read.
+        fun isNew(id: String) = id !in c.r.map && id !in c.r.basePlaylists && id !in c.r.shadowed
+        if (there.none { (id, _) -> isNew(id) }) return emptySet()
         val done = HashSet<Arrival>()
-        for (a in adoption(c, lib.playlists(), there)) {
+        val here = lib.playlists()
+        for (a in adoption(c, here, there)) {
             adoptOne(c, a)
             done += first.getValue(a.mid)
         }
+        // Then a copy of a list a service syncs here (#1110): never written here as a second playlist beside it. One the
+        // settings name ([copiesHere]) is passed over as it is applied; this finds those an older computer sent unnamed.
+        val copies = copiesHere(c)
+        val left = there.filter { (id, _) -> isNew(id) && id !in copies }
+        val shadows = shadowing(c, here, left)
+        for ((mid, localId) in shadows) {
+            c.r.shadowed = c.r.shadowed + (mid to localId)
+            done += first.getValue(mid)
+        }
+        if (shadows.isNotEmpty()) save(c)
         return done
+    }
+
+    /**
+     * The chosen playlists that are a computer's copies of lists this phone has itself (#1110), each with whether that list is
+     * shown here now: the settings say which list each was taken from ([MirrorConfig.from]), and it is one a service syncs here,
+     * a mix, a saved album or a Stash Mix ([MirrorLibrary.listsHere]). Exact, whatever became of the names and songs on either
+     * side since: a mix changes its songs every day. Read once a run, and again only when the settings changed under it.
+     */
+    private suspend fun copiesHere(c: Ctx): Map<String, Boolean> {
+        val from = c.cfg.from
+        c.copies?.let { (of, copies) -> if (of == from) return copies }
+        val lists = if (from.isEmpty()) emptyMap() else lib.listsHere(from.values.toSet())
+        val copies = from.mapNotNull { (mid, list) -> lists[list]?.let { mid to it } }.toMap()
+        c.copies = from to copies
+        return copies
+    }
+
+    /**
+     * Which of [there] (the space's chosen playlists, in `playlists.ids` order) are plain copies of a read-only playlist [here]
+     * that a service syncs (#1110), by [FirstMerge.copyOfServiceList]: a computer that took this phone's library holds Spotify's
+     * and YouTube Music's lists as plain playlists and sends them so. For the copies of a computer that doesn't say which list
+     * each was taken from ([copiesHere] tells the others). Per match, the mirror id and the list here; each list here stands for
+     * one at most, and none mirrored or standing for one already. Only lists here with an offered one's name are read whole.
+     */
+    private suspend fun shadowing(c: Ctx, here: List<LocalPlaylist>, there: List<Pair<String, BasePl>>): List<Pair<String, Long>> {
+        val r = c.r
+        val offered = there.filter { (id, v) -> v.items != null && !v.ro && v.follow == null && id !in r.everywhere && id !in r.letGo }
+        if (offered.isEmpty()) return emptyList()
+        val taken = r.shadowed.values.toHashSet()
+        val mapped = notOwn(r)
+        val names = offered.mapTo(HashSet()) { (_, v) -> SongKey.fold(v.name) }
+        val cands = here.filter { it.ro && it.follow == null && it.id !in mapped && it.id !in taken && SongKey.fold(it.name) in names }
+        if (cands.isEmpty()) return emptyList()
+        val read = HashMap<Long, LocalVersion?>()
+        val out = ArrayList<Pair<String, Long>>()
+        for ((mid, v) in offered) {
+            val name = SongKey.fold(v.name)
+            for (p in cands) {
+                if (p.id in taken || SongKey.fold(p.name) != name) continue
+                val local = read.getOrPut(p.id) { lib.playlist(p.id) } ?: continue
+                if (!local.ro || !FirstMerge.copyOfServiceList(local.name, local.items, v.name, v.items!!)) continue
+                out += mid to p.id
+                taken += p.id
+                break
+            }
+        }
+        return out
+    }
+
+    /**
+     * The copies this phone already made of a list it has itself (#1110: Spotify playlists twice after a computer signed in to
+     * the account): a playlist the mirror wrote here as new for the space's plain copy of one of them ([copiesHere], or
+     * [shadowing] for one the settings don't name), unchanged here since, whose list is shown here. Each such copy goes from this
+     * phone only: nothing is sent, it stays as it is on the other devices, and it isn't written here again (one the settings
+     * don't name: its mirror id stands for the list here from now on, [MirrorRecord.shadowed]). Never touched: a copy the
+     * listener changed here ([MappedPl.sent]), one whose list isn't shown here (removed because of the double, say: the copy is
+     * the only one left), and this phone's own playlists. Also ends the shadows whose list here is gone or no longer synced.
+     */
+    private suspend fun tidyServiceCopies(c: Ctx) {
+        val r = c.r
+        val cfg = c.cfg
+        if (cfg.playlists.dir == Dir.OFF || !joinedNow(c, Kind.PLAYLISTS)) return
+        if (r.map.isEmpty() && r.shadowed.isEmpty()) return
+        val here = lib.playlists()
+        val byId = here.associateBy { it.id }
+        val ended = r.shadowed.filterValues { id -> byId[id]?.ro != true }.keys
+        if (ended.isNotEmpty()) r.shadowed = r.shadowed - ended
+        val named = copiesHere(c).filterValues { shown -> shown }.keys
+        // Only a copy the settings name, or one with the name of a list here that could stand for it, is read whole: most runs
+        // read none.
+        val mapped = notOwn(r)
+        val standing = r.shadowed.values.toHashSet()
+        val names = here.filter { it.ro && it.follow == null && it.id !in mapped && it.id !in standing }.mapTo(HashSet()) { SongKey.fold(it.name) }
+        val copies = if (names.isEmpty() && named.isEmpty()) emptyMap() else r.map.filter { (mid, m) ->
+            mid in cfg.ids && mid !in r.everywhere && mid !in r.letGo && !m.sent &&
+                byId[m.localId]?.let { !it.ro && it.copyOf == mid && it.follow == null && (mid in named || SongKey.fold(it.name) in names) } == true
+        }
+        val there = copies.mapNotNull { (mid, m) ->
+            // Only a version another device wrote: once this phone sent one of its own, the playlist is the listener's here too.
+            val base = r.basePlaylists[mid]?.takeIf { it.items != null && !it.ro && it.at.device != c.me } ?: return@mapNotNull null
+            val v = lib.playlist(m.localId)?.takeIf { it.held == 0 } ?: return@mapNotNull null
+            // Changed here since the space's version: the listener's edit is never lost, so it stays a playlist of its own.
+            if (!PlaylistMerge.sameVersion(localVersionOf(c, mid, v), base.version())) return@mapNotNull null
+            mid to base
+        }
+        // Each with the list here it stands for from now on; null for one the settings name.
+        val gone: List<Pair<String, Long?>> = there.mapNotNull { (mid, _) -> if (mid in named) mid to null else null } +
+            there.filter { (mid, _) -> mid !in named }.let { if (it.isEmpty()) emptyList() else shadowing(c, here, it) }
+        for ((mid, localId) in gone) {
+            val copy = r.map.getValue(mid).localId
+            // Unmapped and saved before the copy goes, as a delete from elsewhere is (review I1): a run that stops between the
+            // two deletes it at its start ([finishDeletes]), never taking it for a playlist of this phone's own.
+            r.map = r.map - mid
+            r.ghosts = r.ghosts - mid
+            r.basePlaylists = r.basePlaylists - mid
+            r.pastPlaylists = r.pastPlaylists - mid
+            r.covers.base = r.covers.base - mid
+            if (localId != null) r.shadowed = r.shadowed + (mid to localId)
+            r.deleting = r.deleting + (mid to copy)
+            save(c)
+            try {
+                lib.deletePlaylist(copy)
+                r.deleting = r.deleting - mid
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "a copy of a service's list is still here: ${e.javaClass.simpleName}")
+            }
+        }
+        if (gone.isNotEmpty() || ended.isNotEmpty()) {
+            Log.i(TAG, "service lists: ${gone.size} copies gone from here, ${ended.size} no longer stand for one")
+            save(c)
+        }
     }
 
     /**
@@ -2252,6 +2389,7 @@ class MirrorEngine internal constructor(
                 }
                 for (o in batch.filterIsInstance<MirrorOp.Pl>()) {
                     plBases[o.id]?.let { moveBase(r, o.id, it) }
+                    r.map[o.id]?.takeIf { !it.sent }?.let { r.map = r.map + (o.id to it.copy(sent = true)) }
                     if (o.items == null) {
                         // Deleted everywhere and sent: nothing here maps to it any more, and its id stays chosen, so every
                         // device that reads the delete applies it (letting it go now would make them skip the delete).
