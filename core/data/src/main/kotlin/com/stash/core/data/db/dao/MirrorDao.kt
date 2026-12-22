@@ -151,6 +151,18 @@ interface MirrorDao {
     )
     suspend fun playlists(): List<PlaylistEntity>
 
+    /**
+     * The lists here that aren't the listener's own to mirror: what a service syncs (playlists and mixes) and the saved albums
+     * ([SAVED_ALBUM]), hidden ones too (a mix its service stopped offering, a list no longer followed). With them come the rows
+     * of a service's songs made here (`custom_…`), which the caller tells apart by [PlaylistEntity.sourceId].
+     */
+    @Query(
+        """
+        SELECT p.* FROM playlists p
+        WHERE (p.type IN ('CUSTOM', 'DAILY_MIX') AND p.source IN ('SPOTIFY', 'YOUTUBE', 'SOUNDCLOUD')) OR """ + SAVED_ALBUM,
+    )
+    suspend fun serviceLists(): List<PlaylistEntity>
+
     /** [trackId] has a like, a play (any device's) or a place in a playlist: the mirror may know it by its own words. */
     @Query(
         """
