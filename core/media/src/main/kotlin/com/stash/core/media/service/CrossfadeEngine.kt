@@ -64,6 +64,7 @@ class CrossfadeEngine(
     fun isTransitioning(): Boolean = transitioning
 
     // ── Manual audio focus (shared across both players) ──────────────────────
+    /** What Stash is on Android's list with: it has the sound, or gets it when a short loss or a call ends. */
     private var focusRequest: AudioFocusRequest? = null
     private var pausedForFocusLoss = false
 
@@ -106,7 +107,7 @@ class CrossfadeEngine(
     }
 
     /**
-     * Listen Together: focus paused the master (a call, another app, a denied request), or a transient
+     * Listen Together: focus paused the master (a call or another app), or a transient
      * loss ended and the master resumed itself. Needed because these pauses set playWhenReady directly,
      * so the player reports them as PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST, indistinguishable from a
      * tap. Main thread (the focus listener has no handler, so it runs on the main looper).
@@ -269,26 +270,39 @@ class CrossfadeEngine(
         playerA.addListener(masterFocusListener)
     }
 
-    private fun requestFocus() {
-        if (focusRequest != null) return
+    private fun newFocusRequest(hearsOfLowering: Boolean): AudioFocusRequest {
         val attrs = android.media.AudioAttributes.Builder()
             .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
             .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        return AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener(focusListener)
             // Without this Android lowers the music itself and never says so (see [otherAppSound]).
-            .setWillPauseWhenDucked(asksToHearOfLowering())
+            .setWillPauseWhenDucked(hearsOfLowering)
+            // Asked during a call, Android puts Stash in line behind it instead of turning it away.
+            .setAcceptsDelayedFocusGain(true)
             .build()
-        if (audioManager.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            focusRequest = req
-            requestHearsOfLowering = asksToHearOfLowering()
-            focusAway = false
-        } else {
-            playerA.playWhenReady = false
-            onFocusPause?.invoke()
+    }
+
+    /**
+     * A start asks for the sound whenever Stash doesn't have it, on Android's list or not: a short loss leaves
+     * Stash on the list, but the listener wants the music now. Android knows a request by its listener, so a new
+     * one takes the old one's place and the old one must not be abandoned.
+     */
+    private fun requestFocus() {
+        if (focusRequest != null && !focusAway) return
+        val hears = asksToHearOfLowering()
+        val request = focusRequest?.takeIf { requestHearsOfLowering == hears } ?: newFocusRequest(hears)
+        val answer = audioManager.requestAudioFocus(request)
+        if (answer != AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
+            focusRequest = request
+            requestHearsOfLowering = hears
+            focusAway = answer == AudioManager.AUDIOFOCUS_REQUEST_DELAYED
         }
+        // Also when a call keeps the sound to itself: the listener pressed play, so Stash plays through it
+        // (#1092), and what the call had paused is no longer the call's to bring back.
+        onPlayPauseRequested()
     }
 
     private fun abandonFocus() {
@@ -537,7 +551,9 @@ class CrossfadeEngine(
         playerB = outgoing
         // Only a player that is meant to play takes focus: requesting it for
         // a paused one would pause whatever app holds focus now, for nothing.
-        if (incoming.playWhenReady) requestFocus()
+        // On Android's list already, it asks for nothing: during directions
+        // that would take the sound from them mid-sentence.
+        if (incoming.playWhenReady && focusRequest == null) requestFocus()
         val onSwap = pendingSwap
         pendingSwap = null
         onSwap?.invoke(playerA)
