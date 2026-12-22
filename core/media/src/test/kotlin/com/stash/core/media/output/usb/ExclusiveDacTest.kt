@@ -757,6 +757,175 @@ class ExclusiveDacTest {
         assertThat(host.capped).isEmpty()
     }
 
+    // ---- what Android does to its volume by itself -----------------------------------------------------------
+
+    @Test fun `muted in Android the DAC is silent at once, and afterwards climbs back to where it was`() {
+        levels.kept[KEY] = 20
+        playing()
+        host.mute(true)
+        run(FakeHost.PUMP_MS)
+        assertThat(host.dac.levels).containsExactly(0)
+        assertThat(dac.volume.value?.level).isEqualTo(20) // the listener's, all the same
+        run(10_000)
+        val from = host.now
+        host.mute(false)
+        while (host.dac.levels.last() != 20) run(FakeHost.PUMP_MS)
+        assertThat(host.now - from).isAtLeast(19 * ExclusiveDac.LEVEL_UP_MS)
+        run(10_000)
+        assertThat(host.dac.levels).containsExactlyElementsIn(0..20).inOrder()
+        assertThat(levels.kept).containsExactly(KEY, 20)
+    }
+
+    @Test fun `taken while Android has it muted, not a sample is heard, nor of the next song`() {
+        levels.kept[KEY] = 20
+        host.mute(true)
+        playing().release()
+        playing(48_000)
+        assertThat(host.dac.starts).containsExactly(0, 0)
+        assertThat(host.dac.levels).isEmpty()
+        assertThat(dac.volume.value?.level).isEqualTo(20)
+        run(10_000)
+        assertThat(levels.kept).containsExactly(KEY, 20)
+        host.mute(false)
+        run(1_000)
+        assertThat(host.dac.levels.last()).isEqualTo(20)
+    }
+
+    @Test fun `a DAC they are new to, taken muted, comes up slowly to where the driver starts it`() {
+        host.mute(true)
+        playing()
+        assertThat(host.dac.starts).containsExactly(0)
+        assertThat(dac.volume.value?.level).isEqualTo(FakeStream.FIRST_LEVEL)
+        val from = host.now
+        host.mute(false)
+        while (host.dac.levels.lastOrNull() != FakeStream.FIRST_LEVEL) run(FakeHost.PUMP_MS)
+        assertThat(host.now - from).isAtLeast(3 * ExclusiveDac.LEVEL_UP_NEW_MS)
+        run(10_000)
+        assertThat(host.dac.levels.last()).isEqualTo(FakeStream.FIRST_LEVEL)
+        assertThat(levels.kept).isEmpty()
+        playing(48_000)
+        assertThat(host.dac.starts).containsExactly(0, -1).inOrder()
+    }
+
+    @Test fun `the press louder that ends a mute counts from the level there was before it`() {
+        levels.kept[KEY] = 20
+        host.sliderTop = 15
+        playing()
+        host.mute(true)
+        run(1_000)
+        host.turn(host.slider + 1) // Android tells of the move first
+        host.mute(false)
+        run(2_000)
+        assertThat(host.dac.levels.last()).isEqualTo(AndroidVolume.levelAt(9, 15))
+    }
+
+    @Test fun `quieter, while a muted DAC is coming back, is quieter than what is heard`() {
+        levels.kept[KEY] = 30
+        playing()
+        host.mute(true)
+        run(1_000)
+        host.mute(false)
+        run(200)
+        val heard = host.dac.levels.last()
+        assertThat(heard).isIn(5..15)
+        host.turn(host.slider - 1)
+        run(1_000)
+        assertThat(host.dac.levels.last()).isEqualTo(heard - 1)
+    }
+
+    @Test fun `a volume Android moved by itself is made to show the level again, and moves nothing`() {
+        levels.kept[KEY] = 20
+        playing()
+        host.slider = 36
+        host.onVolume!!(VolumeMove(36, 36, host.sliderTop, ofDac = true))
+        run(ExclusiveDac.SHOW_MS + 100)
+        assertThat(host.slider).isEqualTo(20)
+        assertThat(host.dac.levels).isEmpty()
+    }
+
+    @Test fun `once Bluetooth headphones are off again, Android's volume shows the DAC's level`() {
+        levels.kept[KEY] = 20
+        host.elsewhere = true
+        playing()
+        host.slider = 0
+        host.androidLists = true
+        host.elsewhere = false
+        dac.settle() // as for every output that comes or goes
+        run(ExclusiveDac.SHOW_MS + 100)
+        assertThat(host.slider).isEqualTo(20)
+        assertThat(host.dac.levels).isEmpty()
+    }
+
+    @Test fun `what is owed to Android's volume waits for Do Not Disturb to end`() {
+        levels.kept[KEY] = 20
+        playing()
+        dac.handBack()
+        host.androidLists = true
+        host.mute(true, byMode = true)
+        run(3_000)
+        assertThat(dac.returning()).isFalse() // nobody waits for that
+        assertThat(host.capped).isEmpty()
+        host.mute(false)
+        dac.settle()
+        assertThat(host.capped).containsExactly(-30.0)
+    }
+
+    @Test fun `quieter in Stash is quieter, also where Android's volume has none left`() {
+        levels.kept[KEY] = 32
+        playing()
+        host.slider = 0
+        host.deaf = true
+        repeat(3) {
+            assertThat(dac.volumeKey(louder = false)).isTrue()
+            run(100)
+            assertThat(host.dac.levels.last()).isEqualTo(32 - (it + 1) * ExclusiveDac.PRESS)
+        }
+        dac.volumeKey(louder = true) // above what Android allows it is for the listener to say yes first
+        run(100)
+        assertThat(host.dac.levels.last()).isEqualTo(32 - 3 * ExclusiveDac.PRESS)
+    }
+
+    @Test fun `on a new DAC quieter than it started is kept like any quieter level`() {
+        playing()
+        host.turn(2)
+        run(1_500)
+        assertThat(levels.kept).containsExactly(KEY, 2)
+        host.turn(1)
+        run(FakeHost.PUMP_MS)
+        dac.handBack() // before that has lasted
+        run(FakeHost.PUMP_MS)
+        assertThat(levels.kept).containsExactly(KEY, 1)
+    }
+
+    @Test fun `turned down in the very moment a new song starts, that is kept as well`() {
+        levels.kept[KEY] = 20
+        playing().release()
+        stream(48_000).play()
+        host.turn(6)
+        run(1_500)
+        assertThat(host.dac.starts.last()).isEqualTo(6)
+        assertThat(levels.kept).containsExactly(KEY, 6)
+    }
+
+    /** Its own volume control may do nothing: then it is as loud as it gets well before the top. */
+    @Test fun `a DAC that was only ever turned down is still one whose loudness nobody knows`() {
+        levels.kept[KEY] = 2
+        playing()
+        host.turn(DacVolume.TOP)
+        run(3_000)
+        assertThat(host.dac.levels.last()).isEqualTo(2 + ExclusiveDac.REACH)
+        dac.handBack()
+        run(20)
+
+        // One without such a control is as loud as it is told.
+        host.scale = UsbAudioDevice.SCALE_SOFTWARE
+        levels.kept[SOFTWARE_KEY] = 2
+        playing()
+        host.turn(DacVolume.TOP - 1)
+        run(3_000)
+        assertThat(host.dac.levels.last()).isEqualTo(DacVolume.TOP - 1)
+    }
+
     // ---- plugged in again ------------------------------------------------------------------------------------
 
     @Test fun `a DAC plugged in again under the same name is asked for again, whatever the answer was`() {

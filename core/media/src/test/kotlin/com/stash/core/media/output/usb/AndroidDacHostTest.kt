@@ -1,5 +1,6 @@
 package com.stash.core.media.output.usb
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.ContextWrapper
@@ -49,7 +50,7 @@ class AndroidDacHostTest {
     )
 
     /** From a thread that isn't the main one, as the DAC's own: it waits for the main one. */
-    private fun ours(ours: Boolean) {
+    private fun ours(ours: Boolean, host: AndroidDacHost = this.host) {
         val told = thread { host.dacIsOurs(ours) }
         while (told.isAlive) shadowOf(Looper.getMainLooper()).idle()
     }
@@ -78,7 +79,7 @@ class AndroidDacHostTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
-    private fun show(level: Int?) {
+    private fun show(level: Int?, host: AndroidDacHost = this.host) {
         host.showLevel { level }
         shadowOf(Looper.getMainLooper()).idle()
     }
@@ -200,40 +201,224 @@ class AndroidDacHostTest {
     }
 
     /** The same phone with [service] in the place of its own. */
-    private fun phoneWith(name: String, service: Any): Context = object : ContextWrapper(context) {
-        override fun getSystemService(asked: String): Any? = if (asked == name) service else super.getSystemService(asked)
+    private fun phoneWith(vararg services: Pair<String, Any>): Context = object : ContextWrapper(context) {
+        override fun getSystemService(asked: String): Any? = services.toMap()[asked] ?: super.getSystemService(asked)
+    }
+
+    /**
+     * A phone whose media volume keeps Android's own rules (AudioService and SoundDoseHelper): one put at 0 is muted, a
+     * muted one reads 0 and comes back as it was, Do Not Disturb lets nobody at it, and above [safe] the listener is asked.
+     */
+    private inner class Phone(var at: Int, var safe: Int = 15) {
+        var muted = false
+        var doNotDisturb = false
+        var output = AudioDeviceInfo.TYPE_USB_HEADSET
+
+        /** What it was asked to be put at. */
+        val asked = mutableListOf<Int>()
+        val moves = mutableListOf<VolumeMove>()
+        val mutes = mutableListOf<Boolean>()
+
+        /** Nothing Stash asks for is done. */
+        var deaf = false
+
+        private val volume = mockk<AudioManager>(relaxed = true) {
+            every { getStreamMaxVolume(any()) } returns 15
+            every { getStreamVolume(any()) } answers { if (muted || doNotDisturb) 0 else at }
+            every { isStreamMute(any()) } answers { muted || doNotDisturb }
+            every { getAudioDevicesForAttributes(any()) } answers
+                { listOf(AudioDeviceInfoBuilder.newBuilder().setType(output).build()) }
+            every { setStreamVolume(any(), any(), any()) } answers {
+                asked += secondArg<Int>()
+                if (!deaf) put(secondArg())
+            }
+            every { adjustStreamVolume(any(), any(), any()) } answers { if (!deaf) press(secondArg()) }
+        }
+        private val mode = mockk<NotificationManager>(relaxed = true) {
+            every { currentInterruptionFilter } answers {
+                if (doNotDisturb) NotificationManager.INTERRUPTION_FILTER_ALARMS else NotificationManager.INTERRUPTION_FILTER_ALL
+            }
+        }
+        val host = AndroidDacHost(phoneWith(Context.AUDIO_SERVICE to volume, Context.NOTIFICATION_SERVICE to mode)).also {
+            it.onVolume = { move -> moves += move }
+            it.onMuted = { on -> mutes += on }
+        }
+
+        fun put(to: Int) {
+            if (doNotDisturb || to > safe) return
+            at = to
+            muted = to == 0
+        }
+
+        private fun press(direction: Int) {
+            if (doNotDisturb) return
+            if (direction == AudioManager.ADJUST_UNMUTE) muted = false
+            if (direction == AudioManager.ADJUST_LOWER) at = maxOf(0, at - 1)
+            if (direction == AudioManager.ADJUST_RAISE && at < safe) {
+                at++
+                muted = false
+            }
+        }
+
+        /** The listener or Android itself moves it, and the system says so. */
+        fun goesTo(to: Int) {
+            val from = at
+            put(to)
+            say(from, to)
+        }
     }
 
     /** Samsung's phones put the question up each time an app goes above the "safe" volume, on every song then. */
-    @Test fun `a volume Android wants confirmed is asked for once, until it has been`() {
-        var at = 3
-        var confirmed = false
-        val asked = mutableListOf<Int>()
-        val careful = mockk<AudioManager>(relaxed = true) {
-            every { getStreamMaxVolume(any()) } returns 15
-            every { getStreamVolume(any()) } answers { at }
-            every { getAudioDevicesForAttributes(any()) } returns
-                listOf(AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_USB_HEADSET).build())
-            every { setStreamVolume(any(), any(), any()) } answers {
-                asked += secondArg<Int>()
-                if (confirmed || secondArg<Int>() <= 9) at = secondArg()
-            }
-        }
-        val phone = AndroidDacHost(phoneWith(Context.AUDIO_SERVICE, careful))
-        fun show(step: Int) {
-            phone.showLevel { AndroidVolume.levelAt(step, 15) }
-            shadowOf(Looper.getMainLooper()).idle()
-        }
-        repeat(3) { show(12) }
-        assertThat(asked).containsExactly(12)
-        show(8) // quieter needs nobody's word
-        assertThat(at).isEqualTo(8)
-        show(12)
-        assertThat(asked).containsExactly(12, 8).inOrder()
-        confirmed = true
-        at = 12 // the listener's own press, and their yes
-        show(14)
-        assertThat(at).isEqualTo(14)
+    @Test fun `a volume Android wants confirmed is asked for once, and stands as high as it may until it has been`() {
+        val phone = Phone(at = 3, safe = 9)
+        ours(true, phone.host)
+        fun showStep(step: Int) = show(AndroidVolume.levelAt(step, 15), phone.host)
+        repeat(3) { showStep(12) }
+        // Up to the last one it takes; and that again, or a yes would have Android go to the one it refused.
+        assertThat(phone.asked).containsExactly(12, 4, 5, 6, 7, 8, 9, 10, 9).inOrder()
+        showStep(8) // quieter needs nobody's word
+        assertThat(phone.at).isEqualTo(8)
+        showStep(12)
+        assertThat(phone.at).isEqualTo(9)
+        assertThat(phone.asked.drop(9)).containsExactly(8, 9).inOrder()
+        assertThat(phone.moves).isEmpty()
+        phone.safe = 15
+        phone.goesTo(13) // the listener's own, and their yes
+        assertThat(phone.moves).containsExactly(VolumeMove(9, 13, 15, ofDac = true))
+        showStep(14)
+        assertThat(phone.at).isEqualTo(14)
+    }
+
+    /** The DAC went to full volume with the yes to that question: from 9 of 15 to 12 is worth many decibels. */
+    @Test fun `the step Android makes up for after the listener's yes is not the listener's doing`() {
+        val phone = Phone(at = 9, safe = 9)
+        ours(true, phone.host)
+        show(32, phone.host)
+        phone.safe = 15
+        phone.goesTo(12)
+        assertThat(phone.moves).containsExactly(VolumeMove(12, 12, 15, ofDac = true)) // to where it is: Stash shows the level
+        phone.goesTo(13)
+        assertThat(phone.moves.last()).isEqualTo(VolumeMove(12, 13, 15, ofDac = true))
+    }
+
+    @Test fun `a key pressed in Stash is known to be the listener's, wherever it ends`() {
+        val phone = Phone(at = 9, safe = 9)
+        ours(true, phone.host)
+        show(26, phone.host) // 10 of 15, which is refused
+        phone.safe = 15
+        assertThat(phone.host.turnVolume(louder = true) { 26 }).isTrue()
+        assertThat(phone.moves).containsExactly(VolumeMove(10, 11, 15, ofDac = true))
+    }
+
+    @Test fun `a mute key silences the DAC and is no move, and neither is the end of it`() {
+        val phone = Phone(at = 5)
+        ours(true, phone.host)
+        phone.muted = true
+        sayMuted(true)
+        assertThat(phone.mutes).containsExactly(false, true).inOrder()
+        show(13, phone.host) // a new song
+        assertThat(phone.muted).isTrue()
+        phone.muted = false
+        sayMuted(false)
+        assertThat(phone.mutes).containsExactly(false, true, false).inOrder()
+        assertThat(phone.moves).isEmpty()
+        // Muted, and a press louder: the move is told first, and is worth a press.
+        phone.muted = true
+        sayMuted(true)
+        assertThat(phone.host.turnVolume(louder = true) { 13 }).isTrue()
+        assertThat(phone.moves).containsExactly(VolumeMove(5, 6, 15, ofDac = true))
+        assertThat(phone.mutes.last()).isFalse()
+    }
+
+    @Test fun `put at 0 by the listener it is a level like any other`() {
+        val phone = Phone(at = 5)
+        ours(true, phone.host)
+        phone.goesTo(0)
+        sayMuted(true) // Android's second word on it
+        assertThat(phone.moves).containsExactly(VolumeMove(5, 0, 15, ofDac = true))
+        phone.goesTo(1)
+        sayMuted(false)
+        assertThat(phone.moves.last()).isEqualTo(VolumeMove(0, 1, 15, ofDac = true))
+        assertThat(phone.mutes.last()).isFalse()
+    }
+
+    /** The DAC went to full volume when it ended: a volume that comes back from 0 looks like one turned up. */
+    @Test fun `Do Not Disturb silences the DAC for as long as it lasts, and is no move`() {
+        val phone = Phone(at = 8)
+        ours(true, phone.host)
+        phone.doNotDisturb = true
+        sayMuted(true)
+        show(20, phone.host)
+        for (louder in listOf(true, false, true)) assertThat(phone.host.turnVolume(louder) { 20 }).isTrue()
+        assertThat(phone.host.step()).isNull() // not known, rather than 0
+        assertThat(phone.host.noLouderThan(-30.0)).isFalse()
+        phone.doNotDisturb = false
+        sayMuted(false)
+        assertThat(phone.mutes).containsExactly(false, true, false).inOrder()
+        assertThat(phone.moves).isEmpty()
+        assertThat(phone.host.step()).isEqualTo(VolumeStep(8, 15))
+        assertThat(phone.host.noLouderThan(0.0)).isTrue()
+    }
+
+    @Test fun `a song that takes the DAC is heard although the volume was muted, but not during Do Not Disturb`() {
+        val phone = Phone(at = 8).apply { muted = true }
+        ours(true, phone.host)
+        assertThat(phone.muted).isFalse()
+        assertThat(phone.mutes).containsExactly(false)
+        ours(false, phone.host)
+
+        val quiet = Phone(at = 8).apply { doNotDisturb = true }
+        ours(true, quiet.host)
+        assertThat(quiet.mutes).containsExactly(true)
+        quiet.doNotDisturb = false
+        sayMuted(false)
+        assertThat(quiet.mutes).containsExactly(true, false).inOrder()
+        assertThat(quiet.moves).isEmpty()
+    }
+
+    @Test fun `on an output not seen before the newest word counts, and never as more than a press louder`() {
+        val phone = Phone(at = 9)
+        ours(true, phone.host)
+        phone.output = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        phone.at = 2
+        say(5, 4) // overtaken
+        assertThat(phone.moves).isEmpty()
+        say(4, 2)
+        assertThat(phone.moves).containsExactly(VolumeMove(4, 2, 15, ofDac = false))
+
+        phone.output = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        phone.at = 12
+        say(3, 12) // what Android does when it changes over
+        assertThat(phone.moves).hasSize(1)
+    }
+
+    @Test fun `with another output's volume muted, louder in Stash ends that and quieter leaves it`() {
+        val phone = Phone(at = 5).apply { output = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+        ours(true, phone.host)
+        phone.muted = true
+        sayMuted(true)
+        assertThat(phone.host.turnVolume(louder = false) { 20 }).isTrue()
+        assertThat(phone.muted).isTrue()
+        assertThat(phone.host.turnVolume(louder = true) { 20 }).isTrue()
+        assertThat(phone.muted).isFalse()
+        assertThat(phone.mutes).containsExactly(false, true, false).inOrder()
+        assertThat(phone.host.turnVolume(louder = true) { 20 }).isFalse() // from here on the DAC's level alone
+        assertThat(phone.at).isEqualTo(5)
+        assertThat(phone.moves).isEmpty()
+    }
+
+    @Test fun `where Android's volume has no quieter left, the DAC is told to do it by itself`() {
+        val phone = Phone(at = 0).apply { deaf = true }
+        ours(true, phone.host)
+        assertThat(phone.host.turnVolume(louder = false) { 32 }).isFalse()
+        assertThat(phone.host.turnVolume(louder = true) { 32 }).isTrue() // for Android to allow
+        assertThat(phone.asked).doesNotContain(0) // which would mute it
+        phone.deaf = false
+        assertThat(phone.host.turnVolume(louder = false) { 32 }).isFalse() // it is not asked again for that
+        assertThat(phone.host.turnVolume(louder = true) { 32 }).isTrue()
+        assertThat(phone.moves).containsExactly(VolumeMove(12, 13, 15, ofDac = true))
+        assertThat(phone.host.turnVolume(louder = false) { 35 }).isTrue()
+        assertThat(phone.moves.last()).isEqualTo(VolumeMove(13, 12, 15, ofDac = true))
     }
 
     @Test fun `the listener's answer is told as it was given, whatever Android makes of it`() {
@@ -258,7 +443,7 @@ class AndroidDacHostTest {
                 secondArg<PendingIntent>().send(context, 0, Intent().putExtra(UsbManager.EXTRA_PERMISSION_GRANTED, yes))
             }
         }
-        val phone = AndroidDacHost(phoneWith(Context.USB_SERVICE, usb))
+        val phone = AndroidDacHost(phoneWith(Context.USB_SERVICE to usb))
         val dac = phone.attached()!!
         val told = mutableListOf<Boolean>()
         for (answer in listOf(false, true)) {
@@ -275,15 +460,5 @@ class AndroidDacHostTest {
         ours(true)
         show(null)
         assertThat(now).isEqualTo(5)
-    }
-
-    @Test fun `muted is silent, and unmuted is where it was`() {
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
-        ours(true)
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0) // what Android says of a muted stream
-        sayMuted(true)
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
-        sayMuted(false)
-        assertThat(moves).containsExactly(VolumeMove(5, 0, top, ofDac = true), VolumeMove(0, 5, top, ofDac = true)).inOrder()
     }
 }

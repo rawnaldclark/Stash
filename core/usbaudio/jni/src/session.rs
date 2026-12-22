@@ -269,6 +269,12 @@ impl<T: UsbTransport> Session<T> {
         })
     }
 
+    /// The level a start with none chosen starts at, on the scale of [`Self::scale_kind`].
+    pub fn first_level(&self) -> Result<u8, Fail> {
+        self.open_only()?;
+        Ok(self.scale().first())
+    }
+
     /// See [`Scale::below_full_db`].
     pub fn below_full_db(&self, level: u8) -> Result<f64, Fail> {
         self.open_only()?;
@@ -557,6 +563,7 @@ mod tests {
     fn a_dac_never_used_before_starts_quiet_twice_over() {
         let (mut session, shared) = uac2(true);
         session.configure(48000, 16, 2).unwrap();
+        assert_eq!(session.first_level().unwrap(), 4, "told before it starts, too");
         assert_eq!(session.start(None).unwrap(), 4);
         // The DAC's own control down, and the samples as well: a control that does nothing is still quiet.
         assert_eq!(fake(&session).volume(10, 0).current, -40 * 256);
@@ -691,9 +698,27 @@ mod tests {
         session.configure(48000, 16, 2).unwrap();
         session.output.transport_mut().inner_mut().volume_mut(10, 0).refuses = true;
         assert_eq!(session.start(None).unwrap(), 20, "the software scale's own first level");
+        assert_eq!(session.first_level().unwrap(), 20);
         assert_eq!(session.scale_kind().unwrap(), scale_kind::REFUSED);
         assert_eq!(fake(&session).volume(10, 0).current, 0);
         assert_eq!(uac2(false).0.scale_kind().unwrap(), scale_kind::SOFTWARE);
+    }
+
+    #[test]
+    fn started_at_level_0_not_a_sample_is_heard_until_it_is_turned_up() {
+        for has_control in [true, false] {
+            let (mut session, shared) = uac2(has_control);
+            session.configure(48000, 16, 2).unwrap();
+            assert_eq!(session.start(Some(0)).unwrap(), 0);
+            shared.write(&full_scale(9600));
+            for _ in 0..2_000 {
+                session.pump(Duration::ZERO).unwrap();
+            }
+            let received = fake(&session).received(OUT);
+            assert!(received.len() >= 9600 * 4 && received.iter().all(|b| *b == 0), "from the very first one");
+            session.set_level(20).unwrap();
+            assert!(play_on(&mut session, &shared, 24000) > 0);
+        }
     }
 
     #[test]

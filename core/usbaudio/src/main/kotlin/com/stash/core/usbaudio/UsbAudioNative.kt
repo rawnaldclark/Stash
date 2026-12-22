@@ -54,6 +54,9 @@ object UsbAudioNative {
     /** Which scale the levels are on ([UsbAudioDevice.SCALE_DAC] and the others), in the format configured now. */
     @JvmStatic external fun levelScale(handle: Long): Int
 
+    /** The level [start] starts at when none was chosen, on the scale the levels are on now. */
+    @JvmStatic external fun firstLevel(handle: Long): Int
+
     /** How far below the DAC's full volume [level] is, in dB: 0 at the top, negative infinity at level 0. */
     @JvmStatic external fun levelDb(handle: Long, level: Int): Double
 

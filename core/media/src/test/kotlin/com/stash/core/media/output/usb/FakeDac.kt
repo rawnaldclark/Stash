@@ -56,17 +56,34 @@ internal class FakeHost : DacHost {
     override fun androidHasDac() = androidLists
     override fun androidPlaysToDac() = androidLists && !elsewhere
     override fun androidPlaysToPhone() = !androidLists && !elsewhere
-    override fun noLouderThan(db: Double) {
+    override fun noLouderThan(db: Double): Boolean {
+        if (byMode) return false
         capped += db
+        return true
     }
+
+    /** Android's media volume is muted: by a key, or by Do Not Disturb ([byMode]), which lets nobody change it. */
+    var muted = false
+        private set
+    private var byMode = false
+
+    fun mute(on: Boolean, byMode: Boolean = false) {
+        muted = on
+        this.byMode = on && byMode
+        onMuted?.invoke(on)
+    }
+
+    /** Android's volume stays where it is, whatever Stash asks of it. */
+    var deaf = false
 
     /** Android's media volume, with as many steps as the DAC has levels unless [sliderTop] says otherwise. */
     var sliderTop = DacVolume.TOP
     var slider = DacVolume.TOP
     override var onVolume: ((VolumeMove) -> Unit)? = null
+    override var onMuted: ((Boolean) -> Unit)? = null
     override fun showLevel(level: () -> Int?) {
         val wanted = level() ?: return
-        if (!elsewhere && !AndroidVolume.shows(slider, wanted, sliderTop)) slider = AndroidVolume.indexAt(wanted, sliderTop)
+        if (!elsewhere && !muted && !deaf && !AndroidVolume.shows(slider, wanted, sliderTop)) slider = AndroidVolume.indexAt(wanted, sliderTop)
     }
 
     /** The listener puts Android's media volume at [to], with the slider or the keys. */
@@ -78,6 +95,7 @@ internal class FakeHost : DacHost {
 
     override fun turnVolume(louder: Boolean, level: () -> Int?): Boolean {
         if (elsewhere) return false
+        if (deaf) return louder
         showLevel(level)
         turn(if (louder) slider + 1 else slider - 1)
         return true
@@ -107,6 +125,7 @@ internal class FakeHost : DacHost {
     override var onOurs: ((Boolean) -> Unit)? = null
     override fun dacIsOurs(ours: Boolean) {
         events += if (ours) "ours" else "android's"
+        if (ours) onMuted?.invoke(muted)
         onOurs?.invoke(ours)
     }
 
@@ -128,7 +147,9 @@ internal class FakeStream(private val host: FakeHost) : UsbAudioStream {
 
     var format: Pair<Int, Int>? = null
     var playing = false
-    var closed = false
+
+    /** Volatile, as everything a test on another thread waits for. */
+    @Volatile var closed = false
     var pulled = false
 
     /** The phone no longer finishes what is queued, until the stream is stopped. */
@@ -171,6 +192,7 @@ internal class FakeStream(private val host: FakeHost) : UsbAudioStream {
     }
 
     override fun levelScale() = scale
+    override fun firstLevel() = FIRST_LEVEL
 
     override fun levelDb(level: Int) = (level - UsbAudioDevice.TOP_LEVEL) * 1.5
 

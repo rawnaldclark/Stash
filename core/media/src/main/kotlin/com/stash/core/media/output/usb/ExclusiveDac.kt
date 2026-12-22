@@ -89,21 +89,31 @@ interface DacHost {
     /** Music Android plays now would come out of the phone itself. */
     fun androidPlaysToPhone(): Boolean
 
-    /** Turns Android's own media volume down, never up, to at most [db] below the USB output's full volume. */
-    fun noLouderThan(db: Double)
+    /**
+     * Turns Android's own media volume down, never up, to at most [db] below the USB output's full volume. False: not now, Do
+     * Not Disturb has it muted.
+     */
+    fun noLouderThan(db: Double): Boolean
 
     /** Where Android's media volume stands, when it is the one of its USB output; else null. */
     fun step(): VolumeStep?
 
-    /** Told each time the listener moves Android's media volume while the DAC is Stash's ([dacIsOurs]). Main thread. */
+    /**
+     * Told each time the listener moves Android's media volume while the DAC is Stash's ([dacIsOurs]). To where it was: Android
+     * moved it, and it is to show the level again. Main thread.
+     */
     var onVolume: ((VolumeMove) -> Unit)?
+
+    /** Told when Android's media volume is muted while the DAC is Stash's (Do Not Disturb, a mute key), and when no more. Main thread. */
+    var onMuted: ((Boolean) -> Unit)?
 
     /** Has Android's media volume, when it is the one of its USB output, show [level] (asked for when it is set; null: leave it). */
     fun showLevel(level: () -> Int?)
 
     /**
      * Turns Android's media volume a step up or down from where it shows [level], with its slider on the screen, and has
-     * told [onVolume] when it returns. False: that volume isn't the DAC's, and was left alone. Main thread.
+     * told [onVolume] when it returns. False: that volume isn't the DAC's, and was left alone, or it is as low as it goes
+     * and the DAC may not be. True also where all there is to do is to end a mute, or that can't be ended. Main thread.
      */
     fun turnVolume(louder: Boolean, level: () -> Int?): Boolean
 
@@ -147,6 +157,8 @@ interface DacHost {
  * - "Quieter" counts from what is heard, at once, also while the level is still on its way up. "Louder", on a DAC the
  *   listener has no level of yet, reaches a press beyond what is heard: a key held down there stops soon after it is let
  *   go ([turn]).
+ * - Android moves its volume by itself too: it mutes it and lets it be heard again, and makes up for a step it wanted
+ *   confirmed first. None of that is "louder" ([DacHost.onVolume]). While it is muted the DAC is silent, and then where it was.
  * - A level is kept together with the scale it was chosen on, and a louder one only once it has lasted. When the DAC's
  *   volume control did not do as told, only a quieter one is kept: where that control stood is not known.
  * - Android's steps are other decibels than the DAC's levels: its volume is brought down to what was heard last before
@@ -351,6 +363,7 @@ class ExclusiveDac internal constructor(
 
     init {
         host.onVolume = ::moved
+        host.onMuted = ::muted
         host.onUnplugged = ::unplugged
     }
 
@@ -367,7 +380,7 @@ class ExclusiveDac internal constructor(
     fun volumeKey(louder: Boolean, repeat: Boolean = false): Boolean {
         if (!busy) return false
         val level = _volume.value?.level ?: return true // the DAC is only just starting
-        if (louder && repeat && (held?.level ?: level) < level) return true
+        if (louder && repeat && (held?.let(::heard) ?: level) < level) return true
         if (!host.turnVolume(louder) { _volume.value?.level }) {
             turn(louder, PRESS) { (if (louder) it + PRESS else it - PRESS).coerceIn(0, DacVolume.TOP) }
         }
@@ -375,8 +388,28 @@ class ExclusiveDac internal constructor(
     }
 
     /** The listener moved Android's media volume: the DAC follows. */
-    private fun moved(move: VolumeMove) =
-        turn(louder = move.to > move.from, AndroidVolume.press(move.top)) { AndroidVolume.moved(it, move) }
+    private fun moved(move: VolumeMove) {
+        if (move.to == move.from) showSoon()
+        else turn(louder = move.to > move.from, AndroidVolume.press(move.top)) { AndroidVolume.moved(it, move) }
+    }
+
+    /** Android has its media volume muted, or no more. The level stays what it was. */
+    @Volatile private var muted = false
+
+    private fun muted(now: Boolean) {
+        if (muted == now) return
+        muted = now
+        host.log(if (now) "Android has the media volume muted: the DAC is silent until that ends" else "Android's media volume is not muted any more")
+        if (!now) showSoon() // it may have stood anywhere when it was muted
+    }
+
+    /** Has Android's volume show the level once the listener is done with it, should it say something else by then. */
+    private fun showSoon() {
+        synchronized(volumeLock) { held?.showAt = nowMs() + SHOW_MS }
+    }
+
+    /** The level the listener hears, or would if Android hadn't muted it; below 0: none yet. */
+    private fun heard(h: Held): Int = if (muted) h.level else h.at
 
     /**
      * The listener wants it [louder], or quieter: [to] tells from the level it is at which one they mean.
@@ -389,10 +422,10 @@ class ExclusiveDac internal constructor(
         synchronized(volumeLock) {
             val now = _volume.value ?: return
             val h = held ?: return
-            val heard = h.level.takeIf { it >= 0 } ?: now.level
+            val heard = heard(h).takeIf { it >= 0 } ?: now.level
             val level = when {
                 !louder -> to(minOf(now.level, heard))
-                h.before >= 0 -> to(now.level)
+                !h.isNew -> to(now.level)
                 else -> minOf(to(now.level), maxOf(now.level, heard + maxOf(REACH, press + 1)))
             }
             h.showAt = nowMs() + SHOW_MS
@@ -438,12 +471,27 @@ class ExclusiveDac internal constructor(
         @Volatile var level = UsbAudioDevice.NO_LEVEL
         var target = UsbAudioDevice.NO_LEVEL
 
+        /** What the driver was last told: [level], but for a volume that is muted or on its way back from that. */
+        @Volatile var at = UsbAudioDevice.NO_LEVEL
+        var atSince = 0L
+
         /** [target] was chosen since the DAC was taken, and [level] has moved since it was last kept. */
         var chosen = false
         var unkept = false
 
         /** What was kept for this DAC before; below 0: nothing, the listener is new to it. */
         @Volatile var before = UsbAudioDevice.NO_LEVEL
+
+        /** Where the driver starts this DAC by itself, and what its levels move ([UsbAudioStream.levelScale]). */
+        @Volatile var first = UsbAudioDevice.NO_LEVEL
+        @Volatile var scale = UsbAudioDevice.SCALE_REFUSED
+
+        /**
+         * How loud this DAC gets is still to be found out: the listener has no level of it, or one no louder than it starts
+         * by itself, while it has a volume control of its own. Those that do nothing are the ones that are turned down.
+         */
+        val isNew: Boolean get() = before < 0 || scale == UsbAudioDevice.SCALE_DAC && before <= first
+
         var movedAt = 0L
 
         /** When Android's volume is to show the level, should it say something else by then; 0: not. */
@@ -577,21 +625,38 @@ class ExclusiveDac internal constructor(
         if (h.showAt != 0L && synchronized(volumeLock) { (now >= h.showAt).also { if (it) h.showAt = 0L } }) {
             host.showLevel { _volume.value?.level }
         }
+        val pace = if (h.isNew) LEVEL_UP_NEW_MS else LEVEL_UP_MS
+        val together = h.at == h.level
         if (h.target >= 0 && h.level != h.target) {
-            if (h.target > h.level && now - h.movedAt < (if (h.before < 0) LEVEL_UP_NEW_MS else LEVEL_UP_MS)) return
-            h.level = if (h.target < h.level) h.target else h.level + 1
-            h.unkept = true
-            h.stream.setLevel(h.level)
-            h.movedAt = now
-        } else if (h.unkept && now - h.movedAt > (if (h.level > h.before) KEEP_LOUDER_MS else KEEP_QUIETER_MS)) {
+            if (h.target < h.level || now - h.movedAt >= pace) {
+                h.level = if (h.target < h.level) h.target else h.level + 1
+                h.unkept = true
+                h.movedAt = now
+            }
+        } else if (h.unkept && now - h.movedAt > (if (h.level > usual(h)) KEEP_LOUDER_MS else KEEP_QUIETER_MS)) {
             h.unkept = false
             host.log("the listener has ${h.dac.name} at ${h.level} of ${DacVolume.TOP}")
             keep(h)
+        }
+        // What was muted comes back the way a level is raised.
+        val at = when {
+            muted -> 0
+            together || h.level < h.at -> h.level
+            now - h.atSince >= pace -> h.at + 1
+            else -> h.at
+        }
+        if (at != h.at) {
+            h.at = at
+            h.atSince = now
+            h.stream.setLevel(at)
         }
     }
 
     private fun levelKey(dac: AttachedDac, scale: Int) =
         dac.key + if (scale == UsbAudioDevice.SCALE_SOFTWARE) "/software" else "/dac"
+
+    /** Any more than this is louder than the listener has had it: than what they kept, or where the driver starts by itself. */
+    private fun usual(h: Held): Int = kept[levelKey(h.dac, h.stream.levelScale())] ?: h.first
 
     /** Keeps the level that is heard for the next time, unless it is louder than before and may not be meant (see the class). */
     private fun keep(h: Held) {
@@ -599,10 +664,12 @@ class ExclusiveDac internal constructor(
         val scale = h.stream.levelScale()
         val key = levelKey(h.dac, scale)
         val level = minOf(h.level, h.target)
-        val before = kept[key] ?: UsbAudioDevice.NO_LEVEL
+        val before = usual(h)
         if (level == before) return
+        // One chosen on a control that doesn't do as told is another loudness the next time.
+        if (scale == UsbAudioDevice.SCALE_REFUSED && (level > before || kept[key] == null)) return
         val lasted = h.level == h.target && nowMs() - h.movedAt > KEEP_LOUDER_MS
-        if (level > before && (scale == UsbAudioDevice.SCALE_REFUSED || !lasted)) return
+        if (level > before && !lasted) return
         kept[key] = level
         h.before = level
         // What is newest when it is written, whichever of two writes comes last.
@@ -668,7 +735,18 @@ class ExclusiveDac internal constructor(
         takeWanted(h)
         recall(h)
         // In the middle of getting louder, a new song goes on from there. With nothing chosen the driver decides, each time.
-        h.level = h.stream.start(if (h.level >= 0 && h.target >= 0) minOf(h.level, h.target) else h.target)
+        val level = if (h.level >= 0 && h.target >= 0) minOf(h.level, h.target) else h.target
+        if (level in 0 until h.level) { // turned down in this very moment: to be kept like any other
+            h.unkept = true
+            h.movedAt = nowMs()
+        }
+        val silent = muted
+        h.at = h.stream.start(if (silent) 0 else level)
+        h.atSince = nowMs()
+        // Asked only now: a start is when a DAC's control shows that it doesn't do as told.
+        h.scale = h.stream.levelScale()
+        h.first = h.stream.firstLevel()
+        h.level = if (!silent) h.at else if (level >= 0) level else h.first
         if (h.target < 0) host.log("no level was ever chosen on this DAC: it starts quiet, at ${h.level} of ${DacVolume.TOP}")
         showVolume(h)
         host.showLevel { _volume.value?.level }
@@ -896,13 +974,16 @@ class ExclusiveDac internal constructor(
      * Brings Android's own volume for the DAC down to what was heard last, once that is the volume in force: while the DAC
      * is unplugged, or Android's music goes to Bluetooth headphones, it is another one. So this is asked for whenever
      * outputs come and go, and before Android plays anything of Stash's.
+     *
+     * While Stash has the DAC, Android's volume may have become the DAC's again: then it is to show the level.
      */
     fun settle() {
-        if (owedDb == null || holds) return
+        if (holds) return showSoon()
+        if (owedDb == null) return
         synchronized(owedLock) {
             val db = owedDb ?: return
             if (!host.androidPlaysToDac()) return
-            runCatching { host.noLouderThan(db) }
+            if (!runCatching { host.noLouderThan(db) }.getOrDefault(true)) return
             owedDb = null
             left = host.step()
         }
@@ -931,6 +1012,7 @@ class ExclusiveDac internal constructor(
             }
         }
         append("\n  now: ").append(if (holds) "Stash has it, volume ${_volume.value?.level} of ${DacVolume.TOP}" else "Android has it")
+        if (holds && muted) append(", silent: Android has the media volume muted")
         refused.forEach { (what, why) -> append("\n  refused ${what.substringAfter(':', "the DAC")}: ${why.lineSequence().first()}") }
         lastFormat?.let { append("\n  last format:\n").append(it.prependIndent("    ")) }
         lastStats?.let { append("\n  last numbers: $it") }

@@ -51,9 +51,10 @@ their USB devices from the start again when the port is empty, so the next plug-
 Volume: when Stash takes the DAC, Android's slider is made to show the DAC's level (never the other way round: it may
 stand at full), and from then on the level follows what the listener does to the slider, which is put right again once
 they are done. "Quieter" never makes the DAC louder, whatever Android's volume stands at, and counts from what is heard,
-also while the level is still climbing. The level climbs 20 ms a step; on a DAC the listener has no level of yet 150 ms,
-and no further than a press beyond what is heard, so that a key held down there stops soon after it is let go. The media
-session stays an ordinary, local one: a session with a volume of its own ("remote", as for a
+also while the level is still climbing; where Android's volume has none of it left, the DAC's level is moved directly. The
+level climbs 20 ms a step; on a DAC the listener has no level of yet, or only one below where the driver starts by
+itself, 150 ms, and no further than a press beyond what is heard, so that a key held down there stops soon after it is let
+go. The media session stays an ordinary, local one: a session with a volume of its own ("remote", as for a
 Cast speaker) gets no volume keys on phones whose Android has `config_volumeAdjustmentForRemoteGroupSessions` off, such
 as the Pixel 5 (Android 14). There the level would be stuck at the quiet start.
 
@@ -71,9 +72,21 @@ its steps are other decibels than the levels. That can be long after the DAC wen
 headphones were on), so it is done whenever outputs come and go and before Stash plays through Android (`settle`). If the
 listener turns the DAC down there, Stash starts no louder than that.
 
-Android asks for confirmation above its "safe" volume. Stash puts that question once, not at every song. A DAC that has a
-microphone is kept from every app while microphone access is off in the quick settings, even after "OK" to Android's
-question: the signal path says so.
+Android also moves its media volume by itself, and none of that is the listener's "louder":
+
+- Muted (Do Not Disturb, a mute key) it reads 0, and comes back as what it was. The DAC is silent for that time and
+  then climbs back to its level. A song that takes the DAC ends a mute made with a key, for it is to be heard. Do Not
+  Disturb stays in force, and what is owed to Android's volume waits for its end.
+- Above its "safe" volume it has the listener confirm first, and makes up for the step it refused once they have. Stash
+  puts that question once, not at every song, and a move that ends on a step it was refused only has the level shown again.
+- Where the volume has become another output's meanwhile (Bluetooth headphones), the newest word counts: quieter as it
+  was meant, louder as a press at most.
+
+These rules are Android's own (`AudioService`, `SoundDoseHelper` and `ZenModeHelper` of Android 14 to 16); a phone's maker
+may have others.
+
+A DAC that has a microphone is kept from every app while microphone access is off in the quick settings, even after "OK"
+to Android's question: the signal path says so.
 
 When the phone stops finishing what is queued for the DAC (nothing comes back for 400 ms), the stream is set up again at
 the same place and level, three times a minute at most, before the DAC is given back to Android as failed.
@@ -94,7 +107,7 @@ Built like `:core:mornye`: a Gradle task runs `cargo ndk` for every ABI when an 
 
 ```
 cd core/usbaudio/rust && cargo test --locked     # the core: 126 tests on Windows, a few more on Linux
-cd core/usbaudio/jni  && cargo test --locked     # session, levels, trace, report, ring: 45 tests
+cd core/usbaudio/jni  && cargo test --locked     # session, levels, trace, report, ring: 46 tests
 ./gradlew :core:usbaudio:testDebugUnitTest       # the Kotlin wrapper: 13 tests
 ./gradlew :core:media:testDebugUnitTest --tests "com.stash.core.media.output.*"   # the player's side, against a fake DAC
 ./gradlew :app:testDebugUnitTest --tests "com.stash.app.debug.usbprobe.*"   # the probe's tone and plan

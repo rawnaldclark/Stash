@@ -76,6 +76,18 @@ class AndroidVolumeTest {
         assertThat(moved(level = 30, from = 9, to = 10, top = 15)).isEqualTo(33)
     }
 
+    /** Android would not go above its "safe" step, 9 here, and stood below the DAC; then it let go, by itself or for them. */
+    @Test fun `from far below the DAC, louder is worth where the slider is put or a press, not how far it came`() {
+        assertThat(moved(level = 32, from = 0, to = 9, top = 15)).isEqualTo(35)
+        assertThat(moved(level = 26, from = 4, to = 11, top = 15)).isEqualTo(29)
+        assertThat(moved(level = 26, from = 4, to = 13, top = 15)).isEqualTo(35) // its own step
+        assertThat(moved(level = 32, from = 9, to = 12, top = 15)).isEqualTo(32) // now it says what is heard
+        for (top in intArrayOf(15, 25, 30, 150)) for (level in 0..DacVolume.TOP) for (from in 0..top) for (to in from + 1..top) {
+            val most = maxOf(level + AndroidVolume.press(top), AndroidVolume.levelAt(to, top))
+            assertWithMessage("$from to $to of $top at level $level").that(moved(level, from, to, top)).isAtMost(most)
+        }
+    }
+
     @Test fun `out of step, quieter is at least as quiet as the slider says`() {
         assertThat(moved(level = 30, from = 9, to = 8, top = 15)).isEqualTo(21)
         assertThat(moved(level = 9, from = 12, to = 11, top = 15)).isEqualTo(6)

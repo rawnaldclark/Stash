@@ -43,20 +43,27 @@ internal object AndroidVolume {
      *
      * Where Android's volume showed the level, the level goes where the listener put it. It may be out of step: Android
      * would not take the step Stash gave it, or the level was still on its way up when they turned back. Then the level
-     * goes as far as the slider went, from where it is: up to where the slider stands could be far too loud. Quieter is at
-     * least as quiet as the slider says. The volume of another output says no more than "louder" or "quieter", one press.
+     * goes as far as the slider went, from where it is: up to where the slider stands could be far too loud. Nor does it go
+     * further than there, or than a press where the slider stands lower still: one that comes up from far below the level,
+     * because Android lets go of it, says nothing by how far it came. One that has come to show the level asks for nothing.
+     * Quieter is at least as quiet as the slider says. The volume of another output says no more than "louder" or
+     * "quieter", one press.
      */
     fun moved(level: Int, move: VolumeMove): Int {
         if (move.to <= 0) return 0
         if (move.to == move.from) return level
         val louder = move.to > move.from
         val put = levelAt(move.to, move.top)
-        val far = if (move.ofDac) maxOf(1, abs(put - levelAt(move.from, move.top))) else press(move.top)
+        val press = press(move.top)
+        val far = if (move.ofDac) maxOf(1, abs(put - levelAt(move.from, move.top))) else press
         val asFar = if (louder) (level + far).coerceAtMost(DacVolume.TOP) else (level - far).coerceAtLeast(minOf(level, 1))
+        val inStep = shows(move.from, level, move.top)
         return when {
             !move.ofDac -> asFar
-            !louder -> if (shows(move.from, level, move.top)) minOf(level, put) else minOf(asFar, put)
-            else -> if (shows(move.from, level, move.top)) maxOf(level, put) else asFar
+            !louder -> minOf(if (inStep) level else asFar, put)
+            inStep -> maxOf(level, put)
+            shows(move.to, level, move.top) -> level
+            else -> minOf(asFar, maxOf(level + press, put))
         }
     }
 }

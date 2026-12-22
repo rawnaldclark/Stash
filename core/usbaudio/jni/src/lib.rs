@@ -339,6 +339,15 @@ pub extern "system" fn Java_com_stash_core_usbaudio_UsbAudioNative_levelScale(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_stash_core_usbaudio_UsbAudioNative_firstLevel(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jint {
+    guard(&mut env, 0, |_| Ok(lock(&find(handle)?.session).first_level()? as jint))
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_stash_core_usbaudio_UsbAudioNative_levelDb(
     mut env: JNIEnv,
     _class: JClass,

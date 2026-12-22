@@ -23,6 +23,7 @@ interface UsbAudioStream : UsbAudioSink {
     fun start(level: Int): Int
     fun setLevel(level: Int)
     fun levelScale(): Int
+    fun firstLevel(): Int
     fun levelDb(level: Int): Double
     fun pause()
     fun resume()
@@ -82,6 +83,12 @@ class UsbAudioDevice private constructor(private val handle: Long) : UsbAudioStr
      * the same loudness again only on the scale it was chosen on; one chosen on [SCALE_REFUSED] must not be kept.
      */
     override fun levelScale(): Int = UsbAudioNative.levelScale(handle)
+
+    /**
+     * Where [start] starts this DAC with [NO_LEVEL]. Like the scale it may be another one after a start, which is when a
+     * DAC's own control shows that it does not do as told.
+     */
+    override fun firstLevel(): Int = UsbAudioNative.firstLevel(handle)
 
     /** How far below the DAC's full volume [level] is, in dB. */
     override fun levelDb(level: Int): Double = UsbAudioNative.levelDb(handle, level)

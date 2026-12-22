@@ -1,6 +1,7 @@
 package com.stash.core.media.output.usb
 
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -176,16 +177,32 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
         musicGoesTo()?.all { it.type in PHONE } ?: outputs().all { it.type in PHONE || it.type == AudioDeviceInfo.TYPE_TELEPHONY }
 
     @Volatile override var onVolume: ((VolumeMove) -> Unit)? = null
-
-    /** Android's media volume as last looked at or set here, and the output it was the volume of. Main thread. */
-    private var volumeSeen = -1
-    private var outputSeen: Any? = null
+    @Volatile override var onMuted: ((Boolean) -> Unit)? = null
 
     /**
-     * The step Android would not go to when Stash last asked: above its "safe" volume it has the listener confirm it
-     * first, on Samsung's phones with a dialog every time. Once is enough. Main thread.
+     * Android's media volume as last looked at or set here, and the output it was the volume of. Below 0: not known, it has
+     * been muted since the DAC was taken. Main thread, like all of these.
+     */
+    private var volumeSeen = -1
+    private var outputSeen: Any? = null
+    private var mutedSeen = false
+
+    /** What Stash changed that volume from and to the last few times; the system's word on it comes later. */
+    private val ownMoves = ArrayDeque<Pair<Int, Int>>()
+
+    private fun noteOwn(from: Int, to: Int) {
+        ownMoves += from to to
+        if (ownMoves.size > 4) ownMoves.removeFirst()
+    }
+
+    /**
+     * The lowest step Android would not go to when Stash asked: above its "safe" volume it has the listener confirm it
+     * first, on Samsung's phones with a dialog every time. Once is enough.
      */
     private var notTaken = Int.MAX_VALUE
+
+    /** The steps it refused then. A phone may go to one of them by itself once the listener has said yes. */
+    private var refused = emptySet<Int>()
 
     private val volumeMoved = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -200,38 +217,97 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
     }
 
     /**
-     * Tells [onVolume] what the listener did to Android's media volume since it was last looked at.
+     * Tells [onVolume] what the listener did to Android's media volume since it was last looked at, and [onMuted] whether
+     * it is muted.
      *
      * It is what the volume *is* that counts. The system's word on it ([from], [to]) comes late, may leave out all but the
      * last of several steps, and is sent for what Stash set as well. It is needed where the volume has become another
-     * output's meanwhile, and what was seen before says nothing about it.
+     * output's meanwhile, and what was seen before says nothing about it: then quieter is believed, and a press louder, by
+     * the newest word there is.
+     *
+     * What Android does to the volume by itself must not be taken for "louder". Two things look like it:
+     * - A muted volume (Do Not Disturb, a mute key) reads 0, and comes back as what it was. While it is muted nothing is
+     *   known to have moved. One the listener put at 0 is muted as well; if it is the DAC's, and the word on it says 0, that
+     *   is a level like any other.
+     * - Once the listener has said yes to its question about the "safe" volume, Android makes up for the step it refused.
+     *   A press of theirs that ends there is taken for that too, and the next one counts; unless it is known to be a press
+     *   ([pressed]).
      */
-    private fun look(audio: AudioManager, from: Int = -1, to: Int = -1) {
-        val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    private fun look(audio: AudioManager, from: Int = -1, to: Int = -1, pressed: Boolean = false) {
+        val stream = AudioManager.STREAM_MUSIC
+        val now = audio.getStreamVolume(stream)
+        val top = audio.getStreamMaxVolume(stream)
+        val ofDac = androidPlaysToDac()
+        val muted = now == 0 && audio.isStreamMute(stream) && !(ofDac && to == 0)
         val output = output()
-        val before = if (output == outputSeen) volumeSeen else if (to == now) from else now
-        volumeSeen = now
-        outputSeen = output
-        if (before < 0 || before == now) return
-        onVolume?.invoke(VolumeMove(before, now, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), androidPlaysToDac()))
+        val overtaken = output != outputSeen && to >= 0 && to != now
+        if (!muted && !overtaken) {
+            val believed = to == now && to - from <= maxOf(1, top / 15) && (from to to) !in ownMoves
+            val before = if (output == outputSeen) volumeSeen else if (believed) from else now
+            volumeSeen = now
+            outputSeen = output
+            if (!pressed && ofDac && before in 0 until now && now in refused) {
+                log("Android went to step $now of $top, which Stash had asked for before: the DAC stays where it is")
+                onVolume?.invoke(VolumeMove(now, now, top, ofDac))
+            } else if (before >= 0 && before != now) {
+                onVolume?.invoke(VolumeMove(before, now, top, ofDac))
+            }
+            if (ofDac && refused.any { now >= it }) { // confirmed since
+                refused = emptySet()
+                notTaken = Int.MAX_VALUE
+            }
+        }
+        // Last: what was done to the volume while it was muted counts from the level the DAC had, not from silence.
+        if (muted != mutedSeen) {
+            mutedSeen = muted
+            onMuted?.invoke(muted)
+        }
     }
 
     /** Which output the media volume is the volume of; only good for comparing. */
     private fun output(): Any = (musicGoesTo() ?: outputs()).map { it.id to it.type }.toSet()
 
-    /** Has Android's media volume say [level], and takes note, so that this isn't taken for the listener's doing. */
+    /**
+     * Has Android's media volume say [level], or as near to it as Android lets it, and takes note, so that this isn't taken
+     * for the listener's doing. A muted one is unmuted by it, but for Do Not Disturb, which lets nobody at the volume.
+     */
     private fun show(audio: AudioManager, level: Int) {
         val stream = AudioManager.STREAM_MUSIC
         val top = audio.getStreamMaxVolume(stream)
         val now = audio.getStreamVolume(stream)
+        if (now == 0 && level == 0) volumeSeen = 0
         if (AndroidVolume.shows(now, level, top)) return
-        val step = AndroidVolume.indexAt(level, top)
-        if (now >= notTaken) notTaken = Int.MAX_VALUE // confirmed since
-        if (step >= notTaken) return
+        val step = minOf(AndroidVolume.indexAt(level, top), notTaken - 1)
+        if (step == now) return
         audio.setStreamVolume(stream, step, 0)
-        volumeSeen = audio.getStreamVolume(stream)
-        if (volumeSeen < step) notTaken = step
-        log("Android's volume shows the DAC's level, $level of ${DacVolume.TOP}: $volumeSeen of $top (it was at $now)")
+        if (audio.getStreamVolume(stream) < step) goAsFar(audio, step, top)
+        val at = audio.getStreamVolume(stream)
+        if (at == 0 && step > 0 && audio.isStreamMute(stream)) return
+        volumeSeen = at
+        noteOwn(now, at)
+        log("Android's volume shows the DAC's level, $level of ${DacVolume.TOP}: $at of $top (it was at $now)")
+    }
+
+    /**
+     * Android would not go to [step]. Goes up from where it stands to the last one it takes: from the bottom the keys could
+     * not turn the DAC down. Setting that one once more makes Android forget what it refused; a phone that doesn't is
+     * dealt with in [look].
+     */
+    private fun goAsFar(audio: AudioManager, step: Int, top: Int) {
+        val stream = AudioManager.STREAM_MUSIC
+        val from = audio.getStreamVolume(stream)
+        val stride = maxOf(1, top / 15)
+        var taken = from
+        while (taken + stride < step) {
+            audio.setStreamVolume(stream, taken + stride, 0)
+            if (audio.getStreamVolume(stream) < taken + stride) break
+            taken += stride
+        }
+        if (taken == from && audio.isStreamMute(stream)) return // no step is too loud: none is taken
+        if (taken > 0) audio.setStreamVolume(stream, taken, 0) // put at 0 it would be muted
+        notTaken = minOf(taken + stride, step)
+        refused = setOf(notTaken, step)
+        log("Android wants the listener's word for a volume above $taken of $top")
     }
 
     /** Main thread, like what it hears. */
@@ -239,8 +315,13 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
         runCatching { context.unregisterReceiver(volumeMoved) } // it may not be registered
         if (!follow) return
         try {
-            volumeSeen = audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: -1
+            // A song they play is to be heard: muted by a key, or by a slider at 0, it no longer is. Only Do Not Disturb
+            // refuses, and a volume that is not the DAC's from here on may well be at 0: that says nothing about the DAC.
+            audio?.let(::unmute)
+            mutedSeen = audio?.isStreamMute(AudioManager.STREAM_MUSIC) == true
+            volumeSeen = if (mutedSeen) -1 else audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: -1
             outputSeen = output()
+            onMuted?.invoke(mutedSeen)
             // Only the system sends these.
             val filter = IntentFilter(VOLUME_CHANGED).apply { addAction(MUTE_CHANGED) }
             ContextCompat.registerReceiver(context, volumeMoved, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -249,13 +330,19 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
         }
     }
 
+    private fun unmute(audio: AudioManager) {
+        val stream = AudioManager.STREAM_MUSIC
+        runCatching { if (audio.isStreamMute(stream)) audio.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
+    }
+
     override fun showLevel(level: () -> Int?) {
         main.post {
             val audio = audio ?: return@post
             try {
                 look(audio) // a press that is not heard of yet comes first
-                // With Bluetooth headphones on, say, it is their volume.
-                if (androidPlaysToDac()) level()?.let { show(audio, it) }
+                // With Bluetooth headphones on, say, it is their volume. What the listener muted stays so.
+                if (androidPlaysToDac() && (!mutedSeen || volumeSeen < 0)) level()?.let { show(audio, it) }
+                look(audio)
             } catch (e: RuntimeException) {
                 log("Android's volume could not show the DAC's level: $e")
             }
@@ -265,31 +352,49 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
     override fun turnVolume(louder: Boolean, level: () -> Int?): Boolean {
         val audio = audio ?: return false
         return try {
-            if (audio.isVolumeFixed || !androidPlaysToDac()) return false
             look(audio)
+            if (audio.isVolumeFixed || !androidPlaysToDac()) {
+                // Another output's is left alone. But muted is muted whatever plays, and louder is then to hear it again.
+                val muted = mutedSeen
+                if (muted && louder) {
+                    unmute(audio)
+                    look(audio)
+                }
+                return muted
+            }
+            if (louder) notTaken = Int.MAX_VALUE // the listener is at the phone, and can answer
             // Out of step it could be at its end already, and the press would do nothing.
-            level()?.let { show(audio, it) }
+            if (!mutedSeen) level()?.let { show(audio, it) }
+            val before = volumeSeen
             val step = if (louder) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, step, AudioManager.FLAG_SHOW_UI)
-            look(audio)
-            true
+            look(audio, pressed = true)
+            noteOwn(before, volumeSeen)
+            // Louder is for Android to refuse. Quieter never is: at its end already, it has none left for a DAC that has.
+            louder || mutedSeen || volumeSeen < before
         } catch (e: RuntimeException) {
             log("Android's volume could not be turned: $e")
             false
         }
     }
 
+    /** Media is muted by Do Not Disturb: what its volume is can't be told, and nobody can change it. */
+    private fun silencedByMode(audio: AudioManager): Boolean = audio.isStreamMute(AudioManager.STREAM_MUSIC) &&
+        (context.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter ?: 0) >
+        NotificationManager.INTERRUPTION_FILTER_ALL
+
     override fun step(): VolumeStep? = try {
-        audio?.takeIf { androidPlaysToDac() }
+        audio?.takeIf { androidPlaysToDac() && !silencedByMode(it) }
             ?.let { VolumeStep(it.getStreamVolume(AudioManager.STREAM_MUSIC), it.getStreamMaxVolume(AudioManager.STREAM_MUSIC)) }
     } catch (e: RuntimeException) {
         log("Android's volume could not be read: $e")
         null
     }
 
-    override fun noLouderThan(db: Double) {
-        val audio = audio ?: return
+    override fun noLouderThan(db: Double): Boolean {
+        val audio = audio ?: return true
         try {
+            if (silencedByMode(audio)) return false
             val stream = AudioManager.STREAM_MUSIC
             val now = audio.getStreamVolume(stream)
             val silent = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
@@ -303,12 +408,13 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
                 else (index - top) * 60.0 / top
             var index = now
             while (index > lowest && dbAt(index) > db) index--
-            if (index == now) return
+            if (index == now) return true
             audio.setStreamVolume(stream, index, 0)
             log("the DAC was at %.0f dB: Android's volume goes from %d to %d of %d".format(db, now, audio.getStreamVolume(stream), top))
         } catch (e: RuntimeException) {
             log("Android's volume could not be turned down to $db dB: $e")
         }
+        return true
     }
 
     override fun othersPlaying(): Boolean = runCatching {
