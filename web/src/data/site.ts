@@ -8,12 +8,10 @@ export const SITE = {
   name: 'Stash',
   url: 'https://stashfm.app',
   /**
-   * The tagline, lowercase as the owner wrote it (2026-12-22; it was "Your music, your way."). The hero sets it by
+   * The tagline (2026-12-22; it was "Your music, your way."). It's also the home page's <title>. The hero sets it by
    * hand to style "infinite" (components/home/Hero.astro), so change it there too.
    */
-  tagline: 'your music is infinite with stash.',
-  /** The home page's <title>: the tagline in sentence case, so "Stash" isn't said twice. */
-  homeTitle: 'Your music is infinite with Stash',
+  tagline: 'Your music is infinite with Stash.',
   /**
    * Used for the home page's <meta name="description"> and social cards. It
    * avoids "no ads" / "no subscription", which beside the tagline read as a

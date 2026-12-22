@@ -4,14 +4,15 @@
  * Android app, and the web player in early access), Stash in a browser window with the phone in front of it, and a
  * slow ribbon of what Stash keeps in one place.
  *
- * The tagline is lowercase, as the owner wrote it (2026-12-22). "infinite" is drawn with echoes behind it, in the
+ * The tagline is the owner's (2026-12-22). "infinite" is drawn with echoes behind it, in the
  * spirit of the wordmark's shaded letters; the echoes are text-shadow, so screen readers read the word once.
  *
  * The second button has two versions, like the web player section below (WebPlayer.astro): the Worker keeps
  * the one that fits the visitor (data-if, worker/pages.js) and removes the other.
  *
- * The ribbon only names things in the README's "What it does". It scrolls with CSS alone (no script), and stands
- * still for anyone who asks for reduced motion.
+ * The ribbon lists Stash's major features, each one in the README's "What it does" (the owner's call, 2026-12-22:
+ * the big features, not screen names). Lossless stays out, as on the rest of the public page. It scrolls with CSS
+ * alone (no script), and stands still for anyone who asks for reduced motion.
  */
 import BrowserFrame from '../BrowserFrame.astro';
 import Device from '../Device.astro';
@@ -19,17 +20,18 @@ import DownloadCta from '../DownloadCta.astro';
 import Icon from '../Icon.astro';
 
 const ribbon = [
-  'liked songs',
-  'playlists',
-  'daily mixes',
-  'Daily Discover',
-  'radios',
-  'synced lyrics',
-  'offline downloads',
-  'Listen Together',
-  'shared mixes',
-  'Last.fm',
-  'ListenBrainz',
+  'Spotify + YouTube Music sync',
+  'Your own music from Google Drive, Dropbox and OneDrive',
+  'Offline downloads',
+  'Listen Together sessions',
+  'Shared mixes',
+  'Word-synced lyrics',
+  'Monthly recap and stats',
+  'Stash Mixes and radios',
+  'Cast to Chromecast and Nest',
+  '5-band EQ and crossfade',
+  'Last.fm and ListenBrainz scrobbling',
+  'Discord status',
 ];
 ---
 
@@ -43,7 +45,7 @@ const ribbon = [
     </p>
 
     <h1 id="hero-title">
-      your music is <span class="infinite">infinite</span> with&nbsp;stash.
+      Your music is <span class="infinite">infinite</span> with&nbsp;Stash.
     </h1>
 
     <div class="under">
