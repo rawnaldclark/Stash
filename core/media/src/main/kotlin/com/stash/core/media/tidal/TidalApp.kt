@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import androidx.media3.common.MediaItem
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.prefs.TidalAppPreference
@@ -99,8 +100,19 @@ class TidalApp @Inject constructor(
 
     private fun look() = TidalAppSetup(
         installed = runCatching { context.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess,
-        access = context.getSystemService(NotificationManager::class.java)?.isNotificationListenerAccessGranted(access) == true,
+        access = hasAccess(),
     )
+
+    /**
+     * Android 8.0 can't be asked about one service yet. There the setting it keeps the user's answers in says it, by app, and
+     * Stash has one such service. Later versions write that setting down only some time after the answer, so they are asked.
+     */
+    private fun hasAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            context.getSystemService(NotificationManager::class.java)?.isNotificationListenerAccessGranted(access) == true
+        } else {
+            context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+        }
 
     /** Whether [item] goes to the Tidal app: set up, a song that would stream, and not one Tidal failed to play lately. */
     internal fun wants(item: MediaItem?): Boolean {
