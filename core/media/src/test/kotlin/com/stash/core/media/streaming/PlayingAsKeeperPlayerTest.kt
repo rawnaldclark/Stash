@@ -22,6 +22,7 @@ import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.media.playTo
 import com.stash.core.media.service.toAutoMediaItem
 import com.stash.core.model.CatalogDetails
 import com.stash.core.model.CatalogDisplay
@@ -194,21 +195,8 @@ class PlayingAsKeeperPlayerTest {
         playUntil(0, 10_000, of)
     }
 
-    /**
-     * Plays [of] to [positionMs] into song [index], then lets every event that made reach the
-     * listeners (the keeper's writes included). The player is still playing, and stands still only
-     * because the clock does: it moves while the main looper is run, and not between two calls.
-     *
-     * Not `playUntilPosition`, which blocks the playback thread at the position. Once that block is
-     * let go (by the next wait), the fake clock hands out messages for both threads at once instead
-     * of one at a time, and the player plays on while the test's own thread is busy. On a slow
-     * machine it was then past the next position before that was asked for (a timeout), an event was
-     * still on its way after [settle], or the clock ran on without the playback thread ("stuck").
-     */
-    private fun playUntil(index: Int, positionMs: Long, of: ExoPlayer = player) {
-        TestPlayerRunHelper.play(of).untilPositionAtLeast(index, positionMs)
-        settle(of)
-    }
+    /** Plays [of] to [positionMs] into song [index]; every event that made, the keeper's writes included, has reached the listeners. */
+    private fun playUntil(index: Int, positionMs: Long, of: ExoPlayer = player) = playTo(of, positionMs, index)
 
     /**
      * Nothing was prepared again and the song played on: what "in place" means. No source was built,

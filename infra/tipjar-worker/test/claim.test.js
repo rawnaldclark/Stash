@@ -127,11 +127,12 @@ test("start for a Ko-fi donor: 202 {ok:true}, one code email through MAILER, a p
     assert.equal(call.body.kind, "code");
     assert.match(call.body.code, /^\d{6}$/);
     const claim = e.CLAIMS_DB.claim(h);
+    // What each field holds is checked, so the code itself is in none of them. Its six digits can still stand in a hash, by chance.
     assert.deepEqual(Object.keys(claim).sort(), ["code_hash", "email_hash", "expires_at", "tries"]);
+    assert.equal(claim.email_hash, h);
     assert.equal(claim.tries, 0);
     assert.equal(claim.code_hash, await codeHashOf(call.body.code, h, PEPPER));
     assert.ok(Math.abs(claim.expires_at - (Math.floor(Date.now() / 1000) + CLAIM_TTL_S)) <= 2);
-    assert.ok(!JSON.stringify(claim).includes(call.body.code), "the code itself is not stored");
     assert.equal([...e.ACCESS_KV.map.keys()].filter((k) => k.startsWith("claim:")).length, 0, "nothing of the claim in KV");
 });
 

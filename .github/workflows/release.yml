@@ -44,10 +44,8 @@ jobs:
       - name: Fix gradlew permission
         run: chmod +x gradlew
 
-      # Tuning's pitch engine is native code (core/media/src/main/cpp). The same NDK and CMake
-      # versions as core/media/build.gradle.kts pins: change them together.
       - name: Install NDK and CMake
-        run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+        uses: ./.github/actions/setup-ndk
 
       - name: Compile every module's unit tests
         run: ./gradlew compileDebugUnitTestKotlin --no-daemon
@@ -75,10 +73,8 @@ jobs:
       - name: Fix gradlew permission
         run: chmod +x gradlew
 
-      # Tuning's pitch engine is native code (core/media/src/main/cpp). The same NDK and CMake
-      # versions as core/media/build.gradle.kts pins: change them together.
       - name: Install NDK and CMake
-        run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+        uses: ./.github/actions/setup-ndk
 
       - name: Decode keystore from secret
         env:

@@ -22,6 +22,7 @@ import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.stash.core.media.playTo
 import com.stash.core.media.tuning.SongOnStream
 import com.stash.core.media.tuning.SongStreams
 import org.junit.After
@@ -274,8 +275,8 @@ class SongTapsPlayerTest {
         p.setMediaItems(listOf(song(1, seconds = 30), song(2), song(3)))
         p.prepare()
         p.play()
-        TestPlayerRunHelper.playUntilPosition(p, 0, 1_000)
-        // Paused, the renderer may still fill the sink with the first song: what came before the skip is at least this.
+        playTo(p, 1_000)
+        // The renderer may still fill the sink with the first song until the skip: what came before it is at least this.
         val before = heardNow().size
         p.seekTo(2, 0)
         p.play()

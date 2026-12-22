@@ -32,10 +32,8 @@ jobs:
         with:
           languages: java-kotlin, javascript-typescript, python, actions
 
-      # Tuning's pitch engine is native code (core/media/src/main/cpp). The same NDK and CMake
-      # versions as core/media/build.gradle.kts pins: change them together.
       - name: Install NDK and CMake
-        run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+        uses: ./.github/actions/setup-ndk
 
       # The autobuild runs Gradle; CodeQL does not analyse Rust, so the Mornye library is not built for it
       # (the property is read as -Pstash.mornye=skip).
