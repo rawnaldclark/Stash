@@ -67,7 +67,8 @@ No Stash account, no analytics, your logins stay encrypted on your phone. Free a
     <td width="50%" valign="top">
 
 ####  Finding new stuff
-- Daily Discover, Stash Mixes and radios
+- Daily Discover and Stash Mixes
+- Radio from songs, artists and playlists, plus live internet stations and Community sessions
 - Last.fm recommendations
 - Share songs and mixes as links, follow your friends' mixes
 
@@ -105,6 +106,16 @@ Dark, light and pure black themes. Everything optional is off until you turn it 
 </details>
 
 ---
+
+## Radio
+
+Open **Radio** in the bottom bar. Switch to **Online** mode to stream stations. **Music radio** builds a station from songs, artists or playlists. Pick one, add more if you want, then tap **Start radio**. Synced radio mixes open as playlists. **Community sessions** appears when Community and Sessions are available.
+
+In **Live radio**, tap **Name** to search for a station. With the search box empty, tap **Genre**, **Country** or **Language** to browse Radio Browser. Pick a value or type your own. Clear the search box to return to the list. You can also paste a public HTTPS audio stream under **Stream URL**. AM and FM stations are available through their internet streams. Tuning in replaces the active queue. Tap the mini player to return to Radio or the close button to stop the stream.
+
+Tap the hollow star beside a station or on the currently playing station to save it. The star turns solid white. Select **Favourites** beside the search filters to browse or search saved stations on this device, even offline. Tap a station to play it online, or tap its star again to remove it.
+
+To keep a song, tap the heart for Liked Songs or the playlist button for a new or existing playlist. For a live broadcast, tap **Find song** while it plays. Stash looks up the title supplied by the station. Check the artist, album and length before choosing a recording. Some stations send only a show name or no title, so you can enter your own search. Stash does not record or fingerprint the audio.
 
 ## Install
 
