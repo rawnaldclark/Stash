@@ -75,12 +75,13 @@ class YouTubeMusicPlaylistExport @Inject constructor(
     }
 
     /**
-     * Makes playlist [name] from [songs]. [onProgress] is told (songs looked at, of all) as matching goes; it is called from
-     * worker threads.
+     * Makes playlist [name] from [songs]. [onMade] gets the new playlist's id as soon as there is one, before most of the songs
+     * are in it. [onProgress] is told (songs looked at, of all) as matching goes; it is called from worker threads.
      */
     suspend fun export(
         name: String,
         songs: List<YouTubeExportSong>,
+        onMade: suspend (playlistId: String) -> Unit = {},
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): YouTubeMusicExportResult {
         if (!canExport()) return YouTubeMusicExportResult.NotSignedIn
@@ -98,6 +99,7 @@ class YouTubeMusicPlaylistExport @Inject constructor(
             rest = fits
         }
         val playlistId = (made as? PlaylistEdit.Done)?.playlistId ?: return YouTubeMusicExportResult.Failed
+        onMade(playlistId)
         val adding = Adding(playlistId)
         rest.chunked(CHUNK).forEach { adding.add(it) }
         val left = adding.left + videoIds.drop(MAX_PLAYLIST_SIZE).associateWith { Why.PAST_LIMIT }

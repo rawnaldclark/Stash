@@ -1,7 +1,9 @@
 package com.stash.feature.library.share
 
+import android.util.Log
 import com.stash.core.common.extensions.pluralize
 import com.stash.core.data.repository.MusicRepository
+import com.stash.core.data.youtube.ExportedYouTubePlaylists
 import com.stash.data.ytmusic.YouTubeExportMiss
 import com.stash.data.ytmusic.YouTubeExportMiss.Why
 import com.stash.data.ytmusic.YouTubeExportSong
@@ -48,10 +50,11 @@ data class YouTubeExportUiState(
 class PlaylistYouTubeExports internal constructor(
     private val youTube: YouTubeMusicPlaylistExport,
     private val musicRepository: MusicRepository,
+    private val exported: ExportedYouTubePlaylists,
     private val scope: CoroutineScope,
 ) {
-    @Inject constructor(youTube: YouTubeMusicPlaylistExport, musicRepository: MusicRepository) :
-        this(youTube, musicRepository, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    @Inject constructor(youTube: YouTubeMusicPlaylistExport, musicRepository: MusicRepository, exported: ExportedYouTubePlaylists) :
+        this(youTube, musicRepository, exported, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     private val runs = MutableStateFlow<Map<Long, YouTubeExportUiState>>(emptyMap())
 
@@ -71,13 +74,28 @@ class PlaylistYouTubeExports internal constructor(
                 val songs = musicRepository.getSongsByPlaylist(playlistId).first()
                     .map { YouTubeExportSong(it.artist, it.title, it.youtubeId, it.explicit) }
                 if (songs.isEmpty()) null
-                else youTube.export(playlistName, songs) { done, total -> progress(playlistId, done, total) }
+                else youTube.export(
+                    playlistName, songs,
+                    onMade = { remember(it, playlistId) },
+                    onProgress = { done, total -> progress(playlistId, done, total) },
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 YouTubeMusicExportResult.Failed
             }
             runs.update { it + (playlistId to stateFor(result)) }
+        }
+    }
+
+    /** Keeps the sync from bringing the new playlist back as a double. When that fails, the export still goes on. */
+    private suspend fun remember(youTubeId: String, playlistId: Long) {
+        try {
+            exported.remember(youTubeId, playlistId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("YTMusicExport", "couldn't remember the new playlist: ${e.javaClass.simpleName}")
         }
     }
 
