@@ -13,9 +13,11 @@ import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.prefs.TidalAppPreference
 import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
 import com.stash.core.media.streaming.ConnectivityMonitor
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,12 +35,20 @@ import org.robolectric.annotation.Config
 class TidalAppTest {
     private val context = RuntimeEnvironment.getApplication()
     private val service = ComponentName(context, TidalAccessService::class.java)
+    private val streaming = mockk<StreamingPreference> {
+        coEvery { current() } returns true
+        every { streamOnCellular } returns flowOf(false)
+    }
+    private val connectivity = mockk<ConnectivityMonitor> {
+        every { isConnected() } returns true
+        every { isCellular() } returns false
+    }
 
     private fun tidalApp() = TidalApp(
         context = context,
         preference = mockk<TidalAppPreference> { every { enabled } returns flowOf(true) },
-        streaming = mockk<StreamingPreference>(),
-        connectivity = mockk<ConnectivityMonitor>(),
+        streaming = streaming,
+        connectivity = connectivity,
         diagnostics = PlaybackDiagnosticsLog(),
     )
 
@@ -94,5 +104,14 @@ class TidalAppTest {
 
         assertThat(app.setup.value.access).isTrue()
         assertThat(listed()).isTrue()
+    }
+
+    @Test fun `Offline keeps every song from Tidal, however good the connection`() = runTest {
+        val app = tidalApp()
+        assertThat(app.mayStream()).isTrue()
+
+        coEvery { streaming.current() } returns false
+
+        assertThat(app.mayStream()).isFalse()
     }
 }

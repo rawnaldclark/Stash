@@ -151,9 +151,9 @@ class TidalApp @Inject constructor(
         return now < restUntilMs || now < (missing[mediaId] ?: 0L)
     }
 
-    /** Streaming is allowed now: online, and not on mobile data the user keeps Stash off. */
+    /** Streaming is allowed now: not in Offline, online, and not on mobile data the user keeps Stash off. */
     internal suspend fun mayStream(): Boolean =
-        connectivity.isConnected() && (!connectivity.isCellular() || streaming.streamOnCellular.first())
+        streaming.current() && connectivity.isConnected() && (!connectivity.isCellular() || streaming.streamOnCellular.first())
 
     internal fun mediaFor(item: MediaItem, contentId: String): CastMedia? {
         if (!wants(item)) return null
