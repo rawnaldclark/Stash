@@ -187,19 +187,30 @@ strong {
   overflow-x: clip;
 }
 
-/* Section heading: a heavy rule with a short label under it, then the title and intro. */
+/*
+ * Section heading: a heavy rule with a short label under it, then the title and intro. The label opens with the
+ * small purple square that also splits the hero's ribbon: the page's one recurring mark.
+ */
 .overline {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 20px;
   padding-top: 14px;
   border-top: 2px solid var(--rule-strong);
-  color: var(--text-2);
+  color: var(--text);
   font-family: var(--font-body);
   font-size: 0.9375rem;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.4;
+}
+
+.overline::before {
+  content: '';
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--square, var(--purple));
 }
 
 .overline .icon {
@@ -261,7 +272,27 @@ strong {
   }
 }
 
-/* ---------- Dark bands ---------- */
+/* ---------- Colour bands ---------- */
+
+/* A full-width field of the app's purple. White text on StashPurpleDark is 5.7:1. */
+.band-purple {
+  --text: #ffffff;
+  --text-2: rgb(255 255 255 / 0.86);
+  --text-3: rgb(255 255 255 / 0.6);
+  --link: #ffffff;
+  --rule: rgb(255 255 255 / 0.28);
+  --rule-strong: #ffffff;
+  --square: var(--cyan-light);
+  --focus-ring: #ffffff;
+  background: var(--purple-dark);
+  color: var(--text);
+}
+
+/* The app's lavender, for a quieter band. */
+.band-lavender {
+  background: var(--bg-2);
+}
+
 
 /* The app's dark theme, for a few full-width bands. Everything inside picks up the dark roles. */
 .band-dark {

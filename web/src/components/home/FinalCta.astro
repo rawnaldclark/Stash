@@ -1,42 +1,62 @@
 ---
 /**
- * The closing call to action, on a dark band: the icon logo, the tagline again, and the two buttons.
+ * The closing call to action, on a dark band: the icon logo, the tagline again (set by hand to echo "infinite" as
+ * the hero does, still; the words are SITE.tagline's), and the two buttons.
  *
  * The icon is AppMark.astro, the one place to swap the logo (a new mark from the wordmark's S is in the works).
  * It sits still; the old version spun the record.
  */
 import AppMark from '../AppMark.astro';
 import DownloadCta from '../DownloadCta.astro';
-import { SITE } from '../../data/site';
 ---
 
 <section class="section final band-dark" aria-labelledby="final-title">
-  <div class="container layout">
-    <div class="copy">
-      <AppMark size={72} class="mark" />
-      <h2 id="final-title" class="section-title">{SITE.tagline}</h2>
+  <div class="container">
+    <AppMark size={72} class="mark" />
+    <h2 id="final-title" class="section-title">Your music is <span class="infinite">infinite</span> with&nbsp;Stash.</h2>
+    <div class="row">
       <p class="section-intro">
         Free, with no Stash account to make. Install Stash, connect Spotify or YouTube Music, and pick what to
         sync.
       </p>
+      <DownloadCta align="start" />
     </div>
-    <DownloadCta align="start" />
   </div>
 </section>
 
 <style>
   .final {
-    margin-top: clamp(40px, 6vw, 80px);
+    margin-top: 0;
   }
 
-  .layout {
+  .infinite {
+    text-shadow:
+      0.035em 0.035em 0 rgb(139 92 246 / 0.55),
+      0.07em 0.07em 0 rgb(124 58 237 / 0.38),
+      0.105em 0.105em 0 rgb(124 58 237 / 0.24),
+      0.14em 0.14em 0 rgb(124 58 237 / 0.13),
+      0.175em 0.175em 0 rgb(124 58 237 / 0.06);
+  }
+
+  .row {
     display: grid;
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    gap: 40px clamp(32px, 6vw, 96px);
-    align-items: end;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 32px clamp(32px, 6vw, 96px);
+    align-items: start;
+    margin-top: clamp(32px, 4vw, 48px);
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
   }
 
-  .copy :global(.mark) {
+  .row .section-intro {
+    margin-top: 0;
+  }
+
+  .row :global(.cta) {
+    justify-self: end;
+  }
+
+  .final :global(.mark) {
     width: 72px;
     height: 72px;
     margin-bottom: 32px;
@@ -44,19 +64,24 @@ import { SITE } from '../../data/site';
 
   .section-title {
     color: #fff;
-    font-size: clamp(2.5rem, 1.2rem + 5vw, 5.5rem);
+    max-width: 11.5em;
+    font-size: clamp(2.5rem, 1rem + 6.4vw, 6.5rem);
     letter-spacing: -0.05em;
     line-height: 0.95;
   }
 
   @media (max-width: 860px) {
-    .layout {
+    .row {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .row :global(.cta) {
+      justify-self: start;
     }
   }
 
   @media (max-width: 360px) {
-    .layout :global(.cta .download) {
+    .final :global(.cta .download) {
       padding-inline: 16px;
       font-size: 1rem;
     }

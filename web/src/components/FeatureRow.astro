@@ -91,7 +91,9 @@ const { id, icon, overline, title, screens, theme = 'light', reverse = false } =
   }
 
   .body :global(.checks strong) {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     color: var(--text);
     font-family: var(--font-display);
     font-size: 1.125rem;
@@ -99,8 +101,16 @@ const { id, icon, overline, title, screens, theme = 'light', reverse = false } =
     letter-spacing: -0.01em;
   }
 
+  .body :global(.checks strong)::before {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    background: var(--purple);
+  }
+
   .media {
-    --device-width: clamp(220px, 20vw, 280px);
+    --device-width: clamp(232px, 22vw, 300px);
     position: relative;
     display: grid;
     place-items: center;
@@ -110,12 +120,21 @@ const { id, icon, overline, title, screens, theme = 'light', reverse = false } =
     overflow: hidden;
   }
 
+  /* A solid lavender a step deeper than the page's, with a block of purple behind the phones. */
   .media-light {
-    background: var(--bg-2);
+    background:
+      linear-gradient(var(--purple-light), var(--purple-light)) no-repeat right 0 bottom 0 / 38% 44%,
+      #e9e0fd;
+  }
+
+  .reverse .media-light {
+    background-position: left 0 bottom 0, 0 0;
   }
 
   .media-dark {
-    background: var(--ink);
+    background:
+      linear-gradient(var(--purple-dark), var(--purple-dark)) no-repeat left 0 top 0 / 38% 44%,
+      var(--ink);
   }
 
   .media > :global(*) {

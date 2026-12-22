@@ -5,7 +5,8 @@
  * slow ribbon of what Stash keeps in one place.
  *
  * The tagline is the owner's (2026-12-22). "infinite" is drawn with echoes behind it, in the
- * spirit of the wordmark's shaded letters; the echoes are text-shadow, so screen readers read the word once.
+ * spirit of the wordmark's shaded letters; the echoes are text-shadow, so screen readers read the word once. They fan
+ * out from behind the word once, as the page opens (not for reduced motion).
  *
  * The second button has two versions, like the web player section below (WebPlayer.astro): the Worker keeps
  * the one that fits the visitor (data-if, worker/pages.js) and removes the other.
@@ -138,6 +139,23 @@ const ribbon = [
       0.105em 0.105em 0 rgb(124 58 237 / 0.24),
       0.14em 0.14em 0 rgb(124 58 237 / 0.13),
       0.175em 0.175em 0 rgb(124 58 237 / 0.06);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .infinite {
+      animation: echo 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) 0.25s both;
+    }
+  }
+
+  @keyframes echo {
+    from {
+      text-shadow:
+        0 0 0 rgb(139 92 246 / 0),
+        0 0 0 rgb(124 58 237 / 0),
+        0 0 0 rgb(124 58 237 / 0),
+        0 0 0 rgb(124 58 237 / 0),
+        0 0 0 rgb(124 58 237 / 0);
+    }
   }
 
   .under {

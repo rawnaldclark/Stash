@@ -45,7 +45,7 @@ const playback = ['5-band equalizer with presets', 'Bass boost', 'Crossfade', 'L
     font-weight: 500;
   }
 
-  .chips li + li::before {
+  .chips li:not(:last-child)::after {
     content: '/';
     margin-inline: 10px;
     color: var(--text-3);
