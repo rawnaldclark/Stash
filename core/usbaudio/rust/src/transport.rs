@@ -157,6 +157,15 @@ pub fn get_exact<T: UsbTransport + ?Sized>(t: &mut T, setup: Setup, data: &mut [
     if n == data.len() { Ok(()) } else { Err(TransportError::ShortReply) }
 }
 
+/// Sends a request once more when the first came to nothing: a DAC that is busy with itself leaves one unanswered now
+/// and then, and answers the next. (A JadeAudio JA11 was seen to, on a question about its clock.)
+pub fn twice<R>(mut request: impl FnMut() -> Result<R, TransportError>) -> Result<R, TransportError> {
+    match request() {
+        Err(e) if e != TransportError::Disconnected => request(),
+        answer => answer,
+    }
+}
+
 /// A SET request.
 pub fn set<T: UsbTransport + ?Sized>(t: &mut T, setup: Setup, data: &[u8]) -> Result<(), TransportError> {
     t.control_out(setup, data, CONTROL_TIMEOUT).map(|_| ())

@@ -18,7 +18,9 @@ use crate::error::{Error, Result, TransportError};
 use crate::format::{self, Candidate, ClockEntry, ClockTable, Offered, Preferences, SourceFormat};
 use crate::pcm::{Packer, SoftwareGain};
 use crate::schedule::{Feedback, PacketSchedule};
-use crate::transport::{CONTROL_TIMEOUT, IsoCompletion, Setup, Speed, TransferStatus, UsbTransport, request_type, set};
+use crate::transport::{
+    CONTROL_TIMEOUT, IsoCompletion, Setup, Speed, TransferStatus, UsbTransport, get_exact, request_type, set, twice,
+};
 use crate::volume::{self, HardwareVolume, SafetyFacts, StartVolume, VolumeTarget, VolumeTopology};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -175,6 +177,11 @@ struct Active {
     wire_buf: Vec<u8>,
     source_buf: Vec<u8>,
     in_flight: VecDeque<InFlight>,
+    /// A flush had to cancel transfers. They keep their place in the host's ring until new ones have gone through, and
+    /// a full queue behind them is too long for it: the setting has to be selected again first.
+    cancelled: bool,
+    /// The mutes on the way to the outputs: the request that reads each, and the one that sets it.
+    mutes: Vec<(Setup, Setup)>,
     /// When an audio transfer last came back, or the first of a new queue was sent.
     sign_of_life: Instant,
     feedback_pending: bool,
@@ -217,6 +224,9 @@ pub struct UsbOutput<T: UsbTransport> {
     /// and whether this output has set any volume since.
     found_volume: Vec<(Setup, i16)>,
     volume_set: bool,
+    /// The mutes looked at so far (the requests that read them), and those that were on (the requests that set them).
+    seen_mutes: Vec<Setup>,
+    found_mutes: Vec<Setup>,
     /// The volume control on the way to the DAC's output as this output knows it: its range, or why it is not used.
     /// Asked for once. A request that fails when a later song changes the format must not change what the listener's
     /// levels stand for: the control would stay where it is and the software gain start all over.
@@ -281,6 +291,8 @@ impl<T: UsbTransport> UsbOutput<T> {
             next_tag: 1,
             found_volume: Vec::new(),
             volume_set: false,
+            seen_mutes: Vec::new(),
+            found_mutes: Vec::new(),
             known_volume: None,
             put_back: PutBack::No,
             closed: false,
@@ -420,6 +432,7 @@ impl<T: UsbTransport> UsbOutput<T> {
 
         // The same setting at the same rate: only the packing changes.
         if let Some(active) = self.active.as_mut()
+            && !active.cancelled
             && active.format.source.sample_rate == source.sample_rate
             && Some((candidates[0].interface, candidates[0].alt_setting)) == keep
         {
@@ -437,7 +450,15 @@ impl<T: UsbTransport> UsbOutput<T> {
 
         self.stop()?;
         let mut first_error = None;
+        // A UAC2 clock is set before any setting is selected: what it refuses, or leaves unanswered, for one of them it
+        // would for the others on it, a second or two each time.
+        let mut failed_clocks = Vec::new();
         for candidate in candidates {
+            let clock = (candidate.control_interface, candidate.terminal_clock);
+            if failed_clocks.contains(&clock) {
+                continue;
+            }
+            let has_clock = candidate.version == UacVersion::V2;
             match self.activate(source, candidate) {
                 Ok(active) => {
                     self.active = Some(active);
@@ -447,7 +468,12 @@ impl<T: UsbTransport> UsbOutput<T> {
                 Err(Error::Transport(TransportError::Disconnected)) => {
                     return Err(TransportError::Disconnected.into());
                 }
-                Err(e) => first_error = first_error.or(Some(e)),
+                Err(e) => {
+                    if has_clock && matches!(e, Error::Clock(_)) {
+                        failed_clocks.push(clock);
+                    }
+                    first_error = first_error.or(Some(e));
+                }
             }
         }
         Err(first_error.expect("choose returns at least one candidate"))
@@ -512,9 +538,13 @@ impl<T: UsbTransport> UsbOutput<T> {
                 }
             }
         }
+        let mutes =
+            topology.mutes.iter().map(|(unit, channel)| volume::mute_requests(function, *unit, *channel)).collect();
         let queue = Queue::new(&self.options, setting.interval.micros());
         let transfer_frames = queue.packets_per_transfer * setting.capacity_frames as usize;
         Ok(Active {
+            cancelled: false,
+            mutes,
             wire_buf: vec![0; transfer_frames * setting.wire.frame_bytes()],
             source_buf: vec![0; transfer_frames * source.layout().frame_bytes()],
             lengths: Vec::with_capacity(queue.packets_per_transfer),
@@ -622,6 +652,31 @@ impl<T: UsbTransport> UsbOutput<T> {
         }
     }
 
+    /// Lifts the mutes that are on along the way to the DAC's outputs. Some DACs wait for the host to do it, Android does
+    /// not, and a song nobody hears looks like a fault. Each is looked at once: one put on later, with a button on the
+    /// DAC, is the listener's. One that can't be read or lifted is no reason not to play.
+    fn lift_mutes(&mut self) -> Result<()> {
+        let mutes = self.active.as_ref().map(|a| a.mutes.clone()).unwrap_or_default();
+        for (read, write) in mutes {
+            if self.seen_mutes.contains(&read) {
+                continue;
+            }
+            self.seen_mutes.push(read);
+            let mut on = [0u8];
+            let answer = get_exact(&mut self.transport, read, &mut on);
+            if answer == Err(TransportError::Disconnected) {
+                return Err(TransportError::Disconnected.into());
+            }
+            if answer.is_ok() && on[0] != 0 {
+                self.found_mutes.push(write);
+                if twice(|| set(&mut self.transport, write, &[0])) == Err(TransportError::Disconnected) {
+                    return Err(TransportError::Disconnected.into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn set_hardware_mute(&mut self, mute: bool) -> Result<()> {
         let active = self.active.as_mut().ok_or(Error::State("the output is not configured"))?;
         match active.volume.as_mut() {
@@ -675,6 +730,8 @@ impl<T: UsbTransport> UsbOutput<T> {
             StartVolume::Software { gain_db } => gain_db,
             StartVolume::FullScale { .. } => 0.0,
         };
+        self.lift_mutes()?; // now that the level is set
+        let active = self.active.as_mut().expect("as above");
         active.gain_db = gain_db;
         active.fade_in(self.options.ramp_ms);
         active.playing = true;
@@ -725,10 +782,14 @@ impl<T: UsbTransport> UsbOutput<T> {
 
     /// Queues transfers until [`OutputOptions::transfers_in_flight`] are on the endpoint, then collects finished
     /// ones, waiting up to `wait` when none has finished yet. [`Error::Stalled`]: none has for
-    /// [`OutputOptions::stall_ms`]; after [`Self::stop`] the stream can be configured again.
+    /// [`OutputOptions::stall_ms`], or [`Self::flush`] had to cancel some; after [`Self::stop`] the stream can be
+    /// configured again.
     pub fn pump(&mut self, source: &mut dyn PcmSource, wait: Duration) -> Result<Pumped> {
         let Self { transport, active, stats, options, next_tag, put_back, .. } = self;
         let active = active.as_mut().ok_or(Error::State("the output is not configured"))?;
+        if active.cancelled {
+            return Err(Error::Stalled("what was queued did not play out and was cancelled".into()));
+        }
         let endpoint = active.format.setting.endpoint.address;
         let wire_frame = active.format.setting.wire.frame_bytes();
         let source_frame = active.format.source.layout().frame_bytes();
@@ -838,10 +899,11 @@ impl<T: UsbTransport> UsbOutput<T> {
     /// Empties the endpoint's queue (a seek, or a stop): nothing more is sent, and what is queued plays out, which takes
     /// a few tens of milliseconds. Only what has not played by then, on an endpoint that no longer runs, is cancelled.
     /// Cancelled transfers keep their place in the host controller's ring for a while, and a queue filled up again
-    /// right behind them can be too long for it (see [`MAX_PACKETS_QUEUED`]).
+    /// right behind them can be too long for it (see [`MAX_PACKETS_QUEUED`]): then the stream has to be set up again,
+    /// which [`Self::configure`] does.
     ///
     /// Returns the frames of the song that were taken from the source and not played. The output goes on sending as
-    /// before on the next [`Self::pump`].
+    /// before on the next [`Self::pump`], unless something had to be cancelled ([`Error::Stalled`]).
     pub fn flush(&mut self) -> Result<u64> {
         let Self { transport, active, stats, .. } = self;
         let Some(active) = active.as_mut() else { return Ok(0) };
@@ -865,7 +927,8 @@ impl<T: UsbTransport> UsbOutput<T> {
             if gone { Err(TransportError::Disconnected.into()) } else { Ok(()) }
         };
         collect(transport, queued + Duration::from_millis(50))?;
-        if transport.pending() > 0 {
+        let cancelled = transport.pending() > 0;
+        if cancelled {
             transport.cancel_all()?;
             // The host confirms a cancelled transfer within a frame or two; a second is a dead device.
             collect(transport, Duration::from_secs(1))?;
@@ -873,6 +936,7 @@ impl<T: UsbTransport> UsbOutput<T> {
         if transport.pending() > 0 {
             return Err(Error::Stream("the host did not return the cancelled transfers".into()));
         }
+        active.cancelled |= cancelled;
         active.in_flight.clear();
         stats.frames_discarded += active.filled_frames as u64;
         active.filled_frames = 0;
@@ -914,6 +978,9 @@ impl<T: UsbTransport> UsbOutput<T> {
         self.closed = true;
         let stopped = self.stop();
         self.active = None;
+        for mute in &self.found_mutes {
+            let _ = set(&mut self.transport, *mute, &[1]);
+        }
         // With the stream still open the level found could be heard with the song on it: then it stays quiet.
         if stopped.is_ok() && self.volume_set {
             self.put_volume_back();

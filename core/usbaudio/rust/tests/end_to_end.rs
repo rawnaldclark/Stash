@@ -422,6 +422,40 @@ fn a_flush_cancels_only_what_the_host_does_not_finish_any_more() {
     assert_eq!(after.frames_played + after.frames_discarded, source.position as u64 / 4);
     assert_eq!(output.transport().received(OUT).len() as u64, after.frames_played * 4);
     assert!(output.transport().events.contains(&Event::CancelAll));
+
+    // What was cancelled is still in the host's ring: nothing is queued behind it, although the host would take it.
+    output.transport_mut().stuck = false;
+    let error = output.pump(&mut source, NO_WAIT).unwrap_err();
+    assert!(matches!(error, Error::Stalled(_)), "{error:?}");
+    assert_eq!(output.transport().queued(), (0, 0));
+    // The same format again is a new stream then: a new queue on the endpoint, and it plays on.
+    let done = output.transport().events.len();
+    output.configure(song(48000, 16, 2)).unwrap();
+    let alts = |events: &[Event]| -> Vec<u8> {
+        events.iter().filter_map(|e| if let Event::SetAlt { alt, .. } = e { Some(*alt) } else { None }).collect()
+    };
+    let selected = alts(&output.transport().events[done..]);
+    assert!(selected.starts_with(&[0]) && selected.ends_with(&[1]), "{selected:?}");
+    output.start(QUIET).unwrap();
+    output.transport_mut().completions_per_reap = usize::MAX;
+    let rest = source.remaining() as u64 / 4;
+    play_out(&mut output, &mut source);
+    assert_eq!(output.stats().frames_played, rest);
+}
+
+#[test]
+fn a_flush_that_played_out_leaves_the_stream_as_it_is() {
+    let mut output = uac2(no_ramp());
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let mut source = MemorySource::new(song_bytes(48000 * 4));
+    output.pump(&mut source, NO_WAIT).unwrap();
+    output.flush().unwrap();
+    let done = output.transport().events.len();
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.pump(&mut source, NO_WAIT).unwrap();
+    let events = &output.transport().events[done..];
+    assert!(!events.iter().any(|e| matches!(e, Event::SetAlt { .. } | Event::ControlOut(..))), "{events:?}");
 }
 
 #[test]
@@ -1070,6 +1104,149 @@ fn a_volume_request_refused_once_is_asked_again() {
             assert!(output.transport().stall_once.is_empty(), "the refusals were met");
             assert_eq!(output.safety().unwrap().range_db, Some((-127.0, 0.0)), "{refused:x?} refused {times} times");
         }
+    }
+}
+
+#[test]
+fn a_volume_request_left_unanswered_is_asked_again_once_before_the_music_and_not_during_it() {
+    for unanswered in [GET_RANGE, GET_LEVEL] {
+        let mut output = uac2(no_ramp());
+        output.transport_mut().silent_once = vec![unanswered];
+        output.configure(song(44100, 16, 2)).unwrap();
+        assert!(output.transport().silent_once.is_empty());
+        assert!(output.hardware_volume().is_some(), "{unanswered:x?}");
+
+        // Twice is a DAC that doesn't answer.
+        let mut output = uac2(no_ramp());
+        output.transport_mut().silent_once = vec![unanswered; 3];
+        output.configure(song(44100, 16, 2)).unwrap();
+        assert_eq!(output.transport().silent_once.len(), 1);
+        assert!(output.hardware_volume().is_none());
+    }
+    let mut output = uac2(no_ramp());
+    output.configure(song(44100, 16, 2)).unwrap();
+    output.transport_mut().silent_once = vec![GET_LEVEL; 2];
+    assert!(matches!(output.set_hardware_volume(-30 * 256), Err(Error::Volume(_))));
+    assert_eq!(output.transport().silent_once.len(), 1, "a second of silence, not two");
+}
+
+#[test]
+fn a_question_about_the_rate_left_unanswered_once_costs_nothing() {
+    // The clock's rates, its present rate, a new one; the last is asked for in every configure().
+    for unanswered in [(0xa1, 0x02, 0x0100), (0xa1, 0x01, 0x0100), (0x21, 0x01, 0x0100)] {
+        let mut output = uac2(no_ramp());
+        output.transport_mut().silent_once = vec![unanswered];
+        let format = output.configure(song(44100, 16, 2)).unwrap().clone();
+        assert_eq!(format.rate_check, RateCheck::Confirmed);
+        assert!(output.transport().silent_once.is_empty(), "{unanswered:x?}");
+        assert_eq!(output.transport().clock_rate(41), 44100);
+        assert_eq!(output.clocks().entries()[0].rates.as_ref().unwrap().discrete(), ALL_RATES);
+    }
+    // UAC1 sets it on the endpoint.
+    let mut output = uac1();
+    output.transport_mut().silent_once = vec![(0x22, 0x01, 0x0100)];
+    output.configure(song(44100, 16, 2)).unwrap();
+    assert_eq!(output.transport().endpoint_rate(OUT), Some(44100));
+    // Twice is an error, and the DAC's other settings, on the same clock, are not tried for it.
+    let mut output = uac2(no_ramp());
+    output.transport_mut().silent_once = vec![(0x21, 0x01, 0x0100); 2];
+    assert!(matches!(output.configure(song(44100, 16, 2)), Err(Error::Clock(_))));
+}
+
+/// The same DAC with its clock source or its volume unit described differently: `find` is the descriptor's start.
+fn uac2_with(find: &[u8], at: usize, value: u8) -> UsbOutput<FakeDevice> {
+    let mut raw = uac2_dac(true);
+    let start = raw.windows(find.len()).position(|w| w == find).expect("the descriptor");
+    raw[start + at] = value;
+    UsbOutput::open(FakeDevice::new(&raw).with_clock(41, &ALL_RATES, 48000), &raw, no_ramp()).unwrap()
+}
+
+#[test]
+fn only_a_clock_from_outside_is_asked_whether_it_is_valid() {
+    let is_valid = |e: &Event| matches!(e, Event::ControlIn(s) if s.value == 0x0200 && s.index == 41 << 8);
+    // This DAC's clock is its own: whatever it would say about itself, it plays.
+    let mut output = uac2(no_ramp());
+    output.transport_mut().clock_mut(41).valid = false;
+    output.configure(song(44100, 16, 2)).unwrap();
+    assert!(!output.transport().events.iter().any(is_valid));
+    // The same clock as an external one (a digital input): with no signal on it nothing would be heard.
+    let mut output = uac2_with(&[0x24, 0x0a, 41], 3, 0);
+    output.transport_mut().clock_mut(41).valid = false;
+    let error = output.configure(song(44100, 16, 2)).unwrap_err();
+    assert!(matches!(&error, Error::Clock(m) if m.contains("not valid")), "{error:?}");
+    output.transport_mut().clock_mut(41).valid = true;
+    output.configure(song(44100, 16, 2)).unwrap();
+    assert!(output.transport().events.iter().any(is_valid));
+}
+
+const SET_MUTE: (u8, u8, u16) = (0x21, 0x01, 0x0100);
+
+#[test]
+fn a_dac_found_muted_is_heard_once_its_level_is_set_and_muted_again_when_it_goes_back() {
+    let mut output = uac2(no_ramp());
+    output.transport_mut().volume_mut(10, 0).muted = true;
+    output.configure(song(44100, 16, 2)).unwrap();
+    assert!(output.transport().volume(10, 0).muted, "not before the level is set");
+    output.start(QUIET).unwrap();
+    assert!(!output.transport().volume(10, 0).muted);
+    let sent = |output: &UsbOutput<FakeDevice>, value: u16| {
+        let events = output.transport().events.iter();
+        events.enumerate().filter(|(_, e)| matches!(e, Event::ControlOut(s, _) if s.value == value)).map(|(i, _)| i).collect::<Vec<_>>()
+    };
+    let (levels, mutes) = (sent(&output, 0x0200), sent(&output, 0x0100));
+    assert_eq!((levels.len(), mutes.len()), (1, 2), "the rate's request has the mute's value, on the clock");
+    assert!(levels[0] < mutes[1]);
+
+    // Muted with a button on the DAC since: that is the listener's.
+    output.transport_mut().volume_mut(10, 0).muted = true;
+    output.configure(song(96000, 24, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    assert!(output.transport().volume(10, 0).muted);
+    output.transport_mut().volume_mut(10, 0).muted = false;
+    output.close();
+    assert!(output.transport().volume(10, 0).muted, "as it was found");
+    assert_eq!(output.transport().volume(10, 0).current, 0);
+}
+
+#[test]
+fn a_mute_is_lifted_without_a_volume_control_too_and_one_that_was_off_is_left_alone() {
+    // The unit can mute, and that is all it can.
+    let mut output = uac2_with(&[0x24, 6, 10], 4, 0x03);
+    output.transport_mut().volume_mut(10, 0).muted = true;
+    output.configure(song(44100, 16, 2)).unwrap();
+    assert!(output.hardware_volume().is_none());
+    output.start(StartVolume::Software { gain_db: -30.0 }).unwrap();
+    assert!(!output.transport().volume(10, 0).muted);
+
+    // The mute of a UAC1 dongle is the master channel's, the volume the channels'.
+    let mut output = uac1();
+    output.transport_mut().volume_mut(2, 0).muted = true;
+    output.configure(song(44100, 16, 2)).unwrap();
+    output.start(output.first_start().unwrap()).unwrap();
+    assert!(!output.transport().volume(2, 0).muted);
+
+    let mut output = uac1();
+    output.configure(song(44100, 16, 2)).unwrap();
+    output.start(output.first_start().unwrap()).unwrap();
+    output.close();
+    let on_the_unit = |e: &&Event| matches!(e, Event::ControlOut(s, _) if s.value >> 8 == 1 && s.index == 2 << 8);
+    assert_eq!(output.transport().events.iter().filter(on_the_unit).count(), 0);
+}
+
+#[test]
+fn a_mute_that_cannot_be_read_or_lifted_is_no_reason_not_to_play() {
+    for silent in [vec![(0xa1, 0x01, 0x0100); 9], vec![SET_MUTE; 9]] {
+        let mut output = uac2(no_ramp());
+        output.transport_mut().volume_mut(10, 0).muted = true;
+        output.configure(song(48000, 16, 2)).unwrap(); // at 48 kHz already: the clock is not set
+        output.transport_mut().silent_once = silent;
+        output.start(QUIET).unwrap();
+        let mut source = MemorySource::new(song_bytes(4800 * 4));
+        play_out(&mut output, &mut source);
+        assert_eq!(output.stats().frames_played, 4800);
+        output.transport_mut().silent_once.clear();
+        output.close();
+        assert!(output.transport().volume(10, 0).muted);
     }
 }
 

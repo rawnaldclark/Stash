@@ -12,7 +12,7 @@
 
 use crate::descriptor::{AudioFunction, ControlAccess, Entity, UacVersion};
 use crate::error::{Error, Result, TransportError};
-use crate::transport::{Setup, UsbTransport, get_exact, request_type, set};
+use crate::transport::{Setup, UsbTransport, get_exact, request_type, set, twice};
 
 /// UAC2 request codes (A.14) and UAC1 ones (A.9).
 pub mod request {
@@ -135,7 +135,7 @@ fn get_cur<T: UsbTransport + ?Sized>(
         value: control << 8,
         index: entity_index(function, entity),
     };
-    get_exact(t, setup, data)
+    twice(|| get_exact(t, setup, data))
 }
 
 /// The rate a UAC2 clock source says it is at right now. Reads only: safe while a stream is open.
@@ -237,14 +237,14 @@ pub fn query<T: UsbTransport + ?Sized>(t: &mut T, function: &AudioFunction, sour
     };
     // The count first, then the whole list: a device may stall a request for more than it has.
     let mut count = [0u8; 2];
-    let ranges = match get_exact(t, setup, &mut count) {
+    let ranges = match twice(|| get_exact(t, setup, &mut count)) {
         Ok(()) => {
             let count = u16::from_le_bytes(count) as usize;
             if count == 0 || count > MAX_SUBRANGES {
                 Vec::new()
             } else {
                 let mut reply = vec![0u8; 2 + 12 * count];
-                match get_exact(t, setup, &mut reply) {
+                match twice(|| get_exact(t, setup, &mut reply)) {
                     Ok(()) => parse_ranges(&reply),
                     Err(_) => Vec::new(),
                 }
@@ -298,7 +298,7 @@ pub fn set_uac2<T: UsbTransport + ?Sized>(
             value: SAMPLING_FREQUENCY << 8,
             index: entity_index(function, source),
         };
-        set(t, setup, &rate.to_le_bytes())
+        twice(|| set(t, setup, &rate.to_le_bytes()))
             .map_err(|e| Error::Clock(format!("clock source {source} refused {rate} Hz: {e}")))?;
     }
     match read(t) {
@@ -308,8 +308,10 @@ pub fn set_uac2<T: UsbTransport + ?Sized>(
         }
         Err(e) => return Err(Error::Clock(format!("clock source {source} does not report its rate: {e}"))),
     }
-    // A clock that says it is not valid (an external clock with no signal) plays nothing.
-    if let Some(Entity::ClockSource { controls, .. }) = function.entity(source)
+    // An external clock without a signal says it is not valid, and plays nothing. A clock the DAC makes itself isn't
+    // asked: it could only be settling, and a JA11 has been seen not to answer.
+    if let Some(Entity::ClockSource { attributes, controls, .. }) = function.entity(source)
+        && attributes & 0x03 == 0
         && ControlAccess::from_pair(*controls as u32 >> 2).readable()
     {
         let mut valid = [0u8];
@@ -339,7 +341,7 @@ pub fn set_uac1<T: UsbTransport + ?Sized>(
         value: SAMPLING_FREQUENCY << 8,
         index: endpoint as u16,
     };
-    set(t, setup(request_type::CLASS_ENDPOINT_OUT, request::UAC1_SET_CUR), &bytes[..3])
+    twice(|| set(t, setup(request_type::CLASS_ENDPOINT_OUT, request::UAC1_SET_CUR), &bytes[..3]))
         .map_err(|e| Error::Clock(format!("endpoint {endpoint:#04x} refused {rate} Hz: {e}")))?;
     match read_uac1(t, endpoint) {
         Ok(now) => {

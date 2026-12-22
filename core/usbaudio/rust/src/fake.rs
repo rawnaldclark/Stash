@@ -96,6 +96,8 @@ pub struct FakeDevice {
     pub stuck: bool,
     /// GET and SET requests (type, request, wValue) answered with a stall, each entry once.
     pub stall_once: Vec<(u8, u8, u16)>,
+    /// The same, left unanswered: the host gives up on them after its timeout, here at once.
+    pub silent_once: Vec<(u8, u8, u16)>,
     received: BTreeMap<u8, Vec<u8>>,
     packet_sizes: BTreeMap<u8, Vec<usize>>,
     pub events: Vec<Event>,
@@ -139,6 +141,7 @@ impl FakeDevice {
             completions_per_reap: usize::MAX,
             stuck: false,
             stall_once: Vec::new(),
+            silent_once: Vec::new(),
             received: BTreeMap::new(),
             packet_sizes: BTreeMap::new(),
             events: Vec::new(),
@@ -284,9 +287,18 @@ impl FakeDevice {
         (self.fifo_low / 1000, self.fifo_high / 1000)
     }
 
-    fn stalls(&mut self, setup: Setup) -> bool {
-        let at = self.stall_once.iter().position(|s| *s == (setup.request_type, setup.request, setup.value));
-        at.map(|i| self.stall_once.remove(i)).is_some()
+    /// Fails when this request is one the test has the device refuse or ignore.
+    fn answers(&mut self, setup: Setup) -> Result<(), TransportError> {
+        let asked = (setup.request_type, setup.request, setup.value);
+        for (requests, error) in
+            [(&mut self.stall_once, TransportError::Stall), (&mut self.silent_once, TransportError::Timeout)]
+        {
+            if let Some(at) = requests.iter().position(|r| *r == asked) {
+                requests.remove(at);
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     /// Audio transfers queued now, and the packets in them.
@@ -452,9 +464,7 @@ impl UsbTransport for FakeDevice {
             return Err(TransportError::Disconnected);
         }
         self.events.push(Event::ControlIn(setup));
-        if self.stalls(setup) {
-            return Err(TransportError::Stall);
-        }
+        self.answers(setup)?;
         match (setup.request_type, setup.request) {
             // GET_CONFIGURATION
             (0x80, 0x08) if !data.is_empty() => {
@@ -490,9 +500,7 @@ impl UsbTransport for FakeDevice {
             return Err(TransportError::Disconnected);
         }
         self.events.push(Event::ControlOut(setup, data.to_vec()));
-        if self.stalls(setup) {
-            return Err(TransportError::Stall);
-        }
+        self.answers(setup)?;
         match (setup.request_type, setup.request) {
             (0x21, _) => self.class_interface_out(setup, data),
             // UAC1 SET_CUR of an endpoint's sampling frequency: the endpoint must be in the selected setting and

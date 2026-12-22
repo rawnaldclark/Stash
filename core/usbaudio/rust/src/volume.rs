@@ -52,6 +52,8 @@ pub struct OutputPath {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct VolumeTopology {
     pub paths: Vec<OutputPath>,
+    /// Every mute on these paths the host can set, as (unit, channel), in units without a volume too.
+    pub mutes: Vec<(u8, u8)>,
 }
 
 impl VolumeTopology {
@@ -59,6 +61,7 @@ impl VolumeTopology {
     /// reaches. Capture paths (which end in a USB streaming output terminal) are not volume paths and are left out.
     pub fn of(function: &AudioFunction, terminal_link: u8) -> Self {
         let mut paths = Vec::new();
+        let mut mutes = Vec::new();
         for entity in &function.entities {
             let Entity::OutputTerminal { id, terminal_type, .. } = entity else { continue };
             if terminal_type >> 8 == 0x01 {
@@ -72,8 +75,17 @@ impl VolumeTopology {
             // `units` runs from the stream's terminal towards the output: the last volume control wins.
             let target = units.iter().rev().find_map(|unit| volume_target(function, *unit));
             paths.push(OutputPath { output_terminal: *id, terminal_type: *terminal_type, target });
+            for unit in units {
+                let Some(entity @ Entity::FeatureUnit { controls, .. }) = function.entity(unit) else { continue };
+                let writable = |c: &u8| entity.feature_control(function.version, *c, FeatureControl::Mute).writable();
+                for channel in (0..controls.len() as u8).filter(writable) {
+                    if !mutes.contains(&(unit, channel)) {
+                        mutes.push((unit, channel));
+                    }
+                }
+            }
         }
-        Self { paths }
+        Self { paths, mutes }
     }
 
     /// The controls that together set the level of everything the stream reaches: one per output path. `None` when
@@ -166,22 +178,44 @@ impl VolumeRange {
 }
 
 /// A GET request, asked up to three times: a DAC in the middle of a change of format may refuse once, and what these
-/// requests are for is not worth less of a control. One that took its whole time over it is not asked again: the music
-/// may be waiting.
-fn ask<T: UsbTransport + ?Sized>(t: &mut T, setup: Setup, data: &mut [u8]) -> std::result::Result<(), TransportError> {
+/// requests are for is not worth less of a control. One left unanswered took its whole time over it: that is asked again
+/// only when `patient`, once, and not while the music is waiting.
+fn ask<T: UsbTransport + ?Sized>(
+    t: &mut T,
+    setup: Setup,
+    data: &mut [u8],
+    patient: bool,
+) -> std::result::Result<(), TransportError> {
     let started = std::time::Instant::now();
+    let mut unanswered = 0;
     let mut last = TransportError::ShortReply;
     for _ in 0..3 {
         match get_exact(t, setup, data) {
             Ok(()) => return Ok(()),
-            Err(e @ (TransportError::Disconnected | TransportError::Timeout)) => return Err(e),
+            Err(TransportError::Disconnected) => return Err(TransportError::Disconnected),
             Err(e) => last = e,
         }
-        if started.elapsed() >= CONTROL_TIMEOUT / 4 {
+        unanswered += (last == TransportError::Timeout) as u32;
+        if unanswered > patient as u32 || (!patient && started.elapsed() >= CONTROL_TIMEOUT / 4) {
             break;
         }
     }
     Err(last)
+}
+
+/// The requests that read the mute of a unit on one channel, and that set it.
+pub fn mute_requests(function: &AudioFunction, unit: u8, channel: u8) -> (Setup, Setup) {
+    let (get, set) = match function.version {
+        UacVersion::V1 => (request::UAC1_GET_CUR, request::UAC1_SET_CUR),
+        _ => (request::CUR, request::CUR),
+    };
+    let setup = |request_type, request| Setup {
+        request_type,
+        request,
+        value: (FeatureControl::Mute.selector() as u16) << 8 | channel as u16,
+        index: (unit as u16) << 8 | function.control_interface as u16,
+    };
+    (setup(request_type::CLASS_INTERFACE_IN, get), setup(request_type::CLASS_INTERFACE_OUT, set))
 }
 
 /// The DAC's volume control, opened: its range is known and its level can be set.
@@ -257,7 +291,7 @@ impl HardwareVolume {
         volume.range = VolumeRange { min, max, res };
         for target in volume.targets.clone() {
             for channel in &target.volume_channels {
-                let level = volume.read_channel(t, target.unit, *channel)?;
+                let level = volume.read_channel(t, target.unit, *channel, true)?;
                 let put_back =
                     volume.setup(false, volume.cur_request(false), FeatureControl::Volume, target.unit, *channel);
                 volume.found.push((put_back, level));
@@ -287,8 +321,8 @@ impl HardwareVolume {
         if self.version == UacVersion::V1 {
             let setup = |request| self.setup(true, request, FeatureControl::Volume, unit, channel);
             let (mut lo, mut hi, mut step) = ([0u8; 2], [0u8; 2], [0u8; 2]);
-            ask(t, setup(request::UAC1_GET_MIN), &mut lo)?;
-            ask(t, setup(request::UAC1_GET_MAX), &mut hi)?;
+            ask(t, setup(request::UAC1_GET_MIN), &mut lo, true)?;
+            ask(t, setup(request::UAC1_GET_MAX), &mut hi, true)?;
             // Devices that do not implement GET_RES are common: a step of 1 then.
             let step = get_exact(t, setup(request::UAC1_GET_RES), &mut step).map_or(1, |()| word(&step));
             let (lo, hi) = (word(&lo), word(&hi));
@@ -297,13 +331,13 @@ impl HardwareVolume {
         // UAC2 RANGE for a 2-byte control: a count, then MIN, MAX and RES of 2 bytes each.
         let setup = self.setup(true, request::RANGE, FeatureControl::Volume, unit, channel);
         let mut count = [0u8; 2];
-        ask(t, setup, &mut count)?;
+        ask(t, setup, &mut count, true)?;
         let count = u16::from_le_bytes(count) as usize;
         if count == 0 || count > 64 {
             return Err(TransportError::ShortReply);
         }
         let mut reply = vec![0u8; 2 + 6 * count];
-        ask(t, setup, &mut reply)?;
+        ask(t, setup, &mut reply, true)?;
         // Several sub-ranges are taken as one range from the lowest minimum to the highest maximum, with the
         // coarsest step.
         let (mut lo, mut hi, mut step) = (i16::MAX, i16::MIN, 1i16);
@@ -328,17 +362,23 @@ impl HardwareVolume {
         let mut loudest = SILENCE;
         for target in &self.targets {
             for channel in &target.volume_channels {
-                loudest = loudest.max(self.read_channel(t, target.unit, *channel)?);
+                loudest = loudest.max(self.read_channel(t, target.unit, *channel, false)?);
             }
         }
         self.current = loudest;
         Ok(loudest)
     }
 
-    fn read_channel<T: UsbTransport + ?Sized>(&self, t: &mut T, unit: u8, channel: u8) -> Result<i16> {
+    fn read_channel<T: UsbTransport + ?Sized>(
+        &self,
+        t: &mut T,
+        unit: u8,
+        channel: u8,
+        patient: bool,
+    ) -> Result<i16> {
         let mut data = [0u8; 2];
         let setup = self.setup(true, self.cur_request(true), FeatureControl::Volume, unit, channel);
-        ask(t, setup, &mut data)
+        ask(t, setup, &mut data, patient)
             .map_err(|e| Error::Volume(format!("unit {unit} does not report its volume: {e}")))?;
         Ok(i16::from_le_bytes(data))
     }
