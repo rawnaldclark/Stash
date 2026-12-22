@@ -187,6 +187,9 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
     private var outputSeen: Any? = null
     private var mutedSeen = false
 
+    /** It was the DAC's own volume that was seen last, and it stood at 0. */
+    @Volatile private var dacAtZero = false
+
     /** What Stash changed that volume from and to the last few times; the system's word on it comes later. */
     private val ownMoves = ArrayDeque<Pair<Int, Int>>()
 
@@ -253,6 +256,7 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
             val before = if (output == outputSeen) volumeSeen else if (believed) from else now
             volumeSeen = now
             outputSeen = output
+            dacAtZero = ofDac && now == 0
             if (!pressed && ofDac && before in 0 until now && now in refused) {
                 log("Android went to step $now of $top, which Stash had asked for before: the DAC stays where it is")
                 onVolume?.invoke(VolumeMove(now, now, top, ofDac))
@@ -291,6 +295,7 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
         val at = audio.getStreamVolume(stream)
         if (at == 0 && step > 0 && audio.isStreamMute(stream)) return
         volumeSeen = at
+        dacAtZero = at == 0
         noteOwn(now, at)
         log("Android's volume shows the DAC's level, $level of ${DacVolume.TOP}: $at of $top (it was at $now)")
     }
@@ -329,6 +334,7 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
             mutedSeen = audio?.isStreamMute(AudioManager.STREAM_MUSIC) == true
             volumeSeen = if (mutedSeen) -1 else audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: -1
             outputSeen = output()
+            dacAtZero = volumeSeen == 0 && androidPlaysToDac()
             onMuted?.invoke(mutedSeen)
             // Only the system sends these.
             val filter = IntentFilter(VOLUME_CHANGED).apply { addAction(MUTE_CHANGED) }
@@ -403,8 +409,8 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
         val audio = audio ?: return true
         try {
             val stream = AudioManager.STREAM_MUSIC
-            // Muted it reads 0, whatever it is when that ends. Last heard at 0 it is muted by that, and is there.
-            if (audio.isStreamMute(stream) && (db > Double.NEGATIVE_INFINITY || silencedByMode(audio))) return false
+            // Muted it reads 0, whatever it is when that ends. One the listener put at 0 is muted by that, and is there.
+            if (audio.isStreamMute(stream) && (!dacAtZero || silencedByMode(audio))) return false
             val now = audio.getStreamVolume(stream)
             val silent = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
             // Not down to silence for a listener who heard something, however quiet that was.

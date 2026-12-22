@@ -406,6 +406,20 @@ class AndroidDacHostTest {
         assertThat(phone.asked).isEmpty()
     }
 
+    /** Where Android loses sight of the DAC meanwhile, its volume for it stands where it stood, however low the DAC went. */
+    @Test fun `silence on the DAC is not silence in Android, unless its volume for the DAC was seen at 0`() {
+        val phone = Phone(at = 9)
+        ours(true, phone.host)
+        phone.output = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        phone.goesTo(0) // the speaker's
+        phone.output = AudioDeviceInfo.TYPE_USB_HEADSET
+        phone.at = 9
+        assertThat(phone.host.noLouderThan(Double.NEGATIVE_INFINITY)).isFalse()
+        phone.muted = false
+        assertThat(phone.host.noLouderThan(Double.NEGATIVE_INFINITY)).isTrue()
+        assertThat(phone.at).isEqualTo(0)
+    }
+
     @Test fun `a volume Android would not bring down is still too loud`() {
         val phone = Phone(at = 12).apply { deaf = true }
         assertThat(phone.host.noLouderThan(-200.0)).isFalse()
