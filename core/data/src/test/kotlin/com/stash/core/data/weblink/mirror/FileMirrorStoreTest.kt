@@ -1,0 +1,97 @@
+package com.stash.core.data.weblink.mirror
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.weblink.handoff.WireSong
+import com.stash.core.model.weblink.Hlc
+import java.io.File
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** The mirror's file: what it gives back, what it costs in memory, and what is read of it without the songs. */
+@RunWith(RobolectricTestRunner::class)
+class FileMirrorStoreTest {
+    @get:Rule val dir = TemporaryFolder()
+
+    private val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("mirror_test", Context.MODE_PRIVATE)
+    private val file by lazy { File(dir.root, "m.json.gz") }
+    private val store by lazy { FileMirrorStore(file, prefs) }
+    private val at = Hlc(5, 0, "d_aaaaaaaa")
+
+    /** A song of its own each time, as a decode without sharing makes them. */
+    private fun song(i: Int) = WireSong(
+        title = "Señorita 🎸 $i", artist = "Artist ${i % 900}", album = "Album ${i % 4_000}", durationMs = 200_000L + i,
+        spotifyId = "%022d".format(i), refs = mapOf("youtube" to "%011d".format(i)), artwork = listOf("https://i.scdn.co/image/%040d".format(i)),
+    )
+
+    private fun record(playlists: Int, songs: Int): MirrorRecord {
+        fun items(p: Int, n: Int = songs) = List(n) { song((p * 37 + it) % 60_000) }
+        val ids = List(playlists) { "pl_$it" }
+        return MirrorRecord(
+            spaceId = "s1",
+            seen = 292,
+            view = SpaceView(
+                likes = List(3) { ViewLike(song(it), it != 1, at, 4) },
+                plays = List(2) { ViewPlay(song(it), 9L + it, "d_aaaaaaaa", 4) },
+                playlists = ids.withIndex().associate { (p, id) -> id to ViewPl("List $p", items(p), ro = p % 2 == 0, at = at, hash = "h", seq = 4) },
+            ),
+            basePlaylists = ids.withIndex().associate { (p, id) -> id to BasePl("List $p", items(p), ro = p % 2 == 0, at = at, hash = "h") },
+            pastPlaylists = ids.withIndex().associate { (p, id) -> id to List(2) { BasePl("List $p", items(p, songs - 1 - it), at = at, hash = "h$it") } },
+            map = ids.withIndex().associate { (p, id) -> id to MappedPl(p + 1L) },
+            lastRunAt = 10,
+            lastResult = "ok",
+        )
+    }
+
+    @Test fun `what is saved is read back the same`() = runTest {
+        val r = record(playlists = 5, songs = 40)
+        store.save(r)
+        assertThat(store.load()).isEqualTo(r)
+        assertThat(store.savedMap("s1")).isEqualTo(r.map)
+    }
+
+    @Test fun `a playlist's songs are held once, however many of its versions name them`() = runTest {
+        store.save(record(playlists = 2, songs = 40))
+        val r = store.load()!!
+        for ((id, pl) in r.view.playlists) pl.items!!.forEachIndexed { i, s ->
+            assertThat(r.basePlaylists.getValue(id).items!![i]).isSameInstanceAs(s)
+            if (i < 38) for (past in r.pastPlaylists.getValue(id)) assertThat(past.items!![i]).isSameInstanceAs(s)
+        }
+    }
+
+    @Test fun `the summary says what the record does, without its songs`() = runTest {
+        val r = record(playlists = 5, songs = 40)
+        store.save(r)
+        assertThat(store.summary()).isEqualTo(MirrorSummary.of(r))
+    }
+
+    @Test fun `how a stopped run ended is noted beside the record, until a later run ends`() = runTest {
+        val r = record(playlists = 2, songs = 5)
+        store.save(r)
+        val before = file.readBytes()
+        assertThat(store.noteEnd("s1", at = 20, how = "retry")?.lastResult).isEqualTo("retry")
+        assertThat(file.readBytes()).isEqualTo(before)
+        assertThat(store.load()!!.lastRunAt).isEqualTo(20)
+        assertThat(store.summary()!!.lastResult).isEqualTo("retry")
+
+        store.save(r.copy(lastRunAt = 30, lastResult = "ok"))
+        assertThat(store.load()!!.lastResult).isEqualTo("ok")
+        assertThat(store.noteEnd("another", at = 40, how = "retry")).isNull()
+        assertThat(store.summary()!!.lastRunAt).isEqualTo(30)
+
+        store.clear()
+        store.save(r)
+        assertThat(store.summary()!!.lastRunAt).isEqualTo(10)
+    }
+
+    @Test fun `a file that can't be read starts again`() = runTest {
+        file.writeText("not a record")
+        assertThat(store.load()).isNull()
+        assertThat(store.summary()).isNull()
+    }
+}

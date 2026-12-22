@@ -21,7 +21,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -260,7 +260,7 @@ internal fun RecordSongMenu(open: MenuSong?, actions: RecordSongActions, onDismi
     // View Album / View Artist by the song's words, as any song menu opens them (a record's song may have no row).
     val musicPages = LocalMusicPages.current
     if (open != null) {
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = rememberModalBottomSheetState(),
             containerColor = StashTheme.extendedColors.elevatedSurface,

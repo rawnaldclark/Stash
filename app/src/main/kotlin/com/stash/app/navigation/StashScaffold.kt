@@ -120,7 +120,7 @@ fun StashScaffold(
     val currentRoute = navBackStackEntry?.destination?.route
     // The Recap story and Your record are full screen: no mini player, no tab bar, drawn under the status bar.
     // So is the account flow (sign up, sign in): the listener's covers, edge to edge.
-    val immersive = navBackStackEntry?.destination?.let { it.hasRoute<RecapRoute>() || it.hasRoute<YourRecordRoute>() || it.hasRoute<AccountRoute>() } == true
+    val immersive = navBackStackEntry?.destination?.let { it.hasRoute<RecapRoute>() || it.hasRoute<YourRecordRoute>() || it.hasRoute<AccountRoute>() || it.hasRoute<SettingsTidalAppRoute>() } == true
     // The artist page draws its header photo under the status bar; it keeps the bottom chrome.
     val bleedTop = immersive || navBackStackEntry?.destination?.hasRoute<SearchArtistRoute>() == true
     // "Playing on Chrome" (link-sync spec §6.7, the phone as a remote for a linked browser) shows on Home and Library.

@@ -41,7 +41,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -314,7 +314,7 @@ fun ArtistDetailScreen(
     // View Artist only for a song whose first credited act is someone else: for this artist it would open this page.
     val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { selectedTrack = null },
             sheetState = sheetState,
             containerColor = extendedColors.elevatedSurface,

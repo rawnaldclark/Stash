@@ -189,6 +189,9 @@ class MirrorEngine internal constructor(
         var pendingLikes: SongIndex<Boolean>? = null
         var pushDigest: String? = null
 
+        /** What the file holds ([savePoint]); null: nothing of this space yet. */
+        var stored: MirrorRecord? = null
+
         /** A browser's live like changes this run, combined per row: sent on when the run ends ([sendLive]). */
         val liveLikes = LinkedHashMap<Long, LiveLike>()
 
@@ -359,7 +362,7 @@ class MirrorEngine internal constructor(
     /** Reads the saved state for the settings screen (no network). */
     suspend fun load() {
         val sp = guard(null) { store.space() }
-        val r = guard(null) { records.load() }?.takeIf { sp != null && it.spaceId == sp.spaceId }
+        val r = guard(null) { records.summary() }?.takeIf { sp != null && it.spaceId == sp.spaceId }
         val cfg = r?.configJson?.let { runCatching { MirrorWire.readConfig(it) }.getOrNull() }
         _status.update {
             it.copy(
@@ -376,7 +379,7 @@ class MirrorEngine internal constructor(
     }
 
     /** For the diagnostics bundle (never ids, keys or labels). */
-    suspend fun record(): MirrorRecord? = guard(null) { records.load() }
+    suspend fun summary(): MirrorSummary? = guard(null) { records.summary() }
 
     private suspend inline fun <T> guard(fallback: T, block: () -> T): T = try {
         block()
@@ -412,20 +415,21 @@ class MirrorEngine internal constructor(
     }
 
     private suspend fun run(op: (suspend (Ctx) -> Unit)?): MirrorRun {
-        var lastRecord: MirrorRecord? = null
+        // Its space alone: a record kept here would be a second one in memory while the next try reads the file.
+        var space: String? = null
         for (i in 0..2) {
             try {
                 val c = context() ?: return notLinked()
-                lastRecord = c.r
+                space = c.r.spaceId
                 once(c, op)
-                return finish(c.r, MirrorRun.Done).also {
+                return done(c.r).also {
                     // This phone's own sign-out or deletion whose answer was lost: looked at again under the link's lock (M3).
                     guard(Unit) { repo.settleOwnEnding() }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Settle) {
-                if (i == 2) return finish(lastRecord, MirrorRun.Retry(WebLinkCopy.OFFLINE))
+                if (i == 2) return stopped(space, MirrorRun.Retry(WebLinkCopy.OFFLINE))
                 repo.refresh()
             } catch (e: ApiError) {
                 val err = e.error
@@ -435,23 +439,25 @@ class MirrorEngine internal constructor(
                         return notLinked()
                     }
                     (err.code == SyncErrorCode.ROTATION_DUE || err.code == SyncErrorCode.EPOCH) && i < 2 -> repo.refresh()
-                    err.status == 429 || err.status >= 500 -> return finish(lastRecord, MirrorRun.Retry(SLOW))
-                    err.code == SyncErrorCode.SPACE_FULL -> return finish(lastRecord, MirrorRun.Failed(FULL))
-                    else -> return finish(lastRecord, MirrorRun.Failed(UNFINISHED)).also { Log.w(TAG, "run stopped: ${err.status} ${err.code}") }
+                    err.status == 429 || err.status >= 500 -> return stopped(space, MirrorRun.Retry(SLOW))
+                    err.code == SyncErrorCode.SPACE_FULL -> return stopped(space, MirrorRun.Failed(FULL))
+                    else -> return stopped(space, MirrorRun.Failed(UNFINISHED)).also { Log.w(TAG, "run stopped: ${err.status} ${err.code}") }
                 }
             } catch (e: Offline) {
-                return finish(lastRecord, MirrorRun.Retry(e.message ?: WebLinkCopy.OFFLINE))
+                return stopped(space, MirrorRun.Retry(e.message ?: WebLinkCopy.OFFLINE))
             } catch (e: CantCompact) {
-                return finish(lastRecord, MirrorRun.Failed(CANT_COMPACT))
+                return stopped(space, MirrorRun.Failed(CANT_COMPACT))
+            } catch (e: MirrorTooBig) {
+                return stopped(space, MirrorRun.Failed(TOO_BIG)) // trying again at once would only fill the memory again
             } catch (e: MirrorWireException) {
                 // A newer format: nothing is applied, nothing is lost (the log keeps it).
-                return finish(lastRecord, MirrorRun.Failed(WebLinkCopy.UPDATE_APP))
+                return stopped(space, MirrorRun.Failed(WebLinkCopy.UPDATE_APP))
             } catch (e: Exception) {
                 Log.w(TAG, "run failed: ${e.javaClass.simpleName}")
-                return finish(lastRecord, MirrorRun.Retry(UNFINISHED))
+                return stopped(space, MirrorRun.Retry(UNFINISHED))
             }
         }
-        return finish(lastRecord, MirrorRun.Retry(UNFINISHED))
+        return stopped(space, MirrorRun.Retry(UNFINISHED))
     }
 
     private suspend fun notLinked(): MirrorRun {
@@ -460,47 +466,40 @@ class MirrorEngine internal constructor(
         return MirrorRun.NotLinked
     }
 
+    /** Notes that the run did everything (diagnostics), and saves what it got to. */
+    private suspend fun done(r: MirrorRecord): MirrorRun {
+        r.lastRunAt = clock()
+        r.lastResult = RESULT_OK
+        guard(null) { records.save(r); r }?.let { dropOldKeys(it.spaceId, it.snapEpoch) }
+        return MirrorRun.Done
+    }
+
     /**
-     * Notes how the run ended (diagnostics). A run that did everything saves what it got to. A run that stopped keeps the
-     * record its last save point wrote, adding only when and how it ended: what it changed since may not be in the library
-     * (a write that failed), and a base that says a change was applied when it wasn't sends the opposite to every device
-     * (review M1). Reading the log again from that save point applies nothing twice.
+     * Notes when and how a run that stopped ended. It keeps the record its last save point wrote: what it changed since may
+     * not be in the library (a write that failed), and a base that says a change was applied when it wasn't sends the opposite
+     * to every device (review M1). Reading the log again from that save point applies nothing twice.
      */
-    private suspend fun finish(r: MirrorRecord?, result: MirrorRun): MirrorRun {
-        if (r != null) {
-            val at = clock()
-            val how = when (result) {
-                MirrorRun.Done -> RESULT_OK
-                is MirrorRun.Retry -> "retry"
-                is MirrorRun.Failed -> "failed"
-                MirrorRun.NotLinked -> "unlinked"
-            }
-            val saved = if (result == MirrorRun.Done) {
-                r.lastRunAt = at
-                r.lastResult = how
-                guard(null) { records.save(r); r }
-            } else {
-                guard(null) {
-                    records.load()?.takeIf { it.spaceId == r.spaceId }?.also { kept ->
-                        kept.lastRunAt = at
-                        kept.lastResult = how
-                        records.save(kept)
-                    }
-                }
-            }
-            // A snapshot read or written under a newer key (and saved): the older keys have nothing left to open (review C1).
-            saved?.takeIf { it.snapEpoch > 0 }?.let { repo.dropKeysBefore(it.spaceId, it.snapEpoch) }
-        }
+    private suspend fun stopped(spaceId: String?, result: MirrorRun): MirrorRun {
+        val how = if (result is MirrorRun.Retry) "retry" else "failed"
+        if (spaceId != null) guard(null) { records.noteEnd(spaceId, clock(), how) }?.let { dropOldKeys(it.spaceId, it.snapEpoch) }
         return result
+    }
+
+    /** A snapshot read or written under a newer key (and saved): the older keys have nothing left to open (review C1). */
+    private suspend fun dropOldKeys(spaceId: String, snapEpoch: Int) {
+        if (snapEpoch > 0) repo.dropKeysBefore(spaceId, snapEpoch)
     }
 
     private suspend fun context(): Ctx? {
         val id = store.identity() ?: return null
         val sp = store.space() ?: return null
         var r = records.load()
+        var stored: MirrorRecord? = null
         if (r == null || r.v != 1 || r.spaceId != sp.spaceId) {
             // A record that couldn't be read back keeps which playlists mirror which id (N1): a rejoin then merges, not copies.
             r = MirrorRecord(spaceId = sp.spaceId, map = records.savedMap(sp.spaceId))
+        } else {
+            stored = r.savePoint()
         }
         val roster = store.roster().filter { it.deviceId != id.deviceId }.associate { it.deviceId to it.type }
         val sent = clock()
@@ -522,8 +521,25 @@ class MirrorEngine internal constructor(
         if (info.rotationDue || info.epoch > sp.epoch) throw Settle()
         val names = store.roster().filter { it.type == TYPE_WEB }.map { it.displayName }
         _status.update { it.copy(linked = true, otherName = names.singleOrNull() ?: MirrorStatus.OTHERS) }
-        return Ctx(id, sp, r, info, configOf(r), roster, includeExternal = includeExternalLikes())
+        return Ctx(id, sp, r, info, configOf(r), roster, includeExternal = includeExternalLikes()).also { it.stored = stored }
     }
+
+    /**
+     * A save point: the record as it is now is written, unless the file says the same already. One write is the whole record, and
+     * most runs change nothing at most of their save points.
+     */
+    private suspend fun save(c: Ctx) {
+        val now = c.r.savePoint()
+        if (now == c.stored) return
+        records.save(c.r)
+        c.stored = now
+    }
+
+    /**
+     * What the record says now, to compare a later state with: its lists and maps are replaced, never changed in place, so this
+     * holds no copy of them. Without what every run moves (the clock samples, how the last run ended): [done] writes those.
+     */
+    private fun MirrorRecord.savePoint() = copy(covers = covers.copy(hold = false), samples = emptyList(), lastRunAt = 0, lastResult = null)
 
     private fun configOf(r: MirrorRecord): MirrorConfig =
         r.configJson?.let { runCatching { MirrorWire.readConfig(it) }.getOrNull() } ?: MirrorConfig.off(Hlc(0, 0, "d_00000000"))
@@ -545,21 +561,21 @@ class MirrorEngine internal constructor(
         settleLetGo(c)
         c.pendingLikes = pendingLikes(c)
         pull(c)
-        records.save(r)
+        save(c)
         if (op != null) {
             op(c)
             // The listener's answer (or choice) is kept even if the run stops later: a stopped run keeps only its last save.
-            records.save(r)
+            save(c)
         }
         if (c.info.account != null) accountDefaults(c)
         join(c)
         mirrorNewOnes(c)
         reconcileCovers(c)
-        records.save(r)
+        save(c)
         // After a key change the service takes no batch before a snapshot under the new key: that first, then the push.
         if (c.info.compactDue) compact(c, wholeLog = true)
         push(c)
-        records.save(r)
+        save(c)
         compactIfDue(c)
         deleteDeadCovers(c)
         val cfg = c.cfg
@@ -592,7 +608,7 @@ class MirrorEngine internal constructor(
                 Log.w(TAG, "a playlist deleted elsewhere is still here: ${e.javaClass.simpleName}")
             }
         }
-        records.save(r)
+        save(c)
     }
 
     /** This phone's playlists that are no playlist of its own to add: mirrored ones, and copies of deleted ones not gone yet. */
@@ -699,7 +715,7 @@ class MirrorEngine internal constructor(
                     c.cfg = next
                     // The settings are in: the mirror ids they name here are kept before the library work that follows (a
                     // run that stops keeps only its last save point, and the settings would name ids nothing here maps).
-                    records.save(r)
+                    save(c)
                     for (a in adopt) adoptOne(c, a)
                     return
                 }
@@ -835,15 +851,15 @@ class MirrorEngine internal constructor(
         val closes = snap != null && r.gaps.isNotEmpty() && r.gaps.max() <= snap.uptoSeq && c.sp.keyFor(snap.epoch) != null
         if (snap != null && (r.seen < snap.uptoSeq || closes)) {
             readSnapshot(c, snap)
-            records.save(r)
+            save(c)
         }
         if (r.covers.upto < r.seen) {
             catchUpCovers(c)
-            records.save(r)
+            save(c)
         }
         if (r.likesUpto < r.seen) {
             catchUpLikes(c)
-            records.save(r)
+            save(c)
         }
         for (page in 0 until 1_000) {
             val res = api.logAfter(c.auth, c.sp.spaceId, r.seen)
@@ -851,7 +867,7 @@ class MirrorEngine internal constructor(
                 c.info = api.space(c.auth, c.sp.spaceId).get()
                 val again = c.info.snapshot?.takeIf { it.parts > 0 } ?: throw ApiError(res)
                 readSnapshot(c, again)
-                records.save(r)
+                save(c)
                 continue
             }
             val pageBody = res.get()
@@ -863,13 +879,13 @@ class MirrorEngine internal constructor(
                 }
             } catch (x: Settle) {
                 // Stopped before anything of that entry was applied ([keyOrSettle] is its first step): the ones before it are.
-                if (r.seen > from) records.save(r)
+                if (r.seen > from) save(c)
                 throw x
             } catch (x: MirrorWireException) {
-                if (x.newer && r.seen > from) records.save(r)
+                if (x.newer && r.seen > from) save(c)
                 throw x
             }
-            if (r.seen > from) records.save(r)
+            if (r.seen > from) save(c)
             if (!pageBody.more || pageBody.entries.isEmpty()) break
         }
     }
@@ -1205,7 +1221,7 @@ class MirrorEngine internal constructor(
                     r.map = r.map - op.id
                     r.ghosts = r.ghosts - op.id
                     r.deleting = r.deleting + (op.id to mapped.localId)
-                    records.save(r)
+                    save(c)
                     lib.deletePlaylist(mapped.localId)
                     r.deleting = r.deleting - op.id
                 }
@@ -1279,7 +1295,7 @@ class MirrorEngine internal constructor(
         moveBase(r, a.mid, a.v)
         // Kept at once: a run that stops later keeps only its last save point, and a playlist chosen here would then
         // map to nothing (review M1). Everything before this point is in the library already.
-        records.save(r)
+        save(c)
     }
 
     /**
@@ -1621,7 +1637,7 @@ class MirrorEngine internal constructor(
                     c.info = api.space(c.auth, c.sp.spaceId).get()
                     val meta = c.info.snapshot?.takeIf { it.parts > 0 } ?: throw ApiError(res)
                     catchUpSnapshot(c, meta)
-                    records.save(r)
+                    save(c)
                     continue
                 }
                 val page = res.get()
@@ -1645,7 +1661,7 @@ class MirrorEngine internal constructor(
                     }
                     cv.upto = e.seq
                 }
-                records.save(r)
+                save(c)
                 if (!page.more || page.entries.isEmpty()) break
             }
             cv.upto = maxOf(cv.upto, r.seen)
@@ -1695,7 +1711,7 @@ class MirrorEngine internal constructor(
                     c.info = api.space(c.auth, c.sp.spaceId).get()
                     val meta = c.info.snapshot?.takeIf { it.parts > 0 } ?: throw ApiError(res)
                     catchUpLikesSnapshot(c, meta)
-                    records.save(r)
+                    save(c)
                     if (r.likesUpto == before) break // the service and the snapshot disagree: the next run
                     continue
                 }
@@ -1726,7 +1742,7 @@ class MirrorEngine internal constructor(
                 fillLikesFrom(c, reads)
                 r.likesUpto = maxOf(r.likesUpto, upto)
                 if (!page.more || page.entries.isEmpty()) r.likesUpto = maxOf(r.likesUpto, r.seen) // the log has no more
-                records.save(r)
+                save(c)
                 if (r.likesUpto == before) break // a page that moved nothing: the next run, not the same page again
             }
         } catch (e: CancellationException) {
@@ -1917,7 +1933,7 @@ class MirrorEngine internal constructor(
         if (ref == null) {
             ref = CoverRef(SyncCrypto.mintCoverId(), Base64Url.encode(SyncCrypto.randomBytes(SyncCrypto.KEY_BYTES)), local.sha, local.w, local.h)
             cv.pending = cv.pending + (mid to ref)
-            records.save(c.r)
+            save(c)
         }
         val env = SyncCrypto.sealCover(Base64Url.decode(ref.k), c.sp.spaceId, ref.cid, jpeg)
         return when (val res = api.putCover(c.auth, c.sp.spaceId, ref.cid, env)) {
@@ -2069,7 +2085,7 @@ class MirrorEngine internal constructor(
             left.removeFirst()
         }
         cv.dead = left.toList()
-        records.save(c.r)
+        save(c)
     }
 
     // -------------------------------------------------------------------------------------------- push
@@ -2300,7 +2316,7 @@ class MirrorEngine internal constructor(
             // The batch is next in the log: the view takes it now (else the next pull reads it back, as anyone's).
             if (posted.seq == c.r.seen + 1) applyEntry(c, LogEntry(posted.seq, c.me, posted.serverAt.takeIf { it > 0 } ?: wall(c), env))
             landed(part)
-            records.save(c.r)
+            save(c)
         }
     }
 
@@ -2323,7 +2339,7 @@ class MirrorEngine internal constructor(
                 c.info = api.space(c.auth, c.sp.spaceId).get()
                 if (c.info.rotationDue || c.info.epoch > c.sp.epoch) throw Settle()
                 pull(c)
-                records.save(c.r) // what the pull applied stays applied, whatever the snapshot does (review S1)
+                save(c) // what the pull applied stays applied, whatever the snapshot does (review S1)
             }
             val r = c.r
             val uptoSeq = r.seen
@@ -2397,6 +2413,7 @@ class MirrorEngine internal constructor(
         const val UNFINISHED = "Mirroring didn't finish. It tries again shortly."
         const val SLOW = "Mirroring waits a little: too many changes at once."
         const val FULL = "Your linked devices hold too much to mirror more."
+        const val TOO_BIG = "There's too much here for this phone to mirror. Choose fewer playlists, or turn Playlists off."
         const val CANT_COMPACT = "Mirroring waits for your browser to catch up."
 
         /** This many unlikes or more in one run are held for the listener (N7); so are [MASS_REMOVALS_MIN] or more when over a quarter. */

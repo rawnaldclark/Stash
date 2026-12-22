@@ -40,6 +40,19 @@ class RefusedConfigurationsTest {
         assertThat(screened.device).isSameInstanceAs(dac)
     }
 
+    @Test fun `a refusal is known by device, mixer entry and track format, so the next format can be planned`() {
+        val plan = bitPerfect()
+        val option = (plan.decision as MixerDecision.Configure).option
+        assertThat(refusals.isRefused(7, option, SampleFormat.INT24)).isFalse()
+        refusals.remember(plan)
+        assertThat(refusals.isRefused(7, option, SampleFormat.INT24)).isTrue()
+        assertThat(refusals.size).isEqualTo(1)
+        // Another format on the same entry, another entry, another device: not refused.
+        assertThat(refusals.isRefused(7, option, SampleFormat.FLOAT)).isFalse()
+        assertThat(refusals.isRefused(7, option.copy(index = 3), SampleFormat.INT24)).isFalse()
+        assertThat(refusals.isRefused(8, option, SampleFormat.INT24)).isFalse()
+    }
+
     @Test fun `after a refused mixer preference a recheck does not rebuild`() {
         // activate(): the track is already open in INT24 when Android says no.
         val plan = bitPerfect()

@@ -645,4 +645,16 @@
         <item quantity="other">%1$s + %2$d more</item>
     </plurals>
     <string name="radio_sheet_empty_playlist">That playlist has no songs to start from.</string>
+    <!-- A song playing in the phone's own Tidal app -->
+    <string name="tidal_playing_line">Playing in your Tidal app</string>
+    <string name="tidal_stopped">Tidal stopped. Your account may be playing on another device.</string>
+    <string name="tidal_sheet_lead">On your own plan, straight from Tidal.</string>
+    <string name="tidal_sheet_quality">Quality</string>
+    <string name="tidal_sheet_quality_value">As set in Tidal</string>
+    <string name="tidal_sheet_volume">Volume and Bluetooth</string>
+    <string name="tidal_sheet_volume_value">As always</string>
+    <string name="tidal_sheet_sound">Equalizer and Tuning</string>
+    <string name="tidal_sheet_crossfade">Crossfade</string>
+    <string name="tidal_sheet_off">Off for Tidal songs</string>
+    <string name="tidal_sheet_stop">Stop using my Tidal</string>
 </resources>

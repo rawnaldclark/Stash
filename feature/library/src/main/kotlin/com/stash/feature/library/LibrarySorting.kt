@@ -180,7 +180,7 @@ private val songByDateAdded: Comparator<Track> =
 
 /**
  * A song list's order under [order], or null to keep the order the songs came in: Recently added on
- * Songs is the database's own order (newest first, see `TrackDao.getLibraryByDateAdded`), and
+ * Songs is the database's own order (newest first, see `TrackDao.getLibraryIdsByDateAdded`), and
  * sorting a whole library again on every update for it was pure churn. Genre is a later stage
  * ([groupTracksByGenre]) on that same order.
  */

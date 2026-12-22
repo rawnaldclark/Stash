@@ -28,6 +28,13 @@ internal class RefusedConfigurations {
         if (plan.decision is MixerDecision.Configure) refused[plan.key] = device.id
     }
 
+    /** Whether the device with [deviceId] already refused [option] written as [trackFormat]. */
+    fun isRefused(deviceId: Int, option: MixerOption, trackFormat: SampleFormat): Boolean =
+        refused.containsKey(OutputPlan.configuredKey(deviceId, option, trackFormat))
+
+    /** How many configurations stand refused. */
+    val size: Int get() = refused.size
+
     /** [plan], or the shared fallback when its device already refused its configuration. */
     fun screen(plan: OutputPlan): OutputPlan =
         if (plan.decision is MixerDecision.Configure && refused.containsKey(plan.key)) {

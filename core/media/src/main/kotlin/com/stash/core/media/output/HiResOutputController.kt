@@ -11,6 +11,7 @@ import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
 import com.stash.core.data.prefs.HiResOutputMode
@@ -25,6 +26,7 @@ import com.stash.core.model.TuningMath
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -72,8 +74,7 @@ class OutputPlan internal constructor(
      * the signal path.
      */
     val key: String = when (decision) {
-        is MixerDecision.Configure ->
-            "cfg:${device?.id}:${decision.option.index}:${decision.option.sampleRate}:$trackFormat"
+        is MixerDecision.Configure -> configuredKey(device?.id, decision.option, trackFormat)
         is MixerDecision.Shared -> "shared"
     }
 
@@ -99,6 +100,12 @@ class OutputPlan internal constructor(
      */
     internal fun needsRebuildFor(fresh: OutputPlan): Boolean =
         key != fresh.key && !(isRejected && fresh.isRejected)
+
+    internal companion object {
+        /** The [key] of a plan that sets the mixer of the device with [deviceId] to [option], written as [trackFormat]. */
+        fun configuredKey(deviceId: Int?, option: MixerOption, trackFormat: SampleFormat): String =
+            "cfg:$deviceId:${option.index}:${option.sampleRate}:$trackFormat"
+    }
 }
 
 /** Per-player facts the output stage needs but Media3's output config doesn't carry. */
@@ -232,10 +239,33 @@ class HiResOutputController @Inject constructor(
     /** USB devices Stash has set a mixer preference on: id → what was applied. */
     private val applied = ConcurrentHashMap<Int, Applied>()
 
-    private class Applied(val device: AudioDeviceInfo, val attributes: AudioAttributes, val mixer: Any)
+    private class Applied(
+        val device: AudioDeviceInfo,
+        val attributes: AudioAttributes,
+        val mixer: Any,
+        /** When it was set ([SystemClock.elapsedRealtime]). */
+        val at: Long = SystemClock.elapsedRealtime(),
+    )
 
-    /** Configurations Android or the DAC refused; [prepare] plans the shared fallback for them. */
+    /**
+     * Held while a mixer preference is set, cleared or compared with what Android holds: a change
+     * Android reports ([onPreferenceChanged], on main) is judged against [applied] as it stands after
+     * a set under way on the playback thread, never in the middle of it.
+     */
+    private val mixerLock = Any()
+
+    /** Device id → how many times in a row Android dropped a preference right after Stash set it there. */
+    private val preferencesLost = ConcurrentHashMap<Int, Int>()
+
+    /** Every preference Android changed under Stash this app run, for the diagnostics bundle. */
+    private val preferencesLostInAll = AtomicInteger()
+
+    /** Configurations Android or the DAC refused; [prepare] plans the next one, or the shared fallback. */
     private val refusals = RefusedConfigurations()
+
+    /** What Android last said it offers for the USB output, and what was last planned: for the log and the diagnostics bundle. */
+    @Volatile private var lastQuery: MixerQuery? = null
+    @Volatile private var lastPlanLine: String? = null
 
     init {
         scope.launch { preference.mode.collect(::onModeChanged) }
@@ -265,7 +295,10 @@ class HiResOutputController @Inject constructor(
             object : AudioDeviceCallback() {
                 override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
                     // A re-attached DAC gets another try at what it refused.
-                    addedDevices.forEach { refusals.forgetDevice(it.id) }
+                    addedDevices.forEach {
+                        refusals.forgetDevice(it.id)
+                        preferencesLost.remove(it.id)
+                    }
                     publishDac()
                     recheckLiveOutputs()
                 }
@@ -274,6 +307,7 @@ class HiResOutputController @Inject constructor(
                     removedDevices.forEach {
                         applied.remove(it.id)
                         refusals.forgetDevice(it.id)
+                        preferencesLost.remove(it.id)
                     }
                     publishDac()
                     recheckLiveOutputs()
@@ -281,6 +315,10 @@ class HiResOutputController @Inject constructor(
             },
             Handler(Looper.getMainLooper()),
         )
+        if (Build.VERSION.SDK_INT >= 34) {
+            val main = Handler(Looper.getMainLooper())
+            MixerApi34.onPreferenceChanged(audioManager, { main.post(it) }) { device -> onPreferenceChanged(device) }
+        }
     }
 
     /**
@@ -300,13 +338,32 @@ class HiResOutputController @Inject constructor(
         if (Build.VERSION.SDK_INT < 34) return shared(MixerDecision.Reason.UNSUPPORTED_ANDROID)
         if (attributes.usage != AudioAttributes.USAGE_MEDIA) return shared(MixerDecision.Reason.NOT_MEDIA_USAGE)
         if (device == null || !device.isUsb()) return shared(MixerDecision.Reason.NOT_USB)
-        return refusals.screen(
-            MixerApi34.plan(
-                audioManager, device, m, sampleRate, channelCount, session.speed, bitPerfectHeld,
-                tuning.isRetunedFor(sampleRate, channelCount),
-                equalizer = eqController.plan.value.shapes,
-            ),
+        val (plan, query) = MixerApi34.plan(
+            audioManager, device, m, sampleRate, channelCount, session.speed, bitPerfectHeld,
+            tuning.isRetunedFor(sampleRate, channelCount),
+            equalizer = eqController.plan.value.shapes,
+            refused = { option, format -> refusals.isRefused(device.id, option, format) },
         )
+        note(query, plan, sampleRate, channelCount, session.speed)
+        return refusals.screen(plan)
+    }
+
+    /**
+     * Writes to the log what Android offers for the USB output and what was planned from it, each
+     * once per change: a report of "resampled" could not be told apart from the log before (an empty
+     * list, a failed question and a missing rate all read the same, and none was written down).
+     */
+    private fun note(query: MixerQuery, plan: OutputPlan, sampleRate: Int, channelCount: Int, speed: Float) {
+        if (query != lastQuery) {
+            lastQuery = query
+            Log.i(TAG, "Android offers for the USB output: ${query.summary()}")
+            query.entries.forEach { Log.i(TAG, "  $it") }
+        }
+        val line = "$sampleRate Hz × $channelCount ch at ${speed}x → ${describe(plan.decision)}"
+        if (line != lastPlanLine) {
+            lastPlanLine = line
+            Log.i(TAG, "plan: $line")
+        }
     }
 
     /**
@@ -328,6 +385,9 @@ class HiResOutputController @Inject constructor(
             if (!ok) {
                 refusals.remember(plan)
                 output.onMixerRejected()
+                // Another format of the same rate may be taken where this one was not: plan again
+                // (on main, as every recheck). With none left this is the shared mixer, and nothing moves.
+                scope.launch { recheck(output) }
             }
         }
         synchronized(publishLock) {
@@ -436,6 +496,7 @@ class HiResOutputController @Inject constructor(
         publishDac()
         // A new mode asks for different things: let refused configurations be tried again.
         refusals.clear()
+        preferencesLost.clear()
         recheckLiveOutputs()
     }
 
@@ -470,13 +531,29 @@ class HiResOutputController @Inject constructor(
 
     @RequiresApi(34)
     private fun applyMixer(device: AudioDeviceInfo, attributes: AudioAttributes, mixer: Any): Boolean {
+        synchronized(mixerLock) {
+            return applyMixerLocked(device, attributes, mixer)
+        }
+    }
+
+    @RequiresApi(34)
+    private fun applyMixerLocked(device: AudioDeviceInfo, attributes: AudioAttributes, mixer: Any): Boolean {
         val current = applied[device.id]
         if (current != null && current.mixer == mixer) return true
-        val ok = try {
+        var ok = try {
             audioManager.setPreferredMixerAttributes(attributes, device, mixer as AudioMixerAttributes)
         } catch (e: RuntimeException) {
             Log.w(TAG, "setPreferredMixerAttributes failed", e)
             false
+        }
+        // "Set" is believed only when Android holds it: a preference that reads back as another one
+        // (or none) is not what the signal path would go on to call matched or bit-perfect. A read
+        // that fails says nothing either way, and the "set" stands (phones where it works today
+        // must not lose it to a question Android would not answer).
+        if (ok && MixerApi34.holds(audioManager, attributes, device, mixer) == false) {
+            Log.w(TAG, "mixer preference set, but Android holds ${MixerApi34.held(audioManager, attributes, device)}: taking it back")
+            runCatching { audioManager.clearPreferredMixerAttributes(attributes, device) }
+            ok = false
         }
         if (ok) applied[device.id] = Applied(device, attributes, mixer)
         else applied.remove(device.id)
@@ -486,6 +563,11 @@ class HiResOutputController @Inject constructor(
 
     @RequiresApi(34)
     private fun clearMixer(device: AudioDeviceInfo, attributes: AudioAttributes? = null) {
+        synchronized(mixerLock) { clearMixerLocked(device, attributes) }
+    }
+
+    @RequiresApi(34)
+    private fun clearMixerLocked(device: AudioDeviceInfo, attributes: AudioAttributes?) {
         val current = applied.remove(device.id)
         // Not tracked (the app restarted since it was set): still clear whatever Android holds.
         val attrs = current?.attributes ?: attributes ?: return
@@ -497,6 +579,92 @@ class HiResOutputController @Inject constructor(
         } catch (e: RuntimeException) {
             Log.w(TAG, "clearPreferredMixerAttributes failed", e)
         }
+    }
+
+    /**
+     * Android says the mixer preference for [device] changed (main thread). Stash's own sets and
+     * clears are reported here too, so the report is only a prompt to look: what Android holds now
+     * is read and compared with what Stash set. When they differ, Android (or the DAC going through
+     * a reset, or another player taking the DAC) changed it under a stream that is still published
+     * as matched or bit-perfect. The stream is rebuilt, which sets the preference again. Only a
+     * preference dropped within [QUICK_LOSS_MS] of being set, twice in a row, is taken as a refusal:
+     * that is Android not keeping it, and it would otherwise cost a re-seek for every drop. One lost
+     * later is someone else's change (another player used the DAC in between) and is never held
+     * against the configuration.
+     */
+    @RequiresApi(34)
+    private fun onPreferenceChanged(device: AudioDeviceInfo) {
+        val lost = synchronized(mixerLock) {
+            val mine = applied[device.id] ?: return
+            // Only a clear "no" counts: a read that fails leaves things as they are.
+            if (MixerApi34.holds(audioManager, mine.attributes, device, mine.mixer) != false) return
+            applied.remove(device.id)
+            Log.w(
+                TAG,
+                "Android changed the mixer preference under Stash: holds " +
+                    "${MixerApi34.held(audioManager, mine.attributes, device)}, Stash set ${mine.mixer}",
+            )
+            val quick = SystemClock.elapsedRealtime() - mine.at < QUICK_LOSS_MS
+            if (quick) (preferencesLost[device.id] ?: 0) + 1 else 0
+        }
+        preferencesLost[device.id] = lost
+        preferencesLostInAll.incrementAndGet()
+        live.filter { it.plan.device?.id == device.id && it.plan.decision is MixerDecision.Configure }.forEach { output ->
+            if (lost > 1) {
+                refusals.remember(output.plan)
+                output.onMixerRejected()
+                publishIfActive(output)
+            } else {
+                output.requestReplan()
+            }
+        }
+        if (lost > 1) recheckLiveOutputs()
+    }
+
+    /**
+     * The "Hi-Res output" lines of the diagnostics bundle: the mode, the USB output as Android
+     * describes it, the mixer configurations Android offers for it (asked now, not remembered), what
+     * Android holds as Stash's preference, the last plan and the shared mixer's rate. A USB device's
+     * product name is its maker's ("JadeAudio JA11"), read from the device itself, never a name the
+     * listener gave it; no address or serial number is written.
+     */
+    fun diagnostics(): String = buildString {
+        appendLine("Hi-Res output:          " + when (mode) {
+            HiResOutputMode.STANDARD -> "Standard"
+            HiResOutputMode.MATCH_RATE -> "Match USB DAC to each song"
+            HiResOutputMode.BIT_PERFECT -> "Bit-perfect USB"
+        })
+        val music = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        val device = routedDevice(music)?.takeIf { it.isUsb() }
+        if (device == null) {
+            appendLine("USB output:             none (media is not going to a USB device)")
+        } else {
+            appendLine("USB output:             " + HiResDiagnostics.device(device))
+            if (Build.VERSION.SDK_INT >= 34) {
+                val query = MixerApi34.query(audioManager, device)
+                appendLine("Android offers for it:  " + query.summary())
+                query.entries.forEach { appendLine("  $it") }
+                appendLine("Preference Android holds: " + MixerApi34.held(audioManager, music, device))
+            } else {
+                appendLine("Android offers for it:  not asked (needs Android 14)")
+            }
+        }
+        appendLine("Last plan:              " + (lastPlanLine ?: "none this app run"))
+        appendLine("Shared mixer rate:      " + (sharedMixerSampleRate()?.let { "$it Hz" } ?: "unknown"))
+        append("Refused this app run:   ${refusals.size} configuration(s), ${preferencesLostInAll.get()} preference(s) lost")
+    }
+
+    private fun describe(decision: MixerDecision): String = when (decision) {
+        is MixerDecision.Configure ->
+            (if (decision.bitPerfect) "bit-perfect" else "matched") +
+                " at ${decision.option.sampleRate} Hz, mixer ${decision.option.format?.label}, track ${decision.trackFormat.label}" +
+                (decision.bitPerfectMiss?.let { " (bit-perfect missed: $it)" } ?: "")
+        is MixerDecision.Shared ->
+            "shared mixer (${decision.reason}" +
+                (if (decision.offeredRates.isEmpty()) "" else "; offered ${decision.offeredRates.joinToString(", ")}") + ")"
     }
 
     /**
@@ -534,6 +702,9 @@ class HiResOutputController @Inject constructor(
 
     companion object {
         private const val TAG = "HiResOutput"
+
+        /** A preference Android drops this soon after Stash set it was not kept, rather than changed by someone else. */
+        private const val QUICK_LOSS_MS = 5_000L
 
         /** How long a released stream's path stays published waiting for its successor (see [unregister]). */
         internal const val RELEASE_GRACE_MS = 1_000L
@@ -585,9 +756,9 @@ private object MixerApi34 {
         bitPerfectHeld: Boolean,
         tuned: Boolean,
         equalizer: Boolean,
-    ): OutputPlan {
-        val platform: List<AudioMixerAttributes> =
-            runCatching { audioManager.getSupportedMixerAttributes(device) }.getOrDefault(emptyList())
+        refused: (MixerOption, SampleFormat) -> Boolean,
+    ): Pair<OutputPlan, MixerQuery> {
+        val (platform, query) = ask(audioManager, device)
         val options = platform.mapIndexed { i, a ->
             val f = a.format
             MixerOption(
@@ -595,19 +766,91 @@ private object MixerApi34 {
                     AudioFormat.ENCODING_PCM_16BIT -> SampleFormat.INT16
                     AudioFormat.ENCODING_PCM_24BIT_PACKED -> SampleFormat.INT24
                     AudioFormat.ENCODING_PCM_32BIT -> SampleFormat.INT32
+                    // What Android reports as float here can be 8.24 fixed point underneath (the two share
+                    // one public encoding): bit-perfect ranks it after the integer formats for that reason.
                     AudioFormat.ENCODING_PCM_FLOAT -> SampleFormat.FLOAT
-                    else -> null // e.g. 8.24 fixed point: not something an AudioTrack takes from us
+                    else -> null
                 },
                 sampleRate = f.sampleRate,
                 channelCount = f.channelCount,
                 bitPerfect = a.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT,
                 index = i,
+                layoutMatches = f.channelMask == HiResDiagnostics.trackChannelMask(f.channelCount),
             )
         }
-        return when (val d = MixerSelection.choose(options, mode, sampleRate, channelCount, speed, bitPerfectHeld, tuned, equalizer)) {
+        val plan = when (
+            val d = MixerSelection.choose(options, mode, sampleRate, channelCount, speed, bitPerfectHeld, tuned, equalizer, refused)
+        ) {
             is MixerDecision.Configure -> OutputPlan(d, d.trackFormat, device, platform[d.option.index])
             is MixerDecision.Shared -> OutputPlan(d, SampleFormat.FLOAT, device, null)
         }
+        return plan to query
+    }
+
+    /** What Android offers for [device], and the same as lines for the log; a failed question is kept as such, not as an empty list. */
+    private fun ask(audioManager: AudioManager, device: AudioDeviceInfo): Pair<List<AudioMixerAttributes>, MixerQuery> =
+        try {
+            val list = audioManager.getSupportedMixerAttributes(device)
+            list to MixerQuery(
+                deviceId = device.id,
+                entries = list.map {
+                    val f = it.format
+                    HiResDiagnostics.entry(
+                        f.sampleRate, f.encoding, f.channelCount, f.channelMask, f.channelIndexMask,
+                        it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT,
+                    )
+                },
+                error = null,
+            )
+        } catch (e: RuntimeException) {
+            Log.w("HiResOutput", "getSupportedMixerAttributes failed", e)
+            emptyList<AudioMixerAttributes>() to
+                MixerQuery(device.id, emptyList(), "${e.javaClass.simpleName}: ${e.message}")
+        }
+
+    fun query(audioManager: AudioManager, device: AudioDeviceInfo): MixerQuery = ask(audioManager, device).second
+
+    /**
+     * Whether the preference Android holds for [device] is [mixer]: the same rate, encoding, channels
+     * and behaviour (compared field by field, since two descriptions of one configuration need not be
+     * `equals`). Null when Android would not say.
+     */
+    fun holds(audioManager: AudioManager, attributes: AudioAttributes, device: AudioDeviceInfo, mixer: Any): Boolean? =
+        try {
+            val want = mixer as AudioMixerAttributes
+            val held = audioManager.getPreferredMixerAttributes(attributes, device)
+            held != null &&
+                held.mixerBehavior == want.mixerBehavior &&
+                held.format.sampleRate == want.format.sampleRate &&
+                held.format.encoding == want.format.encoding &&
+                held.format.channelCount == want.format.channelCount
+        } catch (e: RuntimeException) {
+            Log.w("HiResOutput", "getPreferredMixerAttributes failed", e)
+            null
+        }
+
+    /** The preference Android holds for Stash on [device], as a line. */
+    fun held(audioManager: AudioManager, attributes: AudioAttributes, device: AudioDeviceInfo): String =
+        try {
+            val held = audioManager.getPreferredMixerAttributes(attributes, device)
+            if (held == null) {
+                "none"
+            } else {
+                val f = held.format
+                HiResDiagnostics.entry(
+                    f.sampleRate, f.encoding, f.channelCount, f.channelMask, f.channelIndexMask,
+                    held.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT,
+                )
+            }
+        } catch (e: RuntimeException) {
+            "unknown (${e.javaClass.simpleName}: ${e.message})"
+        }
+
+    /** Calls [changed] (through [post]) whenever Android reports a preferred-mixer change for a device. */
+    fun onPreferenceChanged(audioManager: AudioManager, post: (Runnable) -> Unit, changed: (AudioDeviceInfo) -> Unit) {
+        runCatching {
+            audioManager.addOnPreferredMixerAttributesChangedListener({ post(it) }) { _, device, _ -> changed(device) }
+        }.onFailure { Log.w("HiResOutput", "no report of mixer preference changes", it) }
     }
 
     /** [device] offers a bit-perfect mixer at some rate. */

@@ -48,7 +48,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -314,32 +313,12 @@ class MusicRepositoryImpl @Inject constructor(
 
     // ── Track queries ───────────────────────────────────────────────────
 
-    override fun getAllTracks(): Flow<List<Track>> =
-        trackDao.getLibraryByDateAdded()
-            // #380 root-cause fix lives in the DAO: a narrow projection
-            // (rows small enough that realistic libraries fit one
-            // ~2 MB CursorWindow), `is_downloaded = 1` in SQL instead
-            // of the in-memory filter below, and @Transaction so each
-            // emission reads one consistent snapshot even when a
-            // playlist delete mutates `tracks` mid-query (the old
-            // SELECT * re-executed per window refill and raced the
-            // delete — issues #14/#380). This retry predates that fix;
-            // it stays as the last-resort belt for any CursorWindow
-            // surprise a vendor SQLite build cooks up. Cap at 3
-            // attempts so a non-race failure doesn't loop forever.
-            .retryWhen { cause, attempt ->
-                val raced = cause is IllegalStateException &&
-                    cause.message?.contains("CursorWindow") == true
-                raced && attempt < 3
-            }
-            .map { rows -> rows.map { it.toDomain() } }
-            // Room queries off Main, but this conversion ran in the COLLECTOR's context: Main for
-            // every ViewModel without its own flowOn (Album detail maps all 10K rows here), again
-            // on each tracks write (a play count, a lyrics stamp, every finished download).
-            .flowOn(Dispatchers.Default)
+    private val downloadedSongs = LibrarySongs(trackDao::getLibraryIdsByDateAdded, trackDao::getLibraryRows)
+    private val songsWithOnline = LibrarySongs(trackDao::getLibraryWithOnlineIdsByDateAdded, trackDao::getLibraryRows)
 
-    override fun getLibraryTracksIncludingOnline(): Flow<List<Track>> =
-        trackDao.getLibraryWithOnlineByDateAdded().map { rows -> rows.map { it.toDomain() } }
+    override fun getAllTracks(): Flow<List<Track>> = downloadedSongs.songs()
+
+    override fun getLibraryTracksIncludingOnline(): Flow<List<Track>> = songsWithOnline.songs()
 
     override fun getTracksByArtist(artist: String): Flow<List<Track>> =
         libraryScope { includeNotDownloaded, libraryOnly ->

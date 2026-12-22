@@ -111,6 +111,7 @@ class SettingsViewModelTest {
         radioStartPreference = radioStartPreference,
         radioDepthPreference = radioDepthPreference,
         headphonePreference = mockk(relaxed = true),
+        otherAppSoundPreference = mockk(relaxed = true),
         databaseBackupManager = mockk(relaxed = true),
         sleepTimerController = mockk(relaxed = true),
         homeDiscoveryPreference = mockk(relaxed = true),

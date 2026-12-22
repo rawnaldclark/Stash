@@ -49,7 +49,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
@@ -156,7 +156,7 @@ fun SoundSheet(viewModel: SoundViewModel, onDismiss: () -> Unit) {
     val handle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f)
     // A hold never outlives the sheet.
     DisposableEffect(Unit) { onDispose { viewModel.setComparing(false) } }
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = shape,

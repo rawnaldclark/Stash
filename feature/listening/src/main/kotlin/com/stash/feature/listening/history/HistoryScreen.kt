@@ -42,7 +42,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -279,7 +279,7 @@ fun HistoryScreen(
     optionsFor?.let { row ->
         val sheetState = rememberModalBottomSheetState()
         val track = remember(row.track) { row.track.toDomain() }
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { optionsFor = null },
             sheetState = sheetState,
             containerColor = StashTheme.extendedColors.elevatedSurface,

@@ -37,7 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -176,7 +176,7 @@ fun YourRecordSection(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RecordCardMenu(mixesStay: Boolean, onOpen: () -> Unit, onHide: () -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(),
         containerColor = MaterialTheme.colorScheme.surface,

@@ -370,6 +370,7 @@ class StashAudioOutput(
             mode = controller.mode,
             bitPerfectMiss = (decision as? MixerDecision.Configure)?.bitPerfectMiss,
             sharedReason = (decision as? MixerDecision.Shared)?.reason,
+            offeredRates = (decision as? MixerDecision.Shared)?.offeredRates.orEmpty(),
             tuningHz = publishedTuningHz,
         )
     }

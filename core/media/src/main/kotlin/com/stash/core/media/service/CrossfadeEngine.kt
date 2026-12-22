@@ -7,6 +7,7 @@ import androidx.annotation.OptIn
 import androidx.annotation.VisibleForTesting
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import com.stash.core.data.prefs.OtherAppSound
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -66,6 +67,43 @@ class CrossfadeEngine(
     private var holdsFocus = false
     private var pausedForFocusLoss = false
 
+    /** A short loss (a prompt, a tone, a call) is running: another app holds focus until the next gain. */
+    private var focusAway = false
+
+    /** Whether [focusRequest] was built to be told of a "lower yourself" loss ([asksToHearOfLowering]). */
+    private var requestHearsOfLowering = false
+
+    /**
+     * Settings › Playback › When another app plays sound. Main thread, like the focus listener.
+     *
+     * Android lowers a music app by itself under a sound that only asks for room, without telling the
+     * app, unless the app's focus request said it pauses instead. So pausing for such a sound, and
+     * staying at full volume through it, both need the request rebuilt; that waits for a moment Stash
+     * holds focus, because asking again mid-loss would cut off the app that is speaking.
+     */
+    var otherAppSound: OtherAppSound = OtherAppSound.LOWER
+        set(value) {
+            if (field == value) return
+            field = value
+            refreshFocusRequest()
+        }
+
+    private fun asksToHearOfLowering() = otherAppSound != OtherAppSound.LOWER
+
+    private fun refreshFocusRequest() {
+        if (focusRequest == null || focusAway || requestHearsOfLowering == asksToHearOfLowering()) return
+        abandonFocus()
+        requestFocus()
+    }
+
+    /** A short loss that pauses: only what it pauses comes back when it ends, so a song already paused stays paused. */
+    private fun pauseForShortLoss() {
+        pausedForFocusLoss = playerA.playWhenReady || (transitioning && playerB.playWhenReady)
+        playerA.playWhenReady = false
+        playerB.playWhenReady = false
+        onFocusPause?.invoke()
+    }
+
     /**
      * Listen Together: focus paused the master (a call or another app), or a transient
      * loss ended and the master resumed itself. Needed because these pauses set playWhenReady directly,
@@ -80,6 +118,7 @@ class CrossfadeEngine(
     internal val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> {
+                focusAway = false
                 pausedForFocusLoss = false
                 // Another app took over for good: end a running fade here. Its
                 // wall-clock ramp would otherwise run on to the swap, whose
@@ -92,18 +131,21 @@ class CrossfadeEngine(
                 onFocusPause?.invoke()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                // Only what this loss pauses comes back when it ends: a song
-                // that was already paused stays paused.
-                pausedForFocusLoss = playerA.playWhenReady || (transitioning && playerB.playWhenReady)
-                playerA.playWhenReady = false
-                playerB.playWhenReady = false
-                onFocusPause?.invoke()
+                focusAway = true
+                // A call, a voice message, an assistant: these ask for silence, whatever the choice.
+                pauseForShortLoss()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                // Duck the audible master; the spare is silent unless mid-fade.
-                playerA.volume = DUCK_VOLUME
+                focusAway = true
+                when (otherAppSound) {
+                    // Duck the audible master; the spare is silent unless mid-fade.
+                    OtherAppSound.LOWER -> playerA.volume = DUCK_VOLUME
+                    OtherAppSound.PAUSE -> pauseForShortLoss()
+                    OtherAppSound.KEEP -> Unit
+                }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
+                focusAway = false
                 if (!transitioning) playerA.volume = 1f
                 if (pausedForFocusLoss) {
                     pausedForFocusLoss = false
@@ -121,6 +163,8 @@ class CrossfadeEngine(
                     // would end in a resume nobody asked for.
                     abandonFocus()
                 }
+                // A choice made during the loss takes hold now that focus is back.
+                refreshFocusRequest()
             }
         }
     }
@@ -225,6 +269,8 @@ class CrossfadeEngine(
         AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener(focusListener)
+            // Without this Android lowers the music itself and never says so (see [otherAppSound]).
+            .setWillPauseWhenDucked(asksToHearOfLowering())
             .build()
     }
 
