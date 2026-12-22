@@ -618,6 +618,76 @@ class InnerTubeClient @Inject constructor(
         RequestOutcome(body = null, statusCode = RequestOutcome.STATUS_NETWORK_ERROR)
     }
 
+    /** Whether a YouTube sign-in is stored: the cookie and its SAPISID, which every write to the account needs. */
+    suspend fun isSignedIn(): Boolean {
+        val (cookie, sapiSid, authHeader) = resolveAuth(null, InnerTubeVariant.WEB_REMIX)
+        return cookie != null && sapiSid != null && authHeader != null
+    }
+
+    /**
+     * Makes a playlist in the signed-in profile's library (issue #1111), as YouTube Music's own "New playlist" does
+     * (`playlist/create`, the call ytmusicapi's create_playlist makes), holding [videoIds] in order. Its [privacyStatus] is
+     * PRIVATE, UNLISTED or PUBLIC. Answers the new playlist's id, or null when signed out or refused: never sent signed out,
+     * where it could only fail.
+     */
+    suspend fun createPlaylist(
+        title: String,
+        description: String,
+        videoIds: List<String>,
+        privacyStatus: String = "PRIVATE",
+    ): String? = runCatching {
+        if (!isSignedIn()) return@runCatching null
+        val variant = InnerTubeVariant.WEB_REMIX
+        val body = buildJsonObject {
+            put("context", buildContext(variant))
+            put("title", title)
+            put("description", description)
+            put("privacyStatus", privacyStatus)
+            put("videoIds", JsonArray(videoIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+        val outcome = executeRequestWithStatus(musicApi("playlist/create"), body, null, variant)
+        outcome.body?.get("playlistId")?.jsonPrimitive?.contentOrNullSafe()?.takeIf { it.isNotBlank() }
+    }.getOrElse { e ->
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        Log.w(TAG, "playlist/create failed: ${e.javaClass.simpleName}")
+        null
+    }
+
+    /**
+     * Adds [videoIds] to the end of playlist [playlistId] (`browse/edit_playlist`, ACTION_ADD_VIDEO), a song already in it
+     * skipped. True when YouTube answers STATUS_SUCCEEDED.
+     */
+    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Boolean = runCatching {
+        if (videoIds.isEmpty()) return@runCatching true
+        if (!isSignedIn()) return@runCatching false
+        val variant = InnerTubeVariant.WEB_REMIX
+        val body = buildJsonObject {
+            put("context", buildContext(variant))
+            put("playlistId", playlistId.removePrefix("VL"))
+            put(
+                "actions",
+                JsonArray(
+                    videoIds.map { id ->
+                        buildJsonObject {
+                            put("action", "ACTION_ADD_VIDEO")
+                            put("addedVideoId", id)
+                            put("dedupeOption", "DEDUPE_OPTION_SKIP")
+                        }
+                    },
+                ),
+            )
+        }
+        val outcome = executeRequestWithStatus(musicApi("browse/edit_playlist"), body, null, variant)
+        outcome.body?.get("status")?.jsonPrimitive?.contentOrNullSafe() == "STATUS_SUCCEEDED"
+    }.getOrElse { e ->
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        Log.w(TAG, "browse/edit_playlist failed: ${e.javaClass.simpleName}")
+        false
+    }
+
+    /** A JSON string's text; null for a JSON null or a non-string. */
+    private fun kotlinx.serialization.json.JsonPrimitive.contentOrNullSafe(): String? = if (isString) content else null
+
     /** Test-only seam mirroring [executeRequestWithStatusForTest] — lets a test
      * point the like action at a MockWebServer URL. */
     internal suspend fun sendLikeActionForTest(url: String, videoId: String): Boolean =
