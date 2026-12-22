@@ -57,6 +57,8 @@ enum class InnerTubeVariant(
     val sendsApiKey: Boolean = false,
     /** Web-family clients take a per-video PO token in `serviceIntegrityDimensions`. */
     val acceptsPoToken: Boolean = false,
+    /** Whether its audio includes Opus, YouTube's best free one. A client without it serves the one song and isn't remembered. */
+    val servesOpus: Boolean = true,
 ) {
     /**
      * Oculus Quest 3 VR browser. Returns direct, unciphered audio URLs with no PO
@@ -69,6 +71,8 @@ enum class InnerTubeVariant(
      * as "no longer unciphered" while still pointing at the YT-Music host with a
      * blank client-name id — the identical misconfiguration that made IOS look
      * broken until it was moved to www/keyless/numeric.
+     *
+     * 2026-12-22: it answers most label music with "Sign in to confirm you're not a bot".
      */
     ANDROID_VR(
         clientName = "ANDROID_VR",
@@ -91,8 +95,10 @@ enum class InnerTubeVariant(
     /**
      * iOS YouTube app. Returns direct, unciphered audio URLs in <1 s when hit
      * on the `www.youtube.com` host, keyless, with the numeric client-name
-     * header (`5`) and a current app version. This is the fast lane; the
+     * header (`5`) and a current app version. This was the fast lane; the
      * config below was proven on-device against a no-rebuild spike.
+     *
+     * 2026-12-22: without a PO token of its own, its URLs stop after about a megabyte.
      */
     IOS(
         clientName = "IOS",
@@ -110,38 +116,49 @@ enum class InnerTubeVariant(
         sendsApiKey = false,
     ),
     /**
-     * Apple Vision Pro client. Anonymous, no PO token, direct URLs: the one
+     * Apple Vision Pro client. Anonymous, no PO token, direct URLs, Opus: the one
      * client that served on 2026-09-06 while every ANDROID_VR build and the
-     * Music clients were blocked. Pinned from YumaPlayer's client table.
+     * Music clients were blocked. As yt-dlp asks (its default without a JavaScript
+     * runtime). "Made for kids" videos it doesn't have.
+     *
+     * The older version, 0.1, is refused with HTTP 400 for about one visitor id in
+     * ten: every video, for as long as that id is kept (measured 2026-12-22). This
+     * one served those too.
      */
     VISIONOS(
         clientName = "VISIONOS",
-        clientVersion = "0.1",
-        userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        clientVersion = "1.02",
+        userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
         extraClientFields = mapOf(
             "deviceMake" to "Apple",
-            "deviceModel" to "RealityDevice14,1",
+            "deviceModel" to "RealityDevice17,1",
             "osName" to "visionOS",
-            "osVersion" to "1.3.21O771",
+            "osVersion" to "26.5.23O471",
         ),
         apiBase = "https://www.youtube.com/youtubei/v1",
         clientNameId = "101",
         sendsApiKey = false,
     ),
-    /** The iPad build of the iOS client: a second identity when [IOS] is blocked. */
-    IPADOS(
-        clientName = "IOS",
-        clientVersion = "19.22.3",
-        userAgent = "com.google.ios.youtube/19.22.3 (iPad7,6; U; CPU iPadOS 17_7_10 like Mac OS X; en-US)",
+    /**
+     * `com.google.ios.youtubeproducer`, as yt-dlp asks. Direct URLs of whole files
+     * for every visitor id and video tried on 2026-12-22, "made for kids" ones too,
+     * but AAC only. It took the place of an old iPad build of [IOS], which YouTube
+     * refuses by now (HTTP 400, "Precondition check failed").
+     */
+    IOS_PRODUCER(
+        clientName = "IOS_PRODUCER",
+        clientVersion = "0.147.945",
+        userAgent = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
         extraClientFields = mapOf(
             "deviceMake" to "Apple",
-            "deviceModel" to "iPad7,6",
-            "osName" to "iPadOS",
-            "osVersion" to "17.7.10.21H450",
+            "deviceModel" to "iPhone16,2",
+            "osName" to "iPhone",
+            "osVersion" to "18.3.2.22D82",
         ),
         apiBase = "https://www.youtube.com/youtubei/v1",
-        clientNameId = "5",
+        clientNameId = "92",
         sendsApiKey = false,
+        servesOpus = false,
     ),
 
     /** Standard web YouTube Music client. URLs are typically ciphered. */
@@ -263,16 +280,16 @@ class InnerTubeClient @Inject constructor(
         private const val API_KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
 
         /**
-         * Ordered attempt list for audio URL extraction.
+         * Ordered attempt list for audio URL extraction, by what each served on
+         * 2026-12-22 (signed out, no PO token, nine kinds of videos, ten visitor ids).
          *
-         * ANDROID_VR first: it is the client yt-dlp pins to get a direct itag-251
-         * URL with no PO token, no m3u8 manifest and no QuickJS signature solve.
-         * It was removed from this list once as "no longer unciphered", but it had
-         * never been given the www-host / numeric-client-id / keyless transport
-         * that the same change applied to IOS — so it was judged on a
-         * misconfiguration rather than on merit.
+         * VISIONOS first: whole files, Opus included, for most visitor ids.
          *
-         * IOS second: the proven fast lane, kept as the backstop.
+         * IOS_PRODUCER second: whole files for all of them, AAC only.
+         *
+         * ANDROID_VR and IOS last: the first asks most label music's listeners whether
+         * they are a bot, the second's URLs stop after a megabyte. Each was the one that
+         * served once, and YouTube changes this one client at a time.
          *
          * WEB_REMIX is deliberately absent: it wraps URLs in `signatureCipher`,
          * which forces the yt-dlp path anyway, so trying it only adds latency.
@@ -281,10 +298,10 @@ class InnerTubeClient @Inject constructor(
          * the public API.
          */
         internal val AUDIO_VARIANT_ORDER = listOf(
+            InnerTubeVariant.VISIONOS,
+            InnerTubeVariant.IOS_PRODUCER,
             InnerTubeVariant.ANDROID_VR,
             InnerTubeVariant.IOS,
-            InnerTubeVariant.VISIONOS,
-            InnerTubeVariant.IPADOS,
         )
     }
 
@@ -652,7 +669,8 @@ class InnerTubeClient @Inject constructor(
                 continue
             }
             Log.d(TAG, "playerForAudio videoId=$videoId won with variant=$variant pot=${poTokens != null}")
-            lastAudioWinner = variant
+            // One song only an AAC client has must not turn the next ones into AAC.
+            if (variant.servesOpus) lastAudioWinner = variant
             return AudioStream(url, response, variant)
         }
         return null
