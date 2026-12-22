@@ -40,6 +40,12 @@ did not choose (`DacLevelPreference`, by the DAC's model and the scale the level
   that volume with the last state it saw: the system's words on it come late, leave steps out, and are sent for what
   Stash sets as well.
 
+Android asks for the permission again at every plug-in, and until the listener has answered, the song waits
+(`ExclusiveDac.asking`, `StashAudioOutput.startTrack`): started through Android it would be heard at that one's volume, and
+jump to the driver's with the OK. It waits 30 s at most, and not at all while the screen is off or locked, where nobody can
+answer: then Android plays it, as after a "no". A song that is playing when the mode is chosen falls silent for the
+question and goes on from where it was. Pulled out meanwhile, the DAC is lost to it like at any other time: the player pauses.
+
 While Stash has the DAC, Android may lose its own route to it and call that "headphones unplugged": Stash's players
 ignore it for that time, and the driver itself notices a real unplug (the player pauses). After a hand-back no
 ordinary stream starts until Android has the DAC again, or it would play on the phone's speaker. If Android never gets
@@ -71,6 +77,11 @@ Before anything plays through Android on the DAC again, Android's own media volu
 its steps are other decibels than the levels. That can be long after the DAC went (it was unplugged, or Bluetooth
 headphones were on), so it is done whenever outputs come and go, when a mute ends, and before Stash plays through Android
 (`settle`). If the listener turns the DAC down there, Stash starts no louder than that.
+
+What Android can't tell yet is not "quiet enough" and stays owed. Its sound service may have failed and be starting again:
+for a moment there is no output at all, and once the DAC is back, a volume has no loudness yet. The Pixel 5's did so when
+the DAC was pulled out (see the end of this page). What the volume says meanwhile is no output's, and a "louder" that can't
+be dated afterwards doesn't count.
 
 Android also moves its media volume by itself, and none of that is the listener's "louder":
 
@@ -276,10 +287,18 @@ adb lines work as they are, logcat can be watched live, and the dialog can be an
 One DAC so far has been driven for real (2026-12-21, Pixel 5 with Android 14): a UAC1 headphone adapter with one setting,
 48 kHz and 16 bits, and a volume control whose figures can't be believed (-128 to -127 dB), so that Stash's software
 gain does the volume. The probe's tones, songs in the player, seeks, the next song, the volume
-keys, the hand-back and Android's own playback afterwards worked. Not yet seen on hardware: 44.1 kHz, 24 bits, a DAC with
+keys, a mute, the hand-back, Android's own playback afterwards, and pulling the DAC out and plugging it in again (2026-12-22)
+worked. Not yet seen on hardware: 44.1 kHz, 24 bits, a DAC with
 a volume control of its own, an asynchronous DAC, a feedback endpoint, UAC2, high speed, and a Samsung phone.
 
 What high-speed DACs need comes from sources, not from a test here (2026-12-21): at most 240 packets are queued, because
 a ring segment of the host controller holds 255 and some phones' kernels (Android's 6.12 between May 2025 and spring
 2026) go silent when the ring has to grow; and a seek lets the queue play out instead of cancelling it, because cancelled
 packets keep their place in the ring until new ones have gone through.
+
+Android's own sound service (`audioserver`) failed on that Pixel 5 at three unpluggings in two days, each time after a song
+had started through Android in this mode and then moved to the driver. Android starts the service again within a second or
+two, but other apps' music stops as well. The likely reason is a check that `AudioPolicyManager` lacks in Android 14 and the
+first releases of 15 (15 QPR2 has it): an output it opened with a preferred mixer setting (`setPreferredMixerAttributes`) is
+left without a device. Now that the song waits for the answer, no such setting is made before the driver has the DAC. After a
+"no", and in "Match", it still is; pulling the DAC out then has not been tried on purpose.

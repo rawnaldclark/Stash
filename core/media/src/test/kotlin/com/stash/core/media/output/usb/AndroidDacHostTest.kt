@@ -228,6 +228,9 @@ class AndroidDacHostTest {
         var unknown = emptySet<Int>()
         var fails = false
 
+        /** It has no output at all then. */
+        var gone = false
+
         private val volume = mockk<AudioManager>(relaxed = true) {
             every { getStreamMaxVolume(any()) } returns 15
             every { getStreamVolumeDb(any(), any(), any()) } answers {
@@ -237,7 +240,8 @@ class AndroidDacHostTest {
             every { getStreamVolume(any()) } answers { if (muted || doNotDisturb) 0 else at }
             every { isStreamMute(any()) } answers { muted || doNotDisturb }
             every { getAudioDevicesForAttributes(any()) } answers
-                { listOf(AudioDeviceInfoBuilder.newBuilder().setType(output).build()) }
+                { if (gone) emptyList() else listOf(AudioDeviceInfoBuilder.newBuilder().setType(output).build()) }
+            every { getDevices(any()) } returns emptyArray()
             every { setStreamVolume(any(), any(), any()) } answers {
                 asked += secondArg<Int>()
                 if (!deaf) put(secondArg())
@@ -451,6 +455,34 @@ class AndroidDacHostTest {
         phone.fails = false
         assertThat(phone.host.noLouderThan(-20.0)).isTrue()
         assertThat(phone.at).isEqualTo(10)
+    }
+
+    @Test fun `what is seen of the volume while Android has no output says nothing about the next press`() {
+        val phone = Phone(at = 9)
+        ours(true, phone.host)
+        phone.gone = true
+        phone.at = 5
+        show(null, phone.host)
+        phone.at = 4
+        say(5, 4) // a press all the same: it counts
+        phone.gone = false
+        phone.at = 7 // it was 9, and the word on the press is late
+        show(null, phone.host)
+        assertThat(phone.moves).containsExactly(VolumeMove(5, 4, 15, ofDac = false), VolumeMove(9, 7, 15, ofDac = true)).inOrder()
+        // Louder is not to come late: who knows what was pressed since.
+        phone.gone = true
+        show(null, phone.host)
+        phone.gone = false
+        phone.at = 8
+        show(null, phone.host)
+        assertThat(phone.moves).hasSize(2)
+        phone.goesTo(9)
+        assertThat(phone.moves.last()).isEqualTo(VolumeMove(8, 9, 15, ofDac = true))
+        phone.gone = true
+        show(null, phone.host)
+        phone.gone = false
+        phone.goesTo(10) // the first thing heard afterwards is a press
+        assertThat(phone.moves.last()).isEqualTo(VolumeMove(9, 10, 15, ofDac = true))
     }
 
     @Test fun `with no output at all the music goes neither to the DAC nor to the phone`() {

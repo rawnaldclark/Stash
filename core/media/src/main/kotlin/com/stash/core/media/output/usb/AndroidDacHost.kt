@@ -200,6 +200,9 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
     /** It was the DAC's own volume that was seen last, and it stood at 0. */
     @Volatile private var dacAtZero = false
 
+    /** Android has had no output at all since then ([starting]): who made it louder meanwhile, and when, can't be told. */
+    private var interrupted = false
+
     /** What Stash changed that volume from and to the last few times; the system's word on it comes later. */
     private val ownMoves = ArrayDeque<Pair<Int, Int>>()
 
@@ -261,12 +264,18 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
         val muted = now == 0 && audio.isStreamMute(stream) && !(ofDac && to == 0)
         val output = output()
         val overtaken = output != outputSeen && to >= 0 && to != now
+        val starting = starting()
+        if (starting) interrupted = true
         if (!muted && !overtaken) {
             val believed = to == now && to - from <= maxOf(1, top / 15) && (from to to) !in ownMoves
-            val before = if (output == outputSeen) volumeSeen else if (believed) from else now
-            volumeSeen = now
-            outputSeen = output
-            dacAtZero = ofDac && now == 0
+            val known = output == outputSeen && !(interrupted && now > volumeSeen)
+            val before = if (known) volumeSeen else if (believed) from else now
+            if (!starting) {
+                volumeSeen = now
+                outputSeen = output
+                dacAtZero = ofDac && now == 0
+                interrupted = false
+            }
             if (!pressed && ofDac && before in 0 until now && now in refused) {
                 log("Android went to step $now of $top, which Stash had asked for before: the DAC stays where it is")
                 onVolume?.invoke(VolumeMove(now, now, top, ofDac))
@@ -284,6 +293,9 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
             onMuted?.invoke(muted)
         }
     }
+
+    /** Android has no output at all: its sound service failed and is starting again. What its volume says is no output's. */
+    private fun starting(): Boolean = musicGoesTo().isNullOrEmpty() && outputs().isEmpty()
 
     /** Which output the media volume is the volume of; only good for comparing. */
     private fun output(): Any = (musicGoesTo() ?: outputs()).map { it.id to it.type }.toSet()
