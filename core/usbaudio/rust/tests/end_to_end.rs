@@ -6,7 +6,7 @@ use stash_usbaudio::clock::RateCheck;
 use stash_usbaudio::error::{Error, TransportError};
 use stash_usbaudio::fake::{Event, FakeDevice};
 use stash_usbaudio::format::SourceFormat;
-use stash_usbaudio::output::{OutputOptions, PcmSource, SpeedSource, UsbOutput};
+use stash_usbaudio::output::{MAX_PACKETS_QUEUED, OutputOptions, PcmSource, SpeedSource, UsbOutput};
 use stash_usbaudio::transport::{Setup, Speed};
 use stash_usbaudio::volume::{self, StartVolume};
 use std::time::Duration;
@@ -375,7 +375,7 @@ fn pause_sends_silence_and_resume_goes_on_where_the_song_was() {
 }
 
 #[test]
-fn a_flush_drops_what_is_queued_and_accounts_for_every_frame() {
+fn a_flush_lets_what_is_queued_play_out_and_accounts_for_every_frame() {
     let mut output = uac2(no_ramp());
     // The host finishes one transfer per pump: the rest stays queued, as on a real bus.
     output.transport_mut().completions_per_reap = 1;
@@ -388,18 +388,124 @@ fn a_flush_drops_what_is_queued_and_accounts_for_every_frame() {
     let before = output.stats();
     assert!(before.frames_in_flight > 0);
     assert_eq!(before.frames_played + before.frames_in_flight, source.position as u64 / 4);
+    let taken = source.position;
 
     let dropped = output.flush().unwrap();
     let after = output.stats();
-    assert_eq!(dropped, before.frames_in_flight);
-    assert_eq!(after.frames_in_flight, 0);
-    assert_eq!(after.frames_played, before.frames_played, "dropped frames were not played");
-    assert_eq!(after.frames_played + after.frames_discarded, source.position as u64 / 4);
+    assert_eq!((dropped, after.frames_in_flight), (0, 0));
+    assert_eq!(after.frames_played, before.frames_played + before.frames_in_flight);
+    assert_eq!(source.position, taken, "nothing more of the song was taken for it");
+    assert!(!output.transport().events.contains(&Event::CancelAll));
     assert_eq!(output.transport().received(OUT).len() as u64, after.frames_played * 4);
     // It plays on afterwards.
     output.transport_mut().completions_per_reap = usize::MAX;
     play_out(&mut output, &mut source);
-    assert_eq!(output.stats().frames_played + dropped, 48000);
+    assert_eq!(output.stats().frames_played, 48000);
+}
+
+#[test]
+fn a_flush_cancels_only_what_the_host_does_not_finish_any_more() {
+    let mut output = uac2(no_ramp());
+    output.transport_mut().completions_per_reap = 1;
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let mut source = MemorySource::new(song_bytes(48000 * 4));
+    for _ in 0..20 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    let before = output.stats();
+    output.transport_mut().stuck = true;
+    let dropped = output.flush().unwrap();
+    let after = output.stats();
+    assert_eq!(dropped, before.frames_in_flight);
+    assert_eq!((after.frames_in_flight, after.frames_played), (0, before.frames_played), "dropped frames were not played");
+    assert_eq!(after.frames_played + after.frames_discarded, source.position as u64 / 4);
+    assert_eq!(output.transport().received(OUT).len() as u64, after.frames_played * 4);
+    assert!(output.transport().events.contains(&Event::CancelAll));
+}
+
+#[test]
+fn the_queue_of_a_high_speed_dac_stays_within_one_piece_of_the_hosts_ring() {
+    // Six frames every 125 us. The host finishes nothing: what a pump leaves queued is all there ever is.
+    let mut output = uac2(no_ramp());
+    output.transport_mut().completions_per_reap = 0;
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let mut source = MemorySource::new(song_bytes(48000 * 4));
+    for _ in 0..3 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    assert_eq!(output.transport().queued(), (15, 240), "30 ms, in transfers of 2 ms");
+    assert!(output.transport().queued().1 <= MAX_PACKETS_QUEUED);
+
+    // At full speed there is a packet a millisecond, and the queue is as long as asked for.
+    let mut output = uac1();
+    output.transport_mut().completions_per_reap = 0;
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    output.pump(&mut source, NO_WAIT).unwrap();
+    assert_eq!(output.transport().queued(), (12, 48));
+}
+
+#[test]
+fn a_late_song_is_waited_for_until_half_of_the_short_queue_is_gone_too() {
+    let mut output = uac2(no_ramp());
+    output.transport_mut().completions_per_reap = 1;
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    // 40 ms of a song that does not end there: the producer is late.
+    let mut source = MemorySource::new(song_bytes(48 * 4 * 40));
+    source.ends = false;
+    let mut lowest = usize::MAX;
+    while output.stats().underruns == 0 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+        lowest = lowest.min(output.transport().queued().0);
+    }
+    assert_eq!(lowest, 7, "14 of 30 ms were left when silence was put in");
+}
+
+#[test]
+fn an_endpoint_nothing_comes_back_from_is_reported_and_the_stream_can_be_opened_again() {
+    let mut output = uac2(OutputOptions { stall_ms: 30, ..no_ramp() });
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let data = song_bytes(48000 * 4 * 2);
+    let mut source = MemorySource::new(data.clone());
+    for _ in 0..50 {
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    output.transport_mut().stuck = true;
+    let error = (0..1_000_000).find_map(|_| output.pump(&mut source, NO_WAIT).err()).expect("the stall is noticed");
+    assert!(matches!(&error, Error::Stalled(m) if m.contains("15 transfers are queued")), "{error:?}");
+
+    // Stopping cancels what is stuck, and selecting the setting again gives the endpoint a new queue.
+    output.stop().unwrap();
+    assert_eq!(output.transport().alt_setting(1), 0);
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let from = output.transport().received(OUT).len();
+    let rest = source.position;
+    play_out(&mut output, &mut source);
+    assert_eq!(&output.transport().received(OUT)[from..][..data.len() - rest], &data[rest..]);
+    assert!(output.transport().violations.is_empty(), "{:?}", output.transport().violations);
+}
+
+#[test]
+fn a_slow_host_is_not_a_stalled_one() {
+    let mut output = uac2(OutputOptions { stall_ms: 60, ..no_ramp() });
+    output.transport_mut().completions_per_reap = 1;
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    let mut source = MemorySource::new(song_bytes(48000 * 4));
+    for _ in 0..12 {
+        std::thread::sleep(Duration::from_millis(20));
+        output.pump(&mut source, NO_WAIT).unwrap();
+    }
+    // Nor is a queue that ran out while nobody pumped, however long that was.
+    output.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    output.pump(&mut source, NO_WAIT).unwrap();
+    assert!(output.transport().queued().0 > 0);
 }
 
 #[test]
@@ -948,4 +1054,73 @@ fn every_setting_gets_a_verdict_for_a_song_and_choosing_agrees_with_it() {
     assert_eq!(verdicts[2].1.as_ref().unwrap().padding_bits, 8);
     // What is chosen is the best of the settings that got a candidate.
     assert_eq!(output.configure(song(96000, 24, 2)).unwrap().setting, *verdicts[1].1.as_ref().unwrap());
+}
+
+/// The volume control's requests on this DAC: unit 10, channel 0, UAC2.
+const GET_RANGE: (u8, u8, u16) = (0xa1, 0x02, 0x0200);
+const GET_LEVEL: (u8, u8, u16) = (0xa1, 0x01, 0x0200);
+
+#[test]
+fn a_volume_request_refused_once_is_asked_again() {
+    for refused in [GET_RANGE, GET_LEVEL] {
+        for times in 1..=2 {
+            let mut output = uac2(no_ramp());
+            output.transport_mut().stall_once = vec![refused; times];
+            output.configure(song(44100, 16, 2)).unwrap();
+            assert!(output.transport().stall_once.is_empty(), "the refusals were met");
+            assert_eq!(output.safety().unwrap().range_db, Some((-127.0, 0.0)), "{refused:x?} refused {times} times");
+        }
+    }
+}
+
+#[test]
+fn the_volume_control_is_asked_for_once_and_a_later_refusal_takes_nothing_away() {
+    let mut output = uac2(no_ramp());
+    output.configure(song(44100, 16, 2)).unwrap();
+    output.start(QUIET).unwrap();
+    output.set_hardware_volume(-25 * volume::DB).unwrap();
+    // From here on the DAC answers nothing about its range any more.
+    output.transport_mut().stall_once = vec![GET_RANGE; 50];
+    output.configure(song(96000, 24, 2)).unwrap();
+    let known = output.hardware_volume().expect("the control is still used");
+    assert_eq!(known.current(), -25 * 256, "where it was left, not where it was found");
+    assert_eq!(output.safety().unwrap().range_db, Some((-127.0, 0.0)));
+    output.start(QUIET).unwrap();
+    assert_eq!(output.transport().volume(10, 0).current, -20 * 256);
+    assert_eq!(output.transport().stall_once.len(), 50, "it was not even asked");
+    output.close();
+    assert_eq!(output.transport().volume(10, 0).current, 0, "and goes back to where it was found");
+}
+
+#[test]
+fn a_volume_control_that_never_answered_stays_unused_until_the_dac_is_given_back() {
+    let mut output = uac2(no_ramp());
+    output.transport_mut().stall_once = vec![GET_RANGE; 3];
+    output.configure(song(44100, 16, 2)).unwrap();
+    assert!(output.hardware_volume().is_none());
+    // It would answer now. But the listener's levels stand for the software gain by now, and where the control is
+    // nobody asked: a change in the middle would be a jump.
+    output.configure(song(48000, 16, 2)).unwrap();
+    assert!(output.hardware_volume().is_none());
+}
+
+#[test]
+fn a_headset_microphone_is_taken_and_given_back_with_the_rest() {
+    let mut output = UsbOutput::open(
+        FakeDevice::new(&ADAPTER_001F_0B21).full_speed(),
+        &ADAPTER_001F_0B21,
+        no_ramp(),
+    )
+    .unwrap();
+    let streams: Vec<u8> = output.configuration().functions[0].streams.iter().map(|s| s.number).collect();
+    assert_eq!(streams.len(), 2, "playback and the microphone");
+    assert!(streams.iter().all(|s| output.transport().is_claimed(*s)));
+    output.configure(song(48000, 16, 2)).unwrap();
+    output.close();
+    let released: Vec<Event> =
+        output.transport().events.iter().filter(|e| matches!(e, Event::Release { .. })).cloned().collect();
+    // The kernel's driver is asked back last, on the control interface, when it can have all of them.
+    assert_eq!(released.len(), 3);
+    assert_eq!(released[2], Event::Release { interface: 0, reattach: true });
+    assert!(streams.iter().all(|s| !output.transport().is_claimed(*s)));
 }

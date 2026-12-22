@@ -60,6 +60,8 @@ pub enum Error {
     Unsupported(String),
     /// The stream stopped working while the device is still there.
     Stream(String),
+    /// The host no longer finishes what is queued on the endpoint. Opened again, the stream has a new queue there.
+    Stalled(String),
     /// A call that makes no sense in the output's current state.
     State(&'static str),
 }
@@ -74,7 +76,8 @@ impl fmt::Display for Error {
             | Self::Volume(m)
             | Self::Safety(m)
             | Self::Unsupported(m)
-            | Self::Stream(m) => {
+            | Self::Stream(m)
+            | Self::Stalled(m) => {
                 f.write_str(m)
             }
             Self::NoFormat(n) => n.fmt(f),

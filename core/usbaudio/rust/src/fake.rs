@@ -91,6 +91,11 @@ pub struct FakeDevice {
     pending: VecDeque<Pending>,
     /// Transfers finished per [`UsbTransport::reap`] call.
     pub completions_per_reap: usize,
+    /// The host has lost the audio endpoint: its transfers stay queued and nobody says so. A cancel still works, and
+    /// selecting the setting again cures it.
+    pub stuck: bool,
+    /// GET and SET requests (type, request, wValue) answered with a stall, each entry once.
+    pub stall_once: Vec<(u8, u8, u16)>,
     received: BTreeMap<u8, Vec<u8>>,
     packet_sizes: BTreeMap<u8, Vec<usize>>,
     pub events: Vec<Event>,
@@ -132,6 +137,8 @@ impl FakeDevice {
             endpoint_rate_readable: true,
             pending: VecDeque::new(),
             completions_per_reap: usize::MAX,
+            stuck: false,
+            stall_once: Vec::new(),
             received: BTreeMap::new(),
             packet_sizes: BTreeMap::new(),
             events: Vec::new(),
@@ -275,6 +282,17 @@ impl FakeDevice {
     /// The lowest and highest fill of the device's buffer since the start, in frames relative to the start.
     pub fn fifo_range_frames(&self) -> (i64, i64) {
         (self.fifo_low / 1000, self.fifo_high / 1000)
+    }
+
+    fn stalls(&mut self, setup: Setup) -> bool {
+        let at = self.stall_once.iter().position(|s| *s == (setup.request_type, setup.request, setup.value));
+        at.map(|i| self.stall_once.remove(i)).is_some()
+    }
+
+    /// Audio transfers queued now, and the packets in them.
+    pub fn queued(&self) -> (usize, usize) {
+        let out = self.pending.iter().filter(|p| p.endpoint & 0x80 == 0);
+        out.fold((0, 0), |(transfers, packets), p| (transfers + 1, packets + p.lengths.len()))
     }
 
     fn functions(&self) -> impl Iterator<Item = &AudioFunction> {
@@ -434,6 +452,9 @@ impl UsbTransport for FakeDevice {
             return Err(TransportError::Disconnected);
         }
         self.events.push(Event::ControlIn(setup));
+        if self.stalls(setup) {
+            return Err(TransportError::Stall);
+        }
         match (setup.request_type, setup.request) {
             // GET_CONFIGURATION
             (0x80, 0x08) if !data.is_empty() => {
@@ -469,6 +490,9 @@ impl UsbTransport for FakeDevice {
             return Err(TransportError::Disconnected);
         }
         self.events.push(Event::ControlOut(setup, data.to_vec()));
+        if self.stalls(setup) {
+            return Err(TransportError::Stall);
+        }
         match (setup.request_type, setup.request) {
             (0x21, _) => self.class_interface_out(setup, data),
             // UAC1 SET_CUR of an endpoint's sampling frequency: the endpoint must be in the selected setting and
@@ -554,6 +578,7 @@ impl UsbTransport for FakeDevice {
             return Err(TransportError::Busy);
         }
         self.alt.insert(interface, alt_setting);
+        self.stuck = false;
         Ok(())
     }
 
@@ -622,7 +647,8 @@ impl UsbTransport for FakeDevice {
     ) -> Result<usize, TransportError> {
         let mut done = 0;
         while done < self.completions_per_reap {
-            let Some(transfer) = self.pending.pop_front() else { break };
+            let next = self.pending.iter().position(|p| !self.stuck || p.cancelled || p.endpoint & 0x80 != 0);
+            let Some(transfer) = next.and_then(|i| self.pending.remove(i)) else { break };
             done += 1;
             let mut packets: Vec<IsoPacket> =
                 transfer.lengths.iter().map(|l| IsoPacket { length: *l, actual_length: 0, status: 0 }).collect();

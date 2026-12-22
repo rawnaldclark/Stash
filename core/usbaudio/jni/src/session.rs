@@ -51,6 +51,7 @@ impl From<Error> for Fail {
             Error::Safety(_) => "safety",
             Error::Unsupported(_) => "unsupported",
             Error::Stream(_) => "stream",
+            Error::Stalled(_) => "stalled",
             Error::State(_) => "state",
         };
         Self::new(kind, e.to_string())
@@ -344,8 +345,8 @@ impl<T: UsbTransport> Session<T> {
         Ok(self.output.resume()?)
     }
 
-    /// Drops what is queued, here and on the endpoint (a seek). Returns the frames of the song dropped from the
-    /// endpoint.
+    /// Drops what is queued here and empties the endpoint's queue (a seek; see `UsbOutput::flush`). Returns the frames of
+    /// the song the endpoint was given and did not play.
     pub fn flush(&mut self) -> Result<u64, Fail> {
         self.open_only()?;
         lock(&self.shared.ring).clear();
@@ -421,7 +422,7 @@ impl<T: UsbTransport> Session<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::support::{song_bytes, uac1_dongle, uac2_dac};
+    use crate::support::{lsusb_to_raw, song_bytes, uac1_dongle, uac2_dac};
     use stash_usbaudio::fake::{Event, FakeDevice, FakeVolume};
 
     const RATES: [u32; 4] = [44100, 48000, 88200, 96000];
@@ -871,9 +872,94 @@ mod tests {
         assert!(written > 0 && shared.stats()[stat::QUEUED_BYTES] > 0);
         let dropped = session.flush().unwrap();
         let stats = shared.stats();
+        assert_eq!(dropped, 0, "what the endpoint was given has been played");
         assert_eq!(stats[stat::QUEUED_BYTES], 0, "a flush empties the queue too");
         assert_eq!(stats[stat::FRAMES_DISCARDED], dropped as i64);
         assert_eq!(stats[stat::FRAMES_IN_FLIGHT], 0);
+    }
+
+    fn ja11_at_high_speed() -> (Session<FakeDevice>, Arc<Shared>) {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../rust/tests/fixtures/2972_0102_jadeaudio-ja11.lsusb.txt");
+        let raw = lsusb_to_raw(&std::fs::read_to_string(path).unwrap());
+        let mut device = FakeDevice::new(&raw).with_clock(6, &RATES, 48000);
+        // The range a real one has under Linux: -50 to 0 dB in half decibels.
+        for channel in [1, 2] {
+            *device.volume_mut(7, channel) = FakeVolume::new(-50 * 256, 0, 128, 0);
+        }
+        session(device, &raw)
+    }
+
+    /// How far below full scale a full-scale song leaves this DAC: its samples and its own control together.
+    fn heard_db(session: &mut Session<FakeDevice>, shared: &Shared, rate: u32) -> f64 {
+        let frames = rate as usize / 5;
+        let song: Vec<u8> = (0..frames)
+            .flat_map(|i| {
+                let b = if i % 64 < 32 { 0x7f_ffffi32 } else { -0x80_0000 }.to_le_bytes();
+                [b[0], b[1], b[2], b[0], b[1], b[2]]
+            })
+            .collect();
+        let mut written = 0;
+        while written < song.len() || shared.stats()[stat::QUEUED_BYTES] > 0 {
+            written += shared.write(&song[written..]);
+            session.pump(Duration::ZERO).unwrap();
+        }
+        let received = fake(session).received(0x04);
+        let peak = received[received.len() - frames / 4 * 6..]
+            .chunks_exact(3)
+            .map(|c| (i32::from_le_bytes([0, c[0], c[1], c[2]]) >> 8).unsigned_abs())
+            .max()
+            .unwrap();
+        let control = fake(session).volume(7, 1).current.max(fake(session).volume(7, 2).current);
+        20.0 * (peak as f64 / 8_388_608.0).log10() + control as f64 / 256.0
+    }
+
+    #[test]
+    fn an_evening_on_the_ja11_at_high_speed_is_never_louder_than_its_level() {
+        let (mut session, shared) = ja11_at_high_speed();
+        session.configure(44100, 24, 2).unwrap();
+        assert_eq!(session.scale_kind().unwrap(), scale_kind::DAC);
+        let first = session.start(None).unwrap();
+        assert!((heard_db(&mut session, &shared, 44100) - -70.0).abs() < 1.0);
+        for level in first..=24 {
+            session.set_level(level).unwrap();
+            let heard = heard_db(&mut session, &shared, 44100);
+            assert!((heard - session.below_full_db(level).unwrap()).abs() < 0.6, "level {level}: {heard}");
+        }
+        // A new rate, with every question about the volume refused: still the same loudness, on the same scale.
+        for rate in [96000, 48000, 88200, 44100] {
+            for (request, channel) in [(0x02, 1), (0x02, 2)] {
+                let device = session.output.transport_mut().inner_mut();
+                device.stall_once.extend([(0xa1, request, 0x0200 | channel); 5]);
+            }
+            session.flush().unwrap();
+            session.configure(rate, 24, 2).unwrap();
+            assert_eq!(session.scale_kind().unwrap(), scale_kind::DAC, "{rate}");
+            session.start(Some(24)).unwrap();
+            let heard = heard_db(&mut session, &shared, rate);
+            assert!((heard - session.below_full_db(24).unwrap()).abs() < 0.6, "{rate}: {heard}");
+        }
+        assert!(fake(&session).violations.is_empty(), "{:?}", fake(&session).violations);
+        session.close();
+        assert_eq!(fake(&session).volume(7, 1).current, 0, "Android gets the control as it was");
+    }
+
+    #[test]
+    fn a_stall_says_so_by_its_kind() {
+        let (mut session, shared) = ja11_at_high_speed();
+        session.configure(44100, 24, 2).unwrap();
+        session.start(None).unwrap();
+        shared.write(&vec![1; 44100 * 6]);
+        session.pump(Duration::ZERO).unwrap();
+        session.output.transport_mut().inner_mut().stuck = true;
+        let fail = (0..100).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            session.pump(Duration::ZERO).err()
+        });
+        assert_eq!(fail.expect("the stall is noticed").kind, "stalled");
+        session.stop().unwrap();
+        session.configure(44100, 24, 2).unwrap();
+        session.start(Some(10)).unwrap();
+        assert!(session.pump(Duration::ZERO).is_ok());
     }
 
     #[test]

@@ -13,7 +13,7 @@
 use crate::clock::request;
 use crate::descriptor::{AudioFunction, Entity, FeatureControl, UacVersion};
 use crate::error::{Error, Result, TransportError};
-use crate::transport::{Setup, UsbTransport, get_exact, request_type, set};
+use crate::transport::{CONTROL_TIMEOUT, Setup, UsbTransport, get_exact, request_type, set};
 
 /// Volume values are signed 16-bit, in 1/256 dB (UAC1 5.2.2.4.3.2, UAC2 5.2.5.7.2).
 pub const DB: i16 = 256;
@@ -165,6 +165,25 @@ impl VolumeRange {
     }
 }
 
+/// A GET request, asked up to three times: a DAC in the middle of a change of format may refuse once, and what these
+/// requests are for is not worth less of a control. One that took its whole time over it is not asked again: the music
+/// may be waiting.
+fn ask<T: UsbTransport + ?Sized>(t: &mut T, setup: Setup, data: &mut [u8]) -> std::result::Result<(), TransportError> {
+    let started = std::time::Instant::now();
+    let mut last = TransportError::ShortReply;
+    for _ in 0..3 {
+        match get_exact(t, setup, data) {
+            Ok(()) => return Ok(()),
+            Err(e @ (TransportError::Disconnected | TransportError::Timeout)) => return Err(e),
+            Err(e) => last = e,
+        }
+        if started.elapsed() >= CONTROL_TIMEOUT / 4 {
+            break;
+        }
+    }
+    Err(last)
+}
+
 /// The DAC's volume control, opened: its range is known and its level can be set.
 #[derive(Clone, Debug)]
 pub struct HardwareVolume {
@@ -266,26 +285,25 @@ impl HardwareVolume {
     ) -> std::result::Result<(i16, i16, u16), TransportError> {
         let word = |b: &[u8]| i16::from_le_bytes([b[0], b[1]]);
         if self.version == UacVersion::V1 {
-            let mut get = |request| {
-                let mut data = [0u8; 2];
-                get_exact(t, self.setup(true, request, FeatureControl::Volume, unit, channel), &mut data)
-                    .map(|()| word(&data))
-            };
-            let (lo, hi) = (get(request::UAC1_GET_MIN)?, get(request::UAC1_GET_MAX)?);
+            let setup = |request| self.setup(true, request, FeatureControl::Volume, unit, channel);
+            let (mut lo, mut hi, mut step) = ([0u8; 2], [0u8; 2], [0u8; 2]);
+            ask(t, setup(request::UAC1_GET_MIN), &mut lo)?;
+            ask(t, setup(request::UAC1_GET_MAX), &mut hi)?;
             // Devices that do not implement GET_RES are common: a step of 1 then.
-            let step = get(request::UAC1_GET_RES).unwrap_or(1);
+            let step = get_exact(t, setup(request::UAC1_GET_RES), &mut step).map_or(1, |()| word(&step));
+            let (lo, hi) = (word(&lo), word(&hi));
             return Ok((lo, hi, step.max(1) as u16));
         }
         // UAC2 RANGE for a 2-byte control: a count, then MIN, MAX and RES of 2 bytes each.
         let setup = self.setup(true, request::RANGE, FeatureControl::Volume, unit, channel);
         let mut count = [0u8; 2];
-        get_exact(t, setup, &mut count)?;
+        ask(t, setup, &mut count)?;
         let count = u16::from_le_bytes(count) as usize;
         if count == 0 || count > 64 {
             return Err(TransportError::ShortReply);
         }
         let mut reply = vec![0u8; 2 + 6 * count];
-        get_exact(t, setup, &mut reply)?;
+        ask(t, setup, &mut reply)?;
         // Several sub-ranges are taken as one range from the lowest minimum to the highest maximum, with the
         // coarsest step.
         let (mut lo, mut hi, mut step) = (i16::MAX, i16::MIN, 1i16);
@@ -320,7 +338,7 @@ impl HardwareVolume {
     fn read_channel<T: UsbTransport + ?Sized>(&self, t: &mut T, unit: u8, channel: u8) -> Result<i16> {
         let mut data = [0u8; 2];
         let setup = self.setup(true, self.cur_request(true), FeatureControl::Volume, unit, channel);
-        get_exact(t, setup, &mut data)
+        ask(t, setup, &mut data)
             .map_err(|e| Error::Volume(format!("unit {unit} does not report its volume: {e}")))?;
         Ok(i16::from_le_bytes(data))
     }

@@ -5,7 +5,8 @@
 //! keeps one transfer waiting on the feedback endpoint, and collects what the host has finished. The song arrives
 //! through [`PcmSource`], which the pump pulls from. When the source has less than a transfer needs, the pump waits
 //! for it as long as enough is queued on the endpoint ([`OutputOptions::underrun_floor`]); below that the rest of
-//! the transfer is silence. Old audio is never sent twice.
+//! the transfer is silence. Old audio is never sent twice. An endpoint nothing comes back from any more is reported
+//! ([`Error::Stalled`]): opening the stream again gives it a new queue in the host.
 //!
 //! The order of things on the device follows the USB Audio specifications and what DACs tolerate: claim, alternate
 //! setting 0, clock (UAC2), alternate setting, endpoint rate (UAC1), volume, then data. The clock is never touched
@@ -18,9 +19,9 @@ use crate::format::{self, Candidate, ClockEntry, ClockTable, Offered, Preference
 use crate::pcm::{Packer, SoftwareGain};
 use crate::schedule::{Feedback, PacketSchedule};
 use crate::transport::{CONTROL_TIMEOUT, IsoCompletion, Setup, Speed, TransferStatus, UsbTransport, request_type, set};
-use crate::volume::{self, HardwareVolume, SafetyFacts, StartVolume, VolumeTopology};
+use crate::volume::{self, HardwareVolume, SafetyFacts, StartVolume, VolumeTarget, VolumeTopology};
 use std::collections::VecDeque;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Where the song comes from. Implemented by the queue the player writes into.
 pub trait PcmSource {
@@ -37,7 +38,8 @@ pub struct OutputOptions {
     /// How much audio one transfer carries, in microseconds.
     pub transfer_micros: u32,
     /// Transfers queued on the endpoint at any time. Together with `transfer_micros` this is how long the feeding
-    /// thread may be held up before the DAC runs dry, and also the delay between a sample and its sound.
+    /// thread may be held up before the DAC runs dry, and also the delay between a sample and its sound. A high-speed
+    /// DAC gets a shorter queue ([`MAX_PACKETS_QUEUED`]).
     pub transfers_in_flight: usize,
     /// While more transfers than this are still queued, a source that has nothing ready is waited for instead of
     /// being covered with silence: a late producer only becomes an audible underrun once the queue has run this low.
@@ -51,6 +53,41 @@ pub struct OutputOptions {
     pub widest: bool,
     /// Length of the fade-in at every start.
     pub ramp_ms: u32,
+    /// How long nothing may come back from an endpoint that has transfers queued before the stream counts as stalled.
+    /// Several times what the whole queue takes to play.
+    pub stall_ms: u32,
+}
+
+/// The most packets queued on one endpoint, whatever [`OutputOptions`] ask for.
+///
+/// The host controller's ring for an endpoint is made of pieces of 255 packets. While no more than that are queued,
+/// the kernel never has to make the ring longer with the stream running, and that is the moment at which high-speed
+/// streams were seen to fall silent for good: on a OnePlus 15 every queue of up to 255 packets plays, whatever its
+/// shape, and every one of 256 stops. At full speed, with a packet a millisecond, nothing comes near it.
+pub const MAX_PACKETS_QUEUED: usize = 240;
+
+/// How the queue on an endpoint is cut up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Queue {
+    packets_per_transfer: usize,
+    transfers: usize,
+    /// See [`OutputOptions::underrun_floor`].
+    floor: usize,
+}
+
+impl Queue {
+    /// What `options` ask for, or as much of it as [`MAX_PACKETS_QUEUED`] allows: then in transfers half as long, so
+    /// that the shorter queue is topped up more often.
+    fn new(options: &OutputOptions, interval_micros: u64) -> Self {
+        let packets = (options.transfer_micros as u64 / interval_micros).clamp(1, 128) as usize;
+        let (transfers, floor) = (options.transfers_in_flight, options.underrun_floor);
+        if packets * transfers <= MAX_PACKETS_QUEUED {
+            return Self { packets_per_transfer: packets, transfers, floor };
+        }
+        let packets = packets.div_ceil(2);
+        let fit = MAX_PACKETS_QUEUED / packets;
+        Self { packets_per_transfer: packets, transfers: fit, floor: fit * floor / transfers }
+    }
 }
 
 impl Default for OutputOptions {
@@ -63,6 +100,7 @@ impl Default for OutputOptions {
             reattach_kernel_driver: true,
             widest: false,
             ramp_ms: volume::RAMP_MS,
+            stall_ms: 400,
         }
     }
 }
@@ -128,7 +166,7 @@ struct Active {
     schedule: PacketSchedule,
     packer: Packer,
     volume: std::result::Result<HardwareVolume, Error>,
-    packets_per_transfer: usize,
+    queue: Queue,
     /// The transfer being built: its packet lengths (empty when none is laid out yet), its size in frames, and how
     /// many frames of the song are packed into `wire_buf` so far.
     lengths: Vec<u32>,
@@ -137,6 +175,8 @@ struct Active {
     wire_buf: Vec<u8>,
     source_buf: Vec<u8>,
     in_flight: VecDeque<InFlight>,
+    /// When an audio transfer last came back, or the first of a new queue was sent.
+    sign_of_life: Instant,
     feedback_pending: bool,
     playing: bool,
     /// The source ended and its tail has been queued: nothing more is submitted.
@@ -177,6 +217,10 @@ pub struct UsbOutput<T: UsbTransport> {
     /// and whether this output has set any volume since.
     found_volume: Vec<(Setup, i16)>,
     volume_set: bool,
+    /// The volume control on the way to the DAC's output as this output knows it: its range, or why it is not used.
+    /// Asked for once. A request that fails when a later song changes the format must not change what the listener's
+    /// levels stand for: the control would stay where it is and the software gain start all over.
+    known_volume: Option<(Vec<VolumeTarget>, std::result::Result<HardwareVolume, Error>)>,
     put_back: PutBack,
 }
 
@@ -237,21 +281,30 @@ impl<T: UsbTransport> UsbOutput<T> {
             next_tag: 1,
             found_volume: Vec::new(),
             volume_set: false,
+            known_volume: None,
             put_back: PutBack::No,
             closed: false,
         };
-        let controls: Vec<u8> = output
-            .configuration()
-            .functions
-            .iter()
-            .filter(|f| f.version != UacVersion::V3 && f.streams.iter().any(|s| s.alt_settings.iter().any(|a| a.is_playback())))
-            .map(|f| f.control_interface)
-            .collect();
+        let (mut controls, mut streams): (Vec<u8>, Vec<u8>) = Default::default();
+        for function in &output.configuration().functions {
+            let plays = function.streams.iter().any(|s| s.alt_settings.iter().any(|a| a.is_playback()));
+            if function.version != UacVersion::V3 && plays {
+                controls.push(function.control_interface);
+                streams.extend(function.streams.iter().map(|s| s.number));
+            }
+        }
         for interface in controls {
             if let Err(e) = output.claim(interface) {
                 output.release_all();
                 return Err(e);
             }
+        }
+        // Every streaming interface as well, a microphone's too. The kernel's driver keeps the ones it is not asked for,
+        // for the sound card it has just lost, and leaves them out when it sets the DAC up again: a headset's microphone
+        // would be gone from Android until the DAC is plugged in again. One that can't be had is no reason not to
+        // play; the one a song needs is asked for again when it is set.
+        for interface in streams {
+            let _ = output.claim(interface);
         }
         Ok(output)
     }
@@ -374,7 +427,7 @@ impl<T: UsbTransport> UsbOutput<T> {
             packer.set_gain(active.packer.gain().cloned());
             active.packer = packer;
             // Frames already packed for the transfer being built are in the wire layout, and stay.
-            let transfer_frames = active.packets_per_transfer * candidates[0].capacity_frames as usize;
+            let transfer_frames = active.queue.packets_per_transfer * candidates[0].capacity_frames as usize;
             active.source_buf = vec![0; transfer_frames * source.layout().frame_bytes()];
             active.format.source = source;
             active.format.setting = candidates[0].clone();
@@ -441,7 +494,14 @@ impl<T: UsbTransport> UsbOutput<T> {
         };
         let topology = VolumeTopology::of(function, setting.terminal_link);
         let volume = match topology.targets() {
-            Some(targets) => HardwareVolume::open(t, function, targets),
+            Some(targets) => match &self.known_volume {
+                Some((known, volume)) if *known == targets => volume.clone(),
+                _ => {
+                    let volume = HardwareVolume::open(t, function, targets.clone());
+                    self.known_volume = Some((targets, volume.clone()));
+                    volume
+                }
+            },
             None => Err(Error::Volume("no volume control on the way to the DAC's output".into())),
         };
         if let Ok(volume) = &volume {
@@ -452,21 +512,21 @@ impl<T: UsbTransport> UsbOutput<T> {
                 }
             }
         }
-        let packets_per_transfer =
-            (self.options.transfer_micros as u64 / setting.interval.micros()).clamp(1, 128) as usize;
-        let transfer_frames = packets_per_transfer * setting.capacity_frames as usize;
+        let queue = Queue::new(&self.options, setting.interval.micros());
+        let transfer_frames = queue.packets_per_transfer * setting.capacity_frames as usize;
         Ok(Active {
             wire_buf: vec![0; transfer_frames * setting.wire.frame_bytes()],
             source_buf: vec![0; transfer_frames * source.layout().frame_bytes()],
-            lengths: Vec::with_capacity(packets_per_transfer),
+            lengths: Vec::with_capacity(queue.packets_per_transfer),
             transfer_frames: 0,
             filled_frames: 0,
-            in_flight: VecDeque::with_capacity(self.options.transfers_in_flight),
+            in_flight: VecDeque::with_capacity(queue.transfers),
+            sign_of_life: Instant::now(),
             format: ActiveFormat { source, setting, rate_check },
             schedule,
             packer,
             volume,
-            packets_per_transfer,
+            queue,
             feedback_pending: false,
             playing: false,
             finished: false,
@@ -664,7 +724,8 @@ impl<T: UsbTransport> UsbOutput<T> {
     }
 
     /// Queues transfers until [`OutputOptions::transfers_in_flight`] are on the endpoint, then collects finished
-    /// ones, waiting up to `wait` when none has finished yet.
+    /// ones, waiting up to `wait` when none has finished yet. [`Error::Stalled`]: none has for
+    /// [`OutputOptions::stall_ms`]; after [`Self::stop`] the stream can be configured again.
     pub fn pump(&mut self, source: &mut dyn PcmSource, wait: Duration) -> Result<Pumped> {
         let Self { transport, active, stats, options, next_tag, put_back, .. } = self;
         let active = active.as_mut().ok_or(Error::State("the output is not configured"))?;
@@ -672,11 +733,14 @@ impl<T: UsbTransport> UsbOutput<T> {
         let wire_frame = active.format.setting.wire.frame_bytes();
         let source_frame = active.format.source.layout().frame_bytes();
 
-        while !active.finished && active.in_flight.len() < options.transfers_in_flight {
+        if active.in_flight.is_empty() {
+            active.sign_of_life = Instant::now(); // what is queued now can't have come back yet
+        }
+        while !active.finished && active.in_flight.len() < active.queue.transfers {
             if active.lengths.is_empty() {
                 // Lay the next transfer out: the packet sizes are fixed now, whenever it gets filled.
                 active.transfer_frames = 0;
-                for _ in 0..active.packets_per_transfer {
+                for _ in 0..active.queue.packets_per_transfer {
                     let frames = active.schedule.next_packet() as usize;
                     active.lengths.push((frames * wire_frame) as u32);
                     active.transfer_frames += frames;
@@ -697,7 +761,7 @@ impl<T: UsbTransport> UsbOutput<T> {
                         if active.filled_frames == 0 {
                             break;
                         }
-                    } else if active.in_flight.len() > options.underrun_floor {
+                    } else if active.in_flight.len() > active.queue.floor {
                         // The producer is late and the endpoint still has plenty queued: wait for it, the frames
                         // packed so far keep their place.
                         break;
@@ -744,6 +808,16 @@ impl<T: UsbTransport> UsbOutput<T> {
         if active.failed_packets_in_a_row * packet_micros >= 1_000_000 {
             return Err(Error::Stream("the DAC has taken no audio for a second".into()));
         }
+        // Transfers come back whether their packets got through or not. When none does the host has lost the endpoint,
+        // and would never say so.
+        let silent_for = active.sign_of_life.elapsed();
+        if !active.in_flight.is_empty() && silent_for >= Duration::from_millis(options.stall_ms as u64) {
+            return Err(Error::Stalled(format!(
+                "nothing has come back from the DAC's endpoint for {} ms, {} transfers are queued",
+                silent_for.as_millis(),
+                active.in_flight.len()
+            )));
+        }
         let pumped = Pumped { completed, drained: active.finished && active.in_flight.is_empty() };
         if *put_back == PutBack::AfterRamp
             && !(active.playing && active.packer.gain().is_some_and(|g| g.is_ramping()))
@@ -761,36 +835,43 @@ impl<T: UsbTransport> UsbOutput<T> {
         Ok(pumped)
     }
 
-    /// Drops everything queued on the endpoint (a seek, or a stop) and waits for the host to hand it all back.
-    /// Returns the frames of the song that were dropped. The output goes on sending as before on the next
-    /// [`Self::pump`].
+    /// Empties the endpoint's queue (a seek, or a stop): nothing more is sent, and what is queued plays out, which takes
+    /// a few tens of milliseconds. Only what has not played by then, on an endpoint that no longer runs, is cancelled.
+    /// Cancelled transfers keep their place in the host controller's ring for a while, and a queue filled up again
+    /// right behind them can be too long for it (see [`MAX_PACKETS_QUEUED`]).
+    ///
+    /// Returns the frames of the song that were taken from the source and not played. The output goes on sending as
+    /// before on the next [`Self::pump`].
     pub fn flush(&mut self) -> Result<u64> {
         let Self { transport, active, stats, .. } = self;
         let Some(active) = active.as_mut() else { return Ok(0) };
         let before = stats.frames_discarded;
+        let queued = active.queue.packets_per_transfer as u64 * active.format.setting.interval.micros();
+        let queued = Duration::from_micros(queued * active.in_flight.len() as u64);
+        let mut gone = false;
+        // Collects what comes back until nothing is queued any more or the time is up.
+        let mut collect = |transport: &mut T, limit: Duration| -> Result<()> {
+            let until = Instant::now() + limit;
+            while transport.pending() > 0 && !gone {
+                match transport.reap(Duration::from_millis(10), &mut |c| gone |= active.completed(&c, stats)) {
+                    Ok(_) => {}
+                    Err(TransportError::Disconnected) => gone = true,
+                    Err(e) => return Err(e.into()),
+                }
+                if Instant::now() >= until {
+                    break;
+                }
+            }
+            if gone { Err(TransportError::Disconnected.into()) } else { Ok(()) }
+        };
+        collect(transport, queued + Duration::from_millis(50))?;
         if transport.pending() > 0 {
             transport.cancel_all()?;
             // The host confirms a cancelled transfer within a frame or two; a second is a dead device.
-            let mut gone = false;
-            for _ in 0..100 {
-                if transport.pending() == 0 {
-                    break;
-                }
-                match transport.reap(Duration::from_millis(10), &mut |c| gone |= active.completed(&c, stats)) {
-                    Ok(_) => {}
-                    Err(TransportError::Disconnected) => {
-                        gone = true;
-                        break;
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            }
-            if gone {
-                return Err(TransportError::Disconnected.into());
-            }
-            if transport.pending() > 0 {
-                return Err(Error::Stream("the host did not return the cancelled transfers".into()));
-            }
+            collect(transport, Duration::from_secs(1))?;
+        }
+        if transport.pending() > 0 {
+            return Err(Error::Stream("the host did not return the cancelled transfers".into()));
         }
         active.in_flight.clear();
         stats.frames_discarded += active.filled_frames as u64;
@@ -802,7 +883,7 @@ impl<T: UsbTransport> UsbOutput<T> {
         Ok(stats.frames_discarded - before)
     }
 
-    /// Stops the stream: drops what is queued and returns the interface to its zero-bandwidth setting. The DAC stays
+    /// Stops the stream: empties the queue and returns the interface to its zero-bandwidth setting. The DAC stays
     /// claimed. [`Self::configure`] opens a stream again.
     pub fn stop(&mut self) -> Result<()> {
         if self.active.is_none() {
@@ -810,6 +891,12 @@ impl<T: UsbTransport> UsbOutput<T> {
         }
         let flushed = self.flush();
         let active = self.active.take().expect("checked above");
+        // Where the control is now, for the next format.
+        if let (Ok(volume), Some((targets, known))) = (&active.volume, &mut self.known_volume)
+            && volume.targets() == targets.as_slice()
+        {
+            *known = Ok(volume.clone());
+        }
         flushed?;
         self.transport.set_alt_setting(active.format.setting.interface, 0)?;
         Ok(())
@@ -868,6 +955,7 @@ impl Active {
             return c.status == TransferStatus::Disconnected;
         };
         let transfer = self.in_flight.remove(index).expect("position");
+        self.sign_of_life = Instant::now();
         match c.status {
             TransferStatus::Completed => {
                 let lost = c.packets.iter().filter(|p| p.status != 0 || p.actual_length != p.length).count() as u64;

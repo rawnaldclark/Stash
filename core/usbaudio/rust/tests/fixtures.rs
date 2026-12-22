@@ -1004,3 +1004,51 @@ fn jade_audio_ja11_in_its_uac1_mode() {
     }
     assert_eq!(output.transport().volume(7, 1).current, volume::FIRST_START_CEILING);
 }
+
+/// The mode it is in when an Android phone lists 32-bit samples for it: its full-speed mode has none.
+#[test]
+fn jade_audio_ja11_in_its_high_speed_mode() {
+    for (stem, playback) in [("2972_0102_jadeaudio-ja11", 1u8), ("2972_0102_jadeaudio-ja11-mic", 2)] {
+        let (_, device) = fixture(stem);
+        assert_eq!((device.vendor_id, device.product_id, device.usb_version_bcd), (0x2972, 0x0102, 0x0201));
+        let f = function(&device);
+        assert_eq!((f.control_interface, f.version, f.adc_version_bcd), (0, UacVersion::V2, 0x0200));
+        // "Internal programmable clock (synchronized to SOF)", its rate and validity readable, its rate settable.
+        assert_eq!(
+            f.entity(6),
+            Some(&Entity::ClockSource { id: 6, attributes: 7, controls: 7, assoc_terminal: 0 }),
+            "{stem}"
+        );
+        assert_eq!(
+            targets(&device, 5),
+            Some(vec![VolumeTarget { unit: 7, volume_channels: vec![1, 2], mute_channels: vec![0] }])
+        );
+        assert_eq!(f.streams.iter().map(|s| s.number).collect::<Vec<_>>(), (1..=playback).collect::<Vec<_>>());
+        for (number, wanted) in [(1, (16, 2, 196)), (2, (24, 3, 294)), (3, (32, 4, 392))] {
+            let setting = alt(&device, playback, number);
+            assert_eq!(shape(setting), wanted, "{stem} {number}");
+            let endpoint = setting.data_endpoint.unwrap();
+            assert_eq!((endpoint.address, endpoint.sync, endpoint.interval), (0x04, SyncType::Asynchronous, 1));
+            let feedback = setting.feedback_endpoint.unwrap();
+            assert_eq!((feedback.address, feedback.max_packet_bytes(), feedback.interval), (0x85, 4, 4));
+        }
+
+        // Assumed: the clock lists the usual eight rates.
+        let mut output = open(stem, &HI_RES);
+        for rate in HI_RES {
+            for (bits, number) in [(16u8, 1u8), (24, 2)] {
+                play(&mut output, song(rate, bits), 100);
+                let active = output.format().unwrap();
+                assert_eq!((active.setting.interface, active.setting.alt_setting), (playback, number));
+                assert_eq!(active.rate_check, RateCheck::Confirmed);
+                assert!(output.stats().feedback_reports > 0);
+            }
+        }
+        // 125 us packets: five or six frames of 44.1 kHz in 24 bits, 30 ms of them queued.
+        let sizes = play(&mut output, song(44100, 24), 200);
+        assert!(sizes.iter().all(|s| *s == 30 || *s == 36), "{stem}");
+        output.close();
+        assert!(!output.transport().is_claimed(1) && !output.transport().is_claimed(playback));
+        assert!(output.transport().kernel_holds(0));
+    }
+}

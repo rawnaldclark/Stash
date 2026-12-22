@@ -567,7 +567,7 @@ mod tests {
         assert_eq!(iso.statuses.iter().map(|(_, n)| n).sum::<u64>(), 2);
         assert_ne!(iso.last_status, 0);
         let lines = text(&log);
-        assert!(lines.contains("2 of 32 packets failed (packet 8: status"), "{lines}");
+        assert!(lines.contains("2 of 16 packets failed (packet 8: status"), "{lines}");
         assert!(lines.contains("the device is gone") || lines.contains("FAILED: the USB device is gone"), "{lines}");
     }
 
