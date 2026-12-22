@@ -3,6 +3,7 @@ package com.stash.core.media.tidal
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -90,18 +91,32 @@ class TidalApp @Inject constructor(
     }
 
     /** The system screen where the user lets Stash control the Tidal app: straight at Stash's row where Android can. */
-    fun accessScreen(): android.content.Intent =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    fun accessScreen(): android.content.Intent {
+        switchOn() // first: Android's screen shows no service that is off, and the one for Stash alone closes at once
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                 .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, access.flattenToString())
         } else {
             android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         }
+    }
 
-    private fun look() = TidalAppSetup(
-        installed = runCatching { context.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess,
-        access = hasAccess(),
-    )
+    /** [TidalAccessService] is off in the manifest, which says why. Once on it stays on: a second call changes nothing. */
+    private fun switchOn() {
+        runCatching {
+            context.packageManager
+                .setComponentEnabledSetting(access, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+        }.onFailure { Log.w("TidalApp", "Android didn't switch the access service on: $it") }
+    }
+
+    private fun look(): TidalAppSetup {
+        val allowed = hasAccess()
+        if (allowed) switchOn() // given to a build that had the service on from the start: it goes on working
+        return TidalAppSetup(
+            installed = runCatching { context.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess,
+            access = allowed,
+        )
+    }
 
     /**
      * Android 8.0 can't be asked about one service yet. There the setting it keeps the user's answers in says it, by app, and

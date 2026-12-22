@@ -2,9 +2,12 @@ package com.stash.core.media.tidal
 
 import android.app.NotificationManager
 import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Looper
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.prefs.TidalAppPreference
@@ -47,6 +50,11 @@ class TidalAppTest {
         }
     }
 
+    /** Whether Android's notification access screens find Stash: they ask for the services that are switched on. */
+    private fun listed(): Boolean = context.packageManager
+        .queryIntentServices(Intent(NotificationListenerService.SERVICE_INTERFACE).setPackage(context.packageName), 0)
+        .any { it.serviceInfo.name == service.className }
+
     /** The Settings page looks again when the user comes back to it. */
     private fun TidalApp.looksAgain() {
         refresh()
@@ -66,5 +74,25 @@ class TidalAppTest {
         allow(false) // taken away again, in Android's settings
         app.looksAgain()
         assertThat(app.setup.value.access).isFalse()
+    }
+
+    @Test fun `the access service is off until the user goes to allow it`() {
+        // As the APK says it, for whoever reads the file before it is installed (Google Play Protect).
+        assertThat(context.packageManager.getServiceInfo(service, PackageManager.MATCH_DISABLED_COMPONENTS).enabled).isFalse()
+        val app = tidalApp()
+        assertThat(listed()).isFalse()
+
+        app.accessScreen()
+
+        assertThat(listed()).isTrue() // still off, Android's own page for Stash would close at once
+    }
+
+    @Test fun `access given while the service was on by default works on, without asking again`() {
+        allow(true)
+
+        val app = tidalApp()
+
+        assertThat(app.setup.value.access).isTrue()
+        assertThat(listed()).isTrue()
     }
 }
