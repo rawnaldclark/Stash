@@ -300,5 +300,6 @@ Android's own sound service (`audioserver`) failed on that Pixel 5 at three unpl
 had started through Android in this mode and then moved to the driver. Android starts the service again within a second or
 two, but other apps' music stops as well. The likely reason is a check that `AudioPolicyManager` lacks in Android 14 and the
 first releases of 15 (15 QPR2 has it): an output it opened with a preferred mixer setting (`setPreferredMixerAttributes`) is
-left without a device. Now that the song waits for the answer, no such setting is made before the driver has the DAC. After a
-"no", and in "Match", it still is; pulling the DAC out then has not been tried on purpose.
+left without a device. Now that the song waits for the answer, no such setting is made before the driver has the DAC, and at
+the two unpluggings since, the service went on. After a "no", and in "Match", the setting is still made; pulling the DAC out
+then has not been tried on purpose.
