@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -12,11 +13,11 @@ import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.stash.core.common.work.ForegroundPromotion
 import com.stash.feature.record.R
 import com.stash.feature.record.importer.ImportProgress
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -38,8 +39,7 @@ class RecordImportWorker @AssistedInject constructor(
     private val imports: RecordImports,
 ) : CoroutineWorker(context, params) {
 
-    /** Into the foreground only from the screen (#1109). */
-    private val promotion = ForegroundPromotion()
+    private var foregroundOk = true
 
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(null)
 
@@ -63,8 +63,16 @@ class RecordImportWorker @AssistedInject constructor(
 
     /** The notification, kept up to date (best effort: a job that can't be promoted carries on as a plain one). */
     private suspend fun promote(p: ImportProgress?) {
-        // Off screen (the app was gone when a commit resumed, or Stash casts with the screen off) or refused: a plain job
-        promotion.show { setForeground(foregroundInfo(p)) }
+        if (!foregroundOk) return
+        try {
+            setForeground(foregroundInfo(p))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Started from the background (the app was gone when a commit resumed): it goes on as a plain job
+            foregroundOk = false
+            Log.w(TAG, "the import runs without its notification: ${e.javaClass.simpleName}")
+        }
     }
 
     private fun foregroundInfo(p: ImportProgress?): ForegroundInfo {
@@ -94,6 +102,7 @@ class RecordImportWorker @AssistedInject constructor(
     }
 
     companion object {
+        private const val TAG = "YourRecord"
         private const val NAME = "record-import"
         private const val NOTIFICATION_ID = 9481
         private const val NOTIFY_EVERY_MS = 1_000L

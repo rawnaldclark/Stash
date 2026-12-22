@@ -7,7 +7,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import com.stash.core.common.work.ForegroundPromotion
 import com.stash.core.common.notification.OpenStashRequest
 import com.stash.core.common.notification.openStashPendingIntent
 import androidx.hilt.work.HiltWorker
@@ -55,8 +54,7 @@ class CloudUploadWorker @AssistedInject constructor(
     private val config: CloudConfig,
 ) : CoroutineWorker(context, params) {
 
-    /** Into the foreground only from the screen (#1109). */
-    private val promotion = ForegroundPromotion()
+    private var foregroundOk = true
 
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo("Saving to Google Drive", 0, 0)
 
@@ -77,8 +75,17 @@ class CloudUploadWorker @AssistedInject constructor(
     private suspend fun promote(title: String, left: Int, sent: Long, total: Long) {
         val text = if (left > 1) "$title · $left left" else title
         val percent = if (total > 0) (sent * 100 / total).toInt() else 0
-        // Off screen (or refused): carry on as a plain job.
-        promotion.show { setForeground(foregroundInfo(text, percent, if (total > 0) 100 else 0)) }
+        val info = foregroundInfo(text, percent, if (total > 0) 100 else 0)
+        if (!foregroundOk) return
+        try {
+            setForeground(info)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // e.g. a foreground start not allowed from the background: carry on as a plain job.
+            foregroundOk = false
+            Log.w(TAG, "Couldn't promote to foreground; continuing in the background")
+        }
     }
 
     private fun foregroundInfo(text: String, progress: Int, max: Int): ForegroundInfo {
@@ -106,6 +113,7 @@ class CloudUploadWorker @AssistedInject constructor(
     }
 
     companion object {
+        private const val TAG = "CloudUpload"
         private const val CHANNEL_ID = "cloud_upload"
         private const val NOTIFICATION_ID = 9471
 

@@ -26,7 +26,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import com.stash.core.common.work.ForegroundPromotion
 import com.stash.core.data.R
 import com.stash.core.data.audio.AudioDurationExtractor
 import com.stash.core.data.db.dao.DownloadQueueDao
@@ -1517,14 +1516,9 @@ class TrackDownloadWorker @AssistedInject constructor(
      * [DiscoveryDownloadWorker.safeUpdateForeground].
      */
     private suspend fun safeSetForeground(info: ForegroundInfo) {
-        foregroundPromotion.show { setForeground(info) }
+        runCatching { setForeground(info) }
+            .onFailure { Log.w(TAG, "setForeground failed (foreground-restricted / backgrounded); continuing without notification update", it) }
     }
-
-    /**
-     * Into the foreground only from the screen (#1109): off screen Android can let WorkManager's
-     * `startForegroundService()` through and then refuse its `startForeground()`, which kills the app.
-     */
-    private val foregroundPromotion = ForegroundPromotion()
 
     /**
      * Creates [ForegroundInfo] for the ongoing download notification.

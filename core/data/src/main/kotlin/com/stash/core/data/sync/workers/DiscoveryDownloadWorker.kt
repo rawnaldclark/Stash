@@ -13,7 +13,6 @@ import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.stash.core.common.work.ForegroundPromotion
 import com.stash.core.data.audio.AudioDurationExtractor
 import com.stash.core.data.blocklist.BlocklistGuard
 import com.stash.core.data.db.dao.DownloadQueueDao
@@ -152,12 +151,9 @@ class DiscoveryDownloadWorker @AssistedInject constructor(
      * then re-mix).
      */
     private suspend fun safeUpdateForeground(title: String, text: String, progress: Float) {
-        // Only from the screen (#1109); off screen, or refused, the drain goes on as a plain job.
-        foregroundPromotion.show { setForeground(buildForegroundInfo(title, text, progress)) }
+        runCatching { setForeground(buildForegroundInfo(title, text, progress)) }
+            .onFailure { Log.w(TAG, "setForeground failed (likely test env or foreground-restricted): $title / $text", it) }
     }
-
-    /** Into the foreground only from the screen (#1109). */
-    private val foregroundPromotion = ForegroundPromotion()
 
     override suspend fun doWork(): Result {
         // Paused by the user: nothing downloads on its own until Resume, "Sync now" or a new

@@ -9,7 +9,6 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.stash.core.common.work.ForegroundPromotion
 import com.stash.core.data.db.dao.FlacUpgradeQueueDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.lossless.LosslessUpgrader
@@ -136,11 +135,9 @@ class FlacUpgradeWorker @AssistedInject constructor(
         )
     }
 
-    /** Into the foreground only from the screen (#1109). */
-    private val promotion = ForegroundPromotion()
-
     private suspend fun safeSetForeground(info: ForegroundInfo) {
-        promotion.show { setForeground(info) }
+        runCatching { setForeground(info) }
+            .onFailure { Log.w(TAG, "setForeground failed; continuing without notification update", it) }
     }
 
     private fun createForegroundInfo(text: String, progress: Float): ForegroundInfo {
