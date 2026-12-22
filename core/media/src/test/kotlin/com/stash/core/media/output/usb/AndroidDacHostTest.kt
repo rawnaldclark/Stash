@@ -224,6 +224,7 @@ class AndroidDacHostTest {
 
         private val volume = mockk<AudioManager>(relaxed = true) {
             every { getStreamMaxVolume(any()) } returns 15
+            every { getStreamVolumeDb(any(), any(), any()) } answers { (secondArg<Int>() - 15) * 4f }
             every { getStreamVolume(any()) } answers { if (muted || doNotDisturb) 0 else at }
             every { isStreamMute(any()) } answers { muted || doNotDisturb }
             every { getAudioDevicesForAttributes(any()) } answers
@@ -374,6 +375,43 @@ class AndroidDacHostTest {
         sayMuted(false)
         assertThat(quiet.mutes).containsExactly(true, false).inOrder()
         assertThat(quiet.moves).isEmpty()
+    }
+
+    /** Muted, it reads 0 wherever it stands. The DAC back with Android, the end of the mute could be far louder than it was. */
+    @Test fun `a muted volume can't be brought down yet, and its end is told although the DAC is Android's again`() {
+        val phone = Phone(at = 12)
+        ours(true, phone.host)
+        phone.muted = true
+        sayMuted(true)
+        assertThat(phone.host.noLouderThan(-200.0)).isFalse()
+        ours(false, phone.host)
+        assertThat(phone.host.noLouderThan(-200.0)).isFalse()
+        assertThat(phone.asked).isEmpty()
+        phone.muted = false
+        sayMuted(false)
+        assertThat(phone.mutes.last()).isFalse()
+        assertThat(phone.host.noLouderThan(-200.0)).isTrue()
+        assertThat(phone.at).isEqualTo(1)
+        // Its moves are told no more.
+        phone.goesTo(5)
+        assertThat(phone.moves).isEmpty()
+    }
+
+    @Test fun `put at 0 by the listener it is as low as it goes, and what they do next is theirs`() {
+        val phone = Phone(at = 5)
+        ours(true, phone.host)
+        phone.goesTo(0)
+        sayMuted(true)
+        assertThat(phone.host.noLouderThan(Double.NEGATIVE_INFINITY)).isTrue()
+        assertThat(phone.asked).isEmpty()
+    }
+
+    @Test fun `a volume Android would not bring down is still too loud`() {
+        val phone = Phone(at = 12).apply { deaf = true }
+        assertThat(phone.host.noLouderThan(-200.0)).isFalse()
+        phone.deaf = false
+        assertThat(phone.host.noLouderThan(-200.0)).isTrue()
+        assertThat(phone.at).isEqualTo(1)
     }
 
     @Test fun `on an output not seen before the newest word counts, and never as more than a press louder`() {

@@ -90,8 +90,8 @@ interface DacHost {
     fun androidPlaysToPhone(): Boolean
 
     /**
-     * Turns Android's own media volume down, never up, to at most [db] below the USB output's full volume. False: not now, Do
-     * Not Disturb has it muted.
+     * Turns Android's own media volume down, never up, to at most [db] below the USB output's full volume. False: not now, it
+     * is muted, or Android wouldn't.
      */
     fun noLouderThan(db: Double): Boolean
 
@@ -104,7 +104,10 @@ interface DacHost {
      */
     var onVolume: ((VolumeMove) -> Unit)?
 
-    /** Told when Android's media volume is muted while the DAC is Stash's (Do Not Disturb, a mute key), and when no more. Main thread. */
+    /**
+     * Told when Android's media volume is muted (Do Not Disturb, a mute key), and when no more, from the first time the DAC
+     * is Stash's on ([dacIsOurs]). Main thread.
+     */
     var onMuted: ((Boolean) -> Unit)?
 
     /** Has Android's media volume, when it is the one of its USB output, show [level] (asked for when it is set; null: leave it). */
@@ -397,10 +400,11 @@ class ExclusiveDac internal constructor(
     @Volatile private var muted = false
 
     private fun muted(now: Boolean) {
-        if (muted == now) return
+        if (now != muted && holds) {
+            host.log(if (now) "Android has the media volume muted: the DAC is silent until that ends" else "Android's media volume is not muted any more")
+        }
         muted = now
-        host.log(if (now) "Android has the media volume muted: the DAC is silent until that ends" else "Android's media volume is not muted any more")
-        if (!now) showSoon() // it may have stood anywhere when it was muted
+        if (!now) settle() // it may stand anywhere now
     }
 
     /** Has Android's volume show the level once the listener is done with it, should it say something else by then. */
@@ -972,8 +976,9 @@ class ExclusiveDac internal constructor(
 
     /**
      * Brings Android's own volume for the DAC down to what was heard last, once that is the volume in force: while the DAC
-     * is unplugged, or Android's music goes to Bluetooth headphones, it is another one. So this is asked for whenever
-     * outputs come and go, and before Android plays anything of Stash's.
+     * is unplugged, or Android's music goes to Bluetooth headphones, it is another one, and while it is muted nobody knows
+     * where it stands. So this is asked for whenever outputs come and go, when a mute ends, and before Android plays anything
+     * of Stash's.
      *
      * While Stash has the DAC, Android's volume may have become the DAC's again: then it is to show the level.
      */

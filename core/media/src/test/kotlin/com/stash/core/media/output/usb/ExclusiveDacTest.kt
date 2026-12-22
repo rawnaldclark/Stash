@@ -861,12 +861,26 @@ class ExclusiveDacTest {
         playing()
         dac.handBack()
         host.androidLists = true
-        host.mute(true, byMode = true)
+        host.mute(true)
         run(3_000)
         assertThat(dac.returning()).isFalse() // nobody waits for that
         assertThat(host.capped).isEmpty()
-        host.mute(false)
+        host.mute(false) // no sooner, and at once
+        assertThat(host.capped).containsExactly(-30.0)
         dac.settle()
+        assertThat(host.capped).hasSize(1)
+    }
+
+    @Test fun `and for the end of a mute made with a key`() {
+        levels.kept[KEY] = 20
+        playing()
+        host.mute(true)
+        dac.handBack()
+        host.androidLists = true
+        run(3_000)
+        assertThat(dac.returning()).isFalse()
+        assertThat(host.capped).isEmpty()
+        host.mute(false)
         assertThat(host.capped).containsExactly(-30.0)
     }
 

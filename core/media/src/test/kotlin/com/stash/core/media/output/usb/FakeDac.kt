@@ -57,19 +57,17 @@ internal class FakeHost : DacHost {
     override fun androidPlaysToDac() = androidLists && !elsewhere
     override fun androidPlaysToPhone() = !androidLists && !elsewhere
     override fun noLouderThan(db: Double): Boolean {
-        if (byMode) return false
+        if (muted) return false
         capped += db
         return true
     }
 
-    /** Android's media volume is muted: by a key, or by Do Not Disturb ([byMode]), which lets nobody change it. */
+    /** Android's media volume is muted: by a key, or by Do Not Disturb. */
     var muted = false
         private set
-    private var byMode = false
 
-    fun mute(on: Boolean, byMode: Boolean = false) {
+    fun mute(on: Boolean) {
         muted = on
-        this.byMode = on && byMode
         onMuted?.invoke(on)
     }
 

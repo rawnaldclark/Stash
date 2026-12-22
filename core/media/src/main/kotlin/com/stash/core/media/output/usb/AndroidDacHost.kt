@@ -204,12 +204,19 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
     /** The steps it refused then. A phone may go to one of them by itself once the listener has said yes. */
     private var refused = emptySet<Int>()
 
+    /** The DAC is Stash's. Afterwards only the mutes are still told. Main thread. */
+    private var following = false
+
     private val volumeMoved = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val audio = audio ?: return
             if (intent.getIntExtra(EXTRA_STREAM, -1) != AudioManager.STREAM_MUSIC) return
             try {
-                look(audio, intent.getIntExtra(EXTRA_VOLUME_BEFORE, -1), intent.getIntExtra(EXTRA_VOLUME, -1))
+                if (following) {
+                    look(audio, intent.getIntExtra(EXTRA_VOLUME_BEFORE, -1), intent.getIntExtra(EXTRA_VOLUME, -1))
+                } else if (intent.action == MUTE_CHANGED) {
+                    onMuted?.invoke(audio.isStreamMute(AudioManager.STREAM_MUSIC))
+                }
             } catch (e: RuntimeException) {
                 log("Android's volume could not be followed: $e")
             }
@@ -312,8 +319,9 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
 
     /** Main thread, like what it hears. */
     private fun followVolume(follow: Boolean) {
+        following = follow
+        if (!follow) return // a mute that ends later may leave Android's volume louder than the DAC was: that is still told
         runCatching { context.unregisterReceiver(volumeMoved) } // it may not be registered
-        if (!follow) return
         try {
             // A song they play is to be heard: muted by a key, or by a slider at 0, it no longer is. Only Do Not Disturb
             // refuses, and a volume that is not the DAC's from here on may well be at 0: that says nothing about the DAC.
@@ -394,8 +402,9 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
     override fun noLouderThan(db: Double): Boolean {
         val audio = audio ?: return true
         try {
-            if (silencedByMode(audio)) return false
             val stream = AudioManager.STREAM_MUSIC
+            // Muted it reads 0, whatever it is when that ends. Last heard at 0 it is muted by that, and is there.
+            if (audio.isStreamMute(stream) && (db > Double.NEGATIVE_INFINITY || silencedByMode(audio))) return false
             val now = audio.getStreamVolume(stream)
             val silent = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
             // Not down to silence for a listener who heard something, however quiet that was.
@@ -410,7 +419,10 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
             while (index > lowest && dbAt(index) > db) index--
             if (index == now) return true
             audio.setStreamVolume(stream, index, 0)
-            log("the DAC was at %.0f dB: Android's volume goes from %d to %d of %d".format(db, now, audio.getStreamVolume(stream), top))
+            val at = audio.getStreamVolume(stream)
+            log("the DAC was at %.0f dB: Android's volume goes from %d to %d of %d".format(db, now, at, top))
+            // Android doesn't do it for an app that is idle in the background, say. Then it is asked again later.
+            return at <= index || audio.isVolumeFixed
         } catch (e: RuntimeException) {
             log("Android's volume could not be turned down to $db dB: $e")
         }

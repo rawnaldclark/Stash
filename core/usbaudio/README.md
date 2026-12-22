@@ -69,14 +69,15 @@ the software gain takes over, and only a quieter level is kept.
 
 Before anything plays through Android on the DAC again, Android's own media volume is brought down to what was heard last:
 its steps are other decibels than the levels. That can be long after the DAC went (it was unplugged, or Bluetooth
-headphones were on), so it is done whenever outputs come and go and before Stash plays through Android (`settle`). If the
-listener turns the DAC down there, Stash starts no louder than that.
+headphones were on), so it is done whenever outputs come and go, when a mute ends, and before Stash plays through Android
+(`settle`). If the listener turns the DAC down there, Stash starts no louder than that.
 
 Android also moves its media volume by itself, and none of that is the listener's "louder":
 
 - Muted (Do Not Disturb, a mute key) it reads 0, and comes back as what it was. The DAC is silent for that time and
-  then climbs back to its level. A song that takes the DAC ends a mute made with a key, for it is to be heard. Do Not
-  Disturb stays in force, and what is owed to Android's volume waits for its end.
+  then climbs back to its level. A song that takes the DAC ends a mute made with a key, for it is to be heard; Do Not
+  Disturb stays in force. While it is muted nobody can tell where it stands, so what is owed to it waits for the end of
+  that, whoever has the DAC by then.
 - Above its "safe" volume it has the listener confirm first, and makes up for the step it refused once they have. Stash
   puts that question once, not at every song, and a move that ends on a step it was refused only has the level shown again.
 - Where the volume has become another output's meanwhile (Bluetooth headphones), the newest word counts: quieter as it
