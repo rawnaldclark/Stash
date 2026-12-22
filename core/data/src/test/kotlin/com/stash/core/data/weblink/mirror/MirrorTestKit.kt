@@ -52,6 +52,9 @@ class FakeMirrorLibrary : MirrorLibrary {
     /** This phone's lists the mirror never sends, as Send to computer's file names them, with whether each is shown ([listsHere]). */
     val lists = mutableMapOf<String, Boolean>()
 
+    /** The playlists here the listener doesn't see ([shownNow]): a service's list switched off in Download mode, say. */
+    val hidden = mutableSetOf<Long>()
+
     /** Titles this library can't hold (no row could be made for them here). */
     val unholdable = mutableSetOf<String>()
 
@@ -177,6 +180,8 @@ class FakeMirrorLibrary : MirrorLibrary {
     override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size, p.copyOf) }
 
     override suspend fun listsHere(ids: Set<String>) = lists.filterKeys { it in ids }
+
+    override suspend fun shownNow() = playlists.keys - hidden
 
     override suspend fun playlist(localId: Long) =
         playlists[localId]?.let { LocalVersion(it.name, it.items, it.follow, it.ro, it.held, it.overCap, order = it.items.map { s -> idOf(s.title) }) }

@@ -1317,6 +1317,37 @@ class MirrorEngineTest {
         assertThat(plOps()).isEmpty()
     }
 
+    @Test fun `issue 1110 - told by its name alone, a copy goes only once the listener sees the list here, and never comes back with it`() = runTest {
+        link()
+        val (copy, synced) = alreadyDoubled()
+        fun edit(vararg titles: String) = MirrorOp.Pl("m_DeskPlaylist0001", web.at(), web.ops(web.id).filterIsInstance<MirrorOp.Pl>().last().let { MirrorView.hashOf(it) }, "Chill", titles.map { song(it) })
+        // Switched off in Download mode, say: the copy is the only one there is to see, and goes on as it was.
+        lib.hidden += synced
+        run()
+        assertThat(lib.playlists.keys).containsExactly(copy, synced)
+        web.post(edit("S1", "S2", "S3"))
+        run()
+        assertThat(lib.playlists.getValue(copy).items.map { it.title }).containsExactly("S1", "S2", "S3").inOrder()
+        lib.hidden.clear()
+        run()
+        assertThat(lib.playlists.keys).containsExactly(synced)
+        // Out of sight again: what the computer does with its own doesn't bring the copy back.
+        lib.hidden += synced
+        web.post(edit("S1", "S2"))
+        run()
+        assertThat(lib.playlists.keys).containsExactly(synced)
+        assertThat(plOps()).isEmpty()
+    }
+
+    @Test fun `issue 1110 - told by its name alone, a copy still comes in while the listener doesn't see the list here`() = runTest {
+        link()
+        lib.hidden += lib.addPlaylist("Chill", listOf(song("S1"), song("S2")), ro = true)
+        computerSends(MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Chill", listOf(song("S1"), song("S2"))))
+        run()
+        assertThat(lib.playlists.values.map { it.name to it.ro }).containsExactly("Chill" to true, "Chill" to false)
+        assertThat(records.record!!.shadowed).isEmpty()
+    }
+
     @Test fun `issue 1110 - a copy whose delete fails is deleted at the start of the next run, never sent as a playlist of its own`() = runTest {
         link()
         val (copy, synced) = alreadyDoubled()
@@ -1458,6 +1489,11 @@ class MirrorEngineTest {
         assertThat(lib.playlists.values.map { it.name to it.items.size }).containsExactly("Daily Mix 1" to 2, "An Album" to 1, "Daily Discover" to 1)
         // Shown again: then it is a double again.
         lib.lists[album.second] = true
+        run()
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Daily Mix 1", "Daily Discover")
+        // Not shown once more (the mode changed, say): a copy goes once, it doesn't come and go with the list here.
+        lib.lists[album.second] = false
+        web.post(MirrorOp.Pl(album.first, web.at(), SyncHashes.playlistHash("An Album", listOf(song("Track 1")), null), "An Album", listOf(song("Track 1"), song("Track 2"))))
         run()
         assertThat(lib.playlists.values.map { it.name }).containsExactly("Daily Mix 1", "Daily Discover")
         assertThat(plOps()).isEmpty()

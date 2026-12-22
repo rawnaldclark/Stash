@@ -95,9 +95,18 @@ class RoomMirrorLibraryTest {
         assertThat(read.getValue(spotify).let { it.copyOf to it.ro }).isEqualTo(null to true)
     }
 
+    /** The library of a phone in Stream only while [streamOnly] says so, else in Download mode. */
+    private fun libIn(streamOnly: () -> Boolean) = RoomMirrorLibrary(
+        db, HandoffSongMatcher(db.trackDao(), music, db), StashLikedPlaylistRepository(db.playlistDao(), db.trackDao(), music),
+        MemoryAliasStore(), streamOnly = { streamOnly() },
+    )
+
     @Test fun `issue 1110 - a computer's name for a list finds the lists here the mirror never sends, shown or not, and never this phone's own`() = runTest {
+        val lib = libIn { true } // Stream only: every list in the library with a song on it shows
+        val member = track("Member")
         suspend fun list(source: MusicSource, sourceId: String, type: PlaylistType = PlaylistType.CUSTOM, active: Boolean = true) =
             db.playlistDao().insert(PlaylistEntity(name = "p", source = source, sourceId = sourceId, type = type, isActive = active))
+                .also { db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(it, member, 0)) }
         list(MusicSource.SPOTIFY, "5QzYhZ4vJkq0q8bQp2n7Lw")
         // A mix Spotify offered once and doesn't now stays as a hidden row.
         list(MusicSource.SPOTIFY, "37i9dQZF1E35w5OSqpLQLs", PlaylistType.DAILY_MIX, active = false)
@@ -125,6 +134,51 @@ class RoomMirrorLibraryTest {
         )
         assertThat(lib.listsHere(here.keys + not)).isEqualTo(here)
         assertThat(lib.listsHere(emptySet())).isEmpty()
+    }
+
+    @Test fun `issue 1110 - a list here is shown only while the listener sees it in the phone's mode, with songs on it`() = runTest {
+        var streamOnly = false
+        val lib = libIn { streamOnly }
+        val streams = track("Streams")
+        val streams2 = track("Streams too")
+        val onPhone = db.trackDao().insert(
+            TrackEntity(title = "On the phone", artist = "Artist", source = MusicSource.SPOTIFY, isDownloaded = true, filePath = "/music/a.flac", canonicalTitle = "on the phone", canonicalArtist = "artist"),
+        )
+        /** Adds a Spotify list holding [songs]; the id a computer names it by. */
+        suspend fun list(
+            id: String, vararg songs: Long, type: PlaylistType = PlaylistType.CUSTOM, on: Boolean = false, active: Boolean = true, hidden: Boolean = false,
+        ): String {
+            val album = id.startsWith("album")
+            val pid = db.playlistDao().insert(
+                PlaylistEntity(name = id, source = MusicSource.SPOTIFY, sourceId = if (album) "album:spotify:$id" else id, type = type, isActive = active, syncEnabled = on, hideFromHome = hidden),
+            )
+            songs.forEachIndexed { i, song -> db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(pid, song, i)) }
+            return if (album) "spotify-album-$id" else "spotify-$id"
+        }
+        // As a sync in Download mode leaves a list it finds: switched off, its songs not linked. Or linked since Stream only.
+        val found = list("found")
+        val off = list("off", streams, streams2)
+        val someOnPhone = list("someOnPhone", streams, onPhone)
+        val saved = list("saved", streams, on = true)
+        // Its songs come with the next sync: until then Library shows an empty list.
+        val justSaved = list("justSaved", on = true)
+        val takenOut = list("takenOut", onPhone, active = false)
+        val mix = list("mix", streams, type = PlaylistType.DAILY_MIX)
+        val mixOnPhone = list("mixOnPhone", onPhone, type = PlaylistType.DAILY_MIX)
+        val mixHidden = list("mixHidden", onPhone, type = PlaylistType.DAILY_MIX, hidden = true)
+        // The Albums tab has an album in Download mode once it is whole on the phone, whatever its switch says.
+        val albumInPart = list("albumInPart", streams2, onPhone, on = true)
+        val albumWhole = list("albumWhole", onPhone)
+        val stashMix = "stash-mix-c1700000000000"
+        val stashMixList = db.playlistDao().insert(PlaylistEntity(name = "Gym mix", source = MusicSource.BOTH, sourceId = "stash_mix_9", type = PlaylistType.STASH_MIX))
+        db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(stashMixList, streams, 0))
+        db.stashMixRecipeDao().insert(StashMixRecipeEntity(name = "Gym mix", isBuiltin = false, createdAt = 1_700_000_000_000, playlistId = stashMixList))
+
+        val all = setOf(found, off, someOnPhone, saved, justSaved, takenOut, mix, mixOnPhone, mixHidden, albumInPart, albumWhole, stashMix)
+        suspend fun shown() = lib.listsHere(all).also { assertThat(it.keys).isEqualTo(all) }.filterValues { it }.keys
+        assertThat(shown()).containsExactly(someOnPhone, saved, mixOnPhone, albumWhole)
+        streamOnly = true
+        assertThat(shown()).containsExactly(off, someOnPhone, saved, mix, mixOnPhone, albumInPart, albumWhole, stashMix)
     }
 
     @Test fun `SoundCloud uploads reach mirror as phone only without playable substitute identifiers`() = runTest {

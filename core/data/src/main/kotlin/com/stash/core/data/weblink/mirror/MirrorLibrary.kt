@@ -122,10 +122,16 @@ interface MirrorLibrary {
     /**
      * Which of [ids] (as Send to computer's file names a list, [MirrorConfig.from]) are lists of this phone's that the mirror
      * never sends from here (a playlist or mix a service syncs, a saved album, a Stash Mix), each with whether it is shown here
-     * now. One that isn't (a mix its service stopped offering, a list the listener removed, Stash Mixes switched off) counts
-     * too: a computer's copy of it isn't wanted back as a playlist.
+     * now ([shownNow]) with songs on it. One that isn't (a list left off in Download mode, a mix its service stopped offering, a
+     * list the listener removed, Stash Mixes switched off) counts too: a computer's copy of it isn't wanted back as a playlist.
      */
     suspend fun listsHere(ids: Set<String>): Map<String, Boolean> = emptyMap()
+
+    /**
+     * The lists the listener sees now, by id: the playlists and saved albums in Library and the mixes on Home. An active row
+     * isn't enough: in Download mode a list that is switched off, with nothing of it on the phone, is in the Sync tab alone.
+     */
+    suspend fun shownNow(): Set<Long> = emptySet()
 
     /** [localId]'s content now, or null when it is gone. */
     suspend fun playlist(localId: Long): LocalVersion?

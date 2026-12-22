@@ -1197,7 +1197,10 @@ class MirrorEngine internal constructor(
     private suspend fun applyPl(c: Ctx, op: MirrorOp.Pl, hash: String) {
         val r = c.r
         if (op.id in r.letGo) return // let go here: the shared choice drops it on this run; nothing brings it back
-        // A copy of a list here (#1110): the list here is the one. One the listener changed here is mapped, and goes on as theirs.
+        // A copy of a list here (#1110): the list here is the one, also while Library doesn't show it (one left off in Download
+        // mode is in the Sync tab). Let in only for that time, the copy would come and go with the mode, a switch or a download,
+        // and a phone in Download mode would get a playlist for every mix and album it holds nothing of. A copy already here is
+        // mapped and goes on with its changes: until [tidyServiceCopies] takes it, or for good when the listener changed it here.
         if (op.id in r.shadowed || (op.id !in r.map && op.id in copiesHere(c))) return
         r.everywhere[op.id]?.let { chosen ->
             // Deleted here with "Everywhere", not sent yet: an older remote edit loses (the delete goes); a newer one wins.
@@ -1364,7 +1367,8 @@ class MirrorEngine internal constructor(
      * that a service syncs (#1110), by [FirstMerge.copyOfServiceList]: a computer that took this phone's library holds Spotify's
      * and YouTube Music's lists as plain playlists and sends them so. For the copies of a computer that doesn't say which list
      * each was taken from ([copiesHere] tells the others). Per match, the mirror id and the list here; each list here stands for
-     * one at most, and none mirrored or standing for one already. Only lists here with an offered one's name are read whole.
+     * one at most, and none mirrored or standing for one already, nor one the listener doesn't see now
+     * ([MirrorLibrary.shownNow]). Only lists here with an offered one's name are read whole.
      */
     private suspend fun shadowing(c: Ctx, here: List<LocalPlaylist>, there: List<Pair<String, BasePl>>): List<Pair<String, Long>> {
         val r = c.r
@@ -1375,12 +1379,13 @@ class MirrorEngine internal constructor(
         val names = offered.mapTo(HashSet()) { (_, v) -> SongKey.fold(v.name) }
         val cands = here.filter { it.ro && it.follow == null && it.id !in mapped && it.id !in taken && SongKey.fold(it.name) in names }
         if (cands.isEmpty()) return emptyList()
+        val shown = lib.shownNow()
         val read = HashMap<Long, LocalVersion?>()
         val out = ArrayList<Pair<String, Long>>()
         for ((mid, v) in offered) {
             val name = SongKey.fold(v.name)
             for (p in cands) {
-                if (p.id in taken || SongKey.fold(p.name) != name) continue
+                if (p.id in taken || p.id !in shown || SongKey.fold(p.name) != name) continue
                 val local = read.getOrPut(p.id) { lib.playlist(p.id) } ?: continue
                 if (!local.ro || !FirstMerge.copyOfServiceList(local.name, local.items, v.name, v.items!!)) continue
                 out += mid to p.id
@@ -1397,8 +1402,9 @@ class MirrorEngine internal constructor(
      * [shadowing] for one the settings don't name), unchanged here since, whose list is shown here. Each such copy goes from this
      * phone only: nothing is sent, it stays as it is on the other devices, and it isn't written here again (one the settings
      * don't name: its mirror id stands for the list here from now on, [MirrorRecord.shadowed]). Never touched: a copy the
-     * listener changed here ([MappedPl.sent]), one whose list isn't shown here (removed because of the double, say: the copy is
-     * the only one left), and this phone's own playlists. Also ends the shadows whose list here is gone or no longer synced.
+     * listener changed here ([MappedPl.sent]), one whose list isn't shown here (removed because of the double, say, or left off
+     * in Download mode: the copy is the only one the listener sees), and this phone's own playlists. Also ends the shadows whose
+     * list here is gone or no longer synced.
      */
     private suspend fun tidyServiceCopies(c: Ctx) {
         val r = c.r
