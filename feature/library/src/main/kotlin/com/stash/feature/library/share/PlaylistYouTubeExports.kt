@@ -2,6 +2,8 @@ package com.stash.feature.library.share
 
 import com.stash.core.common.extensions.pluralize
 import com.stash.core.data.repository.MusicRepository
+import com.stash.data.ytmusic.YouTubeExportMiss
+import com.stash.data.ytmusic.YouTubeExportMiss.Why
 import com.stash.data.ytmusic.YouTubeExportSong
 import com.stash.data.ytmusic.YouTubeMusicExportResult
 import com.stash.data.ytmusic.YouTubeMusicPlaylistExport
@@ -21,8 +23,8 @@ import kotlinx.coroutines.launch
 
 /**
  * The share sheet's "Add to YouTube Music" (issue #1111). [available]: Stash holds a YouTube sign-in. While [working], [done]
- * of [total] songs have been looked up. [playlistUrl]: the playlist made, to open. [notFound]: songs with no match, as
- * "Artist - Title".
+ * of [total] songs have been looked up. [playlistUrl]: the playlist made, to open. [missing]: the songs that aren't in it, as
+ * "Artist - Title", under [missingTitle].
  */
 data class YouTubeExportUiState(
     val available: Boolean = false,
@@ -32,7 +34,8 @@ data class YouTubeExportUiState(
     val message: String? = null,
     val isError: Boolean = false,
     val playlistUrl: String? = null,
-    val notFound: List<String> = emptyList(),
+    val missing: List<String> = emptyList(),
+    val missingTitle: String? = null,
 )
 
 /**
@@ -86,26 +89,40 @@ class PlaylistYouTubeExports internal constructor(
         val base = YouTubeExportUiState(available = true)
         return when (result) {
             null -> base.copy(message = "This playlist has no songs to add.", isError = true)
-            is YouTubeMusicExportResult.Created -> {
-                val refused = if (result.notAdded > 0) " YouTube Music didn't take ${pluralize(result.notAdded, "other song")}." else ""
-                base.copy(
-                    message = "Added ${pluralize(result.added, "song")} to a private playlist on YouTube Music.$refused",
-                    playlistUrl = result.url,
-                    notFound = result.notFound.map(::line),
-                )
-            }
+            is YouTubeMusicExportResult.Created -> base.copy(
+                message = "Added ${pluralize(result.added, "song")} to a private playlist on YouTube Music.${reasons(result.missing)}",
+                playlistUrl = result.url,
+                missing = result.missing.map(::line),
+                missingTitle = titleOf(result.missing),
+            )
             YouTubeMusicExportResult.NotSignedIn ->
                 YouTubeExportUiState(message = "Sign in to YouTube in Stash's settings to add playlists there.", isError = true)
-            is YouTubeMusicExportResult.NothingMatched -> base.copy(
-                message = if (result.offline) "Couldn't reach YouTube Music. Check your connection and try again."
-                else "None of these songs were found on YouTube Music, so no playlist was made.",
-                isError = true,
-                notFound = if (result.offline) emptyList() else result.notFound.map(::line),
-            )
+            is YouTubeMusicExportResult.NothingMatched -> if (result.missing.all { it.why == Why.FAILED }) {
+                base.copy(message = "Couldn't reach YouTube Music. Check your connection and try again.", isError = true)
+            } else {
+                base.copy(
+                    message = "None of these songs were found on YouTube Music, so no playlist was made.${reasons(result.missing)}",
+                    isError = true,
+                    missing = result.missing.map(::line),
+                    missingTitle = titleOf(result.missing),
+                )
+            }
             YouTubeMusicExportResult.Failed ->
                 base.copy(message = "YouTube Music didn't make the playlist. Try again later.", isError = true)
         }
     }
 
-    private fun line(song: YouTubeExportSong) = if (song.artist.isBlank()) song.title else "${song.artist} - ${song.title}"
+    /** What to say of songs that are missing for another reason than that YouTube Music has no match for them. */
+    private fun reasons(missing: List<YouTubeExportMiss>): String = buildString {
+        val count = missing.groupingBy { it.why }.eachCount()
+        count[Why.REFUSED]?.let { append(" YouTube Music didn't take ${pluralize(it, "other song")}.") }
+        count[Why.FAILED]?.let { append(" ${pluralize(it, "song")} couldn't be looked up or added just now.") }
+        count[Why.PAST_LIMIT]?.let { append(" ${pluralize(it, "song")} didn't fit: a playlist there holds 5,000.") }
+    }
+
+    private fun titleOf(missing: List<YouTubeExportMiss>): String =
+        if (missing.all { it.why == Why.NOT_FOUND }) "Not found on YouTube Music" else "Not added"
+
+    private fun line(miss: YouTubeExportMiss) =
+        if (miss.song.artist.isBlank()) miss.song.title else "${miss.song.artist} - ${miss.song.title}"
 }

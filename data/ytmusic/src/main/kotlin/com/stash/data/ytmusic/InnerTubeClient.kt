@@ -627,39 +627,40 @@ class InnerTubeClient @Inject constructor(
     /**
      * Makes a playlist in the signed-in profile's library (issue #1111), as YouTube Music's own "New playlist" does
      * (`playlist/create`, the call ytmusicapi's create_playlist makes), holding [videoIds] in order. Its [privacyStatus] is
-     * PRIVATE, UNLISTED or PUBLIC. Answers the new playlist's id, or null when signed out or refused: never sent signed out,
-     * where it could only fail.
+     * PRIVATE, UNLISTED or PUBLIC. Never sent signed out, where it could only fail.
      */
     suspend fun createPlaylist(
         title: String,
         description: String,
         videoIds: List<String>,
         privacyStatus: String = "PRIVATE",
-    ): String? = runCatching {
-        if (!isSignedIn()) return@runCatching null
+    ): PlaylistEdit = runCatching {
+        if (!isSignedIn()) return@runCatching PlaylistEdit.Failed
         val variant = InnerTubeVariant.WEB_REMIX
         val body = buildJsonObject {
             put("context", buildContext(variant))
             put("title", title)
             put("description", description)
             put("privacyStatus", privacyStatus)
-            put("videoIds", JsonArray(videoIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            // An empty playlist is asked for without the list, as ytmusicapi does.
+            if (videoIds.isNotEmpty()) put("videoIds", JsonArray(videoIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
         }
         val outcome = executeRequestWithStatus(musicApi("playlist/create"), body, null, variant)
-        outcome.body?.get("playlistId")?.jsonPrimitive?.contentOrNullSafe()?.takeIf { it.isNotBlank() }
+        val id = outcome.body?.get("playlistId")?.jsonPrimitive?.contentOrNullSafe()?.takeIf { it.isNotBlank() }
+        editOf(id, outcome.statusCode)
     }.getOrElse { e ->
         if (e is kotlinx.coroutines.CancellationException) throw e
         Log.w(TAG, "playlist/create failed: ${e.javaClass.simpleName}")
-        null
+        PlaylistEdit.Failed
     }
 
     /**
      * Adds [videoIds] to the end of playlist [playlistId] (`browse/edit_playlist`, ACTION_ADD_VIDEO), a song already in it
-     * skipped. True when YouTube answers STATUS_SUCCEEDED.
+     * skipped. Done when YouTube answers STATUS_SUCCEEDED.
      */
-    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Boolean = runCatching {
-        if (videoIds.isEmpty()) return@runCatching true
-        if (!isSignedIn()) return@runCatching false
+    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): PlaylistEdit = runCatching {
+        if (videoIds.isEmpty()) return@runCatching PlaylistEdit.Done(playlistId)
+        if (!isSignedIn()) return@runCatching PlaylistEdit.Failed
         val variant = InnerTubeVariant.WEB_REMIX
         val body = buildJsonObject {
             put("context", buildContext(variant))
@@ -678,11 +679,19 @@ class InnerTubeClient @Inject constructor(
             )
         }
         val outcome = executeRequestWithStatus(musicApi("browse/edit_playlist"), body, null, variant)
-        outcome.body?.get("status")?.jsonPrimitive?.contentOrNullSafe() == "STATUS_SUCCEEDED"
+        val added = outcome.body?.get("status")?.jsonPrimitive?.contentOrNullSafe() == "STATUS_SUCCEEDED"
+        editOf(playlistId.takeIf { added }, outcome.statusCode)
     }.getOrElse { e ->
         if (e is kotlinx.coroutines.CancellationException) throw e
         Log.w(TAG, "browse/edit_playlist failed: ${e.javaClass.simpleName}")
-        false
+        PlaylistEdit.Failed
+    }
+
+    /** What came of a change to a playlist: done on [playlistId], or null and the HTTP status it failed with. */
+    private fun editOf(playlistId: String?, statusCode: Int): PlaylistEdit = when {
+        playlistId != null -> PlaylistEdit.Done(playlistId)
+        statusCode == 400 -> PlaylistEdit.Refused
+        else -> PlaylistEdit.Failed
     }
 
     /** A JSON string's text; null for a JSON null or a non-string. */
@@ -1246,6 +1255,20 @@ class InnerTubeClient @Inject constructor(
                 variant = variant,
             ).body
         }
+}
+
+/** What came of making or changing a playlist ([InnerTubeClient.createPlaylist], [InnerTubeClient.addToPlaylist]). */
+sealed interface PlaylistEdit {
+    data class Done(val playlistId: String) : PlaylistEdit
+
+    /**
+     * HTTP 400: YouTube won't take what was sent, and sending the same again won't help. One deleted or private video among
+     * many is enough ("Precondition check failed").
+     */
+    data object Refused : PlaylistEdit
+
+    /** Anything else (offline, signed out, too many requests, trouble at YouTube): it says nothing about what was sent. */
+    data object Failed : PlaylistEdit
 }
 
 /** [body] with `context.user.onBehalfOfUser` = [pageId]: the request acts as that Brand Account profile. */

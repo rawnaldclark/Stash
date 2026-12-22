@@ -156,7 +156,7 @@ private fun ExportSection(
 
 /**
  * Add to YouTube Music (issue #1111): a private copy of the playlist in the YouTube profile Stash is signed in to. Offered only
- * with a YouTube sign-in; songs with no match on YouTube Music are listed after, so nothing goes missing unsaid.
+ * with a YouTube sign-in; songs that aren't in it are listed after, so nothing goes missing unsaid.
  */
 @Composable
 private fun YouTubeMusicExport(playlistId: Long, playlistName: String, trackCount: Int, viewModel: PlaylistExportViewModel) {
@@ -186,18 +186,18 @@ private fun YouTubeMusicExport(playlistId: Long, playlistName: String, trackCoun
     yt.playlistUrl?.let { url ->
         TextButton(onClick = { openUrl(context, url) }) { Text("Open in YouTube Music") }
     }
-    if (yt.notFound.isNotEmpty()) {
+    if (yt.missing.isNotEmpty()) {
         Spacer(Modifier.height(4.dp))
-        Text("Not found on YouTube Music (${yt.notFound.size}):", style = MaterialTheme.typography.labelLarge)
-        yt.notFound.take(MAX_NOT_FOUND_SHOWN).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-        if (yt.notFound.size > MAX_NOT_FOUND_SHOWN) {
-            Text("and ${yt.notFound.size - MAX_NOT_FOUND_SHOWN} more", style = MaterialTheme.typography.bodySmall)
+        Text("${yt.missingTitle} (${yt.missing.size}):", style = MaterialTheme.typography.labelLarge)
+        yt.missing.take(MAX_MISSING_SHOWN).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (yt.missing.size > MAX_MISSING_SHOWN) {
+            Text("and ${yt.missing.size - MAX_MISSING_SHOWN} more", style = MaterialTheme.typography.bodySmall)
         }
-        TextButton(onClick = { copyList(context, yt.notFound) }) { Text("Copy the list") }
+        TextButton(onClick = { copyList(context, yt.missing) }) { Text("Copy the list") }
     }
 }
 
-private const val MAX_NOT_FOUND_SHOWN = 8
+private const val MAX_MISSING_SHOWN = 8
 
 private fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
@@ -205,7 +205,7 @@ private fun openUrl(context: Context, url: String) {
 
 private fun copyList(context: Context, lines: List<String>) {
     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-        .setPrimaryClip(ClipData.newPlainText("Songs not found", lines.joinToString("\n")))
+        .setPrimaryClip(ClipData.newPlainText("Songs not added", lines.joinToString("\n")))
 }
 
 private fun sendLink(context: Context, name: String, count: Int, url: String) {
