@@ -13,6 +13,7 @@
  * (data-if="signed-in", worker/pages.js).
  */
 import Wordmark from './Wordmark.astro';
+import AppMark from './AppMark.astro';
 import { LINKS } from '../data/site';
 
 interface Props {
@@ -58,7 +59,7 @@ const columns = [
   <div class="container">
     <div class="top">
       <div class="about">
-        <a class="brand" href="/" aria-label="Stash, home"><Wordmark height="22px" /></a>
+        <a class="brand" href="/" aria-label="Stash, home"><AppMark size={32} /><Wordmark height="20px" /></a>
         <p>Your Spotify and YouTube Music library, on your Android phone and in your browser. Free and open source.</p>
       </div>
 
@@ -120,10 +121,8 @@ const columns = [
 <style>
   .site-footer {
     position: relative;
-    margin-top: clamp(40px, 6vw, 80px);
     padding-block: 64px 40px;
-    border-top: 1px solid var(--glass-border);
-    background: linear-gradient(to bottom, transparent, var(--glass) 70%);
+    border-top: 1px solid var(--rule);
     font-size: 0.9375rem;
   }
 
@@ -134,7 +133,9 @@ const columns = [
   }
 
   .brand {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
     border-radius: var(--radius-sm);
   }
 
@@ -148,9 +149,7 @@ const columns = [
     margin-bottom: 14px;
     font-family: var(--font-body);
     font-size: 0.8125rem;
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-weight: 500;
     color: var(--text);
   }
 
@@ -174,7 +173,7 @@ const columns = [
     gap: 10px;
     margin-top: 48px;
     padding-top: 28px;
-    border-top: 1px solid var(--glass-border);
+    border-top: 1px solid var(--rule);
     color: var(--text-2);
     font-size: 0.8125rem;
     line-height: 1.65;

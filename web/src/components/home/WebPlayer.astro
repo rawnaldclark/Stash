@@ -7,7 +7,8 @@
  * `npm run dev` has no Worker, so it shows both. The goal's numbers are filled in by the Worker too (data-goal),
  * and the bar is removed if they can't be read.
  *
- * Words: "the same great Stash, in your browser", streaming plus FLAC downloads. Owner's call (2026-10-15): say plainly what
+ * Words: Stash in a browser tab, streaming plus FLAC downloads (the title was "the same great Stash, in your browser" until
+ * the 2026-12 redesign). Owner's call (2026-10-15): say plainly what
  * on Ko-fi gets you on the list (only Ko-fi supporters are added automatically). Since 2026-11-02 that's $5 or more, added up
  * per email (infra/tipjar-worker, ENTRY_USD_CENTS); front.astro says the same.
  */
@@ -18,12 +19,11 @@ import DonateLinks from '../gate/DonateLinks.astro';
 import { LINKS } from '../../data/site';
 ---
 
-<section class="section web-player" id="web-player" aria-labelledby="web-player-title">
-  <div class="glow" aria-hidden="true"></div>
+<section class="section web-player band-dark" id="web-player" aria-labelledby="web-player-title">
   <div class="container">
-    <div class="section-head is-centered">
-      <p class="overline"><span class="live" aria-hidden="true"></span><span data-if="not-open">Web player · Early access</span><span data-if="open">Web player · Open to everyone for 48 hours</span></p>
-      <h2 id="web-player-title" class="section-title">The same great Stash, in your browser</h2>
+    <div class="section-head is-split">
+      <p class="overline"><span data-if="not-open">Web player · early access</span><span data-if="open">Web player · open to everyone for 48 hours</span></p>
+      <h2 id="web-player-title" class="section-title">Stash, in a browser tab</h2>
       <p class="section-intro">Stream in your browser and download songs in FLAC, with nothing to install.</p>
     </div>
   </div>
@@ -87,32 +87,13 @@ import { LINKS } from '../../data/site';
     isolation: isolate;
   }
 
-  .glow {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background:
-      radial-gradient(40% 30% at 30% 30%, var(--glow-purple), transparent 70%),
-      radial-gradient(30% 26% at 78% 55%, var(--glow-cyan), transparent 70%);
-    pointer-events: none;
-  }
-
-  /* A small "on air" dot before the overline. */
-  .live {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: currentColor;
-    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 22%, transparent);
-  }
-
   /* Now Playing large on top, Search and an album side by side under it. */
   .showcase {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: clamp(16px, 2vw, 24px);
     width: 100%;
-    max-width: calc(1040px + 2 * var(--gutter));
+    max-width: calc(var(--content-max) + 2 * var(--gutter));
     margin-inline: auto;
     padding-inline: var(--gutter);
   }
@@ -146,34 +127,37 @@ import { LINKS } from '../../data/site';
     }
   }
 
+  /* Two panels side by side, split by a rule rather than boxed in cards. */
   .cards {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px;
-    max-width: 1040px;
-    margin: clamp(40px, 5vw, 64px) auto 0;
+    margin-top: clamp(48px, 6vw, 80px);
+    border-top: 1px solid var(--rule-strong);
   }
 
   .card {
-    padding: clamp(24px, 4vw, 36px);
-    border-radius: var(--radius-2xl);
+    padding: clamp(24px, 3vw, 40px) clamp(0px, 3vw, 40px) 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .card:first-child {
+    padding-left: 0;
+  }
+
+  .card + .card {
+    border-left: 1px solid var(--rule);
   }
 
   .card h3 {
-    font-size: 1.5rem;
-    letter-spacing: -0.02em;
+    font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
+    letter-spacing: -0.03em;
   }
 
   .card > p {
     margin-top: 12px;
     color: var(--text-2);
-  }
-
-  .access {
-    background:
-      linear-gradient(135deg, rgb(139 92 246 / 0.14), transparent 60%),
-      var(--glass);
-    border-color: var(--glass-border-bright);
   }
 
   .access form {
@@ -212,12 +196,22 @@ import { LINKS } from '../../data/site';
   .month :global(.donate) {
     margin-top: 24px;
     padding-top: 22px;
-    border-top: 1px solid var(--glass-border);
+    border-top: 1px solid var(--rule);
   }
 
   @media (max-width: 860px) {
     .cards {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .card {
+      padding-inline: 0;
+    }
+
+    .card + .card {
+      margin-top: 40px;
+      border-left: 0;
+      border-top: 1px solid var(--rule);
     }
   }
 

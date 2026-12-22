@@ -25,7 +25,7 @@ import FinalCta from '../components/home/FinalCta.astro';
 import { SITE } from '../data/site';
 ---
 
-<BaseLayout title={`${SITE.name}: ${SITE.tagline}`} description={SITE.description} path="/" signedIn>
+<BaseLayout title={SITE.homeTitle} description={SITE.description} path="/" signedIn>
   <Hero />
   <Trust />
   <WebPlayer />

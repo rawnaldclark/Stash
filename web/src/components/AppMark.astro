@@ -1,0 +1,28 @@
+---
+/**
+ * Stash's icon logo, wherever the site shows the mark on its own (the header, the closing call to action, the footer).
+ *
+ * This is the one place to swap it: for now it's the vinyl record from the app's icon (src/assets/brand/vinyl.png).
+ * A new mark built from the wordmark's S is being designed; when it's picked, change the import below (an SVG is
+ * best, so it stays sharp at every size) and every use follows.
+ */
+import { Image } from 'astro:assets';
+import mark from '../assets/brand/vinyl.png';
+
+interface Props {
+  /** Rendered size in px (the mark is square). */
+  size?: number;
+  class?: string;
+}
+
+const { size = 32, class: className } = Astro.props;
+---
+
+<Image src={mark} alt="" width={size} height={size} densities={[1, 2]} class:list={['app-mark', className]} />
+
+<style>
+  .app-mark {
+    display: block;
+    flex: none;
+  }
+</style>

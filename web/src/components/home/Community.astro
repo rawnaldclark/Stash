@@ -10,9 +10,9 @@ import { LINKS } from '../../data/site';
 
 <section class="section community" id="community" aria-labelledby="community-title">
   <div class="container">
-    <div class="section-head is-centered">
+    <div class="section-head is-split">
       <p class="overline">Community</p>
-      <h2 id="community-title" class="section-title">Made in the open</h2>
+      <h2 id="community-title" class="section-title">Built in public</h2>
       <p class="section-intro">
         Every line of Stash is open source. Come say hi, report a bug, or help build what's next.
       </p>
@@ -95,60 +95,51 @@ import { LINKS } from '../../data/site';
   .grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px;
+    gap: 16px;
   }
 
   .card {
     display: flex;
     flex-direction: column;
     padding: 28px;
-    border-radius: var(--radius-2xl);
+    border-radius: var(--radius-lg);
     color: inherit;
     text-decoration: none;
   }
 
   a.card {
     transition:
-      border-color 200ms ease,
-      background-color 200ms ease,
-      transform 200ms ease;
+      border-color 160ms ease,
+      background-color 160ms ease;
   }
 
   a.card:hover {
-    border-color: var(--glass-border-bright);
-    background-color: var(--glass-hover);
-    transform: translateY(-2px);
+    border-color: var(--rule-strong);
   }
 
   .support {
     grid-column: 1 / -1;
+    background: var(--bg-2);
+    border-color: transparent;
   }
 
   .logo {
-    display: grid;
-    place-items: center;
-    width: 56px;
-    height: 56px;
-    border-radius: 18px;
-    color: #fff;
+    display: block;
+    color: var(--text);
   }
 
   .discord .logo {
-    background: #5865f2; /* Discord blurple, as in the README badge */
-  }
-
-  .github .logo {
-    background: #24292f;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+    color: #5865f2; /* Discord blurple, as in the README badge */
   }
 
   .support .logo {
-    background: var(--button-bg);
+    color: var(--link);
   }
 
   h3 {
-    margin-top: 22px;
-    font-size: 1.5rem;
+    margin-top: 20px;
+    font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
+    letter-spacing: -0.03em;
   }
 
   .card p {
@@ -174,6 +165,11 @@ import { LINKS } from '../../data/site';
     transform: translateX(3px);
   }
 
+  .go {
+    font-family: var(--font-body);
+    font-size: 0.875rem;
+  }
+
   .people {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -186,9 +182,9 @@ import { LINKS } from '../../data/site';
     flex-direction: column;
     gap: 16px;
     padding: 18px 20px;
-    border-radius: var(--radius-xl);
-    border: 1px solid var(--glass-border);
-    background: var(--glass);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--rule);
+    background: var(--surface);
   }
 
   .person {
@@ -233,8 +229,8 @@ import { LINKS } from '../../data/site';
   }
 
   .sponsors {
-    background: var(--glass);
-    border-color: var(--glass-border-bright);
+    background: var(--surface);
+    border-color: var(--rule-strong);
     color: var(--text);
   }
 
@@ -255,7 +251,6 @@ import { LINKS } from '../../data/site';
   .kofi:hover,
   .paypal:hover,
   .sponsors:hover {
-    transform: translateY(-1px);
     filter: brightness(1.08);
   }
 
@@ -267,11 +262,9 @@ import { LINKS } from '../../data/site';
   .translate {
     display: flex;
     align-items: center;
-    justify-content: center;
     gap: 10px;
-    margin-top: 32px;
+    margin-top: 28px;
     color: var(--text-2);
-    text-align: center;
   }
 
   @media (max-width: 760px) {

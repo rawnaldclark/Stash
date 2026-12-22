@@ -91,29 +91,38 @@ web/
 
 ## Design
 
-The site copies the app's design system rather than inventing one, so it looks like Stash.
+The site uses the app's colours, type and wordmark, set flat: structure comes from type and hairline rules, not glass,
+glows or gradients (the December 2026 redesign took those out because they read as generic).
 
 - **Colours** are in `src/styles/tokens.css`, each one commented with its name in
-  `core/ui/src/main/kotlin/com/stash/core/ui/theme/Color.kt`. The site uses the app's light theme only,
-  whatever the visitor's system setting. If the app's palette changes, change the token here too.
+  `core/ui/src/main/kotlin/com/stash/core/ui/theme/Color.kt`. The page is white (`--bg`) with the app's lavender
+  (`--bg-2`) for quieter panels. A few full-width bands use the app's dark theme: add `class="band-dark"` to a
+  section and everything inside it picks up the dark roles (`global.css`). If the app's palette changes, change the
+  token here too.
 - **Screenshots pick their own theme**: `Device`, `BrowserFrame` and `FeatureRow` take
-  `theme="dark" | "light"` (light by default), and only that file is shipped. Down the home page the
-  themes alternate so both of the app's looks show; a dark web player shot gets a dark browser window.
-- **Contrast**: `--text` and `--text-2` pass WCAG AA. `--text-3` doesn't, so use it for decoration and
-  large text only. Links use `--link`.
+  `theme="dark" | "light"` (light by default), and only that file is shipped. A feature row's phones sit on a
+  lavender panel when they're light and on the app's dark background when they're dark.
+- **Contrast**: `--text` and `--text-2` pass WCAG AA, on white and (as `--ink-text` and `--ink-text-2`) in the
+  dark bands. `--text-3` doesn't, so use it for decoration and large text only. Links use `--link`.
 - **Type**: Space Grotesk for headings, Inter for everything else, as in `Type.kt`. The fonts are the
   app's own TTFs, subset to Latin and converted to WOFF2 by `scripts/make-assets.py`, and loaded
   through Astro's font API (`fonts` in `astro.config.mjs`, `<Font>` in the layout), which also preloads
   the ones the first screen needs. One quirk: the app's `space_grotesk_semibold.ttf` is really the
-  Medium (500) cut, so the site uses Space Grotesk at 500 and 700.
-- **Shapes and surfaces**: radii follow `Shape.kt`. The `.glass` class is the app's `GlassCard`
-  (translucent fill, hairline border, no blur). Buttons are `.button` plus `.button-primary` or
-  `.button-secondary`; icon tiles are `.icon-bubble`.
+  Medium (500) cut, so the site uses Space Grotesk at 500 and 700. Headings are large and tight; labels are
+  sentence case, never tracked capitals.
+- **Shapes and surfaces**: small radii (`--radius-sm` for buttons and fields). `.glass` is now a plain card
+  (white, hairline border); most home-page sections use rules between columns instead of cards. Buttons are
+  `.button` plus `.button-primary` (solid purple) or `.button-secondary` (outlined). Section headings are
+  `.overline` (a heavy rule with a short label), `.section-title` and `.section-intro`, in a `.section-head`
+  (`.is-split` puts the intro beside the title).
+- **Motion**: only the hero's ribbon moves, with CSS alone, and it stops for reduced motion. No hover lifts.
 - **Icons** live in `src/components/Icon.astro` as inline SVG: Material Symbols Rounded (Apache-2.0,
   the family the app uses) and brand marks from Simple Icons (CC0). To add one, copy the `d` attribute
   from `@material-symbols/svg-400/rounded/<name>.svg` or `simple-icons/icons/<name>.svg` into `ICONS`.
 - **The wordmark** in `src/components/Wordmark.astro` is the app's own vector drawable
   (`feature/home/src/main/res/drawable/wordmark_stash_*.xml`, Bungee Shade letters, SIL OFL) turned into SVG.
+- **The icon logo** is `src/components/AppMark.astro`, used in the header, the closing call to action and the
+  footer. It's the one place to change the mark; for now it shows the vinyl record (`src/assets/brand/vinyl.png`).
 
 ## Common changes
 

@@ -1,176 +1,180 @@
 ---
 /**
- * The top of the home page: the tagline, the two ways to get Stash (the Android app, and the web player in early
- * access), and Stash in a browser window with the phone in front of it.
+ * The top of the home page, on a dark band in the app's dark theme: the tagline, the two ways to get Stash (the
+ * Android app, and the web player in early access), Stash in a browser window with the phone in front of it, and a
+ * slow ribbon of what Stash keeps in one place.
+ *
+ * The tagline is lowercase, as the owner wrote it (2026-12-22). "infinite" is drawn with echoes behind it, in the
+ * spirit of the wordmark's shaded letters; the echoes are text-shadow, so screen readers read the word once.
  *
  * The second button has two versions, like the web player section below (WebPlayer.astro): the Worker keeps
  * the one that fits the visitor (data-if, worker/pages.js) and removes the other.
+ *
+ * The ribbon only names things in the README's "What it does". It scrolls with CSS alone (no script), and stands
+ * still for anyone who asks for reduced motion.
  */
 import BrowserFrame from '../BrowserFrame.astro';
 import Device from '../Device.astro';
 import DownloadCta from '../DownloadCta.astro';
 import Icon from '../Icon.astro';
+
+const ribbon = [
+  'liked songs',
+  'playlists',
+  'daily mixes',
+  'Daily Discover',
+  'radios',
+  'synced lyrics',
+  'offline downloads',
+  'Listen Together',
+  'shared mixes',
+  'Last.fm',
+  'ListenBrainz',
+];
 ---
 
-<section class="hero" aria-labelledby="hero-title">
-  <div class="glow" aria-hidden="true"></div>
+<section class="hero band-dark" aria-labelledby="hero-title">
   <div class="container intro">
-    <p class="pill">
-      <span class="kind"><Icon name="android" size="18px" class="android" />Android app</span>
-      <span class="sep" aria-hidden="true"></span>
-      <span class="kind"><Icon name="computer" size="18px" class="web" />Web player</span>
+    <p class="status">
+      <span class="kind"><Icon name="android" size="16px" class="android" />Android app</span>
+      <span class="kind"><Icon name="computer" size="16px" />Web player</span>
       <span class="early" data-if="not-open">Early access</span>
       <span class="early" data-if="open">Open for 48 hours</span>
     </p>
+
     <h1 id="hero-title">
-      Your music, <span class="gradient">your&nbsp;way.</span>
+      your music is <span class="infinite">infinite</span> with&nbsp;stash.
     </h1>
-    <p class="lead">On your Android, and now in your browser.</p>
-    <DownloadCta>
-      <a slot="secondary" class="button button-secondary" href="#early-access" data-if="signed-out">
-        <Icon name="computer" size="20px" />
-        <span data-if="not-open">Web player: early access</span>
-        <span data-if="open">Web player: open to everyone</span>
-      </a>
-      <a slot="secondary" class="button button-secondary" href="/player" data-if="signed-in">
-        <Icon name="play-circle" size="20px" />
-        Open the web player
-      </a>
-    </DownloadCta>
+
+    <div class="under">
+      <p class="lead">
+        Your Spotify and YouTube Music library, mirrored to your Android phone to play offline or stream, and now
+        playing in your browser too.
+      </p>
+      <DownloadCta align="start">
+        <a slot="secondary" class="button button-secondary" href="#early-access" data-if="signed-out">
+          <Icon name="computer" size="20px" />
+          <span data-if="not-open">Web player: early access</span>
+          <span data-if="open">Web player: open to everyone</span>
+        </a>
+        <a slot="secondary" class="button button-secondary" href="/player" data-if="signed-in">
+          <Icon name="play-circle" size="20px" />
+          Open the web player
+        </a>
+      </DownloadCta>
+    </div>
   </div>
 
   <div class="container">
     <div class="stage">
-      {/* Screenshot themes alternate down the page (the page itself is always light): the player dark, the phone light (Laura Misch, "Climb"; the Listening section shows "Hide To Seek"). */}
+      {/* The player dark on the dark band, the phone light so it stands out (Laura Misch, "Climb"; the Listening section shows "Hide To Seek"). */}
       <BrowserFrame name="home" theme="dark" priority sizes="(max-width: 640px) 100vw, min(84vw, 1000px)" />
       <div class="phone">
         <Device name="now-playing" theme="light" priority sizes="(max-width: 640px) 34vw, min(21vw, 250px)" />
       </div>
     </div>
   </div>
+
+  <div class="ribbon" aria-label="What Stash keeps in one place">
+    <ul role="list" class="loop">
+      {ribbon.map((item) => <li>{item}</li>)}
+    </ul>
+    {/* The second copy makes the loop seamless; it's hidden from screen readers. */}
+    <ul role="list" class="loop" aria-hidden="true">
+      {ribbon.map((item) => <li>{item}</li>)}
+    </ul>
+  </div>
 </section>
 
 <style>
   .hero {
     position: relative;
-    padding-top: clamp(40px, 6vw, 72px);
-    isolation: isolate;
+    padding-top: clamp(48px, 8vw, 112px);
     overflow-x: clip;
   }
 
-  /* Purple and magenta light behind the text and the windows. */
-  .glow {
-    position: absolute;
-    inset: -64px 0 auto;
-    height: 1100px;
-    z-index: -1;
-    background:
-      radial-gradient(42% 32% at 22% 26%, var(--glow-purple), transparent 70%),
-      radial-gradient(38% 30% at 82% 64%, var(--glow-magenta), transparent 70%),
-      radial-gradient(30% 26% at 50% 0%, var(--glow-cyan), transparent 70%);
-    pointer-events: none;
-  }
-
-  .intro {
+  .status {
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-  }
-
-  .pill {
-    display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
-    gap: 6px 10px;
-    padding: 6px 7px 6px 14px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--glass-border-bright);
-    background: var(--glass);
+    gap: 8px 20px;
     color: var(--text-2);
-    font-size: 0.875rem;
-    font-weight: 500;
+    font-family: var(--font-body);
+    font-size: 0.8125rem;
   }
 
   .kind {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
   }
 
-  .pill :global(.android) {
+  .status :global(.android) {
     color: #3ddc84; /* Android green */
   }
 
-  .pill :global(.web) {
-    color: var(--purple-dark);
-  }
-
-  .sep {
-    width: 1px;
-    height: 14px;
-    background: var(--glass-border-bright);
-  }
-
   .early {
-    padding: 3px 10px;
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft);
-    color: var(--link);
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-
-  /* Small phones: the pill wraps onto two lines, so round it less. */
-  @media (max-width: 400px) {
-    .pill {
-      padding: 8px 12px;
-      border-radius: var(--radius-lg);
-      font-size: 0.8125rem;
-    }
-
-    .sep {
-      display: none;
-    }
+    color: var(--purple-light);
   }
 
   h1 {
-    margin-top: 20px;
-    max-width: 13em;
-    font-size: clamp(2rem, 1rem + 4.48vw, 4.2rem);
-    line-height: 1.04;
-    letter-spacing: -0.04em;
+    margin-top: clamp(24px, 3vw, 36px);
+    max-width: 11.5em;
+    color: #fff;
+    font-size: clamp(2.75rem, 1rem + 7.4vw, 7.5rem);
+    font-weight: 700;
+    line-height: 0.94;
+    letter-spacing: -0.055em;
+    text-wrap: balance;
   }
 
-  .gradient {
-    background: linear-gradient(100deg, var(--purple-dark) 0%, #6d28d9 50%, var(--cyan-dark) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+  /* Echoes of the word, stepping down and to the right, fading out: the wordmark's shade, repeated. */
+  .infinite {
+    text-shadow:
+      0.035em 0.035em 0 rgb(139 92 246 / 0.55),
+      0.07em 0.07em 0 rgb(124 58 237 / 0.38),
+      0.105em 0.105em 0 rgb(124 58 237 / 0.24),
+      0.14em 0.14em 0 rgb(124 58 237 / 0.13),
+      0.175em 0.175em 0 rgb(124 58 237 / 0.06);
+  }
+
+  .under {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 24px clamp(32px, 6vw, 96px);
+    align-items: start;
+    margin-top: clamp(32px, 4vw, 48px);
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
   }
 
   .lead {
-    margin-top: 20px;
     max-width: 34em;
-    text-wrap: balance;
     color: var(--text-2);
-    font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem);
-    line-height: 1.6;
+    font-size: clamp(1.0625rem, 0.98rem + 0.4vw, 1.25rem);
+    line-height: 1.55;
   }
 
-  .intro :global(.cta) {
-    margin-top: 32px;
+  .under :global(.cta) {
+    justify-self: end;
+  }
+
+  @media (max-width: 860px) {
+    .under {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .under :global(.cta) {
+      justify-self: start;
+    }
   }
 
   /* Stash in a browser window, with the phone standing in front of its lower right corner. */
   .stage {
     position: relative;
-    width: min(100%, 1000px);
-    margin: clamp(36px, 5vw, 56px) auto 0;
-    padding-bottom: clamp(24px, 6vw, 72px);
+    width: 100%;
+    margin-top: clamp(48px, 6vw, 80px);
+    padding-bottom: clamp(24px, 5vw, 64px);
     container-type: inline-size;
   }
 
@@ -183,10 +187,9 @@ import Icon from '../Icon.astro';
     position: absolute;
     right: 0;
     bottom: 0;
-    width: 25%;
+    width: 23%;
   }
 
-  /* Phones: the window fills the column and the phone overlaps its corner. */
   @media (max-width: 640px) {
     .stage > :global(.browser) {
       width: 100%;
@@ -199,6 +202,53 @@ import Icon from '../Icon.astro';
     .phone {
       right: -2%;
       width: 34%;
+    }
+  }
+
+  /* The ribbon: one line that runs on forever. */
+  .ribbon {
+    display: flex;
+    margin-top: clamp(40px, 5vw, 64px);
+    border-block: 1px solid var(--rule);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .loop {
+    display: flex;
+    flex: none;
+    animation: run 70s linear infinite;
+  }
+
+  .loop li {
+    display: flex;
+    align-items: center;
+    padding: 18px 0;
+    color: var(--text);
+    font-family: var(--font-display);
+    font-size: clamp(1.25rem, 1rem + 1vw, 1.75rem);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+
+  /* A small purple square between items. */
+  .loop li::after {
+    content: '';
+    width: 0.32em;
+    height: 0.32em;
+    margin-inline: 0.9em;
+    background: var(--purple);
+  }
+
+  @keyframes run {
+    to {
+      transform: translateX(-100%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .loop {
+      animation: none;
     }
   }
 </style>

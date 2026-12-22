@@ -7,9 +7,10 @@
  *   type     core/ui/src/main/kotlin/com/stash/core/ui/theme/Type.kt
  *            (Space Grotesk for headings, Inter for text; set up in astro.config.mjs)
  *
- * The site is always light: the app's light theme. Screenshots pick their own
- * theme (the `theme` prop on Device and BrowserFrame), so the page still shows
- * both of the app's looks; the dark ones carry their own frame colours.
+ * The page is paper-white with a few dark bands in the app's dark theme (the
+ * hero, the web player and the closing call to action). Structure comes from
+ * hairline rules and type, not glass, glows or gradients. Screenshots pick their
+ * own theme (the `theme` prop on Device and BrowserFrame).
  *
  * Contrast (WCAG AA wants 4.5:1 for body text): --text-2 is 7.3:1 on --bg.
  * --text-3 is under 4.5:1, so it is for decoration and large text only, never
@@ -28,7 +29,8 @@
   --youtube: #ff0033;       /* StashYouTubeRed */
 
   /* Theme (the app's light theme) */
-  --bg: #f6f3ff;                                  /* StashBackgroundLight */
+  --bg: #ffffff;                                  /* StashSurfaceLight: the page is paper-white */
+  --bg-2: #f6f3ff;                                /* StashBackgroundLight: the quieter bands and panels */
   --surface: #ffffff;                             /* StashSurfaceLight */
   --elevated: #eee7fc;                            /* StashElevatedSurfaceLight */
   --text: #1a0b2e;                                /* StashTextPrimaryLight */
@@ -39,17 +41,29 @@
   --glass-border: rgb(124 58 237 / 0.12);         /* StashGlassBorderLight */
   --glass-border-bright: rgb(124 58 237 / 0.20);  /* StashGlassBorderBrightLight */
 
+  /* The app's dark theme, for the dark bands (hero, web player, closing) */
+  --ink: #06060c;                                 /* StashBackground */
+  --ink-2: #0d0d18;                               /* StashSurface */
+  --ink-3: #1a1a2e;                               /* StashElevatedSurface */
+  --ink-text: #e8e8f0;                            /* StashTextPrimary */
+  --ink-text-2: #a0a0b8;                          /* StashTextSecondary: 8.3:1 on --ink */
+  --ink-rule: rgb(255 255 255 / 0.12);
+
+  /* Hairlines: the redesign draws structure with rules, not glass and glow */
+  --rule: rgb(26 11 46 / 0.12);
+  --rule-strong: rgb(26 11 46 / 0.9);
+
   /* Web-only roles, built from the palette above */
   --link: var(--purple-dark);              /* 5.2:1 on --bg */
   --overline: #0e7490;                     /* a deeper cyan: StashCyan is only 2.2:1 on lavender */
   --focus-ring: var(--purple-dark);
   --accent-soft: rgb(124 58 237 / 0.10);   /* icon bubbles, chips */
-  --header-bg: rgb(246 243 255 / 0.78);
+  --header-bg: rgb(255 255 255 / 0.92);
   --glow-purple: rgb(139 92 246 / 0.20);
   --glow-magenta: rgb(217 70 239 / 0.12);
   --glow-cyan: rgb(6 182 212 / 0.08);
   --device-frame: linear-gradient(150deg, #2c2c36 0%, #101016 45%, #0a0a0f 100%);
-  --device-shadow: 0 48px 96px -32px rgb(46 16 101 / 0.35), 0 24px 48px -24px rgb(46 16 101 / 0.25);
+  --device-shadow: 0 40px 80px -40px rgb(6 6 12 / 0.45);
   /* The browser window around the web player's screenshots (BrowserFrame.astro; a dark shot gets dark chrome there). */
   --browser-chrome: #ffffff;
   --browser-edge: rgb(46 16 101 / 0.12);
@@ -58,10 +72,11 @@
   /* A light screen still loading: the light screenshots' background with a faint purple top (dark shots set their own). */
   --screen-placeholder: radial-gradient(120% 45% at 50% 0%, rgb(124 58 237 / 0.12), transparent 70%), #f6f4ff;
 
-  /* Buttons. White on this gradient stays above 4.5:1 where the label sits. */
-  --button-bg: linear-gradient(135deg, var(--purple) 0%, var(--purple-dark) 100%);
+  /* Buttons: flat. White on StashPurpleDark is 5.7:1. */
+  --button-bg: var(--purple-dark);
+  --button-bg-hover: #6d28d9;
   --button-text: #ffffff;
-  --button-glow: 0 10px 32px -12px rgb(124 58 237 / 0.6);
+  --button-glow: none;
 
   /* Shape: Shape.kt's small, medium, large and extra-large, plus web-only sizes */
   --radius-sm: 8px;

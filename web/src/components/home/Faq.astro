@@ -23,7 +23,7 @@ import { LINKS } from '../../data/site';
   <div class="container layout">
     <div class="intro">
       <p class="overline">FAQ</p>
-      <h2 id="faq-title" class="section-title">Questions, answered</h2>
+      <h2 id="faq-title" class="section-title">Before you install</h2>
       <p class="section-intro">Didn't find yours? The Discord is the place to ask, and answers come fast.</p>
       <a class="button button-secondary ask" href={LINKS.discord}>
         <Icon name="discord" size="20px" />
@@ -160,27 +160,13 @@ import { LINKS } from '../../data/site';
     margin-top: 28px;
   }
 
+  /* A ruled list: each question between hairlines, no boxes. */
   .list {
-    display: grid;
-    gap: 12px;
+    border-top: 1px solid var(--rule-strong);
   }
 
   details {
-    border-radius: var(--radius-xl);
-    border: 1px solid var(--glass-border);
-    background: var(--glass);
-    transition:
-      background-color 200ms ease,
-      border-color 200ms ease;
-  }
-
-  details:hover,
-  details[open] {
-    border-color: var(--glass-border-bright);
-  }
-
-  details[open] {
-    background: var(--glass-hover);
+    border-bottom: 1px solid var(--rule);
   }
 
   summary {
@@ -188,14 +174,18 @@ import { LINKS } from '../../data/site';
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 20px 22px;
-    border-radius: var(--radius-xl);
+    padding: 22px 0;
     font-family: var(--font-display);
-    font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
+    font-size: clamp(1.125rem, 1rem + 0.5vw, 1.375rem);
     font-weight: 500;
+    letter-spacing: -0.015em;
     line-height: 1.3;
     cursor: pointer;
     list-style: none;
+  }
+
+  summary:hover {
+    color: var(--link);
   }
 
   summary::-webkit-details-marker {
@@ -214,7 +204,8 @@ import { LINKS } from '../../data/site';
   .answer {
     display: grid;
     gap: 12px;
-    padding: 0 22px 22px;
+    max-width: 64ch;
+    padding: 0 0 24px;
     color: var(--text-2);
     scroll-margin-top: 160px;
   }

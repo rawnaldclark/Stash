@@ -40,19 +40,18 @@
 
   .track {
     position: relative;
-    height: 12px;
-    margin-top: 14px;
+    height: 8px;
+    margin-top: 16px;
     overflow: hidden;
-    border-radius: var(--radius-pill);
-    background: var(--glass);
-    box-shadow: inset 0 0 0 1px var(--glass-border-bright);
+    border-radius: 2px;
+    background: var(--rule);
   }
 
   .fill {
     position: absolute;
     inset: 0 auto 0 0;
     /* A sliver shows even at $0, so the bar reads as a bar. */
-    min-width: 12px;
+    min-width: 8px;
     max-width: 100%;
     border-radius: inherit;
     background: var(--button-bg);

@@ -4,6 +4,7 @@
  */
 import Icon from './Icon.astro';
 import Wordmark from './Wordmark.astro';
+import AppMark from './AppMark.astro';
 import { LINKS } from '../data/site';
 
 const path = Astro.url.pathname.replace(/\.html$/, '');
@@ -18,7 +19,8 @@ const nav = [
 <header class="site-header">
   <div class="container bar">
     <a class="brand" href="/" aria-label="Stash, home">
-      <Wordmark height="20px" />
+      <AppMark size={28} />
+      <Wordmark height="18px" />
     </a>
 
     <nav class="nav" aria-label="Main">
@@ -53,9 +55,9 @@ const nav = [
     top: 0;
     z-index: 50;
     background: var(--header-bg);
-    -webkit-backdrop-filter: saturate(160%) blur(18px);
-    backdrop-filter: saturate(160%) blur(18px);
-    border-bottom: 1px solid var(--glass-border);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--rule);
   }
 
   .bar {
@@ -81,8 +83,8 @@ const nav = [
 
   .nav a {
     display: block;
-    padding: 8px 14px;
-    border-radius: var(--radius-pill);
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
     color: var(--text-2);
     font-size: 0.9375rem;
     font-weight: 500;
@@ -95,7 +97,9 @@ const nav = [
   .nav a:hover,
   .nav a[aria-current='page'] {
     color: var(--text);
-    background: var(--glass);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 6px;
   }
 
   .actions {
@@ -109,7 +113,7 @@ const nav = [
     place-items: center;
     width: 40px;
     height: 40px;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-sm);
     color: var(--text-2);
     transition:
       color 160ms ease,

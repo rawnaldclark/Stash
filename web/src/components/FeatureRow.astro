@@ -1,8 +1,10 @@
 ---
 /**
- * A feature section: words on one side, one or two phones on the other.
- * Rows alternate sides with `reverse`. Put the paragraphs and an optional
- * <ul class="checks"> in the default slot.
+ * A feature section: words on one side, one or two phones on a flat panel on
+ * the other (lavender for light screenshots, the app's dark background for dark
+ * ones). Rows alternate sides with `reverse`. Put the paragraphs and an optional
+ * <ul class="checks"> in the default slot. The label carries the section's track
+ * number (data-track, counted in global.css).
  */
 import Device from './Device.astro';
 import Icon, { type IconName } from './Icon.astro';
@@ -34,8 +36,7 @@ const { id, icon, overline, title, screens, theme = 'light', reverse = false } =
       </div>
     </div>
 
-    <div class:list={['media', { pair: screens.length > 1 }]}>
-      <div class="halo" aria-hidden="true"></div>
+    <div class:list={['media', `media-${theme}`, { pair: screens.length > 1 }]}>
       {
         screens.map((name, index) => (
           <Device name={name} theme={theme} class={index === 0 ? 'front' : 'back'} sizes="(max-width: 640px) 62vw, 300px" />
@@ -75,57 +76,50 @@ const { id, icon, overline, title, screens, theme = 'light', reverse = false } =
     margin-top: 14px;
   }
 
+  /* A ruled list, like a tracklist: each item between hairlines, its lead-in in the text colour. */
   .body :global(.checks) {
-    display: grid;
-    gap: 14px;
     margin-top: 28px;
     padding: 0;
     list-style: none;
+    border-top: 1px solid var(--rule);
     font-size: 1rem;
   }
 
   .body :global(.checks li) {
-    position: relative;
-    padding-left: 34px;
-  }
-
-  /* A purple check bubble in front of each item. */
-  .body :global(.checks li)::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0.1em;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background:
-      no-repeat center / 14px
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960' fill='white'%3E%3Cpath d='m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z'/%3E%3C/svg%3E"),
-      var(--button-bg);
+    padding-block: 14px;
+    border-bottom: 1px solid var(--rule);
   }
 
   .body :global(.checks strong) {
+    display: block;
     color: var(--text);
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
   }
 
   .media {
-    --device-width: clamp(232px, 22vw, 300px);
+    --device-width: clamp(220px, 20vw, 280px);
     position: relative;
     display: grid;
     place-items: center;
+    padding-block: clamp(40px, 5vw, 72px);
+    border-radius: var(--radius-lg);
     isolation: isolate;
+    overflow: hidden;
+  }
+
+  .media-light {
+    background: var(--bg-2);
+  }
+
+  .media-dark {
+    background: var(--ink);
   }
 
   .media > :global(*) {
     grid-area: 1 / 1;
-  }
-
-  .halo {
-    width: 120%;
-    aspect-ratio: 1;
-    z-index: -1;
-    background: radial-gradient(closest-side, var(--glow-purple), var(--glow-magenta) 45%, transparent 75%);
-    pointer-events: none;
   }
 
   .pair :global(.front) {
@@ -154,17 +148,7 @@ const { id, icon, overline, title, screens, theme = 'light', reverse = false } =
     }
 
     .pair {
-      --device-width: min(52vw, 260px);
-    }
-
-    /*
-     * The halo is square and shares the phones' grid cell, so it sets the cell's
-     * height. In one column it would be 1.2× the full width (about 1000px at 900px
-     * wide), leaving about 200px of empty space above and below the phone. Capped,
-     * the phone sets the height again; desktop is unaffected.
-     */
-    .halo {
-      width: min(120%, 560px);
+      --device-width: min(46vw, 240px);
     }
   }
 </style>

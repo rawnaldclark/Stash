@@ -1,84 +1,62 @@
 ---
-/** The closing call to action. */
+/**
+ * The closing call to action, on a dark band: the icon logo, the tagline again, and the two buttons.
+ *
+ * The icon is AppMark.astro, the one place to swap the logo (a new mark from the wordmark's S is in the works).
+ * It sits still; the old version spun the record.
+ */
+import AppMark from '../AppMark.astro';
 import DownloadCta from '../DownloadCta.astro';
-import { Image } from 'astro:assets';
-import vinyl from '../../assets/brand/vinyl.png';
+import { SITE } from '../../data/site';
 ---
 
-<section class="section final" aria-labelledby="final-title">
-  <div class="container">
-    <div class="panel">
-      <div class="glow" aria-hidden="true"></div>
-      <Image src={vinyl} alt="" width={96} height={96} densities={[1, 2]} class="record" />
-      <h2 id="final-title" class="section-title">Your library, ready when you are</h2>
+<section class="section final band-dark" aria-labelledby="final-title">
+  <div class="container layout">
+    <div class="copy">
+      <AppMark size={72} class="mark" />
+      <h2 id="final-title" class="section-title">{SITE.tagline}</h2>
       <p class="section-intro">
         Free, with no Stash account to make. Install Stash, connect Spotify or YouTube Music, and pick what to
         sync.
       </p>
-      <DownloadCta />
     </div>
+    <DownloadCta align="start" />
   </div>
 </section>
 
 <style>
-  .panel {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: clamp(48px, 8vw, 96px) clamp(20px, 5vw, 64px);
-    border-radius: 32px;
-    border: 1px solid var(--glass-border);
-    background:
-      radial-gradient(80% 120% at 50% 0%, rgb(139 92 246 / 0.22), transparent 70%),
-      var(--glass);
-    text-align: center;
-    overflow: hidden;
-    isolation: isolate;
+  .final {
+    margin-top: clamp(40px, 6vw, 80px);
   }
 
-  .glow {
-    position: absolute;
-    inset: auto 10% -40%;
-    height: 80%;
-    z-index: -1;
-    background: radial-gradient(closest-side, var(--glow-magenta), transparent);
-    pointer-events: none;
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: 40px clamp(32px, 6vw, 96px);
+    align-items: end;
   }
 
-  .panel :global(.record) {
-    width: 96px;
-    height: 96px;
-    margin-bottom: 28px;
-    filter: drop-shadow(0 18px 36px rgb(139 92 246 / 0.45));
+  .copy :global(.mark) {
+    width: 72px;
+    height: 72px;
+    margin-bottom: 32px;
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .panel :global(.record) {
-      animation: spin 12s linear infinite;
+  .section-title {
+    color: #fff;
+    font-size: clamp(2.5rem, 1.2rem + 5vw, 5.5rem);
+    letter-spacing: -0.05em;
+    line-height: 0.95;
+  }
+
+  @media (max-width: 860px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  .section-intro {
-    margin-inline: auto;
-  }
-
-  .panel :global(.cta) {
-    margin-top: 36px;
-  }
-
-  /*
-   * Small phones: the panel's padding leaves about 246px at 320px, and the
-   * full-size Download button is about 276px. Trim it so it fits on one line.
-   */
   @media (max-width: 360px) {
-    .panel :global(.cta .download) {
+    .layout :global(.cta .download) {
       padding-inline: 16px;
       font-size: 1rem;
     }
