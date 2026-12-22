@@ -75,6 +75,14 @@ class PlaylistSourceMarksTest {
     }
 
     @Test
+    fun `a list that came as song names alone, a file or a ListenBrainz playlist, names no service`() {
+        listOf("custom_link_file_0123456789abcdef01234567", "custom_link_lb_54cc305b-f68e-4ab8-a2b9-3188727a3b5b").forEach { id ->
+            assertThat(playlistSourceMarks(BOTH, id, listOf(song(BOTH), song(SPOTIFY), song(YOUTUBE)))).isEmpty()
+            assertThat(playlistSourceMark(BOTH, id)).isNull()
+        }
+    }
+
+    @Test
     fun `a link import's card shows no dot, as Library's grid always has`() {
         assertThat(playlistSourceMark(BOTH, "custom_link_spotify_abc")).isNull()
         assertThat(playlistSourceMark(BOTH, "custom_link_soundcloud_playlist_1")).isNull()

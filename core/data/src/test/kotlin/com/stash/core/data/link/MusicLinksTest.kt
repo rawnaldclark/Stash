@@ -68,4 +68,17 @@ class MusicLinksTest {
         assertNull(MusicLinks.find("https://www.youtube.com/channel/UCabc"))
         assertNull(MusicLinks.find(null))
     }
+
+    @Test
+    fun `a ListenBrainz playlist link, by its MBID, over https only`() {
+        val mbid = "6b7d8e6a-0a7d-4a7d-9f4e-1c2b3a4d5e6f"
+        assertEquals(MusicLink.ListenBrainzPlaylist(mbid), MusicLinks.find("https://listenbrainz.org/playlist/$mbid/"))
+        assertEquals(MusicLink.ListenBrainzPlaylist(mbid), MusicLinks.find("Weekly Jams! https://beta.listenbrainz.org/playlist/$mbid"))
+        assertEquals(MusicLink.ListenBrainzPlaylist(mbid), MusicLinks.find("https://www.listenbrainz.org/playlist/${mbid.uppercase()}/"))
+        assertNull(MusicLinks.find("http://listenbrainz.org/playlist/$mbid/"))
+        assertNull(MusicLinks.find("https://listenbrainz.org/user/rob/playlists/"))
+        assertNull(MusicLinks.find("https://listenbrainz.org/playlist/not-an-mbid/"))
+        assertNull(MusicLinks.find("https://listenbrainz.org/playlist/$mbid/extra"))
+        assertNull(MusicLinks.find("https://listenbrainz.org.evil.example/playlist/$mbid/"))
+    }
 }
