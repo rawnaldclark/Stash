@@ -42,9 +42,27 @@ class InnerTubeVariantTest {
         assertFalse(vr.sendsApiKey)
     }
 
-    @Test fun audio_variant_order_tries_android_vr_then_ios_then_the_apple_fallbacks() {
+    /**
+     * 2026-12-22: VISIONOS 0.1 is refused (HTTP 400) for one visitor id in ten, and an old iPad build of IOS for all.
+     * These two served whole files, and are what yt-dlp asks as.
+     */
+    @Test fun the_two_clients_that_serve_whole_files_ask_as_yt_dlp_does() {
+        val vision = InnerTubeVariant.VISIONOS
+        assertEquals("1.02", vision.clientVersion)
+        assertEquals("101", vision.clientNameId)
+        assertEquals("RealityDevice17,1", vision.extraClientFields["deviceModel"])
+        val producer = InnerTubeVariant.IOS_PRODUCER
+        assertEquals("0.147.945", producer.clientVersion)
+        assertEquals("92", producer.clientNameId)
+        listOf(vision, producer).forEach {
+            assertEquals("https://www.youtube.com/youtubei/v1", it.apiBase)
+            assertFalse(it.sendsApiKey)
+        }
+    }
+
+    @Test fun audio_variant_order_tries_the_clients_that_serve_whole_files_first() {
         assertEquals(
-            listOf(InnerTubeVariant.ANDROID_VR, InnerTubeVariant.IOS, InnerTubeVariant.VISIONOS, InnerTubeVariant.IPADOS),
+            listOf(InnerTubeVariant.VISIONOS, InnerTubeVariant.IOS_PRODUCER, InnerTubeVariant.ANDROID_VR, InnerTubeVariant.IOS),
             InnerTubeClient.AUDIO_VARIANT_ORDER,
         )
     }
