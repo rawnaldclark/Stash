@@ -60,6 +60,9 @@ import java.nio.ByteOrder
  * Otherwise position, gapless and end-of-stream behave as without us. The
  * AudioTrack's own buffer is kept at Media3's 1x size up to 2x speed
  * ([TrackBufferSizing]).
+ *
+ * Where a USB DAC changes hands, or the stream is to be rebuilt, it may have to
+ * wait before it is heard: see [startTrack].
  */
 @OptIn(UnstableApi::class)
 class StashAudioOutput(
@@ -128,14 +131,20 @@ class StashAudioOutput(
     /** Android puts no volume on this stream (a bit-perfect mixer, or none at all), so it is done here. */
     private val ownVolume: Boolean get() = plan.bitPerfect || plan.exclusive
 
-    /** play() came while the DAC was on its way back to Android: the AudioTrack starts once it is there. See [startTrack]. */
+    /** play() came, and this stream isn't to be heard yet; see [startTrack]. */
     private var trackWaits = false
 
-    /** [com.stash.core.media.output.usb.ExclusiveDac.losses] when play() came. */
+    /** [com.stash.core.media.output.usb.ExclusiveDac.losses] when play() came, or the wait began. */
     private var lossesAtPlay = 0
 
     /** stop() came while [trackWaits]. */
     private var stopWaits = false
+
+    /** The rebuild that was asked for is all this stream still waits for, and since when (below 0: it doesn't). */
+    private var rebuildSince = -1L
+
+    /** The rebuild was asked of the player while the stream waited: what is still polled of it until then doesn't start it. */
+    private var givenUp = false
 
     /** This stream is on Stash's own USB driver. */
     private val usb = inner as? ExclusiveAudioOutput
@@ -164,6 +173,9 @@ class StashAudioOutput(
         replanRequested = true
     }
 
+    /** This stream plays through a mixer set to its rate, and goes on doing so. */
+    internal val playsOnMatched: Boolean get() = playing && !replanRequested && plan.decision is MixerDecision.Configure
+
     /** Android refused the mixer preference: carry on, honestly, on the shared mixer. */
     internal fun onMixerRejected() {
         plan = plan.rejected()
@@ -182,7 +194,7 @@ class StashAudioOutput(
 
     override fun write(buffer: ByteBuffer, encodedAccessUnitCount: Int, presentationTimeUs: Long): Boolean {
         lastPresentationTimeUs = presentationTimeUs
-        if (!startTrack()) return false
+        if (!startTrack() && rebuildSince < 0) return false
         // Tuning switched on or off under this stream. Before its first frame (or after a
         // flush) the stage just steps in or out; mid-stream its delay would skip or repeat a
         // moment, so the stream is rebuilt at its position instead, like a route change: once it
@@ -206,6 +218,7 @@ class StashAudioOutput(
         // been written; before that it would be fatal, so wait one buffer.
         if (replanRequested && framesWritten > 0 && playing) {
             replanRequested = false
+            givenUp = trackWaits
             throw AudioOutput.WriteException(AudioTrack.ERROR_DEAD_OBJECT, /* isRecoverable= */ true)
         }
         val dspOn = !bitPerfect && dsp.isActive()
@@ -253,8 +266,10 @@ class StashAudioOutput(
     override fun play() {
         playing = true
         lossesAtPlay = controller.exclusiveDac.losses
-        controller.activate(this)
-        if (!plan.exclusive && controller.exclusiveDac.returning()) trackWaits = true else playNow()
+        rebuildSince = -1L
+        givenUp = false
+        trackWaits = rebuildComes() || !controller.activate(this)
+        if (!trackWaits) playNow()
     }
 
     private fun playNow() {
@@ -266,17 +281,52 @@ class StashAudioOutput(
     }
 
     /**
-     * Starts an AudioTrack that waits for the DAC to be back with Android: before that Android has no way to it, and the
-     * song would come out of the phone's speaker. Polled from [write] and [getPositionUs]. False: still waiting, for ever
-     * when the DAC didn't make it: the listener's next play() starts it wherever it goes then.
+     * Starts a stream that play() came for and that had to wait. Polled from [write] and [getPositionUs]. False: it isn't to
+     * be heard yet, and nothing is taken meanwhile. It waits
+     * - for the DAC to be back with Android, or for the listener's answer to Android's question about it
+     *   ([HiResOutputController.mustWait]). When the DAC goes instead, for ever: the song would start on the phone's speaker.
+     *   The listener's next play() starts it wherever it goes then;
+     * - for the rebuild that was asked for while it was paused, or that the answer brought: begun as it is, a moment of the
+     *   song would come out of an output that is over, as loud as that one is.
+     *
+     * A song that already plays falls silent for the question as well, and goes on from there.
      */
     private fun startTrack(): Boolean {
-        if (!trackWaits) return true
-        val dac = controller.exclusiveDac
-        if (dac.returning() || dac.losses != lossesAtPlay) return false
+        if (!trackWaits) {
+            val losses = controller.exclusiveDac.losses
+            if (!playing || stopping || !controller.awaitsAnswer(this)) return true
+            lossesAtPlay = losses
+            trackWaits = true
+            super.pause()
+            return false
+        }
+        // In this order: a question that is over because the DAC went has been counted as a loss by then, and one that was
+        // answered has had this stream planned again.
+        if (givenUp || controller.mustWait(this) || controller.exclusiveDac.losses != lossesAtPlay) {
+            rebuildSince = -1L
+            return false
+        }
+        if (rebuildComes() || !controller.activate(this)) return false
         trackWaits = false
         playNow()
         return true
+    }
+
+    /**
+     * This stream is about to be rebuilt: the next write sees to it ([requestReplan]). No write follows when all of the song
+     * was written before, or when its source has dried up: then it plays what it has.
+     */
+    private fun rebuildComes(): Boolean {
+        val now = session.nowMs()
+        if (!replanRequested || stopping || stopWaits) {
+            rebuildSince = -1L
+        } else if (rebuildSince < 0) {
+            rebuildSince = now
+        } else if (now - rebuildSince > REBUILD_WAIT_MS) {
+            rebuildSince = -1L
+            return false
+        }
+        return rebuildSince >= 0
     }
 
     override fun pause() {
@@ -333,8 +383,7 @@ class StashAudioOutput(
      * ([stop]); the sink polls this until the position reaches what it wrote.
      */
     override fun getPositionUs(): Long {
-        if (!startTrack()) return 0L
-        if (tail != null && pushTail()) super.stop()
+        if (startTrack() && tail != null && pushTail()) super.stop()
         val position = super.getPositionUs()
         val lag = latencyUs
         return if (lag == 0L || position <= 0L) position else maxOf(0L, position - lag)
@@ -398,6 +447,9 @@ class StashAudioOutput(
 
         /** [ranDry] calls the AudioTrack empty this close to its end: one player pass, nothing a listener hears as a gap. */
         const val RAN_DRY_SLACK_US = 20_000L
+
+        /** How long a stream that is to be rebuilt waits for the write that does it. The player's come every 10 ms or so. */
+        const val REBUILD_WAIT_MS = 1_000L
     }
 
     /** What this stream looks like right now, for the signal path. */

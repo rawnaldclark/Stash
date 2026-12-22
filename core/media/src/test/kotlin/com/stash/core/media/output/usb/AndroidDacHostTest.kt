@@ -1,5 +1,6 @@
 package com.stash.core.media.output.usb
 
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -12,6 +13,7 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Looper
+import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.collect.ImmutableList
 import com.google.common.truth.Truth.assertThat
@@ -222,9 +224,16 @@ class AndroidDacHostTest {
         /** Nothing Stash asks for is done. */
         var deaf = false
 
+        /** Steps whose loudness Android can't tell: its sound service is starting again. */
+        var unknown = emptySet<Int>()
+        var fails = false
+
         private val volume = mockk<AudioManager>(relaxed = true) {
             every { getStreamMaxVolume(any()) } returns 15
-            every { getStreamVolumeDb(any(), any(), any()) } answers { (secondArg<Int>() - 15) * 4f }
+            every { getStreamVolumeDb(any(), any(), any()) } answers {
+                if (fails) throw IllegalStateException("no sound service")
+                if (secondArg<Int>() in unknown) Float.NaN else (secondArg<Int>() - 15) * 4f
+            }
             every { getStreamVolume(any()) } answers { if (muted || doNotDisturb) 0 else at }
             every { isStreamMute(any()) } answers { muted || doNotDisturb }
             every { getAudioDevicesForAttributes(any()) } answers
@@ -428,6 +437,34 @@ class AndroidDacHostTest {
         assertThat(phone.at).isEqualTo(1)
     }
 
+    /** Its sound service had failed when the DAC was pulled out, and knew no volume yet when it was plugged in again. */
+    @Test fun `a volume whose loudness Android can't tell is not taken for quiet`() {
+        val phone = Phone(at = 12)
+        phone.unknown = (0..15).toSet()
+        assertThat(phone.host.noLouderThan(-20.0)).isFalse()
+        phone.unknown = setOf(11) // it fails in the middle
+        assertThat(phone.host.noLouderThan(-20.0)).isFalse()
+        phone.unknown = emptySet()
+        phone.fails = true
+        assertThat(phone.host.noLouderThan(-20.0)).isFalse()
+        assertThat(phone.asked).isEmpty()
+        phone.fails = false
+        assertThat(phone.host.noLouderThan(-20.0)).isTrue()
+        assertThat(phone.at).isEqualTo(10)
+    }
+
+    @Test fun `with no output at all the music goes neither to the DAC nor to the phone`() {
+        musicGoesTo(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        assertThat(host.androidPlaysToPhone()).isTrue()
+        shadowOf(audio).setAudioDevicesForAttributes(
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
+            ImmutableList.of(),
+        )
+        assertThat(host.androidPlaysToPhone()).isFalse()
+        assertThat(host.androidPlaysToDac()).isFalse()
+    }
+
     @Test fun `on an output not seen before the newest word counts, and never as more than a press louder`() {
         val phone = Phone(at = 9)
         ours(true, phone.host)
@@ -473,20 +510,22 @@ class AndroidDacHostTest {
         assertThat(phone.moves.last()).isEqualTo(VolumeMove(13, 12, 15, ofDac = true))
     }
 
-    @Test fun `the listener's answer is told as it was given, whatever Android makes of it`() {
-        val device = mockk<UsbDevice>(relaxed = true) {
-            every { deviceName } returns "/dev/bus/usb/001/002"
-            every { interfaceCount } returns 1
-            every { getInterface(0) } returns mockk {
-                every { interfaceClass } returns UsbConstants.USB_CLASS_AUDIO
-                every { interfaceSubclass } returns 2
-                every { endpointCount } returns 1
-                every { getEndpoint(0) } returns mockk {
-                    every { type } returns UsbConstants.USB_ENDPOINT_XFER_ISOC
-                    every { direction } returns UsbConstants.USB_DIR_OUT
-                }
+    private fun usbDac() = mockk<UsbDevice>(relaxed = true) {
+        every { deviceName } returns "/dev/bus/usb/001/002"
+        every { interfaceCount } returns 1
+        every { getInterface(0) } returns mockk {
+            every { interfaceClass } returns UsbConstants.USB_CLASS_AUDIO
+            every { interfaceSubclass } returns 2
+            every { endpointCount } returns 1
+            every { getEndpoint(0) } returns mockk {
+                every { type } returns UsbConstants.USB_ENDPOINT_XFER_ISOC
+                every { direction } returns UsbConstants.USB_DIR_OUT
             }
         }
+    }
+
+    @Test fun `the listener's answer is told as it was given, whatever Android makes of it`() {
+        val device = usbDac()
         var yes = false
         val usb = mockk<UsbManager>(relaxed = true) {
             every { deviceList } returns hashMapOf("/dev/bus/usb/001/002" to device)
@@ -500,11 +539,34 @@ class AndroidDacHostTest {
         val told = mutableListOf<Boolean>()
         for (answer in listOf(false, true)) {
             yes = answer
-            phone.ask(dac) { told += it }
+            assertThat(phone.ask(dac) { told += it }).isTrue()
             shadowOf(Looper.getMainLooper()).idle()
         }
         assertThat(told).containsExactly(false, true).inOrder()
         assertThat(phone.allowed(dac)).isFalse()
+    }
+
+    @Test fun `a question that was not put up is said not to be`() {
+        val devices = hashMapOf("/dev/bus/usb/001/002" to usbDac())
+        val usb = mockk<UsbManager>(relaxed = true) {
+            every { deviceList } returns devices
+            every { requestPermission(any<UsbDevice>(), any()) } throws SecurityException("not for you")
+        }
+        val phone = AndroidDacHost(phoneWith(Context.USB_SERVICE to usb))
+        val dac = phone.attached()!!
+        assertThat(phone.ask(dac) { error("nobody was asked") }).isFalse()
+        devices.clear() // pulled out in this very moment
+        assertThat(phone.ask(dac) { error("nobody was asked") }).isFalse()
+    }
+
+    @Test fun `a question is seen where the screen is on and not locked`() {
+        val lock = shadowOf(context.getSystemService(KeyguardManager::class.java))
+        val power = shadowOf(context.getSystemService(PowerManager::class.java))
+        for (on in listOf(true, false)) for (locked in listOf(true, false)) {
+            power.turnScreenOn(on)
+            lock.setKeyguardLocked(locked)
+            assertThat(host.screenInUse()).isEqualTo(on && !locked)
+        }
     }
 
     @Test fun `without a level there is nothing to show`() {

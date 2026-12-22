@@ -32,6 +32,18 @@ internal class FakeHost : DacHost {
     val events = mutableListOf<String>()
     var question: ((Boolean) -> Unit)? = null
 
+    /** Android puts its question up; else it refuses to. */
+    var asks = true
+
+    /** The listener can see it: the phone's screen is on and not locked. */
+    var screenOn = true
+
+    /** Android's sound service is starting again: it can't say how loud a volume is. */
+    var volumeUnknown = false
+
+    /** Run in the middle of a volume being brought down. */
+    var meanwhile: () -> Unit = {}
+
     val dac: FakeStream get() = opened.last()
 
     /** The scale the levels of the next DAC opened are on. */
@@ -41,10 +53,13 @@ internal class FakeHost : DacHost {
     override fun attached() = plugged
     override fun allowed(dac: AttachedDac) = permitted
     override fun offers(dac: AttachedDac) = declared
-    override fun ask(dac: AttachedDac, answered: (yes: Boolean) -> Unit) {
+    override fun ask(dac: AttachedDac, answered: (yes: Boolean) -> Unit): Boolean {
         events += "ask"
         question = answered
+        return asks
     }
+
+    override fun screenInUse() = screenOn
 
     override fun open(dac: AttachedDac): UsbAudioStream {
         openFails?.let { throw it }
@@ -58,6 +73,8 @@ internal class FakeHost : DacHost {
     override fun androidPlaysToPhone() = !androidLists && !elsewhere
     override fun noLouderThan(db: Double): Boolean {
         if (muted) return false
+        if (volumeUnknown) throw IllegalStateException("no volume yet")
+        meanwhile()
         capped += db
         return true
     }

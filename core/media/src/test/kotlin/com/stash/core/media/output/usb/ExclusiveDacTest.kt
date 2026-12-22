@@ -729,6 +729,38 @@ class ExclusiveDacTest {
         assertThat(host.capped).containsExactly(-30.0, -30.0)
     }
 
+    /** When its sound service has failed Android starts it again, and for a moment can't tell how loud a volume is. */
+    @Test fun `a volume that could not be read is still owed`() {
+        levels.kept[KEY] = 20
+        playing()
+        host.unplug()
+        run(2_000)
+        host.plugIn()
+        host.volumeUnknown = true
+        dac.settle()
+        host.volumeUnknown = false
+        assertThat(host.capped).isEmpty()
+        dac.settle()
+        assertThat(host.capped).containsExactly(-30.0)
+    }
+
+    @Test fun `and so it is when the music went elsewhere meanwhile, for that may have been the other output's volume`() {
+        levels.kept[KEY] = 20
+        playing()
+        host.unplug()
+        run(2_000)
+        host.plugIn()
+        host.meanwhile = { host.elsewhere = true }
+        dac.settle()
+        assertThat(host.capped).hasSize(1)
+        host.meanwhile = {}
+        dac.settle()
+        assertThat(host.capped).hasSize(1)
+        host.elsewhere = false
+        dac.settle()
+        assertThat(host.capped).containsExactly(-30.0, -30.0)
+    }
+
     @Test fun `with Bluetooth headphones on it is brought down once they are off`() {
         levels.kept[KEY] = 20
         playing()
@@ -1164,6 +1196,93 @@ class ExclusiveDacTest {
         dac.forgetRefusals()
         dac.askOnce {}
         assertThat(host.events).hasSize(2)
+    }
+
+    @Test fun `the music waits for the answer to Android's question, and by its end what follows is known`() {
+        host.permitted = false
+        assertThat(dac.asking()).isFalse()
+        for (yes in listOf(false, true)) {
+            dac.forgetRefusals()
+            var waits = false
+            dac.askOnce { waits = dac.asking() }
+            repeat(4) {
+                assertThat(dac.asking()).isTrue()
+                host.now += 5_000
+            }
+            host.question!!(yes)
+            assertThat(waits).isTrue() // for whoever is told the answer
+            assertThat(dac.asking()).isFalse()
+        }
+    }
+
+    @Test fun `it waits for no answer that can't be given, and for none for ever`() {
+        host.permitted = false
+        host.screenOn = false
+        dac.askOnce {}
+        host.screenOn = true // the question is still there, but the music plays by now
+        assertThat(dac.asking()).isFalse()
+
+        dac.forgetRefusals()
+        dac.askOnce {}
+        assertThat(dac.asking()).isTrue()
+        host.screenOn = false
+        host.now += ExclusiveDac.LOOK_MS
+        assertThat(dac.asking()).isFalse()
+        host.screenOn = true
+        assertThat(dac.asking()).isFalse()
+
+        dac.forgetRefusals()
+        dac.askOnce {}
+        host.now += ExclusiveDac.ANSWER_MS - 1
+        assertThat(dac.asking()).isTrue()
+        host.now += 1
+        assertThat(dac.asking()).isFalse()
+
+        dac.forgetRefusals()
+        host.asks = false // Android would not
+        dac.askOnce {}
+        assertThat(dac.asking()).isFalse()
+        assertThat(host.events).containsExactly("ask", "ask", "ask", "ask")
+    }
+
+    /** The question goes with the DAC, as a no. That may be heard of before the unplugging or after it. */
+    @Test fun `pulled out while Android asks, the music that waits is lost to it and has to pause`() {
+        for (answerFirst in listOf(true, false)) {
+            val losses = dac.losses
+            val told = lost
+            var answered = 0
+            host.plugIn()
+            host.permitted = false
+            dac.askOnce { answered++ }
+            val question = host.question!!
+            if (answerFirst) host.plugged = null else host.unplug()
+            if (answerFirst) question(false)
+            assertThat(dac.asking()).isFalse()
+            assertThat(dac.losses).isEqualTo(losses + 1)
+            assertThat(lost).isEqualTo(told + 1)
+
+            if (answerFirst) host.onUnplugged!!("/dev/bus/usb/001/002") else question(false)
+            assertThat(dac.losses).isEqualTo(losses + 1)
+            assertThat(lost).isEqualTo(told + 1)
+            assertThat(answered).isEqualTo(0)
+        }
+        // Nothing waited: a DAC pulled out then is Android's to tell of.
+        host.plugIn()
+        host.unplug()
+        assertThat(lost).isEqualTo(2)
+    }
+
+    @Test fun `a late answer to an earlier question is not the answer to this one`() {
+        host.permitted = false
+        dac.askOnce {}
+        val earlier = host.question!!
+        host.unplug()
+        host.plugIn()
+        dac.askOnce {}
+        earlier(false)
+        assertThat(dac.asking()).isTrue()
+        host.question!!(false)
+        assertThat(dac.asking()).isFalse()
     }
 
     @Test fun `untouched is told for what lasts, not for every fade`() {

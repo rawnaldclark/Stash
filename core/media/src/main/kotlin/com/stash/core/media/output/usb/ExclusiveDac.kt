@@ -126,8 +126,14 @@ interface DacHost {
     /** Something other than Stash's own USB stream is playing sound on this phone, or a call is on. */
     fun othersPlaying(): Boolean
 
-    /** Asks the listener, in Android's own dialog, whether Stash may use [dac]; [answered] with what they said. */
-    fun ask(dac: AttachedDac, answered: (yes: Boolean) -> Unit)
+    /**
+     * Asks the listener, in Android's own dialog, whether Stash may use [dac]; [answered] with what they said, on the main
+     * thread, or never. False: Android would not ask.
+     */
+    fun ask(dac: AttachedDac, answered: (yes: Boolean) -> Unit): Boolean
+
+    /** The phone's screen is on and not locked: a question of Android's can be seen. */
+    fun screenInUse(): Boolean
 
     /** See [ExclusiveDac.followOurs]; run on the main thread. */
     var onOurs: ((Boolean) -> Unit)?
@@ -150,6 +156,9 @@ interface DacHost {
  * starts to play meanwhile, and on [handBack]. Until Android has it ([returning]) an ordinary stream must not start: it
  * would come out of the phone's speaker. When it can't get it (unplugged on the way, or never taken back) the player is
  * told to pause ([lost]), and what was waiting stays silent until it is played again ([losses]).
+ *
+ * Stash may use a DAC once the listener has said so to Android, at every plug-in anew. The music waits for that answer
+ * ([asking]): begun through Android it would move to the driver in the middle, and be as loud as two outputs are.
  *
  * HEARING SAFETY
  * - A level only ever comes from the listener ([moved], or what they had on this DAC before); a DAC they never set one
@@ -193,7 +202,10 @@ class ExclusiveDac internal constructor(
 
     private val _lost = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    /** The DAC was unplugged under the music, or never came back to Android: whoever plays must pause, as for headphones. */
+    /**
+     * The DAC was unplugged under the music, or under a song that waited for it, or never came back to Android: whoever plays
+     * must pause, as for headphones.
+     */
     val lost: SharedFlow<Unit> = _lost.asSharedFlow()
 
     val available: Boolean get() = host.available
@@ -210,8 +222,8 @@ class ExclusiveDac internal constructor(
     @Volatile private var away = false
 
     /** Goes up each time the DAC is lost; see [lost]. A stream that was waiting for the DAC then stays silent. */
-    @Volatile var losses: Int = 0
-        private set
+    val losses: Int get() = lossesSoFar.get()
+    private val lossesSoFar = AtomicInteger()
 
     /** The DAC Android was asked to take back although Stash never had it, by plug-in: once each. */
     private val rescued = ConcurrentHashMap.newKeySet<String>()
@@ -225,6 +237,15 @@ class ExclusiveDac internal constructor(
 
     /** The plug-ins the answer was yes for and Android keeps from Stash all the same. */
     private val blocked = ConcurrentHashMap.newKeySet<String>()
+
+    /** Android's question about the DAC at [path], which the music waits for until [until]. */
+    private class Question(val path: String, val until: Long) {
+        /** When to see again whether the listener can still see it. */
+        @Volatile var lookAt = 0L
+    }
+
+    /** The one that isn't answered yet, for as long as the music waits; see [asking]. */
+    @Volatile private var question: Question? = null
 
     // ---- planning (any thread) -----------------------------------------------------------------------------
 
@@ -270,6 +291,7 @@ class ExclusiveDac internal constructor(
         offers.clear()
         asked.clear()
         blocked.clear()
+        question = null
     }
 
     /** What is remembered of a plug-in ends with it. The next one may well come under the same name. */
@@ -279,17 +301,48 @@ class ExclusiveDac internal constructor(
         offers -= path
         asked -= path
         blocked -= path
+        if (question?.path != path) return
+        // The song that waits for the answer would start on the phone's speaker now.
+        lossesSoFar.incrementAndGet()
+        question = null // in this order: who waits looks for the question first
+        _lost.tryEmit(Unit)
     }
 
-    /** Has Android ask whether Stash may use the DAC, unless it may or was asked since it was plugged in. */
+    /**
+     * Has Android ask whether Stash may use the DAC, unless it may or was asked since it was plugged in. [answered] is run
+     * on the main thread before the music that waits goes on ([asking]): by then what follows from the answer is known.
+     */
     fun askOnce(answered: () -> Unit) {
         if (!host.available) return
         val dac = host.attached() ?: return
         if (host.allowed(dac) || !asked.add(dac.path)) return
-        host.ask(dac) { yes ->
-            if (yes && !host.allowed(dac)) blocked += dac.path
-            answered()
+        // Before a locked phone, or one with its screen off, nobody can answer: the music doesn't wait for it then.
+        val put = if (host.screenInUse()) Question(dac.path, nowMs() + ANSWER_MS) else null
+        question = put
+        val asks = host.ask(dac) { yes ->
+            if (host.attached()?.path != dac.path) {
+                unplugged(dac.path) // the question went with the DAC, and that may be heard of here first
+            } else {
+                if (yes && !host.allowed(dac)) blocked += dac.path
+                answered()
+                if (question === put) question = null
+            }
         }
+        if (!asks) question = null
+    }
+
+    /**
+     * The listener has Android's question whether Stash may use the DAC before them: until they have answered it, none of
+     * Stash's music plays through Android. That ends for good when they can't see it any more, or haven't answered for
+     * [ANSWER_MS]; a later yes still moves the song over.
+     */
+    fun asking(): Boolean {
+        val open = question ?: return false
+        val now = nowMs()
+        val seen = now < open.lookAt || host.screenInUse().also { open.lookAt = now + LOOK_MS }
+        if (seen && now < open.until) return true
+        if (question === open) question = null
+        return false
     }
 
     /** Music Android plays now would come out of its USB output: the only clue before Android 13. */
@@ -936,7 +989,7 @@ class ExclusiveDac internal constructor(
      * [PAUSE_MS] more, so that the pause is there before anything can start.
      */
     private fun lose() {
-        losses++
+        lossesSoFar.incrementAndGet()
         lostAt = nowMs()
         away = true
         _lost.tryEmit(Unit)
@@ -978,7 +1031,8 @@ class ExclusiveDac internal constructor(
      * Brings Android's own volume for the DAC down to what was heard last, once that is the volume in force: while the DAC
      * is unplugged, or Android's music goes to Bluetooth headphones, it is another one, and while it is muted nobody knows
      * where it stands. So this is asked for whenever outputs come and go, when a mute ends, and before Android plays anything
-     * of Stash's.
+     * of Stash's. What could not be read or set stays owed: Android's sound service may be starting again right then, and
+     * knows no volumes for a moment.
      *
      * While Stash has the DAC, Android's volume may have become the DAC's again: then it is to show the level.
      */
@@ -987,8 +1041,10 @@ class ExclusiveDac internal constructor(
         if (owedDb == null) return
         synchronized(owedLock) {
             val db = owedDb ?: return
+            // Looked at before and after: with the music on its way to another output it may have been that one's volume.
             if (!host.androidPlaysToDac()) return
-            if (!runCatching { host.noLouderThan(db) }.getOrDefault(true)) return
+            if (!runCatching { host.noLouderThan(db) }.getOrDefault(false)) return
+            if (!host.androidPlaysToDac()) return
             owedDb = null
             left = host.step()
         }
@@ -1048,6 +1104,10 @@ class ExclusiveDac internal constructor(
 
         /** How long a pause asked of the player may take to arrive. */
         const val PAUSE_MS = 500L
+
+        /** How long the music waits for the answer to Android's question, and how often it is seen to that it can be given. */
+        const val ANSWER_MS = 30_000L
+        const val LOOK_MS = 250L
 
         /** From one level to the next, louder. Android repeats a held key every 50 ms, and a step is up to 3 levels. */
         const val LEVEL_UP_MS = 20L

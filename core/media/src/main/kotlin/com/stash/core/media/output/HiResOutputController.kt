@@ -132,8 +132,8 @@ class OutputSession(
      * [HiResOutputController.bitPerfectEngaged].
      */
     val mainPlayback: Boolean,
-    /** The clock a starting song's wait for its tuning reading is counted on; the tests hand in their own. */
-    nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    /** The clock a starting song's waits are counted on (for its tuning reading, for its rebuild); the tests hand in their own. */
+    val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     /** What the player's decoder is being fed (from AnalyticsListener.onAudioInputFormatChanged). */
     @Volatile var source: SourceFormat? = null
@@ -185,7 +185,8 @@ class OutputSession(
  *
  * With Stash's own USB driver chosen ([HiResOutputMode.EXCLUSIVE]) none of Android's mixers is asked: the stream goes to
  * [exclusiveDac], which takes the DAC over while it plays. Whatever the driver can't play (another speed than 1x, a Listen
- * Together session, a DAC it may not use yet) is planned as rate matching, and the signal path says why.
+ * Together session, a DAC it may not use yet) is planned as rate matching, and the signal path says why. While Android asks
+ * the listener whether Stash may use the DAC, the music waits for the answer ([mustWait]).
  *
  * Mixer preferences are tied to Stash's uid by Android, so they only ever
  * affect Stash's own playback; they are cleared when the mode goes back to
@@ -383,14 +384,16 @@ class HiResOutputController @Inject constructor(
             (if (Build.VERSION.SDK_INT >= 33) device?.isUsb() == true else exclusiveDac.androidPlaysToDac) ||
             exclusiveDac.stranded()
         if (!toDac) return null to null
+        val notNow = when {
+            bitPerfectHeld -> ExclusiveMiss.LISTEN_TOGETHER
+            speed != 1f -> ExclusiveMiss.SPEED
+            else -> null
+        }
         return when (val answer = exclusiveDac.answer(sampleRate, channelCount)) {
             null -> null to null
-            is ExclusiveDac.Answer.No -> null to answer.miss
-            is ExclusiveDac.Answer.Yes -> when {
-                bitPerfectHeld -> null to ExclusiveMiss.LISTEN_TOGETHER
-                speed != 1f -> null to ExclusiveMiss.SPEED
-                else -> MixerDecision.Exclusive(answer.dac, answer.format) to null
-            }
+            // Before the permission: nobody is asked for a DAC that isn't going to be used.
+            is ExclusiveDac.Answer.No -> null to if (answer.miss == ExclusiveMiss.NOT_ALLOWED) notNow ?: answer.miss else answer.miss
+            is ExclusiveDac.Answer.Yes -> if (notNow != null) null to notNow else MixerDecision.Exclusive(answer.dac, answer.format) to null
         }
     }
 
@@ -439,18 +442,24 @@ class HiResOutputController @Inject constructor(
      * audible output. Called from [StashAudioOutput.play] just before the
      * AudioTrack starts. A rejected preference degrades the stream to the
      * shared mixer rather than failing playback. A preview's stream is ignored.
+     *
+     * False: the stream has to wait ([mustWait]), and this is to be called
+     * again before it starts. While Android's question about the DAC is open
+     * nothing is asked of the mixer: with a "yes" that would be for nothing,
+     * and in Android 14 and the first 15 a preference that was used can bring
+     * the audio service down when the DAC is unplugged later.
      */
-    fun activate(output: StashAudioOutput) {
+    fun activate(output: StashAudioOutput): Boolean {
         val plan = output.plan
         // Any stream of Stash's that Android plays, a preview too, needs the DAC back with Android.
         if (!plan.exclusive) {
             exclusiveDac.handBack(rescue = mode == HiResOutputMode.EXCLUSIVE && output.session.mainPlayback)
             exclusiveDac.settle()
         }
-        if (!output.session.mainPlayback) return
+        if (!output.session.mainPlayback) return !mustWait(output)
         if (plan.exclusiveMiss == ExclusiveMiss.NOT_ALLOWED) askForDac()
         val device = plan.device
-        if (Build.VERSION.SDK_INT >= 34 && device != null) {
+        if (Build.VERSION.SDK_INT >= 34 && device != null && !awaitsAnswer(output)) {
             val attributes = output.platformAttributes
             val ok = when (plan.decision) {
                 is MixerDecision.Configure -> applyMixer(device, attributes, plan.platformMixer!!)
@@ -470,7 +479,19 @@ class HiResOutputController @Inject constructor(
             _output.value = output.pathState()
         }
         output.session.source?.let { _source.value = it }
+        return !mustWait(output)
     }
+
+    /**
+     * [output] goes through Android and can't play there yet: Android has no way to the DAC before it has it back, and the
+     * song would come out of the phone's speaker; or the listener is being asked whether Stash may use the DAC.
+     */
+    internal fun mustWait(output: StashAudioOutput): Boolean =
+        !output.plan.exclusive && (awaitsAnswer(output) || exclusiveDac.returning())
+
+    /** The answer to Android's question about the DAC decides where [output] plays ([ExclusiveDac.asking]). */
+    internal fun awaitsAnswer(output: StashAudioOutput): Boolean =
+        mode == HiResOutputMode.EXCLUSIVE && output.session.mainPlayback && !output.plan.exclusive && exclusiveDac.asking()
 
     /** A new stream exists; only the main playback's are rechecked on route and mode changes. */
     fun register(output: StashAudioOutput) {
@@ -573,13 +594,14 @@ class HiResOutputController @Inject constructor(
         if (newMode == mode) return
         mode = newMode
         if (newMode != HiResOutputMode.EXCLUSIVE) exclusiveDac.handBack() else exclusiveDac.forgetRefusals()
-        // The driver goes past Android's mixer: nothing may stay set there for it.
-        if (newMode == HiResOutputMode.STANDARD || newMode == HiResOutputMode.EXCLUSIVE) clearMixers()
+        if (newMode == HiResOutputMode.STANDARD) clearMixers()
         publishDac()
         // A new mode asks for different things: let refused configurations be tried again.
         refusals.clear()
         preferencesLost.clear()
         recheckLiveOutputs()
+        // The driver goes past Android's mixer: nothing may stay set there for it, but for what plays on as it is.
+        if (newMode == HiResOutputMode.EXCLUSIVE && live.none { it.playsOnMatched }) clearMixers()
     }
 
     /**
@@ -597,7 +619,7 @@ class HiResOutputController @Inject constructor(
     }
 
     /** Android asks the listener whether Stash may use the DAC, once per plug-in; "yes" moves the song over. */
-    private fun askForDac() = exclusiveDac.askOnce { scope.launch { recheckLiveOutputs() } }
+    private fun askForDac() = exclusiveDac.askOnce(answered = ::recheckLiveOutputs)
 
     private fun recheckLiveOutputs() = live.forEach(::recheck)
 

@@ -1,6 +1,7 @@
 package com.stash.core.media.output.usb
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -95,8 +96,8 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
     override fun allowed(dac: AttachedDac): Boolean =
         runCatching { device()?.takeIf { it.deviceName == dac.path }?.let { usb?.hasPermission(it) } }.getOrNull() == true
 
-    override fun ask(dac: AttachedDac, answered: (yes: Boolean) -> Unit) {
-        val device = device()?.takeIf { it.deviceName == dac.path } ?: return
+    override fun ask(dac: AttachedDac, answered: (yes: Boolean) -> Unit): Boolean {
+        val device = device()?.takeIf { it.deviceName == dac.path } ?: return false
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 runCatching { context.unregisterReceiver(this) }
@@ -106,7 +107,7 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
                 answered(yes)
             }
         }
-        try {
+        return try {
             // Not exported: the answer is this app's own PendingIntent, sent by the system. Mutable, because the system
             // adds the answer to it; with the package named, so that it goes nowhere else.
             ContextCompat.registerReceiver(context, receiver, IntentFilter(ACTION_ANSWER), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -114,11 +115,18 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
             val answer = PendingIntent.getBroadcast(context, 0, Intent(ACTION_ANSWER).setPackage(context.packageName), flags)
             usb?.requestPermission(device, answer)
             log("asking whether Stash may use ${dac.name}")
+            true
         } catch (e: RuntimeException) {
             runCatching { context.unregisterReceiver(receiver) }
             log("Android would not ask about the DAC: $e")
+            false
         }
     }
+
+    override fun screenInUse(): Boolean = runCatching {
+        context.getSystemService(PowerManager::class.java)?.isInteractive != false &&
+            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true
+    }.getOrDefault(true)
 
     override fun offers(dac: AttachedDac): List<UsbAudioOffer> {
         val connection = connect(dac)
@@ -173,8 +181,10 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
     override fun androidPlaysToDac(): Boolean =
         musicGoesTo()?.any { it.isUsb() } ?: outputs().let { all -> all.any { it.isUsb() } && all.none { it.isBluetooth() } }
 
+    /** With no output at all Android's sound service is starting again, and nothing can be said. */
     override fun androidPlaysToPhone(): Boolean =
-        musicGoesTo()?.all { it.type in PHONE } ?: outputs().all { it.type in PHONE || it.type == AudioDeviceInfo.TYPE_TELEPHONY }
+        musicGoesTo()?.let { to -> to.isNotEmpty() && to.all { it.type in PHONE } }
+            ?: outputs().let { all -> all.isNotEmpty() && all.all { it.type in PHONE || it.type == AudioDeviceInfo.TYPE_TELEPHONY } }
 
     @Volatile override var onVolume: ((VolumeMove) -> Unit)? = null
     @Volatile override var onMuted: ((Boolean) -> Unit)? = null
@@ -422,7 +432,13 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
                 if (Build.VERSION.SDK_INT >= 28) audio.getStreamVolumeDb(stream, index, type).toDouble()
                 else (index - top) * 60.0 / top
             var index = now
-            while (index > lowest && dbAt(index) > db) index--
+            while (true) {
+                val at = dbAt(index)
+                // Android's sound service has just started again and hasn't been told of any volume yet. Not "quiet enough".
+                if (at.isNaN()) return false
+                if (index <= lowest || at <= db) break
+                index--
+            }
             if (index == now) return true
             audio.setStreamVolume(stream, index, 0)
             val at = audio.getStreamVolume(stream)
@@ -431,8 +447,8 @@ class AndroidDacHost @Inject constructor(@ApplicationContext private val context
             return at <= index || audio.isVolumeFixed
         } catch (e: RuntimeException) {
             log("Android's volume could not be turned down to $db dB: $e")
+            return false
         }
-        return true
     }
 
     override fun othersPlaying(): Boolean = runCatching {
