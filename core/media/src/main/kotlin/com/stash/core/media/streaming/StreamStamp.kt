@@ -10,6 +10,9 @@ import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_STREAM_
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_STREAM_SAMPLE_RATE
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_STREAM_SONG_MS
 
+/** The name a slot's tuning goes by, on an item whose address no longer tells it ([com.stash.core.media.output.namedByRecording]). */
+internal const val EXTRA_SONG_KEY = "stash_song_key"
+
 /**
  * The words on a queue slot's item that say which stream it plays, written wherever a slot's item
  * becomes a stream's URL: the look-ahead swapping a placeholder for the URL it resolved
@@ -30,10 +33,13 @@ import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_STREAM_
  */
 internal object StreamStamp {
 
-    /** Every extra [onto] writes. A slot put back to be resolved again drops them all: they describe a stream it no longer plays. */
+    /**
+     * Every extra [onto] writes, and [EXTRA_SONG_KEY]. A slot put back to be resolved again drops them all: they describe a
+     * stream it no longer plays.
+     */
     val KEYS: List<String> = listOf(
         EXTRA_STREAM_CODEC, EXTRA_STREAM_BIT_DEPTH, EXTRA_STREAM_SAMPLE_RATE, EXTRA_STREAM_BITRATE, EXTRA_STREAM_ORIGIN, EXTRA_STREAM_DASH,
-        EXTRA_STREAM_SONG_MS,
+        EXTRA_STREAM_SONG_MS, EXTRA_SONG_KEY,
     ) + PlayingAs.STREAM_KEYS
 
     /**
