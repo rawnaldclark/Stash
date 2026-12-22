@@ -112,6 +112,10 @@ dependencies {
     // Serialization — EqState + future JSON-persisted state.
     implementation(libs.kotlinx.serialization.json)
 
+    // Bluetooth codec restore (com.stash.core.media.bluetooth): the hidden-API exemption for the
+    // BluetoothCodecConfig constructor on Android 11-12.
+    implementation(libs.hiddenapibypass)
+
     // Unit tests — TrackActionsDelegateTest.
     testImplementation("junit:junit:4.13.2")
     testImplementation(libs.truth)

@@ -93,6 +93,8 @@ class StashPlaybackService : MediaLibraryService() {
     @Inject lateinit var loudnessController: LoudnessController
     @Inject lateinit var hiResOutputController: com.stash.core.media.output.HiResOutputController
     @Inject lateinit var tuningController: com.stash.core.media.tuning.TuningController
+    @Inject lateinit var codecPreference: com.stash.core.data.prefs.BluetoothCodecPreference
+    @Inject lateinit var codecController: dagger.Lazy<com.stash.core.media.bluetooth.BluetoothCodecController>
     @Inject lateinit var trackDao: TrackDao
     @Inject lateinit var songTunings: com.stash.core.data.audio.SongTunings
     @Inject lateinit var streamingPreference: com.stash.core.data.prefs.StreamingPreference
@@ -1036,6 +1038,20 @@ class StashPlaybackService : MediaLibraryService() {
             headphonePreference = headphonePreference,
             onHeadphonesConnected = ::onHeadphonesConnected,
         ).apply { start() }
+        serviceScope.launch {
+            var started = false
+            var serviceStartup = true
+            try {
+                codecPreference.enabled.distinctUntilChanged().collect { enabled ->
+                    if (enabled) codecController.get().start(restore = serviceStartup)
+                    else if (started) codecController.get().stop()
+                    serviceStartup = false
+                    started = enabled
+                }
+            } finally {
+                if (started) codecController.get().stop()
+            }
+        }
 
         serviceScope.launch {
             streamingPreference.enabled.collect { allowed ->

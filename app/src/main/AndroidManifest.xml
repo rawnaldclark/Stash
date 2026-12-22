@@ -18,6 +18,12 @@
     -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Bluetooth codec restore (Settings › Audio & Quality › Output): reading and changing the codec of connected headphones. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <!-- Companion device association (Android 14+): the one-time system confirmation that lets Stash change a headset's codec. -->
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
     <!--
         largeHeap: MITIGATION for the v0.9.73 OOM reports (#238/#239) — users
         exhaust the default 256MB Java heap ("<1% free after GC"). Doubles the

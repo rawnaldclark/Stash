@@ -28,6 +28,7 @@
         <exclude domain="sharedpref" path="weblink_handoff.xml" />
         <exclude domain="sharedpref" path="weblink_inbox.xml" />
         <exclude domain="sharedpref" path="weblink_mirror.xml" />
+        <exclude domain="sharedpref" path="bluetooth_codec_associations.xml" />
         <exclude domain="root" path="no_backup/stash_mirror.json.gz" />
         <exclude domain="root" path="no_backup/stash_account.bin" />
         <exclude domain="root" path="no_backup/stash_link_notes.json" />
@@ -43,6 +44,8 @@
         <exclude domain="file" path="datastore/listenbrainz.preferences_pb" />
         <exclude domain="file" path="datastore/tidal_install_pass.preferences_pb" />
         <exclude domain="file" path="datastore/owed_tag_lookups.preferences_pb" />
+        <exclude domain="file" path="datastore/bluetooth_codec_preferences.preferences_pb" />
+        <exclude domain="file" path="datastore/bluetooth_codec_preferences.preferences_pb.tmp" />
         <exclude domain="file" path="datastore/community_preference.preferences_pb" />
         <exclude domain="file" path="datastore/supporter.preferences_pb" />
         <exclude domain="file" path="datastore/download_queue_state.preferences_pb" />
@@ -56,6 +59,7 @@
         <exclude domain="sharedpref" path="weblink_handoff.xml" />
         <exclude domain="sharedpref" path="weblink_inbox.xml" />
         <exclude domain="sharedpref" path="weblink_mirror.xml" />
+        <exclude domain="sharedpref" path="bluetooth_codec_associations.xml" />
         <exclude domain="root" path="no_backup/stash_mirror.json.gz" />
         <exclude domain="root" path="no_backup/stash_account.bin" />
         <exclude domain="root" path="no_backup/stash_link_notes.json" />
@@ -71,6 +75,8 @@
         <exclude domain="file" path="datastore/listenbrainz.preferences_pb" />
         <exclude domain="file" path="datastore/tidal_install_pass.preferences_pb" />
         <exclude domain="file" path="datastore/owed_tag_lookups.preferences_pb" />
+        <exclude domain="file" path="datastore/bluetooth_codec_preferences.preferences_pb" />
+        <exclude domain="file" path="datastore/bluetooth_codec_preferences.preferences_pb.tmp" />
         <exclude domain="file" path="datastore/community_preference.preferences_pb" />
         <exclude domain="file" path="datastore/supporter.preferences_pb" />
         <exclude domain="file" path="datastore/download_queue_state.preferences_pb" />

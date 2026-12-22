@@ -93,7 +93,7 @@
     <string name="settings_album_art_credit_detail">Back covers and inside pages come from the Cover Art Archive and Discogs. This app uses Discogs\' API but is not affiliated with, sponsored or endorsed by Discogs. \'Discogs\' is a trademark of Zink Media, LLC.</string>
     <string name="settings_open_source_notices">Open-source notices</string>
     <string name="settings_open_source_notices_detail">Tuning is built on Signalsmith Stretch and Signalsmith Linear (MIT License). ALAC files play through FFmpeg (GPL v3).</string>
-    <string name="settings_open_source_notices_body" translatable="false">Signalsmith Stretch\nCopyright (c) 2022 Geraint Luff / Signalsmith Audio Ltd.\n\nSignalsmith Linear\nCopyright (c) 2025 Signalsmith Audio\n\nMIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n\nFFmpeg audio decoder (plays ALAC files)\nJellyfin AndroidX Media3 FFmpeg decoder: https://github.com/jellyfin/jellyfin-androidx-media\nIt includes FFmpeg, Copyright (c) the FFmpeg developers: https://ffmpeg.org\nIt is built on AndroidX Media3, Copyright (C) The Android Open Source Project (Apache License 2.0).\n\nGNU General Public License v3.0: https://www.gnu.org/licenses/gpl-3.0.txt\nStash is under the same license. Its source is at https://github.com/rawnaldclark/Stash</string>
+    <string name="settings_open_source_notices_body" translatable="false">Signalsmith Stretch\nCopyright (c) 2022 Geraint Luff / Signalsmith Audio Ltd.\n\nSignalsmith Linear\nCopyright (c) 2025 Signalsmith Audio\n\nMIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n\nFFmpeg audio decoder (plays ALAC files)\nJellyfin AndroidX Media3 FFmpeg decoder: https://github.com/jellyfin/jellyfin-androidx-media\nIt includes FFmpeg, Copyright (c) the FFmpeg developers: https://ffmpeg.org\nIt is built on AndroidX Media3, Copyright (C) The Android Open Source Project (Apache License 2.0).\n\nGNU General Public License v3.0: https://www.gnu.org/licenses/gpl-3.0.txt\nStash is under the same license. Its source is at https://github.com/rawnaldclark/Stash\n\nAndroidHiddenApiBypass (legacy Bluetooth codec compatibility)\nLSPosed: https://github.com/LSPosed/AndroidHiddenApiBypass\nApache License 2.0: https://www.apache.org/licenses/LICENSE-2.0</string>
     <string name="settings_open_source_notices_close">Close</string>
     <string name="settings_checking_updates_toast">Checking for updates…</string>
     <string name="settings_checking_updates">Checking…</string>
@@ -569,6 +569,48 @@
     <string name="settings_hires_bit_perfect_dialog_title">Turn your DAC down first</string>
     <string name="settings_hires_bit_perfect_dialog_body">In bit-perfect mode Android doesn\'t touch the volume: your DAC sets it. If your DAC has no volume control of its own, the phone\'s volume keys may stop working and music can play at full level.\n\nTurn the volume down before you press play. EQ, normalization and crossfade are bypassed while bit-perfect is active.</string>
     <string name="settings_hires_bit_perfect_confirm">Use bit-perfect</string>
+
+    <!-- Settings > Audio & Quality > Output > Bluetooth codec (BluetoothCodecSection, BluetoothCodecScreen) -->
+    <string name="settings_bluetooth_codec_title">Bluetooth codec</string>
+    <!-- The row's value: the switch is off, or no headphones are connected, or the stack hasn't said which codec they are on yet. -->
+    <string name="settings_bluetooth_codec_value_off">Off</string>
+    <string name="settings_bluetooth_codec_value_none">No headphones connected</string>
+    <string name="settings_bluetooth_codec_value_reading">Reading…</string>
+    <!-- The row's subtitle: only when a restore is waiting or went wrong. -->
+    <string name="settings_bluetooth_codec_subtitle_needs_permission">Needs Bluetooth permission</string>
+    <string name="settings_bluetooth_codec_subtitle_needs_association">Needs device permission</string>
+    <string name="settings_bluetooth_codec_subtitle_unsupported">Not available on this phone</string>
+    <!-- %1$s: the saved codec settings ("LDAC · 990 kbps") -->
+    <string name="settings_bluetooth_codec_subtitle_waiting">Restores %1$s on reconnect</string>
+    <string name="settings_bluetooth_codec_subtitle_not_applicable">The saved codec isn\'t supported by these headphones</string>
+    <string name="settings_bluetooth_codec_subtitle_failed">Couldn\'t restore the saved codec</string>
+    <string name="settings_bluetooth_codec_switch_title">Restore codec on reconnect</string>
+    <string name="settings_bluetooth_codec_switch_subtitle">Choose a codec in Android, then tap Save current for each headset. Stash restores it when the headset reconnects.</string>
+    <string name="settings_bluetooth_codec_connected_section">Connected now</string>
+    <!-- %1$s: the codec the headphones are on ("LDAC · 96 kHz · 24-bit · 990 kbps") -->
+    <string name="settings_bluetooth_codec_now">Now: %1$s</string>
+    <string name="settings_bluetooth_codec_allow_access">Allow Bluetooth access</string>
+    <string name="settings_bluetooth_codec_no_permission_body">Stash needs Bluetooth access to see and change the codec of your headphones.</string>
+    <string name="settings_bluetooth_codec_authorize">Authorize headphones</string>
+    <string name="settings_bluetooth_codec_needs_association_body">Android needs a one-time confirmation to let Stash change the codec of these headphones.</string>
+    <string name="settings_bluetooth_codec_authorize_action">Authorize</string>
+    <string name="settings_bluetooth_codec_unsupported_body">This phone does not let apps change the Bluetooth codec.</string>
+    <string name="settings_bluetooth_codec_no_device_body">Connect your Bluetooth headphones to set this up.</string>
+    <string name="settings_bluetooth_codec_saved_section">Saved headphones</string>
+    <!-- %1$s: the saved codec settings ("LDAC · 990 kbps") -->
+    <string name="settings_bluetooth_codec_saved">Saved: %1$s</string>
+    <string name="settings_bluetooth_codec_busy">Applying the saved codec…</string>
+    <!-- How the last restore of the connected headphones' saved codec went -->
+    <string name="settings_bluetooth_codec_result_applied">Saved codec applied</string>
+    <string name="settings_bluetooth_codec_result_already_set">Already on the saved codec</string>
+    <string name="settings_bluetooth_codec_result_not_applicable">The saved codec isn\'t supported by these headphones</string>
+    <string name="settings_bluetooth_codec_result_failed_no_association">Needs device permission</string>
+    <string name="settings_bluetooth_codec_result_failed">Couldn\'t apply the saved codec</string>
+    <string name="settings_bluetooth_codec_save_current">Save current</string>
+    <string name="settings_bluetooth_codec_forget">Forget</string>
+    <!-- %1$s: the headphones' name, or their address -->
+    <string name="settings_bluetooth_codec_forget_title">Forget these headphones?</string>
+    <string name="settings_bluetooth_codec_forget_body">Remove the saved codec and device authorization for %1$s?</string>
 
     <!-- Settings > Audio & Quality > Output > Tuning (TuningSection) -->
     <string name="settings_tuning_title">Tuning</string>

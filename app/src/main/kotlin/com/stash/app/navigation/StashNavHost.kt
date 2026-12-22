@@ -493,6 +493,7 @@ private fun StashNavGraph(
             val viewModel: com.stash.feature.settings.SettingsViewModel =
                 androidx.hilt.navigation.compose.hiltViewModel(settingsEntry)
             com.stash.feature.settings.SettingsAudioQualityScreen(
+                onNavigateToBluetoothCodec = { navController.navigate(SettingsBluetoothCodecRoute) },
                 onBack = { navController.popBackStack() },
                 onNavigateToEqualizer = { openSound?.invoke() ?: navController.navigate(EqualizerRoute) },
                 onNavigateToLosslessSources = { navController.navigate(SettingsLosslessSourcesRoute) },
@@ -511,6 +512,11 @@ private fun StashNavGraph(
                 onBack = { navController.popBackStack() },
                 viewModel = viewModel,
             )
+        }
+        // Settings › Audio & Quality › Output › Bluetooth codec. Its own view model (the codec controller's
+        // state), so it needs no Settings entry below it, unlike the two pages above.
+        composable<SettingsBluetoothCodecRoute> {
+            com.stash.feature.settings.BluetoothCodecScreen(onBack = { navController.popBackStack() })
         }
         // Settings › Add-ons (add-ons phase 4 §2.1): the list, an add-on's page, Add from a link. They
         // keep their own view models, so a link shared to Stash can open them with no Settings below.

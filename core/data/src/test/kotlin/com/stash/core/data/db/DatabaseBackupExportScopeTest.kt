@@ -353,10 +353,13 @@ class DatabaseBackupExportScopeTest {
         }
     }
 
-    private val loginStores = listOf("qbdlx_creds", "auth_tokens", "lastfm_session", "listenbrainz", "tidal_install_pass", "owed_tag_lookups")
+    private val phoneOnlyStores = listOf(
+        "qbdlx_creds", "auth_tokens", "lastfm_session", "listenbrainz", "tidal_install_pass",
+        "owed_tag_lookups", "bluetooth_codec_preferences",
+    )
 
-    @Test fun `a settings backup never carries a login file, the Qobuz one included`() = runTest {
-        val files = loginStores.flatMap { n -> context.preferencesDataStoreFile(n).let { listOf(it, File(it.path + ".tmp")) } }
+    @Test fun `a settings backup never carries sign-ins or phone-specific files like headset profiles`() = runTest {
+        val files = phoneOnlyStores.flatMap { n -> context.preferencesDataStoreFile(n).let { listOf(it, File(it.path + ".tmp")) } }
         val theme = context.preferencesDataStoreFile("theme_preferences")
         theme.parentFile?.mkdirs()
         for (f in files + theme) f.writeText("secret-" + f.name)
@@ -374,7 +377,7 @@ class DatabaseBackupExportScopeTest {
         }
     }
 
-    @Test fun `a settings restore never writes a login file, even from a crafted archive`() = runTest {
+    @Test fun `a settings restore never writes sign-ins or phone-specific files, even from a crafted archive`() = runTest {
         val zipFile = File(context.cacheDir, "logins-${System.nanoTime()}.zip")
         ZipOutputStream(FileOutputStream(zipFile)).use { zip ->
             zip.putNextEntry(ZipEntry("manifest.json"))
@@ -384,13 +387,13 @@ class DatabaseBackupExportScopeTest {
             zip.putNextEntry(ZipEntry("datastore/theme_preferences.preferences_pb"))
             zip.write("theme".toByteArray())
             zip.closeEntry()
-            for (n in loginStores) {
+            for (n in phoneOnlyStores) {
                 zip.putNextEntry(ZipEntry("datastore/$n.preferences_pb"))
                 zip.write("planted-$n".toByteArray())
                 zip.closeEntry()
             }
         }
-        val live = loginStores.map { context.preferencesDataStoreFile(it) }
+        val live = phoneOnlyStores.map { context.preferencesDataStoreFile(it) }
         val theme = context.preferencesDataStoreFile("theme_preferences")
         live.first().parentFile?.mkdirs()
         theme.delete()
@@ -417,6 +420,10 @@ class DatabaseBackupExportScopeTest {
             xml.substringAfter("<$tag>").substringBefore("</$tag>")
         }
         for ((tag, body) in sections) {
+            assertTrue(
+                "$tag must exclude Bluetooth headset associations",
+                body.contains("domain=\"sharedpref\" path=\"bluetooth_codec_associations.xml\""),
+            )
             for (name in NEVER_BACKED_UP_FILES) {
                 val file = if (name.endsWith(".preferences_pb")) name else "$name.preferences_pb"
                 assertTrue("$tag must exclude datastore/$file", body.contains("path=\"datastore/$file\""))
