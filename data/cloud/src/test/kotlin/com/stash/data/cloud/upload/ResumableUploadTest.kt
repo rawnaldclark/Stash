@@ -162,6 +162,7 @@ class ResumableUploadTest {
         val uri = session()
         val broken = object : LocalAudioFiles {
             override suspend fun size(path: String) = song.size.toLong()
+            override suspend fun writtenAt(path: String): Long? = null
             override fun open(path: String, offset: Long): java.io.InputStream = throw java.io.IOException("EIO")
         }
         val failing = ResumableUpload(drive.client, gate, broken, chunkSize = chunk)

@@ -97,6 +97,9 @@ data class UploadStatus(
  * Several Drive accounts: one of them takes saves and backup ([saveAccountId]). A song lives in one
  * Drive. Each account has its own queue state: one signed out or full never holds up another's
  * songs ([CloudUploadRun]), and each has its own status line.
+ *
+ * A restored backup brings back other accounts and another queue: everything here first waits until
+ * that is settled ([UploadsAfterRestore]).
  */
 @Singleton
 class CloudUploads @Inject constructor(
@@ -104,6 +107,8 @@ class CloudUploads @Inject constructor(
     private val settings: CloudUploadSettings,
     private val scheduler: CloudUploadRunner,
     private val config: CloudConfig,
+    private val restore: UploadsAfterRestore,
+    private val files: LocalAudioFiles,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var watcher: Job? = null
@@ -114,11 +119,14 @@ class CloudUploads @Inject constructor(
      * The Drive account that takes saves and backup: the one the user chose, else the one backup
      * already runs on, else the first connected. Null while no Drive account is connected.
      */
-    suspend fun saveAccountId(): Long? = pickSaveAccount(
-        settings.saveAccountId.value,
-        settings.backupAccountId.value,
-        dao.getAccounts().filter { it.provider == CloudProvider.GOOGLE_DRIVE.id }.map { it.id },
-    )
+    suspend fun saveAccountId(): Long? {
+        restore.settle()
+        return pickSaveAccount(
+            settings.saveAccountId.value,
+            settings.backupAccountId.value,
+            dao.getAccounts().filter { it.provider == CloudProvider.GOOGLE_DRIVE.id }.map { it.id },
+        )
+    }
 
     /** [saveAccountId] as it changes, for the Drive cards. */
     val saveAccount: Flow<Long?>
@@ -135,6 +143,7 @@ class CloudUploads @Inject constructor(
      * ([CloudDao.queueUploads]). Clears that account's "Drive full" pause: the user is trying again.
      */
     suspend fun save(trackIds: List<Long>, accountId: Long? = null): SaveRequest {
+        restore.settle()
         val account = accountId ?: saveAccountId() ?: return SaveRequest(0, 0, trackIds.size)
         val ids = trackIds.distinct()
         val uploadable = ids.chunked(CloudDao.BIND_CHUNK).flatMap { dao.uploadableTrackIds(it) }
@@ -158,8 +167,10 @@ class CloudUploads @Inject constructor(
      * ([CloudDao.moveWaitingBackups]); what is already in the old Drive stays there.
      */
     suspend fun setSaveAccount(accountId: Long) = withContext(NonCancellable) {
+        restore.settle()
+        val account = dao.getAccount(accountId) ?: return@withContext
         // All of it even if the screen closes meanwhile: backup and saves stay on one account.
-        settings.setSaveAccount(accountId)
+        settings.setSaveAccount(account)
         if (settings.backupAccountId.value != null) setBackup(accountId, on = true)
     }
 
@@ -172,10 +183,12 @@ class CloudUploads @Inject constructor(
      * the screen closes meanwhile: a run it stopped must start again.
      */
     suspend fun setBackup(accountId: Long, on: Boolean) = withContext(NonCancellable) {
+        restore.settle()
         val now = System.currentTimeMillis()
         val current = settings.backupAccountId.value
         if (on) {
             if (current == accountId) return@withContext
+            val account = dao.getAccount(accountId) ?: return@withContext
             // A run may be in the middle of a song that is about to move, even with backup off till
             // now (switched off and on again during one big upload): stop it, then start over.
             scheduler.cancel()
@@ -184,8 +197,8 @@ class CloudUploads @Inject constructor(
             // already in a Drive (relinked after a reconnect) is counted as backed up there.
             dao.insertUploadsForDownloads(accountId, CloudUploadState.EXISTING.name, now)
             dao.markLinkedUploadsDone(now)
-            settings.setSaveAccount(accountId)
-            settings.setBackupAccount(accountId)
+            settings.setSaveAccount(account)
+            settings.setBackupAccount(account)
             kickIfQueued()
         } else {
             if (current != accountId) return@withContext
@@ -199,9 +212,10 @@ class CloudUploads @Inject constructor(
      * is backed up already, never sent again.
      */
     suspend fun backUpExisting(accountId: Long): Int {
+        restore.settle()
         val now = System.currentTimeMillis()
         dao.markLinkedUploadsDone(now)
-        val n = dao.queueExistingUploads(accountId, now)
+        val n = dao.queueExistingUploads(accountId, now, onPhoneOnly = settings.restoredAt.value != null)
         clearFull(accountId)
         if (n > 0) scheduler.kick()
         return n
@@ -209,6 +223,7 @@ class CloudUploads @Inject constructor(
 
     /** "Try again" after [accountId]'s Drive was full, or after a reconnect: runs whatever can go. */
     suspend fun resume(accountId: Long) {
+        restore.settle()
         clearFull(accountId)
         kickIfQueued()
     }
@@ -221,6 +236,7 @@ class CloudUploads @Inject constructor(
      * account on its own.
      */
     suspend fun <T> removingAccount(accountId: Long, remove: suspend () -> T): T {
+        restore.settle()
         var removed = false
         try {
             scheduler.cancel()
@@ -256,6 +272,7 @@ class CloudUploads @Inject constructor(
      */
     suspend fun countRemovedDownloads() {
         try {
+            restore.settle()
             settings.backupAccountId.value?.let {
                 dao.insertUploadsForDownloads(it, CloudUploadState.EXISTING.name, System.currentTimeMillis())
             }
@@ -291,8 +308,10 @@ class CloudUploads @Inject constructor(
         if (dao.countQueuedUploads(settings.fullAccounts.value.toList()) > 0) scheduler.kick()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun status(accountId: Long): Flow<UploadStatus> = combine(
-        dao.observeUploadCounts(accountId),
+        // A restored library also waits with songs it lost: the card says how many a tap would send.
+        settings.restoredAt.flatMapLatest { dao.observeUploadCounts(accountId, onPhoneOnly = it != null) },
         settings.backupAccountId,
         settings.fullAccounts,
         scheduler.running,
@@ -309,12 +328,14 @@ class CloudUploads @Inject constructor(
     /**
      * Starts watching for new downloads while backup is on (once, at app start). A download that
      * lands without an upload row is queued for the backup account and the worker is kicked.
-     * Also resumes a queue left from before the process died.
+     * Also resumes a queue left from before the process died. A restored library is settled first:
+     * its downloads are not new, and its queue is of the day the backup was made.
      */
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     fun start() {
         if (!available || watcher != null) return
         watcher = scope.launch {
+            while (!settled()) delay(WATCH_RESTART_MS)
             // Rows counted as waiting for songs that are in a Drive (left by an older build, or by a
             // reconnect whose scan relinked them after backup counted them) say "Backed up".
             try {
@@ -357,6 +378,17 @@ class CloudUploads @Inject constructor(
         }
     }
 
+    /** False on a database hiccup: nothing may be queued or sent until [UploadsAfterRestore.settle] has gone through. */
+    private suspend fun settled(): Boolean = try {
+        restore.settle()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "uploads not checked for a restore, trying again: ${e.javaClass.simpleName}")
+        false
+    }
+
     /** For tests: [start]'s watcher outlives the database otherwise. */
     internal fun stopWatching() {
         watcher?.cancel()
@@ -367,13 +399,28 @@ class CloudUploads @Inject constructor(
         try {
             // The account may have been disconnected meanwhile: then the switch is off already.
             if (dao.getAccount(accountId) == null) return
-            dao.insertUploadsForDownloads(accountId, CloudUploadState.QUEUED.name, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            val restoredAt = settings.restoredAt.value
+            if (restoredAt == null) dao.insertUploadsForDownloads(accountId, CloudUploadState.QUEUED.name, now)
+            else queueDownloadsSince(restoredAt, accountId, now)
             // Not a plain kick: a pass that was waiting out its delay may find them already counted.
             kickIfQueued()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "new downloads not queued for backup: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * After a restore a sync also finds songs again whose files were in the listener's music folder all along: downloaded
+     * since the backup was made, so the restored library didn't know them. Nobody asked for those to be sent, so they are
+     * counted like the downloads it did know. A file whose age can't be told is taken for one of them.
+     */
+    private suspend fun queueDownloadsSince(restoredAt: Long, accountId: Long, now: Long) {
+        val (new, foundAgain) = dao.downloadsWithoutUpload().partition { (files.writtenAt(it.filePath) ?: 0L) >= restoredAt }
+        for ((songs, state) in listOf(foundAgain to CloudUploadState.EXISTING, new to CloudUploadState.QUEUED)) {
+            songs.map { it.id }.chunked(CloudDao.BIND_CHUNK).forEach { dao.insertUploadsForDownloads(it, accountId, state.name, now) }
         }
     }
 

@@ -33,6 +33,7 @@ import com.stash.data.cloud.tags.Fixtures.ascii
 import com.stash.data.cloud.tags.Fixtures.flacBlock
 import com.stash.data.cloud.tags.Fixtures.streamInfo
 import com.stash.data.cloud.tags.Fixtures.vorbisComments
+import com.stash.data.cloud.unrestoredLibrary
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -432,8 +433,10 @@ class DriveUploadTest {
             .also { store.save(CloudTokenManager.keyFor(CloudProvider.GOOGLE_DRIVE, it), ServiceToken("tok2", "sam@example.com", 1_000 + 3_000)) }
     }
 
-    private fun Phone.uploads() =
-        CloudUploads(dao, CloudUploadsTest.MemorySettings(), CloudUploadsTest.FakeRunner(), CloudConfig("", "", "com.stash.app", googleDriveEnabled = true))
+    private fun Phone.uploads(settings: CloudUploadSettings = CloudUploadsTest.MemorySettings()) = CloudUploads(
+        dao, settings, CloudUploadsTest.FakeRunner(), CloudConfig("", "", "com.stash.app", googleDriveEnabled = true),
+        UploadsAfterRestore(dao, settings, unrestoredLibrary()), files,
+    )
 
     @Test fun `a download one Drive's scan linked is never copied to another, and never comes back as a second song`() = runTest {
         val phone = Phone()
