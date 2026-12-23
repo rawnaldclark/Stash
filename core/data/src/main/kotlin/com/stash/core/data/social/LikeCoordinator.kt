@@ -49,6 +49,8 @@ data class LikeDrainReport(val sent: Int, val retryable: Int)
  *     raises [mirrorFailures] once per service per session (only while someone is listening, so a background failure is
  *     announced the next time the app is open).
  *  5. Never removes a like Stash didn't make ([LikeDestinationDispatcher]: a song already liked on the service stays theirs).
+ *  6. Never sends a heart for another song: a restore that replaces the library drops what was waiting, and stops what is on
+ *     its way ([LikeMirrorFile]).
  *
  * Forward-only by design (no backfill of pre-existing likes: bulk writes are the most bot-shaped action).
  *
@@ -271,6 +273,9 @@ class LikeCoordinator internal constructor(
             emptyMap()
         }
         if (sendable.isEmpty()) return Fired(unresolved, called = false)
+        // After a restore this row can be another song than the one that was hearted. Asked last, once the row is read: a restore
+        // counts itself before it puts the other library in place.
+        if (outbox.swapped()) return Fired(emptyMap(), called = false)
         val results = if (liked) dispatcher.like(track, sendable) else dispatcher.unlike(track, sendable)
         return Fired(results + unresolved, called = true)
     }

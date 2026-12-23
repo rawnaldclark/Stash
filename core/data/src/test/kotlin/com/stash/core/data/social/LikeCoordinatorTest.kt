@@ -391,6 +391,41 @@ class LikeCoordinatorTest {
         assertThat(storage.now.ops).isEmpty()
     }
 
+    // -- A restore that swaps the library while a like is on its way ------------------------------------------------------
+
+    @Test fun `a restore just before the row is read - the backup's song under that number is neither liked nor un-liked`() = runTest {
+        mirrorPrefs(spotify = true, yt = false)
+        coEvery { dispatcher.like(any(), any()) } returns ok(Destination.SPOTIFY)
+        coEvery { dispatcher.unlike(any(), any()) } returns ok(Destination.SPOTIFY)
+        val c = coordinator()
+        for (liked in listOf(true, false)) {
+            storage.swapped = false
+            coEvery { trackDao.getById(7L) } answers { storage.swapped = true; entity(spotifyUri = "spotify:track:the-backups") }
+
+            c.setLiked(7L, liked)
+            advanceTimeBy(10_000L); runCurrent()
+
+            assertThat(c.status(Destination.SPOTIFY).first()).isEqualTo(LikeMirrorStatus.UP_TO_DATE)
+            assertThat(c.drainAll(LikeMirrorWorker.MAX_GROUPS_PER_RUN)).isEqualTo(LikeDrainReport(sent = 0, retryable = 0))
+        }
+
+        coVerify(exactly = 0) { dispatcher.like(any(), any()) }
+        coVerify(exactly = 0) { dispatcher.unlike(any(), any()) }
+    }
+
+    @Test fun `a restore while a missing id is looked up sends nothing either`() = runTest {
+        mirrorPrefs(spotify = true, yt = true)
+        coEvery { trackDao.getById(7L) } returns entity(youtubeId = null)
+        coEvery { resolver.ensureYoutubeId(any()) } answers { storage.swapped = true; "found" }
+        coEvery { dispatcher.like(any(), any()) } returns ok(Destination.SPOTIFY, Destination.YT_MUSIC)
+        val c = coordinator()
+
+        c.setLiked(7L, liked = true)
+        advanceTimeBy(10_000L); runCurrent()
+
+        coVerify(exactly = 0) { dispatcher.like(any(), any()) }
+    }
+
     // -- Failures ---------------------------------------------------------------------------------------------------------
 
     @Test fun `a refusal stays waiting for the worker's back-off, and the next heart doesn't hammer it`() = runTest {
