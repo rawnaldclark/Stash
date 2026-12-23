@@ -1687,22 +1687,34 @@ class MirrorEngine internal constructor(
     /**
      * The chosen playlists nothing comes in for, because only this phone writes them (a service's list, and every one while
      * Playlists goes phone → web only), find their playlist here again: after a restored backup nothing else says which it is,
-     * and they would stay on the web as they were for good. By name, one this phone wrote last, and only where there is no
-     * doubt: one of that name here and one there. Nothing is written here; the next push sends what differs.
+     * and they would stay on the web as they were for good. First the one made here for it ([LocalPlaylist.was]), if it still is
+     * that very version, whoever wrote it. Else by name, one this phone wrote last, and only where there is no doubt: one of that
+     * name here and one there. Nothing is written here; the next push sends what differs.
      */
     private suspend fun takeUpSent(c: Ctx, view: SpaceView) {
         val r = c.r
-        val ids = c.cfg.ids.filter { it !in r.map && it !in r.letGo && it !in r.everywhere }
-        val sent = ids.mapNotNull { id -> view.playlists[id]?.let { id to it } }
-            .filter { (_, v) -> v.items != null && v.at.device == c.me && (v.ro || !c.cfg.playlists.dir.phoneApplies) }
-        if (sent.isEmpty()) return
+        val there = c.cfg.ids.filter { it !in r.map && it !in r.letGo && it !in r.everywhere }
+            .mapNotNull { id -> view.playlists[id]?.let { id to it } }
+            .filter { (_, v) -> v.items != null && (v.ro || !c.cfg.playlists.dir.phoneApplies) }
+        if (there.isEmpty()) return
         val mapped = notOwn(r)
-        val here = lib.playlists().filter { it.id !in mapped }.groupBy { Triple(SongKey.fold(it.name), it.follow?.id, it.ro) }
-        for ((key, there) in sent.groupBy { (_, v) -> Triple(SongKey.fold(v.name), v.follow?.id, v.ro) }) {
-            val mine = here[key]?.singleOrNull() ?: continue
-            val (id, _) = there.singleOrNull() ?: continue
-            r.map = r.map + (id to MappedPl(mine.id, FollowRec.of(mine.follow), sent = true))
+        val here = lib.playlists().filter { it.id !in mapped }
+        val versions = there.associate { (id, v) -> id to BasePl(v.name, v.items, v.follow, v.ro, v.at, v.hash).version() }
+        val found = LinkedHashMap<String, LocalPlaylist>()
+        for (p in here) {
+            val id = (p.copyOf ?: p.was)?.takeIf { it !in found } ?: continue
+            val v = versions[id] ?: continue
+            val now = lib.playlist(p.id) ?: continue
+            if (PlaylistMerge.sameVersion(PlVersion(now.name, now.items, v.at, now.follow, now.ro), v)) found[id] = p
         }
+        val left = (here - found.values.toSet()).groupBy { Triple(SongKey.fold(it.name), it.follow?.id, it.ro) }
+        val sent = there.filter { (id, v) -> id !in found && v.at.device == c.me }
+        for ((key, those) in sent.groupBy { (_, v) -> Triple(SongKey.fold(v.name), v.follow?.id, v.ro) }) {
+            val mine = left[key]?.singleOrNull() ?: continue
+            val (id, _) = those.singleOrNull() ?: continue
+            found[id] = mine
+        }
+        r.map = r.map + found.mapValues { (_, p) -> MappedPl(p.id, FollowRec.of(p.follow), sent = true) }
     }
 
     private suspend fun joinLikes(c: Ctx, kc: KindConfig, view: SpaceView) {

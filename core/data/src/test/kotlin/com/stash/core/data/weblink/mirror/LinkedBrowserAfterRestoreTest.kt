@@ -109,6 +109,34 @@ class LinkedBrowserAfterRestoreTest {
         }
     }
 
+    @Test fun `one playlist here and two of its name on the web - it is sent in place of neither after a restore`() = runTest {
+        link()
+        val one = lib.addPlaylist("Chill", listOf(song("S1")), ro = true)
+        val two = lib.addPlaylist("Chill", listOf(song("T1")), ro = true)
+        engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.BOTH), add = listOf(one, two)))
+        run()
+        assertThat(sent()).containsExactly("Chill [S1]", "Chill [T1]")
+        restored(mapOf(7L to pl("Chill", "T1", ro = true)))
+        run(3)
+        assertThat(engine.status.value.lastRunOk).isTrue()
+        assertThat(sent()).hasSize(2)
+        assertThat(engine.status.value.mirrored).isEmpty()
+    }
+
+    @Test fun `a Spotify playlist deleted everywhere isn't sent again after a restore of a backup from before`() = runTest {
+        val chill = spotifyListOnTheWeb()
+        val backup = lib.backup()
+        engine.load()
+        engine.beforeDelete(chill, everywhere = true)
+        lib.playlists.remove(chill)
+        run(2)
+        assertThat(sent()).containsExactly("Chill [S1, S2]", "Chill null").inOrder()
+        restored(backup)
+        run(3)
+        assertThat(engine.status.value.lastRunOk).isTrue()
+        assertThat(sent()).hasSize(2)
+    }
+
     @Test fun `phone to web - an own playlist goes on after a restore, and ticked again it is still one on the web`() = runTest {
         link()
         val mine = lib.addPlaylist("Road trip", listOf(song("R1"), song("R2")))
@@ -122,14 +150,56 @@ class LinkedBrowserAfterRestoreTest {
         assertThat(web.config()!!.ids).hasSize(1)
     }
 
-    @Test fun `a playlist made on the web and sent from the phone since keeps its lasting id through a restore`() = runTest {
+    @Test fun `phone to web - what the web changed last isn't written over after a restore by the playlist of that name here`() = runTest {
+        link()
+        val mine = lib.addPlaylist("Road trip", listOf(song("R1"), song("R2")))
+        engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.TO_WEB), add = listOf(mine)))
+        run()
+        val id = web.config()!!.ids.single()
+        web.post(MirrorOp.Pl(id, web.at(), null, "Road trip", listOf(song("Web's"))))
+        run()
+        restored()
+        run(3)
+        assertThat(engine.status.value.lastRunOk).isTrue()
+        assertThat(sent()).containsExactly("Road trip [R1, R2]")
+    }
+
+    /** "Evening", made on the web and written here for it, with Playlists turned to phone to web since. */
+    private suspend fun madeOnTheWebThenPhoneToWeb(): Map.Entry<Long, FakeMirrorLibrary.Pl> {
         link()
         web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00001"))
         val since = web.head
         web.post(MirrorOp.Pl("m_WebPlaylist00001", web.at(), null, "Evening", listOf(song("E1"))), MirrorOp.Joined(Kind.PLAYLISTS, since))
         run()
-        val evening = lib.playlists.entries.single()
         engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.TO_WEB)))
+        return lib.playlists.entries.single()
+    }
+
+    @Test fun `phone to web - a playlist made on the web goes on after a restore, also when the phone never sent it before`() = runTest {
+        val evening = madeOnTheWebThenPhoneToWeb().key
+        run()
+        restored()
+        run(2)
+        assertThat(sent()).isEmpty()
+        assertThat(engine.status.value.mirrored).containsExactly("m_WebPlaylist00001", evening)
+        assertThat(lib.playlists.getValue(evening).copyOf).isEqualTo("m_WebPlaylist00001")
+        lib.playlists.getValue(evening).items += song("E2")
+        run()
+        assertThat(ops().map { it.id to it.items!!.map { s -> s.title } }).containsExactly("m_WebPlaylist00001" to listOf("E1", "E2"))
+    }
+
+    @Test fun `phone to web - a playlist made on the web and changed there since isn't written over after a restore`() = runTest {
+        madeOnTheWebThenPhoneToWeb()
+        web.post(MirrorOp.Pl("m_WebPlaylist00001", web.at(), null, "Evening", listOf(song("E1"), song("Web's"))))
+        run()
+        restored()
+        run(3)
+        assertThat(engine.status.value.lastRunOk).isTrue()
+        assertThat(sent()).isEmpty()
+    }
+
+    @Test fun `a playlist made on the web and sent from the phone since keeps its lasting id through a restore`() = runTest {
+        val evening = madeOnTheWebThenPhoneToWeb()
         evening.value.items += song("E2")
         run()
         assertThat(sent()).containsExactly("Evening [E1, E2]")
