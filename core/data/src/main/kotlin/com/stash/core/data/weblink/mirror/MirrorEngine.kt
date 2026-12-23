@@ -496,11 +496,16 @@ class MirrorEngine internal constructor(
     private suspend fun context(): Ctx? {
         val id = store.identity() ?: return null
         val sp = store.space() ?: return null
+        sameLibrary()
         var r = records.load()
         var stored: MirrorRecord? = null
         if (r == null || r.v != 1 || r.spaceId != sp.spaceId) {
             // A record that couldn't be read back keeps which playlists mirror which id (N1): a rejoin then merges, not copies.
-            r = MirrorRecord(spaceId = sp.spaceId, map = records.savedMap(sp.spaceId))
+            val map = records.savedMap(sp.spaceId)
+            // With none kept this is a first merge, after a sign-in or a restored backup: a copy of the account's that the backup
+            // brought back is this phone's own playlist again, as after a sign-out, never one the account's version is written over.
+            if (map.isEmpty()) lib.forget()
+            r = MirrorRecord(spaceId = sp.spaceId, map = map)
         } else {
             stored = r.savePoint()
         }
@@ -526,6 +531,12 @@ class MirrorEngine internal constructor(
         _status.update { it.copy(linked = true, otherName = names.singleOrNull() ?: MirrorStatus.OTHERS) }
         return Ctx(id, sp, r, info, configOf(r), roster, includeExternal = includeExternalLikes()).also { it.stored = stored }
     }
+
+    /**
+     * Before anything of the library is sent: a run stops once a restore has put another library here ([MirrorStore.swapped]), and
+     * its retry after the restart is a first merge. What it read since would be another playlist's or song's under the same number.
+     */
+    private fun sameLibrary() = check(!records.swapped()) { "The library was restored from a backup during the run." }
 
     /**
      * A save point: the record as it is now is written, unless the file says the same already. One write is the whole record, and
@@ -713,6 +724,7 @@ class MirrorEngine internal constructor(
             r.last = stamp
             val key = dataKey(c, c.sp.epoch) ?: throw Settle()
             val env = SyncCrypto.seal(key, c.sp.spaceId, c.sp.epoch, SyncCrypto.Place.CONFIG, MirrorWire.configJson(next))
+            sameLibrary()
             when (val res = api.putConfig(c.auth, c.sp.spaceId, env, r.configServerAt)) {
                 is SyncResult.Ok -> {
                     r.configServerAt = res.value.serverAt
@@ -1119,6 +1131,7 @@ class MirrorEngine internal constructor(
         }
         if (newest.isEmpty()) return
         try {
+            sameLibrary()
             lib.sendOn(newest.map { it.trackId to it.liked })
         } catch (e: CancellationException) {
             throw e
@@ -2472,6 +2485,7 @@ class MirrorEngine internal constructor(
         }
         cut(ops)
         for ((part, env) in batches) {
+            sameLibrary()
             var res = api.postLog(c.auth, c.sp.spaceId, env)
             if (res is SyncResult.Error && res.code == SyncErrorCode.COMPACT) {
                 compact(c, wholeLog = true)

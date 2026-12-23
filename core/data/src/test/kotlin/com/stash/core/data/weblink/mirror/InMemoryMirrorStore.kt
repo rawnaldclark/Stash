@@ -24,4 +24,14 @@ class InMemoryMirrorStore : MirrorStore {
     }
 
     override suspend fun savedMap(spaceId: String): Map<String, MappedPl> = map?.takeIf { it.first == spaceId }?.second.orEmpty()
+
+    /** A restore put another library here while the app runs. */
+    var swapped = false
+    override fun swapped() = swapped
+
+    /** The app started again after that restore: what was kept is about the library before it, so nothing is ([FileMirrorStore]). */
+    suspend fun startedAgain() {
+        clear()
+        swapped = false
+    }
 }

@@ -974,9 +974,10 @@ class DatabaseBackupManager @Inject constructor(
 
     /**
      * The swapped-in library gives its row ids out again, to other songs, so what is kept outside the database by row id
-     * (Send to computer's memory of the songs the computer has) must not be trusted after it ([LibrarySwaps]). Noted
-     * before the swap: a phone that dies during it has let go already, and a swap that fails and rolls back only costs
-     * the next send copying every song. Best-effort, like [rearmCanonicalRecompute].
+     * (Send to computer's memory of the songs the computer has, and which playlist here is which of the Stash account's)
+     * must not be trusted after it ([LibrarySwaps]). Noted before the swap: a phone that dies during it has let go already,
+     * and a swap that fails and rolls back only costs the next send copying every song and the next sync comparing every
+     * playlist. Best-effort, like [rearmCanonicalRecompute].
      */
     private fun noteLibrarySwap() {
         try {

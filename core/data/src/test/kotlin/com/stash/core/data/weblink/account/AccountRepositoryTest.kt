@@ -562,6 +562,71 @@ class AccountRepositoryTest {
         assertThat(a.lib.shown()).containsExactly("Late night" to listOf("Gooey", "Angel"), "Morning" to listOf("Roads"), "Morning" to listOf("Roads", "Sun"))
     }
 
+    // -- A backup restored with Replace while signed in: its library gives the numbers of this one out again, to other playlists
+
+    /** Two phones with the account's "Late night" and "Morning", and "Evening", made on the other one. */
+    private suspend fun threeOnBoth(): Triple<Long, Long, Long> {
+        val late = a.lib.addPlaylist("Late night", listOf(song("Gooey"), song("Angel")))
+        val morning = a.lib.addPlaylist("Morning", listOf(song("Roads"), song("Sun")))
+        aCreates()
+        a.sync()
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        b.accounts.firstSync()
+        b.lib.addPlaylist("Evening", listOf(song("Teardrop")))
+        b.sync()
+        a.sync()
+        assertThat(a.lib.shown()).isEqualTo(b.lib.shown())
+        return Triple(late, morning, a.lib.playlists.keys.last())
+    }
+
+    private val threeAsTheyWere = arrayOf("Late night" to listOf("Gooey", "Angel"), "Morning" to listOf("Roads", "Sun"), "Evening" to listOf("Teardrop"))
+
+    @Test fun `a backup restored while signed in overwrites no playlist of the account, on any device`() = runTest {
+        val (late, morning, evening) = threeOnBoth()
+        val copyOf = a.lib.playlists.getValue(evening).copyOf
+        a.lib.restore(
+            mapOf(
+                late to FakeMirrorLibrary.Pl("Gym", listOf(song("Harder"))),
+                morning to FakeMirrorLibrary.Pl("Late night", listOf(song("Gooey"))), // as it was before a song came
+                evening to FakeMirrorLibrary.Pl("Evening", listOf(song("Teardrop"), song("Safe")), copyOf = copyOf), // and before one went
+            ),
+        )
+        a.records.startedAgain()
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        assertThat(b.sync()).isEqualTo(MirrorRun.Done)
+        // The account's three are what they were; what only the backup has comes beside them.
+        val now = threeAsTheyWere.toList() + ("Gym" to listOf("Harder")) + ("Evening" to listOf("Teardrop", "Safe"))
+        assertThat(b.lib.shown()).containsExactlyElementsIn(now)
+        assertThat(a.lib.shown()).containsExactlyElementsIn(now)
+        // And no more after another round.
+        a.sync()
+        b.sync()
+        assertThat(b.lib.shown()).containsExactlyElementsIn(now)
+        assertThat(a.lib.shown()).containsExactlyElementsIn(now)
+    }
+
+    @Test fun `a run under way when a restore swaps the library sends nothing of the other library`() = runTest {
+        val (late) = threeOnBoth()
+        a.lib.addPlaylist("New", listOf(song("Fresh")))
+        // The restore lands while the run waits for the log.
+        val busy = object : SyncApi by server {
+            override suspend fun logAfter(auth: DeviceAuth, spaceId: String, after: Long) = server.logAfter(auth, spaceId, after).also {
+                a.lib.restore(mapOf(late to FakeMirrorLibrary.Pl("Gym", listOf(song("Harder")))))
+                a.records.swapped = true
+            }
+        }
+        val before = server.spaces.getValue(a.store.space()!!.spaceId).let { it.head to it.config }
+        val engine = MirrorEngine(busy, a.store, a.repo, a.records, a.lib, { clock }, { "m_underway00000000" })
+        assertThat(engine.sync()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(engine.sync()).isInstanceOf(MirrorRun.Retry::class.java) // nor does another run before the app starts again
+        assertThat(server.spaces.getValue(a.store.space()!!.spaceId).let { it.head to it.config }).isEqualTo(before)
+
+        a.records.startedAgain()
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        b.sync()
+        assertThat(b.lib.shown()).containsExactlyElementsIn(threeAsTheyWere.toList() + ("Gym" to listOf("Harder")))
+    }
+
     @Test fun `the same likes on both sides ask nothing`() = runTest {
         a.lib.like(song("A"))
         aCreates()

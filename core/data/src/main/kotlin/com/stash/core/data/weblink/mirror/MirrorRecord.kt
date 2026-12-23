@@ -4,6 +4,7 @@ package com.stash.core.data.weblink.mirror
 
 import android.content.Context
 import android.util.AtomicFile
+import com.stash.core.data.db.LibrarySwaps
 import com.stash.core.data.weblink.handoff.HandoffWire
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.data.weblink.merge.Follow
@@ -390,6 +391,12 @@ interface MirrorStore {
      * which of this phone's playlists mirror which id (a rejoin would otherwise duplicate them: review N1).
      */
     suspend fun savedMap(spaceId: String): Map<String, MappedPl> = emptyMap()
+
+    /**
+     * A restore has put a backup's library in the place of the one this app started with ([LibrarySwaps]). A row number read
+     * before it and one read after it are two libraries' numbers, so nothing more is sent: the app starts again after a restore.
+     */
+    fun swapped(): Boolean = false
 }
 
 /**
@@ -398,12 +405,38 @@ interface MirrorStore {
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Singleton
-class FileMirrorStore internal constructor(private val file: File, private val prefs: android.content.SharedPreferences?) : MirrorStore {
-    @Inject constructor(@ApplicationContext context: Context) :
-        this(File(context.noBackupFilesDir, FILE_NAME), context.getSharedPreferences(MAP_PREFS, Context.MODE_PRIVATE))
+class FileMirrorStore internal constructor(
+    private val file: File,
+    private val prefs: android.content.SharedPreferences?,
+    /** How many times a restore has swapped this phone's library ([LibrarySwaps.count]). */
+    private val swaps: () -> Long = { 0L },
+) : MirrorStore {
+    @Inject constructor(@ApplicationContext context: Context) : this(
+        File(context.noBackupFilesDir, FILE_NAME), context.getSharedPreferences(MAP_PREFS, Context.MODE_PRIVATE), { LibrarySwaps.count(context) },
+    )
 
     private val lock = Mutex()
     private val atomic = AtomicFile(file)
+
+    /**
+     * The library this app started with, by [swaps]: what is written here is about that one, also by a run still going while a
+     * restore swaps it. What a version that didn't say so left here is about it too.
+     */
+    private val library: Long by lazy {
+        swaps().also { now -> if (prefs?.contains(LIBRARY_KEY) == false) prefs.edit().putLong(LIBRARY_KEY, now).commit() }
+    }
+
+    override fun swapped(): Boolean = swaps() != library
+
+    /**
+     * Whether what is kept here is about the library this app started with. After a restore with Replace it isn't: the backup's
+     * library has other playlists under the same row numbers, and the next run would send those to every device in place of the
+     * account's. It counts as nothing kept then, so that run is a first merge, which overwrites no playlist.
+     */
+    private fun aboutThisLibrary(): Boolean {
+        val here = library
+        return prefs == null || prefs.getLong(LIBRARY_KEY, here) == here
+    }
 
     override suspend fun load(): MirrorRecord? = read { WireSongSerializer.sharing { json.decodeFromStream(MirrorRecord.serializer(), it) } }
         ?.also { r -> endNote(r.spaceId)?.takeIf { it.at > r.lastRunAt }?.let { r.lastRunAt = it.at; r.lastResult = it.how } }
@@ -425,7 +458,7 @@ class FileMirrorStore internal constructor(private val file: File, private val p
     /** The file through [decode] as it is unpacked: a big record is far more text than one piece of memory can hold. */
     private suspend fun <T> read(decode: (InputStream) -> T): T? = withContext(Dispatchers.IO) {
         lock.withLock {
-            if (!file.exists()) return@withLock null
+            if (!file.exists() || !aboutThisLibrary()) return@withLock null
             try {
                 GZIPInputStream(atomic.openRead(), BUFFER).buffered(BUFFER).use(decode)
             } catch (e: OutOfMemoryError) {
@@ -445,7 +478,7 @@ class FileMirrorStore internal constructor(private val file: File, private val p
                 json.encodeToStream(MirrorRecord.serializer(), r, gz)
                 gz.finish()
                 atomic.finishWrite(out)
-                prefs?.edit()?.putString(MAP_KEY, json.encodeToString(MapBackup.serializer(), MapBackup(r.spaceId, r.map)))?.apply()
+                prefs?.edit()?.putString(MAP_KEY, json.encodeToString(MapBackup.serializer(), MapBackup(r.spaceId, r.map)))?.putLong(LIBRARY_KEY, library)?.apply()
                 Unit
             } catch (e: OutOfMemoryError) {
                 atomic.failWrite(out)
@@ -466,7 +499,7 @@ class FileMirrorStore internal constructor(private val file: File, private val p
     }
 
     override suspend fun savedMap(spaceId: String): Map<String, MappedPl> = withContext(Dispatchers.IO) {
-        val text = prefs?.getString(MAP_KEY, null) ?: return@withContext emptyMap()
+        val text = prefs?.getString(MAP_KEY, null)?.takeIf { aboutThisLibrary() } ?: return@withContext emptyMap()
         runCatching { json.decodeFromString(MapBackup.serializer(), text) }.getOrNull()?.takeIf { it.spaceId == spaceId }?.map.orEmpty()
     }
 
@@ -483,6 +516,7 @@ class FileMirrorStore internal constructor(private val file: File, private val p
         const val MAP_PREFS = "weblink_mirror"
         private const val MAP_KEY = "map"
         private const val END_KEY = "end"
+        private const val LIBRARY_KEY = "library"
         private const val BUFFER = 32 * 1024
         internal val json = Json {
             ignoreUnknownKeys = true
