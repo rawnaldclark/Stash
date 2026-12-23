@@ -52,7 +52,7 @@ data class LikeWrite(val liked: List<Pair<WireSong, Long>> = emptyList(), val un
  * @property held rows here the mirror doesn't carry (not in [items]): songs it can't describe (a file with no tags, which no
  *   other device could ever find) and songs past the [MirrorWire.MAX_PL_ITEMS] it carries. They stay here when another
  *   device's version is written ([MirrorLibrary.putPlaylist]; review M4). "The same songs" as one in the space (sync-v1 §7.4)
- *   goes by [items] alone, so a playlist that holds nothing but such rows is never that.
+ *   goes by [items] alone; a playlist that holds nothing but such rows is only ever one with no songs there either.
  * @property overCap some held rows are songs past [MirrorWire.MAX_PL_ITEMS]: a song an insert pushes past it would read as
  *   removed, so such a playlist is not sent while it is that long.
  * @property order every row's id, carried or held, in the order the screen shows them: what [MirrorLibrary.putPlaylist] is

@@ -90,6 +90,26 @@ class AccountAfterRestoreTest {
         assertThat(b.lib.playlists).hasSize(2)
     }
 
+    /** An older backup left two of one name, one for each version, and the listener has made one a part of the other since. */
+    @Test fun `of two playlists of one name, one holding part of the other's songs, neither is written over the other by a second restore`() = runTest {
+        bothSignedIn()
+        b.lib.addPlaylist("Party", listOf(song("One"), song("Two")))
+        phones.rounds(b, a)
+        val older = a.lib.backup()
+        b.lib.playlists.values.single().items = listOf(song("One"), song("Three"))
+        phones.rounds(b, a)
+        a.restored(older)
+        phones.rounds(a, b)
+        assertThat(a.lib.shown()).containsExactly("Party [One, Two]", "Party [One, Three]")
+        a.lib.playlists.values.first { p -> p.items.any { it.title == "Two" } }.items = listOf(song("One"))
+        phones.rounds(a, b)
+
+        a.restored()
+        phones.rounds(a, b)
+        assertThat(a.lib.shown()).containsExactly("Party [One]", "Party [One, Three]")
+        assertThat(b.lib.shown()).containsExactly("Party [One]", "Party [One, Three]")
+    }
+
     @Test fun `a playlist goes by its lasting id again only once the record knows it, and a sync that stops there does it the next time`() = runTest {
         bothSignedIn()
         b.lib.addPlaylist("Late night", listOf(song("Gooey")))

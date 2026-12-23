@@ -1365,26 +1365,34 @@ class MirrorEngine internal constructor(
         // playlist is the other one.
         val copies = copiesHere(c)
         if (copies.isNotEmpty()) offered = offered.sortedBy { (id, _) -> id in copies }
-        val wanted = offered.mapTo(HashSet()) { (_, v) -> SongKey.fold(v.name) to v.follow?.id }
+        val named = offered.groupBy { (_, v) -> SongKey.fold(v.name) to v.follow?.id }
         val mapped = notOwn(r)
         // One that also holds songs the mirror doesn't carry (no artist, or past the cap) goes by the songs it does: they stay
         // where they are when the space's version is written here ([RoomMirrorLibrary.keepHeld]). Kept apart, it would be one
-        // more playlist on every device after every restored backup. With none carried there is nothing to go by.
-        val cands = here.filter { it.id !in mapped && !it.ro && (SongKey.fold(it.name) to it.follow?.id) in wanted }
-            .mapNotNull { p -> lib.playlist(p.id)?.takeIf { it.held == 0 || it.items.isNotEmpty() }?.let { p to it } }
-        fun pair(here: List<Pair<LocalPlaylist, LocalVersion>>, there: List<Pair<String, BasePl>>): List<Adoption> = FirstMerge.adopt(
-            here.map { (_, v) -> FirstMerge.AdoptHere(v.name, v.items, v.follow?.id, ro = v.ro) },
-            there.map { (id, v) -> FirstMerge.AdoptThere(id, v.name, v.items, v.follow?.id) },
-        ).mapIndexedNotNull { i, mid -> mid?.let { m -> Adoption(here[i].first.id, m, there.first { it.first == m }.second) } }
-        // One made here for an offered id is that one again, if it can be ([keysBack]). Else, of two with one name and the same
-        // songs, each could become the other, and the computer would get both a second time.
-        val again = LinkedHashMap<String, Adoption>()
-        for (cand in cands) {
-            val id = (cand.first.copyOf ?: cand.first.was)?.takeIf { it !in again } ?: continue
-            pair(listOf(cand), offered.filter { it.first == id }).singleOrNull()?.let { again[id] = it }
+        // more playlist on every device after every restored backup.
+        val cands = here.filter { it.id !in mapped && !it.ro }.mapNotNull { p ->
+            val there = named[SongKey.fold(p.name) to p.follow?.id] ?: return@mapNotNull null
+            lib.playlist(p.id)?.let { Triple(p, it, there) }
         }
-        val done = again.values.mapTo(HashSet()) { it.localId }
-        return again.values + pair(cands.filter { it.first.id !in done }, offered.filter { it.first !in again })
+        // Each that has the very same songs as one there first ([same]): of two with one name, the one that holds part of the
+        // other's songs could take the other's place, which then came in once more. And first the one it was made here for ([own],
+        // [keysBack]): of two with the same songs, each could become the other, and the computer would get both a second time.
+        val found = LinkedHashMap<String, Adoption>()
+        val done = HashSet<Long>()
+        for (same in listOf(true, false)) for (own in listOf(true, false)) for ((p, v, there) in cands) {
+            val made = p.copyOf ?: p.was
+            if (p.id in done || (own && made == null)) continue
+            // With no song the mirror carries there is nothing to go by: it is only ever one that has none there either.
+            if (!same && v.held > 0 && v.items.isEmpty()) continue
+            val fits = there.filter { (id, o) -> id !in found && (!own || id == made) && (!same || o.items?.size == v.items.size) }
+            val mid = FirstMerge.adopt(
+                listOf(FirstMerge.AdoptHere(v.name, v.items, v.follow?.id, ro = v.ro)),
+                fits.map { (id, o) -> FirstMerge.AdoptThere(id, o.name, o.items, o.follow?.id) },
+            ).single() ?: continue
+            found[mid] = Adoption(p.id, mid, fits.first { it.first == mid }.second)
+            done += p.id
+        }
+        return found.values.toList()
     }
 
     /**

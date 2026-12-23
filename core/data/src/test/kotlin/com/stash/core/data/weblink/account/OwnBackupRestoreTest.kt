@@ -294,6 +294,15 @@ class OwnBackupRestoreTest {
         assertThat(there.shown()).containsExactly("Party [One, Two]")
     }
 
+    @Test fun `a playlist of nothing but files without an artist is there once on every device, however often a backup is restored`() = runTest {
+        playlist("Voice notes", addFile("REC_1", artist = ""), addFile("REC_2", artist = ""))
+        signedInOnBoth()
+        assertThat(there.shown()).containsExactly("Voice notes []")
+        repeat(3) { restore() }
+        assertThat(here()).containsExactly("Voice notes [REC_1 (file), REC_2 (file)]")
+        assertThat(there.shown()).containsExactly("Voice notes []")
+    }
+
     // ------------------------------------------------------------------------------------------------ the lasting ids
 
     @Test fun `Send to computer names a playlist from another device the same after every restore`() = runTest {
