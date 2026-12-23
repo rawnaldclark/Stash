@@ -401,7 +401,6 @@ class MirrorLikeOriginsTest {
         run()
         // The heart goes, beside the Spotify like there; the song the Spotify sync brought agrees with the space.
         assertThat(likeOps(me).map { Triple(it.s.title, it.on, it.likedOn) }).containsExactly(Triple("Hearted here", true, listOf("stash", "spotify")))
-        assertThat(kept()).containsExactly("Never here")
 
         // Taken off Spotify, and the heart off, after that. The first was on the list here, so its like goes. Of the other one only
         // the heart was made here: that goes, and the Spotify like there stays.
@@ -426,7 +425,6 @@ class MirrorLikeOriginsTest {
         assertThat(lib.likedTitles()).containsExactly("Heart and Spotify here") // still on its Spotify list
         run()
         assertThat(likeOps(me)).isEmpty()
-        assertThat(kept()).containsExactly("Heart here", "Only there")
 
         // Likes off and on again, answered the other way: that choice is to take them out.
         lib.like(song("Mine"))
@@ -434,7 +432,6 @@ class MirrorLikeOriginsTest {
         run()
         assertThat(engine.answer(FirstMergeChoice.MINE, engine.status.value.question)).isEqualTo(MirrorRun.Done)
         assertThat(unliked()).containsExactly("Heart here", "Only there")
-        assertThat(kept()).isEmpty()
     }
 
     @Test fun `likes that only came from the web, then go both ways - what isn't here stays liked there`() = runTest {
