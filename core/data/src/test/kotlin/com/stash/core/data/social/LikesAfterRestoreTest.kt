@@ -154,7 +154,7 @@ class LikesAfterRestoreTest {
         coVerify(exactly = 0) { lastFm.setLoved(any(), any(), any(), any()) }
     }
 
-    @Test fun `hearts that waited when a backup replaced the library go out for none of its songs`() = runBlocking<Unit> {
+    @Test fun `hearts that waited go out for none of the backup's songs`() = runBlocking<Unit> {
         val live = library()
         live.trackDao().insert(song("Teardrop", 1))
         live.trackDao().insert(song("Angel", 2))
@@ -198,7 +198,7 @@ class LikesAfterRestoreTest {
         }
     }
 
-    @Test fun `a restore that lands while a heart is being sent stops it, before the backup's song goes out`() = runBlocking<Unit> {
+    @Test fun `a restore that lands while a heart is being sent stops it`() = runBlocking<Unit> {
         val live = library()
         live.trackDao().insert(song("Teardrop", 1))
         val backup = backupOf(song("Baby Shark", 91))
@@ -222,7 +222,7 @@ class LikesAfterRestoreTest {
         assertThat(report).isEqualTo(LikeDrainReport(sent = 0, retryable = 0))
     }
 
-    @Test fun `a restore of the settings alone keeps this phone's hearts and brings none of the backup's`() = runBlocking<Unit> {
+    @Test fun `a restore of the settings alone leaves this phone's hearts waiting`() = runBlocking<Unit> {
         // A backup made by 0.9.128 on another phone, with the hearts that waited there
         val theirs = File(tmp.root, "theirs.preferences_pb")
         PreferenceDataStoreFactory.create(scope = scope) { theirs }.edit {
