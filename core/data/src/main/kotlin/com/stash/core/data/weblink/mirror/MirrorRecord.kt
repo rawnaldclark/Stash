@@ -8,6 +8,7 @@ import com.stash.core.data.db.LibrarySwaps
 import com.stash.core.data.weblink.handoff.HandoffWire
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.data.weblink.merge.Follow
+import com.stash.core.data.weblink.merge.LikeOrigins
 import com.stash.core.data.weblink.merge.LikeState
 import com.stash.core.model.weblink.Hlc
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -25,6 +26,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
@@ -75,6 +78,16 @@ object HlcSerializer : KSerializer<Hlc> {
 
     override fun deserialize(decoder: Decoder): Hlc =
         MirrorWire.readHlc((decoder as JsonDecoder).decodeJsonElement()) ?: Hlc(0, 0, "d_unknown0")
+}
+
+/** The services noted on a like ([BaseLike.listed]), read back as one of the few lists there are ([LikeOrigins.services]). */
+object ServicesSerializer : KSerializer<List<String>> {
+    private val names = ListSerializer(String.serializer())
+    override val descriptor: SerialDescriptor = names.descriptor
+
+    override fun serialize(encoder: Encoder, value: List<String>) = names.serialize(encoder, value)
+
+    override fun deserialize(decoder: Decoder): List<String> = LikeOrigins.services(names.deserialize(decoder))
 }
 
 @Serializable
@@ -135,9 +148,22 @@ data class SpaceView(
 
 // ---------------------------------------------------------------------------------------------- what this phone keeps
 
-/** A like this phone last agreed on with the space; [likedOn] as in [ViewLike]. */
+/**
+ * A like this phone last agreed on with the space; [likedOn] as in [ViewLike].
+ *
+ * [listed], only on a like: the services whose Liked Songs list on this phone has held the song. Those alone may this phone take back
+ * from it (sync-v1 §7.1 rule 7): a like its own list never had is another phone's word, however empty or half filled that list is.
+ * This phone's own note: it goes into no op, no view and no snapshot. Null: saved by a version before the note (up to 0.9.128); the
+ * next run notes it before it compares anything.
+ */
 @Serializable
-data class BaseLike(val s: WireSong, override val on: Boolean, override val at: Hlc, override val likedOn: List<String>? = null) : LikeState
+data class BaseLike(
+    val s: WireSong,
+    override val on: Boolean,
+    override val at: Hlc,
+    override val likedOn: List<String>? = null,
+    @Serializable(with = ServicesSerializer::class) val listed: List<String>? = null,
+) : LikeState
 
 /**
  * The plays base: this phone's own plays the space has. A play that started before [floor] counts as in the base (the newest
@@ -314,10 +340,9 @@ data class MirrorRecord(
      */
     var likesUpto: Long = 0,
     /**
-     * Songs that stay liked in the space though nothing here holds them, liked there only on a service (their base record has no
-     * `stash`): those the first merge found there and not here (liked since the backup that was restored, or on another phone's
-     * list), and those the listener chose to keep when their unlikes were held ("Keep the likes"). Carried as liked with the base's
-     * origins, so nothing is sent for them and no Stash like is made of them; dropped once liked here or no longer liked there.
+     * Songs the listener chose to keep in the space when their unlikes were held ("Keep the likes") though nothing here holds them
+     * as a Stash like: liked there only on a service (their base record has no `stash`). Carried as liked with the base's origins,
+     * so nothing is sent for them and no Stash like is made of them; dropped once liked here again or no longer liked there.
      */
     var keptLikes: List<WireSong> = emptyList(),
 )
