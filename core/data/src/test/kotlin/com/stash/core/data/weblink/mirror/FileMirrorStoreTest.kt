@@ -6,6 +6,7 @@ import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.model.weblink.Hlc
 import java.io.File
+import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -62,6 +63,25 @@ class FileMirrorStoreTest {
             assertThat(r.basePlaylists.getValue(id).items!![i]).isSameInstanceAs(s)
             if (i < 38) for (past in r.pastPlaylists.getValue(id)) assertThat(past.items!![i]).isSameInstanceAs(s)
         }
+    }
+
+    @Test fun `what this phone's lists held of a like is kept, few lists for however many likes, and not noted where it wasn't`() = runTest {
+        val r = MirrorRecord(
+            spaceId = "s1",
+            baseLikes = listOf(
+                BaseLike(song(1), true, at, listOf("stash", "spotify"), listOf("spotify")),
+                BaseLike(song(2), true, at, listOf("spotify"), listOf("spotify")),
+                BaseLike(song(3), true, at, listOf("stash"), emptyList()),
+                BaseLike(song(4), true, at, listOf("spotify")), // as 0.9.128 wrote every like
+                BaseLike(song(5), false, at),
+            ),
+        )
+        store.save(r)
+        val back = store.load()!!
+        assertThat(back).isEqualTo(r)
+        assertThat(back.baseLikes[1].listed).isSameInstanceAs(back.baseLikes[0].listed)
+        val text = GZIPInputStream(file.inputStream()).use { it.readBytes() }.decodeToString()
+        assertThat(Regex("\"listed\"").findAll(text).count()).isEqualTo(3)
     }
 
     @Test fun `the summary says what the record does, without its songs`() = runTest {
