@@ -44,7 +44,11 @@ const words = text.split(' ');
       }
 
       .word {
-        animation: light linear both;
+        /* Longhands, not `animation`: the minifier folds the timeline into the shorthand, where no browser reads it. */
+        animation-name: light;
+        animation-duration: 1s;
+        animation-timing-function: linear;
+        animation-fill-mode: both;
         animation-timeline: --lyric;
         /* The first word lights just after the line comes in, and the last by the time it's mid-screen. */
         animation-range: cover calc(12% + var(--at) * 24% / var(--words)) cover calc(17% + var(--at) * 24% / var(--words));

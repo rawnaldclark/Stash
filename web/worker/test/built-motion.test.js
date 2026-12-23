@@ -4,7 +4,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 /*
  * The home page moves with CSS alone, and nothing says so when a rule stops working: a browser drops what it can't
- * read, and the page just stands still. The build's CSS minifier rewrites animations, so this reads what it wrote.
+ * read, and the page just stands still. The build's minifier rewrites animations (it folded `animation-timeline` into
+ * the `animation` shorthand, which no browser reads), so this checks what it wrote, not the source.
  */
 
 const DIST = new URL("../../dist/", import.meta.url);
@@ -21,35 +22,34 @@ function builtCss(html) {
 test("the build keeps the home page's scroll-driven animations", { skip: !built && "run npm run build first" }, () => {
     const html = readFileSync(new URL("index.html", DIST), "utf8");
     const css = builtCss(html);
-    const rules = [...css.matchAll(/[^{}]*\{([^{}]*)\}/g)].map((m) => m[1]);
-    const moving = rules.filter((rule) => /animation-timeline\s*:/.test(rule));
-    const seen = `\n${moving.join("\n") || "no rule has an animation-timeline"}`;
+    const rules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+    const problems = [];
+    const need = (ok, what) => ok || problems.push(what);
 
-    // `animation` resets the timeline and the range, so both have to come after it, and it can't hold a timeline itself.
-    for (const [name, timeline] of [["light", "--lyric"], ["arrive", "scroll("], ["progress", "scroll("], ["spin", "scroll("]]) {
-        const rule = moving.find((r) => new RegExp(`animation(-name)?\\s*:[^;]*\\b${name}\\b`).test(r));
-        assert.ok(rule, `the "${name}" animation lost its timeline${seen}`);
-        assert.ok(rule.indexOf(timeline, rule.lastIndexOf("animation-timeline")) > -1, `"${name}" should follow ${timeline}${seen}`);
-        const shorthand = rule.search(/(^|;)\s*animation\s*:/);
-        assert.ok(shorthand < rule.indexOf("animation-timeline"), `"${name}": the timeline comes before the shorthand that resets it${seen}`);
-        const range = rule.indexOf("animation-range");
-        assert.ok(range === -1 || shorthand < range, `"${name}": the range comes before the shorthand that resets it${seen}`);
-        // Without a duration it's as long as the scroll; an explicit 0s would be over at once.
-        assert.doesNotMatch(rule, /(^|;)\s*animation\s*:[^;]*(\s|:)0s/, `"${name}" got a duration of 0s${seen}`);
+    // Each animation that follows the scroll keeps its name and its timeline in one rule, and nothing resets it.
+    for (const [name, timeline, range] of [["light", "--lyric", true], ["arrive", "scroll(", true], ["progress", "scroll(", false], ["spin", "scroll(", false]]) {
+        const rule = rules.find(({ body }) => new RegExp(`(^|;)\\s*animation-name\\s*:\\s*${name}\\b`).test(body));
+        need(rule, `"${name}" isn't set with animation-name`);
+        if (!rule) continue;
+        need(new RegExp(`(^|;)\\s*animation-timeline\\s*:\\s*${timeline.replace("(", "\\(")}`).test(rule.body), `"${name}" lost its timeline`);
+        need(!range || /(^|;)\s*animation-range/.test(rule.body), `"${name}" lost its range`);
     }
-    for (const name of ["light", "arrive"]) {
-        assert.ok(moving.some((r) => r.includes(name) && r.includes("animation-range")), `"${name}" lost its range${seen}`);
-    }
+    for (const { selector, body } of rules) need(!/(^|;)\s*animation\s*:[^;]*(--[a-z]|scroll\(|view\()/.test(body), `a timeline inside the shorthand: ${selector}`);
 
     // The mini player: each title follows a section's timeline, and that section has to declare it.
     const titles = [...html.matchAll(/animation-timeline:\s*(--play-[a-z]+)/g)].map((m) => m[1]);
-    assert.ok(titles.length >= 9, "the mini player's titles");
+    need(titles.length >= 9, "the mini player's titles");
     for (const timeline of titles) {
-        assert.match(css, new RegExp(`view-timeline(-name)?\\s*:\\s*${timeline}\\b`), `no section has the timeline ${timeline}`);
-        assert.match(css, new RegExp(`timeline-scope\\s*:[^;}]*${timeline}\\b`), `${timeline} isn't in the body's timeline-scope`);
+        need(new RegExp(`view-timeline(-name)?\\s*:\\s*${timeline}\\b`).test(css), `no section has the timeline ${timeline}`);
+        need(new RegExp(`timeline-scope\\s*:[^;}]*${timeline}\\b`).test(css), `${timeline} isn't in the body's timeline-scope`);
     }
+    need(/view-timeline-inset\s*:\s*50%/.test(css), "the timelines aren't narrowed to the middle of the screen");
 
     // The record's rings and the equalizer's knobs move a registered number; without these they would jump.
-    for (const property of ["--flow", "--db"]) assert.match(css, new RegExp(`@property\\s+${property}\\b`), property);
-    assert.match(html, /--flowing:[^"]*pow\(/, "the record's moving rings");
+    for (const property of ["--flow", "--db"]) need(new RegExp(`@property\\s+${property}\\b`).test(css), `@property ${property}`);
+    need(/--flowing:[^"]*pow\(/.test(html), "the record's moving rings");
+    need(/@supports[^{]*pow\(/.test(css), "the check for pow()");
+
+    const seen = rules.filter(({ body }) => /animation|timeline/.test(body)).map(({ selector, body }) => `${selector} { ${body} }`);
+    assert.deepEqual(problems, [], `the built CSS has:\n${seen.join("\n")}`);
 });

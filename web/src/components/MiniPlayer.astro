@@ -120,9 +120,23 @@ const TRACKS = [
         0 18px 40px -12px rgb(10 3 20 / 0.6);
       color: #fff;
       /* It slides in once the hero's own buttons have gone by. Hidden until then, so Tab skips it. */
-      animation: arrive linear both;
+      animation-name: arrive;
       animation-timeline: scroll(root);
       animation-range: 60vh 90vh;
+    }
+
+    /*
+     * Longhands, not `animation`: the minifier folds a timeline into the shorthand, where no browser reads it, and
+     * the shorthand would reset the timeline each title has in its style attribute. The length doesn't matter, only
+     * that there is one: it's stretched over the scroll.
+     */
+    .mini,
+    .line,
+    .mini :global(.art),
+    .titles span {
+      animation-duration: 1s;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
     }
 
     .line {
@@ -131,7 +145,7 @@ const TRACKS = [
       height: 3px;
       background: var(--lilac);
       transform-origin: 0 0;
-      animation: progress linear both;
+      animation-name: progress;
       animation-timeline: scroll(root);
     }
 
@@ -139,7 +153,7 @@ const TRACKS = [
       flex: none;
       width: 46px;
       height: 46px;
-      animation: spin linear both;
+      animation-name: spin;
       animation-timeline: scroll(root);
     }
 
@@ -161,11 +175,7 @@ const TRACKS = [
       text-overflow: ellipsis;
       white-space: nowrap;
       opacity: 0;
-      /* The timeline is set on each title, so the shorthand mustn't reset it: longhands only. */
       animation-name: title;
-      animation-duration: 1s;
-      animation-timing-function: linear;
-      animation-fill-mode: both;
       animation-range: cover;
     }
 
