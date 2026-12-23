@@ -12,6 +12,9 @@ import com.stash.core.data.db.entity.PlaylistEntity
 import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.SharedMixEntity
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.weblink.mirror.FileMirrorStore
+import com.stash.core.data.weblink.mirror.MappedPl
+import com.stash.core.data.weblink.mirror.MirrorRecord
 import com.stash.core.model.MusicSource
 import com.stash.core.model.PlaylistType
 import kotlinx.coroutines.test.runTest
@@ -859,16 +862,21 @@ class DatabaseBackupMergeTest {
     // ── Row ids kept outside the database (LibrarySwaps) ─────────────────
     //
     // A swapped-in library gives its row ids out again, to other songs, so what
-    // is kept by row id outside the database (Send to computer's memory) must
-    // know the library changed. A merge keeps the ids it has.
+    // is kept by row id outside the database (Send to computer's memory, the
+    // Stash account's record) must know the library changed. A merge keeps the
+    // ids it has.
 
     @Test
     fun `a replace-restore tells that the library was swapped, a merge does not`() = runTest {
         val before = LibrarySwaps.count(context)
+        FileMirrorStore(context).save(MirrorRecord(spaceId = "s1", map = mapOf("m_1" to MappedPl(7L))))
         val merged = buildBackupZip { backup -> backup.trackDao().insert(track("Song", spotifyUri = "spotify:track:m")) }
         assertTrue(manager.importDatabase(merged, BackupImportScope.LIBRARY_MERGE).isSuccess)
         assertEquals("a merge gives no id out again", before, LibrarySwaps.count(context))
+        assertEquals(7L, FileMirrorStore(context).load()?.map?.get("m_1")?.localId)
 
+        // As the version before left it, with nothing read since the update.
+        context.getSharedPreferences(FileMirrorStore.MAP_PREFS, Context.MODE_PRIVATE).edit().remove("library").commit()
         val uri = buildBackupZip { backup -> backup.trackDao().insert(track("Other", spotifyUri = "spotify:track:o")) }
         val liveFile = context.getDatabasePath(StashDatabase.DATABASE_NAME)
         liveFile.parentFile?.mkdirs()
@@ -877,7 +885,35 @@ class DatabaseBackupMergeTest {
 
             assertTrue("restore failed: ${result.exceptionOrNull()}", result.isSuccess)
             assertEquals(before + 1, LibrarySwaps.count(context))
+            // The app starts again: which playlist was which of the account's went with the old library.
+            assertNull(FileMirrorStore(context).load())
+            assertTrue(FileMirrorStore(context).savedMap("s1").isEmpty())
         } finally {
+            listOf("", "-journal", "-wal", "-shm", ".rollback").forEach { File(liveFile.path + it).delete() }
+        }
+    }
+
+    @Test
+    fun `a replace-restore that can't be noted lets go of the account's record`() = runTest {
+        val counted = LibrarySwaps.count(context)
+        FileMirrorStore(context).save(MirrorRecord(spaceId = "s1", map = mapOf("m_1" to MappedPl(7L))))
+        val uri = buildBackupZip { backup -> backup.trackDao().insert(track("Other", spotifyUri = "spotify:track:o")) }
+        val liveFile = context.getDatabasePath(StashDatabase.DATABASE_NAME)
+        liveFile.parentFile?.mkdirs()
+        // Where the count is written, and its spare, are folders with something in them: it can't be, as on a full disk.
+        val taken = listOf("library_swaps.xml", "library_swaps.xml.bak").map { File(context.applicationInfo.dataDir, "shared_prefs/$it") }
+        assertTrue(taken.all { File(it, "x").mkdirs() })
+        try {
+            val result = manager.importDatabase(uri, BackupImportScope.LIBRARY_REPLACE)
+
+            assertTrue("restore failed: ${result.exceptionOrNull()}", result.isSuccess)
+            // The app starts again, and the count on the phone is the one from before.
+            val prefs = context.getSharedPreferences(FileMirrorStore.MAP_PREFS, Context.MODE_PRIVATE)
+            val started = FileMirrorStore(File(context.noBackupFilesDir, FileMirrorStore.FILE_NAME), prefs) { counted }
+            assertNull("the old library's playlists are not taken for the restored ones", started.load())
+            assertTrue(started.savedMap("s1").isEmpty())
+        } finally {
+            taken.forEach { it.deleteRecursively() }
             listOf("", "-journal", "-wal", "-shm", ".rollback").forEach { File(liveFile.path + it).delete() }
         }
     }

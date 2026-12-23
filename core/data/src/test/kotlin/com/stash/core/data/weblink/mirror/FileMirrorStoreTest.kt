@@ -89,6 +89,53 @@ class FileMirrorStoreTest {
         assertThat(store.summary()!!.lastRunAt).isEqualTo(10)
     }
 
+    @Test fun `what was kept for the library a restore swapped out counts as nothing, also what the app still wrote then`() = runTest {
+        var swaps = 3L
+        fun started() = FileMirrorStore(file, prefs) { swaps }
+        val r = record(playlists = 2, songs = 5)
+        val before = started()
+        before.save(r)
+        assertThat(started().load()).isEqualTo(r)
+
+        swaps++
+        assertThat(before.swapped()).isTrue()
+        before.save(r) // a run that was under way
+        val after = started()
+        assertThat(after.swapped()).isFalse()
+        assertThat(after.load()).isNull()
+        assertThat(after.summary()).isNull()
+        assertThat(after.savedMap("s1")).isEmpty()
+        assertThat(after.noteEnd("s1", at = 20, how = "retry")).isNull()
+
+        after.save(r)
+        assertThat(after.savedMap("s1")).isEqualTo(r.map)
+        assertThat(started().load()).isEqualTo(r)
+    }
+
+    @Test fun `a record let go of because the swap couldn't be counted is not brought back by a run still going`() = runTest {
+        var swaps = 3L
+        fun started() = FileMirrorStore(file, prefs) { swaps }
+        val r = record(playlists = 2, songs = 5)
+        val running = started()
+        running.save(r)
+        swaps++ // as far as this app knows until it stops: the phone couldn't write it
+        started().clear()
+        running.save(r)
+        swaps--
+        assertThat(started().load()).isNull()
+        assertThat(started().savedMap("s1")).isEmpty()
+    }
+
+    @Test fun `a record from a version that didn't say which library it is about is the one's here, until a restore`() = runTest {
+        FileMirrorStore(file, null).save(record(playlists = 1, songs = 5))
+        var swaps = 2L // a restore long ago
+        fun started() = FileMirrorStore(file, prefs) { swaps }
+        assertThat(started().summary()).isNotNull()
+        assertThat(started().load()).isNotNull()
+        swaps++
+        assertThat(started().load()).isNull()
+    }
+
     @Test fun `a file that can't be read starts again`() = runTest {
         file.writeText("not a record")
         assertThat(store.load()).isNull()

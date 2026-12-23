@@ -137,7 +137,7 @@ class MirrorEngine internal constructor(
     private val store: WebLinkStore,
     private val repo: WebLinkRepository,
     private val records: MirrorStore,
-    private val lib: MirrorLibrary,
+    lib: MirrorLibrary,
     private val clock: () -> Long,
     private val mintId: () -> String,
     /**
@@ -168,6 +168,9 @@ class MirrorEngine internal constructor(
     )
 
     private val mutex = Mutex()
+
+    /** Every write to the library, a run's or not, is refused once a restore has put another one here ([sameLibrary]). */
+    private val lib: MirrorLibrary = CheckedLibrary(lib) { sameLibrary() }
 
     /** Covers that couldn't be had (gone, or not what their record says): not asked for again until the app restarts (§12.1). */
     private val missing = HashSet<String>()
@@ -496,11 +499,16 @@ class MirrorEngine internal constructor(
     private suspend fun context(): Ctx? {
         val id = store.identity() ?: return null
         val sp = store.space() ?: return null
+        sameLibrary()
         var r = records.load()
         var stored: MirrorRecord? = null
         if (r == null || r.v != 1 || r.spaceId != sp.spaceId) {
             // A record that couldn't be read back keeps which playlists mirror which id (N1): a rejoin then merges, not copies.
-            r = MirrorRecord(spaceId = sp.spaceId, map = records.savedMap(sp.spaceId))
+            val map = records.savedMap(sp.spaceId)
+            // With none kept this is a first merge, after a sign-in or a restored backup: a copy of the account's that the backup
+            // brought back is this phone's own playlist again, as after a sign-out, never one the account's version is written over.
+            if (map.isEmpty()) lib.forget()
+            r = MirrorRecord(spaceId = sp.spaceId, map = map)
         } else {
             stored = r.savePoint()
         }
@@ -525,6 +533,15 @@ class MirrorEngine internal constructor(
         val names = store.roster().filter { it.type == TYPE_WEB }.map { it.displayName }
         _status.update { it.copy(linked = true, otherName = names.singleOrNull() ?: MirrorStatus.OTHERS) }
         return Ctx(id, sp, r, info, configOf(r), roster, includeExternal = includeExternalLikes()).also { it.stored = stored }
+    }
+
+    /**
+     * Before anything of the library is sent, and before anything is written to it ([CheckedLibrary]): a run stops once a restore has
+     * put another library here ([MirrorStore.swapped]), and its retry after the restart is a first merge. What it read since would be
+     * another playlist's or song's under the same number, and so would what it writes.
+     */
+    private fun sameLibrary() {
+        if (records.swapped()) throw LibrarySwapped()
     }
 
     /**
@@ -609,6 +626,7 @@ class MirrorEngine internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (stopsTheRun(e)) throw e
                 Log.w(TAG, "a playlist deleted elsewhere is still here: ${e.javaClass.simpleName}")
             }
         }
@@ -713,6 +731,7 @@ class MirrorEngine internal constructor(
             r.last = stamp
             val key = dataKey(c, c.sp.epoch) ?: throw Settle()
             val env = SyncCrypto.seal(key, c.sp.spaceId, c.sp.epoch, SyncCrypto.Place.CONFIG, MirrorWire.configJson(next))
+            sameLibrary()
             when (val res = api.putConfig(c.auth, c.sp.spaceId, env, r.configServerAt)) {
                 is SyncResult.Ok -> {
                     r.configServerAt = res.value.serverAt
@@ -810,8 +829,8 @@ class MirrorEngine internal constructor(
     }
 
     /**
-     * What this phone's diff carries: [mirrorLikes], and the songs the listener kept in the space when their unlikes were held
-     * ([MirrorRecord.keptLikes]) while nothing here holds them, as liked with their base record's origins (nothing goes for them).
+     * What this phone's diff carries: [mirrorLikes], and the songs that stay liked in the space ([MirrorRecord.keptLikes]) while
+     * nothing here holds them, as liked with their base record's origins (nothing goes for them).
      */
     private fun carriedLikes(c: Ctx, all: List<LikedSong<WireSong>>): List<LikedSong<WireSong>> {
         val carried = mirrorLikes(c, all)
@@ -1475,6 +1494,7 @@ class MirrorEngine internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (stopsTheRun(e)) throw e
                 Log.w(TAG, "a copy of a service's list is still here: ${e.javaClass.simpleName}")
             }
         }
@@ -1639,7 +1659,13 @@ class MirrorEngine internal constructor(
             FirstMergeChoice.MINE -> r.allowRemovals = true
         }
         r.baseLikes = view.likes.map { baseLike(it.s, it) }
-        r.keptLikes = emptyList()
+        // Liked there on a service only, and nothing here holds them: liked on Spotify since the backup that was restored, or on
+        // another phone's list; or here as the heart Use theirs just cleared. Nobody unliked them, so the push of this run must
+        // not either: they stay liked there until the song is here too. Not with Use mine, which takes the extras there out.
+        r.keptLikes = if (choice == FirstMergeChoice.MINE) emptyList() else thereOn.filter { v ->
+            val h = hereIdx.find(v.s)
+            !LikeOrigins.hearted(v.likedOn) && (h == null || (choice == FirstMergeChoice.THEIRS && !h.external))
+        }.map { it.s }
         if (choice != FirstMergeChoice.MINE) settleUnheld(c, taken)
         if (choice == FirstMergeChoice.THEIRS) {
             // Liked here through a service's list (Spotify, YouTube Music, SoundCloud), also once its Stash like is cleared: a
@@ -1696,12 +1722,13 @@ class MirrorEngine internal constructor(
     // -------------------------------------------------------------------------------------------- covers (sync-v1 §12)
 
     /**
-     * A failure that stops the run wherever it comes from: a key to settle, or a sign-out. Every other failure of a cover (the
-     * network, a refusal, a file that can't be read or written) is the cover's own and never stops or stalls the rest of the run
-     * (sync-v1 §12.4): covers never stop likes, plays and playlists.
+     * A failure that stops the run wherever it comes from: a key to settle, a sign-out, or a restore that put another library here.
+     * Every other failure of a cover (the network, a refusal, a file that can't be read or written) is the cover's own and never
+     * stops or stalls the rest of the run (sync-v1 §12.4): covers never stop likes, plays and playlists.
      */
     private fun stopsTheRun(e: Exception): Boolean =
-        e is Settle || (e is ApiError && (e.error.revoked || e.error.code == SyncErrorCode.ROTATION_DUE || e.error.code == SyncErrorCode.EPOCH))
+        e is Settle || e is LibrarySwapped ||
+            (e is ApiError && (e.error.revoked || e.error.code == SyncErrorCode.ROTATION_DUE || e.error.code == SyncErrorCode.EPOCH))
 
     /** Runs [block], a step of the cover work: a failure that isn't [stopsTheRun] is logged and the run goes on. */
     private suspend fun coverWork(what: String, block: suspend () -> Unit) {
@@ -2267,7 +2294,7 @@ class MirrorEngine internal constructor(
         val likesUnknown = c.info.account != null && c.includeExternal == null
         if (joinedNow(c, Kind.LIKES) && cfg.likes.dir.phoneSends && !likesUnknown) {
             val all = lib.likes()
-            // Kept in the space by the listener while nothing here holds them: only while that is still so, and the space likes them.
+            // Kept in the space while nothing here holds them: only while that is still so, and the space likes them.
             if (r.keptLikes.isNotEmpty()) {
                 val here = SongIndex.of(all.map { it.s to true })
                 val base = baseIndex(c)
@@ -2472,6 +2499,7 @@ class MirrorEngine internal constructor(
         }
         cut(ops)
         for ((part, env) in batches) {
+            sameLibrary()
             var res = api.postLog(c.auth, c.sp.spaceId, env)
             if (res is SyncResult.Error && res.code == SyncErrorCode.COMPACT) {
                 compact(c, wholeLog = true)

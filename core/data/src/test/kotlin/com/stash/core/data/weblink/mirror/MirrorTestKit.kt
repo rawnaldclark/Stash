@@ -34,7 +34,7 @@ class FakeMirrorLibrary : MirrorLibrary {
         var cover: ByteArray? = null,
         var otherArt: Boolean = false,
         /** The mirror id it was written here as a new playlist for (as the real library's `custom_sync_` source id), or null. */
-        val copyOf: String? = null,
+        var copyOf: String? = null,
         /** Its page's Download switch. */
         var keepOffline: Boolean = false,
     )
@@ -204,13 +204,23 @@ class FakeMirrorLibrary : MirrorLibrary {
         val seen = HashSet<String>()
         val held = items.map { it.title !in unholdable && seen.add(it.title) }
         val kept = items.filterIndexed { i, _ -> held[i] }
-        val p = localId?.let { playlists[it] }
-        if (p != null) {
+        // As the real library: one it made for that id before is found by it when no number is given.
+        val id = localId?.takeIf { it in playlists } ?: playlists.entries.firstOrNull { it.value.copyOf == mirrorId }?.key
+        if (id != null) {
+            val p = playlists.getValue(id)
             p.name = name
             p.items = kept
-            return PutPlaylist(localId, held)
+            return PutPlaylist(id, held)
         }
         return PutPlaylist(addPlaylist(name, kept, copyOf = mirrorId), held)
+    }
+
+    override suspend fun forget() = playlists.values.forEach { it.copyOf = null }
+
+    /** A restore with Replace: [backup]'s playlists, under the numbers they have there. */
+    fun restore(backup: Map<Long, Pl>) {
+        playlists.clear()
+        playlists += backup
     }
 
     /** Every cover write the engine made, by playlist: the JPEG, or null for a removal. */
