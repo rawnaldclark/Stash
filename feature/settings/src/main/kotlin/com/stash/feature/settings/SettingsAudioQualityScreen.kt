@@ -5,12 +5,15 @@ import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stash.core.media.tidal.TidalApp
 import com.stash.core.model.DownloadMode
 import com.stash.core.model.QualityTier
 import com.stash.data.download.lossless.LosslessQualityTier
@@ -62,6 +65,8 @@ fun SettingsAudioQualityScreen(
     val fillMissingTags by tagsViewModel.enabled.collectAsStateWithLifecycle()
     val quotaViewModel: LosslessQuotaViewModel = hiltViewModel()
     val losslessToday by quotaViewModel.line.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val tidalAppOffered = remember(context) { TidalApp.offered(context) }
     var sheet by rememberSaveable { mutableStateOf<QualitySheet?>(null) }
 
     val lossless = uiState.losslessEnabled
@@ -101,15 +106,17 @@ fun SettingsAudioQualityScreen(
                 )
             }
         }
-        streaming += {
-            val tidalApp: com.stash.feature.settings.tidal.TidalAppViewModel = hiltViewModel()
-            val tidalSetup by tidalApp.setup.collectAsStateWithLifecycle()
-            SettingsNavRow(
-                title = stringResource(R.string.tidal_app_row),
-                modifier = Modifier.settingsTarget(SettingsKey.TIDAL_APP),
-                subtitle = stringResource(if (tidalSetup.ready) R.string.tidal_app_row_on else R.string.tidal_app_row_off),
-                onClick = onNavigateToTidalApp,
-            )
+        if (tidalAppOffered) {
+            streaming += {
+                val tidalApp: com.stash.feature.settings.tidal.TidalAppViewModel = hiltViewModel()
+                val tidalSetup by tidalApp.setup.collectAsStateWithLifecycle()
+                SettingsNavRow(
+                    title = stringResource(R.string.tidal_app_row),
+                    modifier = Modifier.settingsTarget(SettingsKey.TIDAL_APP),
+                    subtitle = stringResource(if (tidalSetup.ready) R.string.tidal_app_row_on else R.string.tidal_app_row_off),
+                    onClick = onNavigateToTidalApp,
+                )
+            }
         }
         if (lossless) {
             // Data saver only acts on mobile data (a metered network): Wi-Fi keeps its tier, and

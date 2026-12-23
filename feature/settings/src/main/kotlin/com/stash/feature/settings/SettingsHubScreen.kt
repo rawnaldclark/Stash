@@ -34,6 +34,7 @@ import com.stash.feature.settings.components.SettingsSearchField
 import com.stash.feature.settings.components.SupportBanner
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.feature.settings.addons.title
+import com.stash.core.media.tidal.TidalApp
 
 /**
  * The Settings hub — the host for `composable<SettingsRoute>`.
@@ -98,7 +99,9 @@ fun SettingsHubScreen(
     val addonRows by addonsHub.rows.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
-    val searchIndex = remember(context) { searchableIndex(settingsSearchIndex(context), yourStash = onOpenYourStash != null) }
+    val searchIndex = remember(context) {
+        searchableIndex(settingsSearchIndex(context), yourStash = onOpenYourStash != null, tidalApp = TidalApp.offered(context))
+    }
     val pageTitles = remember(context) {
         mapOf(
             SettingsPage.PLAYBACK to context.getString(R.string.settings_playback_title),

@@ -49,10 +49,10 @@ fun searchSettings(
 
 /**
  * The index the hub searches: Your Stash's entries only when the app can open it ([yourStash]: the link is switched on in
- * this build), so a result never leads nowhere.
+ * this build), and the Tidal app's only when this build offers that ([tidalApp]), so a result never leads nowhere.
  */
-internal fun searchableIndex(index: List<SettingsSearchEntry>, yourStash: Boolean): List<SettingsSearchEntry> =
-    if (yourStash) index else index.filter { it.page != SettingsPage.YOUR_STASH }
+internal fun searchableIndex(index: List<SettingsSearchEntry>, yourStash: Boolean, tidalApp: Boolean): List<SettingsSearchEntry> =
+    index.filter { (yourStash || it.page != SettingsPage.YOUR_STASH) && (tidalApp || it.key != SettingsKey.TIDAL_APP) }
 
 private fun normalize(s: String): String =
     s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()

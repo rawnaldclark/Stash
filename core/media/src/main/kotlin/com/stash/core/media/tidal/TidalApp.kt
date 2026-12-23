@@ -110,7 +110,7 @@ class TidalApp @Inject constructor(
     }
 
     private fun look(): TidalAppSetup {
-        val allowed = hasAccess()
+        val allowed = offered(context) && hasAccess()
         if (allowed) switchOn() // given to a build that had the service on from the start: it goes on working
         return TidalAppSetup(
             installed = runCatching { context.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess,
@@ -218,10 +218,16 @@ class TidalApp @Inject constructor(
         _playing.value = on
     }
 
-    internal companion object {
-        const val PACKAGE = "com.aspiro.tidal"
+    companion object {
+        internal const val PACKAGE = "com.aspiro.tidal"
         private const val MISSING_FOR_MS = 6 * 60 * 60_000L
         private const val GIVE_UP_AFTER = 3
         private const val REST_MS = 10 * 60_000L
+
+        /** Whether this build has [TidalAccessService] at all. A release can leave it out (app/src/release/AndroidManifest.xml). */
+        fun offered(context: Context): Boolean = runCatching {
+            context.packageManager
+                .getServiceInfo(ComponentName(context, TidalAccessService::class.java), PackageManager.MATCH_DISABLED_COMPONENTS)
+        }.isSuccess
     }
 }

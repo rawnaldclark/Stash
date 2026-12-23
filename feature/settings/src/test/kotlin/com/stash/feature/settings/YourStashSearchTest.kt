@@ -1,6 +1,7 @@
 package com.stash.feature.settings
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.feature.settings.components.SettingsKey
 import org.junit.Test
 
 /**
@@ -69,10 +70,16 @@ class YourStashSearchTest {
     }
 
     @Test fun `with the link switched off, Your Stash leaves the index and nothing else does`() {
-        val off = searchableIndex(index, yourStash = false)
+        val off = searchableIndex(index, yourStash = false, tidalApp = true)
         assertThat(off.none { it.page == SettingsPage.YOUR_STASH }).isTrue()
         assertThat(off).containsExactlyElementsIn(index.filter { it.page != SettingsPage.YOUR_STASH }).inOrder()
         assertThat(search("your stash", off)).isEmpty()
-        assertThat(searchableIndex(index, yourStash = true)).isEqualTo(index)
+        assertThat(searchableIndex(index, yourStash = true, tidalApp = true)).isEqualTo(index)
+    }
+
+    @Test fun `in a build without the Tidal app's part, only its row leaves the index`() {
+        val without = searchableIndex(index, yourStash = true, tidalApp = false)
+        assertThat(index - without.toSet()).containsExactlyElementsIn(index.filter { it.key == SettingsKey.TIDAL_APP })
+        assertThat(index.count { it.key == SettingsKey.TIDAL_APP }).isEqualTo(1)
     }
 }

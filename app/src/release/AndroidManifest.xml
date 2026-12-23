@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!--
+        Playing in the phone's own Tidal app is held back from releases. It needs notification access, and in many
+        countries Google Play Protect refuses to install an APK with such a service when it comes from a browser, a
+        messenger or a file manager, updates included. Without the service nothing of the feature shows
+        (TidalApp.offered). Debug builds keep it.
+    -->
+    <application>
+        <service
+            android:name="com.stash.core.media.tidal.TidalAccessService"
+            tools:node="remove" />
+    </application>
+</manifest>

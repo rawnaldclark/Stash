@@ -106,6 +106,17 @@ class TidalAppTest {
         assertThat(listed()).isTrue()
     }
 
+    @Test fun `a build without the access service offers nothing, whatever an older one was allowed`() {
+        assertThat(TidalApp.offered(context)).isTrue()
+        allow(true)
+        shadowOf(context.packageManager).removeService(service) // as app/src/release/AndroidManifest.xml does
+
+        val app = tidalApp()
+
+        assertThat(TidalApp.offered(context)).isFalse()
+        assertThat(app.setup.value.access).isFalse()
+    }
+
     @Test fun `Offline keeps every song from Tidal, however good the connection`() = runTest {
         val app = tidalApp()
         assertThat(app.mayStream()).isTrue()
