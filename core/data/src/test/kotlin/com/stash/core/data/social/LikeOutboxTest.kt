@@ -19,7 +19,8 @@ import org.junit.rules.TemporaryFolder
 /**
  * The outbox: what's waiting survives the process (a heart made offline, then the app killed, still gets there), one op per
  * song and service with the last intent winning, a new identity for each intent (so a send already under way can't settle a
- * newer one), and tries counted only when the service, not the connection, said no.
+ * newer one), and tries counted only when the service, not the connection, said no. Nothing waits past a restore that replaces
+ * the library: the song numbers are other songs' then.
  */
 class LikeOutboxTest {
 
@@ -100,8 +101,8 @@ class LikeOutboxTest {
         assertThat(before.swapped()).isTrue()
         assertThat(before.current()).isEmpty()
         assertThat(before.ops.first()).isEmpty()
-        before.put(8L, liked = true, destinations = both, now = now)
         before.retry(Destination.SPOTIFY)
+        before.put(8L, liked = true, destinations = both, now = now)
         end()
 
         val after = open()

@@ -30,6 +30,7 @@ import org.junit.Test
  *  - per-destination skip when the track lacks that platform id (and none is found)
  *  - ops are serialized with a min gap; a Spotify Retry-After rests Spotify alone, capped
  *  - a failed try is the worker's (back-off), never hammered by the next heart; a sign-in that expired is said once
+ *  - a restore that swaps the library while a heart is on its way stops it: the row can be another song's by then
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LikeCoordinatorTest {

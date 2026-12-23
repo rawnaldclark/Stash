@@ -13,7 +13,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** Whose a like is, on disk: the stamp epoch is written once and kept across process restarts, and so is the record. */
+/**
+ * Whose a like is, on disk: the stamp epoch is written once and kept across process restarts, and so is the record, until a
+ * restore replaces the library.
+ */
 class LikeOwnershipTest {
 
     @get:Rule val tmp = TemporaryFolder()
