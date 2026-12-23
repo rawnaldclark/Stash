@@ -7,11 +7,11 @@
  *   type     core/ui/src/main/kotlin/com/stash/core/ui/theme/Type.kt
  *            (Space Grotesk for headings, Inter for text; set up in astro.config.mjs)
  *
- * The site is always light: the app's light theme. Screenshots pick their own
+ * The site is always light, whatever the visitor's setting. Screenshots pick their own
  * theme (the `theme` prop on Device and BrowserFrame), so the page still shows
  * both of the app's looks; the dark ones carry their own frame colours.
  *
- * Contrast (WCAG AA wants 4.5:1 for body text): --text-2 is 7.3:1 on --bg.
+ * Contrast (WCAG AA wants 4.5:1 for body text): --text-2 is over 9:1 on --bg.
  * --text-3 is under 4.5:1, so it is for decoration and large text only, never
  * for sentences.
  */
@@ -27,12 +27,26 @@
   --spotify: #1db954;       /* StashSpotifyGreen */
   --youtube: #ff0033;       /* StashYouTubeRed */
 
+  /*
+   * The home page's flat colours. Each section takes its colour from the record on screen in it, the way
+   * the app's Now Playing takes its colour wash from the album art.
+   */
+  --ink: #160a26;           /* the record, and the text */
+  --lilac: #b792f2;         /* the label on the vinyl icon */
+  --lilac-pale: #dccbfb;
+  --violet: #6a2be0;        /* a step deeper than StashPurpleDark */
+  --crimson: #b2224c;       /* "Currents", the web player's Now Playing */
+  --sky: #8fcdf0;           /* "Climb", in the light Library */
+  --amber: #f2953f;         /* "Hide To Seek", the dark Now Playing */
+  --navy: #0b2a7c;          /* "Sour Times", the signed-in Lossless section */
+  --paper: #fbf8ff;
+
   /* Theme (the app's light theme) */
-  --bg: #f6f3ff;                                  /* StashBackgroundLight */
+  --bg: var(--paper);                              /* a shade lighter than StashBackgroundLight */
   --surface: #ffffff;                             /* StashSurfaceLight */
   --elevated: #eee7fc;                            /* StashElevatedSurfaceLight */
-  --text: #1a0b2e;                                /* StashTextPrimaryLight */
-  --text-2: #5b4680;                              /* StashTextSecondaryLight */
+  --text: var(--ink);                             /* a shade deeper than StashTextPrimaryLight */
+  --text-2: #4b3a66;                              /* a shade deeper than StashTextSecondaryLight */
   --text-3: #8b7ab0;                              /* StashTextTertiaryLight: decoration only */
   --glass: rgb(124 58 237 / 0.06);                /* StashGlassBackgroundLight */
   --glass-hover: rgb(124 58 237 / 0.10);          /* StashGlassBackgroundHoverLight */
@@ -41,15 +55,15 @@
 
   /* Web-only roles, built from the palette above */
   --link: var(--purple-dark);              /* 5.2:1 on --bg */
-  --overline: #0e7490;                     /* a deeper cyan: StashCyan is only 2.2:1 on lavender */
+  --overline: var(--violet);
   --focus-ring: var(--purple-dark);
   --accent-soft: rgb(124 58 237 / 0.10);   /* icon bubbles, chips */
-  --header-bg: rgb(246 243 255 / 0.78);
-  --glow-purple: rgb(139 92 246 / 0.20);
-  --glow-magenta: rgb(217 70 239 / 0.12);
-  --glow-cyan: rgb(6 182 212 / 0.08);
-  --device-frame: linear-gradient(150deg, #2c2c36 0%, #101016 45%, #0a0a0f 100%);
-  --device-shadow: 0 48px 96px -32px rgb(46 16 101 / 0.35), 0 24px 48px -24px rgb(46 16 101 / 0.25);
+  /* No glows: the site is flat. The privacy, 404 and early-access pages still name these. */
+  --glow-purple: transparent;
+  --glow-magenta: transparent;
+  --glow-cyan: transparent;
+  --device-frame: #0d0a14;
+  --device-shadow: 0 0 #0000;   /* phones and windows lie flat on the colour */
   /* The browser window around the web player's screenshots (BrowserFrame.astro; a dark shot gets dark chrome there). */
   --browser-chrome: #ffffff;
   --browser-edge: rgb(46 16 101 / 0.12);
@@ -58,10 +72,8 @@
   /* A light screen still loading: the light screenshots' background with a faint purple top (dark shots set their own). */
   --screen-placeholder: radial-gradient(120% 45% at 50% 0%, rgb(124 58 237 / 0.12), transparent 70%), #f6f4ff;
 
-  /* Buttons. White on this gradient stays above 4.5:1 where the label sits. */
-  --button-bg: linear-gradient(135deg, var(--purple) 0%, var(--purple-dark) 100%);
-  --button-text: #ffffff;
-  --button-glow: 0 10px 32px -12px rgb(124 58 237 / 0.6);
+  /* Buttons: solid ink, with the icon in a lilac disc like the app's round play button. */
+  --button-bg: var(--violet);              /* bars and badges */
 
   /* Shape: Shape.kt's small, medium, large and extra-large, plus web-only sizes */
   --radius-sm: 8px;
@@ -77,8 +89,30 @@
 
   /* Layout */
   --gutter: clamp(16px, 4vw, 40px);
-  --content-max: 1200px;
-  --section-space: clamp(56px, 7vw, 96px);
+  --content-max: 1240px;
+  --header-height: 80px;
+  --section-space: clamp(64px, 8vw, 128px);
+
+  /*
+   * Every coloured section is a giant record rising over the one before it (.side in global.css).
+   * --rim is that record's radius, and --rise is how far its edge has dropped where it meets the sides
+   * of the screen: rim - sqrt(rim² - 50vw²). Change one and the other has to follow.
+   */
+  --rim: 110vw;
+  --rise: 12.1vw;
 
   color-scheme: light;
+}
+
+@media (max-width: 700px) {
+  :root {
+    --rim: 130vw;
+    --rise: 10vw;
+  }
+}
+
+@media (max-width: 900px) {
+  :root {
+    --header-height: 68px;
+  }
 }

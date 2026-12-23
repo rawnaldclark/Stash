@@ -1,0 +1,132 @@
+---
+/**
+ * A picture disc whose colours keep running outwards from the middle: the tagline, drawn. The colours are the ones
+ * the page's sections take from the album art in their screenshots.
+ *
+ * How the loop is seamless: ring n's edge sits at GROWTH^(n + flow) of the radius, so moving `flow` by one whole cycle
+ * of colours (CYCLE) lands every ring exactly on the ring of the same colour that was ahead of it. The very middle does
+ * jump when it starts over, so something has to cover the inner tenth (the hero's phone, the closing section's label).
+ *
+ * CSS only: `flow` is a registered number, animated. For reduced motion, or a browser without pow(), it stands still.
+ * Give it a width; what's in the slot sits on top, in the middle.
+ */
+interface Props {
+  class?: string;
+}
+
+const { class: className } = Astro.props;
+
+/** From the middle outwards: each ring's colour, and its width on the log scale. */
+const RINGS: [colour: string, width: number][] = [
+  ['var(--violet)', 1],
+  ['var(--ink)', 0.28],
+  ['var(--crimson)', 0.85],
+  ['var(--amber)', 0.95],
+  ['var(--paper)', 0.22],
+  ['var(--sky)', 0.8],
+  ['var(--ink)', 0.5],
+];
+const GROWTH = 1.36;
+const CYCLE = RINGS.reduce((sum, [, width]) => sum + width, 0);
+/** Cycles of colour drawn, counting in from the edge. One more than ever shows, since `flow` pushes one off the edge. */
+const CYCLES = 3;
+
+function rings(edge: (at: number) => string): string {
+  const stops: string[] = [];
+  let at = -CYCLES * CYCLE;
+  for (let n = 0; n < RINGS.length * CYCLES; n++) {
+    const [colour, width] = RINGS[n % RINGS.length]!;
+    // The 0.7px between two rings smooths the edge; a hard stop would look jagged.
+    stops.push(n === 0 ? `${colour} 0` : `${colour} calc(${edge(at)} + 0.7px)`);
+    at += width;
+    stops.push(`${colour} ${edge(at)}`);
+  }
+  return `radial-gradient(circle closest-side, ${stops.join(', ')})`;
+}
+
+const still = rings((at) => `${(100 * GROWTH ** at).toFixed(2)}%`);
+const flowing = rings((at) => `calc(100% * pow(${GROWTH}, ${at.toFixed(2)} + var(--flow)))`);
+---
+
+<div class:list={['disc', className]}>
+  {/* On the rings themselves: a var() is worked out where it's declared, and `flow` only moves here. */}
+  <span
+    class="rings"
+    aria-hidden="true"
+    style={`--still: ${still}; --flowing: ${flowing}; --cycle: ${CYCLE.toFixed(2)}`}></span>
+  <span class="grooves" aria-hidden="true"></span>
+  <span class="sheen" aria-hidden="true"></span>
+  <slot />
+</div>
+
+<style is:global>
+  /* Registered so it can be animated; a plain custom property would jump from one end to the other. */
+  @property --flow {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 0;
+  }
+</style>
+
+<style>
+  .disc {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+
+  .rings,
+  .grooves,
+  .sheen {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+  }
+
+  .rings {
+    inset: 1.6%;
+    background: var(--still);
+  }
+
+  .grooves {
+    background: repeating-radial-gradient(circle closest-side, rgb(10 3 20 / 0.17) 0 0.6px, transparent 1.2px 5px);
+  }
+
+  /* Two bands of light and two of shade, like the shine on the vinyl icon. */
+  .sheen {
+    background: conic-gradient(
+      from 20deg,
+      transparent 0 6%,
+      rgb(255 255 255 / 0.2) 11%,
+      transparent 17% 27%,
+      rgb(10 3 20 / 0.16) 36%,
+      transparent 45% 56%,
+      rgb(255 255 255 / 0.2) 61%,
+      transparent 67% 77%,
+      rgb(10 3 20 / 0.16) 86%,
+      transparent 95%
+    );
+  }
+
+  @supports (width: calc(1px * pow(2, 1))) {
+    .rings {
+      background: var(--flowing);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .rings {
+        animation: flow 36s linear infinite;
+      }
+    }
+  }
+
+  @keyframes flow {
+    to {
+      --flow: var(--cycle);
+    }
+  }
+</style>

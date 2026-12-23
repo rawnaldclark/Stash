@@ -1,46 +1,117 @@
 ---
 /**
- * The library, from the README's "Features › Library", checked against the app.
- * Mirroring: "Sync your likes" sends new likes to Spotify, YouTube Music and
- * Last.fm (LikeMirrorSection), and "Send plays to YouTube Music" adds finished
- * songs to YouTube Music's history (YouTubeHistorySyncSection); every toggle is
- * off by default. Nothing reports plays to Spotify (the optional "Auto-save
- * liked tracks" only saves often-played songs to Liked Songs). Flagging a wrong
- * match only marks it; the swap happens from the Sync tab (Resync, then approve).
+ * The library, from the README's "Your library, one place", checked against the app (2026-12-23, v0.9.128):
+ * - Cloud storage: Dropbox, OneDrive and Google Drive, to stream or download (Settings › Accounts; data/cloud).
+ * - Stash Bot (v0.9.127): playlists from a description, in English only for now (New mix, and Home).
+ * - Mirroring: "Sync your likes" sends new likes to Spotify, YouTube Music and Last.fm (LikeMirrorSection), and "Send
+ *   plays to YouTube Music" adds finished songs to YouTube Music's history (YouTubeHistorySyncSection); every toggle is
+ *   off by default. Nothing reports plays to Spotify (the optional "Auto-save liked tracks" only saves often-played
+ *   songs to Liked Songs).
+ * - Wrong versions: "Find a better match" in Now Playing swaps a streamed song's version (v0.9.127). Flagging a wrong
+ *   match only marks it; that swap happens from the Sync tab (Resync, then approve).
+ * - Scrobbling: ListenBrainz's Weekly Jams and Weekly Exploration (#1113) came after v0.9.128, the release the Download
+ *   button fetches today. Once a release has them: "ListenBrainz's weekly playlists can come along too."
+ *
+ * The section is the sky blue of the record in its screenshots (Laura Misch, "Climb").
  */
-import FeatureRow from '../FeatureRow.astro';
+import Lyric from '../Lyric.astro';
+import PhonePair from '../PhonePair.astro';
+
+const points = [
+  {
+    title: 'Your own files too',
+    text: 'Keep music in Google Drive, Dropbox or OneDrive? Connect it, then stream or download it from Stash.',
+  },
+  {
+    title: 'Ask Stash Bot',
+    text: 'Describe a playlist in your own words and it builds one from your library and beyond. In English for now.',
+  },
+  {
+    title: 'Likes that carry over',
+    text: 'New likes in Stash can be mirrored to Spotify, YouTube Music and Last.fm, and songs you finish can be added to your YouTube Music history. Each is off until you turn it on.',
+  },
+  {
+    title: 'Wrong version? Swap it',
+    text: 'Find a better match from Now Playing, or flag the song and pick the right one from the Sync tab.',
+  },
+  {
+    title: 'Scrobbling, if you want it',
+    text: 'Send what you play to Last.fm or ListenBrainz. Both are off until you connect one.',
+  },
+  {
+    title: 'Recommended by Last.fm',
+    text: 'Connect Last.fm and Stash keeps a rotating playlist of songs it suggests from your listening.',
+  },
+];
 ---
 
-{/* Light phones: the web player's last shot above is dark. */}
-<FeatureRow
-  id="library"
-  icon="library"
-  overline="Your library"
-  title="Spotify and YouTube Music, one library"
-  screens={['library', 'playlists']}
-  theme="light"
-  reverse
->
-  <p>
-    Liked songs, playlists, daily mixes and every Spotify mix worth syncing, from both services, in one
-    library.
-  </p>
-  <ul class="checks">
-    <li>
-      <strong>Likes and history mirroring.</strong> New likes in Stash can be mirrored to Spotify, YouTube Music
-      and Last.fm, and songs you finish can be added to your YouTube Music history. Each is off until you turn
-      it on.
-    </li>
-    <li>
-      <strong>Wrong version? Swap it.</strong> Flag it from Now Playing, then pick the right one from the Sync
-      tab.
-    </li>
-    <li>
-      <strong>Scrobbling, if you want it.</strong> Last.fm or ListenBrainz, off until you connect one.
-    </li>
-    <li>
-      <strong>Recommended by Last.fm.</strong> Connect Last.fm and Stash keeps a rotating playlist of songs it
-      suggests from your listening.
-    </li>
-  </ul>
-</FeatureRow>
+<section class="side library" id="library" aria-labelledby="library-title">
+  <div class="container">
+    <div class="side-head">
+      <Lyric id="library-title" text="Spotify and YouTube Music, in one library." />
+      <p class="section-intro">
+        Liked songs, playlists, daily mixes and every Spotify mix worth syncing, from both services.
+      </p>
+    </div>
+    <div class="layout">
+      <ul role="list" class="points">
+        {
+          points.map((point) => (
+            <li>
+              <h3>{point.title}</h3>
+              <p>{point.text}</p>
+            </li>
+          ))
+        }
+      </ul>
+      <PhonePair screens={['library', 'playlists']} theme="light" />
+    </div>
+  </div>
+</section>
+
+<style>
+  .library {
+    --fill: var(--sky);
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: clamp(32px, 6vw, 96px);
+    margin-top: clamp(36px, 5vw, 72px);
+  }
+
+  .points {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: clamp(28px, 3vw, 44px) clamp(24px, 3vw, 48px);
+  }
+
+  .points li {
+    padding-top: 18px;
+    border-top: 2px solid currentColor;
+  }
+
+  h3 {
+    font-size: clamp(1.375rem, 1.2rem + 0.6vw, 1.75rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  .points p {
+    margin-top: 8px;
+  }
+
+  @media (max-width: 900px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 560px) {
+    .points {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

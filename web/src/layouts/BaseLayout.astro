@@ -48,7 +48,8 @@ const socialImage = new URL(SITE.socialImage, SITE.url).href;
     {isHome && <meta name="google-adsense-account" content="ca-pub-7108641582678488" />}
 
     <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#f6f3ff" />
+    {/* The colour at the top of the page (tokens.css): the hero's lilac on the home page, paper on the others. */}
+    <meta name="theme-color" content={isHome ? '#b792f2' : '#fbf8ff'} />
 
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
