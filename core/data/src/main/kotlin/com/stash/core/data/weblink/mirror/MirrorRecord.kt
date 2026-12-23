@@ -314,9 +314,10 @@ data class MirrorRecord(
      */
     var likesUpto: Long = 0,
     /**
-     * Songs the listener chose to keep in the space when their unlikes were held ("Keep the likes") though nothing here holds them
-     * as a Stash like: liked there only on a service (their base record has no `stash`). Carried as liked with the base's origins,
-     * so nothing is sent for them and no Stash like is made of them; dropped once liked here again or no longer liked there.
+     * Songs that stay liked in the space though nothing here holds them, liked there only on a service (their base record has no
+     * `stash`): those the first merge found there and not here (liked since the backup that was restored, or on another phone's
+     * list), and those the listener chose to keep when their unlikes were held ("Keep the likes"). Carried as liked with the base's
+     * origins, so nothing is sent for them and no Stash like is made of them; dropped once liked here or no longer liked there.
      */
     var keptLikes: List<WireSong> = emptyList(),
 )

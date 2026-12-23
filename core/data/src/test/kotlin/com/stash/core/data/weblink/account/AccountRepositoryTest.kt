@@ -627,6 +627,60 @@ class AccountRepositoryTest {
         assertThat(b.lib.shown()).containsExactlyElementsIn(threeAsTheyWere.toList() + ("Gym" to listOf("Harder")))
     }
 
+    /** What the account likes and where, as this phone's last run read it. */
+    private fun Phone.accountLikes() = records.record!!.view.likes.filter { it.on }.associate { it.s.title to it.likedOn }
+
+    @Test fun `a backup from before some of the likes takes none of them out of the account`() = runTest {
+        a.lib.like(song("Old heart"))
+        a.lib.like(song("Old on Spotify"), external = true)
+        aCreates()
+        a.sync()
+        b.lib.services.clear() // no service signed in to there
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        b.accounts.firstSync()
+        a.lib.like(song("New heart"))
+        a.lib.like(song("New on Spotify"), external = true)
+        a.sync()
+        b.sync()
+        val all = mapOf("Old heart" to listOf("stash"), "Old on Spotify" to listOf("spotify"), "New heart" to listOf("stash"), "New on Spotify" to listOf("spotify"))
+        assertThat(b.accountLikes()).isEqualTo(all)
+
+        // The library of the backup, from before the new ones.
+        a.lib.unlike(song("New heart"))
+        a.lib.unlike(song("New on Spotify"))
+        a.records.startedAgain()
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        b.sync()
+        assertThat(a.engine.status.value.question).isNull()
+        assertThat(b.accountLikes()).isEqualTo(all)
+        assertThat(a.lib.likedTitles()).containsExactly("Old heart", "Old on Spotify", "New heart")
+
+        // The next Spotify sync brings the other one back here; gone from Spotify after that, it goes everywhere, as always.
+        a.lib.like(song("New on Spotify"), external = true)
+        a.sync()
+        b.sync()
+        assertThat(b.accountLikes()).isEqualTo(all)
+        a.lib.unlike(song("New on Spotify"))
+        a.sync()
+        b.sync()
+        assertThat(b.accountLikes()).isEqualTo(all - "New on Spotify")
+    }
+
+    @Test fun `a second phone whose Spotify list lacks some of the account's likes unlikes none of them by signing in`() = runTest {
+        a.lib.like(song("On both lists"), external = true)
+        a.lib.like(song("Not on the second's yet"), external = true)
+        aCreates()
+        a.sync()
+        b.lib.like(song("On both lists"), external = true)
+        b.accounts.signIn(NAME, PASSWORD, byCode = false)
+        b.accounts.firstSync()
+        b.sync()
+        assertThat(b.sentOps().filterIsInstance<MirrorOp.Like>()).isEmpty()
+        a.sync()
+        assertThat(a.accountLikes().keys).containsExactly("On both lists", "Not on the second's yet")
+        assertThat(a.lib.likedTitles()).containsExactly("On both lists", "Not on the second's yet")
+    }
+
     @Test fun `the same likes on both sides ask nothing`() = runTest {
         a.lib.like(song("A"))
         aCreates()

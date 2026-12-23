@@ -822,8 +822,8 @@ class MirrorEngine internal constructor(
     }
 
     /**
-     * What this phone's diff carries: [mirrorLikes], and the songs the listener kept in the space when their unlikes were held
-     * ([MirrorRecord.keptLikes]) while nothing here holds them, as liked with their base record's origins (nothing goes for them).
+     * What this phone's diff carries: [mirrorLikes], and the songs that stay liked in the space ([MirrorRecord.keptLikes]) while
+     * nothing here holds them, as liked with their base record's origins (nothing goes for them).
      */
     private fun carriedLikes(c: Ctx, all: List<LikedSong<WireSong>>): List<LikedSong<WireSong>> {
         val carried = mirrorLikes(c, all)
@@ -1652,7 +1652,13 @@ class MirrorEngine internal constructor(
             FirstMergeChoice.MINE -> r.allowRemovals = true
         }
         r.baseLikes = view.likes.map { baseLike(it.s, it) }
-        r.keptLikes = emptyList()
+        // Liked there on a service only, and nothing here holds them: liked on Spotify since the backup that was restored, or on
+        // another phone's list; or here as the heart Use theirs just cleared. Nobody unliked them, so the push of this run must
+        // not either: they stay liked there until the song is here too. Not with Use mine, which takes the extras there out.
+        r.keptLikes = if (choice == FirstMergeChoice.MINE) emptyList() else thereOn.filter { v ->
+            val h = hereIdx.find(v.s)
+            !LikeOrigins.hearted(v.likedOn) && (h == null || (choice == FirstMergeChoice.THEIRS && !h.external))
+        }.map { it.s }
         if (choice != FirstMergeChoice.MINE) settleUnheld(c, taken)
         if (choice == FirstMergeChoice.THEIRS) {
             // Liked here through a service's list (Spotify, YouTube Music, SoundCloud), also once its Stash like is cleared: a
@@ -2280,7 +2286,7 @@ class MirrorEngine internal constructor(
         val likesUnknown = c.info.account != null && c.includeExternal == null
         if (joinedNow(c, Kind.LIKES) && cfg.likes.dir.phoneSends && !likesUnknown) {
             val all = lib.likes()
-            // Kept in the space by the listener while nothing here holds them: only while that is still so, and the space likes them.
+            // Kept in the space while nothing here holds them: only while that is still so, and the space likes them.
             if (r.keptLikes.isNotEmpty()) {
                 val here = SongIndex.of(all.map { it.s to true })
                 val base = baseIndex(c)

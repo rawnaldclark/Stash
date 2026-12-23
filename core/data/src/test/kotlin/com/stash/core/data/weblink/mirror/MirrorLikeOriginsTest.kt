@@ -316,6 +316,133 @@ class MirrorLikeOriginsTest {
         assertThat(likeOps(me)).isEmpty()
     }
 
+    // -- A like there that is only on a service, of a song nothing here holds: this phone never unliked it
+
+    /** The browser turns likes on (again, when they were) and shares [likes], each with where it is liked: a first merge here. */
+    private suspend fun webShares(likes: Map<String, List<String>>, dir: Dir = Dir.BOTH) {
+        web.configure(likes = Dir.OFF)
+        web.configure(likes = dir)
+        val since = web.head
+        web.post(*likes.map { (title, on) -> MirrorOp.Like(song(title), true, web.at(), on) }.toTypedArray(), MirrorOp.Joined(Kind.LIKES, since))
+    }
+
+    private fun unliked() = likeOps(me).filter { !it.on }.map { it.s.title }
+
+    private fun kept() = record().keptLikes.map { it.title }
+
+    @Test fun `the first merge unlikes nothing there that isn't here, also once the service is connected here later`() = runTest {
+        link()
+        only("spotify")
+        lib.like(song("Both"), external = true)
+        webShares(mapOf("Both" to listOf("spotify"), "New on Spotify" to listOf("spotify"), "On YouTube" to listOf("youtube"), "Elsewhere" to emptyList()))
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(engine.status.value.question).isNull()
+        // A like on a service makes nothing here, and its missing here isn't an unlike.
+        assertThat(lib.likedTitles()).containsExactly("Both")
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(likeOps(me)).isEmpty()
+
+        // YouTube Music connected here afterwards: its Liked Songs come in without the one another phone has there.
+        only("spotify", "youtube")
+        lib.like(song("Mine on YouTube"), external = true, service = "youtube")
+        run()
+        assertThat(likeOps(me).map { it.s.title to it.on }).containsExactly("Mine on YouTube" to true)
+        assertThat(record().baseLikes.filter { it.on }.map { it.s.title }).containsExactly("Both", "New on Spotify", "On YouTube", "Elsewhere", "Mine on YouTube")
+    }
+
+    @Test fun `a like the first merge left there goes its usual way once the song is here, or is unliked there`() = runTest {
+        link()
+        only("spotify")
+        webShares(listOf("Comes with a sync", "Hearted here", "Unliked there", "Never here").associateWith { listOf("spotify") })
+        run()
+        assertThat(likeOps(me)).isEmpty()
+
+        lib.like(song("Comes with a sync"), external = true)
+        lib.like(song("Hearted here"))
+        webAhead()
+        web.post(MirrorOp.Like(song("Unliked there"), false, web.at()))
+        run()
+        // The heart goes, as a heart does; the song the Spotify sync brought agrees with the space.
+        assertThat(likeOps(me).map { Triple(it.s.title, it.on, it.likedOn) }).containsExactly(Triple("Hearted here", true, listOf("stash")))
+        assertThat(kept()).containsExactly("Never here")
+
+        // Taken off Spotify, and the heart off, after that: unlikes made here, and they go.
+        lib.unlike(song("Comes with a sync"))
+        lib.unlike(song("Hearted here"))
+        run()
+        run()
+        assertThat(unliked()).containsExactly("Comes with a sync", "Hearted here")
+    }
+
+    @Test fun `Use theirs leaves every like there, also one whose heart it clears here, and Use mine takes the extras out`() = runTest {
+        link()
+        only("spotify")
+        lib.like(song("Mine"))
+        lib.like(song("Heart here"))
+        lib.likeOn(song("Heart and Spotify here"), "stash", "spotify")
+        val theirs = listOf("Heart here", "Heart and Spotify here", "Only there").associateWith { listOf("spotify") }
+        webShares(theirs)
+        run()
+        assertThat(engine.answer(FirstMergeChoice.THEIRS, engine.status.value.question)).isEqualTo(MirrorRun.Done)
+        assertThat(lib.likedTitles()).containsExactly("Heart and Spotify here") // still on its Spotify list
+        run()
+        assertThat(likeOps(me)).isEmpty()
+        assertThat(kept()).containsExactly("Heart here", "Only there")
+
+        // Likes off and on again, answered the other way: that choice is to take them out.
+        lib.like(song("Mine"))
+        webShares(theirs)
+        run()
+        assertThat(engine.answer(FirstMergeChoice.MINE, engine.status.value.question)).isEqualTo(MirrorRun.Done)
+        assertThat(unliked()).containsExactly("Heart here", "Only there")
+        assertThat(kept()).isEmpty()
+    }
+
+    @Test fun `likes that only came from the web, then go both ways - what isn't here stays liked there`() = runTest {
+        link()
+        only("spotify")
+        lib.like(song("Mine"))
+        webShares(mapOf("Theirs" to listOf("stash"), "Only there" to listOf("spotify")), Dir.TO_PHONE)
+        run()
+        engine.answer(FirstMergeChoice.COMBINE, engine.status.value.question)
+        assertThat(lib.likedTitles()).containsExactly("Mine", "Theirs")
+        assertThat(likeOps(me)).isEmpty()
+        webAhead()
+        web.configure(likes = Dir.BOTH)
+        run()
+        assertThat(likeOps(me).map { it.s.title to it.on }).containsExactly("Mine" to true)
+    }
+
+    @Test fun `likes that aren't here are never among the held unlikes, whether those are kept or sent`() = runTest {
+        link()
+        only("spotify")
+        val mine = List(MirrorEngine.MASS_REMOVALS) { "S$it" }
+        val onlyThere = List(5) { "There $it" }
+        fun listHere(on: Boolean) = mine.forEach { if (on) lib.like(song(it), external = true) else lib.unlike(song(it)) }
+        listHere(true)
+        webShares((mine + onlyThere).associateWith { listOf("spotify") })
+        run()
+        assertThat(likeOps(me)).isEmpty()
+
+        // The whole list goes here (another Spotify account, say): its songs are held, and those that never were here aren't.
+        listHere(false)
+        run()
+        assertThat(engine.status.value.heldRemovals).isEqualTo(mine.size)
+        engine.releaseRemovals(send = false)
+        run()
+        assertThat(engine.status.value.heldRemovals).isEqualTo(0)
+        assertThat(likeOps(me)).isEmpty()
+        assertThat(kept()).containsExactlyElementsIn(mine + onlyThere)
+
+        listHere(true)
+        run()
+        listHere(false)
+        run()
+        assertThat(engine.status.value.heldRemovals).isEqualTo(mine.size)
+        engine.releaseRemovals(send = true)
+        assertThat(unliked()).containsExactlyElementsIn(mine)
+    }
+
     private companion object {
         /** As [MirrorEngineTest]'s: a tenth of the app's part, filled by a tenth of the songs. */
         const val SMALL_PART = SyncCrypto.PART_BYTES / 10
