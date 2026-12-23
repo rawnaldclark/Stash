@@ -1,0 +1,15 @@
+// Only the checks for calls an older Android doesn't have, over every module.
+allprojects { p ->
+    ['com.android.application', 'com.android.library'].each { id ->
+        p.plugins.withId(id) {
+            p.extensions.getByName('android').lint {
+                checkOnly.addAll(['NewApi', 'InlinedApi', 'UnusedAttribute', 'ObsoleteSdkInt', 'Override', 'MissingPermission', 'ForegroundServiceType'])
+                abortOnError = false
+                checkDependencies = false
+                textReport = true
+                htmlReport = false
+                xmlReport = false
+            }
+        }
+    }
+}

@@ -1,0 +1,38 @@
+# Never merged. Android lint for calls that phones older than the newest Android don't have.
+name: Old Android calls
+on:
+  push:
+    branches: [wip/old-android-lint]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with: { path: tool }
+      - uses: actions/checkout@v6
+        with: { ref: fix/android-8-start, path: stash }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v6
+      - name: NDK
+        working-directory: stash
+        run: sed -n '1,60p' .github/actions/setup-ndk/action.yml
+      - name: Lint
+        working-directory: stash
+        run: |
+          chmod +x gradlew
+          ./gradlew -I ../tool/lint.init.gradle lintDebug --continue --no-daemon -Pstash.mornye=skip -x externalNativeBuildDebug 2>&1 | grep -v "^> Task\|^w: " | tail -60 || true
+      - name: What it found
+        if: always()
+        working-directory: stash
+        run: |
+          mkdir -p ../out
+          find . -path '*/build/*' \( -name 'lint-results-debug.txt' -o -name 'lint-results*.txt' \) | while read f; do m=$(echo "$f" | sed 's#^\./##; s#/build/.*##; s#/#-#g'); cp "$f" "../out/$m.txt"; done
+          ls ../out | wc -l
+          cat ../out/*.txt | grep -E "(error|warning): " | sed 's#^.*/stash/stash/##; s#^.*/work/Stash/Stash/stash/##' | sort -u | cut -c1-330 | head -150
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: lint-old-android, path: out/ }
