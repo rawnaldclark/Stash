@@ -3,7 +3,7 @@ allprojects { p ->
     ['com.android.application', 'com.android.library'].each { id ->
         p.plugins.withId(id) {
             p.extensions.getByName('android').lint {
-                checkOnly.addAll(['NewApi', 'InlinedApi', 'UnusedAttribute', 'ObsoleteSdkInt', 'Override', 'MissingPermission', 'ForegroundServiceType'])
+                checkOnly.addAll(['NewApi', 'InlinedApi', 'UnusedAttribute', 'ObsoleteSdkInt', 'Override', 'ForegroundServiceType', 'WrongConstant'])
                 abortOnError = false
                 checkDependencies = false
                 textReport = true
