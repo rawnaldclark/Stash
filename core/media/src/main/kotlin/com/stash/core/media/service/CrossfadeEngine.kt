@@ -242,8 +242,9 @@ class CrossfadeEngine(
             // handled above) leaves the incoming audible — abandoning would
             // drop the whole app out of the focus stack while music keeps
             // playing (#251 car-route ghost).
-            if (playWhenReady) requestFocus()
-            else if (!pausedForFocusLoss && !transitioning) abandonFocus()
+            if (playWhenReady) {
+                if (requestFocus()) renewOutputsForCall()
+            } else if (!pausedForFocusLoss && !transitioning) abandonFocus()
         }
 
         override fun onPositionDiscontinuity(
@@ -289,9 +290,11 @@ class CrossfadeEngine(
      * A start asks for the sound whenever Stash doesn't have it, on Android's list or not: a short loss leaves
      * Stash on the list, but the listener wants the music now. Android knows a request by its listener, so a new
      * one takes the old one's place and the old one must not be abandoned.
+     *
+     * True when Stash had to ask, and a call is on: Android put Stash in line behind it, or the phone's mode says so.
      */
-    private fun requestFocus() {
-        if (focusRequest != null && !focusAway) return
+    private fun requestFocus(): Boolean {
+        if (focusRequest != null && !focusAway) return false
         val hears = asksToHearOfLowering()
         val request = focusRequest?.takeIf { requestHearsOfLowering == hears } ?: newFocusRequest(hears)
         val answer = audioManager.requestAudioFocus(request)
@@ -303,6 +306,7 @@ class CrossfadeEngine(
         // Also when a call keeps the sound to itself: the listener pressed play, so Stash plays through it
         // (#1092), and what the call had paused is no longer the call's to bring back.
         onPlayPauseRequested()
+        return answer == AudioManager.AUDIOFOCUS_REQUEST_DELAYED || audioManager.mode != AudioManager.MODE_NORMAL
     }
 
     private fun abandonFocus() {
@@ -355,12 +359,35 @@ class CrossfadeEngine(
         }
     }
 
+    /**
+     * Play was pressed during a call. Android silences every output that is there when a call begins, until the call ends, but
+     * none that is made later: the song the call had paused played on without a sound. So the players get new outputs, by the
+     * same seek as above; the spare too, or the next song would fade in silent.
+     *
+     * Every Play in a call does it: nothing says whether an output is older than the call, or whether this is still the same
+     * call, and the millisecond isn't heard. A song still being opened makes its output now, a stopped player (Cast, the Tidal
+     * app) has none, and on Stash's own USB driver Android has nothing to silence. One that can't be sought in would start over.
+     */
+    private fun renewOutputsForCall() {
+        if (onOwnDriver) return
+        for (p in listOf(playerA, playerB)) {
+            if (p.playbackState != Player.STATE_READY || !p.isCurrentMediaItemSeekable) continue
+            val at = p.currentPosition
+            android.util.Log.i("Crossfade", "play during a call: re-seeking ${tag(p)} at $at ms for an output the call doesn't silence")
+            p.seekTo(rebuildSeekTarget(at))
+        }
+    }
+
     /** Whether the spare has buffered enough to start the fade. */
     fun isNextReady(): Boolean =
         ::playerB.isInitialized && playerB.playbackState == Player.STATE_READY
 
+    /** Stash's own USB driver has the DAC. */
+    private var onOwnDriver = false
+
     /** Whether "headphones unplugged" pauses the players: not while Stash's own USB driver has the DAC. */
     fun setHandleAudioBecomingNoisy(handle: Boolean) {
+        onOwnDriver = !handle
         if (!::playerA.isInitialized || !::playerB.isInitialized) return
         playerA.setHandleAudioBecomingNoisy(handle)
         playerB.setHandleAudioBecomingNoisy(handle)
@@ -679,7 +706,7 @@ class CrossfadeEngine(
 }
 
 /**
- * Where [CrossfadeEngine.rebuildIdleOutputs] seeks a player standing at [positionMs]: 1 ms back, or
+ * Where [CrossfadeEngine] seeks a player standing at [positionMs] for a new output: 1 ms back, or
  * 1 ms forward from the start. Never the position itself, which ExoPlayer would skip as a no-op.
  */
 internal fun rebuildSeekTarget(positionMs: Long): Long = if (positionMs >= 1L) positionMs - 1L else 1L

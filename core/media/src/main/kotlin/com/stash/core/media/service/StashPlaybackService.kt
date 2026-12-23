@@ -105,6 +105,9 @@ class StashPlaybackService : MediaLibraryService() {
      * and the player skips it. A song from a file plays on undisturbed.
      */
     private fun dropStreamsForDownloadMode() {
+        // What the Tidal app plays for Stash is a stream as well: that stops, and the phone's own player, with the queue
+        // back, is refused the song and goes on to one that is on the phone.
+        if (onTidal) return exitCast(resume = true)
         val engine = crossfadeEngine ?: return
         if (engine.isTransitioning()) engine.cancelTransition()
         val p = engine.masterPlayer

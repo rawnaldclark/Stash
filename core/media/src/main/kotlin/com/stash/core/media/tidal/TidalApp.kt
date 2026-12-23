@@ -3,10 +3,12 @@ package com.stash.core.media.tidal
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import androidx.media3.common.MediaItem
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.prefs.TidalAppPreference
@@ -89,18 +91,43 @@ class TidalApp @Inject constructor(
     }
 
     /** The system screen where the user lets Stash control the Tidal app: straight at Stash's row where Android can. */
-    fun accessScreen(): android.content.Intent =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    fun accessScreen(): android.content.Intent {
+        switchOn() // first: Android's screen shows no service that is off, and the one for Stash alone closes at once
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                 .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, access.flattenToString())
         } else {
             android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         }
+    }
 
-    private fun look() = TidalAppSetup(
-        installed = runCatching { context.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess,
-        access = context.getSystemService(NotificationManager::class.java)?.isNotificationListenerAccessGranted(access) == true,
-    )
+    /** [TidalAccessService] is off in the manifest, which says why. Once on it stays on: a second call changes nothing. */
+    private fun switchOn() {
+        runCatching {
+            context.packageManager
+                .setComponentEnabledSetting(access, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+        }.onFailure { Log.w("TidalApp", "Android didn't switch the access service on: $it") }
+    }
+
+    private fun look(): TidalAppSetup {
+        val allowed = hasAccess()
+        if (allowed) switchOn() // given to a build that had the service on from the start: it goes on working
+        return TidalAppSetup(
+            installed = runCatching { context.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess,
+            access = allowed,
+        )
+    }
+
+    /**
+     * Android 8.0 can't be asked about one service yet. There the setting it keeps the user's answers in says it, by app, and
+     * Stash has one such service. Later versions write that setting down only some time after the answer, so they are asked.
+     */
+    private fun hasAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            context.getSystemService(NotificationManager::class.java)?.isNotificationListenerAccessGranted(access) == true
+        } else {
+            context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+        }
 
     /** Whether [item] goes to the Tidal app: set up, a song that would stream, and not one Tidal failed to play lately. */
     internal fun wants(item: MediaItem?): Boolean {
@@ -124,9 +151,9 @@ class TidalApp @Inject constructor(
         return now < restUntilMs || now < (missing[mediaId] ?: 0L)
     }
 
-    /** Streaming is allowed now: online, and not on mobile data the user keeps Stash off. */
+    /** Streaming is allowed now: not in Offline, online, and not on mobile data the user keeps Stash off. */
     internal suspend fun mayStream(): Boolean =
-        connectivity.isConnected() && (!connectivity.isCellular() || streaming.streamOnCellular.first())
+        streaming.current() && connectivity.isConnected() && (!connectivity.isCellular() || streaming.streamOnCellular.first())
 
     internal fun mediaFor(item: MediaItem, contentId: String): CastMedia? {
         if (!wants(item)) return null
