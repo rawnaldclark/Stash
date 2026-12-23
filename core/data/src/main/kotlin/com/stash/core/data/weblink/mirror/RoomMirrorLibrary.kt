@@ -138,6 +138,13 @@ class RoomMirrorLibrary internal constructor(
         Unit
     }
 
+    override suspend fun release() = io {
+        // As in [forget], but the aliases stay: each is checked against its row's words before it counts ([aliasOf]), so one a
+        // restored backup gave another song's number says nothing.
+        dao.releaseMirrored()
+        Unit
+    }
+
     override suspend fun likes(): List<LikedSong<WireSong>> = io {
         val seen = HashSet<Long>()
         val rows = dao.likes()
@@ -206,10 +213,14 @@ class RoomMirrorLibrary internal constructor(
         val historyFrom = if (live) onward.youTubeHistorySince()?.let { maxOf(it, now() - HISTORY_WINDOW_MS) } else null
         val rows = matcher.matchAll(fresh.map { it.s }, mirror = true, identities = identities)
         remember(fresh.map { it.s }, rows)
+        // A song held here under other words was let through above, also when its play is here already: a first merge after a
+        // restored backup reads every play of the account again.
+        val played = dao.playedRowsBetween(fresh.minOf { it.playedAt }, fresh.maxOf { it.playedAt }).mapTo(HashSet()) { it.trackId to it.startedAt }
         val events = database.listeningEventDao()
         database.withTransaction {
             fresh.forEachIndexed { i, p ->
                 val t = rows[i] ?: return@forEachIndexed
+                if (!played.add(t.id to p.playedAt)) return@forEachIndexed
                 // Already scrobbled to Last.fm (the web does that itself) and marked with its device: never fed to mixes. Sent
                 // to YouTube history only when owed (`yt_scrobbled = 0` with `scrobbled = 1`: ListeningEventDao.pendingYtScrobbles).
                 // Its day is read in this phone's zone: the mirror doesn't carry the other device's zone.

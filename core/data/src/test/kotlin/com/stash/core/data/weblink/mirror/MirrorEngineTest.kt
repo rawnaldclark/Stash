@@ -445,6 +445,19 @@ class MirrorEngineTest {
         assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>()).isEmpty()
     }
 
+    @Test fun `a playlist song the phone couldn't hold comes in with the same version once it can`() = runTest {
+        link()
+        lib.unholdable += "Ghost"
+        val mix = webPlaylist("m_WebPlaylist00002", listOf("One", "Ghost"))
+        assertThat(lib.playlists.getValue(mix).items.map { it.title }).containsExactly("One")
+        lib.unholdable.clear() // its file was imported here since
+        web.configure(playlists = Dir.OFF)
+        run()
+        assertThat(webPlaylist("m_WebPlaylist00002", listOf("One", "Ghost"))).isEqualTo(mix) // turned on again, the web sends it again
+        assertThat(lib.playlists.getValue(mix).items.map { it.title }).containsExactly("One", "Ghost").inOrder()
+        assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>()).isEmpty()
+    }
+
     // ------------------------------------------------------------------------------------------------ Phase 6 review
 
     /** The web sends playlist [items] under [mid]; returns the phone's local id for it. */
@@ -997,7 +1010,7 @@ class MirrorEngineTest {
         assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>()).isEmpty()
     }
 
-    @Test fun `M4 - a playlist holding a song the mirror doesn't carry is never the same songs as one in the space`() = runTest {
+    @Test fun `M4 - a playlist holding a song the mirror doesn't carry goes by the songs it does carry, and keeps that one`() = runTest {
         link()
         web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00001"))
         val since = web.head
@@ -1009,10 +1022,17 @@ class MirrorEngineTest {
         web.configure(ids = listOf("m_WebPlaylist00001", "m_WebPlaylist00002"))
         web.post(MirrorOp.Pl("m_WebPlaylist00002", web.at(), null, "Gym", listOf(song("G2"))))
         run()
-        // It stays its own: the web's comes in beside it.
-        assertThat(engine.status.value.mirrored["m_WebPlaylist00002"]).isNotEqualTo(mine)
-        assertThat(lib.playlists).hasSize(3)
+        assertThat(engine.status.value.mirrored["m_WebPlaylist00002"]).isEqualTo(mine)
+        assertThat(lib.playlists).hasSize(2)
         assertThat(lib.playlists.getValue(mine).let { it.items.map { s -> s.title } to it.held }).isEqualTo(listOf("G2") to 1)
+        // One with nothing the mirror carries is no empty playlist: it never becomes one of the web's with other songs.
+        val files = lib.addPlaylist("Voice notes", emptyList())
+        lib.playlists.getValue(files).held = 2
+        web.configure(ids = listOf("m_WebPlaylist00001", "m_WebPlaylist00002", "m_WebPlaylist00003"))
+        web.post(MirrorOp.Pl("m_WebPlaylist00003", web.at(), null, "Voice notes", listOf(song("V1"))))
+        run()
+        assertThat(engine.status.value.mirrored["m_WebPlaylist00003"]).isNotEqualTo(files)
+        assertThat(lib.playlists.getValue(files).items).isEmpty()
     }
 
     @Test fun `M4 - a mirrored playlist longer than the mirror carries goes once, then not while it is that long`() = runTest {

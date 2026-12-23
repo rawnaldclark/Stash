@@ -20,6 +20,7 @@ import com.stash.core.model.share.SharedTrack
 import io.mockk.coEvery
 import io.mockk.mockk
 import java.time.Instant
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -622,6 +623,15 @@ class RoomMirrorLibraryTest {
         assertThat(lib.playlist(theirs)!!.items.map { it.title }).containsExactly("1", "2").inOrder()
         assertThat(db.playlistDao().getById(mine)!!.sourceId).startsWith("custom_")
         assertThat(db.playlistDao().getById(mine)!!.sourceId).doesNotContain("sync")
+    }
+
+    @Test fun `a sign-out forgets what a song held under other words is known as elsewhere, a first merge doesn't`() = runTest {
+        rowA()
+        val id = lib.putPlaylist(null, "m_BBBBBBBBBBBBBBBB", "P", listOf(variant)).id
+        lib.release()
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("Song A - Remastered 2011")
+        lib.forget()
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("Song A")
     }
 
     @Test fun `a Spotify-synced playlist is read-only for the mirror`() = runTest {
