@@ -8,7 +8,9 @@ import com.stash.core.data.weblink.merge.PlayRec
 /**
  * One of this phone's playlists as the mirror sees it. [ro]: synced from Spotify or YouTube Music (it mirrors phone → web only).
  * [copyOf]: the mirror id this playlist was made here for, as a new playlist holding another device's (null: one of this phone's
- * own, also one that became one of the space's by "same songs = one"). [keepOffline]: its page's Download switch is on.
+ * own, also one that became one of the space's by "same songs = one"). [was]: the mirror id it was made here for before a backup was
+ * restored, until it is known to be that one again ([MirrorLibrary.release], [MirrorLibrary.takeKeyBack]). [keepOffline]: its page's
+ * Download switch is on.
  */
 data class LocalPlaylist(
     val id: Long,
@@ -19,6 +21,7 @@ data class LocalPlaylist(
     val songs: Int,
     val copyOf: String? = null,
     val keepOffline: Boolean = false,
+    val was: String? = null,
 )
 
 /**
@@ -172,11 +175,19 @@ interface MirrorLibrary {
     suspend fun forget() {}
 
     /**
-     * A first merge begins: the playlists the mirror made here are this phone's own again, so it decides about each. What loosely
-     * matched rows stand for stays: without it, a playlist with a song this phone holds under other words would no longer be the
-     * same songs as the account's, and come in a second time after every restored backup.
+     * A first merge begins: the playlists the mirror made here are this phone's own again, so it decides about each. Which mirror id
+     * each was made for stays known ([LocalPlaylist.was]). What loosely matched rows stand for stays too: without it, a playlist
+     * with a song this phone holds under other words would no longer be the same songs as the account's, and come in a second time
+     * after every restored backup.
      */
     suspend fun release() {}
+
+    /**
+     * Playlist [localId] is the space's [mirrorId] again, the one it was made here for ([LocalPlaylist.was]): it goes by its lasting
+     * id again. Send to computer names it by that id, a backup merged later finds it by it, and "Add to YouTube Music" remembers it
+     * by it: under another, each takes it for one more playlist.
+     */
+    suspend fun takeKeyBack(localId: Long, mirrorId: String) {}
 }
 
 /** A restore has put another library here than the one the run was reading ([MirrorStore.swapped]). */
@@ -241,5 +252,10 @@ internal class CheckedLibrary(private val lib: MirrorLibrary, private val check:
     override suspend fun release() {
         check()
         lib.release()
+    }
+
+    override suspend fun takeKeyBack(localId: Long, mirrorId: String) {
+        check()
+        lib.takeKeyBack(localId, mirrorId)
     }
 }

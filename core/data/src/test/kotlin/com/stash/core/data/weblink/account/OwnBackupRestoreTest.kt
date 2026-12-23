@@ -2,6 +2,7 @@ package com.stash.core.data.weblink.account
 
 import android.content.Context
 import android.net.Uri
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
@@ -15,6 +16,8 @@ import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.social.stash.StashLikedPlaylistRepository
+import com.stash.core.data.weblibrary.WebLibraryFile
+import com.stash.core.data.weblibrary.computerIdOf
 import com.stash.core.data.weblink.handoff.HandoffSongMatcher
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.data.weblink.merge.PlayRec
@@ -24,6 +27,7 @@ import com.stash.core.data.weblink.mirror.InMemoryMirrorStore
 import com.stash.core.data.weblink.mirror.PrefsAliasStore
 import com.stash.core.data.weblink.mirror.RoomMirrorLibrary
 import com.stash.core.data.weblink.mirror.song
+import com.stash.core.data.youtube.ExportedYouTubePlaylists
 import com.stash.core.model.MusicSource
 import com.stash.core.model.PlaylistType
 import com.stash.core.model.share.SharedTrack
@@ -33,6 +37,10 @@ import java.io.File
 import java.time.Instant
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -263,6 +271,42 @@ class OwnBackupRestoreTest {
         repeat(3) { restore() }
         assertThat(here()).containsExactly("Party [One, Two, REC_0042 (file)]")
         assertThat(there.shown()).containsExactly("Party [One, Two]")
+    }
+
+    // ------------------------------------------------------------------------------------------------ the lasting ids
+
+    @Test fun `Send to computer names a playlist from another device the same after every restore`() = runTest {
+        oneFromTheOtherPhone()
+        suspend fun forTheComputer() = entities().map { computerIdOf(it, null, WebLibraryFile.KIND_PLAYLIST, fallback = "app-${it.id}") }
+        val before = forTheComputer()
+        repeat(2) {
+            restore()
+            assertThat(forTheComputer()).isEqualTo(before)
+        }
+    }
+
+    @Test fun `a playlist from another device that was added to YouTube Music doesn't come back from there after a restore`() = runTest {
+        oneFromTheOtherPhone()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val made = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "exported.preferences_pb") }
+            ExportedYouTubePlaylists(made, db.playlistDao()).remember("VLPLmadeByStash", entities().single().id)
+            restore()
+            // What the sync leaves out of the account's playlists there.
+            assertThat(ExportedYouTubePlaylists(made, db.playlistDao()).doubles()).containsExactly("PLmadeByStash")
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun `a backup merged after it was restored brings no playlist in a second time`() = runTest {
+        oneFromTheOtherPhone()
+        val backup = backup()
+        restore(backup)
+        DatabaseBackupManager(context, db).importDatabase(backup, BackupImportScope.LIBRARY_MERGE).getOrThrow()
+        phones.rounds(a, b)
+        assertThat(here()).containsExactly("Late night [Gooey, Angel]")
+        assertThat(there.shown()).containsExactly("Late night [Gooey, Angel]")
     }
 
     // ------------------------------------------------------------------------------------------------ a restore that is taken back

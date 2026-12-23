@@ -121,4 +121,26 @@ class LinkedBrowserAfterRestoreTest {
         assertThat(sent()).containsExactly("Road trip [R1, R2]", "Road trip [R1, R9]").inOrder()
         assertThat(web.config()!!.ids).hasSize(1)
     }
+
+    @Test fun `a playlist made on the web and sent from the phone since keeps its lasting id through a restore`() = runTest {
+        link()
+        web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00001"))
+        val since = web.head
+        web.post(MirrorOp.Pl("m_WebPlaylist00001", web.at(), null, "Evening", listOf(song("E1"))), MirrorOp.Joined(Kind.PLAYLISTS, since))
+        run()
+        val evening = lib.playlists.entries.single()
+        engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.TO_WEB)))
+        evening.value.items += song("E2")
+        run()
+        assertThat(sent()).containsExactly("Evening [E1, E2]")
+
+        restored()
+        var known: Long? = null
+        lib.beforeKeyBack = { _, id -> known = records.record!!.map[id]?.localId }
+        run(2)
+        assertThat(known).isEqualTo(evening.key) // before it has that id again: see [MirrorEngine.keysBack]
+        assertThat(engine.status.value.mirrored).containsExactly("m_WebPlaylist00001", evening.key)
+        assertThat(lib.playlists.getValue(evening.key).copyOf).isEqualTo("m_WebPlaylist00001")
+        assertThat(sent()).hasSize(1)
+    }
 }

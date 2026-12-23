@@ -222,7 +222,21 @@ interface MirrorDao {
         "UPDATE playlists SET source_id = 'custom_' || lower(hex(randomblob(16))) " +
             "WHERE substr(source_id, 1, 12) = 'custom_sync_'",
     )
+    suspend fun disownMirrored(): Int
+
+    /**
+     * The same as a first merge begins, but the new key keeps the mirror id (`custom_<16 random hex digits>_<mirror id>`): nothing
+     * finds the playlist by it, and one that turns out to be the space's of that id again takes its old key back ([rekey]).
+     */
+    @Query(
+        "UPDATE playlists SET source_id = 'custom_' || lower(hex(randomblob(8))) || '_' || substr(source_id, 13) " +
+            "WHERE substr(source_id, 1, 12) = 'custom_sync_'",
+    )
     suspend fun releaseMirrored(): Int
+
+    /** Playlist [playlistId] goes by [key] from here on, if it still goes by [now]. Source ids are unique: one another playlist has stays its. */
+    @Query("UPDATE OR IGNORE playlists SET source_id = :key WHERE id = :playlistId AND source_id = :now")
+    suspend fun rekey(playlistId: Long, now: String, key: String): Int
 
     // ------------------------------------------------------------------------------------- the change signal's cheap digests
 
