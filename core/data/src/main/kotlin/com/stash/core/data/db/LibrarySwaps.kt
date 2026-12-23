@@ -25,5 +25,14 @@ object LibrarySwaps {
         check(prefs.edit().putLong(COUNT_KEY, prefs.getLong(COUNT_KEY, 0L) + 1).commit()) { "The library swap could not be noted." }
     }
 
+    /**
+     * The swap that was noted didn't come about, and the library from before it is known to be in its place: the count is
+     * [before] again, so everything kept by row id is good as it was, in this app and in the next one to start. Where this
+     * can't be written the phone keeps the higher count, and all of that starts afresh, which is safe.
+     */
+    internal fun takeBack(context: Context, before: Long) {
+        prefs(context).edit().putLong(COUNT_KEY, before).commit()
+    }
+
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 }

@@ -112,18 +112,33 @@ class FileMirrorStoreTest {
         assertThat(started().load()).isEqualTo(r)
     }
 
-    @Test fun `a record let go of because the swap couldn't be counted is not brought back by a run still going`() = runTest {
+    @Test fun `a run still going keeps nothing once a restore has swapped the library`() = runTest {
         var swaps = 3L
         fun started() = FileMirrorStore(file, prefs) { swaps }
         val r = record(playlists = 2, songs = 5)
         val running = started()
         running.save(r)
-        swaps++ // as far as this app knows until it stops: the phone couldn't write it
-        started().clear()
-        running.save(r)
-        swaps--
+        swaps++
+        running.save(r.copy(map = emptyMap()))
+        swaps-- // that restore was taken back: the record is the one from before it
+        assertThat(started().load()).isEqualTo(r)
+        assertThat(started().savedMap("s1")).isEqualTo(r.map)
+    }
+
+    @Test fun `before a restore the record says which library it is about, and an earlier library's stays that one's`() = runTest {
+        var swaps = 2L
+        fun started() = FileMirrorStore(file, prefs) { swaps }
+        val r = record(playlists = 1, songs = 5)
+
+        // An older version's record, which nothing has read since
+        FileMirrorStore(file, null).save(r)
+        assertThat(started().saysLibrary()).isTrue()
+        swaps++ // the restore
         assertThat(started().load()).isNull()
-        assertThat(started().savedMap("s1")).isEmpty()
+
+        // Another restore is asked for, and refused or taken back: what is kept is no more this library's than it was
+        assertThat(started().saysLibrary()).isTrue()
+        assertThat(started().load()).isNull()
     }
 
     @Test fun `a record from a version that didn't say which library it is about is the one's here, until a restore`() = runTest {

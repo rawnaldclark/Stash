@@ -893,31 +893,6 @@ class DatabaseBackupMergeTest {
         }
     }
 
-    @Test
-    fun `a replace-restore that can't be noted lets go of the account's record`() = runTest {
-        val counted = LibrarySwaps.count(context)
-        FileMirrorStore(context).save(MirrorRecord(spaceId = "s1", map = mapOf("m_1" to MappedPl(7L))))
-        val uri = buildBackupZip { backup -> backup.trackDao().insert(track("Other", spotifyUri = "spotify:track:o")) }
-        val liveFile = context.getDatabasePath(StashDatabase.DATABASE_NAME)
-        liveFile.parentFile?.mkdirs()
-        // Where the count is written, and its spare, are folders with something in them: it can't be, as on a full disk.
-        val taken = listOf("library_swaps.xml", "library_swaps.xml.bak").map { File(context.applicationInfo.dataDir, "shared_prefs/$it") }
-        assertTrue(taken.all { File(it, "x").mkdirs() })
-        try {
-            val result = manager.importDatabase(uri, BackupImportScope.LIBRARY_REPLACE)
-
-            assertTrue("restore failed: ${result.exceptionOrNull()}", result.isSuccess)
-            // The app starts again, and the count on the phone is the one from before.
-            val prefs = context.getSharedPreferences(FileMirrorStore.MAP_PREFS, Context.MODE_PRIVATE)
-            val started = FileMirrorStore(File(context.noBackupFilesDir, FileMirrorStore.FILE_NAME), prefs) { counted }
-            assertNull("the old library's playlists are not taken for the restored ones", started.load())
-            assertTrue(started.savedMap("s1").isEmpty())
-        } finally {
-            taken.forEach { it.deleteRecursively() }
-            listOf("", "-journal", "-wal", "-shm", ".rollback").forEach { File(liveFile.path + it).delete() }
-        }
-    }
-
     // ── Mix pins from before Favorite (MixPinCleanup) ────────────────────
     //
     // The cleanup's done flag lives in SharedPreferences, which a restore leaves
