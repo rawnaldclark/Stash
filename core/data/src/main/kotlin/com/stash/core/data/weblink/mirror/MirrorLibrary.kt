@@ -179,9 +179,9 @@ interface MirrorLibrary {
 
     /**
      * A first merge begins: the playlists the mirror made here are this phone's own again, so it decides about each. Which mirror id
-     * each was made for stays known ([LocalPlaylist.was]). What loosely matched rows stand for stays too: without it, a playlist
-     * with a song this phone holds under other words would no longer be the same songs as the account's, and come in a second time
-     * after every restored backup.
+     * each was made for stays known ([LocalPlaylist.was]). What loosely matched rows stand for stays too, where the row still is
+     * that song: without it, a playlist with a song this phone holds under other words would no longer be the same songs as the
+     * account's, and come in a second time after every restored backup.
      */
     suspend fun release() {}
 

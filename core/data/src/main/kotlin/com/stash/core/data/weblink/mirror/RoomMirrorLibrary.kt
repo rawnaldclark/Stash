@@ -139,9 +139,15 @@ class RoomMirrorLibrary internal constructor(
     }
 
     override suspend fun release() = io {
-        // As in [forget], but each new key says which mirror id it was ([releasedFrom]). The aliases stay: each is checked against
-        // its row's words before it counts ([aliasOf]), so one a restored backup gave another song's number says nothing.
+        // As in [forget], but each new key says which mirror id it was ([releasedFrom]).
         dao.releaseMirrored()
+        // The aliases stay, but for those that say nothing any more ([aliasOf]: another library's song has that number now). They go
+        // here in one write: with thousands of them, one write for each as it is met takes many seconds.
+        val keys = aliases.keys()
+        val right = keys.chunked(BATCH).flatMapTo(HashSet()) { ids ->
+            database.trackDao().getByIdsRaw(ids).filter { row -> aliases.get(row.id)?.let { HandoffSongMatcher.sameRecording(row, it) } == true }.map { it.id }
+        }
+        aliases.remove(keys.filterNot { it in right })
         Unit
     }
 

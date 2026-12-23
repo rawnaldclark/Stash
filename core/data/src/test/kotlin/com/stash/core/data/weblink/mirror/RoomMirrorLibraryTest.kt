@@ -680,6 +680,25 @@ class RoomMirrorLibraryTest {
         assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("Song A")
     }
 
+    @Test fun `a first merge drops what songs of another library were known as in one write, however many, and keeps what still fits`() = runTest {
+        val store = MemoryAliasStore()
+        var writes = 0
+        val counted = object : AliasStore by store {
+            override fun remove(ids: Collection<Long>) {
+                if (ids.isNotEmpty()) writes++
+                store.remove(ids)
+            }
+        }
+        val lib = RoomMirrorLibrary(db, HandoffSongMatcher(db.trackDao(), music, db), StashLikedPlaylistRepository(db.playlistDao(), db.trackDao(), music), counted)
+        val a = rowA()
+        val others = (1..600).map { track("Here $it", stashLiked = true) } // more than one read of the library takes
+        store.put(others.associateWith { com.stash.core.data.weblink.handoff.WireSong("Another $it", "Somebody") } + (a to variant) + (9_999L to variant))
+        lib.release()
+        assertThat(lib.likes().map { it.s.title }).containsExactlyElementsIn((1..600).map { "Here $it" })
+        assertThat(writes).isEqualTo(1)
+        assertThat(store.keys()).containsExactly(a)
+    }
+
     @Test fun `a Spotify-synced playlist is read-only for the mirror`() = runTest {
         val sp = db.playlistDao().insert(PlaylistEntity(name = "Discover Weekly", source = MusicSource.SPOTIFY, sourceId = "37i9dQZEVXcJ", type = PlaylistType.CUSTOM, syncEnabled = true))
         val mine = db.playlistDao().insert(PlaylistEntity(name = "Mine", source = MusicSource.BOTH, sourceId = "custom_1", type = PlaylistType.CUSTOM, syncEnabled = true))
