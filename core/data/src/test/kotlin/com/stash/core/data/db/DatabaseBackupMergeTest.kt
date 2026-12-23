@@ -875,6 +875,8 @@ class DatabaseBackupMergeTest {
         assertEquals("a merge gives no id out again", before, LibrarySwaps.count(context))
         assertEquals(7L, FileMirrorStore(context).load()?.map?.get("m_1")?.localId)
 
+        // As the version before left it, with nothing read since the update.
+        context.getSharedPreferences(FileMirrorStore.MAP_PREFS, Context.MODE_PRIVATE).edit().remove("library").commit()
         val uri = buildBackupZip { backup -> backup.trackDao().insert(track("Other", spotifyUri = "spotify:track:o")) }
         val liveFile = context.getDatabasePath(StashDatabase.DATABASE_NAME)
         liveFile.parentFile?.mkdirs()

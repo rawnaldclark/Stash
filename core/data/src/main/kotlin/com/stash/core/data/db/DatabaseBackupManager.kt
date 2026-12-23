@@ -13,6 +13,7 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.library.CanonicalRecompute
 import com.stash.core.data.library.SameSongRule
 import com.stash.core.data.supporter.SupporterRepository
+import com.stash.core.data.weblink.mirror.FileMirrorStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -981,6 +982,8 @@ class DatabaseBackupManager @Inject constructor(
      */
     private fun noteLibrarySwap() {
         try {
+            // The account's record says which library it is about, also one an older version left and nothing has read since.
+            FileMirrorStore(context).swapped()
             LibrarySwaps.note(context)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
