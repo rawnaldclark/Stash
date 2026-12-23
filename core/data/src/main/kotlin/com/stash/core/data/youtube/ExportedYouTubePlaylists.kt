@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.stash.core.data.db.chunkedForBind
 import com.stash.core.data.db.dao.PlaylistDao
+import com.stash.core.data.weblink.mirror.RoomMirrorLibrary
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
@@ -52,6 +53,12 @@ class ExportedYouTubePlaylists internal constructor(
         val here = made.map { (_, original) -> original }.distinct()
             .chunkedForBind { playlistDao.findBySourceIds(it) }
             .filter { it.isActive }.mapTo(HashSet()) { it.sourceId }
+        // One from another device goes by another source id from a restored backup until the first sync after it is through
+        // ([RoomMirrorLibrary.release]), and is in Stash all the while.
+        if (made.any { (_, original) -> original !in here && original.startsWith(RoomMirrorLibrary.SOURCE_PREFIX) }) {
+            playlistDao.getAllForBackupMerge().filter { it.isActive }
+                .mapTo(here) { p -> RoomMirrorLibrary.releasedFrom(p.sourceId)?.let { RoomMirrorLibrary.SOURCE_PREFIX + it } ?: p.sourceId }
+        }
         return made.filter { (_, original) -> original in here }.mapTo(HashSet()) { (youTubeId, _) -> youTubeId }
     }
 }

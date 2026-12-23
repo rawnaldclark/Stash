@@ -18,12 +18,15 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.social.stash.StashLikedPlaylistRepository
 import com.stash.core.data.weblibrary.WebLibraryFile
 import com.stash.core.data.weblibrary.computerIdOf
+import com.stash.core.data.weblink.SyncErrorCode
+import com.stash.core.data.weblink.SyncResult
 import com.stash.core.data.weblink.handoff.HandoffSongMatcher
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.data.weblink.merge.PlayRec
 import com.stash.core.data.weblink.mirror.FakeMirrorLibrary
 import com.stash.core.data.weblink.mirror.FileMirrorStore
 import com.stash.core.data.weblink.mirror.InMemoryMirrorStore
+import com.stash.core.data.weblink.mirror.MirrorRun
 import com.stash.core.data.weblink.mirror.PrefsAliasStore
 import com.stash.core.data.weblink.mirror.RoomMirrorLibrary
 import com.stash.core.data.weblink.mirror.song
@@ -163,9 +166,14 @@ class OwnBackupRestoreTest {
     }
 
     private suspend fun restore(backup: Uri = backup()) {
+        restoreBeforeSync(backup)
+        phones.rounds(a, b)
+    }
+
+    /** The restore and the start after it, with no sync yet. */
+    private suspend fun restoreBeforeSync(backup: Uri = backup()) {
         DatabaseBackupManager(context, db).importDatabase(backup, BackupImportScope.LIBRARY_REPLACE).getOrThrow()
         startedAgain()
-        phones.rounds(a, b)
     }
 
     /** A restore that fails once the backup's library is in place, and puts the one from before back. */
@@ -323,6 +331,27 @@ class OwnBackupRestoreTest {
             ExportedYouTubePlaylists(made, db.playlistDao()).remember("VLPLmadeByStash", entities().single().id)
             restore()
             // What the sync leaves out of the account's playlists there.
+            assertThat(ExportedYouTubePlaylists(made, db.playlistDao()).doubles()).containsExactly("PLmadeByStash")
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun `nor does it while the first sync after a restore has not finished`() = runTest {
+        oneFromTheOtherPhone()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val made = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "exported.preferences_pb") }
+            val late = entities().single()
+            ExportedYouTubePlaylists(made, db.playlistDao()).remember("VLPLmadeByStash", late.id)
+            restoreBeforeSync()
+            phones.server.failNext("logAfter", SyncResult.Error(503, SyncErrorCode.HTTP))
+            assertThat(a.sync()).isNotEqualTo(MirrorRun.Done)
+            assertThat(entities().single().sourceId).isNotEqualTo(late.sourceId) // let go, and not given back yet
+            assertThat(ExportedYouTubePlaylists(made, db.playlistDao()).doubles()).containsExactly("PLmadeByStash")
+
+            assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+            assertThat(entities().single().sourceId).isEqualTo(late.sourceId)
             assertThat(ExportedYouTubePlaylists(made, db.playlistDao()).doubles()).containsExactly("PLmadeByStash")
         } finally {
             scope.cancel()
