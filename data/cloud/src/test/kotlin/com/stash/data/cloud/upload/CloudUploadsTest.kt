@@ -13,6 +13,7 @@ import com.stash.core.data.db.entity.CloudUploadState
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.model.MusicSource
 import com.stash.data.cloud.CloudConfig
+import com.stash.data.cloud.noSignIns
 import com.stash.data.cloud.provider.gdrive.GoogleDriveProvider
 import com.stash.data.cloud.provider.gdrive.driveFolderRow
 import com.stash.data.cloud.unrestoredLibrary
@@ -87,7 +88,7 @@ class CloudUploadsTest {
         dao = db.cloudDao()
         uploads = CloudUploads(
             dao, settings, runner, CloudConfig("", "", "com.stash.app", googleDriveEnabled = true),
-            UploadsAfterRestore(dao, settings, unrestoredLibrary()), MemoryAudioFiles(),
+            UploadsAfterRestore(dao, settings, unrestoredLibrary()), MemoryAudioFiles(), noSignIns(),
         )
         account = dao.insertAccount(CloudAccountEntity(provider = "gdrive", remoteId = "p", displayName = "Ron", connectedAt = 0))
     }

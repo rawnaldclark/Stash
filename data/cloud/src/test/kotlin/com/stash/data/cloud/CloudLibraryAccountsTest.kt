@@ -100,9 +100,9 @@ class CloudLibraryAccountsTest {
             .allowMainThreadQueries().build()
         dao = db.cloudDao()
         val config = CloudConfig("", "", "com.stash.app", googleDriveEnabled = true)
-        uploads = CloudUploads(dao, settings, runner, config, UploadsAfterRestore(dao, settings, unrestoredLibrary()), MemoryAudioFiles())
+        uploads = CloudUploads(dao, settings, runner, config, UploadsAfterRestore(dao, settings, unrestoredLibrary()), MemoryAudioFiles(), noSignIns())
         val auth = GoogleDriveAuth(authorizer, drive.client)
-        val tokens = CloudTokenManager(failableStore, mapOf(CloudProvider.GOOGLE_DRIVE to auth))
+        val tokens = CloudTokenManager(failableStore, mapOf(CloudProvider.GOOGLE_DRIVE to auth), dao, unrestoredLibrary())
         coEvery { scanner.withFolderLock<Any?>(any(), any()) } coAnswers { secondArg<suspend () -> Any?>().invoke() }
         library = CloudLibrary(
             context = ApplicationProvider.getApplicationContext(),

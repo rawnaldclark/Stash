@@ -3,9 +3,12 @@ package com.stash.data.cloud.auth
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.auth.model.ServiceToken
 import com.stash.core.model.CloudProvider
+import com.stash.data.cloud.accountsOf
 import com.stash.data.cloud.provider.CloudAuthRequiredException
 import com.stash.data.cloud.provider.dropbox.DropboxAuth
+import com.stash.data.cloud.provider.gdrive.MemoryTokenStore
 import com.stash.data.cloud.provider.onedrive.OneDriveAuth
+import com.stash.data.cloud.unrestoredLibrary
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -87,12 +90,9 @@ class AuthTest {
 
     // ── Token manager ────────────────────────────────────────────────────
 
-    private class MemoryStore : CloudTokenStore {
-        val map = mutableMapOf<String, ServiceToken>()
-        override suspend fun get(key: String) = map[key]
-        override suspend fun save(key: String, token: ServiceToken) { map[key] = token }
-        override suspend fun clear(key: String) { map.remove(key) }
-    }
+    /** Every account number is one of [provider]'s, in a library no restore swapped. */
+    private fun manager(store: CloudTokenStore, provider: CloudProvider, auth: ProviderAuth? = null) =
+        CloudTokenManager(store, if (auth == null) emptyMap() else mapOf(provider to auth), accountsOf(provider), unrestoredLibrary())
 
     private class FakeAuth : ProviderAuth {
         var refreshes = 0
@@ -112,9 +112,9 @@ class AuthTest {
 
     @Test
     fun `concurrent callers share one refresh, rotated refresh token is saved`() = runTest {
-        val store = MemoryStore()
+        val store = MemoryTokenStore()
         val auth = FakeAuth()
-        val tm = CloudTokenManager(store, mapOf(CloudProvider.DROPBOX to auth))
+        val tm = manager(store, CloudProvider.DROPBOX, auth)
         tm.nowSeconds = { 10_000 }
         store.map["dropbox_1"] = ServiceToken("old", "r0", expiresAtEpoch = 10_050) // inside the 120 s margin
 
@@ -127,9 +127,9 @@ class AuthTest {
 
     @Test
     fun `a 401 refreshes once even when several requests saw it`() = runTest {
-        val store = MemoryStore()
+        val store = MemoryTokenStore()
         val auth = FakeAuth()
-        val tm = CloudTokenManager(store, mapOf(CloudProvider.ONEDRIVE to auth))
+        val tm = manager(store, CloudProvider.ONEDRIVE, auth)
         tm.nowSeconds = { 0 }
         store.map["onedrive_2"] = ServiceToken("t0", "r0", expiresAtEpoch = 99_999)
 
@@ -144,9 +144,9 @@ class AuthTest {
 
     @Test(expected = CloudAuthRequiredException::class)
     fun `a refused refresh means reconnect`() = runTest {
-        val store = MemoryStore()
+        val store = MemoryTokenStore()
         val auth = FakeAuth().apply { reject = true }
-        val tm = CloudTokenManager(store, mapOf(CloudProvider.DROPBOX to auth))
+        val tm = manager(store, CloudProvider.DROPBOX, auth)
         tm.nowSeconds = { 1_000_000 }
         store.map["dropbox_3"] = ServiceToken("t", "r", expiresAtEpoch = 0)
         tm.accessToken(CloudProvider.DROPBOX, 3)
@@ -154,9 +154,9 @@ class AuthTest {
 
     @Test
     fun `a refused refresh forgets the sign-in so the account card offers Reconnect`() = runTest {
-        val store = MemoryStore()
+        val store = MemoryTokenStore()
         val auth = FakeAuth().apply { reject = true }
-        val tm = CloudTokenManager(store, mapOf(CloudProvider.DROPBOX to auth))
+        val tm = manager(store, CloudProvider.DROPBOX, auth)
         tm.nowSeconds = { 1_000_000 }
         store.map["dropbox_5"] = ServiceToken("t", "r", expiresAtEpoch = 0)
         val before = tm.changes.value
@@ -169,13 +169,13 @@ class AuthTest {
 
     @Test
     fun `a refresh that merely failed keeps the sign-in`() = runTest {
-        val store = MemoryStore()
+        val store = MemoryTokenStore()
         val failing = object : ProviderAuth by FakeAuth() {
             override suspend fun refresh(refreshToken: String): TokenResult = throw java.io.IOException("offline")
             // `by` would hand the two-argument refresh to FakeAuth's own one-argument refresh.
             override suspend fun refresh(refreshToken: String, staleAccessToken: String?): TokenResult = refresh(refreshToken)
         }
-        val tm = CloudTokenManager(store, mapOf(CloudProvider.DROPBOX to failing))
+        val tm = manager(store, CloudProvider.DROPBOX, failing)
         tm.nowSeconds = { 1_000_000 }
         store.map["dropbox_6"] = ServiceToken("t", "r", expiresAtEpoch = 0)
 
@@ -188,15 +188,15 @@ class AuthTest {
 
     @Test(expected = CloudAuthRequiredException::class)
     fun `no token means not signed in`() = runTest {
-        CloudTokenManager(MemoryStore(), emptyMap()).accessToken(CloudProvider.DROPBOX, 9)
+        manager(MemoryTokenStore(), CloudProvider.DROPBOX).accessToken(CloudProvider.DROPBOX, 9)
     }
 
     @Test
     fun `storing or forgetting a sign-in bumps changes, so the account card re-checks`() = runTest {
-        val store = MemoryStore()
-        val tm = CloudTokenManager(store, emptyMap())
+        val store = MemoryTokenStore()
+        val tm = manager(store, CloudProvider.DROPBOX)
         val before = tm.changes.value
-        tm.saveNew(CloudProvider.DROPBOX, 4, TokenResult("a", "r", 3600))
+        tm.saveNew(CloudProvider.DROPBOX, 4, "me", TokenResult("a", "r", 3600))
         assertThat(tm.hasToken(CloudProvider.DROPBOX, 4)).isTrue()
         assertThat(tm.changes.value).isEqualTo(before + 1)
         // The forgotten token comes back, for Google Drive to clear from Play services too.

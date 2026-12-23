@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.auth.model.ServiceToken
 import com.stash.core.data.db.LibrarySwaps
 import com.stash.core.data.db.StashDatabase
 import com.stash.core.data.db.dao.CloudDao
@@ -13,10 +14,15 @@ import com.stash.core.data.db.entity.CloudUploadEntity
 import com.stash.core.data.db.entity.CloudUploadOrigin
 import com.stash.core.data.db.entity.CloudUploadState
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.model.CloudProvider
 import com.stash.core.model.MusicSource
 import com.stash.data.cloud.CloudConfig
 import com.stash.data.cloud.LibraryAtStart
+import com.stash.data.cloud.auth.CloudTokenManager
+import com.stash.data.cloud.auth.TokenResult
+import com.stash.data.cloud.noSignIns
 import com.stash.data.cloud.provider.gdrive.GoogleDriveProvider
+import com.stash.data.cloud.provider.gdrive.MemoryTokenStore
 import com.stash.data.cloud.provider.gdrive.driveFolderRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -38,9 +44,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * A phone that saves to Google Drive and gets a backup restored over its library. The settings stay on the phone; the accounts,
- * the songs and the upload queue are the backup's. The real settings, DAO and [CloudUploads], and new ones for every start of
- * the app, as on a phone.
+ * A phone that saves to Google Drive and gets a backup restored over its library. The settings and the sign-ins stay on the
+ * phone; the accounts, the songs and the upload queue are the backup's. The real settings, DAO, token manager and
+ * [CloudUploads], and new ones for every start of the app, as on a phone.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [33])
@@ -50,15 +56,19 @@ class UploadsAfterRestoreTest {
     private val libraries = mutableListOf<StashDatabase>()
     private var running: App? = null
 
-    /** The music folder: a restore leaves it alone. */
+    /** The music folder and the sign-ins: a restore leaves them alone. */
     private val files = MemoryAudioFiles()
+    private val signIns = MemoryTokenStore()
 
     /** The app from one start to the next, with [db] as its library. */
     private inner class App(val db: StashDatabase, val dao: CloudDao = db.cloudDao(), val library: LibraryAtStart = LibraryAtStart(context)) {
         val runner = CloudUploadsTest.FakeRunner()
         val settings = PrefsCloudUploadSettings(context, library)
         val restore = UploadsAfterRestore(dao, settings, library)
-        val uploads = CloudUploads(dao, settings, runner, CloudConfig("", "", "com.stash.app", googleDriveEnabled = true), restore, files)
+        val tokens = CloudTokenManager(signIns, emptyMap(), dao, library)
+        val uploads = CloudUploads(dao, settings, runner, CloudConfig("", "", "com.stash.app", googleDriveEnabled = true), restore, files, { tokens })
+
+        suspend fun signedIn(account: Long) = tokens.hasToken(CloudProvider.GOOGLE_DRIVE, account)
 
         suspend fun state(track: Long) = dao.getUpload(track)?.state
 
@@ -130,13 +140,14 @@ class UploadsAfterRestoreTest {
         val db = library()
         val account = db.account(remoteId)
         val app = start(db)
+        app.tokens.saveNew(CloudProvider.GOOGLE_DRIVE, account, remoteId, TokenResult("token", "$remoteId@example.com", 3600))
         app.uploads.setBackup(account, on = true)
         app.settings.put(account, "Stash", "stash-folder")
         app.settings.setDriveFull(account, true)
         return app
     }
 
-    @Test fun `the phone's own older backup - still backing up, and the old downloads are only counted`() = runTest {
+    @Test fun `the phone's own older backup - still signed in and backing up, and the old downloads are only counted`() = runTest {
         val before = backingUpTo("me")
         // From before backup was switched on: the account is there, and no download has an upload row.
         val backup = library()
@@ -150,6 +161,7 @@ class UploadsAfterRestoreTest {
         assertThat(app.state(fresh)).isEqualTo(CloudUploadState.QUEUED.name)
         for (track in old) assertThat(app.state(track)).isEqualTo(CloudUploadState.EXISTING.name)
         assertThat(app.queued()).isEqualTo(1)
+        assertThat(app.signedIn(me)).isTrue()
         val card = app.uploads.status(me).first()
         assertThat(card.backupOn).isTrue()
         assertThat(card.existing).isEqualTo(3)
@@ -159,7 +171,7 @@ class UploadsAfterRestoreTest {
         assertThat(app.queued()).isEqualTo(4)
     }
 
-    @Test fun `another phone's library with another account under the same number - backup is off`() = runTest {
+    @Test fun `another phone's library with another account under the same number - signed out and backup is off`() = runTest {
         val before = backingUpTo("me")
         val backup = library()
         val other = backup.account("someone else")
@@ -171,6 +183,7 @@ class UploadsAfterRestoreTest {
         val fresh = app.downloadsNow("fresh", backupOn = false)
 
         assertThat(app.settings.backupAccountId.value).isNull()
+        assertThat(app.signedIn(other)).isFalse()
         assertThat(app.uploads.isBackupAccount(other)).isFalse()
         assertThat(app.uploads.status(other).first().backupOn).isFalse()
         for (track in theirs + fresh) assertThat(app.state(track)).isNull()
@@ -215,6 +228,8 @@ class UploadsAfterRestoreTest {
         assertThat(app.uploads.status(me).first().backupOn).isTrue()
         assertThat(app.uploads.status(other).first().backupOn).isFalse()
         for (track in listOf(old, fresh)) assertThat(app.dao.getUpload(track)!!.accountId).isEqualTo(me)
+        // Its sign-in is still under the old number, so it asks for a Reconnect, and nobody else has it.
+        assertThat(listOf(app.signedIn(me), app.signedIn(other))).containsExactly(false, false)
         // At the start after that nothing is settled again: what was asked for since still waits to go.
         val again = start(backup)
         again.restore.settle()
@@ -355,8 +370,9 @@ class UploadsAfterRestoreTest {
         assertThat(app.state(old)).isEqualTo(CloudUploadState.QUEUED.name)
     }
 
-    /** What 0.9.128 leaves on a phone that backs up to account number [account]. */
+    /** What 0.9.128 leaves on a phone that backs up to account number [account]: nothing says which account that is. */
     private fun leftBy0_9_128(account: Long) {
+        signIns.map[CloudTokenManager.keyFor(CloudProvider.GOOGLE_DRIVE, account)] = ServiceToken("token", "me@example.com", Long.MAX_VALUE / 2)
         prefs.edit().putLong("backup_account", account).putLong("save_account", account)
             .putBoolean("drive_full:9", true).putString("folder:$account:Stash", "stash-folder").commit()
     }
@@ -378,6 +394,7 @@ class UploadsAfterRestoreTest {
             val app = start(db)
             app.downloadsNow("fresh$n")
 
+            assertThat(app.signedIn(me)).isTrue()
             assertThat(app.settings.backupAccountId.value).isEqualTo(me)
             assertThat(app.settings.saveAccountId.value).isEqualTo(me)
             assertThat(app.settings.fullAccounts.value).containsExactly(9L)
@@ -392,8 +409,9 @@ class UploadsAfterRestoreTest {
             // The queue goes on at once, and again for the new download.
             withContext(Dispatchers.Default) { withTimeout(CloudUploadsTest.WATCHER_LIMIT_MS) { while (app.runner.kicks < 2) delay(20) } }
         }
-        // And now it is written down which account that is.
+        // And now it is written down which account that is, with the sign-in too.
         assertThat(running!!.settings.kept().backup).isEqualTo(KeptAccount(me, "me"))
+        assertThat(signIns.owners).containsExactly(CloudTokenManager.keyFor(CloudProvider.GOOGLE_DRIVE, me), "me")
         assertThat(running!!.uploads.backUpExisting(me)).isEqualTo(2)
     }
 
@@ -432,6 +450,7 @@ class UploadsAfterRestoreTest {
         val updated = start(db)
         updated.restore.settle()
 
+        assertThat(updated.signedIn(me)).isTrue()
         assertThat(updated.settings.backupAccountId.value).isEqualTo(me)
         assertThat(updated.state(queued)).isEqualTo(CloudUploadState.QUEUED.name)
 
@@ -450,6 +469,7 @@ class UploadsAfterRestoreTest {
         leftBy0_9_128(me)
         val updated = start(db)
         updated.restore.settle()
+        withContext(Dispatchers.Default) { withTimeout(CloudUploadsTest.WATCHER_LIMIT_MS) { while (signIns.owners.isEmpty()) delay(20) } }
         val backup = library()
         assertThat(backup.account("me")).isEqualTo(me)
         val old = backup.download("old")
@@ -458,6 +478,7 @@ class UploadsAfterRestoreTest {
         val app = start(backup)
         val fresh = app.downloadsNow("fresh")
 
+        assertThat(app.signedIn(me)).isTrue()
         assertThat(app.settings.saveAccountId.value).isEqualTo(me)
         assertThat(app.uploads.status(me).first().backupOn).isTrue()
         assertThat(app.state(old)).isEqualTo(CloudUploadState.EXISTING.name)
@@ -471,12 +492,13 @@ class UploadsAfterRestoreTest {
         val updated = App(db, HiccupDao(db.cloudDao(), lookingUp = 1))
         assertThat(runCatching { updated.restore.settle() }.isFailure).isTrue()
         val backup = library()
-        backup.account("me")
+        val me = backup.account("me")
 
         swapLibraryOf(updated)
         val app = start(backup)
         app.restore.settle()
 
+        assertThat(app.signedIn(me)).isFalse()
         assertThat(app.settings.backupAccountId.value).isNull()
         assertThat(app.settings.saveAccountId.value).isNull()
     }
@@ -577,6 +599,7 @@ class UploadsAfterRestoreTest {
         val runner = CloudUploadsTest.FakeRunner()
         val uploads = CloudUploads(
             dao, settings, runner, CloudConfig("", "", "com.stash.app", googleDriveEnabled = true), UploadsAfterRestore(dao, settings, library), files,
+            noSignIns(),
         )
 
         // Not settled: the choices read as nothing chosen, and a save says it failed rather than queueing beside the old queue.

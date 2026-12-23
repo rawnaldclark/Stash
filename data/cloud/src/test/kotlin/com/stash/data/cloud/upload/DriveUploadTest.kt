@@ -20,6 +20,7 @@ import com.stash.data.cloud.di.CloudModule
 import com.stash.data.cloud.net.CloudHttp
 import com.stash.data.cloud.net.RangeFetcher
 import com.stash.data.cloud.net.RequestGate
+import com.stash.data.cloud.noSignIns
 import com.stash.data.cloud.playback.CloudLinkResolver
 import com.stash.data.cloud.provider.gdrive.FakeAuthorizer
 import com.stash.data.cloud.provider.gdrive.GoogleDriveAuth
@@ -67,7 +68,7 @@ class DriveUploadTest {
         val folderCache = MemoryFolderCache()
         val store = MemoryTokenStore()
         private val auth = GoogleDriveAuth(FakeAuthorizer(), drive.client)
-        val tokens = CloudTokenManager(store, mapOf(CloudProvider.GOOGLE_DRIVE to auth)).apply { nowSeconds = { 1_000 } }
+        val tokens = CloudTokenManager(store, mapOf(CloudProvider.GOOGLE_DRIVE to auth), dao, unrestoredLibrary()).apply { nowSeconds = { 1_000 } }
         val accountId: Long
         val api = DriveUploadApi(CloudHttp(drive.client, gate), tokens)
         val picks = InMemoryGooglePickStore()
@@ -490,7 +491,7 @@ class DriveUploadTest {
 
     private fun Phone.uploads(settings: CloudUploadSettings = CloudUploadsTest.MemorySettings()) = CloudUploads(
         dao, settings, CloudUploadsTest.FakeRunner(), CloudConfig("", "", "com.stash.app", googleDriveEnabled = true),
-        UploadsAfterRestore(dao, settings, unrestoredLibrary()), files,
+        UploadsAfterRestore(dao, settings, unrestoredLibrary()), files, noSignIns(),
     )
 
     @Test fun `a download one Drive's scan linked is never copied to another, and never comes back as a second song`() = runTest {

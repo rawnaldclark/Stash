@@ -6,6 +6,8 @@ import com.stash.core.data.db.entity.CloudUploadOrigin
 import com.stash.core.data.db.entity.CloudUploadState
 import com.stash.core.model.CloudProvider
 import com.stash.data.cloud.CloudConfig
+import com.stash.data.cloud.auth.CloudTokenManager
+import dagger.Lazy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,6 +111,8 @@ class CloudUploads @Inject constructor(
     private val config: CloudConfig,
     private val restore: UploadsAfterRestore,
     private val files: LocalAudioFiles,
+    /** Lazy: only [start] needs it, off the main thread, and it brings every provider's sign-in code along. */
+    private val signIns: Lazy<CloudTokenManager>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var watcher: Job? = null
@@ -330,9 +334,13 @@ class CloudUploads @Inject constructor(
      * lands without an upload row is queued for the backup account and the worker is kicked.
      * Also resumes a queue left from before the process died. A restored library is settled first:
      * its downloads are not new, and its queue is of the day the backup was made.
+     *
+     * This is all of cloud storage that runs as the app starts, so the sign-ins an older version kept
+     * get their owner here too, for every provider.
      */
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     fun start() {
+        if (config.anyEnabled) scope.launch { nameSignIns() }
         if (!available || watcher != null) return
         watcher = scope.launch {
             while (!settled()) delay(WATCH_RESTART_MS)
@@ -375,6 +383,17 @@ class CloudUploads @Inject constructor(
                     delay(WATCH_RESTART_MS)
                 }
             }
+        }
+    }
+
+    /** The next start tries again when this fails, as long as there was no restore. */
+    private suspend fun nameSignIns() {
+        try {
+            signIns.get().nameSignIns()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "cloud sign-ins not named: ${e.javaClass.simpleName}")
         }
     }
 

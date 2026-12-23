@@ -42,7 +42,9 @@ class ResumableUploadTest {
                 com.stash.core.auth.model.ServiceToken("tok1", "ron@example.com", Long.MAX_VALUE / 2),
             )
         }
-        return com.stash.data.cloud.auth.CloudTokenManager(store, emptyMap())
+        return com.stash.data.cloud.auth.CloudTokenManager(
+            store, emptyMap(), com.stash.data.cloud.accountsOf(com.stash.core.model.CloudProvider.GOOGLE_DRIVE), com.stash.data.cloud.unrestoredLibrary(),
+        )
     }
 
     @Test fun `pieces follow 256 KiB boundaries and the file arrives whole`() = runTest {

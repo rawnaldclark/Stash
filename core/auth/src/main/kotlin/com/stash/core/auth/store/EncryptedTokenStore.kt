@@ -76,6 +76,13 @@ data class StoredSpotifySignIn(
     val account: SpotifyProfile?,
 )
 
+/** A cloud storage account's stored sign-in and whose it is, both from one read of its one blob. */
+data class StoredCloudSignIn(
+    val token: ServiceToken,
+    /** The account by the provider's own id. Null when it isn't known: signed in before Stash recorded it. */
+    val ownerId: String?,
+)
+
 /**
  * Encrypted token store backed by Preferences DataStore and Tink AES-256-GCM.
  *
@@ -323,17 +330,29 @@ class EncryptedTokenStore internal constructor(
     // ── Cloud storage accounts (OneDrive, …) ─────────────────────────────
 
     /**
-     * The stored OAuth token of one cloud storage account, or null when there is none (never
-     * connected, disconnected, or unreadable after a keyset reset). [accountKey] is the
+     * The stored sign-in of one cloud storage account and whose it is, or null when there is none
+     * (never connected, disconnected, or unreadable after a keyset reset). [accountKey] is the
      * provider plus Stash's account row id ("onedrive_12"): one blob per account, so two
-     * connected accounts never share a token.
+     * connected accounts never share a token. A restored backup can give that row id to another
+     * account: the caller compares [StoredCloudSignIn.ownerId] with the row's before using it.
      */
-    suspend fun getCloudToken(accountKey: String): ServiceToken? =
-        dataStore.data.first()[cloudKey(accountKey)]?.let { decryptToken(it) }
+    suspend fun readCloudSignIn(accountKey: String): StoredCloudSignIn? {
+        val stored = dataStore.data.first()[cloudKey(accountKey)]
+            ?.let { runCatching { decryptStored(it) }.getOrNull() }
+            ?.takeIf { it.refreshToken.isNotEmpty() }
+            ?: return null
+        return StoredCloudSignIn(
+            token = ServiceToken(stored.accessToken, stored.refreshToken, stored.expiresAtEpoch, stored.scope),
+            ownerId = stored.userId.takeIf { it.isNotEmpty() },
+        )
+    }
 
-    /** Persists a cloud account's token (refresh tokens rotate, so every refresh saves again). */
-    suspend fun saveCloudToken(accountKey: String, token: ServiceToken) {
-        saveBlob(cloudKey(accountKey), encryptStored(token.toStoredToken(null)))
+    /**
+     * Persists a cloud account's token (refresh tokens rotate, so every refresh saves again) and
+     * whose it is ([ownerId], the provider's own id for the account), in one blob.
+     */
+    suspend fun saveCloudToken(accountKey: String, token: ServiceToken, ownerId: String?) {
+        saveBlob(cloudKey(accountKey), encryptStored(token.toStoredToken(null).copy(userId = ownerId.orEmpty())))
     }
 
     /** Forgets a cloud account's token (disconnect). */
