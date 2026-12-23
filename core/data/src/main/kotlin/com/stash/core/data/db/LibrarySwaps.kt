@@ -6,8 +6,9 @@ import android.content.Context
  * How many times a restore has swapped this phone's library database for a backup's
  * ([DatabaseBackupManager.importDatabase], a replace). Song row ids mean something only in the library that gave them
  * out: the swapped-in one gives the same ids out again, to other songs. What is kept outside the database by row id
- * (`:data:download`'s Send to computer memory of the songs the computer has, and the Stash account's record of which
- * playlist here is which of the account's) keeps the count it was written under, and trusts nothing written under another.
+ * (`:data:download`'s Send to computer memory of the songs the computer has, the Stash account's record of which
+ * playlist here is which of the account's, and the likes on their way to Spotify, YouTube Music and Last.fm) keeps the
+ * count it was written under, and trusts nothing written under another.
  *
  * In SharedPreferences, which a restore leaves alone and a backup never carries.
  */

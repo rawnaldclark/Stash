@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.stash.core.data.db.LibrarySwaps
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -19,11 +20,19 @@ import kotlinx.coroutines.flow.first
  *    so a stamped row is never left without it; cleared when Stash itself makes the like later (the listener had removed it there).
  *  - The stamp epoch ([stampEpoch]): builds before this one stamped every like they sent, also on songs the listener had liked
  *    there for years, and kept no record of whose it was. A stamp older than the epoch is never un-liked.
+ *
+ * Both are about this library's songs: after a restore that replaces it, neither is known ([LikeMirrorFile]), and a stamp that
+ * came with the backup is never un-liked.
  */
 @Singleton
-class LikeOwnership internal constructor(private val store: DataStore<Preferences>) {
+class LikeOwnership internal constructor(store: DataStore<Preferences>, swaps: () -> Long = { 0L }) {
 
-    @Inject constructor(@ApplicationContext context: Context) : this(context.likeMirrorDataStore)
+    @Inject constructor(@ApplicationContext context: Context) : this(context.likeMirrorDataStore, { LibrarySwaps.count(context) })
+
+    private val store = LikeMirrorFile(store, swaps)
+
+    /** See [LikeOutbox.swapped]: what is asked here is about a song number, and that is another song's by then. */
+    fun swapped(): Boolean = store.swapped()
 
     suspend fun markLikedByService(destination: Destination, trackId: Long) {
         store.edit { it[KEY] = it[KEY].orEmpty() + entry(destination, trackId) }
