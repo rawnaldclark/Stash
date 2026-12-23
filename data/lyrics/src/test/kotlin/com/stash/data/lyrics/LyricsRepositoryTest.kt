@@ -317,6 +317,25 @@ class LyricsRepositoryTest {
         }
     }
 
+    @Test fun `the provider that answered is stored with the row`() = runTest {
+        val spicy = fakeSource(
+            "spicy-lyrics",
+            LyricsResult("spicy-lyrics", "plain", "[00:01.00]plain", false, null, "sl-1", provider = "Apple Music"),
+        )
+        val lyricsDao = mockk<LyricsDao>()
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        val sidecar = mockk<LyricsSidecarWriter>(relaxed = true)
+        coEvery { lyricsDao.get(any()) } returns null
+        coEvery { lyricsDao.upsert(any()) } just Runs
+
+        val repo = LyricsRepository(listOf(spicy), lyricsDao, trackDao, sidecar, clock, appleEnabledPreference())
+        repo.resolveAndStore(query(1L))
+
+        val capture = slot<LyricsEntity>()
+        coVerify { lyricsDao.upsert(capture(capture)) }
+        assertEquals("Apple Music", capture.captured.creditProvider)
+    }
+
     private fun fakeSource(sourceId: String, result: LyricsResult?): LyricsSource = object : LyricsSource {
         override val id = sourceId
         override val displayName = sourceId
