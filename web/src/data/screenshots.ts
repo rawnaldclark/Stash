@@ -16,7 +16,7 @@ const light = import.meta.glob<ImageModule>('../assets/screenshots/light/*.webp'
 
 const ALT = {
   home: 'Home: Daily Discover, your mixes and radios',
-  'now-playing': 'Now Playing: the colour wash follows the album art',
+  'now-playing': 'Now Playing: the screen takes its colours from the album cover',
   lyrics: 'Lyrics that light up word by word',
   library: "Library: songs from Spotify and YouTube, with each one's quality",
   playlists: "The Library's Playlists tab",
