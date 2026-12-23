@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import com.stash.core.data.db.LibraryBoundStore
 import com.stash.core.data.db.LibrarySwaps
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -16,14 +17,14 @@ import kotlinx.coroutines.flow.first
  * ([ServiceLikedThereCheck]). The playlist's own last-synced time moves on every sync, a partial fetch included (a page that
  * errored, a cap), so it can't say that. Written by DiffWorker for each Spotify Liked Songs it reads: the time when the fetch
  * was complete, nothing (cleared) when it wasn't. A restore that replaces the library brings an older copy of Liked Songs, which
- * that fetch says nothing about: nothing then either ([LikeMirrorFile]).
+ * that fetch says nothing about: nothing then either ([LibraryBoundStore]).
  */
 @Singleton
 class SpotifyLikedSongsFetch internal constructor(store: DataStore<Preferences>, swaps: () -> Long = { 0L }) {
 
     @Inject constructor(@ApplicationContext context: Context) : this(context.likeMirrorDataStore, { LibrarySwaps.count(context) })
 
-    private val store = LikeMirrorFile(store, swaps)
+    private val store = LibraryBoundStore(store, swaps)
 
     /** A fetch of Spotify Liked Songs landed at [at]; [complete] when every song came (not partial, not an empty failure). */
     suspend fun fetched(complete: Boolean, at: Long) {

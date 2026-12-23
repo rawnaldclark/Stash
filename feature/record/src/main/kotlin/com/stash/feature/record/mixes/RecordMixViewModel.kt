@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stash.core.data.db.LibrarySwaps
 import com.stash.core.data.db.dao.PlaylistDao
 import com.stash.core.data.repository.MusicRepository
 import com.stash.feature.record.art.RecordArt
@@ -63,10 +64,22 @@ class RecordMixSaver internal constructor(
  * Which playlist each mix was saved to, kept on this phone by the mix's id and its songs ([contentsOf]): coming back to a mix
  * saved before shows Open while that playlist is still in the library, never a second copy of it. A mix whose songs have changed
  * since (This week, years ago on another day; the year so far) offers Save as playlist again. One entry per mix: the last save.
+ *
+ * The playlist is kept by its row id, which a restore gives to another one, and Open would open that. So each library has
+ * entries of its own, by their [key] ([LibrarySwaps.nameFor]; the file is shared with other settings): after a restore every mix
+ * offers Save as playlist again. [former] are the keys of the libraries before this one.
  */
 @Singleton
-class RecordMixSaves internal constructor(private val prefs: SharedPreferences) {
-    @Inject constructor(@ApplicationContext context: Context) : this(context.getSharedPreferences(FILE, Context.MODE_PRIVATE))
+class RecordMixSaves internal constructor(
+    private val prefs: SharedPreferences,
+    private val key: String = KEY,
+    private val former: List<String> = emptyList(),
+) {
+    @Inject constructor(@ApplicationContext context: Context) : this(
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE),
+        LibrarySwaps.nameFor(context, KEY),
+        LibrarySwaps.formerNames(context, KEY),
+    )
 
     /**
      * The playlist [mixId] was saved to with these [contents], else null: never saved, saved with other songs, or an entry from
@@ -74,7 +87,7 @@ class RecordMixSaves internal constructor(private val prefs: SharedPreferences) 
      */
     fun playlistOf(mixId: String, contents: String): Long? {
         val v = try {
-            prefs.getString(KEY + mixId, null)
+            prefs.getString("$key:$mixId", null)
         } catch (e: ClassCastException) {
             null // the id-only entry (a playlist id alone): contents unknown
         } ?: return null
@@ -84,13 +97,15 @@ class RecordMixSaves internal constructor(private val prefs: SharedPreferences) 
     }
 
     fun remember(mixId: String, contents: String, playlistId: Long) {
-        prefs.edit().putString(KEY + mixId, "$contents:$playlistId").apply()
+        val edit = prefs.edit().putString("$key:$mixId", "$contents:$playlistId")
+        if (former.isNotEmpty()) prefs.all.keys.filter { it.substringBefore(':') in former }.forEach(edit::remove)
+        edit.apply()
     }
 
     companion object {
         /** Your record's own preferences. */
         private const val FILE = "your_record"
-        private const val KEY = "mix_saved:"
+        private const val KEY = "mix_saved"
 
         /** Between two keys in what is hashed (a character no key holds). */
         private const val SEPARATOR = "\u0000"
