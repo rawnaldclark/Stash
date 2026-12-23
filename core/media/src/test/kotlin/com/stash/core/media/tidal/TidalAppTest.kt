@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
  * test runs on the oldest Android Stash installs on too.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 34])
+@Config(sdk = [26, 33]) // the two this module's tests run on: the test process has no memory for a third Android
 class TidalAppTest {
     private val context = RuntimeEnvironment.getApplication()
     private val service = ComponentName(context, TidalAccessService::class.java)
