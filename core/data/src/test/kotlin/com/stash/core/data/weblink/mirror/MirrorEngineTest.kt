@@ -1012,6 +1012,14 @@ class MirrorEngineTest {
         assertThat(engine.status.value.mirrored["m_WebPlaylist00002"]).isEqualTo(mine)
         assertThat(lib.playlists).hasSize(2)
         assertThat(lib.playlists.getValue(mine).let { it.items.map { s -> s.title } to it.held }).isEqualTo(listOf("G2") to 1)
+        // One with nothing the mirror carries is no empty playlist: it never becomes one of the web's with other songs.
+        val files = lib.addPlaylist("Voice notes", emptyList())
+        lib.playlists.getValue(files).held = 2
+        web.configure(ids = listOf("m_WebPlaylist00001", "m_WebPlaylist00002", "m_WebPlaylist00003"))
+        web.post(MirrorOp.Pl("m_WebPlaylist00003", web.at(), null, "Voice notes", listOf(song("V1"))))
+        run()
+        assertThat(engine.status.value.mirrored["m_WebPlaylist00003"]).isNotEqualTo(files)
+        assertThat(lib.playlists.getValue(files).items).isEmpty()
     }
 
     @Test fun `M4 - a mirrored playlist longer than the mirror carries goes once, then not while it is that long`() = runTest {
