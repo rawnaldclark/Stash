@@ -1,43 +1,45 @@
 ---
 /**
- * The web player (play.stashfm.app), in early access: three screens of it, the way in, and this month's goal.
+ * The web player (play.stashfm.app), in early access: three screens of it, the way in, and this month's goal. The
+ * section is the crimson of the record playing in its screenshots (Tame Impala, "Currents").
  *
  * The way in has two versions, and the Worker keeps the one that fits the visitor (data-if, worker/pages.js):
  * the sign-in form for a visitor who isn't signed in, or a button to /player (worker/player.js) for one who is.
  * `npm run dev` has no Worker, so it shows both. The goal's numbers are filled in by the Worker too (data-goal),
  * and the bar is removed if they can't be read.
  *
- * Words: "the same great Stash, in your browser", streaming plus FLAC downloads. Owner's call (2026-10-15): say plainly what
+ * Words: streaming plus FLAC downloads. Owner's call (2026-10-15): say plainly what
  * on Ko-fi gets you on the list (only Ko-fi supporters are added automatically). Since 2026-11-02 that's $5 or more, added up
  * per email (infra/tipjar-worker, ENTRY_USD_CENTS); front.astro says the same.
  */
 import BrowserFrame from '../BrowserFrame.astro';
 import Icon from '../Icon.astro';
+import Lyric from '../Lyric.astro';
 import GoalBar from '../gate/GoalBar.astro';
 import DonateLinks from '../gate/DonateLinks.astro';
 import { LINKS } from '../../data/site';
 ---
 
-<section class="section web-player" id="web-player" aria-labelledby="web-player-title">
-  <div class="glow" aria-hidden="true"></div>
+<section class="side web-player" id="web-player" aria-labelledby="web-player-title">
   <div class="container">
-    <div class="section-head is-centered">
-      <p class="overline"><span class="live" aria-hidden="true"></span><span data-if="not-open">Web player · Early access</span><span data-if="open">Web player · Open to everyone for 48 hours</span></p>
-      <h2 id="web-player-title" class="section-title">The same great Stash, in your browser</h2>
+    <p class="state">
+      <span data-if="not-open">Web player, in early access</span>
+      <span data-if="open">Web player, open to everyone for 48 hours</span>
+    </p>
+    <div class="side-head">
+      <Lyric id="web-player-title" text="Now playing in your browser." />
       <p class="section-intro">Stream in your browser and download songs in FLAC, with nothing to install.</p>
     </div>
-  </div>
 
-  {/* Screenshot themes: dark, then light and dark side by side, so neighbours differ (the hero's player is light). */}
-  <ul role="list" class="showcase" aria-label="Web player screens">
-    <li class="main"><BrowserFrame name="now-playing" theme="dark" sizes="(max-width: 700px) 86vw, min(92vw, 1040px)" /></li>
-    <li><BrowserFrame name="search" theme="light" sizes="(max-width: 700px) 86vw, min(45vw, 510px)" /></li>
-    <li><BrowserFrame name="album" theme="dark" sizes="(max-width: 700px) 86vw, min(45vw, 510px)" /></li>
-  </ul>
+    {/* The dark Now Playing's own wash is this section's colour, so it leads. */}
+    <ul role="list" class="showcase" aria-label="Web player screens">
+      <li class="main"><BrowserFrame name="now-playing" theme="dark" sizes="(max-width: 700px) 86vw, min(92vw, 1240px)" /></li>
+      <li><BrowserFrame name="search" theme="light" sizes="(max-width: 700px) 86vw, min(45vw, 610px)" /></li>
+      <li><BrowserFrame name="album" theme="dark" sizes="(max-width: 700px) 86vw, min(45vw, 610px)" /></li>
+    </ul>
 
-  <div class="container">
-    <div class="cards">
-      <div class="card glass access" id="early-access" data-if="signed-out">
+    <div class="desk">
+      <div class="half" id="early-access" data-if="signed-out">
         <h3 data-if="not-open">Get early access</h3>
         <h3 data-if="open">Try it now</h3>
         <p data-if="not-open">Supporting with $5 or more on <a href={LINKS.kofi} target="_blank" rel="noopener">Ko-fi</a> gets you on the list, and smaller donations add up. Enter the email you supported with, and we'll send you a code.</p>
@@ -64,7 +66,7 @@ import { LINKS } from '../../data/site';
         <p class="small" data-if="not-open">Not on the list? <a href="/request">Request access</a>.</p>
       </div>
 
-      <div class="card glass access" data-if="signed-in">
+      <div class="half" data-if="signed-in">
         <h3>You're in</h3>
         <p>Thanks for being here early.</p>
         <a class="button button-primary open" href="/player">
@@ -73,7 +75,7 @@ import { LINKS } from '../../data/site';
         </a>
       </div>
 
-      <div class="card glass month">
+      <div class="half">
         <h3>Monthly goal</h3>
         <GoalBar />
         <DonateLinks />
@@ -84,37 +86,32 @@ import { LINKS } from '../../data/site';
 
 <style>
   .web-player {
-    isolation: isolate;
+    --fill: var(--crimson);
+    --on: #fff;
   }
 
-  .glow {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background:
-      radial-gradient(40% 30% at 30% 30%, var(--glow-purple), transparent 70%),
-      radial-gradient(30% 26% at 78% 55%, var(--glow-cyan), transparent 70%);
-    pointer-events: none;
+  .state {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 22px;
+    font-weight: 600;
   }
 
-  /* A small "on air" dot before the overline. */
-  .live {
-    width: 8px;
-    height: 8px;
+  .state::before {
+    content: '';
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
     background: currentColor;
-    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 22%, transparent);
   }
 
   /* Now Playing large on top, Search and an album side by side under it. */
   .showcase {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: clamp(16px, 2vw, 24px);
-    width: 100%;
-    max-width: calc(1040px + 2 * var(--gutter));
-    margin-inline: auto;
-    padding-inline: var(--gutter);
+    gap: clamp(14px, 1.8vw, 24px);
+    margin-top: clamp(36px, 5vw, 72px);
   }
 
   .showcase .main {
@@ -124,66 +121,63 @@ import { LINKS } from '../../data/site';
   /* Phones and small tablets: one swipeable row that snaps to each window. */
   @media (max-width: 700px) {
     .showcase {
-      grid-template-columns: none;
-      grid-template-rows: none;
-      grid-auto-flow: column;
-      grid-auto-columns: 86vw;
+      display: flex;
+      margin-inline: calc(-1 * var(--gutter));
+      padding-inline: var(--gutter);
       overflow-x: auto;
       overscroll-behavior-x: contain;
-      scroll-snap-type: x mandatory;
       scroll-padding-inline: var(--gutter);
-      padding-bottom: 12px;
-      scrollbar-width: thin;
-      scrollbar-color: var(--glass-border-bright) transparent;
-    }
-
-    .showcase .main {
-      grid-column: auto;
+      scroll-snap-type: x mandatory;
+      scrollbar-width: none;
     }
 
     .showcase li {
+      flex: 0 0 86vw;
       scroll-snap-align: start;
     }
   }
 
-  .cards {
+  /* The way in and the goal: one sheet of paper, ruled down the middle. */
+  .desk {
+    --text: var(--ink);
+    --text-2: #4b3a66;
+    --link: var(--violet);
+    --focus-ring: var(--violet);
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px;
-    max-width: 1040px;
-    margin: clamp(40px, 5vw, 64px) auto 0;
-  }
-
-  .card {
-    padding: clamp(24px, 4vw, 36px);
+    margin-top: clamp(14px, 1.8vw, 24px);
     border-radius: var(--radius-2xl);
+    background: var(--paper);
+    color: var(--text);
   }
 
-  .card h3 {
-    font-size: 1.5rem;
-    letter-spacing: -0.02em;
+  .half {
+    padding: clamp(24px, 3.4vw, 48px);
   }
 
-  .card > p {
+  .half + .half {
+    border-left: 2px solid var(--ink);
+  }
+
+  h3 {
+    font-size: clamp(1.625rem, 1.3rem + 1vw, 2.25rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  .half > p {
     margin-top: 12px;
     color: var(--text-2);
   }
 
-  .access {
-    background:
-      linear-gradient(135deg, rgb(139 92 246 / 0.14), transparent 60%),
-      var(--glass);
-    border-color: var(--glass-border-bright);
-  }
-
-  .access form {
+  form {
     margin-top: 24px;
   }
 
   .row {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 10px;
     margin-top: 8px;
   }
 
@@ -192,32 +186,30 @@ import { LINKS } from '../../data/site';
     min-width: 0;
   }
 
-  .small {
+  .half > .small {
     margin-top: 20px;
-    color: var(--text-2);
-    font-size: 0.9375rem;
   }
 
   .open {
     margin-top: 24px;
-    min-height: 56px;
-    padding-inline: 28px;
-    font-size: 1.0625rem;
   }
 
-  .month :global(.goal) {
+  .half :global(.goal) {
     margin-top: 18px;
   }
 
-  .month :global(.donate) {
-    margin-top: 24px;
-    padding-top: 22px;
-    border-top: 1px solid var(--glass-border);
+  .half :global(.donate) {
+    margin-top: 26px;
   }
 
   @media (max-width: 860px) {
-    .cards {
+    .desk {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .half + .half {
+      border-top: 2px solid var(--ink);
+      border-left: 0;
     }
   }
 

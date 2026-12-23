@@ -1,0 +1,68 @@
+---
+/**
+ * A line that lights up word by word as it scrolls into view, the way Stash shows word-synced lyrics.
+ *
+ * It's a CSS scroll-driven animation (no script): the line is its own view timeline, and each word brightens over
+ * its share of it. A browser without scroll timelines, or a visitor who asks for reduced motion, sees every word lit.
+ * The dim words are still there to read, and a screen reader just reads the line.
+ */
+interface Props {
+  text: string;
+  /** The element to draw: a heading by default. */
+  as?: 'h2' | 'p' | 'span';
+  id?: string;
+  class?: string;
+}
+
+const { text, as: Tag = 'h2', id, class: className } = Astro.props;
+const words = text.split(' ');
+---
+
+<Tag id={id} class:list={['lyric', className]} style={`--words: ${words.length}`}>
+  {words.map((word, index) => <><span class="word" style={`--at: ${index}`}>{word}</span>{' '}</>)}
+</Tag>
+
+<style>
+  .lyric {
+    max-width: 14ch;
+    font-family: var(--font-display);
+    font-size: clamp(2.5rem, 1rem + 5.6vw, 6.25rem);
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    line-height: 0.98;
+    text-wrap: balance;
+  }
+
+  .word {
+    display: inline-block;
+  }
+
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .lyric {
+        view-timeline: --lyric block;
+      }
+
+      .word {
+        /* Longhands, not `animation`: the minifier folds the timeline into the shorthand, where no browser reads it. */
+        animation-name: light;
+        animation-duration: 1s;
+        animation-timing-function: linear;
+        animation-fill-mode: both;
+        animation-timeline: --lyric;
+        /* The first word lights just after the line comes in, and the last by the time it's mid-screen. */
+        animation-range: cover calc(12% + var(--at) * 24% / var(--words)) cover calc(17% + var(--at) * 24% / var(--words));
+      }
+    }
+  }
+
+  @keyframes light {
+    from {
+      opacity: 0.22;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+</style>

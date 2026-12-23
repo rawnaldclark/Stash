@@ -6,27 +6,27 @@ import { LINKS } from '../../data/site';
 
 <div class="donate">
   <div class="person">
-    <a class="face" href={LINKS.githubRawn} aria-label="rawn on GitHub"><img src="/people/rawn.jpg" width="36" height="36" alt="" /></a>
+    <a class="face" href={LINKS.githubRawn} aria-label="rawn on GitHub"><img src="/people/rawn.jpg" width="44" height="44" alt="" /></a>
     <ul role="list" class="links">
       <li>
-        <a class="button button-small kofi" href={LINKS.kofi}><Icon name="kofi" size="18px" />Ko-fi</a>
+        <a class="button button-secondary button-small" href={LINKS.kofi}><Icon name="kofi" size="18px" />Ko-fi</a>
       </li>
       <li>
-        <a class="button button-small paypal" href={LINKS.paypalRawn}><Icon name="paypal" size="18px" />PayPal</a>
+        <a class="button button-secondary button-small" href={LINKS.paypalRawn}><Icon name="paypal" size="18px" />PayPal</a>
       </li>
       <li>
-        <a class="button button-small sponsors" href={LINKS.sponsors}><Icon name="github-sponsors" size="18px" />Sponsors</a>
+        <a class="button button-secondary button-small" href={LINKS.sponsors}><Icon name="github-sponsors" size="18px" />Sponsors</a>
       </li>
       <li>
-        <a class="button button-small sponsors" href={LINKS.upi} title="For supporters in India">UPI (India)</a>
+        <a class="button button-secondary button-small" href={LINKS.upi} title="For supporters in India">UPI (India)</a>
       </li>
     </ul>
   </div>
   <div class="person">
-    <a class="face" href={LINKS.githubEvo} aria-label="Evo on GitHub"><img src="/people/evo.jpg" width="36" height="36" alt="" /></a>
+    <a class="face" href={LINKS.githubEvo} aria-label="Evo on GitHub"><img src="/people/evo.jpg" width="44" height="44" alt="" /></a>
     <ul role="list" class="links">
       <li>
-        <a class="button button-small paypal" href={LINKS.paypalEvo}><Icon name="paypal" size="18px" />PayPal</a>
+        <a class="button button-secondary button-small" href={LINKS.paypalEvo}><Icon name="paypal" size="18px" />PayPal</a>
       </li>
     </ul>
   </div>
@@ -51,43 +51,15 @@ import { LINKS } from '../../data/site';
 
   .face img {
     display: block;
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
-    box-shadow: 0 0 0 2px var(--glass-border-bright);
   }
 
   .links {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-  }
-
-  .kofi {
-    background: #72a4f2; /* Ko-fi blue, as on the home page */
-    color: #0b1a33;
-  }
-
-  .sponsors {
-    background: var(--glass);
-    border-color: var(--glass-border-bright);
-    color: var(--text);
-  }
-
-  .sponsors :global(.icon) {
-    color: #db61a2; /* GitHub Sponsors pink */
-  }
-
-  .paypal {
-    background: #00457c; /* PayPal blue, as in the README badge */
-    color: #fff;
-  }
-
-  .kofi:hover,
-  .sponsors:hover,
-  .paypal:hover {
-    transform: translateY(-1px);
-    filter: brightness(1.08);
+    gap: 8px;
   }
 
   .who {
