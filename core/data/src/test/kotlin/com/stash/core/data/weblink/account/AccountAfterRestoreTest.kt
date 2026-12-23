@@ -10,6 +10,8 @@ import com.stash.core.data.weblink.merge.LikeOrigins.STASH
 import com.stash.core.data.weblink.mirror.FakeMirrorLibrary
 import com.stash.core.data.weblink.mirror.FirstMergeChoice
 import com.stash.core.data.weblink.mirror.InMemoryMirrorStore
+import com.stash.core.data.weblink.mirror.LocalPlaylist
+import com.stash.core.data.weblink.mirror.MirrorLibrary
 import com.stash.core.data.weblink.mirror.MirrorOp
 import com.stash.core.data.weblink.mirror.MirrorRun
 import com.stash.core.data.weblink.mirror.song
@@ -44,6 +46,34 @@ class AccountAfterRestoreTest {
     }
 
     // ------------------------------------------------------------------------------------------------ playlists
+
+    @Test fun `a restore landing while a sync reads the library for the account's settings leaves the settings alone`() = runTest {
+        var restore: (() -> Unit)? = null
+        val lib = FakeMirrorLibrary()
+        val watched = object : MirrorLibrary by lib {
+            override suspend fun playlists(): List<LocalPlaylist> {
+                restore?.let {
+                    restore = null
+                    it()
+                }
+                return lib.playlists()
+            }
+        }
+        val phone = phones.Phone("Pixel 7", watched, InMemoryMirrorStore())
+        lib.addPlaylist("Late night", listOf(song("Gooey")))
+        phone.creates()
+        val space = phones.server.spaces.getValue(phone.spaceId)
+        val before = space.config
+
+        // Right before the run reads which playlists here the account doesn't have yet: it finds the backup's, by numbers of its own.
+        restore = {
+            lib.restore(mapOf(7L to FakeMirrorLibrary.Pl("Gym", listOf(song("Harder")))))
+            phone.records.swapped = true
+        }
+        assertThat(phone.sync()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(restore).isNull()
+        assertThat(space.config).isEqualTo(before)
+    }
 
     @Test fun `two playlists of one name with the same songs each stay the one they were to a computer after a restore`() = runTest {
         bothSignedIn()
