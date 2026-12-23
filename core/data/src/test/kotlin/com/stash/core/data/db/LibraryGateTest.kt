@@ -299,4 +299,15 @@ class LibraryGateTest {
         val alone = file.copyTo(File(tmp.root, "alone.db"))
         atNextStart(alone) { assertThat(it.songs()).containsExactly("one") }
     }
+
+    /** Android's own handler deletes a library it finds damaged, and here Stash only looks at the one the listener still has. */
+    @Test fun `a damaged library with something left beside it is still there afterwards`() = runBlocking<Unit> {
+        file.writeBytes(ByteArray(8_192) { 7 })
+        File(file.path + "-wal").writeBytes(ByteArray(4_096) { 7 })
+        val gate = LibraryGate(transactionsMs = 1_000, readsMs = 0, closingMs = 300)
+
+        ending { gate.close(open(File(tmp.root, "another.db"), gate), file) } // whether it says so or not
+
+        assertThat(file.length()).isEqualTo(8_192L)
+    }
 }

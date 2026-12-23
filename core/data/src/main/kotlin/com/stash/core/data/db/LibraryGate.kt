@@ -34,8 +34,11 @@ class LibraryGate internal constructor(
     private val closingMs: Long,
 ) : SupportSQLiteOpenHelper.Factory {
 
-    /** Half a minute for the longest transaction there is, a sync's playlist of many thousand songs on a slow phone. */
-    @Inject constructor() : this(transactionsMs = 30_000L, readsMs = 500L, closingMs = 10_000L)
+    /**
+     * Half a minute for the longest transaction there is, a sync's playlist of many thousand songs on a slow phone; three seconds
+     * for a read of a whole library of 66,000 songs, which would end in an error nobody catches if Room closed under it.
+     */
+    @Inject constructor() : this(transactionsMs = 30_000L, readsMs = 3_000L, closingMs = 10_000L)
 
     /** In here and not static: a test makes its own. */
     private var shut = false
