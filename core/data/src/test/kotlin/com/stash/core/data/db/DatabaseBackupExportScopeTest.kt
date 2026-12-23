@@ -355,7 +355,7 @@ class DatabaseBackupExportScopeTest {
 
     private val loginStores = listOf(
         "qbdlx_creds", "auth_tokens", "lastfm_session", "listenbrainz", "tidal_install_pass", "owed_tag_lookups", "like_mirror",
-        "playback_state",
+        "playback_state", "art_backfill_schedule",
     )
 
     @Test fun `a settings backup never carries a login file, the Qobuz one included`() = runTest {

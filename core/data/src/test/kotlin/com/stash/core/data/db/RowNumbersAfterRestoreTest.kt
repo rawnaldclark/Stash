@@ -2,6 +2,8 @@ package com.stash.core.data.db
 
 import android.content.Context
 import android.net.Uri
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
@@ -12,7 +14,14 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.madeforyou.SavedPick
 import com.stash.core.data.madeforyou.SavedPlaylist
 import com.stash.core.data.madeforyou.SavedPlaylists
+import com.stash.core.data.repository.MusicRepositoryImpl
+import com.stash.core.data.sync.DownloadJobRegistry
+import com.stash.core.data.sync.workers.ArtBackfillSchedule
+import com.stash.core.data.sync.workers.artBackfillScheduleDataStore
+import com.stash.core.data.weblibrary.WebLibraryPickerPrefs
+import com.stash.core.data.weblibrary.WebLibraryPickerPrefs.Remembered
 import com.stash.core.model.MusicSource
+import io.mockk.mockk
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -84,6 +93,27 @@ class RowNumbersAfterRestoreTest {
         DatabaseBackupManager(app, live).importDatabase(Uri.fromFile(zip), BackupImportScope.LIBRARY_REPLACE).getOrThrow()
     }
 
+    private fun repository(app: Context, library: StashDatabase) = MusicRepositoryImpl(
+        context = app,
+        trackDao = library.trackDao(),
+        playlistDao = library.playlistDao(),
+        syncHistoryDao = mockk(relaxed = true),
+        downloadQueueDao = mockk(relaxed = true),
+        discoveryQueueDao = mockk(relaxed = true),
+        blocklistGuard = mockk(relaxed = true),
+        trackMatcher = mockk(relaxed = true),
+        stashMixRecipeDao = mockk(relaxed = true),
+        downloadNetworkPreference = mockk(relaxed = true),
+        streamingPreference = mockk(relaxed = true),
+        libraryScopePreference = mockk(relaxed = true),
+        localFileOps = mockk(relaxed = true),
+        syncPreferencesManager = mockk(relaxed = true),
+        singleTrackDownloadEnqueuer = mockk(relaxed = true),
+        lastFmRecommendationSource = mockk(relaxed = true),
+        sharedMixDao = library.sharedMixDao(),
+        downloadJobs = DownloadJobRegistry(),
+    )
+
     @Test fun `a restored playlist never opens as the one made for the listener before it`() = runBlocking<Unit> {
         val first = AppStart(phone)
         SavedPlaylists(first).put(rainy)
@@ -107,15 +137,85 @@ class RowNumbersAfterRestoreTest {
         assertThat(File(phone.filesDir, "made_for_you").exists()).isFalse()
     }
 
+    @Test fun `a playlist delete that a restore cut short deletes nothing of the restored library`() = runBlocking<Unit> {
+        val first = AppStart(phone)
+        val live = library().playlistOne("Old", "Teardrop")
+        repository(first, live).recordDeleteStarted(1L, alsoBlacklist = false)
+        restore(first, live)
+        repository(first, live).recordDeleteStarted(1L, alsoBlacklist = true) // a journal opened only now, by the app that restored
+
+        val restored = library()
+        val app = repository(AppStart(phone), restored)
+        assertThat(app.finishInterruptedPlaylistDeletes()).isEqualTo(0)
+        assertThat(restored.playlistDao().getPlaylistWithTracks(1L)!!.tracks.map { it.title }).containsExactly("Our wedding song")
+        assertThat(phone.getSharedPreferences("playlist_deletes", Context.MODE_PRIVATE).all).isEmpty()
+
+        // A delete of its own that is cut short is finished by the next start, as ever
+        app.recordDeleteStarted(1L, alsoBlacklist = false)
+        assertThat(repository(AppStart(phone), restored).finishInterruptedPlaylistDeletes()).isEqualTo(1)
+        assertThat(restored.playlistDao().getById(1L)).isNull()
+    }
+
+    @Test fun `Send to browser starts with every playlist of the restored library ticked`() = runBlocking<Unit> {
+        val first = AppStart(phone)
+        WebLibraryPickerPrefs(first).save(Remembered(likes = false, unticked = setOf(1L)))
+        assertThat(WebLibraryPickerPrefs(AppStart(phone)).load()).isEqualTo(Remembered(likes = false, unticked = setOf(1L)))
+
+        restore(first)
+        WebLibraryPickerPrefs(first).save(Remembered(likes = false, unticked = setOf(1L, 2L)))
+
+        val picker = WebLibraryPickerPrefs(AppStart(phone))
+        assertThat(picker.load()).isEqualTo(Remembered(likes = false)) // the choices that aren't about rows stay
+        picker.save(Remembered(unticked = setOf(3L)))
+        assertThat(WebLibraryPickerPrefs(AppStart(phone)).load()).isEqualTo(Remembered(unticked = setOf(3L)))
+        assertThat(phone.getSharedPreferences("web_library_picker", Context.MODE_PRIVATE).all).doesNotContainKey("unticked_playlists")
+    }
+
+    @Test fun `a restored library's songs count as new for their covers`() = runBlocking<Unit> {
+        val first = AppStart(phone)
+        try {
+            ArtBackfillSchedule(first).recordRun(startedAtMs = 1_000L, newestCandidateId = 900L)
+            assertThat(ArtBackfillSchedule(AppStart(phone)).read()).isEqualTo(ArtBackfillSchedule.State(1_000L, 900L))
+
+            restore(first)
+            ArtBackfillSchedule(first).recordRun(startedAtMs = 2_000L, newestCandidateId = 901L)
+
+            val schedule = ArtBackfillSchedule(AppStart(phone))
+            assertThat(schedule.read()).isEqualTo(ArtBackfillSchedule.State(0L, 0L))
+            schedule.recordRun(startedAtMs = 3_000L, newestCandidateId = 5L)
+            assertThat(ArtBackfillSchedule(AppStart(phone)).read()).isEqualTo(ArtBackfillSchedule.State(3_000L, 5L))
+        } finally {
+            phone.artBackfillScheduleDataStore.edit { it.clear() } // one per process, so it would outlive this test
+        }
+    }
+
     @Test fun `the update loses nothing on a phone that had restored before, and the next restore lets go of it`() = runBlocking<Unit> {
         // As 0.9.128 left it, which counted its restores and named nothing by them
         restoredBeforeTheUpdate(phone, times = 1)
         SavedPlaylists(File(phone.filesDir, "made_for_you")).put(rainy)
+        phone.getSharedPreferences("web_library_picker", Context.MODE_PRIVATE).edit().putString("unticked_playlists", "1,3").commit()
+        phone.getSharedPreferences("playlist_deletes", Context.MODE_PRIVATE).edit().putBoolean("1", false).commit()
+        try {
+            phone.artBackfillScheduleDataStore.edit {
+                it.clear()
+                it[longPreferencesKey("last_run_at")] = 1_000L
+                it[longPreferencesKey("watermark_id")] = 900L
+            }
 
-        val updated = AppStart(phone)
-        assertThat(SavedPlaylists(updated).get(1L)).isEqualTo(rainy)
+            val updated = AppStart(phone)
+            val live = library().playlistOne("Deleted when the app died", "Teardrop")
+            assertThat(SavedPlaylists(updated).get(1L)).isEqualTo(rainy)
+            assertThat(WebLibraryPickerPrefs(updated).load().unticked).containsExactly(1L, 3L)
+            assertThat(ArtBackfillSchedule(updated).read()).isEqualTo(ArtBackfillSchedule.State(1_000L, 900L))
+            assertThat(repository(updated, live).finishInterruptedPlaylistDeletes()).isEqualTo(1)
 
-        restore(updated)
-        assertThat(SavedPlaylists(AppStart(phone)).get(1L)).isNull()
+            restore(updated, live)
+            val next = AppStart(phone)
+            assertThat(SavedPlaylists(next).get(1L)).isNull()
+            assertThat(WebLibraryPickerPrefs(next).load().unticked).isEmpty()
+            assertThat(ArtBackfillSchedule(next).read()).isEqualTo(ArtBackfillSchedule.State(0L, 0L))
+        } finally {
+            phone.artBackfillScheduleDataStore.edit { it.clear() }
+        }
     }
 }

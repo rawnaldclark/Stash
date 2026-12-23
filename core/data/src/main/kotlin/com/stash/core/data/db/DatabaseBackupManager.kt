@@ -69,10 +69,10 @@ private const val COMMUNITY_KEY_FILE = "community_preference.preferences_pb"
  *
  * And those that know songs and playlists by this library's row numbers, which are others in any other library:
  * `owed_tag_lookups`, the songs still owed a catalogue lookup; `like_mirror`, the likes on their way to Spotify, YouTube Music
- * and Last.fm; and `playback_state`, the song and the queue that were playing last. Put back, the likes would like and un-like
- * other songs in the listener's own accounts, and the paused bar and Resume would show and play other songs. That the last two
- * are bound to their library ([LibraryBoundStore]) doesn't help here: a restore of the settings alone keeps the library, so none
- * is counted.
+ * and Last.fm; `playback_state`, the song and the queue that were playing last; and `art_backfill_schedule`, the newest song
+ * whose cover was looked for. Put back, the likes would like and un-like other songs in the listener's own accounts, the paused
+ * bar and Resume would show and play other songs, and new songs could wait hours for their covers. That the last three are bound
+ * to their library ([LibraryBoundStore]) doesn't help here: a restore of the settings alone keeps the library, so none is counted.
  *
  * And every other file that holds a sign-in: `qbdlx_creds` (the Qobuz token, its app secret and
  * the account's email, which sat in a backup in plain text), `auth_tokens` (the Spotify,
@@ -97,6 +97,7 @@ private val NEVER_BACKED_UP = listOf(
     "owed_tag_lookups.preferences_pb",
     "like_mirror.preferences_pb",
     "playback_state.preferences_pb",
+    "art_backfill_schedule.preferences_pb",
 )
 
 /** The same list, for the test that keeps `data_extraction_rules.xml` in step with it. */
