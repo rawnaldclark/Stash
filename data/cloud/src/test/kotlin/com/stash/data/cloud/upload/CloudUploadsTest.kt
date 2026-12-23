@@ -13,8 +13,10 @@ import com.stash.core.data.db.entity.CloudUploadState
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.model.MusicSource
 import com.stash.data.cloud.CloudConfig
+import com.stash.data.cloud.noSignIns
 import com.stash.data.cloud.provider.gdrive.GoogleDriveProvider
 import com.stash.data.cloud.provider.gdrive.driveFolderRow
+import com.stash.data.cloud.unrestoredLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -59,22 +61,35 @@ class CloudUploadsTest {
         override val wifiOnly: Flow<Boolean> = flowOf(true)
     }
 
+    /** For the tests that aren't about restores ([UploadsAfterRestoreTest] uses the real ones). */
     class MemorySettings : CloudUploadSettings, DriveFolderCache by MemoryFolderCache() {
         override val backupAccountId = MutableStateFlow<Long?>(null)
-        override suspend fun setBackupAccount(accountId: Long?) { backupAccountId.value = accountId }
+        override suspend fun setBackupAccount(account: CloudAccountEntity?) { backupAccountId.value = account?.id }
         override val saveAccountId = MutableStateFlow<Long?>(null)
-        override suspend fun setSaveAccount(accountId: Long?) { saveAccountId.value = accountId }
+        override suspend fun setSaveAccount(account: CloudAccountEntity?) { saveAccountId.value = account?.id }
         override val fullAccounts = MutableStateFlow<Set<Long>>(emptySet())
         override suspend fun setDriveFull(accountId: Long, full: Boolean) {
             fullAccounts.value = if (full) fullAccounts.value + accountId else fullAccounts.value - accountId
         }
+        override suspend fun kept() = KeptChoices(
+            backupAccountId.value?.let { KeptAccount(it, null) }, saveAccountId.value?.let { KeptAccount(it, null) }, library = 0,
+        )
+        override suspend fun settle(backup: CloudAccountEntity?, save: CloudAccountEntity?, restoredAt: Long?) {
+            setBackupAccount(backup)
+            setSaveAccount(save)
+            if (restoredAt != null) this.restoredAt.value = restoredAt
+        }
+        override val restoredAt = MutableStateFlow<Long?>(null)
     }
 
     @Before fun setUp() = runTest {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), StashDatabase::class.java)
             .allowMainThreadQueries().build()
         dao = db.cloudDao()
-        uploads = CloudUploads(dao, settings, runner, CloudConfig("", "", "com.stash.app", googleDriveEnabled = true))
+        uploads = CloudUploads(
+            dao, settings, runner, CloudConfig("", "", "com.stash.app", googleDriveEnabled = true),
+            UploadsAfterRestore(dao, settings, unrestoredLibrary()), MemoryAudioFiles(), noSignIns(),
+        )
         account = dao.insertAccount(CloudAccountEntity(provider = "gdrive", remoteId = "p", displayName = "Ron", connectedAt = 0))
     }
 
@@ -697,7 +712,7 @@ class CloudUploadsTest {
         val waiting = track("waiting")
         // As the Pixel 5 had them: backup on, both counted as existing, though the first had been
         // relinked to its copy in this Drive by the reconnect's scan.
-        settings.setBackupAccount(account)
+        settings.backupAccountId.value = account
         dao.putUpload(CloudUploadEntity(linked, account, CloudUploadState.EXISTING.name, CloudUploadOrigin.BACKUP.name, 1, 1))
         dao.putUpload(CloudUploadEntity(waiting, account, CloudUploadState.EXISTING.name, CloudUploadOrigin.BACKUP.name, 1, 1))
         val folder = dao.driveFolderRow(account, GoogleDriveProvider.UPLOADS_ITEM_ID, 1)

@@ -3,8 +3,10 @@ package com.stash.data.cloud.provider.gdrive
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.auth.model.ServiceToken
 import com.stash.core.model.CloudProvider
+import com.stash.data.cloud.accountsOf
 import com.stash.data.cloud.auth.CloudTokenManager
 import com.stash.data.cloud.provider.CloudAuthRequiredException
+import com.stash.data.cloud.unrestoredLibrary
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -20,6 +22,7 @@ class GoogleDriveAuthAccountsTest {
     private fun tokens(several: Boolean) = CloudTokenManager(
         store,
         mapOf(CloudProvider.GOOGLE_DRIVE to GoogleDriveAuth(authorizer, FakeDrive().client, severalAccounts = { several })),
+        accountsOf(CloudProvider.GOOGLE_DRIVE), unrestoredLibrary(),
     ).apply { nowSeconds = { 1_000 } }
 
     private val key = CloudTokenManager.keyFor(CloudProvider.GOOGLE_DRIVE, 2)
