@@ -10,6 +10,8 @@ android {
             // needed so android.util.Log calls inside production code don't
             // throw "not mocked" in JVM unit tests.
             isReturnDefaultValues = true
+            // Robolectric (a page over a real Room database, MadeForYouAfterRestoreTest) boots on the merged resources.
+            isIncludeAndroidResources = true
         }
     }
 }
@@ -39,4 +41,8 @@ dependencies {
     testImplementation("org.mockito:mockito-core:5.14.2")
     testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
     testImplementation("io.mockk:mockk:1.13.8") // same version core/data uses
+    // A page over a real Room database, as core/data's tests run it: MadeForYouAfterRestoreTest.
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.room.runtime)
 }
