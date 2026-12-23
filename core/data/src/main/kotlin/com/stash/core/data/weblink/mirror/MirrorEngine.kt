@@ -829,19 +829,20 @@ class MirrorEngine internal constructor(
     }
 
     /**
-     * What this phone's diff carries: [mirrorLikes], and the songs that stay liked in the space ([MirrorRecord.keptLikes]) while
-     * nothing here holds them, as liked with their base record's origins (nothing goes for them).
+     * The songs that stay liked in the space ([MirrorRecord.keptLikes]) while nothing here holds them and the space likes them, as
+     * liked with their base record's origins (nothing goes for them).
      */
-    private fun carriedLikes(c: Ctx, all: List<LikedSong<WireSong>>): List<LikedSong<WireSong>> {
-        val carried = mirrorLikes(c, all)
-        if (c.r.keptLikes.isEmpty()) return carried
+    private fun stillKept(c: Ctx, all: List<LikedSong<WireSong>>): List<LikedSong<WireSong>> {
+        if (c.r.keptLikes.isEmpty()) return emptyList()
         val here = SongIndex.of(all.map { it.s to true })
         val base = baseIndex(c)
-        val kept = c.r.keptLikes.mapNotNull { s ->
+        return c.r.keptLikes.mapNotNull { s ->
             if (here.has(s)) null else base.find(s)?.takeIf { it.on }?.let { b -> LikedSong(s, external = true, likedOn = b.likedOn) }
         }
-        return carried + kept
     }
+
+    /** What this phone's diff carries: [mirrorLikes], and the songs that stay liked in the space ([stillKept]). */
+    private fun carriedLikes(c: Ctx, all: List<LikedSong<WireSong>>): List<LikedSong<WireSong>> = mirrorLikes(c, all) + stillKept(c, all)
 
     /**
      * Songs this phone changed (likes) since the base and hasn't sent: a remote op read in the same run doesn't undo them. What the
@@ -2294,13 +2295,9 @@ class MirrorEngine internal constructor(
         val likesUnknown = c.info.account != null && c.includeExternal == null
         if (joinedNow(c, Kind.LIKES) && cfg.likes.dir.phoneSends && !likesUnknown) {
             val all = lib.likes()
-            // Kept in the space while nothing here holds them: only while that is still so, and the space likes them.
-            if (r.keptLikes.isNotEmpty()) {
-                val here = SongIndex.of(all.map { it.s to true })
-                val base = baseIndex(c)
-                r.keptLikes = r.keptLikes.filter { !here.has(it) && base.find(it)?.on == true }
-            }
-            val liked = carriedLikes(c, all)
+            val kept = stillKept(c, all)
+            r.keptLikes = kept.map { it.s }
+            val liked = mirrorLikes(c, all) + kept
             pruneWithdrawn(c)
             val carried = SongIndex.of(liked.map { it.s to true })
             // Imported likes left out because the switch is off: the unlikes among the ops take them out of the account.
