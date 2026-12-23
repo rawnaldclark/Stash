@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.data.weblink.FakeSyncServer
 import com.stash.core.data.weblink.InMemoryWebLinkStore
+import com.stash.core.data.weblink.LogEntry
 import com.stash.core.data.weblink.SyncCrypto
 import com.stash.core.data.weblink.WebLinkRepository
 import com.stash.core.data.weblink.handoff.WireSong
@@ -18,6 +19,7 @@ import com.stash.core.data.weblink.mirror.MirrorRun
 import com.stash.core.data.weblink.mirror.MirrorWire
 import com.stash.core.data.weblink.mirror.SpaceView
 import com.stash.core.data.weblink.mirror.song
+import com.stash.core.model.weblink.Hlc
 import java.util.Random
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -663,7 +665,56 @@ class AccountListedLikesTest {
         assertThat(b.said().count { !it.on }).isEqualTo(MirrorEngine.MASS_REMOVALS_MIN)
     }
 
+    // ------------------------------------------------- a heart from elsewhere, and this phone's own list, before one run
+
+    @Test fun `a heart the other phone gives while this phone's Spotify sync brings the song arrives here and stays there`() = runTest {
+        aCreates(); b.signsIn(); rounds()
+        a.hearted("S"); a.sync()
+        b.onSpotify("S")
+        rounds()
+        assertThat(a.lib.originsOf("S")).contains(STASH)
+        assertThat(b.lib.originsOf("S")).containsExactly(STASH, SPOTIFY)
+        assertThat(a.account()["S"]).containsExactly(STASH, SPOTIFY)
+    }
+
+    @Test fun `a heart the other phone gives while the song leaves this phone's Spotify list stays`() = runTest {
+        a.onSpotify("S"); aCreates(); b.onSpotify("S"); b.signsIn(); rounds()
+        a.both("S"); a.sync()
+        b.gone("S")
+        rounds()
+        assertThat(a.lib.originsOf("S")).contains(STASH)
+        assertThat(b.lib.originsOf("S")).contains(STASH)
+        assertThat(a.account()["S"]).contains(STASH)
+    }
+
+    @Test fun `a heart given in a browser while this phone's Spotify sync brings the song arrives here and stays`() = runTest {
+        aCreates(); a.sync()
+        val sp = a.store.space()!!
+        val space = server.spaces.getValue(sp.spaceId)
+        val heart = MirrorOp.Like(song("S"), true, Hlc(server.serverNow + 5, 0, BROWSER), listOf(STASH))
+        val env = SyncCrypto.seal(
+            SyncCrypto.dataKey(sp.keyFor(space.epoch)!!, sp.spaceId), sp.spaceId, space.epoch, SyncCrypto.Place.LOG,
+            MirrorWire.opsJson(BROWSER, listOf(heart)),
+        )
+        space.log += LogEntry(++space.head, BROWSER, ++server.serverNow, env)
+        a.onSpotify("S")
+        a.sync(); a.sync()
+        assertThat(a.lib.originsOf("S")).containsExactly(STASH, SPOTIFY)
+        assertThat(a.account()["S"]).containsExactly(STASH, SPOTIFY)
+    }
+
+    /** What this phone did itself still wins over what it reads in the same run. */
+    @Test fun `a heart taken off here is not given back by the other phone's older one`() = runTest {
+        a.hearted("S"); aCreates(); b.signsIn(); rounds()
+        a.both("S"); a.sync()
+        b.gone("S")
+        rounds()
+        assertThat(b.lib.originsOf("S")).isNull()
+        assertThat(a.lib.originsOf("S")).doesNotContain(STASH)
+    }
+
     private companion object {
+        const val BROWSER = "d_web00000"
         const val NAME = "listener_one"
         const val PASSWORD = "correct horse battery staple"
         const val STASH = "stash"

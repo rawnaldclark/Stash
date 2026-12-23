@@ -894,8 +894,9 @@ class MirrorEngine internal constructor(
 
     /**
      * Songs this phone changed (likes) since the base and hasn't sent: a remote op read in the same run doesn't undo them. What the
-     * library here holds of a song is its Stash like, so a change is one of liked or not, or of the heart: a song whose service
-     * origins alone moved (a Spotify sync added it to its list) still takes a remote heart or unlike in the same run.
+     * library here holds of a song is its Stash like, so a change is one of the heart alone: a song whose service origins moved
+     * (a Spotify sync added it to its list or took it off, new to the base or not) still takes a remote heart or unlike in the
+     * same run.
      */
     private suspend fun pendingLikes(c: Ctx): SongIndex<Boolean>? {
         if (!joinedNow(c, Kind.LIKES) || !c.cfg.likes.dir.phoneSends) return null
@@ -903,7 +904,7 @@ class MirrorEngine internal constructor(
         val diff = LikesMerge.diff(likeRecs(c.r), carriedLikes(c, lib.likes()), Hlc(0, 0, c.me), owns(), places, resendFn(c))
         val changed = diff.filter { op ->
             val b = places.find(op.s)?.let { c.r.baseLikes[it] }
-            b == null || b.on != op.on || LikeOrigins.hearted(b.likedOn) != LikeOrigins.hearted(op.likedOn)
+            (b != null && b.on && LikeOrigins.hearted(b.likedOn)) != (op.on && LikeOrigins.hearted(op.likedOn))
         }
         return SongIndex.of(changed.map { it.s to true })
     }

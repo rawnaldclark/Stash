@@ -77,7 +77,10 @@ interface MirrorLibrary {
      */
     suspend fun likes(): List<LikedSong<WireSong>>
 
-    /** The services whose Liked Songs list this phone syncs (`spotify`, `youtube`, `soundcloud`): with `stash`, the origins it decides (`owns`). */
+    /**
+     * The services whose Liked Songs list this phone syncs (`spotify`, `youtube`, `soundcloud`): with `stash`, the origins it
+     * decides (`owns`), a service only for the likes its list here has held ([BaseLike.listed]).
+     */
     suspend fun likeServices(): Set<String>
 
     /**
