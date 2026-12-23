@@ -368,6 +368,8 @@ const SONG = Math.ceil(word * BEAT + 5);
   /* ---------- The lyrics ---------- */
 
   .verse {
+    /* Over the record, which is positioned: their boxes share its corners. */
+    position: relative;
     /* The record's middle is on the window's right edge. */
     margin-left: calc(-0.5 * var(--disc));
     font-family: var(--font-display);
