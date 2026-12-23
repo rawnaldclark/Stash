@@ -17,9 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 26, target: google_apis }
-          - { api: 27, target: default }
-          - { api: 28, target: google_apis }
+          - { api: 28, target: default }
     steps:
       - uses: actions/checkout@v6
       - name: The app

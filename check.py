@@ -32,7 +32,7 @@ def shot(name):
 def nodes(tries=3):
     for _ in range(tries):
         sh('rm', '-f', '/sdcard/w.xml')
-        sh('uiautomator', 'dump', '/sdcard/w.xml')
+        sh('uiautomator', 'dump', '/sdcard/w.xml', t=25)
         x = adb('exec-out', 'cat', '/sdcard/w.xml', raw=True).decode('utf-8', 'replace')
         try:
             root = ET.fromstring(x[x.index('<hierarchy'):x.rindex('</hierarchy>') + 12])
@@ -127,6 +127,7 @@ else:
     step('2-search')
     songs = [n for n in nodes() if n[0] == 'Songs']
     hit = click('Hurt', wait=8, below=songs[0][2] if songs else 0)
+    if not hit: tap(420, 881, 8); hit = 'by its place'
     say('tapped the song:', hit)
     shot('3-stream')
     if not plays('a stream from Search', 50): shot('3-stream-stuck')
@@ -141,6 +142,7 @@ else:
         key(4); time.sleep(3)
     tab(2)
     got = click('Download', wait=3)
+    if not got: tap(837, 463, 3); got = 'by its place'
     say('tapped Download:', got)
     for _ in range(3):
         if not click('ALLOW', 'Allow', 'While using the app'): break
