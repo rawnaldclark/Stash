@@ -22,6 +22,7 @@ import com.stash.core.data.weblink.mirror.FakeMirrorLibrary
 import com.stash.core.data.weblink.mirror.FirstMergeChoice
 import com.stash.core.data.weblink.mirror.InMemoryMirrorStore
 import com.stash.core.data.weblink.mirror.Kind
+import com.stash.core.data.weblink.mirror.MirrorChange
 import com.stash.core.data.weblink.mirror.MirrorEngine
 import com.stash.core.data.weblink.mirror.MirrorOp
 import com.stash.core.data.weblink.mirror.MirrorRun
@@ -625,6 +626,96 @@ class AccountRepositoryTest {
         assertThat(a.sync()).isEqualTo(MirrorRun.Done)
         b.sync()
         assertThat(b.lib.shown()).containsExactlyElementsIn(threeAsTheyWere.toList() + ("Gym" to listOf("Harder")))
+    }
+
+    /** A restore with Replace on this phone, whose app goes on running: [backup]'s playlists, by the numbers they have there. */
+    private fun Phone.restored(vararg backup: Pair<Long, FakeMirrorLibrary.Pl>) {
+        lib.restore(backup.toMap())
+        records.swapped = true
+    }
+
+    /** This phone's engine with [api] for the server. */
+    private fun Phone.engineOn(api: SyncApi) = MirrorEngine(api, store, repo, records, lib, { clock }, { "m_underway00000000" })
+
+    private fun gym() = FakeMirrorLibrary.Pl("Gym", listOf(song("Harder")))
+
+    @Test fun `a run under way when a restore swaps the library writes nothing into the restored one`() = runTest {
+        val (late, morning) = threeOnBoth()
+        // On the other phone a song came to "Late night", and "Morning" was deleted on every device.
+        val there = b.lib.playlists.entries.associate { (id, p) -> p.name to id }
+        b.lib.playlists.getValue(there.getValue("Late night")).items += song("Safe")
+        b.engine.beforeDelete(there.getValue("Morning"), everywhere = true)
+        b.lib.playlists.remove(there.getValue("Morning"))
+        assertThat(b.sync()).isEqualTo(MirrorRun.Done)
+        val busy = object : SyncApi by server {
+            override suspend fun logAfter(auth: DeviceAuth, spaceId: String, seq: Long) = server.logAfter(auth, spaceId, seq).also {
+                a.restored(late to gym(), morning to FakeMirrorLibrary.Pl("Wedding", listOf(song("First dance"))))
+            }
+        }
+        assertThat(a.engineOn(busy).sync()).isInstanceOf(MirrorRun.Retry::class.java)
+        val restored = listOf("Gym" to listOf("Harder"), "Wedding" to listOf("First dance"))
+        assertThat(a.lib.shown()).containsExactlyElementsIn(restored)
+
+        // The app starts again: the account's come beside the backup's, with what changed meanwhile.
+        a.records.startedAgain()
+        assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+        b.sync()
+        val now = restored + ("Late night" to listOf("Gooey", "Angel", "Safe")) + ("Evening" to listOf("Teardrop"))
+        assertThat(a.lib.shown()).containsExactlyElementsIn(now)
+        assertThat(b.lib.shown()).containsExactlyElementsIn(now)
+    }
+
+    @Test fun `a restore landing before a playlist deleted elsewhere is gone here loses none of its own`() = runTest {
+        val id = a.lib.addPlaylist("Late night", listOf(song("Gooey")))
+        aCreates()
+        a.sync()
+        val c = Phone("Pixel 7")
+        for (p in listOf(b, c)) {
+            p.accounts.signIn(NAME, PASSWORD, byCode = false)
+            p.accounts.firstSync()
+        }
+        a.engine.beforeDelete(id, everywhere = true)
+        a.lib.playlists.remove(id)
+        a.sync()
+
+        // In the run that reads the delete, once the record is saved and before the playlist goes.
+        b.records.beforeDelete = { b.restored(b.lib.playlists.keys.single() to gym()) }
+        assertThat(b.sync()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(b.lib.shown()).containsExactly("Gym" to listOf("Harder"))
+
+        // One that couldn't go then (a full disk) is deleted at the start of the next run, which stops there.
+        c.lib.failDeletes = 1
+        assertThat(c.sync()).isNotEqualTo(MirrorRun.Done)
+        val busy = object : SyncApi by server {
+            override suspend fun space(auth: DeviceAuth, spaceId: String) = server.space(auth, spaceId).also {
+                c.restored(c.lib.playlists.keys.single() to gym())
+            }
+        }
+        val asked = server.calls.size
+        assertThat(c.engineOn(busy).sync()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(server.calls.drop(asked)).containsExactly("space")
+        assertThat(c.lib.shown()).containsExactly("Gym" to listOf("Harder"))
+    }
+
+    @Test fun `what the screens ask for between a restore and the app's next start never fails, and changes nothing here`() = runTest {
+        val (late) = threeOnBoth()
+        a.restored(late to FakeMirrorLibrary.Pl("Gym", listOf(song("Harder")), copyOf = "m_ofTheBackup00000"))
+        a.lib.like(song("Restored"))
+        a.engine.load()
+        a.engine.summary()
+        a.engine.beforeDelete(late, everywhere = true)
+        val runs = listOf(
+            a.engine.sync(),
+            a.engine.configure(MirrorChange(add = listOf(late), newOnes = false)),
+            a.engine.answer(FirstMergeChoice.THEIRS),
+            a.engine.releaseRemovals(send = true),
+            a.engine.releaseRemovals(send = false),
+        )
+        for (r in runs) assertThat(r).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(a.accounts.signOut()).isEqualTo(ok)
+        assertThat(a.lib.shown()).containsExactly("Gym" to listOf("Harder"))
+        assertThat(a.lib.playlists.getValue(late).copyOf).isEqualTo("m_ofTheBackup00000")
+        assertThat(a.lib.likedTitles()).containsExactly("Restored")
     }
 
     /** What the account likes and where, as this phone's last run read it. */

@@ -395,7 +395,8 @@ interface MirrorStore {
 
     /**
      * A restore has put a backup's library in the place of the one this app started with ([LibrarySwaps]). A row number read
-     * before it and one read after it are two libraries' numbers, so nothing more is sent: the app starts again after a restore.
+     * before it and one read after it are two libraries' numbers, so nothing more is sent, nor written to the library: the app
+     * starts again after a restore.
      */
     fun swapped(): Boolean = false
 }

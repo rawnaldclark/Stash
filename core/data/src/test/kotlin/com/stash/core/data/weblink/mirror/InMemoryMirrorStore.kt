@@ -14,7 +14,14 @@ class InMemoryMirrorStore : MirrorStore {
         record = FileMirrorStore.json.decodeFromString(MirrorRecord.serializer(), FileMirrorStore.json.encodeToString(MirrorRecord.serializer(), r))
         map = r.spaceId to r.map
         saves++
+        if (r.deleting.isNotEmpty()) beforeDelete?.let {
+            beforeDelete = null
+            it()
+        }
     }
+
+    /** Runs once a save says a playlist is to go here ([MirrorRecord.deleting]), before it goes: a restore landing right then. */
+    var beforeDelete: (() -> Unit)? = null
 
     var map: Pair<String, Map<String, MappedPl>>? = null
 

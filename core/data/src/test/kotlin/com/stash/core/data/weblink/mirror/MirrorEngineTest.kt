@@ -1360,6 +1360,17 @@ class MirrorEngineTest {
         assertThat(plOps()).isEmpty()
     }
 
+    @Test fun `issue 1110 - a restore landing before such a copy goes loses none of its own playlists, and the run stops there`() = runTest {
+        link()
+        val (copy, _) = alreadyDoubled()
+        records.beforeDelete = {
+            lib.restore(mapOf(copy to FakeMirrorLibrary.Pl("Gym", listOf(song("G1")))))
+            records.swapped = true
+        }
+        assertThat(run()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Gym")
+    }
+
     @Test fun `issue 1110 - a copy edited here stays, and so does one this phone already sent its own version of`() = runTest {
         link()
         val (copy, _) = alreadyDoubled()

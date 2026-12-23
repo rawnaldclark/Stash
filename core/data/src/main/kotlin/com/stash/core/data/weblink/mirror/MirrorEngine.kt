@@ -137,7 +137,7 @@ class MirrorEngine internal constructor(
     private val store: WebLinkStore,
     private val repo: WebLinkRepository,
     private val records: MirrorStore,
-    private val lib: MirrorLibrary,
+    lib: MirrorLibrary,
     private val clock: () -> Long,
     private val mintId: () -> String,
     /**
@@ -168,6 +168,9 @@ class MirrorEngine internal constructor(
     )
 
     private val mutex = Mutex()
+
+    /** Every write to the library, a run's or not, is refused once a restore has put another one here ([sameLibrary]). */
+    private val lib: MirrorLibrary = CheckedLibrary(lib) { sameLibrary() }
 
     /** Covers that couldn't be had (gone, or not what their record says): not asked for again until the app restarts (§12.1). */
     private val missing = HashSet<String>()
@@ -533,10 +536,13 @@ class MirrorEngine internal constructor(
     }
 
     /**
-     * Before anything of the library is sent: a run stops once a restore has put another library here ([MirrorStore.swapped]), and
-     * its retry after the restart is a first merge. What it read since would be another playlist's or song's under the same number.
+     * Before anything of the library is sent, and before anything is written to it ([CheckedLibrary]): a run stops once a restore has
+     * put another library here ([MirrorStore.swapped]), and its retry after the restart is a first merge. What it read since would be
+     * another playlist's or song's under the same number, and so would what it writes.
      */
-    private fun sameLibrary() = check(!records.swapped()) { "The library was restored from a backup during the run." }
+    private fun sameLibrary() {
+        if (records.swapped()) throw LibrarySwapped()
+    }
 
     /**
      * A save point: the record as it is now is written, unless the file says the same already. One write is the whole record, and
@@ -620,6 +626,7 @@ class MirrorEngine internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (stopsTheRun(e)) throw e
                 Log.w(TAG, "a playlist deleted elsewhere is still here: ${e.javaClass.simpleName}")
             }
         }
@@ -1131,7 +1138,6 @@ class MirrorEngine internal constructor(
         }
         if (newest.isEmpty()) return
         try {
-            sameLibrary()
             lib.sendOn(newest.map { it.trackId to it.liked })
         } catch (e: CancellationException) {
             throw e
@@ -1488,6 +1494,7 @@ class MirrorEngine internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (stopsTheRun(e)) throw e
                 Log.w(TAG, "a copy of a service's list is still here: ${e.javaClass.simpleName}")
             }
         }
@@ -1715,12 +1722,13 @@ class MirrorEngine internal constructor(
     // -------------------------------------------------------------------------------------------- covers (sync-v1 §12)
 
     /**
-     * A failure that stops the run wherever it comes from: a key to settle, or a sign-out. Every other failure of a cover (the
-     * network, a refusal, a file that can't be read or written) is the cover's own and never stops or stalls the rest of the run
-     * (sync-v1 §12.4): covers never stop likes, plays and playlists.
+     * A failure that stops the run wherever it comes from: a key to settle, a sign-out, or a restore that put another library here.
+     * Every other failure of a cover (the network, a refusal, a file that can't be read or written) is the cover's own and never
+     * stops or stalls the rest of the run (sync-v1 §12.4): covers never stop likes, plays and playlists.
      */
     private fun stopsTheRun(e: Exception): Boolean =
-        e is Settle || (e is ApiError && (e.error.revoked || e.error.code == SyncErrorCode.ROTATION_DUE || e.error.code == SyncErrorCode.EPOCH))
+        e is Settle || e is LibrarySwapped ||
+            (e is ApiError && (e.error.revoked || e.error.code == SyncErrorCode.ROTATION_DUE || e.error.code == SyncErrorCode.EPOCH))
 
     /** Runs [block], a step of the cover work: a failure that isn't [stopsTheRun] is logged and the run goes on. */
     private suspend fun coverWork(what: String, block: suspend () -> Unit) {

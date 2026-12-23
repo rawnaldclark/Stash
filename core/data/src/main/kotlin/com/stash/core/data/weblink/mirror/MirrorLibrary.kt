@@ -168,3 +168,63 @@ interface MirrorLibrary {
     /** Unlinked: forget what only the mirror needed (the identities loosely matched rows stand for). */
     suspend fun forget() {}
 }
+
+/** A restore has put another library here than the one the run was reading ([MirrorStore.swapped]). */
+internal class LibrarySwapped : Exception("The library was restored from a backup during the run.")
+
+/**
+ * [lib] with [check] before every write, which throws ([LibrarySwapped]) once a restore has put another library here. Until the
+ * app starts again after one, a run still going holds the row numbers of the library before it: its next cover would go on another
+ * playlist, and its next delete would take one of the restored ones. A write added to [MirrorLibrary] belongs here too.
+ */
+internal class CheckedLibrary(private val lib: MirrorLibrary, private val check: () -> Unit) : MirrorLibrary by lib {
+    override suspend fun setLikes(on: List<WireSong>, off: List<WireSong>, at: Long): LikeWrite {
+        check()
+        return lib.setLikes(on, off, at)
+    }
+
+    override suspend fun sendOn(likes: List<Pair<Long, Boolean>>) {
+        check()
+        lib.sendOn(likes)
+    }
+
+    override suspend fun addPlays(plays: List<PlayRec<WireSong>>, live: Boolean) {
+        check()
+        lib.addPlays(plays, live)
+    }
+
+    override suspend fun dropPlaysFrom(origin: String, before: Long) {
+        check()
+        lib.dropPlaysFrom(origin, before)
+    }
+
+    override suspend fun dropOthersBefore(before: Long) {
+        check()
+        lib.dropOthersBefore(before)
+    }
+
+    override suspend fun dropPlaysBefore(before: Long, floor: Long) {
+        check()
+        lib.dropPlaysBefore(before, floor)
+    }
+
+    override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>, shown: List<Long>?): PutPlaylist {
+        check()
+        return lib.putPlaylist(localId, mirrorId, name, items, shown)
+    }
+
+    override suspend fun deletePlaylist(localId: Long) {
+        check()
+        lib.deletePlaylist(localId)
+    }
+
+    override suspend fun setCover(localId: Long, jpeg: ByteArray?, expect: LocalCover): Boolean {
+        check()
+        return lib.setCover(localId, jpeg, expect)
+    }
+
+    override suspend fun forget() {
+        check()
+        lib.forget()
+    }
+}
