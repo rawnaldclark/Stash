@@ -22,7 +22,7 @@
 
 Stash grabs your Spotify and YouTube Music playlists and mirrors them on your Android phone. Download them, stream them. Hi-res when it exists.
 
-No Stash account, no analytics, your logins stay encrypted on your phone. Free and open source, forever.
+No Stash account, no analytics, your logins stay encrypted on your phone (the one exception is the optional Tidal token, see [PRIVACY.md](PRIVACY.md#where-lossless-comes-from)). Free and open source, forever.
 
 ---
 
@@ -196,7 +196,7 @@ Flip **Download** on (Sync tab) and your playlists get saved to your phone so th
 <summary><b>Where does the FLAC come from?</b></summary>
 <br>
 
-Qobuz and Tidal. If you have a Qobuz account you can connect it in Settings and it uses yours. If not, it uses the project's Tidal relay, which hands your phone a link and the audio comes straight from Tidal. Everyone gets 300 lossless songs a day from it, which is a lot. No lossless copy? It plays AAC or Opus instead, and Now Playing tells you where it came from. The full details are in [PRIVACY.md](PRIVACY.md#where-lossless-comes-from).
+Qobuz and Tidal. If you have a Qobuz account you can connect it in Settings and it uses yours. If not, it uses the project's Tidal relay, which hands your phone a link and the audio comes straight from Tidal. Everyone gets 300 lossless songs a day from it, which is a lot. If you have your own Tidal subscription, you can paste a Tidal token in Settings to play from it instead; that token is sent to Stash's Tidal add-on with each Tidal request. No lossless copy? It plays AAC or Opus instead, and Now Playing tells you where it came from. The full details are in [PRIVACY.md](PRIVACY.md#where-lossless-comes-from).
 
 </details>
 
@@ -204,7 +204,7 @@ Qobuz and Tidal. If you have a Qobuz account you can connect it in Settings and 
 <summary><b>Is my login safe?</b></summary>
 <br>
 
-Your logins live on your phone, encrypted, and only ever get sent back to the service they came from. There's no Stash server holding your stuff and no analytics. Want every single host Stash talks to and why? It's all in [PRIVACY.md](PRIVACY.md#what-stash-talks-to). Yes, all of it.
+Your logins live on your phone, encrypted, and only ever get sent back to the service they came from. The one exception is the optional Tidal token: if you paste your own, it is also sent to Stash's Tidal add-on with each Tidal request, because that is what talks to Tidal for you, and the add-on doesn't store it. There's no Stash server holding your stuff and no analytics. Want every single host Stash talks to and why? It's all in [PRIVACY.md](PRIVACY.md#what-stash-talks-to). Yes, all of it.
 
 </details>
 

@@ -70,7 +70,7 @@ private const val COMMUNITY_KEY_FILE = "community_preference.preferences_pb"
  * YouTube, SoundCloud and Discord sign-ins, sealed with this phone's Keystore), `lastfm_session`
  * (the Last.fm session key), `listenbrainz` (the ListenBrainz user token) and `tidal_install_pass` (this
  * install's own pass for Stash's Tidal add-on, which counts the pass per install: a copy on another phone would
- * be one pass in two places). Each is signed in or registered again on the new phone. Anything new that holds a login belongs here AND in
+ * be one pass in two places) and `tidal_account` (the listener's own Tidal token, sealed with this phone's keys). Each is signed in or registered again on the new phone. Anything new that holds a login belongs here AND in
  * `app/src/main/res/xml/data_extraction_rules.xml`, which a test keeps in step.
  */
 private val NEVER_BACKED_UP = listOf(
@@ -85,6 +85,7 @@ private val NEVER_BACKED_UP = listOf(
     "lastfm_session.preferences_pb",
     "listenbrainz.preferences_pb",
     "tidal_install_pass.preferences_pb",
+    "tidal_account.preferences_pb",
     "owed_tag_lookups.preferences_pb",
 )
 

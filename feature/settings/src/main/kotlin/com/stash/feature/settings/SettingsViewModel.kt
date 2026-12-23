@@ -53,6 +53,10 @@ import com.stash.data.download.lossless.SourceProbe
 import com.stash.data.download.lossless.qbdlx.QbdlxCredentialStore
 import com.stash.data.download.lossless.qbdlx.QobuzAccountConnector
 import com.stash.data.download.lossless.qbdlx.QobuzLoginResult
+import com.stash.data.download.lossless.tidal.TidalAccountConnector
+import com.stash.data.download.lossless.tidal.TidalAccountStatus
+import com.stash.data.download.lossless.tidal.TidalAccountStore
+import com.stash.data.download.lossless.tidal.TidalConnectResult
 import com.stash.data.download.prefs.StreamingQualityPreferences
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.QualityTier
@@ -144,6 +148,8 @@ class SettingsViewModel @Inject constructor(
     private val losslessAvailability: LosslessAvailability,
     private val sourceProbe: SourceProbe,
     private val qobuzAccountConnector: QobuzAccountConnector,
+    private val tidalAccountConnector: TidalAccountConnector,
+    private val tidalAccountStore: TidalAccountStore,
     private val likePreferences: LikePreferences,
     private val trackDao: TrackDao,
     private val settingsDeepLinkController: com.stash.core.data.navigation.SettingsDeepLinkController,
@@ -658,6 +664,19 @@ class SettingsViewModel @Inject constructor(
     /** Last connect error to show, or null. Cleared on a new attempt / disconnect. */
     private val _qobuzConnectError = MutableStateFlow<String?>(null)
     val qobuzConnectError: StateFlow<String?> = _qobuzConnectError
+
+    /** The connected Tidal account (never its token), or null. Reactive: the card and the Tidal routing read the same store. */
+    val tidalAccount: StateFlow<TidalAccountStatus?> =
+        tidalAccountStore.status
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _tidalConnecting = MutableStateFlow(false)
+    val tidalConnecting: StateFlow<Boolean> = _tidalConnecting
+
+    private val _tidalConnectError = MutableStateFlow<TidalConnectError?>(null)
+
+    /** Why the last connect failed, as a reason the screen words from string resources (null: none). */
+    val tidalConnectError: StateFlow<TidalConnectError?> = _tidalConnectError
 
     /** Settings › Lossless sources › Check again: the last check's verdict per ROUTING row id. */
     private val _probe = MutableStateFlow<Map<String, ProbeState>>(emptyMap())
@@ -2207,6 +2226,48 @@ class SettingsViewModel @Inject constructor(
             } finally {
                 _qobuzConnecting.value = false
             }
+        }
+    }
+
+    /**
+     * Connect the listener's own Tidal account with a pasted access token. [onConnected] runs after a successful
+     * connect so the screen can clear the field. Every failure ends as a message: nothing thrown here may reach the
+     * crash reporter, and the token is never put in a message or a log.
+     */
+    fun onConnectTidalToken(token: String, onConnected: () -> Unit = {}) {
+        if (token.isBlank()) {
+            _tidalConnectError.value = TidalConnectError.EMPTY
+            return
+        }
+        viewModelScope.launch {
+            _tidalConnecting.value = true
+            _tidalConnectError.value = null
+            try {
+                when (tidalAccountConnector.connectWithToken(token)) {
+                    is TidalConnectResult.Success -> onConnected()
+                    TidalConnectResult.Malformed -> _tidalConnectError.value = TidalConnectError.MALFORMED
+                    TidalConnectResult.Rejected -> _tidalConnectError.value = TidalConnectError.REJECTED
+                    TidalConnectResult.NoLossless -> _tidalConnectError.value = TidalConnectError.NO_LOSSLESS
+                    TidalConnectResult.Error -> _tidalConnectError.value = TidalConnectError.UNREACHABLE
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _tidalConnectError.value = TidalConnectError.FAILED
+            } finally {
+                _tidalConnecting.value = false
+            }
+        }
+    }
+
+    /** Why connecting a Tidal token failed: the screen words each from string resources. */
+    enum class TidalConnectError { EMPTY, MALFORMED, REJECTED, NO_LOSSLESS, UNREACHABLE, FAILED }
+
+    /** Disconnect the connected Tidal account: the Tidal rung goes back to Stash's pool. */
+    fun onDisconnectTidal() {
+        viewModelScope.launch {
+            tidalAccountConnector.disconnect()
+            _tidalConnectError.value = null
         }
     }
 
