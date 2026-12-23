@@ -235,7 +235,8 @@ data class PendingMark(val kind: Kind, val since: Long)
 
 /**
  * A mirrored playlist here: its local playlist and, for a copy of a followed shared mix, the follow it mirrors. [sent]: this phone
- * sent a version of its own, so a copy of a list here is the listener's from then on, whoever changed it last (#1110).
+ * sent a version of its own, so a copy of a list here is the listener's from then on, whoever changed it last (#1110). Also when it
+ * may have: one found here again at a first merge doesn't say.
  */
 @Serializable
 data class MappedPl(val localId: Long, val follow: FollowRec? = null, val sent: Boolean = false)

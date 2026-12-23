@@ -502,12 +502,11 @@ class MirrorEngine internal constructor(
         sameLibrary()
         var r = records.load()
         var stored: MirrorRecord? = null
+        var firstMerge = false
         if (r == null || r.v != 1 || r.spaceId != sp.spaceId) {
             // A record that couldn't be read back keeps which playlists mirror which id (N1): a rejoin then merges, not copies.
             val map = records.savedMap(sp.spaceId)
-            // With none kept this is a first merge, after a sign-in or a restored backup: a copy of the account's that the backup
-            // brought back is this phone's own playlist again, as after a sign-out, never one the account's version is written over.
-            if (map.isEmpty()) lib.forget()
+            firstMerge = map.isEmpty()
             r = MirrorRecord(spaceId = sp.spaceId, map = map)
         } else {
             stored = r.savePoint()
@@ -532,6 +531,11 @@ class MirrorEngine internal constructor(
         if (info.rotationDue || info.epoch > sp.epoch) throw Settle()
         val names = store.roster().filter { it.type == TYPE_WEB }.map { it.displayName }
         _status.update { it.copy(linked = true, otherName = names.singleOrNull() ?: MirrorStatus.OTHERS) }
+        // A first merge, after a sign-in or a restored backup: a copy of the account's that the backup brought back is this phone's
+        // own playlist again, as after a sign-out, never one the account's version is written over. Before the record is first saved
+        // (from then on it says which they are), and only once the service answers: offline, they keep the ids the rest of the app
+        // knows them by until this can go on and give them back ([keysBack]).
+        if (firstMerge) lib.release()
         return Ctx(id, sp, r, info, configOf(r), roster, includeExternal = includeExternalLikes()).also { it.stored = stored }
     }
 
@@ -592,6 +596,7 @@ class MirrorEngine internal constructor(
         tidyServiceCopies(c)
         if (c.info.account != null) accountDefaults(c)
         join(c)
+        keysBack(c)
         mirrorNewOnes(c)
         reconcileCovers(c)
         save(c)
@@ -743,7 +748,15 @@ class MirrorEngine internal constructor(
                     // The settings are in: the mirror ids they name here are kept before the library work that follows (a
                     // run that stops keeps only its last save point, and the settings would name ids nothing here maps).
                     save(c)
-                    for (a in adopt) adoptOne(c, a)
+                    // Each kept at once for a linked browser: a run that stops later keeps only its last save point, and a playlist
+                    // chosen here would then map to nothing (review M1). With an account all of them at the end: whatever this phone
+                    // has that maps to nothing is taken up again by its next run ([accountDefaults]), and one write is the whole
+                    // record, which with a big library and many playlists took most of the first merge.
+                    for (a in adopt) {
+                        adoptOne(c, a)
+                        if (c.info.account == null) save(c)
+                    }
+                    save(c)
                     return
                 }
                 is SyncResult.Error -> {
@@ -1306,6 +1319,9 @@ class MirrorEngine internal constructor(
                     r.deleting = r.deleting - op.id
                 }
                 r.ghosts = r.ghosts - op.id
+            } else if (mapped != null && local != null && op.id !in r.ghosts && PlaylistMerge.sameVersion(v, local)) {
+                // That version here already, every song of it (a first merge finds each playlist so when nothing changed):
+                // nothing of it is written, as in [adoptOne].
             } else {
                 // Wanted again (an edit elsewhere newer than the delete): a copy not deleted yet is the one written.
                 val leftover = r.deleting[op.id]
@@ -1351,35 +1367,63 @@ class MirrorEngine internal constructor(
         if (copies.isNotEmpty()) offered = offered.sortedBy { (id, _) -> id in copies }
         val wanted = offered.mapTo(HashSet()) { (_, v) -> SongKey.fold(v.name) to v.follow?.id }
         val mapped = notOwn(r)
-        // One holding songs the mirror doesn't carry (a file with no tags, songs past the cap) is never the same songs: the
-        // rule would compare only the carried ones, and the space's version would leave the rest behind (review M4).
+        // One that also holds songs the mirror doesn't carry (no artist, or past the cap) goes by the songs it does: they stay
+        // where they are when the space's version is written here ([RoomMirrorLibrary.keepHeld]). Kept apart, it would be one
+        // more playlist on every device after every restored backup. With none carried there is nothing to go by.
         val cands = here.filter { it.id !in mapped && !it.ro && (SongKey.fold(it.name) to it.follow?.id) in wanted }
-            .mapNotNull { p -> lib.playlist(p.id)?.takeIf { it.held == 0 }?.let { p.id to it } }
-        val to = FirstMerge.adopt(
-            cands.map { (_, v) -> FirstMerge.AdoptHere(v.name, v.items, v.follow?.id, ro = v.ro) },
-            offered.map { (id, v) -> FirstMerge.AdoptThere(id, v.name, v.items, v.follow?.id) },
-        )
-        return to.mapIndexedNotNull { i, mid -> mid?.let { m -> Adoption(cands[i].first, m, offered.first { it.first == m }.second) } }
+            .mapNotNull { p -> lib.playlist(p.id)?.takeIf { it.held == 0 || it.items.isNotEmpty() }?.let { p to it } }
+        fun pair(here: List<Pair<LocalPlaylist, LocalVersion>>, there: List<Pair<String, BasePl>>): List<Adoption> = FirstMerge.adopt(
+            here.map { (_, v) -> FirstMerge.AdoptHere(v.name, v.items, v.follow?.id, ro = v.ro) },
+            there.map { (id, v) -> FirstMerge.AdoptThere(id, v.name, v.items, v.follow?.id) },
+        ).mapIndexedNotNull { i, mid -> mid?.let { m -> Adoption(here[i].first.id, m, there.first { it.first == m }.second) } }
+        // One made here for an offered id is that one again, if it can be ([keysBack]). Else, of two with one name and the same
+        // songs, each could become the other, and the computer would get both a second time.
+        val again = LinkedHashMap<String, Adoption>()
+        for (cand in cands) {
+            val id = (cand.first.copyOf ?: cand.first.was)?.takeIf { it !in again } ?: continue
+            pair(listOf(cand), offered.filter { it.first == id }).singleOrNull()?.let { again[id] = it }
+        }
+        val done = again.values.mapTo(HashSet()) { it.localId }
+        return again.values + pair(cands.filter { it.first.id !in done }, offered.filter { it.first !in again })
+    }
+
+    /**
+     * The playlists a restored backup brought back that are mirrored again as what they were go by their lasting ids again
+     * ([MirrorLibrary.takeKeyBack]), however they were found: by the same songs, by name, written here or left as they are. Only
+     * once the record says which they are: with its id back but no mapping, a playlist would be written over by the next version of
+     * that id ([MirrorLibrary.putPlaylist] finds it by it), also after the listener changed it. Looked at in every run, so one that
+     * stops in between loses nothing.
+     */
+    private suspend fun keysBack(c: Ctx) {
+        if (c.r.map.isEmpty()) return
+        val back = lib.playlists().filter { p -> p.was != null && c.r.map[p.was]?.localId == p.id }
+        if (back.isEmpty()) return
+        save(c)
+        for (p in back) lib.takeKeyBack(p.id, p.was!!)
     }
 
     /**
      * Playlist [Adoption.localId] becomes the space's playlist [Adoption.mid] at version [Adoption.v]: the space's name and songs
      * (in its order) written here first, and only then the mapping, the songs it can't hold (ghosts) and that version as the
      * base. So the next diff finds it equal to its base and sends nothing; a base moved while the old songs were still here
-     * would read the space's extra songs as removed here.
+     * would read the space's extra songs as removed here. The caller saves: everything of it is in the library by then.
      */
     private suspend fun adoptOne(c: Ctx, a: Adoption) {
         val r = c.r
         val items = a.v.items ?: return
-        val put = lib.putPlaylist(a.localId, a.mid, a.v.name, items)
-        r.map = r.map + (a.mid to MappedPl(put.id, a.v.follow))
+        // Those songs in that order already, as every playlist is after a restore of the library it was: left as it is. Written
+        // again, a song this library has twice could become its other row (the listener's own file a stream), and each song
+        // would count as added today.
+        val here = lib.playlist(a.localId)
+        val same = here != null && PlaylistMerge.sameVersion(PlVersion(here.name, here.items, a.v.at, here.follow, here.ro), a.v.version())
+        val put = if (same) PutPlaylist(a.localId, items.map { true }) else lib.putPlaylist(a.localId, a.mid, a.v.name, items)
+        // Counted as changed here ([MappedPl.sent]): after a restored backup nothing says any more whether the listener did, and
+        // [tidyServiceCopies] would delete it here if they hadn't.
+        r.map = r.map + (a.mid to MappedPl(put.id, a.v.follow, sent = true))
         r.ghosts = ghostsOf(items, put.held, lib.playlist(put.id)?.items.orEmpty()).let { g ->
             if (g.isEmpty()) r.ghosts - a.mid else r.ghosts + (a.mid to g)
         }
         moveBase(r, a.mid, a.v)
-        // Kept at once: a run that stops later keeps only its last save point, and a playlist chosen here would then
-        // map to nothing (review M1). Everything before this point is in the library already.
-        save(c)
     }
 
     /**
@@ -1399,6 +1443,7 @@ class MirrorEngine internal constructor(
         if (there.none { (id, _) -> isNew(id) }) return emptySet()
         val done = HashSet<Arrival>()
         val here = lib.playlists()
+        // Saved once, below: a run that stops in between reads the same arrivals again, and finds a playlist it wrote as it is.
         for (a in adoption(c, here, there)) {
             adoptOne(c, a)
             done += first.getValue(a.mid)
@@ -1412,7 +1457,7 @@ class MirrorEngine internal constructor(
             c.r.shadowed = c.r.shadowed + (mid to localId)
             done += first.getValue(mid)
         }
-        if (shadows.isNotEmpty()) save(c)
+        if (done.isNotEmpty()) save(c)
         return done
     }
 
@@ -1624,9 +1669,31 @@ class MirrorEngine internal constructor(
                     // "Same songs = one" first: a playlist here that one of these holds song for song becomes it, not a second copy.
                     val adopted = adoptArriving(c, arriving)
                     for (a in arriving) if (a !in adopted) applyPl(c, a.op, a.hash)
+                    takeUpSent(c, view)
                     joinedKind(c, k)
                 }
             }
+        }
+    }
+
+    /**
+     * The chosen playlists nothing comes in for, because only this phone writes them (a service's list, and every one while
+     * Playlists goes phone → web only), find their playlist here again: after a restored backup nothing else says which it is,
+     * and they would stay on the web as they were for good. By name, one this phone wrote last, and only where there is no
+     * doubt: one of that name here and one there. Nothing is written here; the next push sends what differs.
+     */
+    private suspend fun takeUpSent(c: Ctx, view: SpaceView) {
+        val r = c.r
+        val ids = c.cfg.ids.filter { it !in r.map && it !in r.letGo && it !in r.everywhere }
+        val sent = ids.mapNotNull { id -> view.playlists[id]?.let { id to it } }
+            .filter { (_, v) -> v.items != null && v.at.device == c.me && (v.ro || !c.cfg.playlists.dir.phoneApplies) }
+        if (sent.isEmpty()) return
+        val mapped = notOwn(r)
+        val here = lib.playlists().filter { it.id !in mapped }.groupBy { Triple(SongKey.fold(it.name), it.follow?.id, it.ro) }
+        for ((key, there) in sent.groupBy { (_, v) -> Triple(SongKey.fold(v.name), v.follow?.id, v.ro) }) {
+            val mine = here[key]?.singleOrNull() ?: continue
+            val (id, _) = there.singleOrNull() ?: continue
+            r.map = r.map + (id to MappedPl(mine.id, FollowRec.of(mine.follow), sent = true))
         }
     }
 
@@ -1672,6 +1739,10 @@ class MirrorEngine internal constructor(
             // this phone's is left out. "0 of yours aren't in it yet" is no question.
             there.isEmpty() || n.onlyA == 0 -> FirstMergeChoice.COMBINE
             answer != null -> answer.choice
+            // Nor a second time: this phone joined these likes before (its mark from since they were last turned on is in the space),
+            // and only a restored backup makes this a first merge again. The question is on a page deep in Settings, and until it is
+            // answered no like goes out or comes in, without a word. Both sides stay; nothing is taken out, here or there.
+            markOf(c.me) -> FirstMergeChoice.COMBINE
             else -> null
         }
         val hereIdx = SongIndex.of(hereAll.map { it.s to it })
@@ -1691,12 +1762,15 @@ class MirrorEngine internal constructor(
         // Stash like when the space's origins are known and have `stash` and here has none (the union; an unknown record keeps
         // this phone's own, so its own service likes sent before origins never come back to it as hearts); Use theirs takes the
         // space's: a Stash like when they have `stash`, the Stash like cleared when they don't. A service's list is never touched.
+        // An unknown record this phone wrote is a heart too while it keeps its service likes out of the account: of those only the
+        // hearts are in there, and one the restored backup holds on a service's list alone would go out as an unlike.
         val thereOn = view.likes.filter { it.on }
         val taken = thereOn.filter { !hereIdx.has(it.s) && LikeOrigins.hearted(it.likedOn) }.map { it.s }
         val both = thereOn.mapNotNull { v -> hereIdx.find(v.s)?.let { h -> v to h } }
         when (choice) {
             FirstMergeChoice.COMBINE -> {
-                val hearts = both.filter { (v, h) -> h.external && v.likedOn?.contains(LikeOrigins.STASH) == true }.map { it.first.s }
+                val unknownIsHeart = { v: ViewLike -> ownLikesOnly(c) && v.at.device == c.me }
+                val hearts = both.filter { (v, h) -> h.external && v.likedOn?.contains(LikeOrigins.STASH) ?: unknownIsHeart(v) }.map { it.first.s }
                 lib.setLikes(taken + hearts, emptyList(), at)
             }
             FirstMergeChoice.THEIRS -> {
