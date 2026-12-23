@@ -270,9 +270,9 @@ class DatabaseBackupExportScopeTest {
             assertEquals("this phone's own", config.readText())
             assertFalse("nor its leftover copy", leftover.exists())
 
-            // A phone with none gets none from the archive: it fetches its own.
+            // A phone with none gets none from the archive: it fetches its own. (The app has started again since the first one.)
             config.delete()
-            val fresh = manager.importDatabase(Uri.fromFile(zipFile), BackupImportScope.SETTINGS_REPLACE)
+            val fresh = DatabaseBackupManager(context, db).importDatabase(Uri.fromFile(zipFile), BackupImportScope.SETTINGS_REPLACE)
             assertTrue("restore failed: ${fresh.exceptionOrNull()}", fresh.isSuccess)
             assertFalse("the archive's config cache is not installed", config.exists())
             assertFalse(leftover.exists())
