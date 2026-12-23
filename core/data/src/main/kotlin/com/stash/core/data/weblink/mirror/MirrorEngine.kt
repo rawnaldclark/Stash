@@ -748,7 +748,15 @@ class MirrorEngine internal constructor(
                     // The settings are in: the mirror ids they name here are kept before the library work that follows (a
                     // run that stops keeps only its last save point, and the settings would name ids nothing here maps).
                     save(c)
-                    for (a in adopt) adoptOne(c, a)
+                    // Each kept at once for a linked browser: a run that stops later keeps only its last save point, and a playlist
+                    // chosen here would then map to nothing (review M1). With an account all of them at the end: whatever this phone
+                    // has that maps to nothing is taken up again by its next run ([accountDefaults]), and one write is the whole
+                    // record, which with a big library and many playlists took most of the first merge.
+                    for (a in adopt) {
+                        adoptOne(c, a)
+                        if (c.info.account == null) save(c)
+                    }
+                    save(c)
                     return
                 }
                 is SyncResult.Error -> {
@@ -1397,7 +1405,7 @@ class MirrorEngine internal constructor(
      * Playlist [Adoption.localId] becomes the space's playlist [Adoption.mid] at version [Adoption.v]: the space's name and songs
      * (in its order) written here first, and only then the mapping, the songs it can't hold (ghosts) and that version as the
      * base. So the next diff finds it equal to its base and sends nothing; a base moved while the old songs were still here
-     * would read the space's extra songs as removed here.
+     * would read the space's extra songs as removed here. The caller saves: everything of it is in the library by then.
      */
     private suspend fun adoptOne(c: Ctx, a: Adoption) {
         val r = c.r
@@ -1415,9 +1423,6 @@ class MirrorEngine internal constructor(
             if (g.isEmpty()) r.ghosts - a.mid else r.ghosts + (a.mid to g)
         }
         moveBase(r, a.mid, a.v)
-        // Kept at once: a run that stops later keeps only its last save point, and a playlist chosen here would then
-        // map to nothing (review M1). Everything before this point is in the library already.
-        save(c)
     }
 
     /**
@@ -1437,6 +1442,7 @@ class MirrorEngine internal constructor(
         if (there.none { (id, _) -> isNew(id) }) return emptySet()
         val done = HashSet<Arrival>()
         val here = lib.playlists()
+        // Saved once, below: a run that stops in between reads the same arrivals again, and finds a playlist it wrote as it is.
         for (a in adoption(c, here, there)) {
             adoptOne(c, a)
             done += first.getValue(a.mid)
@@ -1450,7 +1456,7 @@ class MirrorEngine internal constructor(
             c.r.shadowed = c.r.shadowed + (mid to localId)
             done += first.getValue(mid)
         }
-        if (shadows.isNotEmpty()) save(c)
+        if (done.isNotEmpty()) save(c)
         return done
     }
 

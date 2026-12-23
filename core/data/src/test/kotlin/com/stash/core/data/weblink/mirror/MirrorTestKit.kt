@@ -199,8 +199,12 @@ class FakeMirrorLibrary : MirrorLibrary {
     /** The next putPlaylist throws, as a matcher batch that failed (nothing written). */
     var failPut = false
 
+    /** Runs before each playlist is written, with its name: a run stopped there leaves what a killed app does. */
+    var beforePut: ((String) -> Unit)? = null
+
     override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>, shown: List<Long>?): PutPlaylist {
         if (failPut) throw com.stash.core.data.weblink.handoff.MirrorMatchException(IllegalStateException("db"))
+        beforePut?.invoke(name)
         putShown += shown
         // A song this library can't hold, and a repeat (one row per song, as the real library keeps it), aren't held.
         val seen = HashSet<String>()

@@ -143,4 +143,30 @@ class LinkedBrowserAfterRestoreTest {
         assertThat(lib.playlists.getValue(evening.key).copyOf).isEqualTo("m_WebPlaylist00001")
         assertThat(sent()).hasSize(1)
     }
+
+    @Test fun `an app killed while the listener's choice of playlists is taken up doubles none, here or on the web`() = runTest {
+        for (stopAt in 1..3) with(LinkedBrowserAfterRestoreTest()) {
+            link()
+            val ids = (1..3).map { "m_WebPlaylist0000$it" }
+            web.configure(playlists = Dir.BOTH, ids = ids)
+            val since = web.head
+            val pls = ids.mapIndexed { i, id -> MirrorOp.Pl(id, web.at(), null, "Playlist $i", listOf(song("Song $i"), song("New"))) }
+            web.post(*pls.toTypedArray(), MirrorOp.Joined(Kind.PLAYLISTS, since))
+            run()
+            // An older backup, and the listener ticks the three before the phone has synced again.
+            restored(lib.backup().mapValues { (_, p) -> pl(p.name, p.items.first().title) })
+            var writes = 0
+            lib.beforePut = { if (++writes == stopAt) throw IllegalStateException("the app was killed") }
+            assertThat(engine.configure(MirrorChange(add = lib.playlists.keys.toList()))).isNotEqualTo(MirrorRun.Done)
+            // What was taken up before that is known for good.
+            assertThat(records.record!!.map).hasSize(stopAt - 1)
+            lib.beforePut = null
+            engine = newEngine()
+            run(2)
+            assertThat(lib.playlists.values.map { p -> "${p.name} ${p.items.map { it.title }}" }).isEqualTo((0..2).map { "Playlist $it [Song $it, New]" })
+            assertThat(engine.status.value.mirrored.keys).containsExactlyElementsIn(ids)
+            assertThat(web.config()!!.ids).containsExactlyElementsIn(ids)
+            assertThat(sent()).isEmpty()
+        }
+    }
 }

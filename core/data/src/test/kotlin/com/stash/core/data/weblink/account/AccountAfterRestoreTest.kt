@@ -1,6 +1,7 @@
 package com.stash.core.data.weblink.account
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.data.weblink.SyncErrorCode
 import com.stash.core.data.weblink.SyncResult
 import com.stash.core.data.weblink.account.AccountPhones.Phone
@@ -110,5 +111,49 @@ class AccountAfterRestoreTest {
         assertThat(a.lib.playlists.keys).containsExactly(copy.key, spotify)
         assertThat(a.lib.shown().first()).isEqualTo("Chill [S1, S2, Mine, S3]")
         assertThat(b.lib.shown()).containsExactly("Chill [S1, S2, Mine, S3]")
+    }
+
+    /** [n] playlists made here, each with one more song on the other phone since the backup this answers with. */
+    private suspend fun eachWithOneMoreSince(n: Int): Map<Long, FakeMirrorLibrary.Pl> {
+        for (i in 1..n) a.lib.addPlaylist("Playlist $i", listOf(song("Song $i")))
+        bothSignedIn()
+        val backup = a.lib.backup()
+        b.lib.playlists.values.forEach { it.items += song("New") }
+        phones.rounds(b, a)
+        assertThat(a.lib.shown()).isEqualTo((1..n).map { "Playlist $it [Song $it, New]" })
+        return backup
+    }
+
+    @Test fun `an app killed while it takes up the account's playlists after a restore doubles none, on any device`() = runTest {
+        for (stopAt in 1..4) {
+            val here = AccountAfterRestoreTest()
+            with(here) {
+                val backup = eachWithOneMoreSince(4)
+                a.restored(backup)
+                var writes = 0
+                a.lib.beforePut = { if (++writes == stopAt) throw IllegalStateException("the app was killed") }
+                assertThat(a.sync()).isNotEqualTo(MirrorRun.Done)
+                a.lib.beforePut = null
+                a.start()
+                phones.rounds(a, b)
+                val all = (1..4).map { "Playlist $it [Song $it, New]" }
+                assertWithMessage("killed at playlist $stopAt, here").that(a.lib.shown()).isEqualTo(all)
+                assertWithMessage("killed at playlist $stopAt, on the other phone").that(b.lib.shown()).isEqualTo(all)
+                assertThat(a.engine.status.value.mirrored.values).containsExactlyElementsIn(backup.keys)
+            }
+        }
+    }
+
+    @Test fun `the first sync after a restore writes its record no more often for forty playlists than for four`() = runTest {
+        val writes = listOf(4, 40).map { n ->
+            with(AccountAfterRestoreTest()) {
+                a.restored(eachWithOneMoreSince(n))
+                a.records.saves = 0
+                assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+                assertThat(a.engine.status.value.mirrored).hasSize(n)
+                a.records.saves
+            }
+        }
+        assertThat(writes[1]).isEqualTo(writes[0])
     }
 }
