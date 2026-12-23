@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -36,7 +37,7 @@ class ListenBrainzPlaylistClient @Inject constructor(
         /** No such playlist or listener, or a private one this token can't open. */
         data object NotFound : Fetch<Nothing>
 
-        /** Offline, a timeout, a 5xx or a rate limit: trying again later may work. */
+        /** Offline, a timeout, a 5xx, a rate limit, or a web page in place of the answer: trying again later may work. */
         data object Unavailable : Fetch<Nothing>
     }
 
@@ -105,7 +106,12 @@ class ListenBrainzPlaylistClient @Inject constructor(
             try {
                 okHttpClient.newCall(request).execute().use { response ->
                     when {
-                        response.isSuccessful -> runCatching { read(response.body?.string().orEmpty()) }.getOrElse { Fetch.NotFound }
+                        response.isSuccessful -> {
+                            val body = response.body?.string().orEmpty()
+                            // ListenBrainz's browser check answers now and then with a web page and HTTP 200, which says
+                            // nothing about the playlist either: not "none yet", not "it may be private".
+                            if (isJsonObject(body)) runCatching { read(body) }.getOrElse { Fetch.NotFound } else Fetch.Unavailable
+                        }
                         // 408 and 429 say nothing about the playlist: ListenBrainz is busy.
                         response.code == 408 || response.code == 429 -> Fetch.Unavailable
                         response.code in 400..499 -> Fetch.NotFound
@@ -120,6 +126,10 @@ class ListenBrainzPlaylistClient @Inject constructor(
                 Fetch.Unavailable
             }
         }
+
+    /** Every answer the API gives is a JSON object, an error's too; a lone word would parse as JSON as well. */
+    private fun isJsonObject(body: String): Boolean =
+        runCatching { Json.parseToJsonElement(body) is JsonObject }.getOrDefault(false)
 
     private companion object {
         private const val TAG = "ListenBrainzPlaylists"
