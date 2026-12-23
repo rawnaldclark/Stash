@@ -421,8 +421,8 @@ class FileMirrorStore internal constructor(
     private val atomic = AtomicFile(file)
 
     /**
-     * The library this app started with, by [swaps]: what is written here is about that one, also by a run still going while a
-     * restore swaps it. What a version that didn't say so left here is about it too.
+     * The library this app started with, by [swaps]: what is written here is about that one, and nothing more is once a restore
+     * swaps it ([save]). What a version that didn't say so left here is about it too.
      */
     private val library: Long by lazy {
         swaps().also { now -> if (prefs?.contains(LIBRARY_KEY) == false) prefs.edit().putLong(LIBRARY_KEY, now).commit() }
@@ -473,6 +473,9 @@ class FileMirrorStore internal constructor(
 
     override suspend fun save(r: MirrorRecord): Unit = withContext(Dispatchers.IO) {
         lock.withLock {
+            // From a run still going after a restore: of no use to the next start, and it would bring back a record the restore
+            // let go of because it couldn't count the swap.
+            if (swapped()) return@withLock
             file.parentFile?.mkdirs()
             val out = atomic.startWrite()
             try {

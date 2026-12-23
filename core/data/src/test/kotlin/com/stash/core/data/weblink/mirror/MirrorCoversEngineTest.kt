@@ -150,7 +150,7 @@ class MirrorCoversEngineTest {
             }
         }
         val underWay = MirrorEngine(busy, store, repo, records, lib, { clock }, { "m_underway00000000" })
-        assertThat(underWay.sync()).isInstanceOf(MirrorRun.Retry::class.java) // stops there, as covers alone never make a run do
+        assertThat(underWay.sync()).isInstanceOf(MirrorRun.Retry::class.java)
         assertThat(lib.coverWrites).isEmpty()
         records.startedAgain()
         assertThat(run()).isEqualTo(MirrorRun.Done)
