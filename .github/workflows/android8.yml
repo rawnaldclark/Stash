@@ -1,0 +1,42 @@
+# Never merged. Starts the debug app of the pull request on Android 8.0, and the one before it, which must close.
+name: Android 8.0 check
+on:
+  push:
+    branches: [wip/android8-check]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  start:
+    name: Android 8.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: The app before the fixes, and with them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51178976683 -R ${{ github.repository }} -n stash-debug-apk -D old
+          gh run download 51228624207 -R ${{ github.repository }} -n stash-debug-apk -D new
+          find old new -name '*.apk' -exec ls -la {} +
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          arch: x86_64
+          profile: pixel
+          ram-size: 4096M
+          disk-size: 6G
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: python3 check.py
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: android8
+          path: out/
