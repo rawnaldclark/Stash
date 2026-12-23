@@ -13,7 +13,8 @@ import java.util.WeakHashMap
  *
  *  - It keeps the count it was written under, and trusts nothing written under another: `:data:download`'s Send to computer
  *    memory of the songs the computer has, the Stash account's record of which playlist here is which of the account's, and the
- *    preferences files behind a [LibraryBoundStore] (the likes on their way to Spotify, YouTube Music and Last.fm).
+ *    preferences files behind a [LibraryBoundStore] (the likes on their way to Spotify, YouTube Music and Last.fm, and what was
+ *    playing last).
  *  - Each library has its own, under a name of its own ([nameFor]): the pages of the playlists made for the listener.
  *
  * In SharedPreferences, which a restore leaves alone and a backup never carries.
