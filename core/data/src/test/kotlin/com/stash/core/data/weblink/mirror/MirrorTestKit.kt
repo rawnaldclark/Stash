@@ -219,6 +219,11 @@ class FakeMirrorLibrary : MirrorLibrary {
 
     override suspend fun release() = forget()
 
+    /** The playlists as they are now, as a backup made now holds them ([restore]). */
+    fun backup(): Map<Long, Pl> = playlists.mapValues { (_, p) ->
+        Pl(p.name, p.items, p.ro, p.follow, p.createdAt, p.held, p.overCap, p.cover, p.otherArt, p.copyOf, p.keepOffline)
+    }
+
     /** A restore with Replace: [backup]'s playlists, under the numbers they have there. */
     fun restore(backup: Map<Long, Pl>) {
         playlists.clear()

@@ -1632,9 +1632,31 @@ class MirrorEngine internal constructor(
                     // "Same songs = one" first: a playlist here that one of these holds song for song becomes it, not a second copy.
                     val adopted = adoptArriving(c, arriving)
                     for (a in arriving) if (a !in adopted) applyPl(c, a.op, a.hash)
+                    takeUpSent(c, view)
                     joinedKind(c, k)
                 }
             }
+        }
+    }
+
+    /**
+     * The chosen playlists nothing comes in for, because only this phone writes them (a service's list, and every one while
+     * Playlists goes phone → web only), find their playlist here again: after a restored backup nothing else says which it is,
+     * and they would stay on the web as they were for good. By name, one this phone wrote last, and only where there is no
+     * doubt: one of that name here and one there. Nothing is written here; the next push sends what differs.
+     */
+    private suspend fun takeUpSent(c: Ctx, view: SpaceView) {
+        val r = c.r
+        val ids = c.cfg.ids.filter { it !in r.map && it !in r.letGo && it !in r.everywhere }
+        val sent = ids.mapNotNull { id -> view.playlists[id]?.let { id to it } }
+            .filter { (_, v) -> v.items != null && v.at.device == c.me && (v.ro || !c.cfg.playlists.dir.phoneApplies) }
+        if (sent.isEmpty()) return
+        val mapped = notOwn(r)
+        val here = lib.playlists().filter { it.id !in mapped }.groupBy { Triple(SongKey.fold(it.name), it.follow?.id, it.ro) }
+        for ((key, there) in sent.groupBy { (_, v) -> Triple(SongKey.fold(v.name), v.follow?.id, v.ro) }) {
+            val mine = here[key]?.singleOrNull() ?: continue
+            val (id, _) = there.singleOrNull() ?: continue
+            r.map = r.map + (id to MappedPl(mine.id, FollowRec.of(mine.follow), sent = true))
         }
     }
 
