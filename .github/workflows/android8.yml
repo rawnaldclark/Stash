@@ -9,21 +9,82 @@ permissions:
 env:
   APP_RUN: "51245604851"
 jobs:
+  build:
+    name: The release build, for an emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: release/v0.9.129
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+      - run: chmod +x gradlew && git log --oneline -1
+      - uses: ./.github/actions/setup-ndk
+      - uses: ./.github/actions/setup-mornye-rust
+      - name: Override R8 version
+        run: |
+          sed -i '/pluginManagement {/a\
+              buildscript {\
+                  repositories {\
+                      google()\
+                      mavenCentral()\
+                  }\
+                  dependencies {\
+                      classpath("com.android.tools:r8:8.13.19")\
+                  }\
+              }' settings.gradle.kts
+      - name: Assemble release APK
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+          LOSSLESS_CONFIG_URL: ${{ secrets.LOSSLESS_CONFIG_URL }}
+          LOSSLESS_CONFIG_PUBKEY: ${{ secrets.LOSSLESS_CONFIG_PUBKEY }}
+          SPICY_APP_TOKEN: ${{ secrets.SPICY_APP_TOKEN }}
+          GOOGLE_DRIVE_ENABLED: 'true'
+        run: ./gradlew :app:assembleRelease -Pstash.mornye.abis=arm64-v8a,armeabi-v7a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -XX:ReservedCodeCacheSize=512m -Dfile.encoding=UTF-8"
+      # The release holds libraries for phones only: the emulator's come from the debug build of the same code.
+      - name: Put the emulator's libraries in, and sign it with a throwaway key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$APP_RUN" -R ${{ github.repository }} -n stash-debug-apk -D dbg
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n1); cp "$APK" merged.apk
+          mkdir x && (cd x && unzip -q "$(find ../dbg -name '*.apk' | head -n1)" 'lib/x86_64/*' && zip -q -r ../merged.apk lib)
+          unzip -l merged.apk | grep -c 'lib/x86_64/'; unzip -l "$APK" | grep -c 'lib/arm64-v8a/'
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/zipalign" -f -p 4 merged.apk aligned.apk
+          keytool -genkeypair -keystore t.jks -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=t
+          "$BT/apksigner" sign --ks t.jks --ks-pass pass:throwaway --out stash.apk aligned.apk && ls -la stash.apk
+          "$BT/aapt2" dump badging stash.apk | grep -E "^package|native-code"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: stash-release-emulator
+          path: stash.apk
+          retention-days: 1
   start:
     name: Android API ${{ matrix.api }}
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
+          - { api: 26, target: google_apis }
+          - { api: 27, target: google_apis }
           - { api: 28, target: default }
     steps:
       - uses: actions/checkout@v6
       - name: The app
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$APP_RUN" -R ${{ github.repository }} -n stash-debug-apk -D app && find app -name '*.apk' -exec mv {} stash.apk \; && ls -la stash.apk
+        run: gh run download ${{ github.run_id }} -R ${{ github.repository }} -n stash-release-emulator -D . && ls -la stash.apk
       - name: KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -39,7 +100,7 @@ jobs:
           disk-size: 6G
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
-          script: python3 check.py
+          script: PKG=com.stash.app python3 check.py
       - uses: actions/upload-artifact@v6
         if: always()
         with:

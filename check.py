@@ -2,7 +2,7 @@
 offline, in the background, every settings page. What it finds is printed; pictures and the log are kept."""
 import os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
-P = 'com.stash.app.debug'
+P = os.environ.get('PKG', 'com.stash.app.debug')
 os.makedirs('out', exist_ok=True)
 results = {}
 
