@@ -40,4 +40,56 @@ class LikeOwnershipTest {
         assertThat(second.isLikedByService(Destination.YT_MUSIC, 7L)).isFalse()
         scopes.removeAt(0).coroutineContext[Job]!!.cancelAndJoin()
     }
+
+    @Test fun `after a backup replaced the library, no stamp in it is Stash's until this phone stamps one`() = runBlocking<Unit> {
+        val file = File(tmp.root, "like_mirror.preferences_pb")
+        var restores = 0L
+        val scopes = mutableListOf<CoroutineScope>()
+        fun open(): LikeOwnership {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }
+            return LikeOwnership(PreferenceDataStoreFactory.create(scope = scope) { file }, { restores })
+        }
+
+        val before = open()
+        before.stampEpoch(1_000L)
+        before.markLikedByService(Destination.SPOTIFY, 7L)
+        restores++
+        // The app that made the restore, for the moment it runs on
+        assertThat(before.swapped()).isTrue()
+        assertThat(before.epoch()).isNull()
+        assertThat(before.isLikedByService(Destination.SPOTIFY, 7L)).isFalse()
+        before.markLikedByService(Destination.SPOTIFY, 8L)
+        scopes.removeAt(0).coroutineContext[Job]!!.cancelAndJoin()
+
+        val after = open()
+        assertThat(after.swapped()).isFalse()
+        assertThat(after.epoch()).isNull()
+        assertThat(after.stampEpoch(9_000L)).isEqualTo(9_000L) // a new one: 1_000 would claim the likes the backup came with
+        assertThat(after.epoch()).isEqualTo(9_000L)
+        // The first write starts the record afresh: 7 and 8 are other songs now
+        assertThat(after.isLikedByService(Destination.SPOTIFY, 7L)).isFalse()
+        assertThat(after.isLikedByService(Destination.SPOTIFY, 8L)).isFalse()
+        scopes.removeAt(0).coroutineContext[Job]!!.cancelAndJoin()
+    }
+
+    @Test fun `a fetch of Spotify's Liked Songs from before the restore says nothing about the copy the backup brought`() = runBlocking<Unit> {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "like_mirror.preferences_pb") }
+        var restores = 0L
+        val before = SpotifyLikedSongsFetch(store, { restores })
+        before.fetched(complete = true, at = 5_000L)
+        assertThat(before.completeAt()).isEqualTo(5_000L)
+        val syncing = SpotifyLikedSongsFetch(store, { restores }) // made when the app started, not asked anything yet
+
+        restores++
+        // "Not in it" would mean "not liked there", and an un-heart would later take the listener's own like away
+        assertThat(before.completeAt()).isNull()
+        syncing.fetched(complete = true, at = 6_000L) // a sync from before the restore ends after it
+        val after = SpotifyLikedSongsFetch(store, { restores })
+        assertThat(after.completeAt()).isNull()
+
+        after.fetched(complete = true, at = 7_000L)
+        assertThat(after.completeAt()).isEqualTo(7_000L)
+        scope.coroutineContext[Job]!!.cancelAndJoin()
+    }
 }
