@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.stash.core.data.db.LibraryBoundStore
 import com.stash.core.data.db.LibrarySwaps
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -21,7 +22,7 @@ import kotlinx.coroutines.flow.first
  *  - The stamp epoch ([stampEpoch]): builds before this one stamped every like they sent, also on songs the listener had liked
  *    there for years, and kept no record of whose it was. A stamp older than the epoch is never un-liked.
  *
- * Both are about this library's songs: after a restore that replaces it, neither is known ([LikeMirrorFile]), and a stamp that
+ * Both are about this library's songs: after a restore that replaces it, neither is known ([LibraryBoundStore]), and a stamp that
  * came with the backup is never un-liked.
  */
 @Singleton
@@ -29,7 +30,7 @@ class LikeOwnership internal constructor(store: DataStore<Preferences>, swaps: (
 
     @Inject constructor(@ApplicationContext context: Context) : this(context.likeMirrorDataStore, { LibrarySwaps.count(context) })
 
-    private val store = LikeMirrorFile(store, swaps)
+    private val store = LibraryBoundStore(store, swaps)
 
     /** See [LikeOutbox.swapped]: what is asked here is about a song number, and that is another song's by then. */
     fun swapped(): Boolean = store.swapped()

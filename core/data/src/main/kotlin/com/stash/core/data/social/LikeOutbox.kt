@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.stash.core.data.db.LibraryBoundStore
 import com.stash.core.data.db.LibrarySwaps
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
@@ -62,7 +63,7 @@ interface LikeOutboxStorage {
  * [LikeDestinationDispatcher]), so like → unlike → like before anything went out converges without a single remote call.
  *
  * A restore that replaces the library empties it: the ops go by row number, and the backup's library has other songs there
- * ([LikeMirrorFile]).
+ * ([LibraryBoundStore]).
  */
 @Singleton
 class LikeOutbox internal constructor(private val storage: LikeOutboxStorage) {
@@ -206,7 +207,7 @@ class LikeOutbox internal constructor(private val storage: LikeOutboxStorage) {
  */
 internal class DataStoreLikeOutboxStorage(store: DataStore<Preferences>, swaps: () -> Long = { 0L }) : LikeOutboxStorage {
 
-    private val file = LikeMirrorFile(store, swaps)
+    private val file = LibraryBoundStore(store, swaps)
 
     override fun swapped(): Boolean = file.swapped()
 
