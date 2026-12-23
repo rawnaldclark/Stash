@@ -80,10 +80,10 @@ class MirrorLikeOriginsTest {
         for ((i, e) in envs.withIndex()) check(server.putSnapshot(browser.auth, web.spaceId, uptoSeq, i, envs.size, e) is SyncResult.Ok)
     }
 
-    /** As an app from before origins saved its record: no `likedOn` kept anywhere, and no `likesUpto`. */
+    /** As an app from before origins saved its record: no `likedOn` kept anywhere, no notes in the base, and no `likesUpto`. */
     private fun forgetOrigins() {
         val r = record()
-        r.baseLikes = r.baseLikes.map { it.copy(likedOn = null) }
+        r.baseLikes = r.baseLikes.map { it.copy(likedOn = null, listed = null) }
         r.view = r.view.copy(likes = r.view.likes.map { it.copy(likedOn = null) })
         r.likesUpto = 0
         records.record = r
@@ -163,6 +163,22 @@ class MirrorLikeOriginsTest {
         assertThat(likeOps(me)).hasSize(sent)
     }
 
+    @Test fun `a like on a service this version doesn't know is never unliked here, and a heart made here is`() = runTest {
+        link()
+        likesOn()
+        webAhead()
+        web.post(MirrorOp.Like(song("Elsewhere"), true, web.at(), emptyList()), MirrorOp.Like(song("Heart"), true, web.at(), listOf("stash")))
+        run()
+        run()
+        assertThat(lib.likedTitles()).containsExactly("Heart")
+        assertThat(likeOps(me)).isEmpty()
+
+        lib.unlike(song("Heart"))
+        run()
+        assertThat(likeOps(me).map { it.s.title to it.on }).containsExactly("Heart" to false)
+        assertThat(record().view.likes.filter { it.on }.map { it.s.title }).containsExactly("Elsewhere")
+    }
+
     // ------------------------------------------------------------------------------------------------ catching up (rule 10)
 
     @Test fun `a record saved before origins reads the log's likes again, fills them, and takes back the Stash like a service like became`() = runTest {
@@ -190,6 +206,27 @@ class MirrorLikeOriginsTest {
         val reads = server.calls.count { it == "logAfter:0" }
         run()
         assertThat(server.calls.count { it == "logAfter:0" }).isEqualTo(reads)
+    }
+
+    @Test fun `origins read again leave the note of what the list here holds, so a song that leaves it later is taken back`() = runTest {
+        link()
+        only("spotify")
+        lib.like(song("On both lists"), external = true)
+        // From the web only: nothing is sent, so no push looks at the lists again.
+        webShares(mapOf("On both lists" to listOf("spotify"), "Only there" to listOf("spotify")), Dir.TO_PHONE)
+        run()
+        forgetOrigins()
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(record().baseLikes.associate { it.s.title to (it.likedOn to it.listed) }).containsExactly(
+            "On both lists", listOf("spotify") to listOf("spotify"),
+            "Only there", listOf("spotify") to emptyList<String>(),
+        )
+
+        lib.unlike(song("On both lists"))
+        webAhead()
+        web.configure(likes = Dir.BOTH)
+        run()
+        assertThat(likeOps(me).map { it.s.title to it.on }).containsExactly("On both lists" to false)
     }
 
     @Test fun `the catch-up goes through the snapshot when the log was compacted meanwhile`() = runTest {
@@ -362,16 +399,18 @@ class MirrorLikeOriginsTest {
         webAhead()
         web.post(MirrorOp.Like(song("Unliked there"), false, web.at()))
         run()
-        // The heart goes, as a heart does; the song the Spotify sync brought agrees with the space.
-        assertThat(likeOps(me).map { Triple(it.s.title, it.on, it.likedOn) }).containsExactly(Triple("Hearted here", true, listOf("stash")))
+        // The heart goes, beside the Spotify like there; the song the Spotify sync brought agrees with the space.
+        assertThat(likeOps(me).map { Triple(it.s.title, it.on, it.likedOn) }).containsExactly(Triple("Hearted here", true, listOf("stash", "spotify")))
         assertThat(kept()).containsExactly("Never here")
 
-        // Taken off Spotify, and the heart off, after that: unlikes made here, and they go.
+        // Taken off Spotify, and the heart off, after that. The first was on the list here, so its like goes. Of the other one only
+        // the heart was made here: that goes, and the Spotify like there stays.
         lib.unlike(song("Comes with a sync"))
         lib.unlike(song("Hearted here"))
         run()
         run()
-        assertThat(unliked()).containsExactly("Comes with a sync", "Hearted here")
+        assertThat(likeOps(me).drop(1).map { Triple(it.s.title, it.on, it.likedOn) })
+            .containsExactly(Triple("Comes with a sync", false, null), Triple("Hearted here", true, listOf("spotify")))
     }
 
     @Test fun `Use theirs leaves every like there, also one whose heart it clears here, and Use mine takes the extras out`() = runTest {
