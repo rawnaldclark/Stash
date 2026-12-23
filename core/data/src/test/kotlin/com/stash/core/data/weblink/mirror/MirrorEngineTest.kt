@@ -1376,6 +1376,39 @@ class MirrorEngineTest {
         assertThat(records.record!!.shadowed).isEmpty()
     }
 
+    @Test fun `issue 1110 - a copy with Download on stays, and goes once it is off`() = runTest {
+        link()
+        val (copy, synced) = alreadyDoubled()
+        lib.playlists.getValue(copy).keepOffline = true
+        run()
+        assertThat(lib.playlists.keys).containsExactly(copy, synced)
+        assertThat(engine.status.value.mirrored).containsExactly("m_DeskPlaylist0001", copy)
+        lib.playlists.getValue(copy).keepOffline = false
+        run()
+        assertThat(lib.playlists.keys).containsExactly(synced)
+        assertThat(plOps()).isEmpty()
+    }
+
+    @Test fun `issue 1110 - a copy with Download on stays also when the computer says what it is`() = runTest {
+        link()
+        lib.lists += listOf(mix, album, stashMix).map { it.second to true }
+        computerSends(*copiesOfLists())
+        run()
+        val kept = lib.playlists.values.single { it.name == "An Album" }
+        kept.keepOffline = true
+        web.configure(from = mapOf(mix, album, stashMix))
+        run()
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("An Album")
+        // Still a copy like any other until then: the computer's edit comes in.
+        web.post(MirrorOp.Pl(album.first, web.at(), SyncHashes.playlistHash("An Album", listOf(song("Track 1"), song("Track 2")), null), "An Album", listOf(song("Track 1"))))
+        run()
+        assertThat(kept.items.map { it.title }).containsExactly("Track 1")
+        kept.keepOffline = false
+        run()
+        assertThat(lib.playlists).isEmpty()
+        assertThat(plOps()).isEmpty()
+    }
+
     @Test fun `issue 1110 - this phone's own playlist with a Spotify list's songs is never touched`() = runTest {
         link()
         val own = lib.addPlaylist("Chill", listOf(song("S1"), song("S2")))

@@ -95,6 +95,14 @@ class RoomMirrorLibraryTest {
         assertThat(read.getValue(spotify).let { it.copyOf to it.ro }).isEqualTo(null to true)
     }
 
+    @Test fun `issue 1110 - a playlist here says whether its Download switch is on`() = runTest {
+        track("1")
+        val copy = lib.putPlaylist(null, "m_AAAAAAAAAAAAAAAA", "Chill", listOf(song("1"))).id
+        assertThat(lib.playlists().single { it.id == copy }.keepOffline).isFalse()
+        db.playlistDao().setKeepOffline(copy, true)
+        assertThat(lib.playlists().single { it.id == copy }.keepOffline).isTrue()
+    }
+
     /** The library of a phone in Stream only while [streamOnly] says so, else in Download mode. */
     private fun libIn(streamOnly: () -> Boolean) = RoomMirrorLibrary(
         db, HandoffSongMatcher(db.trackDao(), music, db), StashLikedPlaylistRepository(db.playlistDao(), db.trackDao(), music),

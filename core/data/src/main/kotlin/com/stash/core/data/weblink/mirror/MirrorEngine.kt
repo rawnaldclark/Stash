@@ -1419,9 +1419,10 @@ class MirrorEngine internal constructor(
      * [shadowing] for one the settings don't name), unchanged here since, whose list is shown here. Each such copy goes from this
      * phone only: nothing is sent, it stays as it is on the other devices, and it isn't written here again (one the settings
      * don't name: its mirror id stands for the list here from now on, [MirrorRecord.shadowed]). Never touched: a copy the
-     * listener changed here ([MappedPl.sent]), one whose list isn't shown here (removed because of the double, say, or left off
-     * in Download mode: the copy is the only one the listener sees), and this phone's own playlists. Also ends the shadows whose
-     * list here is gone or no longer synced, and all of them once the settings name copies.
+     * listener changed here ([MappedPl.sent]) or has Download on for ([LocalPlaylist.keepOffline]: the songs still waiting would
+     * never come, and nothing would say so; it goes once Download is off), one whose list isn't shown here (removed because of the
+     * double, say, or left off in Download mode: the copy is the only one the listener sees), and this phone's own playlists. Also
+     * ends the shadows whose list here is gone or no longer synced, and all of them once the settings name copies.
      */
     private suspend fun tidyServiceCopies(c: Ctx) {
         val r = c.r
@@ -1443,7 +1444,7 @@ class MirrorEngine internal constructor(
             here.filter { it.ro && it.follow == null && it.id !in mapped && it.id !in standing }.mapTo(HashSet()) { SongKey.fold(it.name) }
         val copies = if (names.isEmpty() && named.isEmpty()) emptyMap() else r.map.filter { (mid, m) ->
             mid in cfg.ids && mid !in r.everywhere && mid !in r.letGo && !m.sent &&
-                byId[m.localId]?.let { !it.ro && it.copyOf == mid && it.follow == null && (mid in named || SongKey.fold(it.name) in names) } == true
+                byId[m.localId]?.let { !it.ro && it.copyOf == mid && it.follow == null && !it.keepOffline && (mid in named || SongKey.fold(it.name) in names) } == true
         }
         val there = copies.mapNotNull { (mid, m) ->
             // Only a version another device wrote: once this phone sent one of its own, the playlist is the listener's here too.

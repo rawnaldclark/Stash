@@ -35,6 +35,8 @@ class FakeMirrorLibrary : MirrorLibrary {
         var otherArt: Boolean = false,
         /** The mirror id it was written here as a new playlist for (as the real library's `custom_sync_` source id), or null. */
         val copyOf: String? = null,
+        /** Its page's Download switch. */
+        var keepOffline: Boolean = false,
     )
 
     /**
@@ -177,7 +179,7 @@ class FakeMirrorLibrary : MirrorLibrary {
         plays.removeAll { it.playedAt < before && (it.origin != null || it.playedAt >= floor) }
     }
 
-    override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size, p.copyOf) }
+    override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size, p.copyOf, p.keepOffline) }
 
     override suspend fun listsHere(ids: Set<String>) = lists.filterKeys { it in ids }
 

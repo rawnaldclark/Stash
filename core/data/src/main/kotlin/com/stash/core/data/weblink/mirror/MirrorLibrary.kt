@@ -8,7 +8,7 @@ import com.stash.core.data.weblink.merge.PlayRec
 /**
  * One of this phone's playlists as the mirror sees it. [ro]: synced from Spotify or YouTube Music (it mirrors phone → web only).
  * [copyOf]: the mirror id this playlist was made here for, as a new playlist holding another device's (null: one of this phone's
- * own, also one that became one of the space's by "same songs = one").
+ * own, also one that became one of the space's by "same songs = one"). [keepOffline]: its page's Download switch is on.
  */
 data class LocalPlaylist(
     val id: Long,
@@ -18,6 +18,7 @@ data class LocalPlaylist(
     val follow: Follow?,
     val songs: Int,
     val copyOf: String? = null,
+    val keepOffline: Boolean = false,
 )
 
 /**
