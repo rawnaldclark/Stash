@@ -642,6 +642,27 @@ class AccountListedLikesTest {
         assertThat(a.account()).containsExactly("New there", listOf(SPOTIFY))
     }
 
+    @Test fun `a big part of this phone's likes gone at once is held, however many likes the other phone has in the account`() = runTest {
+        a.onSpotify(*Array(5 * MirrorEngine.MASS_REMOVALS_MIN) { "There $it" })
+        aCreates()
+        val own = Array(4 * MirrorEngine.MASS_REMOVALS_MIN) { "Own $it" }
+        b.onSpotify(*own)
+        b.signsIn()
+        assertThat(answers(FirstMergeChoice.COMBINE)).isEqualTo(MirrorRun.Done)
+        assertThat(b.account()).hasSize(9 * MirrorEngine.MASS_REMOVALS_MIN)
+
+        b.gone(*own.copyOfRange(0, MirrorEngine.MASS_REMOVALS_MIN)) // a quarter of its own: not over it, so they go
+        b.sync()
+        assertThat(b.engine.status.value.heldRemovals).isEqualTo(0)
+        assertThat(b.said().count { !it.on }).isEqualTo(MirrorEngine.MASS_REMOVALS_MIN)
+
+        // As many again are a third of what it has left, and still an eighth of what the account holds.
+        b.gone(*own.copyOfRange(MirrorEngine.MASS_REMOVALS_MIN, 2 * MirrorEngine.MASS_REMOVALS_MIN))
+        b.sync()
+        assertThat(b.engine.status.value.heldRemovals).isEqualTo(MirrorEngine.MASS_REMOVALS_MIN)
+        assertThat(b.said().count { !it.on }).isEqualTo(MirrorEngine.MASS_REMOVALS_MIN)
+    }
+
     private companion object {
         const val NAME = "listener_one"
         const val PASSWORD = "correct horse battery staple"

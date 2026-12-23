@@ -2370,12 +2370,13 @@ class MirrorEngine internal constructor(
             // With origins (sync-v1 §7.1 rule 6): a song whose origins here aren't its base record's goes again, still liked. The
             // first run after origins came sends this phone's earlier service-only likes once more with them (the relabel): likes,
             // never counted by the hold below, cut into batches by [send] as any push is, and in the base once each batch lands.
-            var likeOps = LikesMerge.diff(likeRecs(r), liked, at, owns, places, resendFn(c))
-            // One run that would remove a big part of the likes is held for the listener to confirm (N7).
+            val base = likeRecs(r)
+            var likeOps = LikesMerge.diff(base, liked, at, owns, places, resendFn(c))
+            // One run that would remove a big part of the likes is held for the listener to confirm (N7). A part of those this phone
+            // could take back at all: beside the many likes of another phone's list its own whole list would look like a small one.
             val offs = likeOps.count { !it.on }
             val offsExternal = if (withdrawn == null) 0 else likeOps.count { !it.on && withdrawn.has(it.s) }
-            val onCount = r.baseLikes.count { it.on }
-            if (!r.allowRemovals && (offs >= MASS_REMOVALS || (offs >= MASS_REMOVALS_MIN && offs * 4 > onCount))) {
+            if (!r.allowRemovals && (offs >= MASS_REMOVALS || (offs >= MASS_REMOVALS_MIN && offs * 4 > LikesMerge.decided(base, owns)))) {
                 likeOps = likeOps.filter { it.on }
                 r.heldRemovals = offs
                 r.heldExternal = offsExternal
@@ -2665,7 +2666,10 @@ class MirrorEngine internal constructor(
         const val TOO_BIG = "There's too much here for this phone to mirror. Choose fewer playlists, or turn Playlists off."
         const val CANT_COMPACT = "Mirroring waits for your browser to catch up."
 
-        /** This many unlikes or more in one run are held for the listener (N7); so are [MASS_REMOVALS_MIN] or more when over a quarter. */
+        /**
+         * This many unlikes or more in one run are held for the listener (N7); so are [MASS_REMOVALS_MIN] or more when over a quarter of
+         * the likes this phone could take back.
+         */
         const val MASS_REMOVALS = 200
         const val MASS_REMOVALS_MIN = 50
 

@@ -178,6 +178,10 @@ object LikesMerge {
     private fun decides(b: LikeRec<*>, o: String, owns: Set<String>?): Boolean =
         owns == null || (o in owns && (o == LikeOrigins.STASH || b.listed == null || o in b.listed))
 
+    /** How many of [base]'s likes this device could take back, in whole or in part ([decides]). */
+    fun <S : SongIdentity> decided(base: List<LikeRec<S>>, owns: Set<String>?): Int =
+        base.count { b -> b.on && LikeOrigins.countsAs(b.likedOn).any { decides(b, it, owns) } }
+
     /**
      * This device's like changes since [base] (the records it last agreed on), all stamped [at] (sync-v1 §7.1, and its rule 6 for
      * origins). A liked song with no base record, or a base `on = false`, becomes `on = true` with its origins; a base `on = true`

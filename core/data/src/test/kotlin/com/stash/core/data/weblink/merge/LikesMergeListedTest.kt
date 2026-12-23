@@ -91,6 +91,21 @@ class LikesMergeListedTest {
         assertThat(LikesMerge.diff(next, liked, at.copy(wall = 6_000), owns)).isEmpty()
     }
 
+    @Test fun `the likes this phone could take back are the hearts and those its own lists have held`() {
+        val base = listOf(
+            base("Heart", listOf("stash"), emptyList()),
+            base("From before origins", null, emptyList()),
+            base("Heart, and another phone's", listOf("stash", "spotify"), emptyList()),
+            base("This phone's", listOf("spotify"), listOf("spotify")),
+            base("Another phone's", listOf("spotify"), emptyList()),
+            base("Its list is no longer here", listOf("soundcloud"), listOf("soundcloud")),
+            base("On a service this version doesn't know", emptyList(), emptyList()),
+            LikeRec(s("Unliked"), false, old),
+        )
+        assertThat(LikesMerge.decided(base, owns)).isEqualTo(4)
+        assertThat(LikesMerge.decided(base.map { it.copy(listed = null) }, owns)).isEqualTo(5) // without the note Spotify counts
+    }
+
     @Test fun `the base's note goes with the record - a fill leaves it, an unlike ends it, an older op changes nothing`() {
         val state = listOf(base("Filled", null, listOf("spotify")), base("Unliked", listOf("spotify"), listOf("spotify")), base("Newer here", listOf("stash"), listOf("youtube")))
         val ops = listOf(
