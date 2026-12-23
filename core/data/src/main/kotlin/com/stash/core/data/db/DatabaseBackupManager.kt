@@ -17,11 +17,15 @@ import com.stash.core.data.weblink.mirror.FileMirrorStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FileInputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -270,6 +274,15 @@ data class BackupImportResult(
     val likedTracks: Int = 0,
 )
 
+/**
+ * A restore that didn't go through after the library had been closed for it. The library is in its place as it was, but this
+ * process can't open it any more ([LibraryGate]): whoever asked for the restore starts the app anew, as after one that worked.
+ * The message is for the listener.
+ */
+class RestoreUndoneException(cause: Throwable? = null) : Exception(
+    "The restore didn't go through. Your library is as it was. Stash restarts now, and you can try again after that.", cause,
+)
+
 /** Internal tally of what one merge pass inserted. */
 private data class MergeCounts(
     val addedTracks: Int,
@@ -293,9 +306,19 @@ private data class MergeCounts(
 class DatabaseBackupManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val database: StashDatabase,
+    /** The one [database] was opened through; a library a test opens by itself has none. */
+    private val gate: LibraryGate = LibraryGate(),
+    /** The app's own, so that it is about the library from before a restore also when nothing has used it by then. */
+    private val account: FileMirrorStore = FileMirrorStore(context),
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** A restore is under way. */
+    private val restoring = AtomicBoolean(false)
+
+    /** One has closed the library or changed the settings files, so the app is about to start anew and no other may begin. */
+    @Volatile private var restarts = false
 
     @Serializable
     private data class BackupManifest(
@@ -675,16 +698,41 @@ class DatabaseBackupManager @Inject constructor(
      * Returns a [BackupImportResult]; for scopes that restore settings files
      * this includes the restored external-storage tree URI if one was found in
      * the preferences (so callers can re-grant SAF permission before restart).
+     *
+     * A failure leaves everything as it was. After a [RestoreUndoneException] the
+     * app has to restart all the same: the library was closed by then, and a closed
+     * one can't be opened again in this process. So a caller whose scope can end in
+     * the middle (a screen's) must not run a scope that swaps files: once the swap
+     * has begun it is done to its end, and nobody would be left to restart the app.
+     *
+     * One at a time: a second one is refused while the first runs, and until the
+     * restart the first one asks for.
      */
     suspend fun importDatabase(
         sourceUri: Uri,
         scope: BackupImportScope = BackupImportScope.EVERYTHING_REPLACE,
+    ): Result<BackupImportResult> {
+        if (!restoring.compareAndSet(false, true)) {
+            return Result.failure(IllegalStateException("A backup is being restored already."))
+        }
+        try {
+            return importFrom(sourceUri, scope)
+        } finally {
+            if (!restarts) restoring.set(false)
+        }
+    }
+
+    private suspend fun importFrom(
+        sourceUri: Uri,
+        scope: BackupImportScope,
     ): Result<BackupImportResult> = withContext(Dispatchers.IO) {
+        val dbFile = context.getDatabasePath(StashDatabase.DATABASE_NAME)
+        val stagedDb = File(dbFile.parentFile, StashDatabase.DATABASE_NAME + ".import-tmp")
+        val stagedDatastore = mutableListOf<Pair<File, File>>() // tmp -> final
         runCatching {
             android.util.Log.i("BackupManager", "Starting $scope import from $sourceUri")
 
             val currentDbVersion = database.openHelper.readableDatabase.version
-            val dbFile = context.getDatabasePath(StashDatabase.DATABASE_NAME)
             val datastoreDir = File(context.filesDir, "datastore")
 
             // 1. Validate manifest before touching any files
@@ -719,11 +767,7 @@ class DatabaseBackupManager @Inject constructor(
             //    fails partway through the copy; writing directly would
             //    half-overwrite stash.db and then the old WAL is deleted
             //    below, destroying the user's only library with no rollback.
-            val walFile = File(dbFile.path + "-wal")
-            val shmFile = File(dbFile.path + "-shm")
-            val stagedDb = File(dbFile.parentFile, StashDatabase.DATABASE_NAME + ".import-tmp")
             stagedDb.delete()
-            val stagedDatastore = mutableListOf<Pair<File, File>>() // tmp -> final
 
             context.contentResolver.openInputStream(sourceUri)?.use { inputStream ->
                 ZipInputStream(inputStream).use { zipIn ->
@@ -858,60 +902,98 @@ class DatabaseBackupManager @Inject constructor(
                 }
             }
 
-            // File-swap path. Close the live DB (only being swapped when the
-            // scope includes it), keep a rollback copy, then swap the verified
-            // staged files into place. A failure mid-swap restores the
-            // pre-import database, so a restore can never lose data.
-            if (scope.swapsDatabaseFile) database.close()
-            val rollback = File(dbFile.path + ".rollback")
-            if (scope.swapsDatabaseFile) {
-                if (dbFile.exists()) dbFile.copyTo(rollback, overwrite = true) else rollback.delete()
-                noteLibrarySwap()
-            }
-            try {
-                if (scope.swapsDatabaseFile) {
-                    moveInto(stagedDb, dbFile)
-                    // Drop the old WAL/SHM so they don't conflict with the new DB.
-                    if (walFile.exists()) walFile.delete()
-                    if (shmFile.exists()) shmFile.delete()
-                }
-                if (scope.restoresSettingsFiles) {
-                    stagedDatastore.forEach { (tmp, finalFile) ->
-                        finalFile.parentFile?.mkdirs()
-                        moveInto(tmp, finalFile)
+            // File-swap path. Nothing has been changed yet, so it doesn't begin
+            // for somebody who is gone. Once it has begun it is done to its end:
+            // cut off in the middle it would leave this app on a closed library,
+            // or the new library without what is armed for it.
+            ensureActive()
+            withContext(NonCancellable) {
+                // Counted first, while the app can still go on as if nothing had been asked.
+                val swaps = LibrarySwaps.count(context)
+                if (scope.swapsDatabaseFile) noteLibrarySwap(swaps)
+                try {
+                    if (scope.swapsDatabaseFile) {
+                        restarts = true // from here on, also when it fails
+                        gate.close(database, dbFile)
                     }
+                    swapIn(scope, dbFile, stagedDb, stagedDatastore)
+                    restarts = true
+                } catch (e: Throwable) {
+                    android.util.Log.e("BackupManager", "Restore failed, everything is as before it", e)
+                    if (!scope.swapsDatabaseFile) throw e
+                    // The library never left its place, so what goes by the count holds good again.
+                    LibrarySwaps.takeBack(context, swaps)
+                    throw RestoreUndoneException(e)
                 }
-                rollback.delete()
-            } catch (e: Exception) {
-                android.util.Log.e("BackupManager", "Restore swap failed — rolling back", e)
-                if (scope.swapsDatabaseFile && rollback.exists()) rollback.copyTo(dbFile, overwrite = true)
-                cleanupStaging(stagedDb, stagedDatastore)
-                throw e
+
+                // The restore has happened, and the app has to start anew whatever
+                // goes wrong from here on: none of this may make it one that failed.
+                // Nor does any of it ask the closed library for anything.
+                val restoredTreeUri = runCatching {
+                    // After the settings files: a restored canonical_recompute file must
+                    // not hide that the swapped-in library needs the re-key.
+                    if (scope.swapsDatabaseFile) {
+                        rearmCanonicalRecompute(runNow = false)
+                        rearmDuplicateCleanup(runNow = false)
+                        rearmMixPinCleanup(runNow = false)
+                        rearmLoneCancelBackfill()
+                        rearmOwnDownloadsBackfill()
+                        rearmMixRecipeRetune()
+                    }
+
+                    // 5. Read the restored Tree URI from DataStore, which only means
+                    //    something when this scope actually restored settings files. We
+                    //    use a fresh DataStore instance to bypass the singleton's cache
+                    //    and read the actual protobuf-serialized state we just restored.
+                    if (scope.restoresSettingsFiles) peekRestoredTreeUri(datastoreDir) else null
+                }.onFailure {
+                    android.util.Log.w("BackupManager", "Not all that follows a restore was done", it)
+                }.getOrNull()
+
+                android.util.Log.i("BackupManager", "Import completed successfully. Restored URI: $restoredTreeUri")
+                BackupImportResult(
+                    restoredTreeUri = restoredTreeUri,
+                    requiresRestart = true,
+                )
             }
-            // After the settings files: a restored canonical_recompute file must not
-            // hide that the swapped-in library needs the re-key.
+        }.onFailure {
+            // Also what was still being written: on a full phone the half of a copy would keep it full.
+            cleanupStaging(stagedDb, stagedDatastore)
+        }
+    }
+
+    /**
+     * Puts the verified staged files in place of the live ones: the settings first, and the library last, by a single rename. Up
+     * to that rename the library is the one from before and after it the backup's, with never a moment without one, not even for
+     * a phone that dies here, and no copy to go back to that a full phone has no room for. When anything fails before it, the
+     * settings go back too, so a restore that didn't go through has changed nothing.
+     */
+    private fun swapIn(scope: BackupImportScope, dbFile: File, stagedDb: File, stagedDatastore: List<Pair<File, File>>) {
+        val aside = File(context.cacheDir, "settings-before-restore").apply { deleteRecursively() }
+        val before = mutableListOf<Pair<File, File?>>() // a settings file -> its copy, null when there was none
+        try {
+            if (scope.restoresSettingsFiles) {
+                stagedDatastore.forEach { (_, finalFile) ->
+                    before += finalFile to if (finalFile.exists()) finalFile.copyTo(File(aside, "${before.size}")) else null
+                }
+                stagedDatastore.forEach { (tmp, finalFile) ->
+                    finalFile.parentFile?.mkdirs()
+                    moveInto(tmp, finalFile)
+                }
+            }
             if (scope.swapsDatabaseFile) {
-                rearmCanonicalRecompute(runNow = false)
-                rearmDuplicateCleanup(runNow = false)
-                rearmMixPinCleanup(runNow = false)
-                rearmLoneCancelBackfill()
-                rearmOwnDownloadsBackfill()
-                rearmMixRecipeRetune()
+                // All of it on the disk first: a phone that loses its power here comes back with one library or the other, whole.
+                FileOutputStream(stagedDb, true).use { it.fd.sync() }
+                // Nothing of the old library is left in these ([LibraryGate.close]), and the new one must not find them beside it.
+                // The last is the copy earlier versions kept, and left behind when they were stopped in the middle.
+                listOf("-wal", "-shm", "-journal", ".rollback").forEach { File(dbFile.path + it).delete() }
+                Files.move(stagedDb.toPath(), dbFile.toPath(), StandardCopyOption.ATOMIC_MOVE)
             }
-
-            // 5. Read the restored Tree URI from DataStore — only meaningful
-            //    when this scope actually restored settings files. We use a
-            //    fresh DataStore instance to bypass the singleton's cache and
-            //    read the actual protobuf-serialized state we just restored.
-            val restoredTreeUri = if (scope.restoresSettingsFiles) {
-                peekRestoredTreeUri(datastoreDir)
-            } else null
-
-            android.util.Log.i("BackupManager", "Import completed successfully. Restored URI: $restoredTreeUri")
-            BackupImportResult(
-                restoredTreeUri = restoredTreeUri,
-                requiresRestart = true,
-            )
+        } catch (e: Throwable) {
+            before.forEach { (file, copy) -> runCatching { if (copy != null) moveInto(copy, file) else file.delete() } }
+            throw e
+        } finally {
+            aside.deleteRecursively()
         }
     }
 
@@ -981,24 +1063,23 @@ class DatabaseBackupManager @Inject constructor(
 
     /**
      * The swapped-in library gives its row ids out again, to other songs, so what is kept outside the database by row id
-     * (Send to computer's memory of the songs the computer has, and which playlist here is which of the Stash account's)
-     * must not be trusted after it ([LibrarySwaps]). Noted before the swap: a phone that dies during it has let go already,
-     * and a swap that fails and rolls back only costs the next send copying every song and the next sync comparing every
-     * playlist. Best-effort, like [rearmCanonicalRecompute]; when it can't be noted (a full disk), the account's record goes.
+     * (Send to computer's memory of the songs the computer has, which playlist here is which of the Stash account's, the likes
+     * on their way to Spotify, YouTube Music and Last.fm) must not be trusted after it ([LibrarySwaps]). Counted before
+     * anything is closed or moved: a phone that dies during the swap has let go already. And when it can't be counted (a full
+     * disk) there is no restore: under the old count the next sync would send the restored playlists over the account's, and
+     * waiting likes would go out for other songs. Nothing has been touched by then, and the app goes on with the count from
+     * [before].
      */
-    private suspend fun noteLibrarySwap() {
-        val record = FileMirrorStore(context)
+    private fun noteLibrarySwap(before: Long) {
         try {
             // The account's record says which library it is about, also one an older version left and nothing has read since.
-            record.swapped()
+            check(account.saysLibrary()) { "The account's record can't say which library it is about." }
             LibrarySwaps.note(context)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
         } catch (e: Exception) {
-            android.util.Log.w("BackupManager", "Couldn't note the library swap", e)
-            // Under the old count it would pass for the restored library's, and the next sync would send that one's playlists
-            // over the account's. The swap goes on also when Settings is left right now, so this does.
-            withContext(NonCancellable) { runCatching { record.clear() } }
+            LibrarySwaps.takeBack(context, before) // a count that isn't on the disk has moved on in memory all the same
+            throw IllegalStateException(
+                "Stash couldn't get ready for the restore, so nothing was changed. Free up some space on your phone and try again.", e,
+            )
         }
     }
 

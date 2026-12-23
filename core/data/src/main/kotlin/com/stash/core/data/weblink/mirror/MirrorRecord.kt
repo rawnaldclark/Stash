@@ -465,6 +465,16 @@ class FileMirrorStore internal constructor(
         return prefs == null || prefs.getLong(LIBRARY_KEY, here) == here
     }
 
+    /**
+     * Before a restore counts its swap: what is kept here says which library it is about, on the phone's disk and not only in
+     * memory. What an older version left doesn't say so until it is read, and would pass for the restored library's at the next
+     * start. What it says already stands. False when it can't be written: the library must not be swapped then.
+     */
+    internal fun saysLibrary(): Boolean {
+        val here = library
+        return prefs == null || prefs.edit().putLong(LIBRARY_KEY, prefs.getLong(LIBRARY_KEY, here)).commit()
+    }
+
     override suspend fun load(): MirrorRecord? = read { WireSongSerializer.sharing { json.decodeFromStream(MirrorRecord.serializer(), it) } }
         ?.also { r -> endNote(r.spaceId)?.takeIf { it.at > r.lastRunAt }?.let { r.lastRunAt = it.at; r.lastResult = it.how } }
 
@@ -498,8 +508,7 @@ class FileMirrorStore internal constructor(
 
     override suspend fun save(r: MirrorRecord): Unit = withContext(Dispatchers.IO) {
         lock.withLock {
-            // From a run still going after a restore: of no use to the next start, and it would bring back a record the restore
-            // let go of because it couldn't count the swap.
+            // From a run still going after a restore: it is about the library before it, and of no use to the next start.
             if (swapped()) return@withLock
             file.parentFile?.mkdirs()
             val out = atomic.startWrite()
