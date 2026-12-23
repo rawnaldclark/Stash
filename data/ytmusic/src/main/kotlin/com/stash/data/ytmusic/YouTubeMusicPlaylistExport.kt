@@ -12,12 +12,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** A song to put on YouTube Music: its words, and its YouTube video when Stash already knows it. */
+/** A song to put on YouTube Music: its words, its length (0: unknown), and its YouTube video when Stash already knows it. */
 data class YouTubeExportSong(
     val artist: String,
     val title: String,
     val youtubeId: String? = null,
     val explicit: Boolean? = null,
+    val durationMs: Long = 0,
 )
 
 /** A song that isn't in the new playlist, and why. */
@@ -62,7 +63,8 @@ sealed interface YouTubeMusicExportResult {
  * A playlist's page › Share › Add to YouTube Music (issue #1111): a private playlist of the same name in the signed-in
  * YouTube Music profile, its songs in order. A song Stash already plays from YouTube keeps that video; any other is found the
  * way the sync's matcher finds it ([InnerTubeClient.searchCanonicalLookup]: the official audio, else the official video,
- * signed out so the searches stay out of the account's history). Songs with no match are listed back, never guessed.
+ * signed out so the searches stay out of the account's history) and must be that song ([isSongAskedFor]). Songs with no match
+ * are listed back, never guessed.
  */
 @Singleton
 class YouTubeMusicPlaylistExport @Inject constructor(
@@ -174,7 +176,7 @@ class YouTubeMusicPlaylistExport @Inject constructor(
 
     private suspend fun search(song: YouTubeExportSong): Match = try {
         when (val r = client.searchCanonicalLookup(song.artist, song.title, song.explicit)) {
-            is CanonicalLookup.Found -> Match.Found(r.match.videoId)
+            is CanonicalLookup.Found -> if (isSongAskedFor(song, r.match)) Match.Found(r.match.videoId) else Match.NoMatch
             CanonicalLookup.NoMatch -> Match.NoMatch
             CanonicalLookup.Failed -> Match.Failed
         }

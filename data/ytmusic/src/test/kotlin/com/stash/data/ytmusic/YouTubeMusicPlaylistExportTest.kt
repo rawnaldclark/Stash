@@ -25,7 +25,7 @@ class YouTubeMusicPlaylistExportTest {
     @Test fun `known videos are kept, others searched, and songs with no match listed back`() = runBlocking<Unit> {
         signedIn()
         whenever(client.searchCanonicalLookup("Air", "La femme d'argent", null))
-            .thenReturn(CanonicalLookup.Found(CanonicalMatch(id(2), null)))
+            .thenReturn(CanonicalLookup.Found(CanonicalMatch(id(2), null, "La femme d'argent", "Air", 429.0)))
         whenever(client.searchCanonicalLookup("Nobody", "Unknown song", null)).thenReturn(CanonicalLookup.NoMatch)
         whenever(client.createPlaylist(any(), any(), any(), any())).thenReturn(PlaylistEdit.Done("PLx"))
         val missing = YouTubeExportSong("Nobody", "Unknown song")

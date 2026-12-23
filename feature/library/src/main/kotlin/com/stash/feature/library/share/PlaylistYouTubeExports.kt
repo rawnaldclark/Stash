@@ -72,7 +72,7 @@ class PlaylistYouTubeExports internal constructor(
         scope.launch {
             val result = try {
                 val songs = musicRepository.getSongsByPlaylist(playlistId).first()
-                    .map { YouTubeExportSong(it.artist, it.title, it.youtubeId, it.explicit) }
+                    .map { YouTubeExportSong(it.artist, it.title, it.youtubeId, it.explicit, it.durationMs) }
                 if (songs.isEmpty()) null
                 else youTube.export(
                     playlistName, songs,

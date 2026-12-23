@@ -87,7 +87,7 @@ class PlaylistExportViewModelTest {
     @Test fun `adding to YouTube Music sends the songs with their videos and lists what wasn't found`() = runTest(dispatcher) {
         coEvery { music.getSongsByPlaylist(7) } returns flowOf(
             listOf(
-                Track(title = "Paranoid Android", artist = "Radiohead", youtubeId = "fHiGbolFFGw", explicit = false),
+                Track(title = "Paranoid Android", artist = "Radiohead", durationMs = 387_000, youtubeId = "fHiGbolFFGw", explicit = false),
                 Track(title = "Unknown song", artist = "Nobody"),
             ),
         )
@@ -102,7 +102,7 @@ class PlaylistExportViewModelTest {
         coVerify {
             youTube.export(
                 "Road trip",
-                listOf(YouTubeExportSong("Radiohead", "Paranoid Android", "fHiGbolFFGw", false), missing),
+                listOf(YouTubeExportSong("Radiohead", "Paranoid Android", "fHiGbolFFGw", false, 387_000), missing),
                 any(),
                 any(),
             )

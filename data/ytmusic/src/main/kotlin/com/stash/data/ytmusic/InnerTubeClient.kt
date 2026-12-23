@@ -208,9 +208,17 @@ enum class InnerTubeVariant(
  */
 /**
  * A canonical song match: the resolved [videoId] plus, when present, the
- * song's square YT Music album-art thumbnail (high-res lh3).
+ * song's square YT Music album-art thumbnail (high-res lh3). [title], [artist]
+ * and [durationSeconds] are the search row's own (blank and 0 when it wasn't
+ * found by a search), for a caller that checks it is the song it asked for.
  */
-data class CanonicalMatch(val videoId: String, val thumbnailUrl: String?)
+data class CanonicalMatch(
+    val videoId: String,
+    val thumbnailUrl: String?,
+    val title: String = "",
+    val artist: String = "",
+    val durationSeconds: Double = 0.0,
+)
 
 /** What [InnerTubeClient.searchCanonicalLookup] learned. */
 sealed interface CanonicalLookup {
@@ -1030,8 +1038,10 @@ class InnerTubeClient @Inject constructor(
             Log.d(TAG, "searchCanonical('$query'): resolved → ${best.videoId} (${best.type}, " +
                 "badged=${best.twinKey.explicitBadge}, wanted explicit=$explicit)")
         }
-        return best?.let { CanonicalLookup.Found(CanonicalMatch(it.videoId, it.thumbnailUrl)) }
-            ?: CanonicalLookup.NoMatch
+        return best?.let {
+            val song = it.twinKey
+            CanonicalLookup.Found(CanonicalMatch(it.videoId, it.thumbnailUrl, song.title, song.artist, song.durationSeconds))
+        } ?: CanonicalLookup.NoMatch
     }
 
     /**
