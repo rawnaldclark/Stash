@@ -5,13 +5,14 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 /*
  * The home page moves with CSS alone, and nothing says so when a rule stops working: a browser drops what it can't
  * read, and the page just stands still. The build's minifier rewrites animations (it folded `animation-timeline` into
- * the `animation` shorthand, which no browser reads), so this checks what it wrote, not the source.
+ * the `animation` shorthand, which no browser reads), so this checks what it wrote, not the source. The early-access page's
+ * lyrics and the CSS that swaps its two forms are checked the same way.
  */
 
 const DIST = new URL("../../dist/", import.meta.url);
 const built = existsSync(new URL("index.html", DIST));
 
-/** Every stylesheet of the build, plus what Astro put in the home page itself. */
+/** Every stylesheet of the build, plus what Astro put in the page itself. */
 function builtCss(html) {
     const folder = new URL("_astro/", DIST);
     const files = readdirSync(folder).filter((name) => name.endsWith(".css")).map((name) => readFileSync(new URL(name, folder), "utf8"));
@@ -19,9 +20,9 @@ function builtCss(html) {
     return [...files, ...inline].join("\n");
 }
 
-test("the build keeps the home page's scroll-driven animations", { skip: !built && "run npm run build first" }, () => {
+test("the build keeps the CSS that nothing else would miss: the scroll-driven animations, the pause button, the two forms", { skip: !built && "run npm run build first" }, () => {
     const html = readFileSync(new URL("index.html", DIST), "utf8");
-    const css = builtCss(html);
+    const css = builtCss(html + readFileSync(new URL("gate/front.html", DIST), "utf8"));
     const rules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
     const problems = [];
     const need = (ok, what) => ok || problems.push(what);
@@ -50,6 +51,12 @@ test("the build keeps the home page's scroll-driven animations", { skip: !built 
     for (const property of ["--flow", "--db", "--beat", "--own", "--sync"]) need(new RegExp(`@property\\s+${property}\\b`).test(css), `@property ${property}`);
     need(/--flowing:[^"]*pow\(/.test(html), "the record's moving rings");
     need(/@supports[^{]*pow\(/.test(css), "the check for pow()");
+
+    // The early-access page's lyrics, and the button that stops them (a checkbox, so it works without a script).
+    for (const name of ["sing", "play-on", "count", "slide-out"]) need(new RegExp(`@keyframes\\s+${name}\\b`).test(css), `@keyframes ${name}`);
+    need(/@property\s+--elapsed\b/.test(css), "@property --elapsed");
+    need(rules.some(({ selector, body }) => /#pause:checked/.test(selector) && /animation-play-state\s*:\s*paused/.test(body)), "the pause button's rule");
+    need(rules.some(({ selector, body }) => /#sign-in:target/.test(selector) && /display\s*:\s*grid/.test(body)), "the rule that shows the sign-in form");
 
     const seen = rules.filter(({ body }) => /animation|timeline/.test(body)).map(({ selector, body }) => `${selector} { ${body} }`);
     assert.deepEqual(problems, [], `the built CSS has:\n${seen.join("\n")}`);

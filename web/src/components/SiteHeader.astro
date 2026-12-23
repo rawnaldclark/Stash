@@ -2,11 +2,17 @@
 /**
  * The top bar: logo, page links, GitHub and a Download button. It has no colour of its own and scrolls away with the page;
  * on the home page it sits on the hero's colour, and the mini player (MiniPlayer.astro) keeps Download in reach.
+ * `onDark` turns its ink white, for a page whose top is a dark colour (the early-access pages' crimson).
  */
 import Icon from './Icon.astro';
 import Wordmark from './Wordmark.astro';
 import { LINKS } from '../data/site';
 
+interface Props {
+  onDark?: boolean;
+}
+
+const { onDark = false } = Astro.props;
 const path = Astro.url.pathname.replace(/\.html$/, '');
 const nav = [
   { href: '/#web-player', label: 'Web player' },
@@ -16,10 +22,10 @@ const nav = [
 ];
 ---
 
-<header class="site-header">
+<header class:list={['site-header', { 'on-dark': onDark }]}>
   <div class="container bar">
     <a class="brand" href="/" aria-label="Stash, home">
-      <Wordmark height="24px" />
+      <Wordmark height="24px" ink={onDark ? '#fff' : undefined} />
     </a>
 
     <nav class="nav" aria-label="Main">
@@ -50,8 +56,16 @@ const nav = [
 
 <style>
   .site-header {
+    --bar-ink: var(--ink);
+    --bar-ground: #fff;
     position: relative;
     z-index: 5;
+  }
+
+  .on-dark {
+    --bar-ink: #fff;
+    --bar-ground: var(--ink);
+    --focus-ring: #fff;
   }
 
   .bar {
@@ -75,7 +89,7 @@ const nav = [
   .nav a {
     display: block;
     padding-block: 8px;
-    color: var(--ink);
+    color: var(--bar-ink);
     font-weight: 500;
     text-decoration: none;
   }
@@ -99,12 +113,12 @@ const nav = [
     width: 44px;
     height: 44px;
     border-radius: 50%;
-    color: var(--ink);
+    color: var(--bar-ink);
   }
 
   .icon-link:hover {
-    background: var(--ink);
-    color: #fff;
+    background: var(--bar-ink);
+    color: var(--bar-ground);
   }
 
   /* Narrow screens: the nav's four links don't fit beside the logo and the buttons. */
