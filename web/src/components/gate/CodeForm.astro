@@ -6,6 +6,7 @@
  * The code only works in the browser that asked for it (the stash_signin cookie, worker/session.js). The pattern
  * takes the 8 digits with a space or hyphen between any two; the Worker takes any spacing (worker/codes.js cleanCode).
  */
+import Icon from '../Icon.astro';
 ---
 
 <form method="post" action="/access/verify" class="code-form">
@@ -28,7 +29,7 @@
       autofocus
       spellcheck="false"
     />
-    <button type="submit" class="button button-primary">Sign in</button>
+    <button type="submit" class="button button-primary"><Icon name="login" size="22px" />Sign in</button>
   </div>
 </form>
 

@@ -23,9 +23,21 @@ interface Props {
   noindex?: boolean;
   /** The home page: the footer gets a Sign out button, which the Worker keeps for signed-in visitors only. */
   signedIn?: boolean;
+  /** The colour at the top of the page, for the browser's own bar: the hero's lilac on the home page, paper on the others. */
+  themeColor?: string;
+  /** The top of the page is a dark colour, so the header goes white (the early-access pages). */
+  darkTop?: boolean;
 }
 
-const { title, description, path, noindex = false, signedIn = false } = Astro.props;
+const {
+  title,
+  description,
+  path,
+  noindex = false,
+  signedIn = false,
+  themeColor = path === '/' ? '#b792f2' : '#fbf8ff',
+  darkTop = false,
+} = Astro.props;
 const isHome = path === '/';
 const fullTitle = isHome ? title : `${title} · ${SITE.name}`;
 const canonical = new URL(path, SITE.url).href;
@@ -48,8 +60,7 @@ const socialImage = new URL(SITE.socialImage, SITE.url).href;
     {isHome && <meta name="google-adsense-account" content="ca-pub-7108641582678488" />}
 
     <meta name="color-scheme" content="light" />
-    {/* The colour at the top of the page (tokens.css): the hero's lilac on the home page, paper on the others. */}
-    <meta name="theme-color" content={isHome ? '#b792f2' : '#fbf8ff'} />
+    <meta name="theme-color" content={themeColor} />
 
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
@@ -78,7 +89,7 @@ const socialImage = new URL(SITE.socialImage, SITE.url).href;
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
-    <SiteHeader />
+    <SiteHeader onDark={darkTop} />
     <main id="main" tabindex="-1">
       <slot />
     </main>

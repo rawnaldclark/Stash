@@ -1,0 +1,51 @@
+---
+/**
+ * A piece of a web player screenshot, close enough to read. `crop` is the piece, in the screenshot's own pixels
+ * (2560 × 1600): left, top, width, height. The whole screenshot is loaded and the rest of it hidden.
+ *
+ * It's also how the early-access page stays true: the screenshots are from October 2026, and what has changed in the
+ * player since (the sidebar's Community and Sessions, the order of Home) is outside these pieces.
+ */
+import ResponsiveImage from '../ResponsiveImage.astro';
+import { playerShot, type PlayerShotName, type PlayerShotTheme } from '../../data/player-shots';
+
+interface Props {
+  name: PlayerShotName;
+  theme: PlayerShotTheme;
+  crop: [left: number, top: number, width: number, height: number];
+  alt: string;
+  /** How wide the piece is drawn at most, in CSS pixels. */
+  width: number;
+}
+
+const { name, theme, crop, alt, width } = Astro.props;
+const image = playerShot(name)[theme];
+const [left, top, w, h] = crop;
+/** The whole screenshot is this much wider than its piece. */
+const zoom = image.width / w;
+---
+
+<div class="close-up" style={`--piece: ${w} / ${h}; --zoom: ${zoom.toFixed(4)}; --x: ${(left / w).toFixed(4)}; --y: ${(top / w).toFixed(4)}`}>
+  <ResponsiveImage
+    src={image}
+    alt={alt}
+    widths={[720, 960, 1280, 1600, 2000, 2560]}
+    sizes={`(max-width: 860px) ${Math.round(zoom * 92)}vw, ${Math.round(zoom * width)}px`}
+  />
+</div>
+
+<style>
+  .close-up {
+    overflow: hidden;
+    aspect-ratio: var(--piece);
+    border-radius: var(--radius-xl);
+    background: var(--ink);
+  }
+
+  /* Percentages in a margin are of the piece's width, top margin included. */
+  .close-up :global(img) {
+    width: calc(100% * var(--zoom));
+    max-width: none;
+    margin: calc(-100% * var(--y)) 0 0 calc(-100% * var(--x));
+  }
+</style>
