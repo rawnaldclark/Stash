@@ -165,8 +165,15 @@ interface MirrorLibrary {
      */
     suspend fun setCover(localId: Long, jpeg: ByteArray?, expect: LocalCover): Boolean = false
 
-    /** Unlinked: forget what only the mirror needed (the identities loosely matched rows stand for). */
+    /** Unlinked: forget what only the mirror needed (the identities loosely matched rows stand for), and [release]. */
     suspend fun forget() {}
+
+    /**
+     * A first merge begins: the playlists the mirror made here are this phone's own again, so it decides about each. What loosely
+     * matched rows stand for stays: without it, a playlist with a song this phone holds under other words would no longer be the
+     * same songs as the account's, and come in a second time after every restored backup.
+     */
+    suspend fun release() {}
 }
 
 /** A restore has put another library here than the one the run was reading ([MirrorStore.swapped]). */
@@ -226,5 +233,10 @@ internal class CheckedLibrary(private val lib: MirrorLibrary, private val check:
     override suspend fun forget() {
         check()
         lib.forget()
+    }
+
+    override suspend fun release() {
+        check()
+        lib.release()
     }
 }

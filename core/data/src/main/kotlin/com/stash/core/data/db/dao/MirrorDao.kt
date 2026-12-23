@@ -110,6 +110,12 @@ interface MirrorDao {
     )
     suspend fun playKeysBetween(fromMs: Long, toMs: Long): List<WebLibraryExportDao.PlayKeyRow>
 
+    /** Which song's row was played when, between [fromMs] and [toMs]: one row at one moment is one play, whatever its words. */
+    @Query("SELECT track_id AS trackId, started_at AS startedAt FROM listening_events WHERE started_at BETWEEN :fromMs AND :toMs")
+    suspend fun playedRowsBetween(fromMs: Long, toMs: Long): List<PlayedRow>
+
+    data class PlayedRow(val trackId: Long, val startedAt: Long)
+
     @Query("DELETE FROM listening_events WHERE origin_device = :origin AND started_at < :before")
     suspend fun dropPlaysFrom(origin: String, before: Long): Int
 

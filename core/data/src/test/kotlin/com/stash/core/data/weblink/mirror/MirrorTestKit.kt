@@ -215,7 +215,9 @@ class FakeMirrorLibrary : MirrorLibrary {
         return PutPlaylist(addPlaylist(name, kept, copyOf = mirrorId), held)
     }
 
-    override suspend fun forget() = playlists.values.forEach { it.copyOf = null }
+    override suspend fun forget() = release()
+
+    override suspend fun release() = playlists.values.forEach { it.copyOf = null }
 
     /** A restore with Replace: [backup]'s playlists, under the numbers they have there. */
     fun restore(backup: Map<Long, Pl>) {
