@@ -71,11 +71,11 @@ web/
 ├── astro.config.mjs        Site URL, fonts, sitemap, build format
 ├── wrangler.jsonc          Cloudflare Worker config: assets, bindings, which paths run the Worker (not deployed yet)
 ├── public/                 Copied as-is: favicons, social card, robots.txt, _headers
-├── scripts/make-assets.py  Regenerates the fonts and icons from the app's own files
+├── scripts/make-assets.py  Regenerates the fonts from the app's own files
 ├── worker/                 The early-access Worker (index.js routes everything) and its tests (test/)
 └── src/
     ├── assets/             Images and fonts that Astro processes (resized, hashed)
-    │   ├── brand/          The vinyl logo
+    │   ├── brand/          The vinyl logo, from docs/logo/render.py
     │   ├── fonts/          Inter and Space Grotesk, WOFF2, Latin subset
     │   └── screenshots/    App screenshots: dark/ and light/, plus the hero banners
     ├── components/         Shared pieces: header, footer, buttons, phone frames, icons, and the home page's
@@ -176,8 +176,13 @@ is a crop in the screenshot's own pixels, so check the three in `gate/front.astr
 preview images. If its size changes, change `og:image:width` and `og:image:height` in
 `BaseLayout.astro` too.
 
-**Fonts or app icon changed?** Run `python scripts/make-assets.py` (needs
-`pip install fonttools brotli pillow`) and commit what it writes.
+**Fonts changed?** Run `python scripts/make-assets.py` (needs `pip install fonttools brotli`) and commit what it
+writes.
+
+**Logo changed?** Run `python docs/logo/render.py` from the repo's root (what it needs is at the top of the file). It
+draws the logo and writes the favicon, the touch icon and `src/assets/brand/` here, and the app's icon. A picture of
+the whole logo shouldn't be rotated, since its shadow and light would swing round: turn only the S, as
+`MiniPlayer.astro` does.
 
 ## Content rules
 
