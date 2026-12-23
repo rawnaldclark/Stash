@@ -442,6 +442,27 @@ class SettingsViewModelTest {
         assertThat(restarts).isEqualTo(1)
     }
 
+    /** Taps beside the dialog do nothing while it says "Importing"; the next one must not take the message away unread. */
+    @Test fun `a tap beside the message, or Back, doesn't restart the app before it could be read`() = runTest {
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        look(vm)
+        vm.restore()
+        runCurrent()
+        vm.onDismissDatabaseBackupStatus(byButton = false)
+        assertThat(vm.databaseBackupState).isEqualTo(DatabaseBackupState.Importing)
+
+        end.complete(Result.failure(RestoreUndoneException()))
+        runCurrent()
+        vm.onDismissDatabaseBackupStatus(byButton = false)
+        runCurrent()
+        assertThat(vm.databaseBackupState).isInstanceOf(DatabaseBackupState.Error::class.java)
+        assertThat(restarts).isEqualTo(0)
+
+        advanceUntilIdle()
+        assertThat(restarts).isEqualTo(1)
+    }
+
     @Test fun `a restore that failed before anything was closed restarts nothing`() = runTest {
         val end = restoreEnds()
         val vm = vmToRestoreIn()
@@ -451,7 +472,8 @@ class SettingsViewModelTest {
         end.complete(Result.failure(IllegalStateException("The selected file is not a valid Stash backup.")))
         advanceUntilIdle()
         assertThat(vm.databaseBackupState).isEqualTo(DatabaseBackupState.Error("The selected file is not a valid Stash backup."))
-        vm.onDismissDatabaseBackupStatus()
+        vm.onDismissDatabaseBackupStatus(byButton = false)
+        assertThat(vm.databaseBackupState).isEqualTo(DatabaseBackupState.Idle)
         advanceUntilIdle()
 
         assertThat(restarts).isEqualTo(0)

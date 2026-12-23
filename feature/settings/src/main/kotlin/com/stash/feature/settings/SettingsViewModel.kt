@@ -1225,8 +1225,14 @@ class SettingsViewModel @Inject constructor(
     /** What the backup dialog shows, for tests: [uiState] waits for forty other flows before it says anything. */
     internal val databaseBackupState: DatabaseBackupState get() = _localState.value.databaseBackupState
 
-    /** Dismisses the backup Success/Error overlay, and with it the wait before a restart. */
-    fun onDismissDatabaseBackupStatus() {
+    /**
+     * Dismisses the backup Success/Error overlay, and with it the wait before a restart. A tap beside it or Back ([byButton]
+     * false) dismisses nothing while something runs, nor while a restart is coming: somebody who taps on while "Importing" stands
+     * there would restart the app before they could read why.
+     */
+    fun onDismissDatabaseBackupStatus(byButton: Boolean = true) {
+        val state = _localState.value.databaseBackupState
+        if (!byButton && (state is DatabaseBackupState.Exporting || state is DatabaseBackupState.Importing || messageRead != null)) return
         _localState.update { it.copy(databaseBackupState = DatabaseBackupState.Idle) }
         messageRead?.complete(Unit)
     }

@@ -426,10 +426,7 @@ fun SettingsLibraryStorageScreen(
         if (databaseBackupState !is DatabaseBackupState.Idle) {
             AlertDialog(
                 onDismissRequest = {
-                    if (databaseBackupState !is DatabaseBackupState.Exporting &&
-                        databaseBackupState !is DatabaseBackupState.Importing) {
-                        viewModel.onDismissDatabaseBackupStatus()
-                    }
+                    viewModel.onDismissDatabaseBackupStatus(byButton = false)
                 },
                 containerColor = MaterialTheme.colorScheme.surface,
                 shape = MaterialTheme.shapes.large,
@@ -475,7 +472,7 @@ fun SettingsLibraryStorageScreen(
                 confirmButton = {
                     if (databaseBackupState is DatabaseBackupState.Success ||
                         databaseBackupState is DatabaseBackupState.Error) {
-                        TextButton(onClick = viewModel::onDismissDatabaseBackupStatus) {
+                        TextButton(onClick = { viewModel.onDismissDatabaseBackupStatus() }) {
                             Text(stringResource(R.string.settings_backup_status_ok))
                         }
                     }
