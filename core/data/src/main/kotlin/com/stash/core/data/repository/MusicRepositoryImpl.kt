@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.await
 import com.stash.core.common.matchesArtistCredits
 import com.stash.core.data.album.toSavedAlbum
+import com.stash.core.data.db.LibrarySwaps
 import com.stash.core.data.db.chunkedForBind
 import com.stash.core.data.db.dao.AlbumSummary
 import com.stash.core.data.db.dao.ArtistSummary
@@ -1647,8 +1648,13 @@ class MusicRepositoryImpl @Inject constructor(
         }
     }
 
-    /** Playlist deletes started and not finished: id → alsoBlacklist. */
-    private val deleteJournal by lazy { context.getSharedPreferences(DELETE_JOURNAL, Context.MODE_PRIVATE) }
+    /**
+     * Playlist deletes started and not finished: id → alsoBlacklist. One for each library ([LibrarySwaps]): a restore gives the
+     * id to another playlist, and that one must not be deleted for it, with its songs' files.
+     */
+    private val deleteJournal by lazy {
+        context.getSharedPreferences(LibrarySwaps.nameFor(context, DELETE_JOURNAL), Context.MODE_PRIVATE)
+    }
 
     /** Notes a delete about to start, so a process death mid-cascade is finished at the next launch. */
     internal fun recordDeleteStarted(playlistId: Long, alsoBlacklist: Boolean) {
@@ -1661,6 +1667,7 @@ class MusicRepositoryImpl @Inject constructor(
      * many were finished.
      */
     suspend fun finishInterruptedPlaylistDeletes(): Int = withContext(Dispatchers.IO) {
+        LibrarySwaps.formerNames(context, DELETE_JOURNAL).forEach(context::deleteSharedPreferences)
         var done = 0
         for ((key, value) in deleteJournal.all) {
             val id = key.toLongOrNull()

@@ -50,7 +50,7 @@ data class LikeDrainReport(val sent: Int, val retryable: Int)
  *     announced the next time the app is open).
  *  5. Never removes a like Stash didn't make ([LikeDestinationDispatcher]: a song already liked on the service stays theirs).
  *  6. Never sends a heart for another song: a restore that replaces the library drops what was waiting, and stops what is on
- *     its way ([LikeMirrorFile]).
+ *     its way ([LikeOutbox.swapped]).
  *
  * Forward-only by design (no backfill of pre-existing likes: bulk writes are the most bot-shaped action).
  *
