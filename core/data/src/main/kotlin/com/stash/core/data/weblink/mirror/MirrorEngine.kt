@@ -1738,6 +1738,10 @@ class MirrorEngine internal constructor(
             // this phone's is left out. "0 of yours aren't in it yet" is no question.
             there.isEmpty() || n.onlyA == 0 -> FirstMergeChoice.COMBINE
             answer != null -> answer.choice
+            // Nor a second time: this phone joined these likes before (its mark from since they were last turned on is in the space),
+            // and only a restored backup makes this a first merge again. The question is on a page deep in Settings, and until it is
+            // answered no like goes out or comes in, without a word. Both sides stay; nothing is taken out, here or there.
+            markOf(c.me) -> FirstMergeChoice.COMBINE
             else -> null
         }
         val hereIdx = SongIndex.of(hereAll.map { it.s to it })
@@ -1757,12 +1761,15 @@ class MirrorEngine internal constructor(
         // Stash like when the space's origins are known and have `stash` and here has none (the union; an unknown record keeps
         // this phone's own, so its own service likes sent before origins never come back to it as hearts); Use theirs takes the
         // space's: a Stash like when they have `stash`, the Stash like cleared when they don't. A service's list is never touched.
+        // An unknown record this phone wrote is a heart too while it keeps its service likes out of the account: of those only the
+        // hearts are in there, and one the restored backup holds on a service's list alone would go out as an unlike.
         val thereOn = view.likes.filter { it.on }
         val taken = thereOn.filter { !hereIdx.has(it.s) && LikeOrigins.hearted(it.likedOn) }.map { it.s }
         val both = thereOn.mapNotNull { v -> hereIdx.find(v.s)?.let { h -> v to h } }
         when (choice) {
             FirstMergeChoice.COMBINE -> {
-                val hearts = both.filter { (v, h) -> h.external && v.likedOn?.contains(LikeOrigins.STASH) == true }.map { it.first.s }
+                val unknownIsHeart = { v: ViewLike -> ownLikesOnly(c) && v.at.device == c.me }
+                val hearts = both.filter { (v, h) -> h.external && v.likedOn?.contains(LikeOrigins.STASH) ?: unknownIsHeart(v) }.map { it.first.s }
                 lib.setLikes(taken + hearts, emptyList(), at)
             }
             FirstMergeChoice.THEIRS -> {

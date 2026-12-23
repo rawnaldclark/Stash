@@ -5,8 +5,12 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.data.weblink.SyncErrorCode
 import com.stash.core.data.weblink.SyncResult
 import com.stash.core.data.weblink.account.AccountPhones.Phone
+import com.stash.core.data.weblink.merge.LikeOrigins.SPOTIFY
+import com.stash.core.data.weblink.merge.LikeOrigins.STASH
 import com.stash.core.data.weblink.mirror.FakeMirrorLibrary
+import com.stash.core.data.weblink.mirror.FirstMergeChoice
 import com.stash.core.data.weblink.mirror.InMemoryMirrorStore
+import com.stash.core.data.weblink.mirror.MirrorOp
 import com.stash.core.data.weblink.mirror.MirrorRun
 import com.stash.core.data.weblink.mirror.song
 import kotlinx.coroutines.test.runTest
@@ -16,8 +20,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * A phone signed in to an account restores a backup, and its next sync is a first merge again: nothing is doubled or
- * swapped, here or on the listener's other devices. (With a real library and a real restore: [OwnBackupRestoreTest].)
+ * A phone signed in to an account restores a backup, and its next sync is a first merge again: nothing is doubled, swapped, asked a
+ * second time or taken out, here or on the listener's other devices. (With a real library and a real restore: [OwnBackupRestoreTest].)
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [33])
@@ -38,6 +42,8 @@ class AccountAfterRestoreTest {
         b.signsIn()
         phones.rounds(a, b)
     }
+
+    // ------------------------------------------------------------------------------------------------ playlists
 
     @Test fun `two playlists of one name with the same songs each stay the one they were to a computer after a restore`() = runTest {
         bothSignedIn()
@@ -155,5 +161,105 @@ class AccountAfterRestoreTest {
             }
         }
         assertThat(writes[1]).isEqualTo(writes[0])
+    }
+
+    // ------------------------------------------------------------------------------------------------ likes
+
+    private suspend fun Phone<*, *>.unlikes(): List<String> = sent().filterIsInstance<MirrorOp.Like>().filter { !it.on }.map { it.s.title }
+
+    @Test fun `after a restore no question stops the likes - both sides stay, and hearts go on in both directions`() = runTest {
+        a.lib.like(song("Kept"))
+        a.lib.like(song("Taken off since"))
+        bothSignedIn()
+        a.lib.unlike(song("Taken off since"))
+        b.lib.like(song("Hearted since"))
+        phones.rounds(a, b)
+        assertThat(b.lib.likedTitles()).containsExactly("Kept", "Hearted since")
+
+        a.lib.liked.clear()
+        a.lib.like(song("Kept"))
+        a.lib.like(song("Taken off since"))
+        a.restored()
+        phones.rounds(a, b)
+        assertThat(a.engine.status.value.question).isNull()
+        assertThat(a.lib.likedTitles()).containsExactly("Kept", "Taken off since", "Hearted since")
+        assertThat(b.lib.likedTitles()).containsExactly("Kept", "Taken off since", "Hearted since")
+
+        a.lib.like(song("New here"))
+        b.lib.like(song("New there"))
+        a.lib.unlike(song("Kept"))
+        phones.rounds(a, b)
+        assertThat(a.lib.likedTitles()).containsExactly("Taken off since", "Hearted since", "New here", "New there")
+        assertThat(b.lib.likedTitles()).containsExactly("Taken off since", "Hearted since", "New here", "New there")
+    }
+
+    @Test fun `a phone still asks what to do with its likes at its first sign-in, and at one after a sign-out`() = runTest {
+        b.lib.like(song("Theirs"))
+        b.creates()
+        a.lib.like(song("Mine"))
+        a.signsIn()
+        assertThat(a.engine.status.value.question).isNotNull()
+        assertThat(a.engine.answer(FirstMergeChoice.COMBINE)).isEqualTo(MirrorRun.Done)
+        phones.rounds(a, b)
+        assertThat(b.lib.likedTitles()).containsExactly("Theirs", "Mine")
+
+        // Signed out, another person's library was put here: that these likes were joined once says nothing about its likes.
+        assertThat(a.accounts.signOut()).isEqualTo(AccountResult.Ok)
+        a.lib.liked.clear()
+        a.lib.like(song("Another person's"))
+        a.restored()
+        a.signsIn()
+        phones.rounds(a, b)
+        assertThat(a.engine.status.value.question).isNotNull()
+        assertThat(a.lib.likedTitles()).containsExactly("Another person's")
+        assertThat(b.lib.likedTitles()).containsExactly("Theirs", "Mine")
+    }
+
+    @Test fun `another person's library restored while signed in takes no like out of the account, nor does the listener's next Spotify sync`() = runTest {
+        a.lib.likeOn(song("Hearted"), STASH)
+        a.lib.likeOn(song("On Spotify"), SPOTIFY)
+        a.lib.likeOn(song("On Spotify, theirs too"), SPOTIFY)
+        b.lib.services.clear()
+        bothSignedIn()
+        b.lib.like(song("The other phone's"))
+        phones.rounds(b, a)
+        val before = a.records.record!!.view.likes.filter { it.on }.associate { it.s.title to it.likedOn }
+        assertThat(before).hasSize(4)
+
+        a.lib.liked.clear()
+        a.lib.likeOn(song("Their heart"), STASH)
+        a.lib.likeOn(song("Their Spotify"), SPOTIFY)
+        a.lib.likeOn(song("On Spotify, theirs too"), SPOTIFY)
+        a.restored(mapOf(7L to FakeMirrorLibrary.Pl("Gym", listOf(song("Harder")))))
+        phones.rounds(a, b)
+        assertThat(a.engine.status.value.question).isNull()
+        assertThat(a.unlikes()).isEmpty()
+        val with = before + mapOf("Their heart" to listOf(STASH), "Their Spotify" to listOf(SPOTIFY))
+        assertThat(b.records.record!!.view.likes.filter { it.on }.associate { it.s.title to it.likedOn }).isEqualTo(with)
+        assertThat(b.lib.likedTitles()).containsExactly("The other phone's", "Hearted", "Their heart")
+
+        // The listener's own Spotify list again: only what the other person's list brought goes.
+        a.lib.unlike(song("Their Spotify"))
+        a.lib.likeOn(song("On Spotify"), SPOTIFY)
+        phones.rounds(a, b)
+        assertThat(a.unlikes()).containsExactly("Their Spotify")
+        assertThat(b.records.record!!.view.likes.filter { it.on }.associate { it.s.title to it.likedOn }).isEqualTo(with - "Their Spotify")
+    }
+
+    @Test fun `a heart from before likes said where they were made stays on every device after a restore from before it, with Spotify's likes left out`() = runTest {
+        a.include = false
+        a.lib.unknownOrigins = true // as the version that sent it read its likes
+        a.lib.likeOn(song("Gooey"), STASH, SPOTIFY)
+        bothSignedIn()
+        assertThat(b.lib.likedTitles()).containsExactly("Gooey")
+        a.lib.unknownOrigins = false
+
+        // In the backup it is on Spotify's list only.
+        a.lib.likeOn(song("Gooey"), SPOTIFY)
+        a.restored()
+        phones.rounds(a, b)
+        assertThat(a.unlikes()).isEmpty()
+        assertThat(b.lib.likedTitles()).containsExactly("Gooey")
+        assertThat(a.lib.originsOf("Gooey")).containsExactly(STASH, SPOTIFY)
     }
 }

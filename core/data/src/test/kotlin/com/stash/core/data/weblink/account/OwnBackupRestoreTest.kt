@@ -236,6 +236,27 @@ class OwnBackupRestoreTest {
         assertThat(there.plays.map { it.playedAt }).containsExactly(900_000L, 950_000L)
     }
 
+    @Test fun `what such a song is known as elsewhere is never said of the song that has its number in another library`() = runTest {
+        assertThat(gooeyHere()).isEqualTo(1L)
+        signedInOnBoth()
+        there.addPlaylist("Late night", listOf(gooeyThere))
+        there.like(gooeyThere)
+        phones.rounds(b, a)
+        // Another person's backup, where number 1 is another song.
+        val file = File(tmp.newFolder(), "stash.db")
+        val other = open(file)
+        val harder = other.trackDao().insert(track("Harder").copy(stashLikedAt = 5L))
+        assertThat(harder).isEqualTo(1L)
+        playlist("Gym", harder, database = other)
+        val backup = zipOf(other, file)
+        other.close()
+
+        restore(backup)
+        assertThat(there.shown()).containsExactly("Late night [Gooey (Official Video)]", "Gym [Harder]")
+        assertThat(there.likedTitles()).containsExactly("Gooey (Official Video)", "Harder")
+        assertThat(here()).containsExactly("Late night [Gooey (Official Video)]", "Gym [Harder]")
+    }
+
     // ------------------------------------------------------------------------------------------------ playlists stay as they are
 
     @Test fun `a playlist keeps the listener's own file, not the stream of the same song, after a restore`() = runTest {

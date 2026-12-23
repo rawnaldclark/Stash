@@ -169,4 +169,30 @@ class LinkedBrowserAfterRestoreTest {
             assertThat(sent()).isEmpty()
         }
     }
+
+    @Test fun `likes ask nothing again after a restore, and do once they were turned off and on`() = runTest {
+        link()
+        lib.like(song("Here"))
+        web.configure(likes = Dir.BOTH)
+        web.post(MirrorOp.Like(song("There"), true, web.at()), MirrorOp.Joined(Kind.LIKES, web.config()!!.likes.since))
+        run()
+        engine.answer(FirstMergeChoice.COMBINE)
+        run()
+        assertThat(lib.likedTitles()).containsExactly("Here", "There")
+
+        lib.like(song("Only in the backup"))
+        restored()
+        run()
+        assertThat(engine.status.value.question).isNull()
+        assertThat(web.ops(store.id!!.deviceId).filterIsInstance<MirrorOp.Like>().map { it.s.title to it.on })
+            .containsExactly("Here" to true, "Only in the backup" to true).inOrder()
+
+        web.configure(likes = Dir.OFF)
+        run()
+        lib.like(song("While it was off"))
+        web.configure(likes = Dir.BOTH)
+        web.post(MirrorOp.Like(song("There again"), true, web.at()), MirrorOp.Joined(Kind.LIKES, web.config()!!.likes.since))
+        run()
+        assertThat(engine.status.value.question).isNotNull()
+    }
 }
