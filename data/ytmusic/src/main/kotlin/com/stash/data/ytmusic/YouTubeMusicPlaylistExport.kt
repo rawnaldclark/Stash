@@ -1,6 +1,7 @@
 package com.stash.data.ytmusic
 
 import android.util.Log
+import com.stash.data.ytmusic.YouTubeExportMiss.Why
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -11,25 +12,39 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** A song to put on YouTube Music: its words, and its YouTube video when Stash already knows it. */
+/** A song to put on YouTube Music: its words, its length (0: unknown), and its YouTube video when Stash already knows it. */
 data class YouTubeExportSong(
     val artist: String,
     val title: String,
     val youtubeId: String? = null,
     val explicit: Boolean? = null,
+    val durationMs: Long = 0,
 )
+
+/** A song that isn't in the new playlist, and why. */
+data class YouTubeExportMiss(val song: YouTubeExportSong, val why: Why) {
+    enum class Why {
+        /** YouTube Music has no match for it. */
+        NOT_FOUND,
+
+        /** YouTube wouldn't add its video (deleted or private), or one beside it that wasn't told apart. */
+        REFUSED,
+
+        /** Its search or its adding failed (offline, too many requests, trouble at YouTube): another try may bring it. */
+        FAILED,
+
+        /** Past YouTube's own limit on a playlist. */
+        PAST_LIMIT,
+    }
+}
 
 /** How an export to YouTube Music went. */
 sealed interface YouTubeMusicExportResult {
-    /**
-     * The playlist was made ([playlistId]) with [added] songs. [notFound]: songs YouTube Music had no match for, or whose
-     * search didn't answer. [notAdded]: songs that were matched but that YouTube refused to add.
-     */
+    /** The playlist was made ([playlistId]) with [added] songs. [missing]: the songs that aren't in it, in their order. */
     data class Created(
         val playlistId: String,
         val added: Int,
-        val notFound: List<YouTubeExportSong>,
-        val notAdded: Int = 0,
+        val missing: List<YouTubeExportMiss>,
     ) : YouTubeMusicExportResult {
         val url: String get() = YouTubeMusicPlaylistExport.playlistUrl(playlistId)
     }
@@ -37,8 +52,8 @@ sealed interface YouTubeMusicExportResult {
     /** No YouTube sign-in in Stash: nothing was made. */
     data object NotSignedIn : YouTubeMusicExportResult
 
-    /** No song could be matched, so no playlist was made. [offline]: every search failed rather than found nothing. */
-    data class NothingMatched(val notFound: List<YouTubeExportSong>, val offline: Boolean) : YouTubeMusicExportResult
+    /** No song could be matched, so no playlist was made. */
+    data class NothingMatched(val missing: List<YouTubeExportMiss>) : YouTubeMusicExportResult
 
     /** YouTube refused to make the playlist. */
     data object Failed : YouTubeMusicExportResult
@@ -48,7 +63,8 @@ sealed interface YouTubeMusicExportResult {
  * A playlist's page › Share › Add to YouTube Music (issue #1111): a private playlist of the same name in the signed-in
  * YouTube Music profile, its songs in order. A song Stash already plays from YouTube keeps that video; any other is found the
  * way the sync's matcher finds it ([InnerTubeClient.searchCanonicalLookup]: the official audio, else the official video,
- * signed out so the searches stay out of the account's history). Songs with no match are listed back, never guessed.
+ * signed out so the searches stay out of the account's history) and must be that song ([isSongAskedFor]). Songs with no match
+ * are listed back, never guessed.
  */
 @Singleton
 class YouTubeMusicPlaylistExport @Inject constructor(
@@ -61,31 +77,75 @@ class YouTubeMusicPlaylistExport @Inject constructor(
     }
 
     /**
-     * Makes playlist [name] from [songs]. [onProgress] is told (songs looked at, of all) as matching goes; it is called from
-     * worker threads.
+     * Makes playlist [name] from [songs]. [onMade] gets the new playlist's id as soon as there is one, before most of the songs
+     * are in it. [onProgress] is told (songs looked at, of all) as matching goes; it is called from worker threads.
      */
     suspend fun export(
         name: String,
         songs: List<YouTubeExportSong>,
+        onMade: suspend (playlistId: String) -> Unit = {},
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): YouTubeMusicExportResult {
         if (!canExport()) return YouTubeMusicExportResult.NotSignedIn
         val matches = match(songs, onProgress)
-        val notFound = songs.filterIndexed { i, _ -> matches[i] !is Match.Found }
-        val videoIds = matches.filterIsInstance<Match.Found>().map { it.videoId }.distinct().take(MAX_PLAYLIST_SIZE)
-        if (videoIds.isEmpty()) {
-            return YouTubeMusicExportResult.NothingMatched(notFound, offline = matches.isNotEmpty() && matches.all { it is Match.Failed })
+        val videoIds = matches.filterIsInstance<Match.Found>().map { it.videoId }.distinct()
+        if (videoIds.isEmpty()) return YouTubeMusicExportResult.NothingMatched(missing(songs, matches, emptyMap()))
+        val fits = videoIds.take(MAX_PLAYLIST_SIZE)
+        // YouTube refuses a title with < or > in it: look-alikes keep "songs <3" readable.
+        val title = name.trim().ifEmpty { "Stash playlist" }.replace('<', '‹').replace('>', '›').take(MAX_TITLE)
+        var made = client.createPlaylist(title, DESCRIPTION, fits.take(CHUNK))
+        var rest = fits.drop(CHUNK)
+        if (made == PlaylistEdit.Refused) {
+            // One of its first songs, most likely: made empty, and all are added below, where the one refused is found.
+            made = client.createPlaylist(title, DESCRIPTION, emptyList())
+            rest = fits
         }
-        val first = videoIds.take(CHUNK)
-        val playlistId = client.createPlaylist(name.trim().ifEmpty { "Stash playlist" }.take(MAX_TITLE), DESCRIPTION, first)
-            ?: return YouTubeMusicExportResult.Failed
-        var notAdded = 0
-        for (chunk in videoIds.drop(CHUNK).chunked(CHUNK)) {
-            if (!client.addToPlaylist(playlistId, chunk)) notAdded += chunk.size
-        }
-        Log.i(TAG, "made a playlist: ${videoIds.size - notAdded} added, ${notFound.size} not found, $notAdded refused")
-        return YouTubeMusicExportResult.Created(playlistId, videoIds.size - notAdded, notFound, notAdded)
+        val playlistId = (made as? PlaylistEdit.Done)?.playlistId ?: return YouTubeMusicExportResult.Failed
+        onMade(playlistId)
+        val adding = Adding(playlistId)
+        rest.chunked(CHUNK).forEach { adding.add(it) }
+        val left = adding.left + videoIds.drop(MAX_PLAYLIST_SIZE).associateWith { Why.PAST_LIMIT }
+        val missing = missing(songs, matches, left)
+        Log.i(TAG, "made a playlist: ${videoIds.size - left.size} added, missing ${missing.groupingBy { it.why }.eachCount()}")
+        return YouTubeMusicExportResult.Created(playlistId, videoIds.size - left.size, missing)
     }
+
+    /** Puts videos into a new playlist, and keeps the ones that didn't go in ([left]). */
+    private inner class Adding(private val playlistId: String) {
+        val left = HashMap<String, Why>()
+        private var splitCalls = 0
+
+        /**
+         * Adds [videoIds] to the end of the playlist, in order. One deleted or private video makes YouTube refuse all of them,
+         * so a refused batch goes again in halves until that video is alone, within [MAX_SPLIT_CALLS]. Any other failure says
+         * nothing about the videos, and splitting wouldn't help.
+         */
+        suspend fun add(videoIds: List<String>) {
+            when (client.addToPlaylist(playlistId, videoIds)) {
+                is PlaylistEdit.Done -> Unit
+                PlaylistEdit.Failed -> videoIds.associateWithTo(left) { Why.FAILED }
+                PlaylistEdit.Refused -> if (videoIds.size == 1 || splitCalls + 2 > MAX_SPLIT_CALLS) {
+                    videoIds.associateWithTo(left) { Why.REFUSED }
+                } else {
+                    splitCalls += 2
+                    val half = (videoIds.size + 1) / 2
+                    add(videoIds.take(half))
+                    add(videoIds.drop(half))
+                }
+            }
+        }
+    }
+
+    /** The songs that aren't in the playlist: no video for them, or one that is in [left]. */
+    private fun missing(songs: List<YouTubeExportSong>, matches: List<Match>, left: Map<String, Why>): List<YouTubeExportMiss> =
+        songs.zip(matches).mapNotNull { (song, match) ->
+            val why = when (match) {
+                is Match.Found -> left[match.videoId]
+                Match.NoMatch -> Why.NOT_FOUND
+                Match.Failed -> Why.FAILED
+            }
+            why?.let { YouTubeExportMiss(song, it) }
+        }
 
     private sealed interface Match {
         data class Found(val videoId: String) : Match
@@ -116,7 +176,7 @@ class YouTubeMusicPlaylistExport @Inject constructor(
 
     private suspend fun search(song: YouTubeExportSong): Match = try {
         when (val r = client.searchCanonicalLookup(song.artist, song.title, song.explicit)) {
-            is CanonicalLookup.Found -> Match.Found(r.match.videoId)
+            is CanonicalLookup.Found -> if (isSongAskedFor(song, r.match)) Match.Found(r.match.videoId) else Match.NoMatch
             CanonicalLookup.NoMatch -> Match.NoMatch
             CanonicalLookup.Failed -> Match.Failed
         }
@@ -135,6 +195,12 @@ class YouTubeMusicPlaylistExport @Inject constructor(
 
         /** YouTube's own limit on a playlist. */
         internal const val MAX_PLAYLIST_SIZE = 5_000
+
+        /**
+         * How many more add calls an export may make to find the videos YouTube refuses. One among 50 takes 12 at most; a
+         * playlist full of them must not cause hundreds.
+         */
+        internal const val MAX_SPLIT_CALLS = 100
 
         private const val MAX_TITLE = 150
         private const val PARALLEL = 4

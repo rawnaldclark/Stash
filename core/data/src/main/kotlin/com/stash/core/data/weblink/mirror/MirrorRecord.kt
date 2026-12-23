@@ -286,7 +286,8 @@ data class MirrorRecord(
      * Mirror id → this phone's read-only playlist (one a service syncs here) that the space's plain playlist of that id is a copy
      * of (#1110): a computer that took the phone's library holds the service's lists as plain playlists and sends them so. Its
      * versions are never written here (that would be a second copy beside the service's list) and nothing of it is sent; on the
-     * other devices it stays as it is. Ends when the list here is gone or no longer synced.
+     * other devices it stays as it is. Ends when the list here is gone or no longer synced, and once the settings name a
+     * computer's copies ([MirrorConfig.from]).
      */
     var shadowed: Map<String, Long> = emptyMap(),
     /** Unlikes held back because one run would remove too many (N7); the listener sends or keeps them. */

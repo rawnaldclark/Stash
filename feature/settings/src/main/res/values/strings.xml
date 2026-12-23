@@ -2078,7 +2078,7 @@
     <string name="tidal_app_start">Start listening</string>
     <string name="tidal_app_done">Done</string>
     <string name="tidal_app_stop">Stop using my Tidal</string>
-    <string name="tidal_app_blocked">Is the switch greyed out? Open App info, tap the ⋮ menu, then Allow restricted settings. Then come back and tap Allow control again.</string>
+    <string name="tidal_app_blocked">Is the switch greyed out? Tap it once. Then open App info, tap the ⋮ menu and Allow restricted settings. Come back and tap Allow control again.</string>
     <string name="tidal_app_open_info">Open App info</string>
     <string name="tidal_app_cd_done">Done</string>
     <string name="tidal_app_cd_todo">Not done yet</string>

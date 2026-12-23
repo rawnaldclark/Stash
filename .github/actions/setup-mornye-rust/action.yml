@@ -30,7 +30,9 @@ runs:
     - name: Install cargo-ndk
       if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
       shell: bash
-      run: cargo install cargo-ndk --locked --version 4.1.2
+      # --force: the Rust cache above can bring the binary back after this step's own cache entry is gone, and cargo
+      # refuses to write over a file it has no record of.
+      run: cargo install cargo-ndk --locked --version 4.1.2 --force
 
     # rquickjs ships no prebuilt bindings for Android targets, so bindgen makes them and needs libclang.
     - name: Install libclang

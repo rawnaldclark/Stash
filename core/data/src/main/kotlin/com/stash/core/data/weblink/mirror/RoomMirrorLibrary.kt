@@ -3,6 +3,7 @@ package com.stash.core.data.weblink.mirror
 import android.util.Log
 import androidx.room.withTransaction
 import com.stash.core.data.album.SavedAlbums
+import com.stash.core.data.album.toSavedAlbum
 import com.stash.core.data.db.StashDatabase
 import com.stash.core.data.db.dao.MirrorDao
 import com.stash.core.data.db.entity.ListeningEventEntity
@@ -10,6 +11,7 @@ import com.stash.core.data.db.entity.PlaylistEntity
 import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.listening.ListeningDay
+import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.social.stash.StashLikedPlaylistRepository
 import com.stash.core.data.weblink.Base64Url
 import com.stash.core.data.weblink.SyncCrypto
@@ -37,6 +39,7 @@ import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -64,6 +67,8 @@ class RoomMirrorLibrary internal constructor(
      * (`PlaylistImageHelper`), with `art_url` = `file://<path>?v=<time>`. Null: no covers (a test that has none).
      */
     private val coverDir: java.io.File? = null,
+    /** Whether the phone is in Stream only now, else in Download mode, where Library shows fewer lists ([shownNow]). */
+    private val streamOnly: suspend () -> Boolean = { false },
     /** Last, so a test can pass the clock as a trailing lambda. */
     private val now: () -> Long = System::currentTimeMillis,
 ) : MirrorLibrary {
@@ -73,11 +78,13 @@ class RoomMirrorLibrary internal constructor(
         liked: StashLikedPlaylistRepository,
         @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
         onward: PhoneSwitchesOnward,
+        streaming: StreamingPreference,
     ) : this(
         database, matcher, liked,
         PrefsAliasStore(context.getSharedPreferences(FileMirrorStore.MAP_PREFS, android.content.Context.MODE_PRIVATE)),
         onward,
         coverDir = java.io.File(context.filesDir, COVER_DIR),
+        streamOnly = streaming::current,
     )
 
     /** Tests: the aliases in memory. */
@@ -235,6 +242,7 @@ class RoomMirrorLibrary internal constructor(
                 follow = follows[p.id]?.let { Follow(it.shareId, it.version) },
                 songs = dao.playlistCount(p.id),
                 copyOf = p.sourceId.takeIf { it.startsWith(SOURCE_PREFIX) }?.removePrefix(SOURCE_PREFIX),
+                keepOffline = p.keepOffline,
             )
         }
     }
@@ -242,20 +250,35 @@ class RoomMirrorLibrary internal constructor(
     override suspend fun listsHere(ids: Set<String>): Map<String, Boolean> = if (ids.isEmpty()) emptyMap() else io {
         // The built-in Stash Mixes every phone makes itself, whichever it has now; one from Mix Builder by its recipe, below.
         val here = ids.filter(::isBuiltInMixId).associateWithTo(HashMap<String, Boolean>()) { false }
-        fun found(id: String, shown: Boolean) {
-            if (id in ids) here[id] = shown || here[id] == true
+        val shown = shownNow()
+        suspend fun found(id: String, playlistId: Long) {
+            // One just switched on in Download mode shows at once, but has no songs until the next sync: not shown yet, or the
+            // copy would leave an empty list in its place.
+            if (id in ids) here[id] = here[id] == true || (playlistId in shown && dao.playlistCount(playlistId) > 0)
         }
         for (p in dao.serviceLists()) {
             val album = SavedAlbums.isSavedAlbum(p.type, p.source, p.sourceId)
             val from = if (album) albumFromOf(p) else fromOf(p)
             if (!album && from == null) continue // this phone's own: the mirror sends it itself
-            found(computerIdOf(p, from, if (album) WebLibraryFile.KIND_ALBUM else WebLibraryFile.KIND_PLAYLIST, fallback = ""), p.isActive)
+            found(computerIdOf(p, from, if (album) WebLibraryFile.KIND_ALBUM else WebLibraryFile.KIND_PLAYLIST, fallback = ""), p.id)
         }
-        for (mix in database.webLibraryExportDao().stashMixKeys()) {
-            val id = stashMixIdOf(mix)
-            if (id in ids) found(id, database.playlistDao().getById(mix.playlistId)?.isActive == true)
-        }
+        for (mix in database.webLibraryExportDao().stashMixKeys()) found(stashMixIdOf(mix), mix.playlistId)
         here
+    }
+
+    /** By the app's own rules, in the mode the phone is in now: what Library and Home read, and the Albums tab's for an album. */
+    override suspend fun shownNow(): Set<Long> = io {
+        val lists = database.playlistDao()
+        val streamOnly = streamOnly()
+        val shown = HashSet<Long>()
+        for (p in lists.getAllVisible(includeStreamable = streamOnly).first()) {
+            if (SavedAlbums.isSavedAlbum(p.type, p.source, p.sourceId)) continue // on the Albums tab, below
+            if (p.type != PlaylistType.CUSTOM && p.hideFromHome) continue // a mix is on Home alone, and this one was hidden there
+            shown += p.id
+        }
+        // In Download mode an album is there once it is whole on the phone. A card stands for every saved copy of its album.
+        SavedAlbums.forLibrary(lists.observeSavedAlbums().first().map { it.toSavedAlbum() }, streamOnly).forEach { shown += it.copyIds }
+        shown
     }
 
     override suspend fun playlist(localId: Long): LocalVersion? = io {

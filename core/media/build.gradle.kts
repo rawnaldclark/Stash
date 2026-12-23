@@ -48,6 +48,8 @@ android {
             isReturnDefaultValues = true
             // Required for Robolectric to resolve preferencesDataStoreFile (ApplicationProvider).
             isIncludeAndroidResources = true
+            // This module's tests keep about 495 MB in use near the end, of Gradle's default 512 MB.
+            all { it.maxHeapSize = "1g" }
         }
     }
 

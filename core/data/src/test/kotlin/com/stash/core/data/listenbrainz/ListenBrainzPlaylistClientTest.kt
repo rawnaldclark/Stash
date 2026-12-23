@@ -143,7 +143,28 @@ class ListenBrainzPlaylistClientTest {
         server.enqueue(json("oops", code = 503))
         assertThat(client.playlist(jams)).isEqualTo(ListenBrainzPlaylistClient.Fetch.Unavailable)
 
-        server.enqueue(json("not a playlist"))
+        server.enqueue(json("""{ "title": "not a playlist" }"""))
         assertThat(client.playlist(jams)).isEqualTo(ListenBrainzPlaylistClient.Fetch.NotFound)
+    }
+
+    @Test fun `a web page in place of the answer says nothing about the playlists`() = runBlocking {
+        // ListenBrainz's browser check, which comes with HTTP 200.
+        fun page() = MockResponse().setHeader("Content-Type", "text/html; charset=utf-8")
+            .setBody("<!doctype html><html><head><title>Verifying your browser</title></head><body><p>Please wait.</p></body></html>")
+
+        // The weekly list: not "none yet".
+        server.enqueue(json("""{"valid":true,"user_name":"rob"}"""))
+        server.enqueue(page())
+        assertThat(client.weekly()).isEqualTo(ListenBrainzPlaylistClient.Weekly.Unavailable)
+
+        // A pasted playlist link: not "it may be private".
+        server.enqueue(page())
+        assertThat(client.playlist(jams)).isEqualTo(ListenBrainzPlaylistClient.Fetch.Unavailable)
+
+        // The token check, and an answer of one word, which parses as JSON.
+        server.enqueue(page())
+        assertThat(client.userName("tok-123")).isEqualTo(ListenBrainzPlaylistClient.Fetch.Unavailable)
+        server.enqueue(json("wait"))
+        assertThat(client.playlist(jams)).isEqualTo(ListenBrainzPlaylistClient.Fetch.Unavailable)
     }
 }
