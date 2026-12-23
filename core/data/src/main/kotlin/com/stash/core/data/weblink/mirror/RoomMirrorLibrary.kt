@@ -132,15 +132,22 @@ class RoomMirrorLibrary internal constructor(
 
     override suspend fun forget() = io {
         aliases.clear()
-        release()
+        // The playlists the mirror made stay, as this phone's own: none keeps the key an arrival would find it by
+        // ([putPlaylist]), so a sign-in's first merge decides about each (same songs = one, else two), as for any device.
+        dao.disownMirrored()
+        Unit
     }
 
     override suspend fun release() = io {
-        // The playlists the mirror made stay, as this phone's own: none keeps the key an arrival would find it by
-        // ([putPlaylist]), so a sign-in's first merge decides about each (same songs = one, else two), as for any device.
-        // The aliases stay too: each is checked against its row's words before it counts ([aliasOf]), so one a restored backup
-        // gave another song's number says nothing.
+        // As in [forget], but each new key says which mirror id it was ([releasedFrom]). The aliases stay: each is checked against
+        // its row's words before it counts ([aliasOf]), so one a restored backup gave another song's number says nothing.
         dao.releaseMirrored()
+        Unit
+    }
+
+    override suspend fun takeKeyBack(localId: Long, mirrorId: String) = io {
+        val now = database.playlistDao().getById(localId)?.sourceId
+        if (now != null && releasedFrom(now) == mirrorId) dao.rekey(localId, now, SOURCE_PREFIX + mirrorId)
         Unit
     }
 
@@ -253,6 +260,7 @@ class RoomMirrorLibrary internal constructor(
                 songs = dao.playlistCount(p.id),
                 copyOf = p.sourceId.takeIf { it.startsWith(SOURCE_PREFIX) }?.removePrefix(SOURCE_PREFIX),
                 keepOffline = p.keepOffline,
+                was = releasedFrom(p.sourceId),
             )
         }
     }
@@ -495,6 +503,12 @@ class RoomMirrorLibrary internal constructor(
 
         /** A playlist made from the mirror (spec §4.3); Library shows every `custom_%` playlist. */
         const val SOURCE_PREFIX = "custom_sync_"
+
+        /** What [MirrorDao.releaseMirrored] makes of such a key. No other key has 16 hex digits and a mirror id. */
+        private val RELEASED = Regex("^custom_[0-9a-f]{16}_(m_[A-Za-z0-9]{16})$")
+
+        /** The mirror id the playlist with this source id was made here for before a first merge began, else null. */
+        internal fun releasedFrom(sourceId: String): String? = RELEASED.find(sourceId)?.groupValues?.get(1)
 
         /** Under `filesDir`: where the cover picker keeps a playlist's cover (`PlaylistImageHelper`). */
         const val COVER_DIR = "playlist_covers"
