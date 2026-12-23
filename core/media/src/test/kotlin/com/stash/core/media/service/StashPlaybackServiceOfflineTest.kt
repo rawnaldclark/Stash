@@ -57,7 +57,7 @@ class StashPlaybackServiceOfflineTest {
         override fun setLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy) = this
         override fun getSupportedTypes(): IntArray = intArrayOf()
         override fun createMediaSource(mediaItem: MediaItem): MediaSource = FakeMediaSource(
-            FakeTimeline(FakeTimeline.TimelineWindowDefinition.Builder().setDurationUs(60_000_000).setMediaItem(mediaItem).build()),
+            FakeTimeline(FakeTimeline.TimelineWindowDefinition.Builder().setDurationUs(600_000_000).setMediaItem(mediaItem).build()),
             ExoPlayerTestRunner.AUDIO_FORMAT,
         )
     }

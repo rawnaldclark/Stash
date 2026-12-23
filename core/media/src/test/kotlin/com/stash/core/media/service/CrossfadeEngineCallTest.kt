@@ -45,7 +45,7 @@ class CrossfadeEngineCallTest {
 
     private fun item(id: String) = MediaItem.Builder().setMediaId(id).setUri("stash-test://$id").build()
 
-    /** A minute of audio for any item. In [UNSEEKABLE] the player can't move, as in a stream of unknown length. */
+    /** Ten minutes for any item, so that no song ends however long a busy machine lets it play. [UNSEEKABLE] can't be sought in. */
     private val sources = object : MediaSource.Factory {
         override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider) = this
         override fun setLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy) = this
@@ -53,7 +53,7 @@ class CrossfadeEngineCallTest {
         override fun createMediaSource(mediaItem: MediaItem): MediaSource = FakeMediaSource(
             FakeTimeline(
                 FakeTimeline.TimelineWindowDefinition.Builder()
-                    .setDurationUs(60_000_000).setSeekable(mediaItem.mediaId != UNSEEKABLE).setMediaItem(mediaItem).build(),
+                    .setDurationUs(600_000_000).setSeekable(mediaItem.mediaId != UNSEEKABLE).setMediaItem(mediaItem).build(),
             ),
             ExoPlayerTestRunner.AUDIO_FORMAT,
         )
@@ -83,12 +83,11 @@ class CrossfadeEngineCallTest {
                 }
             },
         )
+        engine.prepareNext(item("next"))
+        TestPlayerRunHelper.run(spare).untilState(Player.STATE_READY)
         master.setMediaItem(item("song"))
         master.prepare()
         playTo(master, 10_000)
-        engine.prepareNext(item("next"))
-        TestPlayerRunHelper.run(spare).untilState(Player.STATE_READY)
-        settle()
     }
 
     @After fun release() = listOf(master, spare).forEach { it.release() }
@@ -127,7 +126,7 @@ class CrossfadeEngineCallTest {
 
         assertThat(seeks).containsExactly(at - 1)
         assertThat(engine.isNextReady()).isTrue()
-        assertThat(newOutputs { playTo(master, at + 2_000) }).isEqualTo(0 to 0) // and it plays on through those
+        assertThat(newOutputs { playTo(master, master.currentPosition + 2_000) }).isEqualTo(0 to 0) // and it plays on through those
     }
 
     @Test fun `so does a call that takes the sound for good`() {
