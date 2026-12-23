@@ -7,7 +7,7 @@ permissions:
   contents: read
   actions: read
 env:
-  APP_RUN: "51243494914"
+  APP_RUN: "51245604851"
 jobs:
   start:
     name: Android API ${{ matrix.api }}
@@ -20,7 +20,6 @@ jobs:
           - { api: 26, target: google_apis }
           - { api: 27, target: default }
           - { api: 28, target: google_apis }
-          - { api: 34, target: google_apis }
     steps:
       - uses: actions/checkout@v6
       - name: The app

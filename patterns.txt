@@ -391,7 +391,7 @@ IsrcResolver.kt:116	0	\s+-\s+.*$
 IsrcResolver.kt:117	0	[^\p{L}\p{N}]+
 IsrcTtmlLyricsSource.kt:106	0	^<tt\b[^>]*?\b(?:lrc|itunes):timing\s*=\s*["']([^"']*)["']
 KugouLyricsSource.kt:188	0	\[(\d\d):(\d\d)\.(\d{2,3})\].*
-KugouLyricsSource.kt:195	66	^\[\d\d:\d\d\.\d{2,3}\]\s*(?:[\p{IsHan}\p{IsHangul}]{1,6}|(?:lyrics?|lyricist|words|music|composer|composed|written|producer|produced|arranger|arranged|arrangement|mix|mixed|mixing|master|mastered|mastering|vocals?|guitars?|bass|drums|keys|keyboards?|piano|strings|engineer|engineered|recorded|recording|artist|album|title|song|feat|ft|op|sp)(?:\s+by)?)\s*[:：].+
+KugouLyricsSource.kt:195	66	^\[\d\d:\d\d\.\d{2,3}\]\s*(?:[\p{script=Han}\p{script=Hangul}]{1,6}|(?:lyrics?|lyricist|words|music|composer|composed|written|producer|produced|arranger|arranged|arrangement|mix|mixed|mixing|master|mastered|mastering|vocals?|guitars?|bass|drums|keys|keyboards?|piano|strings|engineer|engineered|recorded|recording|artist|album|title|song|feat|ft|op|sp)(?:\s+by)?)\s*[:：].+
 KugouLyricsSource.kt:203	0	^\[\d\d:\d\d\.\d{2,3}\]
 KugouLyricsSource.kt:205	0	[\p{Z}\s\p{P}]+
 KugouLyricsSource.kt:207	0	^(?:此歌曲为没有填词的)?纯音乐请(?:您)?欣赏$

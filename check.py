@@ -43,6 +43,9 @@ def nodes(tries=3):
             words = n.get('text') or n.get('content-desc') or ''
             b = list(map(int, re.findall(r'\d+', n.get('bounds') or '')))
             if words and len(b) == 4 and b[2] > b[0] and b[3] > b[1]: out.append((words, (b[0] + b[2]) // 2, (b[1] + b[3]) // 2))
+        asks = [n for n in out if n[0].lower() in ('deny', 'don\u2019t allow', "don't allow")]
+        if asks and not any('Stash' in n[0] for n in out):  # another app's question, such as the keyboard's about contacts
+            say('  (not Stash:', out[0][0][:90], ')'); tap(*asks[0][1:], 2); continue
         return out
     return []
 
