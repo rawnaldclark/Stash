@@ -55,8 +55,8 @@ test("the build keeps the CSS that nothing else would miss: the scroll-driven an
     // The early-access page's lyrics, and the button that stops them (a checkbox, so it works without a script).
     for (const name of ["sing", "play-on", "count", "slide-out"]) need(new RegExp(`@keyframes\\s+${name}\\b`).test(css), `@keyframes ${name}`);
     need(/@property\s+--elapsed\b/.test(css), "@property --elapsed");
-    need(rules.some(({ selector, body }) => /#pause:checked/.test(selector) && /animation-play-state\s*:\s*paused/.test(body)), "the pause button's rule");
-    need(rules.some(({ selector, body }) => /#sign-in:target/.test(selector) && /display\s*:\s*grid/.test(body)), "the rule that shows the sign-in form");
+    need(rules.some(({ selector, body }) => /#pause\b[^,]*:checked/.test(selector) && /animation-play-state\s*:\s*paused/.test(body)), "the pause button's rule");
+    need(rules.some(({ selector, body }) => /#sign-in\b[^,]*:target/.test(selector) && /display\s*:\s*grid/.test(body)), "the rule that shows the sign-in form");
 
     const seen = rules.filter(({ body }) => /animation|timeline/.test(body)).map(({ selector, body }) => `${selector} { ${body} }`);
     assert.deepEqual(problems, [], `the built CSS has:\n${seen.join("\n")}`);
