@@ -13,6 +13,7 @@
  * mustn't suggest a name identifies anyone.
  */
 import Lyric from '../Lyric.astro';
+import Crowd from './Crowd.astro';
 
 const features = [
   {
@@ -36,41 +37,22 @@ const features = [
     fact: 'Off until you turn it on',
   },
 ];
-
-/** The picture: ten people round one record, all on the same beat. The host's is the big one, at the top. */
-const colours = ['--amber', '--sky', '--lilac-pale', '--paper'];
-const people = Array.from({ length: 10 }, (_, n) => {
-  const turn = (2 * Math.PI * n) / 10;
-  return {
-    x: (200 + 150 * Math.sin(turn)).toFixed(1),
-    y: (200 - 150 * Math.cos(turn)).toFixed(1),
-    r: n === 0 ? 32 : 25,
-    colour: `var(${colours[n % colours.length]})`,
-  };
-});
 ---
 
 <section class="side together" id="together" aria-labelledby="together-title">
   <div class="container">
-    <div class="top">
-      <div>
-        <Lyric id="together-title" text="Same song, same moment." />
-        <p class="section-intro">
-          Listen with friends, or with whoever tunes in. None of it needs a Stash account, and people see whatever name
-          you choose to show.
-        </p>
-      </div>
-      <svg class="room" viewBox="0 0 400 400" aria-hidden="true" focusable="false">
-        <circle class="ring" cx="200" cy="200" r="150"></circle>
-        <circle class="vinyl" cx="200" cy="200" r="92"></circle>
-        <circle class="groove" cx="200" cy="200" r="74"></circle>
-        <circle class="groove" cx="200" cy="200" r="60"></circle>
-        <circle class="label beat" cx="200" cy="200" r="38"></circle>
-        <circle class="vinyl" cx="200" cy="200" r="5"></circle>
-        {people.map((person) => <circle class="beat" cx={person.x} cy={person.y} r={person.r} style={`fill: ${person.colour}`} />)}
-      </svg>
+    <div class="side-head">
+      <Lyric id="together-title" text="Same song, same moment." />
+      <p class="section-intro">
+        Listen with friends, or with whoever tunes in. None of it needs a Stash account, and people see whatever name
+        you choose to show.
+      </p>
     </div>
+  </div>
 
+  <Crowd />
+
+  <div class="container">
     <ul role="list" class="features">
       {
         features.map((feature) => (
@@ -89,65 +71,6 @@ const people = Array.from({ length: 10 }, (_, n) => {
   .together {
     --fill: var(--violet);
     --on: #fff;
-  }
-
-  .top {
-    display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    align-items: center;
-    gap: 32px 64px;
-  }
-
-  .section-intro {
-    margin-top: 28px;
-  }
-
-  .room {
-    justify-self: center;
-    width: min(100%, 470px);
-    overflow: visible;
-  }
-
-  .ring {
-    fill: none;
-    stroke: rgb(255 255 255 / 0.35);
-    stroke-width: 2;
-  }
-
-  .vinyl {
-    fill: var(--ink);
-  }
-
-  .groove {
-    fill: none;
-    stroke: rgb(255 255 255 / 0.14);
-    stroke-width: 1.5;
-  }
-
-  .label {
-    fill: var(--lilac);
-  }
-
-  .beat {
-    transform-box: fill-box;
-    transform-origin: center;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .beat {
-      animation: beat 1.5s ease-out infinite;
-    }
-  }
-
-  @keyframes beat {
-    0% {
-      transform: scale(1.2);
-    }
-
-    40%,
-    100% {
-      transform: none;
-    }
   }
 
   .features {
@@ -186,16 +109,6 @@ const people = Array.from({ length: 10 }, (_, n) => {
   @media (max-width: 1000px) {
     .features {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 860px) {
-    .top {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .room {
-      width: min(78%, 360px);
     }
   }
 

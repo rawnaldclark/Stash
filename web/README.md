@@ -108,8 +108,9 @@ The site copies the app's design system rather than inventing one, so it looks l
   `--rise`, so the one before needs that much extra room at the bottom (`.side` leaves it).
 - **Everything that moves is CSS**, and stands still for reduced motion (the mini player stays, since it only
   follows the scroll). `RecordDisc.astro` draws the record whose rings never stop running outwards,
-  `Lyric.astro` a heading that lights up as it scrolls in, `MiniPlayer.astro` the bar at the bottom, and
-  `home/Rim.astro` the feature names printed round the turning record under the hero. A browser without
+  `Lyric.astro` a heading that lights up as it scrolls in, `MiniPlayer.astro` the bar at the bottom,
+  `home/Rim.astro` the feature names printed round the turning record under the hero, and `home/Crowd.astro`
+  the listeners who fall into step, drawn from the text reactions in the app's rooms. A browser without
   scroll-driven animations gets lit headings and no mini player. The Website check reads the built CSS to
   make sure the minifier kept these animations (`worker/test/built-motion.test.js`).
 - **Screenshots pick their own theme**: `Device`, `BrowserFrame` and `PhonePair` take

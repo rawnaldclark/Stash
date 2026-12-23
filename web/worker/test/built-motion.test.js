@@ -27,14 +27,15 @@ test("the build keeps the home page's scroll-driven animations", { skip: !built 
     const need = (ok, what) => ok || problems.push(what);
 
     // Each animation that follows the scroll keeps its name and its timeline in one rule, and nothing resets it.
-    for (const [name, timeline, range] of [["light", "--lyric", true], ["arrive", "scroll(", true], ["progress", "scroll(", false], ["spin", "scroll(", false]]) {
+    for (const [name, timeline, range] of [["light", "--lyric", true], ["arrive", "scroll(", true], ["progress", "scroll(", false], ["spin", "scroll(", false], ["fall-in", "view(", true]]) {
         const rule = rules.find(({ body }) => new RegExp(`(^|;)\\s*animation-name\\s*:\\s*${name}\\b`).test(body));
         need(rule, `"${name}" isn't set with animation-name`);
         if (!rule) continue;
         need(new RegExp(`(^|;)\\s*animation-timeline\\s*:\\s*${timeline.replace("(", "\\(")}`).test(rule.body), `"${name}" lost its timeline`);
         need(!range || /(^|;)\s*animation-range/.test(rule.body), `"${name}" lost its range`);
     }
-    for (const { selector, body } of rules) need(!/(^|;)\s*animation\s*:[^;]*(--[a-z]|scroll\(|view\()/.test(body), `a timeline inside the shorthand: ${selector}`);
+    // (A length or a delay may come from a var(), which isn't a timeline.)
+    for (const { selector, body } of rules) need(!/(^|;)\s*animation\s*:[^;]*(--[a-z]|scroll\(|view\()/.test(body.replace(/var\([^)]*\)/g, "")), `a timeline inside the shorthand: ${selector}`);
 
     // The mini player: each title follows a section's timeline, and that section has to declare it.
     const titles = [...html.matchAll(/animation-timeline:\s*(--play-[a-z]+)/g)].map((m) => m[1]);
@@ -45,8 +46,8 @@ test("the build keeps the home page's scroll-driven animations", { skip: !built 
     }
     need(/view-timeline-inset\s*:\s*50%/.test(css), "the timelines aren't narrowed to the middle of the screen");
 
-    // The record's rings and the equalizer's knobs move a registered number; without these they would jump.
-    for (const property of ["--flow", "--db"]) need(new RegExp(`@property\\s+${property}\\b`).test(css), `@property ${property}`);
+    // The record's rings, the equalizer's knobs and the dancing crowd move registered numbers; without these they would jump.
+    for (const property of ["--flow", "--db", "--beat", "--own", "--sync"]) need(new RegExp(`@property\\s+${property}\\b`).test(css), `@property ${property}`);
     need(/--flowing:[^"]*pow\(/.test(html), "the record's moving rings");
     need(/@supports[^{]*pow\(/.test(css), "the check for pow()");
 
