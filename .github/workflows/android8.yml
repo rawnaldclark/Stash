@@ -1,4 +1,4 @@
-# Never merged. Starts the debug app of the pull request on Android 8.0, and the one before it, which must close.
+# Never merged. Starts the debug app on the oldest Androids Stash installs on, and reads every search pattern there.
 name: Android 8.0 check
 on:
   push:
@@ -6,20 +6,29 @@ on:
 permissions:
   contents: read
   actions: read
+env:
+  APP_RUN: "51228624207"
 jobs:
   start:
-    name: Android 8.0
+    name: Android API ${{ matrix.api }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 26, target: google_apis }
+          - { api: 27, target: default }
+          - { api: 28, target: google_apis }
+          - { api: 29, target: google_apis }
+          - { api: 30, target: google_apis }
+          - { api: 34, target: google_apis }
     steps:
       - uses: actions/checkout@v6
-      - name: The app before the fixes, and with them
+      - name: The app
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download 51178976683 -R ${{ github.repository }} -n stash-debug-apk -D old
-          gh run download 51228624207 -R ${{ github.repository }} -n stash-debug-apk -D new
-          find old new -name '*.apk' -exec ls -la {} +
+        run: gh run download "$APP_RUN" -R ${{ github.repository }} -n stash-debug-apk -D app && find app -name '*.apk' -exec mv {} stash.apk \; && ls -la stash.apk
       - name: KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -27,7 +36,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 26
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel
           ram-size: 4096M
@@ -38,5 +48,5 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: android8
+          name: android-${{ matrix.api }}
           path: out/
