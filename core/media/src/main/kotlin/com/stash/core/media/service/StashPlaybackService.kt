@@ -2406,7 +2406,7 @@ class StashPlaybackService : MediaLibraryService() {
             scope = serviceScope,
             io = kotlinx.coroutines.Dispatchers.IO,
             rowTuning = songTunings::observe,
-            notes = com.stash.core.media.tuning.SongReadingNotes(java.io.File(noBackupFilesDir, "tuning-readings.tsv")),
+            notes = com.stash.core.media.tuning.SongReadingNotes.of(this),
             piece = pieces::measure,
             storeOnRow = { trackId, cents, confidence ->
                 // A row that already has a measurement keeps it: the whole file's reading beats a minute's.

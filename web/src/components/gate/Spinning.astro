@@ -1,0 +1,132 @@
+---
+/**
+ * The early-access pages' picture: the home page's record coming out of a browser window, the way it comes out of a sleeve.
+ * "Stash, in your browser", drawn. The window is the web player's Now Playing, small: a title, how far along it is, and a
+ * button (the `controls` slot).
+ *
+ * `out` is how far the record is out, from 0 (put away) to 1 (all of it beside the window). Each step of the way in has it
+ * a little further out, so it's halfway where you ask, and nearly free once your code is on its way.
+ *
+ * It's as wide as --disc makes it: the window is one disc wide, and the record adds `out` of a disc on the right.
+ */
+import RecordDisc from '../RecordDisc.astro';
+import Wordmark from '../Wordmark.astro';
+
+interface Props {
+  out?: number;
+  /** The record holds still: it's put away, or something has stopped it. */
+  still?: boolean;
+  class?: string;
+}
+
+const { out = 0.5, still = false, class: className } = Astro.props;
+---
+
+<div class:list={['spinning', { still }, className]} style={`--out: ${out}`}>
+  <div class="record" aria-hidden="true"><RecordDisc /></div>
+  <div class="window">
+    <div class="bar" aria-hidden="true">
+      <span class="dots"><i></i><i></i><i></i></span>
+      <span class="address">play.stashfm.app</span>
+    </div>
+    <div class="face">
+      <div class="mark" aria-hidden="true"><Wordmark height="auto" ink="var(--ink)" /></div>
+      <slot />
+    </div>
+  </div>
+</div>
+
+<style>
+  .spinning {
+    --disc: 340px;
+    position: relative;
+    width: calc(var(--disc) * (1 + var(--out)));
+  }
+
+  /* Behind the window, level with its middle, and a touch smaller, so it fits inside. */
+  .record {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--disc) * (0.02 + var(--out)));
+    width: calc(0.96 * var(--disc));
+    margin-top: calc(-0.48 * var(--disc));
+  }
+
+  .window {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: var(--disc);
+    height: var(--window-height, var(--disc));
+    overflow: hidden;
+    border-radius: calc(0.05 * var(--disc));
+    background: var(--lilac);
+    color: var(--ink);
+  }
+
+  .bar {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    height: calc(24px + 0.04 * var(--disc));
+    background: var(--ink);
+  }
+
+  .dots {
+    position: absolute;
+    left: calc(0.05 * var(--disc));
+    display: flex;
+    gap: calc(0.017 * var(--disc));
+  }
+
+  .dots i {
+    width: calc(0.025 * var(--disc));
+    height: calc(0.025 * var(--disc));
+    border-radius: 50%;
+    background: var(--lilac);
+  }
+
+  .address {
+    padding: 2px calc(0.04 * var(--disc));
+    border-radius: var(--radius-pill);
+    background: rgb(255 255 255 / 0.12);
+    color: #fff;
+    font-size: clamp(0.5625rem, 0.034 * var(--disc), 0.8125rem);
+    font-weight: 500;
+  }
+
+  .face {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: calc(0.065 * var(--disc));
+  }
+
+  .mark :global(.wordmark) {
+    width: 100%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .record {
+      animation: slide-out 1400ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+
+    .still .record {
+      animation: none;
+    }
+  }
+
+  .still :global(.rings) {
+    animation: none;
+  }
+
+  /* It starts inside the window. */
+  @keyframes slide-out {
+    from {
+      transform: translateX(calc(-1 * var(--out) * var(--disc)));
+    }
+  }
+</style>

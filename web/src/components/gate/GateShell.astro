@@ -1,22 +1,30 @@
 ---
 /**
- * The frame of every early-access page (src/pages/gate/): the site's layout, a soft glow, and a centred
- * column. The Worker (worker/pages.js) fills in their blanks.
+ * The frame of every early-access page (src/pages/gate/): the site's layout on the web player's crimson, with the page's
+ * card beside the record coming out of its browser window (Spinning.astro). The Worker (worker/pages.js) fills in their
+ * blanks.
  *
  * Usage:
- *   <GateShell title="Check your email" path="/gate/sent"> <div class="gate-card glass">...</div> </GateShell>
+ *   <GateShell title="Check your email" path="/gate/sent" out={0.8}> <div class="gate-card glass">...</div> </GateShell>
  */
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import Spinning from './Spinning.astro';
 
 interface Props {
   title: string;
   /** Defaults to a line about early access. */
   description?: string;
-  /** For the canonical link; the front page passes "/", since that's where it's served. */
+  /** For the canonical link; the front page passes "/access", since that's where it's served. */
   path: string;
-  /** The front page: two columns on wide screens. */
-  wide?: boolean;
-  /** Everything but the front page stays out of search results. */
+  /** How far the record is out, 0 to 1: a little further at each step of the way in. */
+  out?: number;
+  /** The record holds still: something went wrong, or it's put away. */
+  still?: boolean;
+  /** The front page: it brings its own sections, and starts with the crimson one. */
+  bare?: boolean;
+  /** /admin: a wide page on plain paper, with no picture. */
+  desk?: boolean;
+  /** Everything stays out of search results, the front page too. */
   noindex?: boolean;
 }
 
@@ -24,79 +32,189 @@ const {
   title,
   description = 'The Stash web player is in early access. Supporters can sign in, and anyone can ask for access.',
   path,
-  wide = false,
+  out = 0.5,
+  still = false,
+  bare = false,
+  desk = false,
   noindex = true,
 } = Astro.props;
 ---
 
-<BaseLayout title={title} description={description} path={path} noindex={noindex}>
-  <section class:list={['gate', { wide }]}>
-    <div class="glow" aria-hidden="true"></div>
-    <div class="container inner">
+<BaseLayout title={title} description={description} path={path} noindex={noindex} darkTop={!desk} themeColor={desk ? undefined : '#b2224c'}>
+  {
+    bare ? (
       <slot />
-    </div>
-  </section>
+    ) : desk ? (
+      <section class="gate desk">
+        <div class="container">
+          <slot />
+        </div>
+      </section>
+    ) : (
+      <section class="gate step">
+        <div class="container inner">
+          <div class="card">
+            <slot />
+          </div>
+          <div class="picture" aria-hidden="true">
+            <Spinning out={out} still={still}>
+              <p class="song">
+                <strong>Web player</strong>
+                <span data-if="not-open">Early access</span>
+                <span data-if="open">Open to everyone</span>
+              </p>
+            </Spinning>
+          </div>
+        </div>
+      </section>
+    )
+  }
 </BaseLayout>
 
 <style>
   .gate {
     position: relative;
     padding-block: clamp(48px, 8vw, 104px) clamp(48px, 8vw, 96px);
-    isolation: isolate;
     overflow-x: clip;
   }
 
-  .glow {
-    position: absolute;
-    inset: -64px 0 0;
-    z-index: -1;
-    background:
-      radial-gradient(40% 55% at 20% 15%, var(--glow-purple), transparent 70%),
-      radial-gradient(30% 45% at 85% 20%, var(--glow-cyan), transparent 70%);
-    pointer-events: none;
-  }
-
-  .inner {
-    max-width: calc(560px + 2 * var(--gutter));
-  }
-
-  .wide .inner {
+  .desk .container {
     max-width: calc(1040px + 2 * var(--gutter));
   }
 
-  /* Shared by every gate page: the card, its heading and text, and the small print under a form. */
-  .gate :global(.gate-card) {
-    padding: clamp(24px, 4vw, 36px);
+  .step {
+    display: grid;
+    align-items: center;
+    /* The header sits on this colour. */
+    margin-top: calc(-1 * var(--header-height));
+    min-height: min(860px, 100svh);
+    padding-block: calc(var(--header-height) + clamp(12px, 3vw, 40px)) clamp(48px, 6vw, 88px);
+    background: var(--crimson);
+  }
+
+  .inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: clamp(36px, 5vw, 80px);
+  }
+
+  .card {
+    flex: 0 1 560px;
+    min-width: 0;
+  }
+
+  .picture {
+    flex: none;
+  }
+
+  .picture :global(.spinning) {
+    --disc: clamp(200px, 25vw, 340px);
+  }
+
+  .song {
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  .song strong {
+    display: block;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 1.625rem;
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    line-height: 1.15;
+  }
+
+  .song span {
+    display: block;
+  }
+
+  /* The record first, small, and the card under it. */
+  @media (max-width: 860px) {
+    .step {
+      min-height: 0;
+    }
+
+    .inner {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 28px;
+    }
+
+    .card {
+      flex: none;
+    }
+
+    .picture {
+      order: -1;
+    }
+
+    .picture :global(.spinning) {
+      --disc: 170px;
+      --window-height: 132px;
+    }
+
+    .picture :global(.mark) {
+      display: none;
+    }
+
+    .picture :global(.face) {
+      justify-content: flex-end;
+    }
+
+    .song strong {
+      font-size: 1.1875rem;
+    }
+  }
+
+  /* Global, since the cards are in the pages: the card, its heading and text, and the small print under a form. */
+  :global(.gate-card) {
+    padding: clamp(24px, 4vw, 40px);
     border-radius: var(--radius-2xl);
   }
 
-  .gate :global(.gate-card h1) {
-    font-size: clamp(1.875rem, 1.5rem + 1.6vw, 2.5rem);
-    letter-spacing: -0.03em;
+  /* On the crimson, the paper is edge enough. */
+  .step :global(.gate-card) {
+    border: 0;
+    background: var(--paper);
   }
 
-  .gate :global(.gate-card h2) {
+  :global(.gate-card h1) {
+    font-size: clamp(2.125rem, 1.6rem + 2vw, 3.25rem);
+    letter-spacing: -0.045em;
+    line-height: 1;
+  }
+
+  :global(.gate-card h2) {
     font-size: 1.5rem;
     letter-spacing: -0.02em;
   }
 
-  .gate :global(.gate-card > p),
-  .gate :global(.gate-lead) {
+  :global(.gate-card > p),
+  :global(.gate-lead) {
     margin-top: 12px;
     color: var(--text-2);
   }
 
-  .gate :global(.gate-card form) {
+  .step :global(.gate-card > p:not(.gate-small)) {
+    margin-top: 16px;
+    font-size: 1.0625rem;
+  }
+
+  :global(.gate-card form) {
     margin-top: 24px;
   }
 
-  .gate :global(.gate-small) {
+  :global(.gate-small.gate-small) {
     margin-top: 20px;
     color: var(--text-2);
     font-size: 0.9375rem;
   }
 
-  .gate :global(.gate-back) {
+  :global(.gate-back) {
     margin-top: 28px;
   }
 </style>

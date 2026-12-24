@@ -139,6 +139,23 @@ class ExportedYouTubePlaylistSyncTest {
         assertEquals(listOf("custom_1", "custom_9"), inLibrary())
     }
 
+    @Test fun `a playlist from another device keeps its copy out while the first sync after a restore hasn't finished`() = runBlocking {
+        val original = insert("Road trip", "custom_sync_m_AAAAAAAAAAAAAAAA")
+        exported.remember("PLcopy1", original)
+        account("PLcopy1" to "Road trip")
+        db.mirrorDao().releaseMirrored() // as that sync begins
+        val key = db.playlistDao().getById(original)!!.sourceId
+        assertTrue(key, key != "custom_sync_m_AAAAAAAAAAAAAAAA")
+
+        sync()
+        assertEquals(listOf(key), inLibrary())
+
+        // Gone meanwhile: its copy syncs like any other.
+        db.playlistDao().deleteById(original)
+        sync()
+        assertEquals(listOf("PLcopy1"), inLibrary())
+    }
+
     @Test fun `a sync that can't tell which are its own leaves none out`() = runBlocking {
         insert("Road trip", "custom_1")
         exported = mockk { coEvery { doubles() } throws java.io.IOException("unreadable") }

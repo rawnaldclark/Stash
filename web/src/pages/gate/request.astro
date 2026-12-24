@@ -1,15 +1,18 @@
 ---
-/** GET /request. Posting it stores {email, note} until someone answers (worker/index.js, requestAccess). */
+/**
+ * GET /request: asking for access, with a note. (The front page asks with an email alone.) Posting it stores {email, note} until
+ * someone answers (worker/index.js, requestAccess).
+ */
 import GateShell from '../../components/gate/GateShell.astro';
+import Icon from '../../components/Icon.astro';
 ---
 
-<GateShell title="Request access" path="/gate/request">
+<GateShell title="Request access" path="/gate/request" out={0.5}>
   <div class="gate-card glass">
-    <p class="overline">Early access</p>
     <h1>Request access</h1>
     <p>
-      Leave your email and we'll get back to you. If you supported Stash somewhere we can't see on our own, like
-      PayPal, say so in the note.
+      Leave your email. We read every request ourselves, and if you get access, we'll write to you there. If you supported
+      Stash somewhere we can't see on our own, like PayPal, say so in the note.
     </p>
     <form method="post" action="/request" class="fields">
       <div>
@@ -36,11 +39,11 @@ import GateShell from '../../components/gate/GateShell.astro';
           rows="4"
           placeholder="For example: I donated on PayPal as …"></textarea>
       </div>
-      <button type="submit" class="button button-primary">Send request</button>
+      <button type="submit" class="button button-primary"><Icon name="arrow-forward" size="22px" />Send request</button>
     </form>
     <p class="gate-small">
       We keep your email only until we've answered, and never more than 30 days. More on the
-      <a href="/privacy#early-access-and-signing-in">privacy page</a>. Already a supporter? <a href="/access">Sign in</a>.
+      <a href="/privacy#early-access-and-signing-in">privacy page</a>. Already on the list? <a href="/access#sign-in">Sign in</a>.
     </p>
   </div>
 </GateShell>

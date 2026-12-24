@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.data.db.StashDatabase
 import com.stash.core.data.db.entity.ListeningEventEntity
 import com.stash.core.data.db.entity.PlaylistEntity
@@ -12,6 +13,9 @@ import com.stash.core.data.db.entity.StashMixRecipeEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.social.stash.StashLikedPlaylistRepository
+import com.stash.core.data.weblibrary.WebLibraryFile
+import com.stash.core.data.weblibrary.computerIdOf
+import com.stash.core.data.weblibrary.fromOf
 import com.stash.core.data.weblink.handoff.HandoffSongMatcher
 import com.stash.core.data.weblink.merge.PlayRec
 import com.stash.core.model.MusicSource
@@ -20,6 +24,7 @@ import com.stash.core.model.share.SharedTrack
 import io.mockk.coEvery
 import io.mockk.mockk
 import java.time.Instant
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -622,6 +627,76 @@ class RoomMirrorLibraryTest {
         assertThat(lib.playlist(theirs)!!.items.map { it.title }).containsExactly("1", "2").inOrder()
         assertThat(db.playlistDao().getById(mine)!!.sourceId).startsWith("custom_")
         assertThat(db.playlistDao().getById(mine)!!.sourceId).doesNotContain("sync")
+    }
+
+    @Test fun `a first merge begins - a mirrored copy is this phone's own, and has its lasting id again once it is known to be that one`() = runTest {
+        for (t in listOf("1", "2")) track(t)
+        val mine = lib.putPlaylist(null, "m_VVVVVVVVVVVVVVVV", "Evening", listOf(song("1"), song("2"))).id
+        suspend fun read() = lib.playlists().associate { it.id to (it.copyOf to it.was) }
+        suspend fun key(id: Long) = db.playlistDao().getById(id)!!.sourceId
+        lib.release()
+        assertThat(read()).containsExactly(mine, null to "m_VVVVVVVVVVVVVVVV")
+        val between = key(mine)
+
+        // Meanwhile it is what every playlist made here is to the rest of the app: in Library, its own to edit, and no service's.
+        assertThat(db.playlistDao().getAllVisible(includeStreamable = true).first().map { it.id }).containsExactly(mine)
+        assertThat(lib.playlists().single().ro).isFalse()
+        assertThat(fromOf(db.playlistDao().getById(mine)!!)).isNull()
+        assertThat(computerIdOf(db.playlistDao().getById(mine)!!, null, WebLibraryFile.KIND_PLAYLIST, fallback = "none")).isEqualTo(between)
+
+        // It never was another: nothing to give back. Nor while another playlist has that id.
+        lib.takeKeyBack(mine, "m_UUUUUUUUUUUUUUUU")
+        assertThat(key(mine)).isEqualTo(between)
+        val arrived = lib.putPlaylist(null, "m_VVVVVVVVVVVVVVVV", "Evening", listOf(song("1"))).id
+        assertThat(arrived).isNotEqualTo(mine)
+        lib.takeKeyBack(mine, "m_VVVVVVVVVVVVVVVV")
+        assertThat(key(mine)).isEqualTo(between)
+        lib.deletePlaylist(arrived)
+
+        lib.release() // a second restore, before the first was done with
+        lib.takeKeyBack(mine, "m_VVVVVVVVVVVVVVVV")
+        assertThat(key(mine)).isEqualTo("custom_sync_m_VVVVVVVVVVVVVVVV")
+        assertThat(read()).containsExactly(mine, "m_VVVVVVVVVVVVVVVV" to null)
+    }
+
+    @Test fun `no other playlist's id reads as one a first merge let go of`() {
+        val mid = "m_VVVVVVVVVVVVVVVV"
+        val others = listOf(
+            "custom_sync_$mid", "custom_123", "custom_0123456789abcdef0123456789abcdef", // let go by a sign-out, or by 0.9.128
+            "custom_1b4e28ba-2fa1-11d2-883f-0016d3cca427", "custom_web_0123456789abcdef", "custom_spotify_37i9dQZF1E39vTG3GurFPW",
+            "custom_link_37i9dQZF1E39vTG3GurFPW", "custom_link_file_0123456789abcdef", "custom_link_lb_0123456789abcdef",
+            "custom_link_soundcloud_playlist_11", "37i9dQZF1E39vTG3GurFPW", "custom_0123456789abcdef_", "custom_0123456789ABCDEF_$mid",
+        )
+        for (id in others) assertWithMessage(id).that(RoomMirrorLibrary.releasedFrom(id)).isNull()
+        assertThat(RoomMirrorLibrary.releasedFrom("custom_0123456789abcdef_$mid")).isEqualTo(mid)
+    }
+
+    @Test fun `a sign-out forgets what a song held under other words is known as elsewhere, a first merge doesn't`() = runTest {
+        rowA()
+        val id = lib.putPlaylist(null, "m_BBBBBBBBBBBBBBBB", "P", listOf(variant)).id
+        lib.release()
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("Song A - Remastered 2011")
+        lib.forget()
+        assertThat(lib.playlist(id)!!.items.map { it.title }).containsExactly("Song A")
+    }
+
+    @Test fun `a first merge drops what songs of another library were known as in one write, however many, and keeps what still fits`() = runTest {
+        val store = MemoryAliasStore()
+        var writes = 0
+        val counted = object : AliasStore by store {
+            override fun remove(ids: Collection<Long>) {
+                if (ids.isNotEmpty()) writes++
+                store.remove(ids)
+            }
+        }
+        val lib = RoomMirrorLibrary(db, HandoffSongMatcher(db.trackDao(), music, db), StashLikedPlaylistRepository(db.playlistDao(), db.trackDao(), music), counted)
+        val a = rowA()
+        val others = (1..600).map { track("Here $it", stashLiked = true) } // more than one read of the library takes
+        store.put(others.associateWith { com.stash.core.data.weblink.handoff.WireSong("Another $it", "Somebody") } + (a to variant) + (9_999L to variant))
+        lib.release()
+        assertThat(lib.likes().map { it.s.title }).containsExactlyElementsIn((1..600).map { "Here $it" })
+        assertThat(writes).isEqualTo(1)
+        assertThat(store.keys()).containsExactly(a)
     }
 
     @Test fun `a Spotify-synced playlist is read-only for the mirror`() = runTest {

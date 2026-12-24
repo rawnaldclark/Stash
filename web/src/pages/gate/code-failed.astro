@@ -4,9 +4,8 @@ import GateShell from '../../components/gate/GateShell.astro';
 import CodeForm from '../../components/gate/CodeForm.astro';
 ---
 
-<GateShell title="That code didn't work" path="/gate/code-failed">
+<GateShell title="That code didn't work" path="/gate/code-failed" out={0.6} still>
   <div class="gate-card glass">
-    <p class="overline">Early access</p>
     <h1>That code didn't work</h1>
     <p>
       Each code works for 10 minutes and 5 tries, in the browser that asked for it. Check you're using the newest one,
