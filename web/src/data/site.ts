@@ -18,8 +18,11 @@ export const SITE = {
     'Stash mirrors your Spotify and YouTube Music libraries to your Android phone, to play offline or stream, and now plays in your browser too, in early access. Free and open source, with no analytics.',
   /** README › Requirements. */
   minAndroid: 'Android 8.0 or newer',
-  /** The social card every page uses: public/social-preview.jpg (1200 × 630). */
-  socialImage: '/social-preview.jpg',
+  /**
+   * The social card every page uses, in public/ (1200 × 630). Chat apps keep the picture they
+   * once fetched from an address, so a new picture needs a new name: web/README.md, "Common changes".
+   */
+  socialImage: '/social-preview-8851a871.jpg',
   socialImageAlt:
     'Stash on three phones: Home with Daily Discover, Now Playing, and word-synced lyrics',
 } as const;

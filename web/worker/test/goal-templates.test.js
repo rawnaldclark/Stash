@@ -1,5 +1,6 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { addManualEntry, currentGoal, forgetGoalCache, goalTarget, goalView, monthKey, parseDollars, readGoal, removeManualEntry, wholeDollars, exactDollars } from "../goal.js";
 import { env, fakeKV, freezeClock, goalEntry } from "./fakes.js";
@@ -154,6 +155,15 @@ test("the front page asks for access and signs in, with each form complete on it
     assert.equal(new Set(ids).size, ids.length, "an id twice");
 });
 
+const socialImage = () => /socialImage: '([^']+)'/.exec(readFileSync(new URL("../../src/data/site.ts", import.meta.url), "utf8"))[1];
+
+// Chat apps keep the picture they once fetched from an address, so a new picture under an old name never shows (README.md).
+test("the link preview picture is named after its own content", () => {
+    const [, hash] = /^\/social-preview-([0-9a-f]{8})\.jpg$/.exec(socialImage());
+    const file = readFileSync(new URL(`../../public${socialImage()}`, import.meta.url));
+    assert.equal(createHash("sha256").update(file).digest("hex").slice(0, 8), hash, "a new picture needs a new name: social-preview-<first 8 of its SHA-256>.jpg");
+});
+
 test("every Worker route is in run_worker_first, and the public files aren't", () => {
     const raw = readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8");
     const config = JSON.parse(stripJsonc(raw));
@@ -161,7 +171,7 @@ test("every Worker route is in run_worker_first, and the public files aren't", (
     const glob = (p) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
     const runsWorker = (path) => patterns.some((p) => !p.startsWith("!") && glob(p).test(path)) && !patterns.some((p) => p.startsWith("!") && glob(p.slice(1)).test(path));
     for (const path of ["/", "/access", "/access/verify", "/request", "/signout", "/admin", "/player", "/goal.json", "/gate/front", "/404", "/a-page-added-later"]) assert.ok(runsWorker(path), path);
-    for (const path of ["/_astro/x.css", "/favicon.ico", "/robots.txt", "/ads.txt", "/sitemap-index.xml", "/privacy", "/social-preview.jpg"]) assert.ok(!runsWorker(path), path);
+    for (const path of ["/_astro/x.css", "/favicon.ico", "/robots.txt", "/ads.txt", "/sitemap-index.xml", "/privacy", "/social-preview.jpg", socialImage()]) assert.ok(!runsWorker(path), path);
     assert.equal(config.main, "worker/index.js");
     assert.equal(config.assets.binding, "ASSETS");
     // Least privilege: the early-access namespace only, never the tip jar's STASH_KV (the app's supporters list, the relay config).

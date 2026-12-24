@@ -171,10 +171,16 @@ Their names and alt text are in `src/data/player-shots.ts`, and `BrowserFrame.as
 around them. They're from December 2026. `/access` shows close-ups of three of them (`gate/CloseUp.astro`).
 New ones should be the same size: a close-up is a crop in the screenshot's own pixels, so check the three in `gate/front.astro`.
 
-`public/social-preview.jpg` is the card shown when someone shares a link: the app's three-phone banner
+**Update the link preview.** `public/social-preview-8851a871.jpg` is the card shown when someone shares a link: the app's three-phone banner
 (`docs/screenshots/` in the repo) trimmed a little at the sides to 1200 × 630, saved as JPEG and kept under 200 KB, since some apps skip large
 preview images. If its size changes, change `og:image:width` and `og:image:height` in
 `BaseLayout.astro` too.
+
+Whenever the picture changes, change its name too: chat apps keep the picture they once fetched from an
+address, so a new one under the old name doesn't show (in December 2026, Discord still had the old one hours after the site changed). The
+name ends in the first 8 characters of the file's SHA-256 (`sha256sum`), and a test checks it. Put the new name in `socialImage`
+in `src/data/site.ts`. Leave the older files in `public/`, `social-preview.jpg` included: links already
+posted still load them.
 
 **Fonts or app icon changed?** Run `python scripts/make-assets.py` (needs
 `pip install fonttools brotli pillow`) and commit what it writes.
