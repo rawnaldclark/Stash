@@ -96,7 +96,7 @@ web/
 The site copies the app's design system rather than inventing one, so it looks like Stash.
 
 - **The idea: scrolling plays the page.** Now Playing takes its colour from the album art, so each section
-  of the home page takes one flat colour from a record in its own screenshots, and rises over the last one
+  of the home page takes one flat colour from a record in the screenshots, and rises over the last one
   like the next record coming up. Its heading lights up word by word, like the app's synced lyrics, and a
   mini player at the bottom keeps the place.
 - **Colours** are in `src/styles/tokens.css`: the section colours, each with the record it came from, and
@@ -160,16 +160,16 @@ and its path. It's served at `/<name>` and lands in the sitemap automatically. A
 **Update screenshots.** Drop full-size 1080 × 2340 WebP files (transparent rounded corners, as in
 `docs/screenshots/`) into `src/assets/screenshots/dark/` and `light/` under the same name; Astro makes
 the smaller sizes at build time. For a new screen, also add its name and alt text to
-`src/data/screenshots.ts`.
+`src/data/screenshots.ts`. The light Now Playing is shot with Full art switched off (the button beside ⋮):
+with it on, Now Playing is dark in both themes.
 
 The web player's screenshots (the hero's browser window and the web player section) are in
-`src/assets/player/dark/` and `light/`: the real player (a local `npm run dev` in the player repo, pointed
-at the live sources) with a small real library, so the albums and covers are real, captured at 1280 × 800
-at 2x, so 2560 × 1600 WebP. Only a few lyric lines are left visible in them.
+`src/assets/player/dark/` and `light/`: the real player with a real library, so the albums and covers are
+real, captured at 1280 × 800 at 2x, so 2560 × 1600 WebP. Each plays its own record, so each has its own
+colour. Only a few lyric lines are left visible in them.
 Their names and alt text are in `src/data/player-shots.ts`, and `BrowserFrame.astro` draws the window
-around them. They're from October 2026, and the player's sidebar (Community, Sessions) and Home have changed since, so
-`/access` shows close-ups that leave those parts out (`gate/CloseUp.astro`). New ones should be the same size: a close-up
-is a crop in the screenshot's own pixels, so check the three in `gate/front.astro`.
+around them. They're from December 2026. `/access` shows close-ups of three of them (`gate/CloseUp.astro`).
+New ones should be the same size: a close-up is a crop in the screenshot's own pixels, so check the three in `gate/front.astro`.
 
 `public/social-preview.jpg` is the card shown when someone shares a link: the app's three-phone banner
 (`docs/screenshots/` in the repo) trimmed a little at the sides to 1200 × 630, saved as JPEG and kept under 200 KB, since some apps skip large

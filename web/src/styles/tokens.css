@@ -28,7 +28,7 @@
   --youtube: #ff0033;       /* StashYouTubeRed */
 
   /*
-   * The home page's flat colours. Each section takes its colour from the record on screen in it, the way
+   * The home page's flat colours. Each section takes its colour from a record in the screenshots, the way
    * the app's Now Playing takes its colour wash from the album art.
    */
   --ink: #160a26;           /* the record, and the text */
@@ -37,8 +37,8 @@
   --violet: #6a2be0;        /* a step deeper than StashPurpleDark */
   --crimson: #b2224c;       /* "Currents", the web player's Now Playing */
   --sky: #8fcdf0;           /* "Climb", in the light Library */
-  --amber: #f2953f;         /* "Hide To Seek", the dark Now Playing */
-  --navy: #0b2a7c;          /* "Sour Times", the signed-in Lossless section */
+  --amber: #f2953f;         /* "Hide To Seek", in the web player's Home */
+  --navy: #0b2a7c;          /* "Sour Times", for the signed-in Lossless section */
   --paper: #fbf8ff;
 
   /* Theme (the app's light theme) */
