@@ -43,9 +43,16 @@ class ExportedYouTubePlaylists internal constructor(
 
     /** YouTube Music playlist [youTubeId] was made from Stash's playlist [playlistId]. */
     suspend fun remember(youTubeId: String, playlistId: Long) {
-        val original = playlistDao.getById(playlistId)?.sourceId ?: return
+        val original = lasting(playlistDao.getById(playlistId)?.sourceId ?: return)
         store.edit { it[madeKey] = it[madeKey].orEmpty() + "${youTubeId.removePrefix("VL")} $original" }
     }
+
+    /**
+     * [sourceId], or the lasting one of a playlist from another device that goes by another until the first sync after a restored
+     * backup is through ([RoomMirrorLibrary.release]).
+     */
+    private fun lasting(sourceId: String): String =
+        RoomMirrorLibrary.releasedFrom(sourceId)?.let { RoomMirrorLibrary.SOURCE_PREFIX + it } ?: sourceId
 
     /** The YouTube ids, without "VL", of those whose original is still in Stash. */
     suspend fun doubles(): Set<String> {
@@ -53,11 +60,9 @@ class ExportedYouTubePlaylists internal constructor(
         val here = made.map { (_, original) -> original }.distinct()
             .chunkedForBind { playlistDao.findBySourceIds(it) }
             .filter { it.isActive }.mapTo(HashSet()) { it.sourceId }
-        // One from another device goes by another source id from a restored backup until the first sync after it is through
-        // ([RoomMirrorLibrary.release]), and is in Stash all the while.
+        // One from another device that goes by another source id for now ([lasting]) is in Stash all the while.
         if (made.any { (_, original) -> original !in here && original.startsWith(RoomMirrorLibrary.SOURCE_PREFIX) }) {
-            playlistDao.getAllForBackupMerge().filter { it.isActive }
-                .mapTo(here) { p -> RoomMirrorLibrary.releasedFrom(p.sourceId)?.let { RoomMirrorLibrary.SOURCE_PREFIX + it } ?: p.sourceId }
+            playlistDao.getAllForBackupMerge().filter { it.isActive }.mapTo(here) { lasting(it.sourceId) }
         }
         return made.filter { (_, original) -> original in here }.mapTo(HashSet()) { (youTubeId, _) -> youTubeId }
     }

@@ -413,6 +413,27 @@ class OwnBackupRestoreTest {
         }
     }
 
+    @Test fun `nor one added there while the first sync after a restore has not finished`() = runTest {
+        oneFromTheOtherPhone()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val made = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "exported.preferences_pb") }
+            val late = entities().single()
+            restoreBeforeSync()
+            phones.server.failNext("logAfter", SyncResult.Error(503, SyncErrorCode.HTTP))
+            assertThat(a.sync()).isNotEqualTo(MirrorRun.Done)
+            assertThat(entities().single().sourceId).isNotEqualTo(late.sourceId)
+            ExportedYouTubePlaylists(made, db.playlistDao()).remember("VLPLmadeByStash", late.id)
+            assertThat(ExportedYouTubePlaylists(made, db.playlistDao()).doubles()).containsExactly("PLmadeByStash")
+
+            assertThat(a.sync()).isEqualTo(MirrorRun.Done)
+            assertThat(entities().single().sourceId).isEqualTo(late.sourceId)
+            assertThat(ExportedYouTubePlaylists(made, db.playlistDao()).doubles()).containsExactly("PLmadeByStash")
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test fun `a backup merged after it was restored brings no playlist in a second time`() = runTest {
         oneFromTheOtherPhone()
         val backup = backup()
