@@ -1,6 +1,7 @@
 package com.stash.core.data.madeforyou
 
 import android.content.Context
+import com.stash.core.data.db.LibrarySwaps
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -43,20 +44,30 @@ data class SavedPlaylist(
 /**
  * Saved playlists' extras, one small JSON file each under the app's files. Losing a file loses nothing but the
  * reasons: the playlist still opens as a playlist.
+ *
+ * A file goes by its playlist's row id and holds its songs' row ids, and a restore gives both to others. So each library
+ * has a folder of its own ([LibrarySwaps.nameFor]): from the old one's, another playlist would open under the wrong name and with
+ * the wrong songs, and a change to it would put those in its place, here and on the account's other devices. [former] are the
+ * folders of the libraries before this one.
  */
 @Singleton
-class SavedPlaylists(private val dir: File) {
-    @Inject constructor(@ApplicationContext context: Context) : this(File(context.filesDir, "made_for_you"))
+class SavedPlaylists(private val dir: File, private val former: List<File> = emptyList()) {
+    @Inject constructor(@ApplicationContext context: Context) : this(
+        File(context.filesDir, LibrarySwaps.nameFor(context, DIR)),
+        LibrarySwaps.formerNames(context, DIR).map { File(context.filesDir, it) },
+    )
 
     private val json = Json { ignoreUnknownKeys = true }
 
     private companion object {
+        const val DIR = "made_for_you"
         const val RECENT_PLAYLISTS = 6
         const val RECENT_SONGS = 150
     }
 
     suspend fun put(saved: SavedPlaylist) = withContext(Dispatchers.IO) {
         runCatching {
+            former.forEach { it.deleteRecursively() }
             dir.mkdirs()
             val tmp = File(dir, "${saved.playlistId}.tmp")
             tmp.writeText(json.encodeToString(SavedPlaylist.serializer(), saved))
