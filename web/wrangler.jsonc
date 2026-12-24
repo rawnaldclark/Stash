@@ -79,7 +79,7 @@
       "!/favicon.ico",
       "!/icon-192.png",
       "!/apple-touch-icon.png",
-      "!/social-preview.jpg",
+      "!/social-preview*",
       "!/robots.txt",
       "!/ads.txt",
       "!/sitemap-*",
