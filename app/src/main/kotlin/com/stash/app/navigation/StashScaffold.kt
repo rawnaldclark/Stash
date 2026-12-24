@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.stash.app.navigation
 
 import androidx.compose.animation.core.tween
@@ -28,6 +30,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -396,9 +405,37 @@ fun StashScaffold(
     // The bottom chrome's height (Scaffold's bottom padding), for the snackbar's place.
     var bottomChromeHeight by remember { mutableStateOf(0.dp) }
     Box(Modifier.fillMaxSize()) {
+    val pageFocus = remember { FocusRequester() }
+    val pageBoundary = if (isTv) {
+        var returning by remember { mutableStateOf(false) }
+        LaunchedEffect(playerClosed) {
+            if (!playerClosed) {
+                returning = true
+            } else if (returning) {
+                returning = false
+                androidx.compose.runtime.withFrameNanos { }
+                if (playerSheet.targetAnchor == PlayerSheetAnchor.MINI) {
+                    if (!pageFocus.restoreFocusedChild()) pageFocus.requestFocus()
+                }
+            }
+        }
+        Modifier.focusRequester(pageFocus)
+            .focusProperties {
+                onExit = { if (!playerClosed) pageFocus.saveFocusedChild() }
+                onEnter = { if (!playerClosed) cancelFocusChange() }
+            }
+            .onPreviewKeyEvent { event ->
+                // Block keys still aimed at the page during the opening animation.
+                !playerClosed && when (event.key) {
+                    Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight,
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> true
+                    else -> false
+                }
+            }.focusGroup()
+    } else Modifier
     Scaffold(
         // Under an open player the app is covered: hidden from TalkBack too.
-        modifier = if (playerCovering) Modifier.clearAndSetSemantics { } else Modifier,
+        modifier = if (playerCovering) pageBoundary.clearAndSetSemantics { } else pageBoundary,
         containerColor = MaterialTheme.colorScheme.background,
         // Use Scaffold's default safe-drawing insets so screens automatically
         // avoid the status bar (top) and gesture / 3-button nav (bottom).
