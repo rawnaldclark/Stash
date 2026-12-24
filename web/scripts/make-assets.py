@@ -1,18 +1,17 @@
-"""Regenerate the site's fonts and icons from the Android app's own files.
+"""Regenerate the site's fonts from the Android app's own files.
 
-The website copies the app's brand instead of re-creating it, so these come
+The website copies the app's type instead of re-creating it, so the fonts come
 straight from the app module:
 
-  fonts  core/ui/src/main/res/font/*.ttf  ->  web/src/assets/fonts/*.woff2
-  icons  app/src/main/res/drawable/ic_launcher_foreground.png
-                                           ->  web/public/favicon.ico,
-                                               icon-192.png, apple-touch-icon.png,
-                                               web/src/assets/brand/vinyl.png
+  core/ui/src/main/res/font/*.ttf  ->  web/src/assets/fonts/*.woff2
 
-Run it from anywhere after the app's fonts or icon change, then commit the output:
+Run it from anywhere after the app's fonts change, then commit the output:
 
-  pip install fonttools brotli pillow
+  pip install fonttools brotli
   python web/scripts/make-assets.py
+
+The record logo (favicon.ico, icon-192.png, apple-touch-icon.png and
+web/src/assets/brand/) comes from docs/logo/render.py, with the app's icon.
 
 Screenshots aren't handled here: copy the .webp files into
 web/src/assets/screenshots/ by hand (see web/README.md).
@@ -21,7 +20,6 @@ web/src/assets/screenshots/ by hand (see web/README.md).
 from pathlib import Path
 
 from fontTools import subset
-from PIL import Image
 
 REPO = Path(__file__).resolve().parents[2]
 WEB = REPO / "web"
@@ -63,45 +61,5 @@ def make_fonts() -> None:
         print(f"{out.relative_to(REPO)}: {out.stat().st_size:,} bytes")
 
 
-# --- Icons -------------------------------------------------------------------
-
-ICON_SRC = REPO / "app/src/main/res/drawable/ic_launcher_foreground.png"
-ICON_DST = WEB / "public"
-BRAND_DST = WEB / "src/assets/brand"
-LAUNCHER_BACKGROUND = (17, 17, 17, 255)  # #111111, app/src/main/res/drawable/ic_launcher_background.xml
-
-
-def vinyl() -> Image.Image:
-    """The record from the adaptive icon's foreground, cropped to its edges."""
-    image = Image.open(ICON_SRC).convert("RGBA")
-    alpha = image.getchannel("A").point(lambda v: 255 if v > 10 else 0)
-    return image.crop(alpha.getbbox())
-
-
-def on_background(record: Image.Image, size: int, fill: float) -> Image.Image:
-    """The record centred on the launcher's background, `fill` of the width."""
-    canvas = Image.new("RGBA", (size, size), LAUNCHER_BACKGROUND)
-    inner = round(size * fill)
-    scaled = record.resize((inner, inner), Image.Resampling.LANCZOS)
-    offset = (size - inner) // 2
-    canvas.alpha_composite(scaled, (offset, offset))
-    return canvas
-
-
-def make_icons() -> None:
-    record = vinyl()
-    BRAND_DST.mkdir(parents=True, exist_ok=True)
-    # The header and footer logo; Astro resizes it at build time.
-    record.save(BRAND_DST / "vinyl.png", optimize=True)
-    record.save(ICON_DST / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
-    record.resize((192, 192), Image.Resampling.LANCZOS).save(ICON_DST / "icon-192.png", optimize=True)
-    # iOS fills transparency with black, so the touch icon gets the launcher's background.
-    on_background(record, 180, 0.8).convert("RGB").save(ICON_DST / "apple-touch-icon.png", optimize=True)
-    for path in (ICON_DST / "favicon.ico", ICON_DST / "icon-192.png",
-                 ICON_DST / "apple-touch-icon.png", BRAND_DST / "vinyl.png"):
-        print(f"{path.relative_to(REPO)}: {path.stat().st_size:,} bytes")
-
-
 if __name__ == "__main__":
     make_fonts()
-    make_icons()
