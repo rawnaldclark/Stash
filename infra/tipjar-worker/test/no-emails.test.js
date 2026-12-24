@@ -26,7 +26,9 @@ test("publicName: names with an @ that are no address stay", () => {
 
 test("publicMessage: only the address goes", () => {
     assert.equal(publicMessage("Love it! Write me at sam@example.com please"), "Love it! Write me at … please");
-    assert.equal(publicMessage("a@example.com b@example.com"), "… …");
+    assert.equal(publicMessage("a@example.com or b@example.com"), "… or …");
+    assert.equal(publicMessage("sam.doe22@example.com"), "");
+    assert.equal(publicMessage("a@example.com b@example.com"), "");
     assert.equal(publicMessage(`${"x".repeat(270)} sam.doe22@example.com`), `${"x".repeat(270)} …`);
     assert.equal(publicMessage(`${"x".repeat(269)} sam.doe22@`), `${"x".repeat(269)} …`);
     assert.equal(publicMessage("Follow @stash, 5$ @ month"), "Follow @stash, 5$ @ month");

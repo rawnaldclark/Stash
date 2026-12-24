@@ -81,9 +81,10 @@ export function publicName(name) {
     return (oneLine(withoutEmails(oneLine(name), " ", NAME_MAX)) || "Anonymous").slice(0, NAME_MAX);
 }
 
-/** A donor's message as everyone may see it: one line, "…" where an email address was. */
+/** A donor's message as everyone may see it: one line, "…" where an email address was; empty when it was only that. */
 export function publicMessage(message) {
-    return withoutEmails(oneLine(message), "…", MESSAGE_MAX).slice(0, MESSAGE_MAX);
+    const text = withoutEmails(oneLine(message), "…", MESSAGE_MAX).slice(0, MESSAGE_MAX);
+    return text.replaceAll("…", "").trim() === "" ? "" : text;
 }
 
 export function supporterEntry(payload, now = new Date()) {
