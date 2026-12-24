@@ -1873,6 +1873,7 @@ private fun NowPlayingBody(
     art: @Composable () -> Unit,
     stack: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
+    val tv = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     val spacing = com.stash.feature.nowplaying.ui.LocalNpSpacing.current
     val gapTop = spacing.gapTop.dp
     val gapArt = spacing.gapArt.dp
@@ -1886,6 +1887,17 @@ private fun NowPlayingBody(
     ) { (artM, stackM), constraints ->
         val w = constraints.maxWidth
         val h = constraints.maxHeight
+        if (tv && w > h && h > 0) {
+            val gap = 32.dp.roundToPx().coerceAtMost(w / 10)
+            val side = minOf(h, (w - gap) * 42 / 100, 420.dp.roundToPx())
+            val right = w - side - gap
+            val cover = artM.first().measure(androidx.compose.ui.unit.Constraints.fixed(side, side))
+            val controls = stackM.first().measure(constraints.copy(minWidth = right, maxWidth = right, minHeight = 0))
+            layout(w, h) {
+                cover.placeRelative(0, (h - side) / 2)
+                controls.placeRelative(side + gap, (h - controls.height).coerceAtLeast(0) / 2)
+            }
+        } else {
         val loose = constraints.copy(minWidth = w, maxWidth = w, minHeight = 0)
         val stackP = stackM.first().measure(loose)
         val avail = (h - stackP.height).coerceAtLeast(0)
@@ -1926,6 +1938,7 @@ private fun NowPlayingBody(
                 )
             }
             stackP.place(0, textTop)
+        }
         }
     }
 }
