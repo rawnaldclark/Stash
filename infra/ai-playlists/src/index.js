@@ -30,6 +30,9 @@
  * Limits: each supporter has AI_MONTHLY_MICROS a month (default 5,000,000 = $5), everyone together
  * AI_GLOBAL_MONTHLY_MICROS (default 60,000,000 = $60). A request is answered while the supporter and the month are
  * under their limits, so the last answer of a month may run a few cents over.
+ *
+ * Until AI_UNLIMITED_UNTIL (unset: never) no one person has a limit, supporter or not: only what everyone together may
+ * cost still holds. `allowance` is null for as long, and the app then shows no counter and asks for as many as it likes.
  */
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -109,6 +112,11 @@ function weekStartMs(ms) {
 }
 /** The week's key in ai_usage's `month` column, e.g. "2026-12-07w": never the same text as a month's. */
 export const weekOf = (ms) => new Date(weekStartMs(ms)).toISOString().slice(0, 10) + "w";
+/**
+ * Whether [ms] is in the time without a limit for each person. The setting is a date with its time zone; one that is
+ * missing or cannot be read means the limits hold.
+ */
+const unlimitedAt = (env, ms) => ms < Date.parse(env.AI_UNLIMITED_UNTIL || "");
 const nextWeekSec = (ms) => Math.floor(weekStartMs(ms) / 1000) + 7 * 86_400;
 
 /** What [usage] cost on [model], in millionths of a dollar, rounded up. */
@@ -124,16 +132,19 @@ export function costMicros(usage, model = DEFAULT_MODEL) {
 /**
  * Who is asking, and what they have used this month: a supporter (counted by what their answers cost) or a free
  * listener (counted by playlists started). `refusal(starts)` is why a request cannot be answered, or null;
- * `count(micros, started)` writes down an answer; `allowance()` is what the app shows.
+ * `count(micros, started)` writes down an answer; `allowance()` is what the app shows, null while there is no limit.
  */
 async function meterFor(env, who, nowMs) {
     // A free listener's own counts (and their address's) are the week's; what everyone costs together, and a
     // supporter's spending, are the month's. Both live in the `month` column: a week's key ends in "w".
-    const month = monthOf(nowMs), week = weekOf(nowMs);
-    const periodOf = (subject) => (who.free && subject !== "free" ? week : month);
+    // What one person makes while there is no limit is written under a key of its own ("2026-12-28w+", "2026-12+"), so
+    // that none of it counts against them on the day the limits return. What everyone costs together always counts.
+    const unlimited = unlimitedAt(env, nowMs);
+    const month = monthOf(nowMs), own = (who.free ? weekOf(nowMs) : month) + (unlimited ? "+" : "");
+    const periodOf = (subject) => (subject === "free" || subject === "all" ? month : own);
     const subjects = who.free ? ["f:" + who.id, "fs:" + who.id, "fi:" + who.address, "free"] : ["t:" + who.id, "all"];
     const rows = await env.QUOTA_DB.prepare(`SELECT month, subject, micros, n FROM ai_usage WHERE month IN (?1, ?2) AND subject IN (${subjects.map((_, i) => "?" + (i + 3)).join(", ")})`)
-        .bind(month, week, ...subjects).all();
+        .bind(month, own, ...subjects).all();
     const at = (s, field) => Number(rows.results?.find((r) => r.subject === s && r.month === periodOf(s))?.[field] ?? 0);
     const add = "INSERT INTO ai_usage (month, subject, micros, n) VALUES (?1, ?2, ?3, 1) ON CONFLICT(month, subject) DO UPDATE SET micros = micros + ?3, n = n + 1";
     const write = (list) => env.QUOTA_DB.batch(list.map(([subject, micros]) => env.QUOTA_DB.prepare(add).bind(periodOf(subject), subject, micros)));
@@ -144,9 +155,9 @@ async function meterFor(env, who, nowMs) {
         let mine = at("t:" + who.id, "micros"), all = at("all", "micros");
         return {
             model: env.AI_MODEL || DEFAULT_MODEL,
-            refusal: () => (mine >= cap ? "allowance_used" : all >= positive(env.AI_GLOBAL_MONTHLY_MICROS, DEFAULT_GLOBAL_MICROS) ? "month_full" : null),
+            refusal: () => (!unlimited && mine >= cap ? "allowance_used" : all >= positive(env.AI_GLOBAL_MONTHLY_MICROS, DEFAULT_GLOBAL_MICROS) ? "month_full" : null),
             async count(micros) { await write([["t:" + who.id, micros], ["all", micros]]); mine += micros; all += micros; },
-            allowance: () => ({ left: Math.max(0, Math.floor((cap - mine) / PLAYLIST_MICROS)), of: Math.floor(cap / PLAYLIST_MICROS), resets_at }),
+            allowance: () => (unlimited ? null : { left: Math.max(0, Math.floor((cap - mine) / PLAYLIST_MICROS)), of: Math.floor(cap / PLAYLIST_MICROS), resets_at }),
         };
     }
     const playlists = positive(env.AI_FREE_PLAYLISTS, 0);
@@ -155,14 +166,14 @@ async function meterFor(env, who, nowMs) {
         free: true,
         model: env.AI_FREE_MODEL || DEFAULT_FREE_MODEL,
         refusal: (starts) =>
-            (starts && started >= playlists) || mine >= playlists * FREE_PLAYLIST_MICROS || (starts && address >= FREE_PER_ADDRESS) ? "allowance_used"
+            !unlimited && ((starts && started >= playlists) || mine >= playlists * FREE_PLAYLIST_MICROS || (starts && address >= FREE_PER_ADDRESS)) ? "allowance_used"
                 : all >= positive(env.AI_FREE_GLOBAL_MICROS, DEFAULT_FREE_GLOBAL_MICROS) ? "month_full" : null,
         async count(micros, starts) {
             await write([["f:" + who.id, micros], ["free", micros], ...(starts ? [["fs:" + who.id, 0], ["fi:" + who.address, 0]] : [])]);
             mine += micros; all += micros;
             if (starts) { started++; address++; }
         },
-        allowance: () => ({ left: Math.max(0, playlists - started), of: playlists, resets_at, free: true }),
+        allowance: () => (unlimited ? null : { left: Math.max(0, playlists - started), of: playlists, resets_at, free: true }),
     };
 }
 
