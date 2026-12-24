@@ -156,7 +156,7 @@ fun StashTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = StashTypography,
-            shapes = StashShapes,
+            shapes = if (androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) StashTvShapes else StashShapes,
             content = content,
         )
     }

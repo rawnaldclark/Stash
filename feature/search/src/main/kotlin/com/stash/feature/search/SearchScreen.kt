@@ -152,6 +152,7 @@ fun SearchScreen(
         browseViewModel.onResume()
         onPauseOrDispose {}
     }
+    val tv = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var fieldFocused by remember { mutableStateOf(false) }
@@ -166,7 +167,7 @@ fun SearchScreen(
     var autoFocused by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(browse.showsGrid) {
         val showsGrid = browse.showsGrid ?: return@LaunchedEffect
-        if (!autoFocused && !showsGrid && state.query.isEmpty()) focusRequester.requestFocus()
+        if (!tv && !autoFocused && !showsGrid && state.query.isEmpty()) focusRequester.requestFocus()
         autoFocused = true
     }
     // Recents (the field tapped) back to the grid, as Back leaves a search on Mochy, Spotify and YouTube Music
