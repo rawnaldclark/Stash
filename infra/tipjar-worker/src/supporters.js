@@ -31,6 +31,10 @@ export const SUPPORTER_PREFIX = "supporter:";
 /** KV refuses metadata over 1,024 bytes of JSON; an entry bigger than this is read from its value instead. */
 const METADATA_MAX_BYTES = 1000;
 
+/** A listed name and message are cut to these many characters. */
+const NAME_MAX = 40;
+const MESSAGE_MAX = 280;
+
 const enc = new TextEncoder();
 
 /** A Ko-fi time as "2026-10-04T12:00:00.000Z", or null. Every key's time has this one shape, so the keys sort by time. */
@@ -52,15 +56,34 @@ function isoTime(value) {
  */
 export const oneLine = (text) => String(text ?? "").replace(/[\s\u0085\p{Cc}]+/gu, " ").trim();
 
+/**
+ * `text` with every email address replaced by `by`. Ko-fi asks a donor for a name and some type their address
+ * there; the list is public, so an address never goes out, not even one that a cut at [max] left half of.
+ */
+function withoutEmails(text, by, max) {
+    const clean = text.replace(/[^\s@]+@[^\s@]+\.[^\s@]{2,}/gu, by);
+    return text.length < max ? clean : clean.replace(/[^\s@]+@[^\s@]*$/u, by);
+}
+
+/** A donor's name as everyone may see it: one line, no email address; "Anonymous" when nothing is left of it. */
+export function publicName(name) {
+    return (oneLine(withoutEmails(oneLine(name), " ", NAME_MAX)) || "Anonymous").slice(0, NAME_MAX);
+}
+
+/** A donor's message as everyone may see it: one line, "…" where an email address was. */
+export function publicMessage(message) {
+    return withoutEmails(oneLine(message), "…", MESSAGE_MAX).slice(0, MESSAGE_MAX);
+}
+
 export function supporterEntry(payload, now = new Date()) {
     const isPublic = payload.is_public !== false;
     // Ko-fi's `amount` is in the donation's own currency: a ¥1000 tip used to show as "$1000". Converted like the
     // goal is (src/access.js); a currency with no known rate shows 0 rather than a wrong dollar figure.
     const cents = toUsdCents(payload.amount, payload.currency);
     return {
-        name: (oneLine(isPublic ? payload.from_name : "") || "Anonymous").slice(0, 40),
+        name: publicName(isPublic ? payload.from_name : ""),
         amountUsd: cents === null ? 0 : Math.floor(cents / 100),
-        message: oneLine(isPublic ? payload.message : "").slice(0, 280),
+        message: publicMessage(isPublic ? payload.message : ""),
         timestamp: payload.timestamp || now.toISOString(),
     };
 }
