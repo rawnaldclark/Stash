@@ -156,6 +156,24 @@
     <string name="settings_discord_risk_body">Discord has no official way for a phone app to set your status, so Stash signs in as you and uses your account\'s own session. Discord\'s rules call that a self-bot and allow them to action the account.\n\nEnforcement goes after spam rather than status updates, so this is unlikely — but it is your account, so it is your call.\n\nDisconnecting clears your status and deletes the token from this phone.</string>
     <string name="settings_discord_risk_connect">Connect anyway</string>
     <string name="settings_discord_finish_connecting">Finish connecting</string>
+    <!-- Settings > Accounts > Discord, once connected: how the status reads while a song plays -->
+    <string name="settings_discord_status_verb">Status starts with</string>
+    <string name="settings_discord_status_listening">Listening to</string>
+    <string name="settings_discord_status_playing">Playing</string>
+    <string name="settings_discord_status_line">Status shows</string>
+    <string name="settings_discord_status_line_footer">This is the short status in the member list. Your profile always shows the song and the artist.</string>
+    <string name="settings_discord_status_title">Title</string>
+    <string name="settings_discord_status_song">Song</string>
+    <string name="settings_discord_status_artist">Artist</string>
+    <!-- The status as friends read it. %1$s is the title, or one of the two examples below. -->
+    <string name="settings_discord_status_reads_listening">Listening to %1$s</string>
+    <string name="settings_discord_status_reads_playing">Playing %1$s</string>
+    <!-- They stand for whatever song and artist play. -->
+    <string name="settings_discord_status_example_song">[song name]</string>
+    <string name="settings_discord_status_example_artist">[artist name]</string>
+    <string name="settings_discord_status_title_default">Stash</string>
+    <string name="settings_discord_status_title_dialog">Title on your profile</string>
+    <string name="settings_discord_status_title_dialog_body">The top line of your Discord status, in your own words. Leave it empty for Stash.</string>
     <!-- Settings > Accounts > Discord Login & Token -->
     <string name="settings_discord_signin_title">Sign in to Discord</string>
     <string name="settings_discord_paste_token_action">Paste token</string>

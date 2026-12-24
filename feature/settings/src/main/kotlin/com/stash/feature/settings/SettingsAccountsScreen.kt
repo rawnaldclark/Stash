@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.social.Destination
 import com.stash.core.ui.R as UiR
 import com.stash.feature.settings.components.AccountConnectionCard
+import com.stash.feature.settings.components.DiscordStatusSection
 import com.stash.feature.settings.components.LastFmAccountCard
 import com.stash.feature.settings.components.LikeMirrorToggleRow
 import com.stash.feature.settings.components.ListenBrainzAccountCard
@@ -46,7 +47,7 @@ import com.stash.feature.settings.spotify.otherAccountErrorText
 /**
  * Settings > Accounts & Sync. One card per account, each carrying its own
  * switches once connected: Spotify (likes), YouTube Music (likes, play
- * history), Discord, Last.fm (love, first artist, scrobble queue) and
+ * history), Discord (how the status reads), Last.fm (love, first artist, scrobble queue) and
  * ListenBrainz (now playing, queue), then cloud storage. The like-mirroring
  * opt-in ack dialog is owned here.
  */
@@ -60,6 +61,7 @@ fun SettingsAccountsScreen(
     /** Opens a music link in Add from a link: ListenBrainz's weekly playlists (issue #1113). */
     onOpenLink: (String) -> Unit = {},
     listenBrainzPlaylists: ListenBrainzPlaylistsViewModel = hiltViewModel(),
+    discordStatus: DiscordStatusViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
@@ -459,6 +461,7 @@ fun SettingsAccountsScreen(
 
         val discordUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
         val discordNeedsConsent by viewModel.discordNeedsPresenceConsent.collectAsStateWithLifecycle()
+        val discordStatusOptions by discordStatus.options.collectAsStateWithLifecycle()
 
         // Discord is the one account where connecting carries a risk to the
         // USER's account rather than just their privacy, so it is the one
@@ -511,6 +514,18 @@ fun SettingsAccountsScreen(
                 viewModel.onDiscordFinishConnecting { url ->
                     runCatching { discordUriHandler.openUri(url) }.isSuccess
                 }
+            },
+            extraContent = if (uiState.discordAuthState is com.stash.core.auth.model.AuthState.Connected) {
+                {
+                    DiscordStatusSection(
+                        options = discordStatusOptions,
+                        onVerb = discordStatus::setVerb,
+                        onLine = discordStatus::setLine,
+                        onTitle = discordStatus::setTitle,
+                    )
+                }
+            } else {
+                null
             },
         )
 
