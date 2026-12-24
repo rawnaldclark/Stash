@@ -1,11 +1,18 @@
 ---
 /**
- * The sticky top bar: logo, page links, GitHub and a Download button.
+ * The top bar: logo, page links, GitHub and a Download button. It has no colour of its own and scrolls away with the page;
+ * on the home page it sits on the hero's colour, and the mini player (MiniPlayer.astro) keeps Download in reach.
+ * `onDark` turns its ink white, for a page whose top is a dark colour (the early-access pages' crimson).
  */
 import Icon from './Icon.astro';
 import Wordmark from './Wordmark.astro';
 import { LINKS } from '../data/site';
 
+interface Props {
+  onDark?: boolean;
+}
+
+const { onDark = false } = Astro.props;
 const path = Astro.url.pathname.replace(/\.html$/, '');
 const nav = [
   { href: '/#web-player', label: 'Web player' },
@@ -15,10 +22,10 @@ const nav = [
 ];
 ---
 
-<header class="site-header">
+<header class:list={['site-header', { 'on-dark': onDark }]}>
   <div class="container bar">
     <a class="brand" href="/" aria-label="Stash, home">
-      <Wordmark height="20px" />
+      <Wordmark height="24px" ink={onDark ? '#fff' : undefined} />
     </a>
 
     <nav class="nav" aria-label="Main">
@@ -37,10 +44,10 @@ const nav = [
 
     <div class="actions">
       <a class="icon-link" href={LINKS.github} aria-label="Stash on GitHub">
-        <Icon name="github" size="22px" />
+        <Icon name="github" size="26px" />
       </a>
       <a class="button button-primary button-small" href={LINKS.download}>
-        <Icon name="download" size="20px" />
+        <Icon name="download" size="18px" />
         Download
       </a>
     </div>
@@ -49,26 +56,26 @@ const nav = [
 
 <style>
   .site-header {
-    position: sticky;
-    top: 0;
-    z-index: 50;
-    background: var(--header-bg);
-    -webkit-backdrop-filter: saturate(160%) blur(18px);
-    backdrop-filter: saturate(160%) blur(18px);
-    border-bottom: 1px solid var(--glass-border);
+    --bar-ink: var(--ink);
+    --bar-ground: #fff;
+    position: relative;
+    z-index: 5;
+  }
+
+  .on-dark {
+    --bar-ink: #fff;
+    --bar-ground: var(--ink);
+    --focus-ring: #fff;
   }
 
   .bar {
     display: flex;
     align-items: center;
-    gap: 24px;
-    height: 64px;
+    gap: 28px;
+    height: var(--header-height);
   }
 
   .brand {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
     margin-right: auto;
     border-radius: var(--radius-sm);
     text-decoration: none;
@@ -76,55 +83,56 @@ const nav = [
 
   .nav ul {
     display: flex;
-    gap: 4px;
+    gap: 28px;
   }
 
   .nav a {
     display: block;
-    padding: 8px 14px;
-    border-radius: var(--radius-pill);
-    color: var(--text-2);
-    font-size: 0.9375rem;
+    padding-block: 8px;
+    color: var(--bar-ink);
     font-weight: 500;
     text-decoration: none;
-    transition:
-      color 160ms ease,
-      background-color 160ms ease;
   }
 
   .nav a:hover,
   .nav a[aria-current='page'] {
-    color: var(--text);
-    background: var(--glass);
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.35em;
   }
 
   .actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 16px;
   }
 
   .icon-link {
     display: grid;
     place-items: center;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--radius-pill);
-    color: var(--text-2);
-    transition:
-      color 160ms ease,
-      background-color 160ms ease;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    color: var(--bar-ink);
   }
 
   .icon-link:hover {
-    color: var(--text);
-    background: var(--glass);
+    background: var(--bar-ink);
+    color: var(--bar-ground);
   }
 
   /* Narrow screens: the nav's four links don't fit beside the logo and the buttons. */
   @media (max-width: 900px) {
+    .bar {
+      gap: 14px;
+    }
+
     .nav {
       display: none;
+    }
+
+    .actions {
+      gap: 8px;
     }
   }
 

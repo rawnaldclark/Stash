@@ -78,8 +78,10 @@ web/
     │   ├── brand/          The vinyl logo
     │   ├── fonts/          Inter and Space Grotesk, WOFF2, Latin subset
     │   └── screenshots/    App screenshots: dark/ and light/, plus the hero banners
-    ├── components/         Shared pieces: header, footer, buttons, phone frames, icons
-    │   ├── gate/           The early-access pages' frame, goal bar, donate links and code box
+    ├── components/         Shared pieces: header, footer, buttons, phone frames, icons, and the home page's
+    │   │                   moving parts (RecordDisc, Lyric, MiniPlayer)
+    │   ├── gate/           The early-access pages' frame, the record in its browser window (Spinning), close-ups of the
+    │   │                   player (CloseUp), goal bar, donate links and code box
     │   └── home/           One component per home-page section, in page order
     ├── content/privacy.md  The words on /privacy
     ├── data/               Links and site facts (site.ts), screenshots and alt text (screenshots.ts)
@@ -93,22 +95,45 @@ web/
 
 The site copies the app's design system rather than inventing one, so it looks like Stash.
 
-- **Colours** are in `src/styles/tokens.css`, each one commented with its name in
-  `core/ui/src/main/kotlin/com/stash/core/ui/theme/Color.kt`. The site uses the app's light theme only,
-  whatever the visitor's system setting. If the app's palette changes, change the token here too.
-- **Screenshots pick their own theme**: `Device`, `BrowserFrame` and `FeatureRow` take
+- **The idea: scrolling plays the page.** Now Playing takes its colour from the album art, so each section
+  of the home page takes one flat colour from a record in its own screenshots, and rises over the last one
+  like the next record coming up. Its heading lights up word by word, like the app's synced lyrics, and a
+  mini player at the bottom keeps the place.
+- **Colours** are in `src/styles/tokens.css`: the section colours, each with the record it came from, and
+  the app's own, each commented with its name in `core/ui/src/main/kotlin/com/stash/core/ui/theme/Color.kt`.
+  The page's own theme is always the light one, whatever the visitor's system setting. If the app's palette
+  changes, change the token here too. It's all flat: no glows, no gradients behind text, no shadows under
+  the phones.
+- **Sections** are `<section class="side">`, with `--fill` (its colour) and, on a dark one, `--on: #fff`.
+  The record's rim is a circle `--rim` wide in `::before`, and a section overlaps the one before it by
+  `--rise`, so the one before needs that much extra room at the bottom (`.side` leaves it).
+- **Everything that moves is CSS**, and stands still for reduced motion (the mini player stays, since it only
+  follows the scroll). `RecordDisc.astro` draws the record whose rings never stop running outwards,
+  `Lyric.astro` a heading that lights up as it scrolls in, `MiniPlayer.astro` the bar at the bottom,
+  `home/Rim.astro` the feature names printed round the turning record under the hero, and `home/Crowd.astro`
+  the listeners who fall into step, drawn from the text reactions in the app's rooms. A browser without
+  scroll-driven animations gets lit headings and no mini player. The Website check reads the built CSS to
+  make sure the minifier kept these animations (`worker/test/built-motion.test.js`).
+- **The early-access pages are the web player, already playing.** `/access` is laid out like its Now Playing: the home
+  page's record comes out of a browser window (`gate/Spinning.astro`), the words beside it are the song's lyrics, lit word
+  by word along the record's edge, and the player's bar at the bottom is the way in. The button in the window pauses it all
+  (a checkbox, no script), and a visitor with reduced motion gets it standing still, with every word lit. The other pages
+  put their card beside the same picture, with the record further out at each step: halfway where you ask, nearly free
+  once a code is on its way (`out` on `GateShell`). They're crimson, like the web player's section on the home page.
+- **Screenshots pick their own theme**: `Device`, `BrowserFrame` and `PhonePair` take
   `theme="dark" | "light"` (light by default), and only that file is shipped. Down the home page the
   themes alternate so both of the app's looks show; a dark web player shot gets a dark browser window.
-- **Contrast**: `--text` and `--text-2` pass WCAG AA. `--text-3` doesn't, so use it for decoration and
+- **Contrast**: `--text` and `--text-2` pass WCAG AA, and so does the text on every section colour: ink on
+  lilac, amber and sky, white on crimson, violet and navy. `--text-3` doesn't, so use it for decoration and
   large text only. Links use `--link`.
 - **Type**: Space Grotesk for headings, Inter for everything else, as in `Type.kt`. The fonts are the
   app's own TTFs, subset to Latin and converted to WOFF2 by `scripts/make-assets.py`, and loaded
   through Astro's font API (`fonts` in `astro.config.mjs`, `<Font>` in the layout), which also preloads
   the ones the first screen needs. One quirk: the app's `space_grotesk_semibold.ttf` is really the
   Medium (500) cut, so the site uses Space Grotesk at 500 and 700.
-- **Shapes and surfaces**: radii follow `Shape.kt`. The `.glass` class is the app's `GlassCard`
-  (translucent fill, hairline border, no blur). Buttons are `.button` plus `.button-primary` or
-  `.button-secondary`; icon tiles are `.icon-bubble`.
+- **Shapes and surfaces**: radii follow `Shape.kt`. The `.glass` class is a white panel with an ink edge
+  (the early-access pages' cards, which drop the edge on the crimson). Buttons are `.button` pills plus `.button-primary`, whose icon sits in a
+  disc like the app's round play button, or `.button-secondary`; icon discs are `.icon-bubble`.
 - **Icons** live in `src/components/Icon.astro` as inline SVG: Material Symbols Rounded (Apache-2.0,
   the family the app uses) and brand marks from Simple Icons (CC0). To add one, copy the `d` attribute
   from `@material-symbols/svg-400/rounded/<name>.svg` or `simple-icons/icons/<name>.svg` into `ICONS`.
@@ -118,13 +143,15 @@ The site copies the app's design system rather than inventing one, so it looks l
 ## Common changes
 
 **Edit words.** Each home-page section is a component in `src/components/home/` (Hero, Trust, WebPlayer,
-HowItWorks, Modes, Library, Listening, Lossless, Together, Gallery, Faq, Community, FinalCta). The
-privacy page's text is `src/content/privacy.md`. Links live in `src/data/site.ts`.
+Library, Listening, Lossless, Together, Faq, Community, FinalCta). The feature names on the turning record are
+in `Rim.astro`: a line that gets longer or shorter needs its font size worked out again (the comment there says
+how). The privacy page's text is `src/content/privacy.md`. The tagline and links live in `src/data/site.ts`.
 
 **Add a home-page section.** Make a component in `src/components/home/`, then place it in
-`src/pages/index.astro`. Start from the shared pieces: `<section class="section">` with a `.container`,
-`.section-head` with `.overline`, `.section-title` and `.section-intro`, and `FeatureRow.astro` for
-words-plus-phones rows (see `Library.astro`).
+`src/pages/index.astro`. Start from the shared pieces: `<section class="side">` with a `--fill` and a
+`.container`, a `<Lyric>` heading with a `.section-intro` (side by side in a `.side-head`), and `PhonePair.astro`
+for two phones beside the words (see `Library.astro`). Take the colour from a record on screen in the section, give
+the section an id, and add it to the mini player (`MiniPlayer.astro` says how).
 
 **Add a page.** Create `src/pages/<name>.astro` and wrap it in `BaseLayout` with a title, a description
 and its path. It's served at `/<name>` and lands in the sitemap automatically. Add it to the nav in
@@ -140,7 +167,9 @@ The web player's screenshots (the hero's browser window and the web player secti
 at the live sources) with a small real library, so the albums and covers are real, captured at 1280 × 800
 at 2x, so 2560 × 1600 WebP. Only a few lyric lines are left visible in them.
 Their names and alt text are in `src/data/player-shots.ts`, and `BrowserFrame.astro` draws the window
-around them.
+around them. They're from October 2026, and the player's sidebar (Community, Sessions) and Home have changed since, so
+`/access` shows close-ups that leave those parts out (`gate/CloseUp.astro`). New ones should be the same size: a close-up
+is a crop in the screenshot's own pixels, so check the three in `gate/front.astro`.
 
 `public/social-preview.jpg` is the card shown when someone shares a link: the app's three-phone banner
 (`docs/screenshots/` in the repo) trimmed a little at the sides to 1200 × 630, saved as JPEG and kept under 200 KB, since some apps skip large
@@ -198,8 +227,10 @@ for a visitor who isn't signed in and an "Open the player" button (to `/player`)
 signed-in visitor gets the footer's Sign out button: the Worker removes the other version
 (`data-if="signed-in"` and `data-if="signed-out"`). The Lossless section and the FAQ's lossless answer are
 for signed-in visitors only, so the public page keeps quality and sources out of its words. `/access` is
-the sign-in page on its own (`src/pages/gate/front.astro`), where `/player` sends a visitor who isn't
-signed in. `/privacy`, the 404 page and every file (CSS, fonts, images, `robots.txt`, the sitemap) are
+the web player's own front page (`src/pages/gate/front.astro`), where `/player` sends a visitor who isn't
+signed in, so it's what someone new sees at play.stashfm.app. Its bar has two forms and shows one at a time: "New here"
+asks for access with an email alone (`POST /request`, no note), and "On the list" gets a sign-in code. `/access#sign-in`
+opens the second one. While the player is open to everyone, only the second is there. `/privacy`, the 404 page and every file (CSS, fonts, images, `robots.txt`, the sitemap) are
 public. Any other page is private: a page added later needs a session until it's added to `PUBLIC_PAGES`
 in `worker/index.js`.
 
@@ -208,10 +239,10 @@ in `worker/index.js`.
 | Route | What it does |
 | --- | --- |
 | `GET /` | The home page, with this month's goal, in its signed-in or signed-out version |
-| `GET /access` | The early-access sign-in page, with the goal (signed in: back to `/`) |
+| `GET /access` | The early-access page, to ask for access or sign in, with the goal (signed in: back to `/`) |
 | `POST /access` | Email in. If it's on the list, an 8-digit code goes out by email. The page is the same either way, and sets the `stash_signin` cookie |
 | `POST /access/verify` | Email and code in, from the browser that asked for the code. The right code sets the `stash_access` cookie (and deletes `stash_signin`) and goes to `/` (or back to `/player`, if signing in started there). From a browser with no `stash_signin`, a page that says to enter the code where it was asked for |
-| `GET` and `POST /request` | The request-access form, and storing a request (the same answer for everyone) |
+| `GET` and `POST /request` | The request-access form with a note, and storing a request from it or from `/access` (the same answer for everyone) |
 | `POST /signout` | Clears the cookie (the button is in the home page's footer) |
 | `GET` and `POST /admin` | Requests, the access list and the goal, behind Cloudflare Access |
 | `GET /player` | Signed in with early access: a 2-minute ticket and a redirect to the web player (below) |

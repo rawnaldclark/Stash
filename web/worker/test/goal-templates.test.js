@@ -111,7 +111,7 @@ const built = existsSync(new URL("gate/front.html", DIST));
 test("the built gate pages have every blank the Worker fills, and no scripts", { skip: !built && "run npm run build first" }, () => {
     const page = (name) => readFileSync(new URL(name, DIST), "utf8");
     const expect = {
-        "gate/front.html": ['data-if="goal"', 'data-goal="raised"', 'data-goal="target"', 'data-goal="bar"', 'data-goal="fill"', 'action="/access"', 'href="/request"', 'data-value="next"', 'data-value="signin"'],
+        "gate/front.html": ['data-if="goal"', 'data-goal="raised"', 'data-goal="target"', 'data-goal="bar"', 'data-goal="fill"', 'action="/access"', 'action="/request"', 'href="/request"', 'data-value="next"', 'data-value="signin"', 'data-if="open"', 'data-if="not-open"', 'data-fill="open-until"', 'id="ask"', 'id="sign-in"'],
         "gate/sent.html": ['data-fill="email"', 'data-value="email"', 'data-value="next"', 'action="/access/verify"', 'autocomplete="one-time-code"', 'minlength="8"', "8-digit code"],
         "gate/code-failed.html": ['data-value="email"', 'data-value="next"', 'action="/access/verify"', 'action="/access"', 'minlength="8"', 'data-value="signin"'],
         "gate/other-browser.html": ['data-fill="email"', 'data-value="email"', 'data-value="next"', 'action="/access"', 'data-value="signin"'],
@@ -132,6 +132,26 @@ test("the built gate pages have every blank the Worker fills, and no scripts", {
     assert.deepEqual(gate, Object.keys(expect).filter((f) => f.startsWith("gate/")).map((f) => f.slice(5)).sort(), "a gate page with no test");
     for (const file of gate.filter((f) => f !== "front.html")) assert.match(page(`gate/${file}`), /<meta name="robots" content="noindex"/, file);
     assert.doesNotMatch(page("sitemap-0.xml"), /gate/);
+});
+
+// The front page has two forms and no script to pick one: asking for access, which needs only what POST /request reads, and
+// a sign-in code. While the web player is open to everyone the Worker takes the first one out, so the second can't depend on it.
+test("the front page asks for access and signs in, with each form complete on its own", { skip: !built && "run npm run build first" }, () => {
+    const html = readFileSync(new URL("gate/front.html", DIST), "utf8");
+    const forms = [...html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)].map(([, tag, body]) => ({ tag, body, action: /action="([^"]*)"/.exec(tag)?.[1] }));
+    assert.deepEqual(forms.map((f) => f.action), ["/request", "/access"]);
+    const [ask, code] = forms;
+    for (const { tag, body, action } of forms) {
+        assert.match(tag, /method="post"/, action);
+        assert.match(body, /<input[^>]*name="email"[^>]*type="email"[^>]*required/, `${action} needs an email`);
+        assert.match(body, /type="submit"/, action);
+    }
+    assert.match(ask.tag, /data-if="not-open"/, "nothing to ask for while it's open to everyone");
+    assert.doesNotMatch(code.tag, /data-if/, "signing in is always there");
+    assert.match(code.body, /data-value="next"/);
+    assert.match(code.body, /data-value="signin"/);
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(new Set(ids).size, ids.length, "an id twice");
 });
 
 test("every Worker route is in run_worker_first, and the public files aren't", () => {

@@ -6,11 +6,11 @@
  * the fresh id the Worker fills into the form's `signin` field).
  */
 import GateShell from '../../components/gate/GateShell.astro';
+import Icon from '../../components/Icon.astro';
 ---
 
-<GateShell title="Enter the code where you asked for it" path="/gate/other-browser">
+<GateShell title="Enter the code where you asked for it" path="/gate/other-browser" out={0.6} still>
   <div class="gate-card glass">
-    <p class="overline">Early access</p>
     <h1>Enter the code where you asked for it</h1>
     <p>
       A code only works in the browser that asked for it, and this one didn't, or asked too long ago. Enter it in that
@@ -20,7 +20,7 @@ import GateShell from '../../components/gate/GateShell.astro';
       <input type="hidden" name="email" value="" data-value="email" />
       <input type="hidden" name="next" value="" data-value="next" />
       <input type="hidden" name="signin" value="" data-value="signin" />
-      <button type="submit" class="button button-primary">Send a new code</button>
+      <button type="submit" class="button button-primary"><Icon name="login" size="22px" />Send a new code</button>
     </form>
     <p class="gate-small">Not on the list? <a href="/request">Request access</a>.</p>
   </div>
