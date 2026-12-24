@@ -27,6 +27,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** How long the "−10 s" / "+10 s" indicator stays after the last double-tap. */
 private const val SEEK_INDICATOR_HOLD_MS = 650L
@@ -73,6 +75,10 @@ private const val FLIP_CAMERA_DISTANCE = 12f
  * another album ([flipKey]). A Listen Together listener can't skip or seek, but can still flip:
  * the flip is theirs alone.
  *
+ * Settings' Cycle album art shows the back and the pages inside on the front face, by itself
+ * ([pageShown]). A tap there turns that page over to the front cover: turning up the back, as from
+ * the front, landed on the same picture and took a second tap to get off it.
+ *
  * Every gesture has a TalkBack custom action on the art (Previous song, Next song, Back / Forward
  * 10 seconds, Show back / front cover), merged with the cover's description into one node. With
  * the system's animations removed nothing slides, fades or turns: the skip simply happens, the seek
@@ -89,6 +95,9 @@ private const val FLIP_CAMERA_DISTANCE = 12f
  *   flip.
  * @param modifier The cover's shared-element modifier (it morphs into lyrics mode's header cover).
  * @param onShowBackChange Told when the back is turned up (true) and down.
+ * @param pageShown Whether the front face shows one of the album's other pages now, not its front.
+ * @param onTurnToFront The page shown is being turned over to the front cover. Called with the back
+ *   face up, in the same frame: put that page on the back face, and the front cover on the front one.
  * @param art The cover itself, drawn with the [Modifier] it is handed.
  */
 @Composable
@@ -107,6 +116,8 @@ internal fun SwipeableArt(
     back: (@Composable (Modifier) -> Unit)?,
     modifier: Modifier = Modifier,
     onShowBackChange: (Boolean) -> Unit = {},
+    pageShown: Boolean = false,
+    onTurnToFront: () -> Unit = {},
     art: @Composable (Modifier) -> Unit,
 ) {
     val reducedMotion = rememberNpReducedMotion()
@@ -128,9 +139,6 @@ internal fun SwipeableArt(
     val showBack = back != null && flipKey != null && backUpFor == flipKey
     val currentOnShowBackChange by rememberUpdatedState(onShowBackChange)
     LaunchedEffect(showBack) { currentOnShowBackChange(showBack) }
-    fun flip() {
-        backUpFor = if (backUpFor == currentFlipKey) null else currentFlipKey
-    }
 
     // No skipping while the back is up: its own swipe turns its pages.
     val swipe = rememberSwipeToSkip(
@@ -149,6 +157,26 @@ internal fun SwipeableArt(
         if (reducedMotion) turn.snapTo(target) else turn.animateTo(target, tween(FLIP_MS, easing = FastOutSlowInEasing))
     }
     val backFacing by remember(turn) { derivedStateOf { turn.value > 90f } }
+
+    val scope = rememberCoroutineScope()
+    val currentTurn by rememberUpdatedState(turn)
+    val currentReducedMotion by rememberUpdatedState(reducedMotion)
+    val currentPageShown by rememberUpdatedState(pageShown && back != null)
+    val currentOnTurnToFront by rememberUpdatedState(onTurnToFront)
+    fun flip() {
+        when {
+            backUpFor == currentFlipKey -> backUpFor = null
+            // A page the cycle shows: over to the front cover. The back face comes up with that page
+            // and the front one gets the front cover before anything is drawn, so only the turn shows.
+            currentPageShown -> scope.launch {
+                val animated = !currentReducedMotion
+                if (animated) currentTurn.snapTo(180f)
+                currentOnTurnToFront()
+                if (animated) currentTurn.animateTo(0f, tween(FLIP_MS, easing = FastOutSlowInEasing))
+            }
+            else -> backUpFor = currentFlipKey
+        }
+    }
 
     // The double-tap run on screen ("+20 s"); kept after it hides so the fade-out keeps its text.
     var burst by remember { mutableStateOf<SeekBurst?>(null) }
@@ -231,7 +259,7 @@ internal fun SwipeableArt(
                         }
                     }
                     if (back != null) {
-                        add(CustomAccessibilityAction(if (showBack) "Show front cover" else "Show back cover") { flip(); true })
+                        add(CustomAccessibilityAction(if (showBack || pageShown) "Show front cover" else "Show back cover") { flip(); true })
                     }
                 }
                 if (actions.isNotEmpty()) customActions = actions
