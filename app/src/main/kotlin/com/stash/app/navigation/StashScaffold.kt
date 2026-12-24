@@ -115,6 +115,8 @@ fun StashScaffold(
     clipNotices: Flow<Int?> = emptyFlow(),
     onClipNoticeShown: suspend () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val isTv = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -144,8 +146,8 @@ fun StashScaffold(
     // never while a screen with a WebView holds it off (HoldChromeBlurOff: the blur's second draw of the
     // page crashed WebView on Vulkan).
     val chromeBlurHolds = remember { mutableIntStateOf(0) }
-    val chromeBlurEnabled: () -> Boolean = remember(playerSheet) {
-        { chromeBlurHolds.intValue == 0 && PlayerSheetMath.blurEnabled(playerSheet.progress) }
+    val chromeBlurEnabled: () -> Boolean = remember(playerSheet, isTv) {
+        { !isTv && chromeBlurHolds.intValue == 0 && PlayerSheetMath.blurEnabled(playerSheet.progress) }
     }
 
     // Anywhere the app navigates while the player is open (an artist from Now Playing, a link,
@@ -207,7 +209,6 @@ fun StashScaffold(
     // while the app is visible: one raised in the background waits in its buffer.
     val snackbarHostState = remember { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val context = LocalContext.current
 
     // Canonical bottom-nav tab switch (save/restore semantics + reselect-pop).
     // Local fun rather than inline in StashNavigationBar's onNavigate so screens
@@ -422,7 +423,7 @@ fun StashScaffold(
                 // removing it, so the page's inset never changes as the player opens and closes.
                 val cardInsets = Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
                 // Under the player's full card none of it is drawn.
-                Column(Modifier.graphicsLayer { alpha = if (playerSheet.progress >= 1f) 0f else 1f }) {
+                Column(Modifier.padding(start = if (isTv && !immersive) TvRailWidth else 0.dp).graphicsLayer { alpha = if (playerSheet.progress >= 1f) 0f else 1f }) {
                     Box(cardInsets) {
                         com.stash.core.ui.components.QobuzDiscoveryBanner(status = qobuzStatus)
                     }
@@ -469,7 +470,7 @@ fun StashScaffold(
                     if (miniOverRecord) {
                         // No tab bar on the record: the mini player sits on the system bar's inset
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
-                    } else {
+                    } else if (!isTv) {
                         StashNavigationBar(
                             currentRoute = currentRoute,
                             onNavigate = ::navigateToTab,
@@ -495,7 +496,7 @@ fun StashScaffold(
         val bottomChrome = innerPadding.calculateBottomPadding()
         SideEffect { bottomChromeHeight = bottomChrome }
         val contentPadding = PaddingValues(
-            start = innerPadding.calculateStartPadding(layoutDirection),
+            start = innerPadding.calculateStartPadding(layoutDirection) + if (isTv && !immersive && !selectionActive) TvRailWidth else 0.dp,
             top = if (bleedTop) 0.dp else innerPadding.calculateTopPadding(),
             end = innerPadding.calculateEndPadding(layoutDirection),
             bottom = if (selectionActive) bottomChrome else 0.dp,
@@ -544,6 +545,10 @@ fun StashScaffold(
         )
         }
         }
+    }
+
+    if (isTv && !immersive && !selectionActive && playerClosed) {
+        StashTvRail(currentRoute = currentRoute, onNavigate = ::navigateToTab, onPlayer = playerSheet::expand, modifier = Modifier.align(Alignment.CenterStart))
     }
 
     // The player sheet over everything: scrim, the card growing into Now Playing, the travelling cover.

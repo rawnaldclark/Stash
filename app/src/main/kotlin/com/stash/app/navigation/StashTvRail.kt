@@ -1,0 +1,43 @@
+package com.stash.app.navigation
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+internal val TvRailWidth = 224.dp
+@Composable
+internal fun StashTvRail(currentRoute: String?, onNavigate: (TopLevelDestination) -> Unit, onPlayer: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.width(TvRailWidth).fillMaxHeight().background(colors.surfaceContainer).padding(horizontal = 12.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("stash TV", color = colors.primary, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(12.dp))
+        TopLevelDestination.entries.forEach { dest ->
+            TvRailItem(stringResource(dest.label), currentRoute == dest.route::class.qualifiedName, { onNavigate(dest) }) {
+                Icon(dest.selectedIcon, contentDescription = null, modifier = Modifier.size(24.dp))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        TvRailItem(stringResource(com.stash.app.R.string.tv_now_playing), false, onPlayer) { Text("♫") }
+    }
+}
+@Composable
+private fun TvRailItem(label: String, selected: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(28.dp)
+    val fill = when { focused -> colors.primary; selected -> colors.secondaryContainer; else -> Color.Transparent }
+    val ink = when { focused -> colors.onPrimary; selected -> colors.onSecondaryContainer; else -> colors.onSurfaceVariant }
+    Row(Modifier.fillMaxWidth().height(52.dp).onFocusChanged { focused = it.isFocused }.background(fill, shape).border(2.dp, if (focused) colors.onSurface else Color.Transparent, shape).clickable(onClick = onClick).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CompositionLocalProvider(LocalContentColor provides ink) { icon() }
+        Text(label, color = ink, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
