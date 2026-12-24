@@ -289,7 +289,10 @@ android {
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
             if (tvArmBuild) {
-                ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+                // TV test APKs can be built separately for each ARM ABI.
+                val tvAbi = providers.gradleProperty("stash.tvAbi").orNull
+                require(tvAbi == null || tvAbi in listOf("arm64-v8a", "armeabi-v7a"))
+                ndk { abiFilters += if (tvAbi == null) listOf("arm64-v8a", "armeabi-v7a") else listOf(tvAbi) }
             }
             if (minifyDebug) {
                 // The R8 check build (-Pstash.minifyDebug=true, default on ARM TV): the everyday
