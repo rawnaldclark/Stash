@@ -31,6 +31,7 @@ import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.prefs.CrossfadePreference
 import com.stash.core.data.social.LikeCoordinator
 import com.stash.core.media.R
+import com.stash.core.model.PlaylistType
 import com.stash.core.media.equalizer.EqController
 import com.stash.core.media.toPlayerRepeatMode
 import com.stash.core.media.mediaToWallMs
@@ -3300,6 +3301,8 @@ class StashPlaybackService : MediaLibraryService() {
                         val visible = all
                             // A saved album is listed under Albums, never among the playlists.
                             .filterNot { it.isSavedAlbumForAuto() }
+                            // As Library's Playlists tab: your own playlists and the likes; radios and mixes live on Home.
+                            .filter { it.type == PlaylistType.CUSTOM || it.isLikedPlaylist() }
                             // getAllVisible always shows the user's own playlists (Library); here one
                             // with downloads off still needs a downloaded track, as before. An
                             // EXISTS per playlist, not its whole track list (N+1 on every open).
