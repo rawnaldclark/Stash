@@ -119,7 +119,7 @@ fun LiveLyricsBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClickLabel = "Open lyrics", onClick = onTap)
+                .clickable(onClickLabel = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_show), onClick = onTap)
                 .then(
                     if (transparent) {
                         Modifier
@@ -198,7 +198,7 @@ fun LiveLyricsBar(
                     }
                 }
                 LiveBarMode.Static -> Text(
-                    text = "View lyrics ♪",
+                    text = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_lyrics),
                     style = MaterialTheme.typography.titleSmall,
                     color = (if (darkTheme) Color.White else BarInkLight).copy(alpha = 0.45f),
                     maxLines = 1,

@@ -2136,7 +2136,7 @@ private fun TitleLine(
             } else {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Open artist",
+                    contentDescription = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_artist),
                     tint = npInk().copy(alpha = 0.6f),
                     modifier = Modifier.size(18.dp),
                 )
@@ -2244,7 +2244,7 @@ private fun AlbumArtSection(
 
         AsyncImage(
             model = artRequest,
-            contentDescription = "Album art",
+            contentDescription = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_cover),
             contentScale = ContentScale.Crop,
             error = missingArt,
             fallback = missingArt,
@@ -2423,7 +2423,7 @@ private fun PlaybackControls(
         } else IconButton(onClick = onToggleShuffle, modifier = remoteRing()) {
             Icon(
                 imageVector = Icons.Default.Shuffle,
-                contentDescription = "Shuffle",
+                contentDescription = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_shuffle),
                 tint = if (shuffleEnabled) accentColor else npInk().copy(alpha = 0.6f),
                 modifier = Modifier.size(24.dp),
             )
@@ -2433,7 +2433,7 @@ private fun PlaybackControls(
         if (!canSkip) Spacer(Modifier.size(48.dp)) else IconButton(onClick = onSkipPrevious, modifier = remoteRing()) {
             Icon(
                 imageVector = Icons.Default.SkipPrevious,
-                contentDescription = "Previous",
+                contentDescription = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_prev),
                 tint = npInk(),
                 modifier = Modifier.size(36.dp),
             )
@@ -2464,7 +2464,7 @@ private fun PlaybackControls(
             } else {
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    contentDescription = if (isPlaying) androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_pause) else androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_play),
                     tint = chrome.onAccent,
                     modifier = Modifier.size(32.dp),
                 )
@@ -2475,7 +2475,7 @@ private fun PlaybackControls(
         if (!canSkip) Spacer(Modifier.size(48.dp)) else IconButton(onClick = onSkipNext, modifier = remoteRing()) {
             Icon(
                 imageVector = Icons.Default.SkipNext,
-                contentDescription = "Next",
+                contentDescription = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_next),
                 tint = npInk(),
                 modifier = Modifier.size(36.dp),
             )
@@ -2494,7 +2494,7 @@ private fun PlaybackControls(
                     RepeatMode.ONE -> Icons.Default.RepeatOne
                     else -> Icons.Default.Repeat
                 },
-                contentDescription = "Repeat",
+                contentDescription = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_repeat),
                 tint = when (repeatMode) {
                     RepeatMode.OFF -> npInk().copy(alpha = 0.6f)
                     else -> accentColor
