@@ -45,8 +45,10 @@ val hasReleaseSigning = releaseStoreFilePath != null &&
     releaseKeyPassword != null
 
 // `-Pstash.minifyDebug=true` builds the debug app the way release is built (R8 + resource
-// shrinking). Off by default; see the debug build type below.
-val minifyDebug: Boolean = providers.gradleProperty("stash.minifyDebug").orNull.toBoolean()
+// shrinking). Enabled by default for ARM TV builds.
+// The TV branch targets ARM devices. Use -Pstash.tvArm=false for x86 emulators.
+val tvArmBuild = providers.gradleProperty("stash.tvArm").orNull?.toBoolean() ?: true
+val minifyDebug: Boolean = providers.gradleProperty("stash.minifyDebug").orNull?.toBoolean() ?: tvArmBuild
 
 // `-Pstash.benchmark=true` adds the two build types speed is measured and the Baseline Profile is made with (see the
 // benchmark build types below and the :baselineprofile module). Off by default, so no CI job builds them: CodeQL's
@@ -257,7 +259,7 @@ android {
             // ARM only in the release APK. x86/x86_64 were ~71 MB of the universal APK (each ABI
             // carries its own ffmpeg + python zips) for CPUs no phone at minSdk 26 has. This filters
             // the AAR libs as well as app/src/main/jniLibs. Still one Stash.apk, so the in-app updater
-            // (first .apk asset) and releases/latest/download/Stash.apk keep working. Debug stays
+            // (first .apk asset) and releases/latest/download/Stash.apk keep working. Non-TV debug stays
             // universal so x86_64 emulators can run it.
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             // R8 shrinks the release build: it drops the code and resources nothing uses (most of
@@ -286,8 +288,11 @@ android {
             applicationIdSuffix = ".debug"
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
+            if (tvArmBuild) {
+                ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            }
             if (minifyDebug) {
-                // The R8 check build (-Pstash.minifyDebug=true, never the default): the everyday
+                // The R8 check build (-Pstash.minifyDebug=true, default on ARM TV): the everyday
                 // debug app (same id, key and data) shrunk and optimized with the release rules, to
                 // try a keep-rule change on a phone with real data. Not debuggable, because R8 skips
                 // its optimizations for a debuggable build, and those are where a missing rule shows.
