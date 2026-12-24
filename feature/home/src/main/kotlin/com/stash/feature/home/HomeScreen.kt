@@ -538,7 +538,9 @@ fun HomeScreen(
                 }
             }
             // Playlists saved from Opus sit with the listener's own playlists, just above them (under Daily Discover by default).
-            if (section == HomeSection.YOUR_PLAYLISTS) item(key = "section_opus") { OpusRail(onNew = { onOpenOpus(null) }, onOpen = { onOpenOpus(it) }) }
+            if (section == HomeSection.YOUR_PLAYLISTS) item(key = "section_opus") {
+                OpusRail(onNew = { onOpenOpus(null) }, onOpen = { onOpenOpus(it) }, onPlay = viewModel::playMix, onShare = onShareMix)
+            }
             when (section) {
                 // ── Discover hero pager (Daily Discover + your Stash mixes) ──
                 // A mix created from the hero's ＋ ring lands right here as an
@@ -1051,9 +1053,9 @@ fun HomeScreen(
 
 // ── Mix action-sheet row ──────────────────────────────────────────────────
 
-/** A single action row inside the Stash-mix action sheet. */
+/** A single action row inside the Stash-mix action sheet, and the Stash Bot playlists' one ([OpusRail]). */
 @Composable
-private fun MixActionRow(
+internal fun MixActionRow(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,

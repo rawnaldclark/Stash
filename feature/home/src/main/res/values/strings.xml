@@ -59,6 +59,8 @@
     <string name="home_action_open">Open</string>
     <string name="home_action_share_mix">Share mix</string>
     <string name="home_action_play_all">Play All</string>
+    <!-- A playlist Stash Bot made: the menu a press and hold on its card opens -->
+    <string name="home_action_share_playlist">Share playlist</string>
     <string name="home_action_remove_from_home">Remove from Home</string>
     <string name="home_action_refresh">Refresh</string>
     <string name="home_action_minimize">Minimize for now</string>

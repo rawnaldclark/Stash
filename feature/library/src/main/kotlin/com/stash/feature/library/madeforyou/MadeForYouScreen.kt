@@ -31,7 +31,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -73,14 +75,18 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -128,6 +134,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.stash.core.model.Track
+import com.stash.core.ui.components.DeleteMadePlaylistDialog
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.PlaylistInfo
+import com.stash.core.ui.components.SaveToPlaylistSheet
+import com.stash.core.ui.components.ShareTrackSheet
+import com.stash.core.ui.components.SheetOptionRow
+import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
 import androidx.compose.ui.unit.sp
@@ -138,6 +156,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.Version
+import com.stash.core.ui.theme.StashTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -174,6 +193,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
         }
     }
     BackHandler(enabled = state.picking || state.claim != null || inner || offered, onBack = back)
+    LaunchedEffect(state.gone) { if (state.gone) onBack() }
     LaunchedEffect(state.message) { if (state.message != null) { delay(6_000); viewModel.dismissMessage() } }
 
     Box(Modifier.fillMaxSize().clipToBounds().background(Ink)) {
@@ -229,6 +249,10 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
+            if (state.stage == Stage.Result && (state.saved || state.saving) && !state.changing) {
+                Spacer(Modifier.width(4.dp))
+                IconBtn(Icons.Filled.Delete, "Delete this playlist", onClick = viewModel::askDelete)
+            }
         }
         state.message?.let { m ->
             Text(
@@ -238,6 +262,50 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
             )
         }
         if (state.picking) Picker(state, viewModel)
+    }
+    SongMenus(state.menu, viewModel)
+    state.deleteAsked?.let { DeleteMadePlaylistDialog(name = it.name, everywhere = it.everywhere, onDelete = viewModel::delete, onDismiss = viewModel::closeDelete) }
+}
+
+/** The app's song menu for a song of the playlist, and the sheets it opens (as History has them). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SongMenus(menu: SongMenu?, vm: MadeForYouViewModel) {
+    var share by remember { mutableStateOf<Track?>(null) }
+    var save by remember { mutableStateOf<Track?>(null) }
+    val pages = LocalMusicPages.current
+    menu?.let { m ->
+        StashModalBottomSheet(
+            onDismissRequest = vm::closeMenu,
+            sheetState = rememberModalBottomSheetState(),
+            containerColor = StashTheme.extendedColors.elevatedSurface,
+            properties = sheetBarsFollow(StashTheme.extendedColors.elevatedSurface),
+        ) {
+            TrackOptionsSheet(
+                track = m.track,
+                onPlayNext = { vm.playNext(it); vm.closeMenu() },
+                onAddToQueue = { vm.addToQueue(it); vm.closeMenu() },
+                onStartRadio = { vm.startRadio(it); vm.closeMenu() },
+                onSaveToPlaylist = { save = it; vm.closeMenu() },
+                onShare = { share = it; vm.closeMenu() },
+                onViewAlbum = pages.viewAlbumOf { vm.closeMenu() },
+                onViewArtist = pages.viewArtistOf { vm.closeMenu() },
+                onDismiss = vm::closeMenu,
+                extraOptions = {
+                    SheetOptionRow(icon = Icons.Outlined.RemoveCircleOutline, label = "Take out of this playlist", onClick = { vm.drop(m.pick); vm.closeMenu() })
+                },
+            )
+        }
+    }
+    share?.let { ShareTrackSheet(track = it, onDismiss = { share = null }) }
+    save?.let { track ->
+        val playlists by vm.pickable.collectAsStateWithLifecycle(emptyList())
+        SaveToPlaylistSheet(
+            playlists = playlists.map { PlaylistInfo(it.id, it.name, it.trackCount) },
+            onSaveToPlaylist = { id -> vm.saveTo(track, id); save = null },
+            onCreatePlaylist = { name -> vm.saveToNew(track, name); save = null },
+            onDismiss = { save = null },
+        )
     }
 }
 
@@ -897,7 +965,7 @@ private fun Playlist(state: MadeForYouUiState, vm: MadeForYouViewModel, onOpenHo
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 190.dp)) {
             item(key = "head") { Head(state, version, vm, onOpenHome) }
             items(version.picks, key = { it.key }) { pick ->
-                SongRow(pick, onPlay = { vm.play(from = pick) }, onDrop = { vm.drop(pick) }, modifier = Modifier.animateItem())
+                SongRow(pick, onPlay = { vm.play(from = pick) }, onDrop = { vm.drop(pick) }, onMore = { vm.openMenu(pick) }, modifier = Modifier.animateItem())
             }
         }
         Column(
@@ -1022,9 +1090,10 @@ private fun Ghost(icon: ImageVector, label: String, filled: Boolean, busy: Boole
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongRow(pick: Pick, onPlay: () -> Unit, onDrop: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().heightIn(min = 66.dp).clickable(onClick = onPlay).padding(start = 20.dp, end = 6.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SongRow(pick: Pick, onPlay: () -> Unit, onDrop: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().heightIn(min = 66.dp).combinedClickable(onClick = onPlay, onLongClickLabel = "More for ${pick.title}", onLongClick = onMore).padding(start = 20.dp, end = 6.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Sleeve(pick.art, 48.dp, corner = 6.dp, flat = true)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(pick.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp), color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)

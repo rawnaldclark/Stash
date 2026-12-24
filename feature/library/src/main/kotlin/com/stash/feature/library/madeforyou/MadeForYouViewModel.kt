@@ -12,6 +12,7 @@ import com.stash.core.data.madeforyou.Brief
 import com.stash.core.data.madeforyou.ListeningSummary
 import com.stash.core.data.madeforyou.Live
 import com.stash.core.data.madeforyou.MadeForYou
+import com.stash.core.data.madeforyou.MadePlaylistDeletes
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.SavedPick
 import com.stash.core.data.madeforyou.SavedPlaylist
@@ -23,7 +24,10 @@ import com.stash.core.data.supporter.ClaimResult
 import com.stash.core.data.supporter.OpusPass
 import com.stash.core.data.supporter.SupporterRepository
 import com.stash.core.media.PlayerRepository
+import com.stash.core.media.RadioStarter
 import com.stash.core.model.PlaybackSource
+import com.stash.core.model.Playlist
+import com.stash.core.model.Track
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
@@ -36,6 +40,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -131,6 +136,12 @@ data class Making(
     }
 }
 
+/** The song a press and hold opened the menu for: as the playlist has it, and as the library does. */
+data class SongMenu(val pick: Pick, val track: Track)
+
+/** The question before the shown playlist is deleted. [everywhere]: it goes from all the listener's devices. */
+data class DeleteAsked(val name: String, val everywhere: Boolean)
+
 data class MadeForYouUiState(
     val stage: Stage = Stage.Loading,
     val allowance: Allowance? = null,
@@ -170,6 +181,10 @@ data class MadeForYouUiState(
     val offer: OfferWhy = OfferWhy.Gate,
     /** Where the offer was opened from, and back returns to; null when there is nowhere to return to. */
     val offerFrom: Stage? = null,
+    val menu: SongMenu? = null,
+    val deleteAsked: DeleteAsked? = null,
+    /** The playlist this page was opened for is deleted: the page closes. */
+    val gone: Boolean = false,
 ) {
     val version: Version? get() = versions.getOrNull(at)
 
@@ -198,6 +213,8 @@ class MadeForYouViewModel @Inject constructor(
     private val player: PlayerRepository,
     savedState: SavedStateHandle,
     @ApplicationContext context: Context,
+    private val deletes: MadePlaylistDeletes? = null,
+    private val radioStarter: RadioStarter? = null,
 ) : ViewModel() {
 
     private val prefs = context.getSharedPreferences("made_for_you", Context.MODE_PRIVATE)
@@ -474,7 +491,7 @@ class MadeForYouViewModel @Inject constructor(
      * screen; a save asked for while one is running is done right after it, with the playlist as it then is.
      */
     fun keep() {
-        if (_state.value.version == null) return
+        if (_state.value.version == null || deleting) return
         if (keeping?.isActive == true) {
             keepAgain = true
             return
@@ -507,6 +524,81 @@ class MadeForYouViewModel @Inject constructor(
 
     private var keeping: Job? = null
     private var keepAgain = false
+
+    // ── Deleting it ─────────────────────────────────────────────────────────────────────────────
+
+    /** The shown playlist is being deleted, or is gone: nothing saves it again. */
+    private var deleting = false
+
+    /** Asks before the shown playlist is deleted, once it is known what the delete reaches. */
+    fun askDelete() {
+        val name = _state.value.version?.name ?: return
+        viewModelScope.launch {
+            attempt { deletes?.prepare() }
+            val everywhere = playlistId?.let { deletes?.goesEverywhere(it) } ?: false
+            _state.update { it.copy(deleteAsked = DeleteAsked(name, everywhere)) }
+        }
+    }
+
+    fun closeDelete() = _state.update { it.copy(deleteAsked = null) }
+
+    /** Deletes the shown playlist (its songs stay): a page opened for it closes, and one that made it goes back to the ask. */
+    fun delete() {
+        val name = _state.value.version?.name ?: return
+        _state.update { it.copy(deleteAsked = null) }
+        if (deleting) return
+        deleting = true
+        viewModelScope.launch {
+            // A save under way would put it back.
+            keeping?.join()
+            if (playlistId?.let { id -> attempt { deletes?.delete(id) } } != true) {
+                deleting = false
+                _state.update { it.copy(message = "Couldn't delete the playlist.") }
+                return@launch
+            }
+            playlistId = null
+            removed = emptyList()
+            _state.update {
+                if (it.opened) it.copy(gone = true)
+                else it.copy(stage = Stage.Ask, versions = emptyList(), at = 0, saved = false, message = "Deleted “$name”.")
+            }
+            deleting = _state.value.gone
+        }
+    }
+
+    // ── A song's menu ───────────────────────────────────────────────────────────────────────────
+
+    /** The listener's playlists, for Save to Playlist. */
+    val pickable: Flow<List<Playlist>> by lazy { music.getPickablePlaylists() }
+
+    fun openMenu(pick: Pick) {
+        viewModelScope.launch {
+            val track = attempt { made.tracks(listOf(pick)) }?.firstOrNull() ?: return@launch
+            _state.update { it.copy(menu = SongMenu(pick, track)) }
+        }
+    }
+
+    fun closeMenu() = _state.update { it.copy(menu = null) }
+
+    fun playNext(track: Track) {
+        viewModelScope.launch { player.addNext(track) }
+    }
+
+    fun addToQueue(track: Track) {
+        viewModelScope.launch { player.addToQueue(track) }
+    }
+
+    fun startRadio(track: Track) {
+        viewModelScope.launch { radioStarter?.fromSong(track)?.let { m -> _state.update { it.copy(message = m) } } }
+    }
+
+    fun saveTo(track: Track, playlistId: Long) {
+        viewModelScope.launch { music.addTrackToPlaylist(track.id, playlistId) }
+    }
+
+    fun saveToNew(track: Track, name: String) {
+        viewModelScope.launch { music.addTrackToPlaylist(track.id, music.createPlaylist(name)) }
+    }
 
     /** Back from the playlist or the making screen. A change that is stopped, or left once made, goes back to its playlist. */
     fun backToAsk() {
