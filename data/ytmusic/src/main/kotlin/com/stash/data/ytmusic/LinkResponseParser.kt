@@ -19,6 +19,8 @@ data class YTSong(
     val thumbnailUrl: String?,
     /** The artists the byline credits that have a page of their own (`UC…`), in order. */
     val artists: List<Pair<String, String>> = emptyList(),
+    /** The page of [album] (`MPREb_…`); null when the byline names none. */
+    val albumId: String? = null,
 )
 
 /** Reads what a pasted YouTube link needs from browse and `next` responses. Public: [YTMusicApiClient] calls it from another file. */
@@ -76,16 +78,17 @@ object LinkResponseParser {
         val runs = r.navigatePath("longBylineText", "runs")?.asArray().orEmpty().mapNotNull { it.asObject() }
         val artist = runs.takeWhile { it["text"]?.asString()?.trim() != DOT }
             .joinToString("") { it["text"]?.asString().orEmpty() }.trim().takeIf { it.isNotEmpty() } ?: return null
-        val album = runs.firstOrNull {
-            it.navigatePath("navigationEndpoint", "browseEndpoint", "browseId")?.asString()?.startsWith(ALBUM_PREFIX) == true
-        }?.get("text")?.asString()
+        val (albumId, album) = runs.firstNotNullOfOrNull { run ->
+            run.navigatePath("navigationEndpoint", "browseEndpoint", "browseId")?.asString()
+                ?.takeIf { it.startsWith(ALBUM_PREFIX) }?.let { it to run["text"]?.asString() }
+        } ?: (null to null)
         val length = runsText(r.navigatePath("lengthText", "runs"))
         val pages = runs.takeWhile { it["text"]?.asString()?.trim() != DOT }.mapNotNull { run ->
             val id = run.navigatePath("navigationEndpoint", "browseEndpoint", "browseId")?.asString()
             val name = run["text"]?.asString()?.trim()
             if (id != null && id.startsWith(ARTIST_PREFIX) && !name.isNullOrEmpty()) id to name else null
         }
-        return YTSong(videoId, title, artist, album, durationMs(length), largestThumbnail(r), pages)
+        return YTSong(videoId, title, artist, album, durationMs(length), largestThumbnail(r), pages, albumId)
     }
 
     /** "3:34" or "1:02:03" in milliseconds. */

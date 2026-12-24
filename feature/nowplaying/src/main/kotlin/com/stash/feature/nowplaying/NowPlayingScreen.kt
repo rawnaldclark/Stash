@@ -681,10 +681,10 @@ fun NowPlayingScreen(
     val isSoundCloudSong = track?.soundCloudId != null || track?.source == com.stash.core.model.MusicSource.SOUNDCLOUD
     val isPreview = track?.soundCloudPreview == true && !isDownloaded
     // View Album / View Artist: the app's one page opener (the player steps aside as the page opens), only for a song
-    // that names an album / an artist.
+    // with an album / an artist to open.
     val musicPages = com.stash.core.ui.components.LocalMusicPages.current
     val pageQuery = remember(track) { track?.toPageQuery() }
-    val hasAlbumPage = musicPages != null && pageQuery != null && MusicPageLinks.showAlbum(pageQuery)
+    val hasAlbumPage = musicPages != null && pageQuery != null && MusicPageLinks.showAlbum(pageQuery, looksUp = musicPages.looksUp)
     val hasArtistPage = musicPages != null && pageQuery != null && MusicPageLinks.showArtist(pageQuery)
     // Sessions: Go live is offered while the Worker says Sessions is on (GoLiveHost knows), from outside a room.
     val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current

@@ -6,8 +6,11 @@ import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.MusicPageQuery
 import com.stash.core.model.SCANNED_UNKNOWN_ARTIST
+import com.stash.core.model.weblink.SongKey
 import com.stash.data.ytmusic.YTMusicApiClient
+import com.stash.data.ytmusic.YTSong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -43,6 +46,9 @@ sealed interface MusicPage {
  * songs of it, which in Download mode means downloaded songs. In Download mode (fully offline) it never goes online:
  * straight to the library's page. A lookup that hasn't answered within [ONLINE_LOOKUP_MS] counts as finding nothing.
  *
+ * A song that came without its album's name (Daily Discover's and Last.fm's finds, Stash Bot's, a YouTube video) has it
+ * looked up from the song: only online, since the library lists albums by name.
+ *
  * A song credited to several artists opens its first act ([pageArtist]).
  */
 @Singleton
@@ -51,6 +57,9 @@ class MusicPageFinder @Inject constructor(
     private val streamingPreference: StreamingPreference,
     private val musicRepository: MusicRepository,
 ) {
+    /** Whether pages are looked up online: not in Download mode, where a song without an album's name has no album to open. */
+    val looksUp: Flow<Boolean> get() = streamingPreference.enabled
+
     suspend fun artistPage(song: MusicPageQuery): MusicPage {
         val name = pageArtist(song.artist, song.albumArtist)
         if (name.isBlank() || name == SCANNED_UNKNOWN_ARTIST) return MusicPage.NotFound(MusicPage.Kind.ARTIST)
@@ -62,7 +71,7 @@ class MusicPageFinder @Inject constructor(
 
     suspend fun albumPage(song: MusicPageQuery): MusicPage {
         val album = song.album.trim()
-        if (album.isEmpty()) return MusicPage.NotFound(MusicPage.Kind.ALBUM)
+        if (album.isEmpty()) return unnamedAlbumPage(song)
         // The album's own artist, else the song's: what the lookup has always been narrowed to.
         val artist = song.albumArtist.ifBlank { song.artist }.trim()
         val online = if (onlineAllowed()) withTimeoutOrNull(ONLINE_LOOKUP_MS) { onlineAlbum(album, artist) } else null
@@ -71,6 +80,45 @@ class MusicPageFinder @Inject constructor(
         return online ?: libraryPageOr(MusicPage.LibraryAlbum(album, libraryArtist), MusicPage.Kind.ALBUM) {
             musicRepository.getTracksByAlbum(album, libraryArtist).first().isNotEmpty()
         }
+    }
+
+    /** The page of the album a song is on when the song came without its name. */
+    private suspend fun unnamedAlbumPage(song: MusicPageQuery): MusicPage {
+        val name = pageArtist(song.artist, song.albumArtist)
+        val known = name.isNotBlank() && name != SCANNED_UNKNOWN_ARTIST && song.title.isNotBlank()
+        val online = if (known && onlineAllowed()) withTimeoutOrNull(ONLINE_LOOKUP_MS) { albumOfSong(song, name) } else null
+        return online ?: MusicPage.NotFound(MusicPage.Kind.ALBUM)
+    }
+
+    /**
+     * The album [song]'s own video names; else, for a song with no video kept or a plain upload (which names no album), the
+     * album of the catalogue's recording of it, found the way playback finds it and only when it is that song.
+     */
+    private suspend fun albumOfSong(song: MusicPageQuery, name: String): MusicPage? {
+        val own = song.videoId?.takeIf { it.isNotBlank() }
+        own?.let { id -> askSafely { ytMusicApiClient.getSong(id) } }?.toAlbumPage(name)?.let { return it }
+        val match = askSafely { ytMusicApiClient.searchCanonicalVideoId(name, song.title) }?.takeIf { it != own } ?: return null
+        return askSafely { ytMusicApiClient.getSong(match) }?.takeIf { isSong(it, song.title, name) }?.toAlbumPage(name)
+    }
+
+    private fun YTSong.toAlbumPage(name: String): MusicPage? {
+        val id = albumId ?: return null
+        val title = album?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return MusicPage.OnlineAlbum(id, title, thumbnailUrl, name)
+    }
+
+    /**
+     * Whether [found], the search's best answer, is [title] by [name] and not a song near it: the same act and the same
+     * title, or an upload's title that holds both ("My Bloody Valentine - Sometimes (Official Video)").
+     */
+    private fun isSong(found: YTSong, title: String, name: String): Boolean {
+        fun words(s: String) = " ${SongKey.fold(s)} "
+        val act = words(name)
+        val foundAct = words(found.artist)
+        if (act.isBlank() || foundAct.isBlank() || (act !in foundAct && foundAct !in act)) return false
+        val wanted = words(SongKey.bareTitle(title))
+        val foundTitle = words(SongKey.bareTitle(found.title))
+        return wanted.isNotBlank() && foundTitle.isNotBlank() && (wanted == foundTitle || (foundTitle in wanted && act in wanted))
     }
 
     /**
