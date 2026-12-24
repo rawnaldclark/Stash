@@ -1,9 +1,11 @@
 package com.stash.core.data.weblink.account
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.weblink.DeviceAuth
 import com.stash.core.data.weblink.FakeSyncServer
 import com.stash.core.data.weblink.InMemoryWebLinkStore
 import com.stash.core.data.weblink.SyncCrypto
+import com.stash.core.data.weblink.SyncResult
 import com.stash.core.data.weblink.WebLinkRepository
 import com.stash.core.data.weblink.mirror.FakeMirrorLibrary
 import com.stash.core.data.weblink.mirror.MirrorEngine
@@ -12,6 +14,7 @@ import com.stash.core.data.weblink.mirror.MirrorOp
 import com.stash.core.data.weblink.mirror.MirrorRun
 import com.stash.core.data.weblink.mirror.MirrorStore
 import com.stash.core.data.weblink.mirror.MirrorWire
+import com.stash.core.model.weblink.Hlc
 
 /** Phones of one account on one [FakeSyncServer] (tests), for what a restored backup does: each can start again as its app does. */
 class AccountPhones {
@@ -61,6 +64,18 @@ class AccountPhones {
         suspend fun signsIn() {
             assertThat(accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(AccountResult.Ok)
             accounts.firstSync()
+        }
+
+        /** This one is a computer: the account's settings say from now on which list each of its copies was taken from. */
+        suspend fun namesCopies(from: Map<String, String>) {
+            val sp = store.sp!!
+            val id = store.id!!
+            val slot = server.spaces.getValue(sp.spaceId).config!!
+            val key = SyncCrypto.dataKey(sp.keyFor(slot.env.e)!!, sp.spaceId)
+            val was = MirrorWire.readConfig(SyncCrypto.open(key, sp.spaceId, SyncCrypto.Place.CONFIG, slot.env))
+            val now = MirrorWire.configJson(was.copy(at = Hlc(was.at.wall + 1, 0, id.deviceId), from = from))
+            val env = SyncCrypto.seal(key, sp.spaceId, slot.env.e, SyncCrypto.Place.CONFIG, now)
+            assertThat(server.putConfig(DeviceAuth(id.deviceId, id.token), sp.spaceId, env, slot.serverAt)).isInstanceOf(SyncResult.Ok::class.java)
         }
 
         /** Every op this phone wrote that is still in the log, in order. */

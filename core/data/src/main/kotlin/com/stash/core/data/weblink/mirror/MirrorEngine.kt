@@ -29,6 +29,7 @@ import com.stash.core.data.weblink.merge.PlaylistMerge
 import com.stash.core.data.weblink.merge.PlaysMerge
 import com.stash.core.data.weblink.merge.PlaysState
 import com.stash.core.data.weblink.merge.SyncHashes
+import com.stash.core.data.weblink.merge.matchOccurrences
 import com.stash.core.data.weblink.store.LinkIdentity
 import com.stash.core.data.weblink.store.LinkedSpace
 import com.stash.core.data.weblink.store.WebLinkStore
@@ -1374,17 +1375,28 @@ class MirrorEngine internal constructor(
             val there = named[SongKey.fold(p.name) to p.follow?.id] ?: return@mapNotNull null
             lib.playlist(p.id)?.let { Triple(p, it, there) }
         }
-        // Each that has the very same songs as one there first ([same]): of two with one name, the one that holds part of the
-        // other's songs could take the other's place, which then came in once more. And first the one it was made here for ([own],
-        // [keysBack]): of two with the same songs, each could become the other, and the computer would get both a second time.
+        // An older backup's version of this phone's own playlist can have the very songs of such a copy, and the own one there has
+        // one more by now: a copy is never taken for its songs alone. Where the settings don't name the copies, one with exactly
+        // the songs of a service's list of its name here counts as one.
+        val lists = if (c.cfg.from.isNotEmpty() || named.values.none { it.size > 1 }) emptyList() else lib.playlists()
+            .filter { it.ro && it.follow == null && (SongKey.fold(it.name) to null) in named }.mapNotNull { lib.playlist(it.id) }
+        fun isCopy(id: String, o: BasePl) = id in copies || lists.any { l ->
+            SongKey.fold(l.name) == SongKey.fold(o.name) && l.items.size == o.items?.size && matchOccurrences(o.items, l.items).none { it < 0 }
+        }
+        // First the one it was made here for ([own], [keysBack]): two with one name could each become the other, and the computer
+        // would get both a second time. And one with the very same songs before one it holds part of ([same]), whose place it
+        // could take, so that the other came in once more.
         val found = LinkedHashMap<String, Adoption>()
         val done = HashSet<Long>()
-        for (same in listOf(true, false)) for (own in listOf(true, false)) for ((p, v, there) in cands) {
+        for (own in listOf(true, false)) for (same in listOf(true, false)) for ((p, v, there) in cands) {
             val made = p.copyOf ?: p.was
             if (p.id in done || (own && made == null)) continue
-            // With no song the mirror carries there is nothing to go by: it is only ever one that has none there either.
-            if (!same && v.held > 0 && v.items.isEmpty()) continue
-            val fits = there.filter { (id, o) -> id !in found && (!own || id == made) && (!same || o.items?.size == v.items.size) }
+            // With no song the mirror carries there is nothing to go by: it is only ever one that has none there either, and only at
+            // a first merge. Any other time that is a new playlist of that name, and deleting it would take this one along.
+            if (v.held > 0 && v.items.isEmpty() && (!same || joinedNow(c, Kind.PLAYLISTS))) continue
+            val fits = there.filter { (id, o) ->
+                id !in found && (!own || id == made) && (!same || (o.items?.size == v.items.size && (own || !isCopy(id, o))))
+            }
             val mid = FirstMerge.adopt(
                 listOf(FirstMerge.AdoptHere(v.name, v.items, v.follow?.id, ro = v.ro)),
                 fits.map { (id, o) -> FirstMerge.AdoptThere(id, o.name, o.items, o.follow?.id) },

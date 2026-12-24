@@ -311,6 +311,61 @@ class OwnBackupRestoreTest {
         assertThat(there.shown()).containsExactly("Voice notes []")
     }
 
+    private suspend fun listFrom(source: MusicSource, sourceId: String, name: String, vararg tracks: Long): Long {
+        val id = db.playlistDao().insert(
+            PlaylistEntity(name = name, source = source, sourceId = sourceId, type = PlaylistType.CUSTOM, isActive = true, syncEnabled = source != MusicSource.BOTH),
+        )
+        tracks.forEachIndexed { i, t -> db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(id, t, i, addedAt = Instant.ofEpochMilli(1_000L + i))) }
+        return id
+    }
+
+    /**
+     * "Road trip" is the listener's own, "Add to YouTube Music" made a list of it there, and a computer sent its copy of that list.
+     * The backup is from before the own one got its third song: it has the very songs of the copy.
+     */
+    private suspend fun olderBackupNextToACopy(named: Boolean) {
+        val one = add("One")
+        val two = add("Two")
+        val mine = playlist("Road trip", one, two)
+        signedInOnBoth()
+        val own = b.engine.status.value.mirrored.keys.single()
+        there.addPlaylist("Road trip", listOf(song("One"), song("Two")))
+        b.sync()
+        val copy = b.engine.status.value.mirrored.keys.single { it != own }
+        val onYouTube = db.playlistDao().getById(listFrom(MusicSource.YOUTUBE, "PLcopy1", "Road trip", one, two))!!
+        if (named) b.namesCopies(mapOf(copy to computerIdOf(onYouTube, WebLibraryFile.FROM_YOUTUBE, WebLibraryFile.KIND_PLAYLIST, fallback = "")))
+        phones.rounds(a, b)
+        assertThat(here()).containsExactly("Road trip [One, Two]", "Road trip [One, Two]")
+        val older = backup()
+        db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(mine, add("Three"), 2))
+        phones.rounds(a, b)
+        restore(older)
+        phones.rounds(a, b)
+        assertThat(there.shown()).containsExactly("Road trip [One, Two, Three]", "Road trip [One, Two]")
+        assertThat(here()).containsExactly("Road trip [One, Two, Three]", "Road trip [One, Two]")
+    }
+
+    @Test fun `an older backup's playlist is never taken for a computer's copy of a YouTube Music list`() = runTest { olderBackupNextToACopy(named = true) }
+
+    @Test fun `nor for such a copy a computer didn't name`() = runTest { olderBackupNextToACopy(named = false) }
+
+    /** The other phone's holds a song twice, which is once here; this phone's own has the same two songs, and a file without an artist. */
+    @Test fun `two playlists of one name with the same songs keep their order, files and lasting ids through a restore`() = runTest {
+        signedInOnBoth()
+        there.addPlaylist("Mix", listOf(song("One"), song("Two"), song("One")))
+        phones.rounds(b, a)
+        val (one, two) = listOf("One", "Two").map { db.trackDao().findAllByExactWords(it, "Artist").first().id }
+        playlist("Mix", two, one, addFile("REC_1", artist = ""))
+        phones.rounds(a, b)
+        val was = entities().map { it.id to it.sourceId }
+        val songs = here()
+        assertThat(songs).containsExactly("Mix [One, Two]", "Mix [Two, One, REC_1 (file)]").inOrder()
+        restore()
+        assertThat(here()).isEqualTo(songs)
+        assertThat(entities().map { it.id to it.sourceId }).isEqualTo(was)
+        assertThat(there.shown()).containsExactly("Mix [One, Two, One]", "Mix [Two, One]")
+    }
+
     // ------------------------------------------------------------------------------------------------ the lasting ids
 
     @Test fun `Send to computer names a playlist from another device the same after every restore`() = runTest {

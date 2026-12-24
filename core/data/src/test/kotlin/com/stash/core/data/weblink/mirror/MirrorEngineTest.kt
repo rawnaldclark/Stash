@@ -1035,6 +1035,23 @@ class MirrorEngineTest {
         assertThat(lib.playlists.getValue(files).items).isEmpty()
     }
 
+    @Test fun `M4 - a playlist of nothing but files without an artist never becomes a new empty one of its name, nor goes with that one`() = runTest {
+        link()
+        web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00001"))
+        val since = web.head
+        web.post(MirrorOp.Pl("m_WebPlaylist00001", web.at(), null, "Gym", listOf(song("G1"))), MirrorOp.Joined(Kind.PLAYLISTS, since))
+        run()
+        val files = lib.addPlaylist("Voice notes", emptyList())
+        lib.playlists.getValue(files).held = 3
+        web.configure(ids = listOf("m_WebPlaylist00001", "m_WebPlaylist00002"))
+        web.post(MirrorOp.Pl("m_WebPlaylist00002", web.at(), null, "Voice notes", emptyList()))
+        run()
+        assertThat(engine.status.value.mirrored["m_WebPlaylist00002"]).isNotEqualTo(files)
+        web.post(MirrorOp.Pl("m_WebPlaylist00002", web.at(), null, "Voice notes", null))
+        run()
+        assertThat(lib.playlists.filterValues { it.name == "Voice notes" }.keys).containsExactly(files)
+    }
+
     @Test fun `M4 - a mirrored playlist longer than the mirror carries goes once, then not while it is that long`() = runTest {
         link()
         val p = lib.addPlaylist("Big", listOf(song("B1"), song("B2")))
