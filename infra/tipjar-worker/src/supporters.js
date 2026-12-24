@@ -57,12 +57,23 @@ function isoTime(value) {
 export const oneLine = (text) => String(text ?? "").replace(/[\s\u0085\p{Cc}]+/gu, " ").trim();
 
 /**
- * `text` with every email address replaced by `by`. Ko-fi asks a donor for a name and some type their address
- * there; the list is public, so an address never goes out, not even one that a cut at [max] left half of.
+ * Whether a word holds an email address: something, an @, and a name with a dot in it. Looked for piece by piece and
+ * not with a regular expression, which takes many seconds on one very long word (a donor can send one).
+ */
+function holdsEmail(word) {
+    const parts = word.split("@");
+    return parts.some((part, i) => i > 0 && parts[i - 1] !== "" && part.slice(1, -2).includes("."));
+}
+
+/**
+ * [text] (on one line) with every word that holds an email address replaced by [by]. Ko-fi asks a donor for a name
+ * and some type their address there; the list is public, so an address never goes out, not even one that a cut at
+ * [max] left half of.
  */
 function withoutEmails(text, by, max) {
-    const clean = text.replace(/[^\s@]+@[^\s@]+\.[^\s@]{2,}/gu, by);
-    return text.length < max ? clean : clean.replace(/[^\s@]+@[^\s@]*$/u, by);
+    const words = text.split(" ");
+    const cut = text.length >= max ? words.length - 1 : -1;
+    return words.map((word, i) => (holdsEmail(word) || (i === cut && word.indexOf("@") > 0) ? by : word)).join(" ");
 }
 
 /** A donor's name as everyone may see it: one line, no email address; "Anonymous" when nothing is left of it. */

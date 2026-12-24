@@ -21,7 +21,7 @@ test("publicName: an email address is no name", () => {
 });
 
 test("publicName: names with an @ that are no address stay", () => {
-    for (const name of ["Ann", "@ann", "ann @ work", "DJ @night", "mesmer.escargot", "日本語", "Anonymous"]) assert.equal(publicName(name), name);
+    for (const name of ["Ann", "@ann", "ann @ work", "DJ @night", "a@b", "AC@DC", "mesmer.escargot", "日本語", "Anonymous"]) assert.equal(publicName(name), name);
 });
 
 test("publicMessage: only the address goes", () => {
@@ -31,6 +31,17 @@ test("publicMessage: only the address goes", () => {
     assert.equal(publicMessage(`${"x".repeat(269)} sam.doe22@`), `${"x".repeat(269)} …`);
     assert.equal(publicMessage("Follow @stash, 5$ @ month"), "Follow @stash, 5$ @ month");
     assert.equal(publicMessage(undefined), "");
+});
+
+test("one very long word takes no time", () => {
+    for (const unit of ["a", "!", "@", "a@", "a@a.", "."]) {
+        const word = unit.repeat(200_000 / unit.length);
+        const start = performance.now();
+        publicMessage(word);
+        publicMessage(`a@${word}`);
+        publicName(word);
+        assert.ok(performance.now() - start < 1000, unit);
+    }
 });
 
 test("a donation with an address for a name is stored without it", async () => {
