@@ -138,6 +138,26 @@ class MadeForYouTest {
         assertThat(server.requestCount).isEqualTo(6)
     }
 
+    /** What the Worker answers while no one person has a limit (infra/ai-playlists, AI_UNLIMITED_UNTIL): there is no number to show. */
+    @Test fun `without an allowance in the answers, playlists are made all the same`() = runBlocking {
+        val whole = """{"name":"Low Lamps","note":"n","did":"","songs":[${song("Halah", true)},${song("Myth", false)},${song("Alison", false)},${song("Offline", false)}],"allowance":null}"""
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"allowance":null}"""))
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(whole))
+        server.enqueue(stream("start" to "{}", "done" to whole))
+        server.enqueue(MockResponse().setResponseCode(429).setBody("""{"error":"month_full","allowance":null}"""))
+
+        // Not known, which the screen takes as no counter; NotSupporter would close it.
+        assertThat(made.allowance()).isEqualTo(Answer.Failed)
+        val plain = (made.make("p", brief) as Answer.Ok).value
+        val live = (made.make("p", brief) { } as Answer.Ok).value
+        for (v in listOf(plain, live)) {
+            assertThat(v.picks.map { it.title }).containsExactly("Halah", "Myth", "Alison", "Offline").inOrder()
+            assertThat(v.allowance).isNull()
+        }
+        assertThat(made.make("p", brief)).isEqualTo(Answer.MonthFull)
+        assertThat(server.requestCount).isEqualTo(4)
+    }
+
     @Test fun `keeping saves the new songs and makes a playlist in order`() = runBlocking {
         val id = made.keep("Low Lamps", listOf(Pick("Halah", "A", "", isNew = false, trackId = 1), Pick("Alison", "A", "", isNew = true), Pick("Myth", "A", "", isNew = true, trackId = 3)))
 
