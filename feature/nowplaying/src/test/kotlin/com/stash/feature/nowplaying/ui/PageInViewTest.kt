@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -32,13 +33,24 @@ class PageInViewTest {
         rule.mainClock.advanceTimeByFrame()
     }
 
+    /**
+     * Moves the clock on by [ms]. On Robolectric's paused looper Compose's own apply loop (a main-looper task) doesn't
+     * run as the test clock moves, so the writes are applied here: the test's own, and what the effect wrote.
+     */
+    private fun advance(ms: Long) {
+        repeat((ms / STEP_MS).toInt()) {
+            rule.runOnUiThread { Snapshot.sendApplyNotifications() }
+            rule.mainClock.advanceTimeBy(STEP_MS)
+        }
+    }
+
     @Test
     fun `the page fading in counts from the middle of its fade`() {
         show()
         index = 1
-        rule.mainClock.advanceTimeBy(500)
+        advance(500)
         assertEquals(0, inView)
-        rule.mainClock.advanceTimeBy(500)
+        advance(500)
         assertEquals(1, inView)
     }
 
@@ -46,19 +58,21 @@ class PageInViewTest {
     fun `a page shown at once, and a new album, count at once`() {
         show()
         index = 2
-        rule.mainClock.advanceTimeBy(1_500)
+        advance(1_500)
         assertEquals(2, inView)
 
         index = 0
         snap++
-        rule.mainClock.advanceTimeByFrame()
-        rule.mainClock.advanceTimeByFrame()
+        advance(2 * STEP_MS)
         assertEquals(0, inView)
 
         index = 3
         album = "Souvlaki"
-        rule.mainClock.advanceTimeByFrame()
-        rule.mainClock.advanceTimeByFrame()
+        advance(2 * STEP_MS)
         assertEquals(3, inView)
+    }
+
+    private companion object {
+        const val STEP_MS = 50L
     }
 }

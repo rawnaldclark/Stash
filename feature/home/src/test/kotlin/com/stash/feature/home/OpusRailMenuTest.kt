@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import com.stash.core.data.madeforyou.MadeForYou
 import com.stash.core.data.madeforyou.MadePlaylistDeletes
@@ -75,8 +76,9 @@ class OpusRailMenuTest {
         rule.waitForIdle()
     }
 
+    /** A semantic click: Robolectric's pointer events never reach a sheet's or a dialog's window. */
     private fun tap(row: String) {
-        rule.onNodeWithText(row).performClick()
+        rule.onNodeWithText(row).performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
     }
 
