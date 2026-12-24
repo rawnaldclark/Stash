@@ -267,6 +267,7 @@ private fun HomeSection.displayLabel(): String = when (this) {
 /** The line under a section's name, for the sections that need one. */
 @Composable
 private fun HomeSection.subtitle(): String? = when (this) {
+    HomeSection.DISCOVER -> stringResource(R.string.settings_home_section_discover_desc)
     HomeSection.COMMUNITY -> stringResource(R.string.settings_home_section_community_desc)
     HomeSection.YOUR_LISTENING -> stringResource(R.string.settings_home_section_listening_desc)
     HomeSection.YOUR_RECORD -> stringResource(R.string.settings_home_section_record_desc)

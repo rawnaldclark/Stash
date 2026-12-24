@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -98,6 +99,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -129,6 +131,7 @@ import com.stash.feature.home.shelves.HomeShelvesViewModel
 import com.stash.feature.home.shelves.ShelfAlbumSheet
 import com.stash.feature.home.shelves.ShelfSongSheet
 import com.stash.data.ytmusic.model.TrackSummary
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import com.stash.core.data.mix.MixBuildState
@@ -204,6 +207,9 @@ fun HomeScreen(
     var actionSheetMixId by remember { mutableStateOf<Long?>(null) }
     // Long-pressed Daily Discover hero → its own two-row sheet (refresh / minimize).
     var heroActionSheet by remember { mutableStateOf(false) }
+    // "Reorder cards" from either of those sheets, and how often it moved one: the pager then shows its first card.
+    var reorderCards by remember { mutableStateOf(false) }
+    var cardMoves by remember { mutableIntStateOf(0) }
     // Long-pressed "Your playlists" card → Open / Play All / Remove from Home.
     var pinnedSheetPlaylistId by remember { mutableStateOf<Long?>(null) }
     // Long-pressed "Because you like" song → the app's song sheet; "New from your artists" album → its album sheet.
@@ -220,6 +226,7 @@ fun HomeScreen(
     // Android's startup stats and the startup benchmark). Only a launch's first report counts.
     androidx.activity.compose.ReportDrawnWhen { !uiState.isLoading }
     val heroMinimized by viewModel.heroMinimized.collectAsStateWithLifecycle()
+    val heroCards = uiState.heroCards(minimized = heroMinimized)
     // Home's own streaming shelves (New from your artists, Because you like): built once a day, empty in Offline mode.
     val shelves by shelvesViewModel.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(shelvesViewModel) {
@@ -554,10 +561,8 @@ fun HomeScreen(
                     // for the session; the mix pages keep the pager alive. Distinct
                     // from hero == null (not connected), which shows PersonalizeCard.
                     val hero = if (heroMinimized) null else uiState.hero
-                    // Daily Discover still being built: its slot holds a "Building…"
-                    // card (first page of the pager) instead of sitting empty.
-                    val heroBuilding = uiState.heroBuilding && !heroMinimized
-                    val mixPages = uiState.yourMixes
+                    // Daily Discover still being built: its slot (its page of the pager) holds
+                    // a "Building…" card instead of sitting empty.
                     when {
                         uiState.isLoading -> DiscoverHeroCard(
                             label = stringResource(R.string.home_updated_daily),
@@ -573,22 +578,25 @@ fun HomeScreen(
                             onConnect = onNavigateToSettings,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
-                        hero == null && !heroBuilding && mixPages.isEmpty() -> Unit // minimized, nothing to page
+                        heroCards.isEmpty() -> Unit // minimized, nothing to page
                         else -> {
-                            val heroPages = if (hero != null || heroBuilding) 1 else 0
-                            val pageCount = heroPages + mixPages.size
+                            val pageCount = heroCards.size
                             val pagerState = androidx.compose.foundation.pager.rememberPagerState(
                                 pageCount = { pageCount },
                             )
+                            LaunchedEffect(pagerState) {
+                                snapshotFlow { cardMoves }.drop(1).collect { pagerState.scrollToPage(0) }
+                            }
                             Column {
                                 androidx.compose.foundation.pager.HorizontalPager(
                                     state = pagerState,
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     pageSpacing = 10.dp,
                                 ) { page ->
-                                    if (page < heroPages && hero == null) {
+                                    val card = heroCards.getOrNull(page)
+                                    if (card == HeroCard.Discover && hero == null) {
                                         DailyDiscoverBuildingCard()
-                                    } else if (page < heroPages && hero != null) {
+                                    } else if (card == HeroCard.Discover && hero != null) {
                                         DiscoverHeroCard(
                                             label = stringResource(R.string.home_updated_daily),
                                             title = hero.title,
@@ -603,8 +611,8 @@ fun HomeScreen(
                                             onCreateMix = { onNavigateToMixBuilder(null) },
                                             onLongPress = { heroActionSheet = true },
                                         )
-                                    } else {
-                                        val m = mixPages[page - heroPages]
+                                    } else if (card is HeroCard.Mix) {
+                                        val m = card.mix
                                         DiscoverHeroCard(
                                             label = stringResource(R.string.home_your_mix),
                                             title = m.title,
@@ -899,6 +907,16 @@ fun HomeScreen(
                         },
                     )
                 }
+                if (isStashMix && heroCards.size > 1) {
+                    MixActionRow(
+                        icon = Icons.Default.SwapVert,
+                        label = stringResource(R.string.home_reorder_cards),
+                        onClick = {
+                            actionSheetMixId = null
+                            reorderCards = true
+                        },
+                    )
+                }
                 if (isCustom) {
                     MixActionRow(
                         icon = Icons.Default.Edit,
@@ -1003,6 +1021,19 @@ fun HomeScreen(
         }
     }
 
+    // ── Reorder cards (from the hero's or a mix's action sheet) ──────────
+    if (reorderCards) {
+        ReorderCardsSheet(
+            cards = heroCards,
+            discoverTitle = uiState.hero?.title ?: stringResource(R.string.home_discover_title),
+            onReorder = { keys ->
+                viewModel.setCardOrder(keys)
+                cardMoves++
+            },
+            onDismiss = { reorderCards = false },
+        )
+    }
+
     // ── Daily Discover hero action sheet (long-press the hero page) ──────
     if (heroActionSheet) {
         val hero = uiState.hero
@@ -1037,6 +1068,16 @@ fun HomeScreen(
                         heroActionSheet = false
                     },
                 )
+                if (heroCards.size > 1) {
+                    MixActionRow(
+                        icon = Icons.Default.SwapVert,
+                        label = stringResource(R.string.home_reorder_cards),
+                        onClick = {
+                            heroActionSheet = false
+                            reorderCards = true
+                        },
+                    )
+                }
                 MixActionRow(
                     icon = Icons.Default.VisibilityOff,
                     label = stringResource(R.string.home_action_minimize),

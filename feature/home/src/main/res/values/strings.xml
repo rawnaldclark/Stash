@@ -63,6 +63,10 @@
     <string name="home_action_share_playlist">Share playlist</string>
     <string name="home_action_remove_from_home">Remove from Home</string>
     <string name="home_action_refresh">Refresh</string>
+    <!-- The order of the big cards at the top of Home: the menu row, its sheet's title, and TalkBack's two actions on a card -->
+    <string name="home_reorder_cards">Reorder cards</string>
+    <string name="home_reorder_move_up">Move %1$s up</string>
+    <string name="home_reorder_move_down">Move %1$s down</string>
     <string name="home_action_minimize">Minimize for now</string>
 
     <!-- Ticker Announcements -->
