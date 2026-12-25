@@ -407,6 +407,8 @@ class MadeForYouTest {
         fun own(title: String, id: Long) = Pick(title, "A", "", isNew = false, trackId = id)
         val current = Version("Low Lamps", "", listOf(own("Attic Tape", 90), own("Halah", 1), own("Garage Demo", 91), own("Glue", 2)), null)
         server.enqueue(answer(song("Halah", true), song("Alison", false), song("Sugar", false), did = "Took one out"))
+        // So short a playlist is asked for a top-up, refused here at once.
+        server.enqueue(MockResponse().setResponseCode(502).setBody("""{"error":"ai_failed"}"""))
 
         val v = (withCloud().change("the summary of listening, long enough", brief, current, "Calmer", removed = listOf(own("Cellar Take", 92))) as Answer.Ok).value
 
