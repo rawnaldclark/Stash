@@ -32,6 +32,9 @@ Errors: `401 not_supporter`, `429 allowance_used` (this supporter's month), `429
 Per supporter token and month: what its answers cost and how many there were (`ai_usage` in the `stash-quota`
 database, `infra/lossless-quota/migrations/0003_ai_usage.sql`). No request or answer is stored or logged.
 
+For free listeners also how many playlists were started from one network address in a week (`fi:`), under a hash of the
+address and the week. A nightly run (`[triggers]` in `wrangler.toml`) deletes these once their week is over.
+
 ## Limits
 
 - One supporter: `AI_MONTHLY_MICROS` a month (5,000,000 = $5).

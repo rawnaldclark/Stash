@@ -409,6 +409,52 @@ test("only a pass that still holds makes a supporter's playlist: a supporter tok
     });
 });
 
+test("the nightly run deletes the address counts of weeks that are over, and nothing else", async (t) => {
+    const db = quotaDb();
+    const put = (month, subject) => db.prepare("INSERT INTO ai_usage (month, subject, micros, n) VALUES (?, ?, 700, 3)").run(month, subject);
+    const all = () => db.prepare("SELECT month, subject, micros, n FROM ai_usage ORDER BY month, subject").all().map((r) => `${r.month} ${r.subject} ${r.micros} ${r.n}`);
+    // Everything the table holds, for a month, weeks that are over and this one, each with a limit and without.
+    const months = ["2026-11", "2026-12", "2026-12+"], over = ["2026-12-07w", "2026-12-14w", "2026-12-14w+"], current = ["2026-12-21w", "2026-12-21w+"];
+    for (const m of months) { put(m, "t:" + "b".repeat(32)); put(m, "all"); put(m, "free"); }
+    for (const w of [...over, ...current]) { put(w, "f:0f8fad5b"); put(w, "fs:0f8fad5b"); }
+    for (const w of current) put(w, "fi:9a1c");
+    const kept = all();
+    // Before December 20 addresses were counted by the month.
+    for (const w of [...over, "2026-12"]) { put(w, "fi:9a1c"); put(w, "fi:77de"); }
+
+    // Sunday night, the last moment of the week, then the first run of the next one.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 27, 23, 59, 59) });
+    await worker.scheduled({}, env(db));
+    assert.deepEqual(all(), kept);
+    await worker.scheduled({}, env(db));
+    assert.deepEqual(all(), kept, "a second run finds nothing");
+
+    t.mock.timers.setTime(Date.UTC(2026, 11, 28, 4, 17));
+    await worker.scheduled({}, env(db));
+    assert.deepEqual(all(), kept.filter((r) => !r.includes(" fi:")));
+});
+
+test("a network address is still held to its 12 after the nightly run", async (t) => {
+    const db = quotaDb();
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 13, 12) });
+    const settings = env(db, { AI_FREE_PLAYLISTS: "7" });
+    const make = (n) => worker.fetch(new Request("https://x/v1/playlist", {
+        method: "POST", headers: { "X-Stash-Install": `${n}f8fad5bd9cb469fa16570867728950e`, "CF-Connecting-IP": "203.0.113.7" }, body: JSON.stringify({ profile: PROFILE }),
+    }), settings);
+    await withAsk(answer([song("Halah", "Mazzy Star")]), async () => {
+        for (let i = 0; i < 12; i++) assert.equal((await make(i % 5)).status, 200);
+        t.mock.timers.setTime(Date.UTC(2027, 0, 14, 4, 17));
+        await worker.scheduled({}, settings);
+        assert.equal((await make(6)).status, 429);
+    });
+});
+
+test("the nightly run is set in wrangler.toml", () => {
+    const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+    // A table's keys end at the next table, so the schedule must stand under [triggers].
+    assert.match(toml, /^\[triggers\]\ncrons = \["17 4 \* \* \*"\]$/m);
+});
+
 test("a free listener's week starts on Monday, 00:00 UTC", () => {
     assert.equal(weekOf(Date.UTC(2026, 11, 7, 0, 0, 0)), "2026-12-07w", "Monday itself");
     assert.equal(weekOf(Date.UTC(2026, 11, 10, 15, 0, 0)), "2026-12-07w", "a Thursday");

@@ -25,7 +25,8 @@
  *
  * What is kept: per supporter token (or install id) and per month, what its answers cost and how many there were,
  * and for free listeners how many playlists came from one network address, under a hash of the address that
- * changes monthly (ai_usage in the stash-quota database). Nothing of a request or an answer is stored or logged.
+ * changes every week (ai_usage in the stash-quota database). A nightly run deletes the address counts of weeks that
+ * are over. Nothing of a request or an answer is stored or logged.
  *
  * Limits: each supporter has AI_MONTHLY_MICROS a month (default 5,000,000 = $5), everyone together
  * AI_GLOBAL_MONTHLY_MICROS (default 60,000,000 = $60). A request is answered while the supporter and the month are
@@ -191,6 +192,15 @@ async function addressKey(request, nowMs) {
     return [...hash.slice(0, 12)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * Deletes the address counts ("fi:") of the weeks before the one [nowMs] is in: they are only read in their own week.
+ * This week's stay, with a limit ("2026-12-21w") or without ("2026-12-21w+"), and so does every other row. Keys sort by
+ * date, so every older one, a month's from before counts were weekly included, is less than this week's.
+ */
+export async function forgetAddresses(env, nowMs) {
+    await env.QUOTA_DB.prepare("DELETE FROM ai_usage WHERE month < ?1 AND subject LIKE 'fi:%'").bind(weekOf(nowMs)).run();
+}
+
 const line = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const names = (v, max) => (Array.isArray(v) ? v.map((x) => line(x, 120)).filter(Boolean).slice(0, max) : []);
 const songs = (v, max) =>
@@ -333,6 +343,11 @@ async function playlist(request, env, ctx, who, nowMs) {
 }
 
 export default {
+    /** Nightly (wrangler.toml, triggers). A run that fails is made up for by the next one. */
+    async scheduled(_controller, env) {
+        await forgetAddresses(env, Date.now());
+    },
+
     async fetch(request, env, ctx) {
         const url = new URL(request.url);
         const route = `${request.method} ${url.pathname}`;
