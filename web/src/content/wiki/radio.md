@@ -1,0 +1,42 @@
+---
+title: Radio and autoplay
+description: Start an endless station from a song, an artist or a playlist, and choose what plays when the queue ends.
+group: listen
+order: 8
+words: [autoplay, endless, similar songs, station, keeps playing, stop, engine, same artist, random]
+related: [player, mixes, search]
+---
+
+A radio is an endless station that starts from something you like.
+
+## Start a radio
+
+Choose **Start radio** in the menu of a song, an artist or a playlist, or tap the radio button in the player. A sheet opens:
+
+- **From:** add more songs, artists or playlists, up to eight things together.
+- **How far from it:** **Close** plays who you'd expect, **Mixed** adds many you may not know, and **Far out** goes for deep cuts.
+- **Radio engine:** who picks the songs.
+
+You see the first songs before you start.
+
+## Which engine should I choose?
+
+- **Stash** plays artists near your start, past the obvious ones, and nothing you heard lately. It needs no account.
+- **Stash Classic** plays the best-known songs of the closest artists.
+- **YouTube Music** uses YouTube Music's own stations and learns from your account. Connect YouTube Music first.
+
+## The radio plays the same artist again and again
+
+Set the reach to **Mixed** or **Far out**, or try another engine. A very little-known artist or an odd upload gives a radio little to go on, so start from a better-known song.
+
+## Skip the sheet
+
+Turn on **Settings › Playback › Start radio right away**. Hold the radio button when you want to choose after all.
+
+## Music keeps playing after my playlist ends
+
+That's **Autoplay radio**, and it's on by default. Turn it off in **Settings › Playback**.
+
+## Radio won't start
+
+It streams, so it needs **Online**, and on mobile data it also needs [Stream on cellular](/wiki/online-offline#songs-dont-play-on-mobile-data).

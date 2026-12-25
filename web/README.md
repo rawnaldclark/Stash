@@ -72,7 +72,7 @@ web/
 ├── wrangler.jsonc          Cloudflare Worker config: assets, bindings, which paths run the Worker (not deployed yet)
 ├── public/                 Copied as-is: favicons, social card, robots.txt, _headers
 ├── scripts/make-assets.py  Regenerates the fonts and icons from the app's own files
-├── worker/                 The early-access Worker (index.js routes everything) and its tests (test/)
+├── worker/                 The Worker: early access, the wiki's search (search.js), index.js routes everything. Tests in test/
 └── src/
     ├── assets/             Images and fonts that Astro processes (resized, hashed)
     │   ├── brand/          The vinyl logo
@@ -82,12 +82,17 @@ web/
     │   │                   moving parts (RecordDisc, Lyric, MiniPlayer)
     │   ├── gate/           The early-access pages' frame, the record in its browser window (Spinning), close-ups of the
     │   │                   player (CloseUp), goal bar, donate links and code box
-    │   └── home/           One component per home-page section, in page order
-    ├── content/privacy.md  The words on /privacy
-    ├── data/               Links and site facts (site.ts), screenshots and alt text (screenshots.ts)
+    │   ├── home/           One component per home-page section, in page order
+    │   └── wiki/           The wiki's menu, search box, article and page end
+    ├── content.config.ts   What a wiki page's front matter holds
+    ├── content/
+    │   ├── privacy.md      The words on /privacy
+    │   └── wiki/           The wiki, one Markdown file for each page
+    ├── data/               Links and site facts (site.ts), screenshots and alt text (screenshots.ts), the wiki's menu (wiki.ts)
     ├── layouts/            BaseLayout.astro: <head>, meta tags, header and footer
     ├── pages/              One file per page: index, privacy, 404
-    │   └── gate/           The early-access pages, which the Worker fills in and serves (never at /gate/...)
+    │   ├── gate/           Pages the Worker fills in and serves (never at /gate/...): early access, the wiki's search results, wiki pages for signed-in visitors
+    │   └── wiki/           /wiki, /wiki/<page>, /wiki/all, and the list the search reads
     └── styles/             tokens.css (design tokens) and global.css (reset and shared classes)
 ```
 
@@ -185,6 +190,51 @@ posted still load them.
 **Fonts or app icon changed?** Run `python scripts/make-assets.py` (needs
 `pip install fonttools brotli pillow`) and commit what it writes.
 
+## The wiki
+
+`/wiki` answers questions about Stash, one topic to a page. Each page is a Markdown file in `src/content/wiki/`, and
+the file's name is its address: `sync.md` is `/wiki/sync`.
+
+**Change a page.** Edit its file. Every `##` heading is a question or a task: it's in the page's list, in
+`/wiki/all`, and in the search. A heading's address comes from its words (`## A playlist is missing` is
+`#a-playlist-is-missing`), so changing the words breaks links to it. `npm run build && npm test` names every link inside
+the site that no longer leads anywhere; links already posted on Discord can't be checked.
+
+**Add a page.** Add a file with this at the top (`src/content.config.ts` says what each line is):
+
+```yaml
+---
+title: Sync
+description: One sentence, under the heading and in search engines.
+group: music          # a part of the menu, from GROUPS in src/data/wiki.ts
+order: 2              # its place there; no two pages share one
+words: [refresh, missing]   # what people also call it, for the search only
+related: [accounts, playlists]
+---
+```
+
+`menu` is a shorter name for the menu, and `shot` puts an app screenshot at the top.
+
+**Keep a page back.** `draft: true` leaves it out of the site, the menu and the search. `npm run dev` shows drafts, and
+so does `WIKI_DRAFTS=1 npm run build`. Never deploy that build. A link from another page to a draft fails the tests.
+
+**Keep a page for signed-in visitors.** `signedIn: true` does that, as the home page does with its lossless section. The
+page has the same kind of address, but only someone signed in can open it; for anyone else it's a 404, and the menu, the
+lists, "Read next" and the search never mention it. To lead people to it, put it in another page's `related`, not in its
+words. The file itself is in this public repo, like everything else here.
+
+**After a release.** Change the pages the release touches, then the version and date in `CHECKED` (`src/data/wiki.ts`),
+which every page shows at its end. Use the app's own words for its buttons and settings, in bold, with `›` between steps:
+**Settings › Audio & Quality › Equalizer**. When the wiki and the app disagree, the app is right.
+
+**The search** has no script: the form asks `/search`, and the Worker looks through a list the build makes
+(`/wiki/search-index.json`, and `/gate/wiki-index.json` for signed-in visitors). It stores and logs nothing, and
+`/wiki/privacy-safety` says so: keep that true. If a common question finds the wrong page, add the word people use to
+that page's `words`, or to `SAME` in `worker/search.js`, and the question to the list in `worker/test/search.test.js`.
+
+**The record** on the wiki's first page is the home page's, with its colours running. The other pages have none: next to a
+text it would distract (the owner's call, 2026-12-24).
+
 ## Content rules
 
 - **Every claim must be true per the repo's `README.md` and the code.** No invented features, numbers
@@ -252,6 +302,7 @@ in `worker/index.js`.
 | `POST /signout` | Clears the cookie (the button is in the home page's footer) |
 | `GET` and `POST /admin` | Requests, the access list and the goal, behind Cloudflare Access |
 | `GET /player` | Signed in with early access: a 2-minute ticket and a redirect to the web player (below) |
+| `GET /wiki` and `/wiki/*` | The wiki, for everyone. Links to a page marked `signedIn`, and the page itself, only for signed-in visitors ("The wiki", above) |
 | `GET /goal.json` | This month's goal as data, `{ "raised_cents": 16800, "goal_cents": 20000, "month": "2026-11" }`, from the same KV keys as the page's bar. Public (CORS `*`, no cookie), kept 10 minutes at the edge; a 503 nobody caches when KV can't be read. The app's Support card reads it at most once a day (`worker/goal-json.js`) |
 
 Which paths reach the Worker at all is `assets.run_worker_first` in `wrangler.jsonc`. With
