@@ -37,6 +37,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -406,6 +408,7 @@ fun StashScaffold(
     var bottomChromeHeight by remember { mutableStateOf(0.dp) }
     Box(Modifier.fillMaxSize()) {
     val pageFocus = remember { FocusRequester() }
+    val tvContentFocus = remember { FocusRequester() }
     val pageBoundary = if (isTv) {
         var returning by remember { mutableStateOf(false) }
         LaunchedEffect(playerClosed) {
@@ -551,6 +554,7 @@ fun StashScaffold(
             Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
+                .then(if (isTv) Modifier.focusRequester(tvContentFocus).focusGroup() else Modifier)
                 // The bottom chrome owns the system bar inset, so screens' own Scaffolds don't
                 // pad it again.
                 // (Not on the full-screen Recap story: it pads the system bars itself.)
@@ -585,7 +589,11 @@ fun StashScaffold(
     }
 
     if (isTv && !immersive && !selectionActive && playerClosed) {
-        StashTvRail(currentRoute = currentRoute, onNavigate = ::navigateToTab, onPlayer = playerSheet::expand, modifier = Modifier.align(Alignment.CenterStart))
+        StashTvRail(currentRoute = currentRoute, onNavigate = ::navigateToTab, onPlayer = playerSheet::expand, modifier = Modifier.align(Alignment.CenterStart).onPreviewKeyEvent { event ->
+            if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
+                tvContentFocus.requestFocus()
+            } else false
+        })
     }
 
     // The player sheet over everything: scrim, the card growing into Now Playing, the travelling cover.
