@@ -36,9 +36,12 @@ database, `infra/lossless-quota/migrations/0003_ai_usage.sql`). No request or an
 
 - One supporter: `AI_MONTHLY_MICROS` a month (5,000,000 = $5).
 - Everyone together: `AI_GLOBAL_MONTHLY_MICROS` a month (60,000,000 = $60).
-- A listener who is not a supporter: `AI_FREE_PLAYLISTS` playlists a week (7), from `AI_FREE_MODEL`, no changes. Weeks
+- A listener who is not a supporter: `AI_FREE_PLAYLISTS` playlists a week (7), from `AI_FREE_MODEL`. Weeks
   start on Monday, 00:00 UTC. All of them together: `AI_FREE_GLOBAL_MICROS` a month (40,000,000 = $40). Their
   weekly counts are kept in `ai_usage` under a week key (`2026-12-07w`) in the `month` column.
+- They can change a playlist too, with the same model. A change is not one of the week's playlists, but everything a
+  listener asks for in a week may cost 3 cents for each of those playlists (`FREE_PLAYLIST_MICROS`; 21 cents for 7).
+  A playlist takes about 1 cent, so there is room for changes; once it is gone, `left` is 0 until Monday.
 - No limit for each person until `AI_UNLIMITED_UNTIL` (January 1, 2027, 00:00 in New York), supporter or not. Both
   "everyone together" amounts still hold, and so does the burst limit (12 requests a minute each, `PLAYLIST_RL`). The
   app shows no counter meanwhile, because `allowance` is null. When the moment passes the limits above return by

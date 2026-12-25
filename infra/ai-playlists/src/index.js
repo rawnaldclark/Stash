@@ -20,7 +20,7 @@
  * withdrawn. A supporter's month is counted by the pass's donor handle, the same on all their phones. Without a
  * pass, a listener's
  * app sends the id it made up at install in `X-Stash-Install` and gets a few free playlists a week from a
- * smaller model (see INSTALL_HEADER below); a free listener cannot change a playlist. The AI service's key is the
+ * smaller model (see INSTALL_HEADER below), and changes to them from the same one. The AI service's key is the
  * secret ANTHROPIC_API_KEY and never leaves this Worker.
  *
  * What is kept: per supporter token (or install id) and per month, what its answers cost and how many there were,
@@ -65,13 +65,17 @@ const PRICES = {
  * new one, so two more limits hold: playlists a week from one network address, and what all of them together
  * may cost a month (AI_FREE_GLOBAL_MICROS). The address is kept only as a hash that changes every week. Weeks start
  * on Monday, 00:00 UTC.
+ *
+ * Changing a playlist does not use up one of the week's. It costs like any answer, and a listener's week as a whole
+ * may cost AI_FREE_PLAYLISTS times FREE_PLAYLIST_MICROS: well over what the playlists themselves take, so the rest is
+ * for changes. When changes have used even that, there is nothing left of the week, and `left` says so.
  */
 const INSTALL_HEADER = "X-Stash-Install";
 const INSTALL_ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 const DEFAULT_FREE_MODEL = "claude-haiku-5-5";
 const DEFAULT_FREE_GLOBAL_MICROS = 40_000_000;
 /**
- * The most one free playlist's calls together may cost. A plan is about 1,700 and a 50-song playlist 4,000 to 8,000
+ * The most one free playlist's calls together may cost, changes to it included. A plan is about 1,700 and a 50-song playlist 4,000 to 8,000
  * (measured 2026-12-09), with a top-up the same again; lower than that and the last of a week's playlists is refused.
  */
 const FREE_PLAYLIST_MICROS = 30_000;
@@ -173,7 +177,8 @@ async function meterFor(env, who, nowMs) {
             mine += micros; all += micros;
             if (starts) { started++; address++; }
         },
-        allowance: () => (unlimited ? null : { left: Math.max(0, playlists - started), of: playlists, resets_at, free: true }),
+        // No more are left than the week's cost has room for: the app never offers a playlist that would be refused.
+        allowance: () => (unlimited ? null : { left: Math.max(0, Math.min(playlists - started, Math.ceil(playlists - mine / FREE_PLAYLIST_MICROS))), of: playlists, resets_at, free: true }),
     };
 }
 
@@ -293,8 +298,6 @@ async function playlist(request, env, ctx, who, nowMs) {
         const { success } = await env.PLAYLIST_RL.limit({ key: (who.free ? "f:" : "t:") + who.id });
         if (!success) return json(429, { error: "slow_down" }, { "Retry-After": "20" });
     }
-    // Changing a playlist after it is made is a supporter's.
-    if (who.free && body.change) return json(403, { error: "supporters_only" });
     let meter;
     try {
         meter = await meterFor(env, who, nowMs);
