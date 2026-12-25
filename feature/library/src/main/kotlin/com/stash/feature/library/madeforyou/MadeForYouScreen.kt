@@ -417,22 +417,20 @@ internal fun TurnOnStashBot(busy: Boolean, onTurnOn: () -> Unit, onNotNow: () ->
             BotKick("Stash Bot is off")
             Text("Turn on Stash Bot?", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             Text(
-                "It makes playlists from how you listen. For each one, and each change you ask for, Stash sends this to Claude, an AI made by Anthropic:",
+                "It makes playlists from how you listen. Each time you ask for one, or change one, Stash sends this to Claude, Anthropic's AI:",
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp), color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
             )
-            Spacer(Modifier.height(14.dp))
-            Sent("Artists, songs and genres you play most, with counts", yes = true)
-            Sent("What you liked, skipped and played lately, and the times of day you listen", yes = true)
-            Sent("Your last few Stash Bot playlists", yes = true)
-            Sent("Songs from a playlist you pick to build around", yes = true)
+            Spacer(Modifier.height(10.dp))
+            Sent("Songs, artists and genres you play most, with counts", yes = true)
+            Sent("What you liked, skipped and played lately, and when you listen", yes = true)
+            Sent("Your last few Stash Bot playlists, and any playlist you build around", yes = true)
             Sent("The words you type", yes = true)
             Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(paper(0.14f)))
-            Sent("Never your name, logins, files or where you are", yes = false)
-            Sent("Never songs you only have in Dropbox, OneDrive or Google Drive", yes = false)
+            Sent("Never your name, logins, files, where you are, or songs only in your cloud storage", yes = false)
             Text(
-                "Stash's server passes it on and keeps no copy. Anthropic deletes it within 30 days, unless it has to keep it longer by law or for a misuse check. " +
+                "Stash's server passes it on and keeps no copy. Anthropic deletes it within 30 days, with a few exceptions. " +
                     "You can turn Stash Bot off again in Settings, under Library & Storage.",
-                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp), color = Soft, modifier = Modifier.padding(top = 12.dp, bottom = 16.dp),
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp), color = Soft, modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
             )
         }
         Cta("Turn on", busy = busy, onClick = onTurnOn)
@@ -443,7 +441,7 @@ internal fun TurnOnStashBot(busy: Boolean, onTurnOn: () -> Unit, onNotNow: () ->
 
 @Composable
 private fun Sent(text: String, yes: Boolean) {
-    Row(Modifier.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(26.dp).clip(CircleShape).background(if (yes) Paper else paper(0.14f)), contentAlignment = Alignment.Center) {
             Icon(if (yes) Icons.Filled.Check else Icons.Filled.Close, contentDescription = if (yes) "Sent" else "Never sent", tint = if (yes) Ink else Paper, modifier = Modifier.size(15.dp))
         }
