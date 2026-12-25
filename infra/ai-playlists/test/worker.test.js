@@ -419,7 +419,7 @@ test("the nightly run deletes the address counts of weeks that are over, and not
     for (const w of [...over, ...current]) { put(w, "f:0f8fad5b"); put(w, "fs:0f8fad5b"); }
     for (const w of current) put(w, "fi:9a1c");
     const kept = all();
-    // Before December 20 addresses were counted by the month.
+    // One under a month's key is never read either.
     for (const w of [...over, "2026-12"]) { put(w, "fi:9a1c"); put(w, "fi:77de"); }
 
     // Sunday night, the last moment of the week, then the first run of the next one.

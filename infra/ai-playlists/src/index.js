@@ -195,7 +195,7 @@ async function addressKey(request, nowMs) {
 /**
  * Deletes the address counts ("fi:") of the weeks before the one [nowMs] is in: they are only read in their own week.
  * This week's stay, with a limit ("2026-12-21w") or without ("2026-12-21w+"), and so does every other row. Keys sort by
- * date, so every older one, a month's from before counts were weekly included, is less than this week's.
+ * date, so every older one is less than this week's, and so is a month's ("2026-12"), should one ever have been written.
  */
 export async function forgetAddresses(env, nowMs) {
     await env.QUOTA_DB.prepare("DELETE FROM ai_usage WHERE month < ?1 AND subject LIKE 'fi:%'").bind(weekOf(nowMs)).run();
