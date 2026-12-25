@@ -1,7 +1,9 @@
 package com.stash.core.data.madeforyou
 
 import android.content.Context
+import com.stash.core.common.TrackCanonical
 import com.stash.core.data.db.LibrarySwaps
+import com.stash.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -39,7 +41,40 @@ data class SavedPlaylist(
     val picks: List<SavedPick> = emptyList(),
     /** One of the free playlists, made by the smaller model. */
     val free: Boolean = false,
+    /**
+     * Made since the listener's cloud songs are left out of what is sent. An older one's songs and note may come from
+     * them, so with cloud songs in the library it is not sent along with the next request.
+     */
+    val withoutCloud: Boolean = false,
 )
+
+/**
+ * This playlist with the songs that are in it now: [tracks], as the library has them, in its order. Each keeps what is
+ * known of it (its reason, whether it was new); one put in from elsewhere (Save to Playlist, another device) comes in as
+ * the listener's own, and one taken out elsewhere is gone. With nothing read from the library, as it was kept.
+ */
+fun SavedPlaylist.withSongsOf(tracks: List<Track>): SavedPlaylist {
+    if (tracks.isEmpty()) return this
+    val ids = tracks.mapTo(HashSet()) { it.id }
+    val byId = picks.filter { it.trackId in ids }.associateBy { it.trackId }
+    // A song that was new had no row yet when it was kept, and a row can have been merged into another since.
+    val rest = picks.filterTo(mutableListOf()) { it.trackId !in ids }
+    return copy(
+        picks = tracks.map { t ->
+            val kept = byId[t.id] ?: rest.firstOrNull { sameWords(it.title, it.artist, t) }?.also(rest::remove)
+            kept?.copy(trackId = t.id) ?: SavedPick(t.title, t.artist, trackId = t.id, art = t.cover())
+        }.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() },
+    )
+}
+
+/** Whether [track] is the song [title] by [artist], the same take of it: a live one is another song. */
+internal fun sameWords(title: String, artist: String, track: Track): Boolean {
+    if (title.equals(track.title, ignoreCase = true) && artist.equals(track.artist, ignoreCase = true)) return true
+    val (t, a) = TrackCanonical.title(title) to TrackCanonical.artist(artist)
+    return !TrackCanonical.isBlankKey(t, a) && t == TrackCanonical.title(track.title) && a == TrackCanonical.artist(track.artist) && TrackCanonical.sameTake(title, track.title)
+}
+
+internal fun Track.cover(): String? = albumArtPath?.takeIf(String::isNotBlank) ?: albumArtUrl
 
 /**
  * Saved playlists' extras, one small JSON file each under the app's files. Losing a file loses nothing but the
@@ -85,23 +120,23 @@ class SavedPlaylists(private val dir: File, private val former: List<File> = emp
 
     /**
      * The songs of the playlists saved most lately, newest playlist first, without [except]: what a new playlist
-     * should not be made of again.
+     * should not be made of again. With [withoutCloud], only of playlists that are ([SavedPlaylist.withoutCloud]).
      */
-    suspend fun recentSongs(except: Long? = null, playlists: Int = RECENT_PLAYLISTS, limit: Int = RECENT_SONGS): List<SavedPick> = withContext(Dispatchers.IO) {
+    suspend fun recentSongs(except: Long? = null, playlists: Int = RECENT_PLAYLISTS, limit: Int = RECENT_SONGS, withoutCloud: Boolean = false): List<SavedPick> = withContext(Dispatchers.IO) {
         runCatching {
-            recent(except, playlists).flatMap { it.picks }.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.take(limit)
+            recent(except, playlists, withoutCloud).flatMap { it.picks }.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.take(limit)
         }.getOrDefault(emptyList())
     }
 
     /** The notes on the playlists saved most lately, each after its playlist's name, newest first. */
-    suspend fun recentNotes(playlists: Int = RECENT_PLAYLISTS): List<String> = withContext(Dispatchers.IO) {
-        runCatching { recent(null, playlists).filter { it.note.isNotBlank() }.map { "${it.name}: ${it.note}" } }.getOrDefault(emptyList())
+    suspend fun recentNotes(playlists: Int = RECENT_PLAYLISTS, withoutCloud: Boolean = false): List<String> = withContext(Dispatchers.IO) {
+        runCatching { recent(null, playlists, withoutCloud).filter { it.note.isNotBlank() }.map { "${it.name}: ${it.note}" } }.getOrDefault(emptyList())
     }
 
-    private fun recent(except: Long?, playlists: Int): List<SavedPlaylist> =
+    private fun recent(except: Long?, playlists: Int, withoutCloud: Boolean): List<SavedPlaylist> =
         dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedByDescending { it.lastModified() }
             .mapNotNull { f -> runCatching { json.decodeFromString(SavedPlaylist.serializer(), f.readText()) }.getOrNull() }
-            .filter { it.playlistId != except }.take(playlists)
+            .filter { it.playlistId != except && (it.withoutCloud || !withoutCloud) }.take(playlists)
 
     private fun file(playlistId: Long) = File(dir, "$playlistId.json")
 }

@@ -1,6 +1,5 @@
 package com.stash.feature.library.madeforyou
 
-import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +18,8 @@ import com.stash.core.data.madeforyou.SavedPlaylist
 import com.stash.core.data.madeforyou.SavedPlaylists
 import com.stash.core.data.madeforyou.Version
 import com.stash.core.data.madeforyou.WireSong
+import com.stash.core.data.madeforyou.withSongsOf
+import com.stash.core.data.prefs.StashBotPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.supporter.ClaimResult
 import com.stash.core.data.supporter.OpusPass
@@ -28,8 +29,8 @@ import com.stash.core.media.RadioStarter
 import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Playlist
 import com.stash.core.model.Track
+import com.stash.core.model.isCloudSong
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -48,11 +49,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Which part of the screen is showing. */
-enum class Stage { Loading, Offer, First, Ask, Building, Result }
+/** Which part of the screen is showing. [TurnOn] asks whether Stash Bot may be on, with what it sends. */
+enum class Stage { Loading, Offer, TurnOn, Ask, Building, Result }
 
-/** Why supporting is offered: playlists are for supporters only, the week's free ones are used, or a change was asked for. */
-enum class OfferWhy { Gate, Limit, Change }
+/** Why supporting is offered: playlists are for supporters only, or the week's free ones are used. */
+enum class OfferWhy { Gate, Limit }
 
 /** Whose songs the playlist is made of: the listener's own, both, or only ones new to them. */
 enum class Balance(val label: String, val wire: String) { Mine("Mine", "mine"), Blend("Blend", "blend"), New("New", "new") }
@@ -174,12 +175,14 @@ data class MadeForYouUiState(
     val making: Making = Making(),
     val message: String? = null,
     val claim: Claim? = null,
-    /** Not a supporter: a few playlists a week, and no changes to them. */
+    /** Not a supporter: a few playlists a week, from the smaller model. */
     val free: Boolean = false,
-    /** The shown playlist was one of the free ones. */
-    val madeFree: Boolean = false,
+    /** Stash Bot is off: a saved playlist opens and plays, and nothing is asked of a server. */
+    val off: Boolean = false,
+    /** It was just turned on, and what the listener has is being read. */
+    val turningOn: Boolean = false,
     val offer: OfferWhy = OfferWhy.Gate,
-    /** Where the offer was opened from, and back returns to; null when there is nowhere to return to. */
+    /** Where the offer, or the question whether to turn Stash Bot on, was opened from, and back returns to; null when there is nowhere to return to. */
     val offerFrom: Stage? = null,
     val menu: SongMenu? = null,
     val deleteAsked: DeleteAsked? = null,
@@ -211,13 +214,12 @@ class MadeForYouViewModel @Inject constructor(
     private val music: MusicRepository,
     private val savedPlaylists: SavedPlaylists,
     private val player: PlayerRepository,
+    private val bot: StashBotPreference,
     savedState: SavedStateHandle,
-    @ApplicationContext context: Context,
     private val deletes: MadePlaylistDeletes? = null,
     private val radioStarter: RadioStarter? = null,
 ) : ViewModel() {
 
-    private val prefs = context.getSharedPreferences("made_for_you", Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(MadeForYouUiState())
     val state: StateFlow<MadeForYouUiState> = _state.asStateFlow()
 
@@ -232,13 +234,22 @@ class MadeForYouViewModel @Inject constructor(
     /** What the shown playlist was made from; a change is asked for against it. */
     private var brief: Brief = Brief("")
 
+    /** The shown playlist is [SavedPlaylist.withoutCloud]. */
+    private var withoutCloud = false
+
+    /**
+     * The rows the library had in the shown playlist when this page last read or saved it, or null when that is not
+     * known. One that is there now and not in here was put in from elsewhere since ([takeIn]).
+     */
+    private var inLibrary: Set<Long>? = null
+
     init {
         viewModelScope.launch {
             // Read from this phone only; the offer shows its covers before anyone is a supporter.
             val read = summary.read()
             val images = artistImages.observeAll().first().associate { it.artistName.lowercase() to it.imageUrl }
             val lists = attempt { music.getAllPlaylists().first() }.orEmpty()
-                .filter { it.isActive && it.trackCount > 0 && it.sourceId != DOWNLOADS_MIX && !it.sourceId.startsWith(MadeForYou.SOURCE_PREFIX) }
+                .filter { it.isActive && it.trackCount > 0 && it.sourceId != DOWNLOADS_MIX && !it.sourceId.startsWith(MadeForYou.SOURCE_PREFIX) && it.id !in read.cloudOnlyPlaylists }
                 .map { Source(it.name, it.artUrl, songs(it.trackCount), it.id) }
             _state.update { it.copy(read = read, artists = read.artists.map { name -> Source(name, images[name.lowercase()]) }, playlists = lists) }
             enter()
@@ -246,15 +257,22 @@ class MadeForYouViewModel @Inject constructor(
     }
 
     /**
-     * Someone comes in: the first-time note once, then a saved playlist if one was asked for, else the ask. A
-     * listener who is not a supporter gets the ask too when the Worker gives free playlists, else the offer.
+     * Someone comes in: a saved playlist if one was asked for, else the ask. A listener who is not a supporter gets
+     * the ask too when the Worker gives free playlists, else the offer. While Stash Bot is off, the question whether
+     * to turn it on takes the ask's place, and no server is called: not for what is left, nor for a supporter's pass.
      */
     private suspend fun enter() {
-        val seen = prefs.getBoolean(KEY_SEEN, false)
+        if (!bot.current()) {
+            val saved = toOpen()
+            if (saved != null) show(saved)
+            _state.update { it.copy(off = true, stage = if (saved != null) Stage.Result else Stage.TurnOn) }
+            return
+        }
+        _state.update { it.copy(off = false) }
         val pass = supporter.opusPass()
         if (pass !is OpusPass.Ok) {
             // A playlist already saved opens whatever the Worker says.
-            val saved = opening?.takeIf { _state.value.versions.isEmpty() }?.let { savedPlaylists.get(it) ?: fromLibrary(it) }
+            val saved = toOpen()
             if (saved != null) show(saved)
             val a = made.allowance()
             _state.update {
@@ -268,17 +286,19 @@ class MadeForYouViewModel @Inject constructor(
                 val known = it.copy(free = true, allowance = (a as? Answer.Ok)?.value ?: it.allowance, message = why ?: it.message, claim = null)
                 when {
                     saved != null -> known
+                    // Stash Bot was turned on from a playlist: back to it.
+                    it.offerFrom == Stage.Result && it.version != null -> known.copy(stage = Stage.Result, offerFrom = null)
                     a == Answer.NotSupporter -> known.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = null)
-                    else -> known.copy(stage = if (seen) Stage.Ask else Stage.First)
+                    else -> known.copy(stage = Stage.Ask)
                 }
             }
             return
         }
-        val saved = opening?.takeIf { seen && _state.value.versions.isEmpty() }?.let { savedPlaylists.get(it) ?: fromLibrary(it) }
+        val saved = toOpen()
         if (saved != null) show(saved)
         else _state.update {
-            // Someone who became a supporter to change a playlist goes back to it.
-            val stage = if (it.offerFrom == Stage.Result && it.version != null) Stage.Result else if (seen) Stage.Ask else Stage.First
+            // Someone who turned Stash Bot on, or became a supporter, to change a playlist goes back to it.
+            val stage = if (it.offerFrom == Stage.Result && it.version != null) Stage.Result else Stage.Ask
             it.copy(stage = stage, claim = null, message = null)
         }
         _state.update { it.copy(free = false, offer = OfferWhy.Gate, offerFrom = null) }
@@ -289,37 +309,66 @@ class MadeForYouViewModel @Inject constructor(
         }
     }
 
-    /** What supporting adds, opened from the playlist by someone who cannot change it. */
-    fun seeChange() = _state.update { it.copy(stage = Stage.Offer, offer = OfferWhy.Change, offerFrom = Stage.Result, message = null) }
-
-    /** Back from an offer that was opened from somewhere. */
-    fun leaveOffer() = _state.update { it.copy(stage = it.offerFrom ?: it.stage, claim = null) }
-
-    /** A saved playlist whose reasons are gone (a restored backup): its songs, as the library has them. */
-    private suspend fun fromLibrary(id: Long): SavedPlaylist? {
-        val playlist = attempt { music.getPlaylistWithTracks(id) }?.takeIf { it.tracks.isNotEmpty() } ?: return null
-        return SavedPlaylist(
-            playlistId = id, name = playlist.name,
-            picks = playlist.tracks.map { SavedPick(it.title, it.artist, trackId = it.id, art = it.albumArtPath?.takeIf(String::isNotBlank) ?: it.albumArtUrl) },
-        )
+    /** The saved playlist this page was opened for, until it is shown. */
+    private suspend fun toOpen(): SavedPlaylist? {
+        val id = opening?.takeIf { _state.value.versions.isEmpty() } ?: return null
+        // The library says which songs are in it, and what was kept of it says why. A restored backup has only the songs.
+        val playlist = attempt { music.getPlaylistWithTracks(id) }
+        val tracks = playlist?.tracks.orEmpty()
+        val saved = savedPlaylists.get(id) ?: SavedPlaylist(playlistId = id, name = playlist?.name.orEmpty()).takeIf { tracks.isNotEmpty() } ?: return null
+        inLibrary = playlist?.let { tracks.mapTo(HashSet()) { it.id } }
+        return saved.withSongsOf(tracks)
     }
+
+    /**
+     * Songs put into the shown playlist from elsewhere (Save to Playlist, another device) since this page last read or
+     * saved it come into every version of it, at the end: a change starts with them, and neither a save, which writes the
+     * playlist anew, nor an undo loses them.
+     */
+    private suspend fun takeIn() {
+        val before = inLibrary ?: return
+        val put = playlistId?.let { id -> attempt { music.getPlaylistWithTracks(id) } }?.tracks.orEmpty().filter { it.id !in before }
+        if (put.isEmpty()) return
+        inLibrary = before + put.map { it.id }
+        // Put back by hand, a song taken out here may be in it again.
+        removed = removed.filter { r -> put.none { MadeForYou.isSame(r, it) } }
+        val picks = put.map { MadeForYou.byHand(it) }.distinctBy { it.key }
+        _state.update { s ->
+            s.copy(versions = s.versions.map { v -> v.copy(picks = v.picks + picks.filter { p -> v.picks.none { it.trackId == p.trackId || it.key == p.key } }) })
+        }
+    }
+
+    // ── Whether Stash Bot is on ─────────────────────────────────────────────────────────────────
+
+    /** From a playlist, by someone who has Stash Bot off and wants a change. */
+    fun askToTurnOn() = _state.update { it.copy(stage = Stage.TurnOn, offerFrom = Stage.Result, message = null) }
+
+    /** The yes to it: from here on Stash Bot may ask its server. */
+    fun turnOn() {
+        if (_state.value.turningOn) return
+        _state.update { it.copy(turningOn = true) }
+        viewModelScope.launch {
+            bot.setEnabled(true)
+            enter()
+            _state.update { it.copy(turningOn = false) }
+        }
+    }
+
+    /** Back from an offer, or from the question whether to turn Stash Bot on, that was opened from somewhere. */
+    fun leaveOffer() = _state.update { it.copy(stage = it.offerFrom ?: it.stage, claim = null) }
 
     private fun show(saved: SavedPlaylist) {
         playlistId = saved.playlistId
         removed = emptyList()
         brief = Brief(saved.ask, lean = saved.lean, count = saved.count, balance = saved.balance)
+        withoutCloud = saved.withoutCloud
         val picks = saved.picks.map { Pick(it.title, it.artist, it.why, it.isNew, it.trackId, it.art) }
         _state.update {
             it.copy(
-                stage = Stage.Result, claim = null, message = null, versions = listOf(Version(saved.name, "", picks, null, saved.note)), at = 0, madeFree = saved.free,
+                stage = Stage.Result, claim = null, message = null, versions = listOf(Version(saved.name, "", picks, null, saved.note, saved.free)), at = 0,
                 saved = true, opened = true, count = saved.count, balance = Balance.entries.firstOrNull { b -> b.wire == saved.balance } ?: Balance.Blend,
             )
         }
-    }
-
-    fun gotIt() {
-        prefs.edit().putBoolean(KEY_SEEN, true).apply()
-        _state.update { it.copy(stage = Stage.Ask) }
     }
 
     fun setAsk(text: String) = _state.update { it.copy(ask = text.take(MAX_ASK)) }
@@ -364,12 +413,13 @@ class MadeForYouViewModel @Inject constructor(
         }
         removed = emptyList()
         playlistId = null
+        inLibrary = null
         // What is read is known before anything is asked, so the screen starts by saying it.
         val reading = Feed.Note("Reading ${"%,d".format(read.liked)} likes and ${"%,d".format(read.plays)} plays.")
         val title = if (surprise || s.ask.isBlank()) "Made for you" else s.ask.trim()
         _state.update {
             it.copy(
-                stage = Stage.Building, making = Making(done = listOf(reading), title = title, count = s.count), versions = emptyList(), at = 0, saved = false, opened = false, madeFree = s.free,
+                stage = Stage.Building, making = Making(done = listOf(reading), title = title, count = s.count), versions = emptyList(), at = 0, saved = false, opened = false,
                 picking = false, message = null,
             )
         }
@@ -381,14 +431,15 @@ class MadeForYouViewModel @Inject constructor(
                 count = s.count, balance = s.balance.wire,
                 around = around.mapNotNull { src -> src.playlistId?.let { id -> aroundList(src.name, id) } },
             )
-            val used = savedPlaylists.recentSongs().map { WireSong(it.title, it.artist, fromLibrary = !it.isNew) }
-            val answer = made.make(read.text, brief, used, savedPlaylists.recentNotes()) { event -> _state.update { it.copy(making = it.making.after(event)) } }
+            withoutCloud = true
+            val used = savedPlaylists.recentSongs(withoutCloud = read.hasCloudSongs).map { WireSong(it.title, it.artist, fromLibrary = !it.isNew, trackId = it.trackId) }
+            val answer = made.make(read.text, brief, used, savedPlaylists.recentNotes(withoutCloud = read.hasCloudSongs)) { event -> _state.update { it.copy(making = it.making.after(event)) } }
             when (answer) {
                 is Answer.Ok -> {
                     // The screen stays: its own pacing decides what is shown, and the playlist opens when the listener
                     // does (or by itself once everything is read). The playlist is saved from here on.
                     _state.update {
-                        it.copy(versions = listOf(answer.value), at = 0, allowance = answer.value.allowance ?: it.allowance, making = it.making.finished(answer.value.picks.size))
+                        it.copy(versions = listOf(answer.value.copy(free = s.free)), at = 0, allowance = answer.value.allowance ?: it.allowance, making = it.making.finished(answer.value.picks.size))
                     }
                     keep()
                 }
@@ -400,11 +451,11 @@ class MadeForYouViewModel @Inject constructor(
     /** From the making screen, once the playlist is whole: its page. */
     fun openPlaylist() = _state.update { if (it.stage == Stage.Building && it.making.ready && it.version != null) it.copy(stage = Stage.Result) else it }
 
-    /** Some of a playlist's songs, for the request: enough to show what the playlist is. */
+    /** Some of a playlist's songs, for the request: enough to show what the playlist is. Cloud songs are not sent. */
     private suspend fun aroundList(name: String, id: Long): AroundList? {
         val tracks = attempt { music.getPlaylistWithTracks(id) }?.tracks.orEmpty()
-        val songs = tracks.filter { ListeningSummary.clean(it.title) && ListeningSummary.clean(it.artist) }.shuffled().take(AROUND_SONGS)
-            .map { WireSong(it.title, it.artist, fromLibrary = true) }
+        val songs = tracks.filter { !it.isCloudSong && ListeningSummary.clean(it.title) && ListeningSummary.clean(it.artist) }.shuffled().take(AROUND_SONGS)
+            .map { WireSong(it.title, it.artist, fromLibrary = true, trackId = it.id) }
         return AroundList(name, songs).takeIf { songs.isNotEmpty() }
     }
 
@@ -415,19 +466,20 @@ class MadeForYouViewModel @Inject constructor(
     fun change(text: String) {
         val s = _state.value
         val read = s.read ?: return
-        val current = s.version ?: return
         val ask = text.trim()
-        if (ask.isEmpty() || s.changing || s.free || work?.isActive == true) return
-        val from = Feed.Note("Starting from the ${songs(current.picks.size)} in ${current.name}.")
-        _state.update {
-            it.copy(stage = Stage.Building, making = Making(done = listOf(from), title = ask, count = current.picks.size, change = true), changing = true, draft = "", message = null)
-        }
+        if (s.version == null || ask.isEmpty() || s.changing || work?.isActive == true) return
+        _state.update { it.copy(changing = true, draft = "", message = null) }
         work = viewModelScope.launch {
+            keeping?.join()
+            takeIn()
+            val current = _state.value.version ?: return@launch _state.update { it.copy(changing = false) }
+            val from = Feed.Note("Starting from the ${songs(current.picks.size)} in ${current.name}.")
+            _state.update { it.copy(stage = Stage.Building, making = Making(done = listOf(from), title = ask, count = current.picks.size, change = true)) }
             when (val answer = made.change(read.text, brief, current, ask, removed) { event -> _state.update { it.copy(making = it.making.after(event)) } }) {
                 is Answer.Ok -> {
                     // The playlist keeps the name it was given first; a change to its songs is not a new playlist.
                     val v = answer.value.let {
-                        it.copy(name = current.name, note = it.note.ifBlank { current.note }, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase))
+                        it.copy(name = current.name, note = it.note.ifBlank { current.note }, free = s.free, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase))
                     }
                     // As with a first playlist the screen stays, and the playlist opens when the listener does.
                     _state.update {
@@ -445,10 +497,15 @@ class MadeForYouViewModel @Inject constructor(
 
     private fun refused(answer: Answer<*>, back: Stage) = _state.update {
         val base = it.copy(changing = false, stage = back)
+        // What was asked for a playlist is offered or explained in front of that playlist, and back returns to it.
+        val from = back.takeIf { b -> b == Stage.Result }
         when (answer) {
-            Answer.NotSupporter -> if (it.free) base.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = null)
+            // Turned off in Settings while this page was open.
+            Answer.Off -> base.copy(off = true, stage = Stage.TurnOn, offerFrom = from)
+            Answer.NotSupporter -> if (it.free) base.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = from)
             else base.copy(stage = Stage.Offer, message = "Stash could not confirm your support on this phone. Enter your Ko-fi email again.")
-            is Answer.AllowanceUsed -> if (it.free) base.copy(allowance = answer.allowance ?: it.allowance, stage = Stage.Offer, offer = OfferWhy.Limit, offerFrom = Stage.Ask)
+            is Answer.AllowanceUsed -> if (it.free && from != null) base.copy(allowance = answer.allowance ?: it.allowance, message = "That's all the changes for this week. More on ${resetDay(answer.allowance ?: it.allowance)}.")
+            else if (it.free) base.copy(allowance = answer.allowance ?: it.allowance, stage = Stage.Offer, offer = OfferWhy.Limit, offerFrom = Stage.Ask)
             else base.copy(allowance = answer.allowance ?: it.allowance, message = "You've used this month's playlists. More on ${resetDay(answer.allowance ?: it.allowance)}.")
             Answer.MonthFull -> base.copy(message = "This month's playlists are used up for everyone. They come back on the 1st.")
             Answer.SlowDown -> base.copy(message = "Give it a moment, then try again.")
@@ -500,16 +557,19 @@ class MadeForYouViewModel @Inject constructor(
         keeping = viewModelScope.launch {
             do {
                 keepAgain = false
+                takeIn()
                 val v = _state.value.version ?: break
                 // Leaving the screen must not stop a save half way.
                 val id = withContext(NonCancellable) {
                     attempt { made.keep(v.name, v.picks, existing = playlistId) }?.also { id ->
                         playlistId = id
+                        val tracks = attempt { music.getPlaylistWithTracks(id) }?.tracks
+                        inLibrary = tracks?.mapTo(HashSet()) { it.id }
                         savedPlaylists.put(
                             SavedPlaylist(
-                                playlistId = id, name = v.name, note = v.note, free = _state.value.madeFree, ask = brief.ask, lean = brief.lean, count = brief.count, balance = brief.balance,
+                                playlistId = id, name = v.name, note = v.note, free = v.free, withoutCloud = withoutCloud, ask = brief.ask, lean = brief.lean, count = brief.count, balance = brief.balance,
                                 picks = v.picks.map { SavedPick(it.title, it.artist, it.why, it.isNew, it.trackId, it.art) },
-                            ),
+                            ).withSongsOf(tracks.orEmpty()),
                         )
                     }
                 }
@@ -557,6 +617,7 @@ class MadeForYouViewModel @Inject constructor(
                 return@launch
             }
             playlistId = null
+            inLibrary = null
             removed = emptyList()
             _state.update {
                 if (it.opened) it.copy(gone = true)
@@ -665,8 +726,6 @@ class MadeForYouViewModel @Inject constructor(
     }
 
     companion object {
-        private const val KEY_SEEN = "first_seen"
-
         private const val MAX_ASK = 600
         private const val MAX_CHANGE = 400
         private const val MAX_AROUND = 8

@@ -1,8 +1,6 @@
 package com.stash.feature.library.madeforyou
 
-import android.content.Context
 import androidx.lifecycle.SavedStateHandle
-import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.ArtistImageDao
 import com.stash.core.data.madeforyou.Answer
@@ -14,6 +12,7 @@ import com.stash.core.data.madeforyou.SavedPick
 import com.stash.core.data.madeforyou.SavedPlaylist
 import com.stash.core.data.madeforyou.SavedPlaylists
 import com.stash.core.data.madeforyou.Version
+import com.stash.core.data.prefs.StashBotPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.supporter.OpusPass
 import com.stash.core.data.supporter.SupporterRepository
@@ -43,8 +42,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [33])
 class MadeForYouMenuTest {
-
-    private val context: Context = ApplicationProvider.getApplicationContext()
 
     private val none = ListeningSummary.Tile(0, emptyList())
     private val listening = ListeningSummary.Read(
@@ -78,14 +75,14 @@ class MadeForYouMenuTest {
         artistImages = mockk<ArtistImageDao> { every { observeAll() } returns flowOf(emptyList()) },
         music = mockk<MusicRepository> { every { getAllPlaylists() } returns flowOf(emptyList()) },
         savedPlaylists = mockk<SavedPlaylists> {
-            coEvery { recentSongs(any(), any(), any()) } returns emptyList()
-            coEvery { recentNotes(any()) } returns emptyList()
+            coEvery { recentSongs(any(), any(), any(), any()) } returns emptyList()
+            coEvery { recentNotes(any(), any()) } returns emptyList()
             coEvery { put(any()) } returns Unit
             coEvery { get(7L) } returns SavedPlaylist(7L, "Low Lamps", picks = listOf(SavedPick("Halah", "Mazzy Star", trackId = 1)))
         },
         player = mockk(relaxed = true),
+        bot = StashBotPreference.Fixed(on = true),
         savedState = SavedStateHandle(if (opened) mapOf("playlistId" to 7L) else emptyMap()),
-        context = context,
         deletes = deletes,
     )
 
@@ -114,7 +111,6 @@ class MadeForYouMenuTest {
         coEvery { made.keep(any(), any(), any()) } coAnswers { saved.await() }
         val page = page(opened = false)
         page.until { it.stage != Stage.Loading }
-        page.gotIt()
         page.make(surprise = true)
         page.until { it.making.ready }
         page.openPlaylist()

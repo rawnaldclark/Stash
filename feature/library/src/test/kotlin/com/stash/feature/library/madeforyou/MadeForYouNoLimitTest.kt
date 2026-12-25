@@ -1,8 +1,6 @@
 package com.stash.feature.library.madeforyou
 
-import android.content.Context
 import androidx.lifecycle.SavedStateHandle
-import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.ArtistImageDao
 import com.stash.core.data.madeforyou.Answer
@@ -11,6 +9,7 @@ import com.stash.core.data.madeforyou.MadeForYou
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.SavedPlaylists
 import com.stash.core.data.madeforyou.Version
+import com.stash.core.data.prefs.StashBotPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.supporter.OpusPass
 import com.stash.core.data.supporter.SupporterRepository
@@ -42,8 +41,6 @@ import org.robolectric.annotation.Config
 @Config(manifest = Config.NONE, sdk = [33])
 class MadeForYouNoLimitTest {
 
-    private val context: Context = ApplicationProvider.getApplicationContext()
-
     private val none = ListeningSummary.Tile(0, emptyList())
     private val listening = ListeningSummary.Read(
         text = "Library: 100 songs.", songs = 100, liked = 100, plays = 1_000, since = "June",
@@ -68,13 +65,13 @@ class MadeForYouNoLimitTest {
         artistImages = mockk<ArtistImageDao> { every { observeAll() } returns flowOf(emptyList()) },
         music = mockk<MusicRepository> { every { getAllPlaylists() } returns flowOf(emptyList()) },
         savedPlaylists = mockk<SavedPlaylists> {
-            coEvery { recentSongs(any(), any(), any()) } returns emptyList()
-            coEvery { recentNotes(any()) } returns emptyList()
+            coEvery { recentSongs(any(), any(), any(), any()) } returns emptyList()
+            coEvery { recentNotes(any(), any()) } returns emptyList()
             coEvery { put(any()) } returns Unit
         },
         player = mockk(relaxed = true),
+        bot = StashBotPreference.Fixed(on = true),
         savedState = SavedStateHandle(),
-        context = context,
     )
 
     /** Makes [times] playlists one after another, going back to the ask after each. */
@@ -91,9 +88,8 @@ class MadeForYouNoLimitTest {
         val page = page(OpusPass.None)
         val s = withTimeout(60_000L) { page.state.first { it.stage != Stage.Loading } }
         assertThat(s.free).isTrue()
-        assertThat(s.stage).isEqualTo(Stage.First)
+        assertThat(s.stage).isEqualTo(Stage.Ask)
         assertThat(s.allowance).isNull()
-        page.gotIt()
         page.makes(9)
         coVerify(exactly = 9) { made.make(any(), any(), any(), any(), any()) }
     }
@@ -102,9 +98,8 @@ class MadeForYouNoLimitTest {
         val page = page(OpusPass.Ok("pass"))
         val s = withTimeout(60_000L) { page.state.first { it.stage != Stage.Loading } }
         assertThat(s.free).isFalse()
-        assertThat(s.stage).isEqualTo(Stage.First)
+        assertThat(s.stage).isEqualTo(Stage.Ask)
         assertThat(s.allowance).isNull()
-        page.gotIt()
         page.makes(9)
         coVerify(exactly = 9) { made.make(any(), any(), any(), any(), any()) }
     }
