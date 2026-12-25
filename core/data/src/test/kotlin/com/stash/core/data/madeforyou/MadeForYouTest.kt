@@ -1,6 +1,9 @@
 package com.stash.core.data.madeforyou
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.model.MusicSource
+import com.stash.core.model.Track
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -363,5 +366,77 @@ class MadeForYouTest {
         assertThat(SavedPlaylists(java.io.File(dir, "none")).recentSongs()).isEmpty()
         dir.deleteRecursively()
         Unit
+    }
+
+    @Test fun `earlier playlists that cloud songs may be behind are left out when asked`() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("mfy").toFile()
+        val store = SavedPlaylists(dir)
+        store.put(SavedPlaylist(1, "Before", note = "An older note.", picks = listOf(SavedPick("Glue", "Bicep"))))
+        store.put(SavedPlaylist(2, "Since", note = "A newer note.", picks = listOf(SavedPick("Halah", "Mazzy Star")), withoutCloud = true))
+
+        assertThat(store.recentSongs(withoutCloud = true).map { it.title }).containsExactly("Halah")
+        assertThat(store.recentNotes(withoutCloud = true)).containsExactly("Since: A newer note.")
+        assertThat(store.recentSongs()).hasSize(2)
+        dir.deleteRecursively()
+        Unit
+    }
+
+    /** The app's own [MadeForYou], where songs 90 and up play from the listener's cloud storage. */
+    private fun withCloud() = MadeForYou(
+        client = MadeForYouClient(OkHttpClient(), MadeForYouConfig(server.url("/").toString().trimEnd('/'))) { token },
+        library = { title, _ -> library[title.lowercase()]?.let { PickLibrary.Owned(it.first, it.second, null) } },
+        catalog = { _, _ -> PickCatalog.Found.Yes(null) }, save = { 1L }, savePlaylist = { _, _, _, _ -> 1L },
+        load = { ids -> ids.map { Track(id = it, title = "t$it", artist = "a", source = if (it >= 90) MusicSource.CLOUD else MusicSource.YOUTUBE) } },
+    )
+
+    @Test fun `no request holds a cloud song, whatever part of it one was in`() = runBlocking {
+        fun own(title: String, id: Long) = WireSong(title, "A", fromLibrary = true, trackId = id)
+        val around = listOf(AroundList("Drives", listOf(own("Halah", 1), own("Attic Tape", 90))), AroundList("Only mine", listOf(own("Garage Demo", 91))))
+        server.enqueue(answer(song("Halah", true), song("Glue", true)))
+        withCloud().make("the summary of listening, long enough", brief.copy(balance = "mine", around = around), used = listOf(own("Glue", 2), own("Cellar Take", 92)))
+
+        val body = server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()
+        assertThat(body).contains(""""around":[{"name":"Drives","songs":[{"title":"Halah","artist":"A","from_library":true}]}]""")
+        assertThat(body).contains(""""used":[{"title":"Glue","artist":"A","from_library":true}]""")
+        // Nor the number that tells them apart on this phone
+        assertThat(body.lowercase()).doesNotContain("trackid")
+        Unit
+    }
+
+    @Test fun `a change leaves cloud songs out of what it sends, and where they were in the playlist`() = runBlocking {
+        fun own(title: String, id: Long) = Pick(title, "A", "", isNew = false, trackId = id)
+        val current = Version("Low Lamps", "", listOf(own("Attic Tape", 90), own("Halah", 1), own("Garage Demo", 91), own("Glue", 2)), null)
+        server.enqueue(answer(song("Halah", true), song("Alison", false), song("Sugar", false), did = "Took one out"))
+
+        val v = (withCloud().change("the summary of listening, long enough", brief, current, "Calmer", removed = listOf(own("Cellar Take", 92))) as Answer.Ok).value
+
+        val body = server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()
+        assertThat(body).contains(""""prior":[{"title":"Halah","artist":"A","from_library":true},{"title":"Glue","artist":"A","from_library":true}]""")
+        assertThat(body).doesNotContain("removed")
+        for (title in listOf("Attic Tape", "Garage Demo", "Cellar Take")) assertThat(body).doesNotContain(title)
+        assertThat(v.picks.map { it.title }).containsExactly("Attic Tape", "Halah", "Garage Demo", "Alison", "Sugar").inOrder()
+    }
+
+    @Test fun `a song had only in the cloud is not one the Worker is told they have`() {
+        val cloud = TrackEntity(id = 90, title = "Halah", artist = "Mazzy Star", source = MusicSource.CLOUD, isDownloaded = true, playCount = 5)
+        assertThat(MadeForYou.owned(listOf(cloud))).isNull()
+        assertThat(MadeForYou.owned(listOf(cloud, cloud.copy(id = 1, source = MusicSource.YOUTUBE)))?.trackId).isEqualTo(1L)
+    }
+
+    @Test fun `while Stash Bot is off nothing is asked, not even for a pass`() = runBlocking {
+        var on = false
+        var passes = 0
+        val client = MadeForYouClient(
+            OkHttpClient(), MadeForYouConfig(server.url("/").toString().trimEnd('/')), install = { "0f8fad5b-d9cb-469f-a165-70867728950e" }, on = { on },
+        ) { passes++; null }
+        assertThat(client.allowance()).isEqualTo(Answer.Off)
+        assertThat(client.playlist(PlaylistRequest("the summary of listening, long enough"))).isEqualTo(Answer.Off)
+        assertThat(server.requestCount).isEqualTo(0)
+        assertThat(passes).isEqualTo(0)
+
+        on = true
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"allowance":{"left":2,"of":7,"resets_at":9,"free":true}}"""))
+        assertThat(client.allowance()).isInstanceOf(Answer.Ok::class.java)
+        assertThat(server.requestCount).isEqualTo(1)
     }
 }

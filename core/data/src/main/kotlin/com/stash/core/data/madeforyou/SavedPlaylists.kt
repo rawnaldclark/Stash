@@ -39,6 +39,11 @@ data class SavedPlaylist(
     val picks: List<SavedPick> = emptyList(),
     /** One of the free playlists, made by the smaller model. */
     val free: Boolean = false,
+    /**
+     * Made since the listener's cloud songs are left out of what is sent. An older one's songs and note may come from
+     * them, so with cloud songs in the library it is not sent along with the next request.
+     */
+    val withoutCloud: Boolean = false,
 )
 
 /**
@@ -85,23 +90,23 @@ class SavedPlaylists(private val dir: File, private val former: List<File> = emp
 
     /**
      * The songs of the playlists saved most lately, newest playlist first, without [except]: what a new playlist
-     * should not be made of again.
+     * should not be made of again. With [withoutCloud], only of playlists that are ([SavedPlaylist.withoutCloud]).
      */
-    suspend fun recentSongs(except: Long? = null, playlists: Int = RECENT_PLAYLISTS, limit: Int = RECENT_SONGS): List<SavedPick> = withContext(Dispatchers.IO) {
+    suspend fun recentSongs(except: Long? = null, playlists: Int = RECENT_PLAYLISTS, limit: Int = RECENT_SONGS, withoutCloud: Boolean = false): List<SavedPick> = withContext(Dispatchers.IO) {
         runCatching {
-            recent(except, playlists).flatMap { it.picks }.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.take(limit)
+            recent(except, playlists, withoutCloud).flatMap { it.picks }.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.take(limit)
         }.getOrDefault(emptyList())
     }
 
     /** The notes on the playlists saved most lately, each after its playlist's name, newest first. */
-    suspend fun recentNotes(playlists: Int = RECENT_PLAYLISTS): List<String> = withContext(Dispatchers.IO) {
-        runCatching { recent(null, playlists).filter { it.note.isNotBlank() }.map { "${it.name}: ${it.note}" } }.getOrDefault(emptyList())
+    suspend fun recentNotes(playlists: Int = RECENT_PLAYLISTS, withoutCloud: Boolean = false): List<String> = withContext(Dispatchers.IO) {
+        runCatching { recent(null, playlists, withoutCloud).filter { it.note.isNotBlank() }.map { "${it.name}: ${it.note}" } }.getOrDefault(emptyList())
     }
 
-    private fun recent(except: Long?, playlists: Int): List<SavedPlaylist> =
+    private fun recent(except: Long?, playlists: Int, withoutCloud: Boolean): List<SavedPlaylist> =
         dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedByDescending { it.lastModified() }
             .mapNotNull { f -> runCatching { json.decodeFromString(SavedPlaylist.serializer(), f.readText()) }.getOrNull() }
-            .filter { it.playlistId != except }.take(playlists)
+            .filter { it.playlistId != except && (it.withoutCloud || !withoutCloud) }.take(playlists)
 
     private fun file(playlistId: Long) = File(dir, "$playlistId.json")
 }

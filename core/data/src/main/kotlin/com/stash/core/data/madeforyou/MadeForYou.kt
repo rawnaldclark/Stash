@@ -10,6 +10,7 @@ import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
+import com.stash.core.model.isCloudSong
 import javax.inject.Inject
 import javax.inject.Singleton
 import java.util.concurrent.ConcurrentHashMap
@@ -41,7 +42,15 @@ data class Pick(
 }
 
 /** One version of a playlist: the first answer, or the answer to a change. */
-data class Version(val name: String, val did: String, val picks: List<Pick>, val allowance: Allowance?, val note: String = "")
+data class Version(
+    val name: String,
+    val did: String,
+    val picks: List<Pick>,
+    val allowance: Allowance?,
+    val note: String = "",
+    /** Made for a listener who is not a supporter, by the smaller model. */
+    val free: Boolean = false,
+)
 
 /** What happens while a playlist is being made, for the making screen. May arrive on any thread. */
 sealed interface Live {
@@ -111,6 +120,9 @@ fun interface PickCandidates {
  *
  * A first playlist with new songs in it is made in two steps, so that none of them is written from memory: the
  * Worker plans it (an idea, and artists), their real songs are looked up here, and the playlist is chosen from those.
+ *
+ * Songs in the listener's own cloud storage (Dropbox, OneDrive, Google Drive) are never sent: the summary leaves them
+ * out ([ListeningSummary]), and [withoutCloud] takes them out of every request.
  */
 @Singleton
 class MadeForYou(
@@ -178,14 +190,45 @@ class MadeForYou(
     /**
      * [current] after [change]. [removed] is every song the listener took out by hand so far; it never comes back.
      * A song the change leaves alone keeps its line and cover. With [live], it is told what happens while the
-     * change is made, as a first playlist is.
+     * change is made, as a first playlist is. Cloud songs in it (put there by hand) stay where they were: they are
+     * not sent, so no change is about them.
      */
-    suspend fun change(profile: String, brief: Brief, current: Version, change: String, removed: List<Pick>, live: ((Live) -> Unit)? = null): Answer<Version> =
-        ask(
+    suspend fun change(profile: String, brief: Brief, current: Version, change: String, removed: List<Pick>, live: ((Live) -> Unit)? = null): Answer<Version> {
+        val answer = ask(
             profile, brief,
             request(profile, brief).copy(prior = current.picks.map(::wire), change = change, removed = removed.map(::wire)),
             known = current.picks.associateBy { it.key }, removed = removed, live = live,
         )
+        if (answer !is Answer.Ok) return answer
+        val cloud = cloudAmong(current.picks.mapNotNull { it.trackId })
+        return if (cloud.isEmpty()) answer else Answer.Ok(answer.value.copy(picks = putBack(answer.value.picks, current.picks, cloud)))
+    }
+
+    /** [picks] with the [cloud] songs of [before] in their places: each after the song it followed there, if that is still in. */
+    private fun putBack(picks: List<Pick>, before: List<Pick>, cloud: Set<Long>): List<Pick> {
+        val whole = picks.filter { it.trackId !in cloud }.toMutableList()
+        before.forEachIndexed { i, pick ->
+            if (pick.trackId !in cloud) return@forEachIndexed
+            val after = before.take(i).lastOrNull { b -> whole.any { it.key == b.key } }
+            whole.add(if (after == null) 0 else whole.indexOfFirst { it.key == after.key } + 1, pick)
+        }
+        return whole
+    }
+
+    /** Which of [ids] are rows of songs that play from the listener's own cloud storage. */
+    private suspend fun cloudAmong(ids: List<Long>): Set<Long> =
+        if (ids.isEmpty()) emptySet() else load(ids.distinct()).filter { it.isCloudSong }.mapTo(HashSet()) { it.id }
+
+    /** [request] without the listener's cloud songs, wherever they are in it. */
+    private suspend fun withoutCloud(request: PlaylistRequest): PlaylistRequest {
+        val cloud = cloudAmong((request.around.flatMap { it.songs } + request.prior + request.removed + request.used).mapNotNull { it.trackId })
+        if (cloud.isEmpty()) return request
+        fun List<WireSong>.sent() = filter { it.trackId !in cloud }
+        return request.copy(
+            around = request.around.map { it.copy(songs = it.songs.sent()) }.filter { it.songs.isNotEmpty() },
+            prior = request.prior.sent(), removed = request.removed.sent(), used = request.used.sent(),
+        )
+    }
 
     private suspend fun ask(
         profile: String, brief: Brief, asked: PlaylistRequest, known: Map<String, Pick>, removed: List<Pick>, live: ((Live) -> Unit)? = null,
@@ -247,7 +290,8 @@ class MadeForYou(
      * moment it arrives, and [live] hears of it, in the order written, once it holds up ([shown] keeps a song from
      * being told twice).
      */
-    private suspend fun fetch(request: PlaylistRequest, checks: Checks, gone: Set<String>, shown: MutableSet<String>, live: ((Live) -> Unit)?): Answer<PlaylistAnswer> {
+    private suspend fun fetch(asked: PlaylistRequest, checks: Checks, gone: Set<String>, shown: MutableSet<String>, live: ((Live) -> Unit)?): Answer<PlaylistAnswer> {
+        val request = withoutCloud(asked)
         if (live == null) return client.playlist(request)
         return coroutineScope {
             val line = Channel<Pair<WireSong, Deferred<Outcome>>>(Channel.UNLIMITED)
@@ -343,7 +387,7 @@ class MadeForYou(
     private fun request(profile: String, brief: Brief) =
         PlaylistRequest(profile = profile, ask = brief.ask, count = brief.count, balance = brief.balance, around = brief.around, lean = brief.lean, avoid = brief.avoid)
 
-    private fun wire(pick: Pick) = WireSong(pick.title, pick.artist, fromLibrary = !pick.isNew)
+    private fun wire(pick: Pick) = WireSong(pick.title, pick.artist, fromLibrary = !pick.isNew, trackId = pick.trackId)
 
     companion object {
         /** This many picks already owned or not real, and the Worker is asked for others. */
@@ -369,8 +413,12 @@ class MadeForYou(
         internal fun cover(picks: List<Pick>): String? =
             picks.mapNotNull { it.art?.takeIf(String::isNotBlank) }.distinct().take(4).joinToString("|").ifEmpty { null }
 
-        /** The listener's own copy among [rows], if any; else a row an earlier new song left. */
-        internal fun owned(rows: List<TrackEntity>): PickLibrary.Owned? {
+        /**
+         * The listener's own copy among [rows], if any; else a row an earlier new song left. A copy in their cloud storage
+         * is none of these: the Worker is told which songs they already have, and never of that one.
+         */
+        internal fun owned(all: List<TrackEntity>): PickLibrary.Owned? {
+            val rows = all.filter { it.source != MusicSource.CLOUD }
             fun mine(t: TrackEntity) = t.isDownloaded || t.playCount > 0 || t.stashLikedAt != null || t.spotifySavedAt != null ||
                 t.ytMusicSavedAt != null || t.lastFmLovedAt != null
             val row = rows.sortedByDescending { it.isDownloaded }.firstOrNull(::mine) ?: rows.firstOrNull { it.isDownloaded || it.isStreamable } ?: return null

@@ -753,6 +753,9 @@
     <string name="settings_stash_mixes_title">Stash Mixes (beta)</string>
     <string name="settings_stash_mixes_subtitle_enabled">Daily Discover, Deep Cuts and First Listen refresh on their own</string>
     <string name="settings_stash_mixes_subtitle_disabled">Mixes hidden; no background discovery</string>
+    <string name="settings_stash_bot_title">Stash Bot</string>
+    <string name="settings_stash_bot_subtitle_on">Makes playlists with AI, from a summary of your listening that it sends when you ask for one</string>
+    <string name="settings_stash_bot_subtitle_off">Off, and it sends nothing. The playlists it made still play</string>
     <string name="settings_qobuz_discovery_title">Qobuz discovery on Home</string>
     <string name="settings_qobuz_discovery_subtitle_enabled">New Releases, Qobuz Playlists and Top Albums on Home</string>
     <string name="settings_qobuz_discovery_subtitle_disabled">Home shows only your mixes and music</string>

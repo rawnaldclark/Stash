@@ -22,6 +22,7 @@ import com.stash.core.data.madeforyou.SavedPick
 import com.stash.core.data.madeforyou.SavedPlaylist
 import com.stash.core.data.madeforyou.SavedPlaylists
 import com.stash.core.data.madeforyou.Version
+import com.stash.core.data.prefs.StashBotPreference
 import com.stash.core.data.repository.MusicRepositoryImpl
 import com.stash.core.data.supporter.OpusPass
 import com.stash.core.data.supporter.SupporterRepository
@@ -146,8 +147,8 @@ class MadeForYouAfterRestoreTest {
             music = music,
             savedPlaylists = SavedPlaylists(app),
             player = mockk(relaxed = true),
+            bot = StashBotPreference.Fixed(on = true),
             savedState = SavedStateHandle(mapOf("playlistId" to 1L)),
-            context = app,
         )
     }
 
