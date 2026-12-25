@@ -380,7 +380,13 @@ class InnerTubeClient @Inject constructor(
      * @param browseId The InnerTube browse ID.
      * @return The parsed JSON response, or null on failure.
      */
-    suspend fun browse(browseId: String, params: String? = null): JsonObject? = withContext(Dispatchers.IO) {
+    suspend fun browse(browseId: String, params: String? = null): JsonObject? = browseOutcome(browseId, params).body
+
+    /**
+     * [browse] with the HTTP status kept, for [YTMusicApiClient.isSignInExpired]: a refused sign-in
+     * (401) is not the same as no answer.
+     */
+    internal suspend fun browseOutcome(browseId: String, params: String? = null): RequestOutcome = withContext(Dispatchers.IO) {
         val variant = InnerTubeVariant.WEB_REMIX
         val body = buildJsonObject {
             put("context", buildContext(variant))
@@ -389,7 +395,7 @@ class InnerTubeClient @Inject constructor(
             // to albums-only vs singles-only). Omitted → unfiltered/default view.
             if (!params.isNullOrBlank()) put("params", params)
         }
-        executeRequest(musicApi("browse"), body, null, variant)
+        executeRequestWithStatus(musicApi("browse"), body, null, variant)
     }
 
     /**
@@ -1286,6 +1292,27 @@ internal fun withOnBehalfOf(body: JsonObject, pageId: String): JsonObject {
     val context = body["context"] as? JsonObject ?: return body
     val user = (context["user"] as? JsonObject).orEmpty() + ("onBehalfOfUser" to kotlinx.serialization.json.JsonPrimitive(pageId))
     return JsonObject(body + ("context" to JsonObject(context + ("user" to JsonObject(user)))))
+}
+
+/**
+ * Whether YouTube took the request behind [response] as signed in: the `logged_in` mark it puts in its answers
+ * (`responseContext.serviceTrackingParams[].params[]`, "1" or "0"). Null when the answer carries no mark.
+ *
+ * A sign-in that no longer works isn't refused. It gets an ordinary 200 with what a visitor would see, and this
+ * mark is what tells (checked live 2026-12-25).
+ */
+internal fun signedInMark(response: JsonObject): Boolean? {
+    val services = (response["responseContext"] as? JsonObject)?.get("serviceTrackingParams") as? JsonArray ?: return null
+    val mark = services.firstNotNullOfOrNull { service ->
+        ((service as? JsonObject)?.get("params") as? JsonArray)?.firstNotNullOfOrNull { param ->
+            (param as? JsonObject)?.takeIf { it["key"]?.asString() == "logged_in" }?.get("value")?.asString()
+        }
+    }
+    return when (mark) {
+        "1" -> true
+        "0" -> false
+        else -> null
+    }
 }
 
 /**
