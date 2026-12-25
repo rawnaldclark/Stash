@@ -14,13 +14,14 @@
  *   GET  /player         signed in with early access: a 2-minute ticket and a 302 to the web player (player.js).
  *                        Not signed in: the early-access sign-in page, which comes back to /player after signing in.
  *   GET|POST /admin      requests, the access list and the goal (Cloudflare Access + access-jwt.js)
+ *   GET  /search?q=...   the wiki's search: public, nothing stored or logged (search.js)
  *   GET  /goal.json      this month's goal as data, { raised_cents, goal_cents, month }, for the app's Support card:
  *                        public, CORS *, 10 minutes at the edge (goal-json.js)
  *
- * Anything else goes to the static assets: files, /privacy and the 404 page are public, and any other HTML
- * page needs a session (so a page added later is private until it's listed in PUBLIC_PAGES). Which paths
+ * Anything else goes to the static assets: files, /privacy, the wiki and the 404 page are public, and any other HTML
+ * page needs a session (so a page added later is private until isPublic says otherwise). Which paths
  * reach this Worker at all is `assets.run_worker_first` in wrangler.jsonc; the rest (/_astro/*, images,
- * fonts, robots.txt, the sitemap, /privacy) Cloudflare serves directly.
+ * fonts, robots.txt, the sitemap, /privacy, /wiki and its pages) Cloudflare serves directly.
  *
  * Nothing on these pages reveals who has access: sending a code, a wrong code and requesting access answer
  * the same whether or not the email is on the list, and the KV writes and email behind them (issuing a code,
@@ -43,6 +44,7 @@ import { KEYS } from "./keys.js";
 import { grantOpenAccess, isOpen, openFills, openSendAllowed } from "./open.js";
 import { fetchAsset, fill, gatePage, personal, withSecurityHeaders } from "./pages.js";
 import { authUrl, mintTicket, playerNext, playerOrigin, playerPath, playerReturn, playerSub, ticketKey } from "./player.js";
+import { searchFills } from "./search.js";
 import {
     asSigninId,
     clearedCookie,
@@ -62,7 +64,8 @@ import {
 } from "./session.js";
 
 /** HTML pages anyone can see. Files (CSS, images, fonts, XML) are always public. */
-const PUBLIC_PAGES = new Set(["/privacy", "/link"]);
+const PUBLIC_PAGES = new Set(["/privacy", "/link", "/wiki"]);
+const isPublic = (path) => PUBLIC_PAGES.has(path) || path.startsWith("/wiki/");
 const REQUEST_TTL_S = 30 * 24 * 3600;
 const MAX_NOTE = 500;
 
@@ -130,6 +133,9 @@ async function route(request, env, later, fetchImpl, edgeCache) {
         case "/player":
             if (method !== "GET") return notAllowed("GET");
             return player(request, env, url);
+        case "/search":
+            if (method !== "GET") return notAllowed("GET");
+            return gatePage(env, url, "wiki-search", await searchFills(env, url, url.searchParams.get("q")));
         case "/goal.json":
             return goalJson(request, env, method, later, edgeCache);
     }
@@ -142,7 +148,7 @@ async function route(request, env, later, fetchImpl, edgeCache) {
 async function staticSite(request, env, url) {
     const res = await env.ASSETS.fetch(request);
     const html = (res.headers.get("content-type") || "").includes("text/html");
-    if (res.status !== 200 || !html || PUBLIC_PAGES.has(url.pathname)) return res;
+    if (res.status !== 200 || !html || isPublic(url.pathname)) return res;
     if (await currentSession(request, env)) return personal(res);
     return seeOther("/");
 }

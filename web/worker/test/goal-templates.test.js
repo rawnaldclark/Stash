@@ -122,6 +122,7 @@ test("the built gate pages have every blank the Worker fills, and no scripts", {
         "gate/slow-down.html": [],
         "gate/problem.html": ['data-fill="title"', 'data-fill="message"'],
         "gate/admin.html": ['data-fill="admin-email"', 'data-fill="flash"', 'data-if="hash-mismatch"', 'data-html="requests"', 'data-html="pager"', 'data-html="entries"', 'data-fill="goal-exact"', 'data-fill="month"', 'data-fill="request-count"', 'data-if="no-requests"', 'data-if="has-entries"', 'value="donation"', 'value="add"', 'value="remove"'],
+        "gate/wiki-search.html": ['action="/search"', 'name="q"', 'data-value="q"', 'data-fill="q"', 'data-fill="count"', 'data-if="found"', 'data-if="nothing"', 'data-if="empty"', 'data-html="results"'],
         "index.html": ['data-if="goal"', 'data-goal="raised"', 'action="/signout"', 'data-if="signed-in"', 'data-if="signed-out"', 'action="/access"', 'href="/request"', 'href="/player"', 'data-value="signin"'],
     };
     for (const [file, markers] of Object.entries(expect)) {
@@ -170,8 +171,8 @@ test("every Worker route is in run_worker_first, and the public files aren't", (
     const patterns = config.assets.run_worker_first;
     const glob = (p) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
     const runsWorker = (path) => patterns.some((p) => !p.startsWith("!") && glob(p).test(path)) && !patterns.some((p) => p.startsWith("!") && glob(p.slice(1)).test(path));
-    for (const path of ["/", "/access", "/access/verify", "/request", "/signout", "/admin", "/player", "/goal.json", "/gate/front", "/404", "/a-page-added-later"]) assert.ok(runsWorker(path), path);
-    for (const path of ["/_astro/x.css", "/favicon.ico", "/robots.txt", "/ads.txt", "/sitemap-index.xml", "/privacy", "/social-preview.jpg", socialImage()]) assert.ok(!runsWorker(path), path);
+    for (const path of ["/", "/access", "/access/verify", "/request", "/signout", "/admin", "/player", "/goal.json", "/search", "/gate/front", "/404", "/a-page-added-later"]) assert.ok(runsWorker(path), path);
+    for (const path of ["/_astro/x.css", "/favicon.ico", "/robots.txt", "/ads.txt", "/sitemap-index.xml", "/privacy", "/wiki", "/wiki/sync", "/wiki/search-index.json", "/social-preview.jpg", socialImage()]) assert.ok(!runsWorker(path), path);
     assert.equal(config.main, "worker/index.js");
     assert.equal(config.assets.binding, "ASSETS");
     // Least privilege: the early-access namespace only, never the tip jar's STASH_KV (the app's supporters list, the relay config).

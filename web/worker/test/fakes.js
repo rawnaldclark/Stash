@@ -117,7 +117,10 @@ export const PAGES = {
     "/": html('<main id="home">HOME<span data-if="not-open">EARLY ACCESS</span><span data-if="open">OPEN UNTIL <span data-fill="open-until">the end</span></span><a href="#web-player" data-if="signed-out">HERO SIGN IN</a><a href="/player" data-if="signed-in">HERO OPEN PLAYER</a><section id="web-player"><div class="access" data-if="signed-out"><form method="post" action="/access"><input type="hidden" name="signin" value="" data-value="signin"><input name="email"></form><a href="/request">Request access</a></div><div class="access" data-if="signed-in"><a href="/player">Open the player</a></div><div class="goal" data-if="goal" data-astro-cid-x><strong data-goal="raised">$0</strong> of <span data-goal="target">$100</span><div class="track" data-goal="bar" aria-valuenow="0"><span class="fill" data-goal="fill" style="width:0%"></span></div></div></section></main><footer><form class="signout" method="post" action="/signout" data-if="signed-in"><button>Sign out</button></form></footer>'),
     "/privacy": html("<main>PRIVACY</main>"),
     "/link": html("<main>LINK</main>"),
+    "/wiki": html("<main>WIKI</main>"),
+    "/wiki/sync": html("<main>WIKI SYNC</main>"),
     "/404": html("<main>NOT FOUND PAGE</main>"),
+    "/gate/wiki-search": html('<main id="wiki-search"><form action="/search"><input type="search" name="q" value="" data-value="q"></form><div data-if="found"><h2><span data-fill="count">Answers</span> for <span data-fill="q">it</span></h2><ol data-html="results"></ol></div><div data-if="nothing">NOTHING FOR <span data-fill="q">it</span></div><div data-if="empty">ASKED MOST</div></main>'),
     "/gate/front": html('<main id="front">FRONT<div class="goal" data-if="goal"><strong data-goal="raised">$0</strong> of <span data-goal="target">$100</span> this month<div class="track" role="progressbar" data-goal="bar" aria-valuenow="0" aria-valuetext="$0 of $100 this month"><span class="fill" data-goal="fill" style="width:0%"></span></div></div><form method="post" action="/access"><input type="hidden" name="next" value="" data-value="next"><input type="hidden" name="signin" value="" data-value="signin"><input name="email"></form></main>'),
     "/gate/sent": html('<main id="sent">SENT <span data-if="not-open">If <strong data-fill="email">that email</strong> has early access, a code is on its way.</span><span data-if="open">A code is on its way to <strong data-fill="email">that email</strong>.</span><form method="post" action="/access/verify"><input type="hidden" name="email" value="" data-value="email" data-astro-cid-c><input type="hidden" name="next" value="" data-value="next"><input name="code"></form></main>'),
     "/gate/code-failed": html('<main id="code-failed">FAILED<form><input type="hidden" name="email" value="" data-value="email"><input type="hidden" name="next" value="" data-value="next"></form><form action="/access"><input type="hidden" name="email" value="" data-value="email"><input type="hidden" name="next" value="" data-value="next"><input type="hidden" name="signin" value="" data-value="signin"></form></main>'),
@@ -130,6 +133,40 @@ export const PAGES = {
     "/gate/admin": html(
         '<main id="admin">ADMIN <strong data-fill="admin-email">an admin</strong><p class="notice" data-if="flash" data-fill="flash"></p><p data-if="hash-mismatch">HASH MISMATCH</p><span data-fill="request-count">0 waiting</span><p data-if="no-requests">NOBODY WAITING</p><ul data-if="has-requests" data-html="requests"></ul><nav data-html="pager"></nav><span data-fill="month">this month</span><p data-fill="goal-exact">$0.00 of $100.00</p><div data-if="goal"><strong data-goal="raised">$0</strong></div><table data-if="has-entries"><tbody data-html="entries"></tbody></table><p data-if="no-entries">NO ENTRIES</p><span data-fill="open-count">0 signed up in the open window</span><p data-fill="open-status">Not set.</p><div data-if="has-open-signups">OPEN SIGNUP BUTTONS</div><div data-if="has-kept-open"><span data-fill="kept-open-count">0 kept from the open window</span>KEPT BUTTON</div><span data-fill="app-count">0 unlocked in the app here</span></main>',
     ),
+};
+
+/** A small stand-in for /wiki/search-index.json (src/pages/wiki/search-index.json.ts). */
+export const WIKI_INDEX = {
+    pages: [
+        {
+            id: "sync",
+            name: "Sync",
+            group: "Your music",
+            words: "missing refresh import",
+            sections: [
+                ["Sync your playlists", "", "Stash keeps your playlists up to date."],
+                ["A playlist is missing", "a-playlist-is-missing", "Open Sync and check that the playlist is switched on. Private <playlists> count too."],
+                ["Songs are missing from a playlist", "songs-are-missing-from-a-playlist", "Some songs have no match yet."],
+            ],
+        },
+        {
+            id: "sound",
+            name: "Sound and equalizer",
+            group: "Listening",
+            words: "eq bass",
+            sections: [
+                ["Sound", "", "Shape the sound."],
+                ["Use the equalizer", "use-the-equalizer", "There are ten bands. ".repeat(20) + "Beyoncé sounds good with more bass."],
+            ],
+        },
+        {
+            id: "fix",
+            name: "Fix a problem",
+            group: "Help",
+            words: "crash error",
+            sections: [["Fix a problem", "", "When something is off."], ["Songs won't play", "songs-wont-play", "Check your connection first."]],
+        },
+    ],
 };
 
 // The home page as a visitor who isn't signed in sees it: the sign-in form, no button to /player and no Sign out.
@@ -154,6 +191,7 @@ export function fakeAssets(pages = PAGES) {
             this.requests.push({ path, headers: Object.fromEntries(req.headers) });
             if (path === "/index.html" || path === "/index") return new Response(null, { status: 307, headers: { Location: "/" } });
             if (path === "/privacy.html") return new Response(null, { status: 307, headers: { Location: "/privacy" } });
+            if (path === "/wiki/search-index.json") return Response.json(WIKI_INDEX);
             if (path === "/sitemap-index.xml") return new Response("<xml/>", { headers: { "content-type": "application/xml", etag: '"x"' } });
             if (Object.prototype.hasOwnProperty.call(pages, path) && path !== "/404") {
                 return new Response(pages[path], { headers: { "content-type": "text/html; charset=utf-8", etag: '"abc"', "cache-control": "public, max-age=0, must-revalidate" } });

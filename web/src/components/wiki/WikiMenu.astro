@@ -1,0 +1,110 @@
+---
+/** The wiki's menu: the six groups, each folded, with the current page's group open. */
+import Icon from '../Icon.astro';
+import { menuName, pageUrl, wikiMenu } from '../../data/wiki';
+
+interface Props {
+  /** The page it's on: its file name, or nothing on the search page and the list of every question. */
+  current?: string;
+}
+
+const { current } = Astro.props;
+const menu = await wikiMenu();
+---
+
+<ul class="wiki-menu" role="list">
+  {
+    menu.map((group) => (
+      <li>
+        <details open={group.pages.some((page) => page.id === current)}>
+          <summary>
+            <span class="dot" style={`background: ${group.colour}`} />
+            {group.title}
+            <Icon name="chevron-down" size="20px" class="chevron" />
+          </summary>
+          <ul role="list">
+            {group.pages.map((page) => (
+              <li>
+                <a href={pageUrl(page)} aria-current={page.id === current ? 'page' : undefined}>
+                  {menuName(page)}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </li>
+    ))
+  }
+  <li><a class="all" href="/wiki/all">Every question, on one page</a></li>
+</ul>
+
+<style>
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    border-radius: var(--radius-sm);
+    font-family: var(--font-display);
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* A record in the group's colour. */
+  .dot {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border: 5px solid var(--ink);
+    border-radius: 50%;
+  }
+
+  summary :global(.chevron) {
+    margin-left: auto;
+    transition: transform 200ms ease;
+  }
+
+  details[open] summary :global(.chevron) {
+    transform: rotate(180deg);
+  }
+
+  details ul {
+    display: grid;
+    padding-bottom: 12px;
+  }
+
+  a {
+    display: block;
+    padding: 7px 12px 7px 28px;
+    border-radius: var(--radius-pill);
+    color: var(--text-2);
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    text-decoration: none;
+  }
+
+  a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+
+  a[aria-current='page'] {
+    background: var(--ink);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .all {
+    margin-top: 8px;
+    padding-left: 28px;
+    color: var(--link);
+    font-weight: 600;
+  }
+</style>

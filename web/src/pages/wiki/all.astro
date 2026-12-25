@@ -1,0 +1,137 @@
+---
+/** /wiki/all: every page with every question on it, for reading down or for the browser's own "Find in page". */
+import { render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import WikiEnd from '../../components/wiki/WikiEnd.astro';
+import WikiSearch from '../../components/wiki/WikiSearch.astro';
+import { menuName, pageUrl, wikiMenu } from '../../data/wiki';
+
+const menu = await Promise.all(
+  (await wikiMenu()).map(async (group) => ({
+    ...group,
+    pages: await Promise.all(group.pages.map(async (page) => ({ page, headings: (await render(page)).headings }))),
+  })),
+);
+---
+
+<BaseLayout title="Every question in the wiki" description="Every page and every question in the Stash wiki, in one list." path="/wiki/all">
+  <div class="container">
+    <header class="head">
+      <p class="where"><a href="/wiki">Wiki</a></p>
+      <h1>Every question</h1>
+      <WikiSearch class="ask" />
+    </header>
+
+    {
+      menu.map((group) => (
+        <section class="group" aria-labelledby={group.id}>
+          <h2 id={group.id}>
+            <span class="dot" style={`background: ${group.colour}`} />
+            {group.title}
+          </h2>
+          <div class="pages">
+            {group.pages.map(({ page, headings }) => (
+              <div class="page">
+                <h3>
+                  <a href={pageUrl(page)}>{menuName(page)}</a>
+                </h3>
+                <ul role="list">
+                  {headings.map((heading) => (
+                    <li>
+                      <a href={`${pageUrl(page)}#${heading.slug}`}>{heading.text}</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))
+    }
+
+    <div class="last"><WikiEnd /></div>
+  </div>
+</BaseLayout>
+
+<style>
+  .head {
+    padding-block: clamp(20px, 4vw, 56px) clamp(36px, 5vw, 64px);
+  }
+
+  .where a {
+    color: inherit;
+    font-weight: 500;
+  }
+
+  h1 {
+    margin-top: 14px;
+    font-size: clamp(2.75rem, 1.4rem + 5vw, 5.5rem);
+    letter-spacing: -0.05em;
+    line-height: 0.95;
+  }
+
+  .head :global(.ask) {
+    margin-top: 28px;
+    max-width: 420px;
+  }
+
+  .group {
+    padding-block: 28px clamp(36px, 5vw, 64px);
+    border-top: 2px solid var(--ink);
+  }
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem);
+    letter-spacing: -0.04em;
+  }
+
+  .dot {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border: 10px solid var(--ink);
+    border-radius: 50%;
+  }
+
+  .pages {
+    margin-top: 24px;
+    columns: 3 300px;
+    column-gap: clamp(28px, 4vw, 56px);
+  }
+
+  .page {
+    padding-bottom: 28px;
+    break-inside: avoid;
+  }
+
+  h3 {
+    margin-bottom: 6px;
+    font-size: 1.1875rem;
+    font-weight: 700;
+  }
+
+  h3 a {
+    color: var(--ink);
+  }
+
+  li a {
+    display: block;
+    padding-block: 5px;
+    color: var(--text-2);
+    line-height: 1.4;
+    text-decoration: none;
+  }
+
+  li a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+
+  .last {
+    max-width: 720px;
+    padding-bottom: clamp(56px, 8vw, 112px);
+  }
+</style>

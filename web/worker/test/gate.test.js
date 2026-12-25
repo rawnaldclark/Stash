@@ -102,6 +102,7 @@ test("public pages, files, redirects and 404s pass straight through", async () =
     const link = await handle(get("/link"), e);
     assert.equal(link.status, 200);
     assert.match(await link.text(), /LINK/);
+    for (const path of ["/wiki", "/wiki/sync"]) assert.match(await (await handle(get(path), e)).text(), /WIKI/, path);
     assert.equal((await handle(get("/sitemap-index.xml"), e)).status, 200);
     const redirect = await handle(get("/index.html"), e);
     assert.equal(redirect.status, 307);
@@ -134,7 +135,7 @@ test("signing out clears the cookie and shows the signed-out page; it needs a sa
 
 test("wrong methods are 405", async () => {
     const e = env();
-    for (const [path, method] of [["/", "POST"], ["/access", "PUT"], ["/request", "DELETE"], ["/signout", "PATCH"]]) {
+    for (const [path, method] of [["/", "POST"], ["/access", "PUT"], ["/request", "DELETE"], ["/signout", "PATCH"], ["/search", "POST"]]) {
         const res = await handle(new Request(`https://stashfm.app${path}`, { method, headers: { Origin: "https://stashfm.app" } }), e);
         assert.equal(res.status, 405, `${method} ${path}`);
     }

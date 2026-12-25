@@ -25,10 +25,13 @@ import { LINKS } from '../../data/site';
   <div class="container layout">
     <div class="intro">
       <Lyric id="faq-title" text="Before you install" class="faq-title" />
-      <p>Didn't find yours? The Discord is the place to ask, and answers come fast.</p>
-      <a class="button button-primary" href={LINKS.discord}>
-        <Icon name="discord" size="22px" />
-        Ask on Discord
+      <p>
+        Didn't find yours? The <a href="/wiki">wiki</a> has the answer to nearly everything. For the rest, there's the
+        <a href={LINKS.discord}>Discord</a>, where answers come fast.
+      </p>
+      <a class="button button-primary" href="/wiki">
+        <Icon name="search" size="22px" />
+        Look it up in the wiki
       </a>
     </div>
 
