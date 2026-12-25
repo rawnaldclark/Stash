@@ -353,6 +353,21 @@ class MainActivity : AppCompatActivity() {
 
     /** While a song plays on a USB DAC through Stash's own driver, the volume keys are the DAC's ([ExclusiveDac.volumeKey]). */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Channel rocker as transport on TV only, while this activity has a song.
+        // Firmware may consume these keys before they reach an app. Volume and navigation remain unchanged.
+        if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) &&
+            (event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP || event.keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) &&
+            playerRepository.shownState.value.currentTrack != null &&
+            (listenTogether.state.value as? ListenTogetherState.InRoom)?.isHost != false
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                lifecycleScope.launch {
+                    if (event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) playerRepository.skipNext()
+                    else playerRepository.skipToPreviousSong()
+                }
+            }
+            return true
+        }
         val louder = when (event.keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> true
             KeyEvent.KEYCODE_VOLUME_DOWN -> false

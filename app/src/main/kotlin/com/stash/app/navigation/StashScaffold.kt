@@ -2,6 +2,7 @@
 
 package com.stash.app.navigation
 
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -409,6 +410,20 @@ fun StashScaffold(
     Box(Modifier.fillMaxSize()) {
     val pageFocus = remember { FocusRequester() }
     val tvContentFocus = remember { FocusRequester() }
+    // A detail route can replace the content while the mini player or rail still owns focus.
+    // Enter the new page once it has composed, without resetting focus on ordinary recomposition.
+    var lastTvEntry by remember { mutableStateOf<String?>(null) }
+    val tvEntry = navBackStackEntry?.id
+    LaunchedEffect(isTv, tvEntry, playerClosed) {
+        if (!isTv || !playerClosed || tvEntry == null || lastTvEntry == tvEntry) return@LaunchedEffect
+        repeat(3) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) {
+                lastTvEntry = tvEntry
+                return@LaunchedEffect
+            }
+        }
+    }
     val pageBoundary = if (isTv) {
         var returning by remember { mutableStateOf(false) }
         LaunchedEffect(playerClosed) {
@@ -591,7 +606,7 @@ fun StashScaffold(
     if (isTv && !immersive && !selectionActive && playerClosed) {
         StashTvRail(currentRoute = currentRoute, onNavigate = ::navigateToTab, onPlayer = playerSheet::expand, modifier = Modifier.align(Alignment.CenterStart).onPreviewKeyEvent { event ->
             if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
-                tvContentFocus.requestFocus()
+                runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)
             } else false
         })
     }

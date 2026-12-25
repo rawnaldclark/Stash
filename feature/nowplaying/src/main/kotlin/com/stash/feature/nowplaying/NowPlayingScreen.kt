@@ -2,6 +2,12 @@
 
 package com.stash.feature.nowplaying
 
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
@@ -462,6 +468,7 @@ fun NowPlayingScreen(
     // starts at the top of the player rather than wherever it was on the page behind.
     val dismissFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val tvPlayFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val lyricsTv = LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     if (sheet != null) {
         val a11yContext = LocalContext.current
         LaunchedEffect(sheet) {
@@ -1757,6 +1764,12 @@ fun NowPlayingScreen(
                                         .fillMaxWidth()
                                         .weight(1f)
                                         .padding(top = 4.dp)
+                                        .then(if (lyricsTv) Modifier.onPreviewKeyEvent { event ->
+                                            // Right jumps straight from any lyric to the visible transport.
+                                            if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
+                                                tvPlayFocus.requestFocus(FocusDirection.Enter)
+                                            } else false
+                                        } else Modifier)
                                         .then(paneEnter)
                                         .then(controlsLayer),
                                 )

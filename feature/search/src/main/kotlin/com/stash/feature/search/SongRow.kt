@@ -1,5 +1,6 @@
 package com.stash.feature.search
 
+import com.stash.core.ui.components.tvFocusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -156,6 +157,7 @@ fun SongRow(
             // Whole row = play affordance. Tapping while a 30s preview plays stops it
             // (inherits the old ▶/⏹ button toggle) so a running preview is never
             // orphaned. The download button + ⋮ below consume their own taps.
+            .tvFocusRing(RoundedCornerShape(12.dp))
             .clickable { if (isPreviewPlaying) onStopPreview() else onPlay() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -45,9 +45,9 @@ val hasReleaseSigning = releaseStoreFilePath != null &&
     releaseKeyPassword != null
 
 // `-Pstash.minifyDebug=true` builds the debug app the way release is built (R8 + resource
-// shrinking). Enabled by default for ARM TV builds.
-// The TV branch targets ARM devices. Use -Pstash.tvArm=false for x86 emulators.
-val tvArmBuild = providers.gradleProperty("stash.tvArm").orNull?.toBoolean() ?: true
+// shrinking). Normal debug builds remain unrestricted and debuggable.
+// Opt in to ARM TV builds with -Pstash.tvArm=true (and optionally stash.tvAbi).
+val tvArmBuild = providers.gradleProperty("stash.tvArm").orNull?.toBoolean() ?: false
 val minifyDebug: Boolean = providers.gradleProperty("stash.minifyDebug").orNull?.toBoolean() ?: tvArmBuild
 
 // `-Pstash.benchmark=true` adds the two build types speed is measured and the Baseline Profile is made with (see the
@@ -295,7 +295,7 @@ android {
                 ndk { abiFilters += if (tvAbi == null) listOf("arm64-v8a", "armeabi-v7a") else listOf(tvAbi) }
             }
             if (minifyDebug) {
-                // The R8 check build (-Pstash.minifyDebug=true, default on ARM TV): the everyday
+                // The R8 check build (-Pstash.minifyDebug=true, opt-in for ARM TV): the everyday
                 // debug app (same id, key and data) shrunk and optimized with the release rules, to
                 // try a keep-rule change on a phone with real data. Not debuggable, because R8 skips
                 // its optimizations for a debuggable build, and those are where a missing rule shows.

@@ -1,5 +1,6 @@
 package com.stash.feature.search
 
+import com.stash.core.ui.components.tvFocusRing
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -290,7 +291,8 @@ fun ArtistProfileScreen(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = 12.dp, top = statusBarTop + 8.dp)
-                .size(40.dp),
+                .size(40.dp)
+                .tvFocusRing(CircleShape),
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 Icon(

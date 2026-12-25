@@ -1,5 +1,6 @@
 package com.stash.feature.nowplaying.ui
 
+import com.stash.core.ui.components.tvSliderNavigation
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -657,6 +658,7 @@ private fun OffsetAdjustDialog(
                     onValueChangeFinished = { apply(sliderSeconds) },
                     valueRange = -OFFSET_SLIDER_RANGE_S..OFFSET_SLIDER_RANGE_S,
                     steps = OFFSET_SLIDER_STEPS,
+                    modifier = Modifier.tvSliderNavigation(),
                 )
                 // The other offset, when it shifts these lyrics too, so the total never surprises.
                 // (The device name is never a format string: it can hold a "%".)

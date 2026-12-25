@@ -1,5 +1,6 @@
 package com.stash.feature.settings.components
 
+import com.stash.core.ui.components.tvFocusRing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ fun SettingsToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusRing()
             .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) }
             .padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV),
         verticalAlignment = Alignment.CenterVertically,
