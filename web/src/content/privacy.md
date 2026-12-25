@@ -21,6 +21,11 @@
 #   sign-in codes: 8 digits, 10 minutes   eightDigitCode, web/worker/crypto.js; CODE_TTL_S, web/worker/codes.js
 #   on the list once donations reach $5   ENTRY_USD_CENTS, infra/tipjar-worker/src/access.js
 #   stash_signin lasts 30 minutes         SIGNIN_SECONDS, web/worker/session.js
+#   Stash Bot's summary, what's in it     ListeningSummary.kt, core/data; the request, PlaylistRequest in MadeForYouClient.kt
+#   its last 6 playlists, 50 songs of one RECENT_PLAYLISTS in SavedPlaylists.kt; AROUND_SONGS in MadeForYouViewModel.kt
+#   what its server counts, by the week   meterFor and addressKey, infra/ai-playlists/src/index.js (nothing deletes ai_usage)
+#   AI requests deleted within 30 days    Anthropic's own terms for its API, read on 2026-12-24: check them again on a change
+#   a supporter's 6-digit code, 10 min    infra/tipjar-worker/README.md, "Supporter claim"
 #   cloud check twice a day (app)         CloudScanWorker 12 h, data/cloud/.../scan/CloudScanWorker.kt
 #   cloud check at most every 3 h (web)   scanIfDue, the web player's src/lib/cloud/service.ts
 #
@@ -52,7 +57,15 @@ Stash isn't a two-service app. This is everything the official release APK can r
 - **`m.youtube.com`**: the YouTube sign-in window.
 - **`*.googlevideo.com`**: YouTube's audio CDN. The URL comes back in the player response, so no hostname for it ships in the app.
 - **Google OAuth** (`oauth2.googleapis.com`): only if you use the YouTube device-code sign-in.
-- **What the sign-in windows load**: the Spotify, YouTube and Discord sign-in windows show those services' own web pages, and the pages load what they need from other hosts, such as Spotify's `accounts.scdn.co`, Google reCAPTCHA (`www.google.com`, `www.gstatic.com`), Google's sign-in pages, and Discord's image CDN and CAPTCHA. Stash itself never calls those hosts; the pages do.
+- **What the sign-in windows load**: the Spotify, YouTube, SoundCloud and Discord sign-in windows show those services' own web pages, and the pages load what they need from other hosts, such as Spotify's `accounts.scdn.co`, Google reCAPTCHA (`www.google.com`, `www.gstatic.com`), Google's sign-in pages, and Discord's image CDN and CAPTCHA. Stash itself never calls those hosts; the pages do.
+
+### SoundCloud
+
+Only once you connect SoundCloud in Settings › Accounts, open a SoundCloud link in Stash, or play or download a song that came from there.
+
+- **SoundCloud** (`api-v2.`, `api-auth.` and `secure.soundcloud.com`, `soundcloud.com`, and `on.soundcloud.com` for short links): sign-in, and reading your likes, your playlists and the mixes SoundCloud makes for you at each sync. It's also asked for the songs behind a link, and for a song's audio when you play or download it, so SoundCloud learns which of its songs you play. Stash only reads: it never likes, follows or posts anything there.
+- **With or without signing in**: if you sign in, Stash keeps SoundCloud's login, encrypted like the others, and sends it only to SoundCloud, also through yt-dlp when a song downloads. If you use a public profile instead, there's no login; Stash keeps the profile's id, name and picture address. Links work without either. Before its first request, Stash loads SoundCloud's home page to read the key its own web player uses.
+- **SoundCloud's audio and image hosts** (`*.sndcdn.com`, `playback.media-streaming.soundcloud.cloud`): the audio itself, and covers. They see your IP address and which file you're getting.
 
 ### Lossless and fallback audio
 
@@ -87,8 +100,9 @@ LRCLIB, iTunes Search, paxsenix, the Spicy Lyrics proxy, lrc.red and Binimum see
 
 - **Last.fm** (`ws.audioscrobbler.com`, and `www.last.fm` for its sign-in page): scrobbling, only if you connect your account, and loved tracks if you also turn on mirroring likes to Last.fm. Official release builds also look things up on Last.fm without needing an account: artist bios on artist pages, missing album art, genre tags for your downloads, and the similar artists, songs and genres behind radios and Stash Mixes (see [What runs without being asked](#what-runs-without-being-asked)). Those lookups go through `stash-lastfm-proxy.rawnaldclark.workers.dev`, a caching Worker the project runs. It sees the artist or song being looked up, never your account, and keeps only Last.fm's answers, for up to 14 days. If the proxy fails, Stash asks Last.fm directly. With your account connected and Stash Mixes on, Stash also reads your top artists and songs, and looks up your downloaded songs under your username, straight from Last.fm.
 - **ListenBrainz** (`api.listenbrainz.org`): optional scrobbling, only if you connect it. While it's connected, Settings › Accounts also reads the Weekly Jams and Weekly Exploration playlists ListenBrainz made for you, and opening a ListenBrainz playlist link reads its songs.
-- **Cover Art Archive** (`coverartarchive.org`): covers of the songs in a ListenBrainz playlist you open or add.
-- **MusicBrainz** (`musicbrainz.org`): artist metadata.
+- **Cover Art Archive** (`coverartarchive.org`, which hands over to `archive.org`): covers of the songs in a ListenBrainz playlist you open or add, and the back cover and inside pages of the album that's playing.
+- **MusicBrainz** (`musicbrainz.org`): artist details, and finding the album that's playing, by its artist and title or the song's ISRC, so its back cover can be looked up.
+- **Discogs** (`api.discogs.com`, `i.discogs.com`): back covers and inside pages the Cover Art Archive doesn't have. It's asked by album id, and gets nothing else about you. On by default; turn off "Discogs art" in Settings › Appearance to stop it.
 
 ### Discord
 
@@ -109,6 +123,24 @@ These features use a Worker the project runs. It answers at `stashfm.app`, the d
 - **What an account adds** to that Worker: your Stash name; a hash of a proof your device makes from your password, and one from your recovery code; your account's key, sealed on your device with each of them; a few values your devices need to sign in, none of them secret; your answer to "Share my listening"; and when the account was made, last seen and last given a new password. Your password and your recovery code never leave your device, and none of this opens your library. That's also why the project can't reset a password. Someone who stole this data could still try to guess a short password, so pick a long one. Wrong sign-ins are counted under a scrambled form of the network's address (a keyed hash) until 15 minutes after the last one. Deleting your account deletes its library from the Worker too, and only the name is held, for 30 days, so nobody else can take it. An account nobody opens for about 4 months is deleted the same way.
 - **"Share my listening"** is a choice you make with the account, and you can change it any time. The Worker stores your answer, when you gave it and which wording you saw. Nothing else is sent because of it today, whichever you pick.
 
+### Playing on a speaker or another device
+
+- **Google Cast**: only once you open the speaker list in Now Playing. Until then Stash only checks whether your phone has Google Play services, to show the cast icon. Opening the list starts Google's Cast library (part of Play services: Google's code, not Stash's), which looks for speakers on your Wi-Fi; until Stash is closed, it may look again now and then while Stash is open. Connecting to a speaker goes through it too, and the speaker loads Google's media receiver app from Google.
+- **What the speaker gets**: the song's title, artist, album and cover. A cover from the web goes as its link, which the speaker loads itself. The audio, and covers stored on your phone, come from your phone: while casting, Stash runs a small web server on your local network, at an address that can't be guessed, and stops it when you stop casting. Like casting from any app on a home network, that connection isn't encrypted. Streamed songs are fetched by your phone, from the same hosts as normal playback.
+- **A linked browser or computer**, when you pick one under Play on: your phone sends it the songs, and play, pause and skip, through `sync.stashfm.app` (above). They're end-to-end encrypted, and that Worker passes them on without storing them.
+
+### Stash Bot
+
+Only when you open Stash Bot. It makes playlists with an AI service, Anthropic's Claude, so it's the one feature that sends something about your listening to an AI.
+
+- **When**: opening Stash Bot asks its server how many playlists you have left, with a random id or a supporter's pass, and nothing else about you. Before your first playlist, Stash shows a note on what leaves your phone. What you type and your listening are sent only after that, each time you ask for a playlist or a change to one.
+- **Stash Bot's server** (`playlists.stashfm.app`, a Worker the project runs): it gets your request from the app and passes it on to Anthropic (`api.anthropic.com`), without your IP address or an id.
+- **What a request holds**: what you type; how many songs you want and how new they should be; the artists and playlists you pick to build around, with each playlist's name and up to 50 of its songs; and the names, notes and up to 150 songs of the last 6 playlists it made for you, so a new one isn't the same again. For a change, also the playlist as it is and the songs you took out.
+- **The summary of your listening** that goes with it: how many songs, likes and plays you have and since when, your top genres, the artists and songs you play most, the songs you played or liked lately, liked songs you haven't played in a while or ever, artists you've stopped playing, what you skip early, and which artists you play at which time of day. It's names, counts and how long ago, for about 300 songs at most. Any song in your library can be in it, by title and artist, also one from your own files or cloud storage. Your name, accounts, logins, files and location are never in it.
+- **What the server keeps**: none of your request and none of the playlist, not even in a log. It counts how many playlists were made and what they cost: per week under a random id your phone made for this alone or, for supporters, per month under an id made from a hash of your Ko-fi email. For everyone else it also counts per week how many came from your connection, under a hash of its IP address that changes every week. Nothing deletes these counts yet.
+- **What Anthropic keeps**: that's up to Anthropic. Its terms for services like this one say that it deletes requests and answers within 30 days, or later when its safety rules or the law ask for it, and that it doesn't train its models on them by default.
+- **On your phone**: the playlist, what you asked for and Stash Bot's notes stay in the app, so you can open the playlist again. To check that new songs are real, Stash looks up the artists and songs Stash Bot suggests on Last.fm, through the proxy described above.
+
 ### Cloud storage hosts
 
 Only after you connect a provider, and only in builds and on the web player where that provider is turned on. What each one is asked for and what it's sent is under [Your cloud storage](#cloud-storage).
@@ -121,11 +153,12 @@ Only after you connect a provider, and only in builds and on the web player wher
 
 - **GitHub** (`api.github.com`): the update checks, for Stash itself and for yt-dlp's nightly builds, at every cold start and daily.
 - **GitHub release downloads** (`github.com`, `release-assets.githubusercontent.com`): a newer yt-dlp nightly build when there is one, and a helper script yt-dlp needs for YouTube playback. These are fetched whether or not you use streaming.
-- **`stash-tipjar.rawnaldclark.workers.dev`**: the public supporters list behind the supporter pill on Home. Fetch only; it's told nothing about you.
+- **`stash-tipjar.rawnaldclark.workers.dev`**: the public supporters list behind the supporter pill on Home. Fetching the list tells it nothing about you. If you tap that you already support Stash, the app sends it your Ko-fi email, then the 6-digit code it emails you, and gets back a supporter code with nothing about you in it. The 6-digit code works for 10 minutes and is deleted within a day. Which supporter code belongs to which email is kept for good. Both are kept only as keyed hashes. A supporter's app also sends that supporter code here when you open Stash Bot, for a pass that lasts as long as your support covers.
 
 ### Album art
 
-- **Album art and artist photos** load straight from the service they come from: Spotify (`i.scdn.co`, `mosaic.scdn.co`, and `*.spotifycdn.com` hosts such as `pickasso.spotifycdn.com` for its mixes), YouTube (`i.ytimg.com`, `lh3.googleusercontent.com`, `yt3.googleusercontent.com`, `yt3.ggpht.com`), Last.fm (`lastfm.freetls.fastly.net`, `lastfm-img.freetls.fastly.net`), Qobuz (`static.qobuz.com`) and JioSaavn (`c.saavncdn.com`). A short song link can also bring a cover from Deezer (`cdn-images.dzcdn.net`, `e-cdns-images.dzcdn.net`). A playlist cover loads from whatever image address its service hands back. Each image host sees your IP address, as with any image on the web.
+- **Album art and artist photos** load straight from the service they come from: Spotify (`i.scdn.co`, `mosaic.scdn.co`, and `*.spotifycdn.com` hosts such as `pickasso.spotifycdn.com` for its mixes), YouTube (`i.ytimg.com`, `lh3.googleusercontent.com`, `yt3.googleusercontent.com`, `yt3.ggpht.com`), Last.fm (`lastfm.freetls.fastly.net`, `lastfm-img.freetls.fastly.net`), Qobuz (`static.qobuz.com`), SoundCloud (`*.sndcdn.com`) and JioSaavn (`c.saavncdn.com`). A short song link can also bring a cover from Deezer (`cdn-images.dzcdn.net`, `e-cdns-images.dzcdn.net`). A playlist cover loads from whatever image address its service hands back. Each image host sees your IP address, as with any image on the web.
+- **Covers in Your record** (`api.deezer.com`, then `itunes.apple.com`): the plays you import have no covers, so Your record and its card on Home look them up by artist and album or song name, first at Deezer, then at Apple. The images come from `*.dzcdn.net` and `*.mzstatic.com`.
 
 <div id="cloud-storage"></div>
 
@@ -195,6 +228,8 @@ Some of the requests above happen without you tapping anything. These are all of
 - Once after each app update, with a connection: album art for downloaded songs whose files don't carry their tags yet, from the hosts listed under Album art.
 - Twice a day, while you have cloud storage connected: a check of your picked folders or songs for changes, with that provider only (see [Your cloud storage](#cloud-storage)).
 
+**While a song plays and Stash is on screen**: its lyrics, from the hosts listed under Lyrics, and the back cover and inside pages of its album and the next one, from MusicBrainz, the Cover Art Archive and Discogs. Data saver holds the covers back on mobile data.
+
 **While Stash Mixes is on**, which is the default (turn it off with "Stash Mixes (beta)" in Settings › Library & Storage):
 
 - At each launch and daily: the artists and songs you've played most in the last day or two, your longer-term top artists and songs, and your top genres go to Last.fm's similar-artist, similar-song and genre lookups, through the proxy.
@@ -206,7 +241,7 @@ Some of the requests above happen without you tapping anything. These are all of
 
 - With Download on, after downloads finish: a pass that looks for FLAC copies of downloaded songs that came in lossy, through your Qobuz account if you connected one, then Tidal.
 
-**Only if you turn it on**: Auto-sync, which syncs your library on the days and at the time you pick; and scrobbling, likes mirroring, YouTube Music history, Discord Rich Presence, cloud storage, and a Stash account or linked devices, as described above.
+**Only if you turn it on**: Auto-sync, which syncs your library on the days and at the time you pick; and scrobbling, likes mirroring, YouTube Music history, Discord Rich Presence, SoundCloud, casting, Stash Bot, cloud storage, and a Stash account or linked devices, as described above.
 
 Opening Home also loads the Qobuz rows, unless you've turned them off, and the supporters list.
 

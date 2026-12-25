@@ -33,7 +33,9 @@ No. Everyone can make 7 playlists a week. Until January 1, 2027, there's no limi
 
 ## What does Stash Bot send away?
 
-What you type, and a short summary of your listening: what you play most, and what you liked, skipped and played lately. That goes to an AI service, Anthropic's Claude, to make the playlist. Stash shows you the full list before your first one, sends nothing before that, and keeps none of it afterwards.
+What you type, and a short summary of your listening: what you play most, when you listen, and what you liked, skipped and played lately. If you build around a playlist, its name and songs go too, and so do the last few playlists Stash Bot made for you.
+
+That goes through our server to an AI service, Anthropic's Claude, to make the playlist. Stash explains this before your first one, and sends Stash Bot nothing about your listening before that. Our server keeps none of it, only a count of playlists. Anthropic says it deletes such requests within 30 days, with a few exceptions. The [privacy page](/privacy) has the full list.
 
 ## Stash Bot says there isn't enough listening yet
 
