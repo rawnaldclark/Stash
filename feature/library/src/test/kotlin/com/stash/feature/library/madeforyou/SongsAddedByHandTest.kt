@@ -26,13 +26,16 @@ import com.stash.core.data.sync.DownloadJobRegistry
 import com.stash.core.model.MusicSource
 import io.mockk.coEvery
 import io.mockk.mockk
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
@@ -65,8 +68,11 @@ class SongsAddedByHandTest {
     /** Held back until completed, for what happens while a change is being made. */
     private var making: CompletableDeferred<Unit> = CompletableDeferred(Unit)
 
+    /** One thread, as the app's main one: a tap is handled once what was running there has ended, never in the middle of it. */
+    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+
     @Before fun setUp() = runBlocking {
-        Dispatchers.setMain(Dispatchers.Unconfined)
+        Dispatchers.setMain(main)
         library = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), StashDatabase::class.java).allowMainThreadQueries().build()
         for (n in 1..9) {
             library.trackDao().insert(TrackEntity(title = "Rain $n", artist = "Artist", canonicalTitle = "rain $n", canonicalArtist = "artist", isStreamable = true))
@@ -89,9 +95,10 @@ class SongsAddedByHandTest {
     @After fun tearDown() {
         library.close()
         Dispatchers.resetMain()
+        main.close()
     }
 
-    private fun page(): MadeForYouViewModel {
+    private suspend fun page(): MadeForYouViewModel = withContext(Dispatchers.Main) {
         val client = mockk<MadeForYouClient> {
             coEvery { allowance() } returns Answer.Unreachable
             coEvery { playlist(capture(asked), any()) } coAnswers {
@@ -99,7 +106,7 @@ class SongsAddedByHandTest {
                 Answer.Ok(PlaylistAnswer(name = "Another name", did = "Done", songs = answer.map { WireSong(it, "Artist", fromLibrary = true) }))
             }
         }
-        return MadeForYouViewModel(
+        MadeForYouViewModel(
             made = MadeForYou(client, library.trackDao(), library.playlistDao(), mockk(relaxed = true), music),
             // Enough listening to ask for a change; the summary itself is not looked at here.
             summary = ListeningSummary(library.listeningSummaryDao()),
@@ -116,11 +123,12 @@ class SongsAddedByHandTest {
     private suspend fun MadeForYouViewModel.until(condition: (MadeForYouUiState) -> Boolean) = withTimeout(60_000L) { state.first(condition) }
     private suspend fun MadeForYouViewModel.opened() = also { it.until { s -> s.stage == Stage.Result && s.version != null && s.free } }
     private fun MadeForYouViewModel.shown(): List<String> = state.value.version!!.picks.map { it.title }
+    private suspend fun MadeForYouViewModel.tap(what: MadeForYouViewModel.() -> Unit) = withContext(Dispatchers.Main) { what() }
     private suspend fun MadeForYouViewModel.changed(to: List<String>) {
         answer = to
-        change("Another order")
+        tap { change("Another order") }
         until { !it.changing && it.making.ready && it.saved && !it.saving }
-        openPlaylist()
+        tap { openPlaylist() }
     }
     private suspend fun MadeForYouViewModel.saved() = until { it.saved && !it.saving }
 
@@ -137,7 +145,7 @@ class SongsAddedByHandTest {
         assertThat(asked.first().prior.map { it.title to it.fromLibrary }).contains("Rain 5" to true)
         assertThat(inLibrary()).containsExactly("Rain 3", "Rain 1", "Rain 2", "Rain 5").inOrder()
 
-        page.undo()
+        page.tap { undo() }
         page.saved()
         assertThat(inLibrary()).containsExactly("Rain 1", "Rain 2", "Rain 3", "Rain 5").inOrder()
         assertThat(page().opened().shown()).containsExactly("Rain 1", "Rain 2", "Rain 3", "Rain 5").inOrder()
@@ -146,7 +154,7 @@ class SongsAddedByHandTest {
     @Test fun `one put in while the page is open stays through a song taken out, a change and an undo`() = runBlocking<Unit> {
         val page = page().opened()
         putIn(5)
-        page.drop(page.state.value.version!!.picks.first())
+        page.tap { drop(state.value.version!!.picks.first()) }
         page.saved()
         assertThat(page.shown()).containsExactly("Rain 2", "Rain 3", "Rain 5").inOrder()
         assertThat(inLibrary()).containsExactly("Rain 2", "Rain 3", "Rain 5").inOrder()
@@ -158,7 +166,7 @@ class SongsAddedByHandTest {
 
         // Put in after the change: the undo goes back to the songs before it, and keeps this one.
         putIn(7)
-        page.undo()
+        page.tap { undo() }
         page.saved()
         assertThat(inLibrary()).containsExactly("Rain 2", "Rain 3", "Rain 5", "Rain 6", "Rain 7").inOrder()
         assertThat(page.shown()).isEqualTo(inLibrary())
@@ -168,20 +176,20 @@ class SongsAddedByHandTest {
         making = CompletableDeferred()
         val page = page().opened()
         answer = listOf("Rain 3", "Rain 2", "Rain 1")
-        page.change("Another order")
+        page.tap { change("Another order") }
         page.until { it.stage == Stage.Building }
         putIn(5)
         making.complete(Unit)
         page.until { !it.changing && it.making.ready && it.saved && !it.saving }
         assertThat(inLibrary()).containsExactly("Rain 3", "Rain 2", "Rain 1", "Rain 5").inOrder()
-        page.undo()
+        page.tap { undo() }
         page.saved()
         assertThat(inLibrary()).containsExactly("Rain 1", "Rain 2", "Rain 3", "Rain 5").inOrder()
     }
 
     @Test fun `a song taken out on the page stays out, until it is put in again by hand`() = runBlocking<Unit> {
         val page = page().opened()
-        page.drop(page.state.value.version!!.picks.first())
+        page.tap { drop(state.value.version!!.picks.first()) }
         page.saved()
         page.changed(listOf("Rain 1", "Rain 3", "Rain 2"))
         assertThat(asked.first().removed.map { it.title }).containsExactly("Rain 1")
@@ -199,7 +207,7 @@ class SongsAddedByHandTest {
         music.addTracksToPlaylist(listOf(1L, 3L), 1L)
         val page = page().opened()
         assertThat(page.shown()).containsExactly("Rain 1", "Rain 3").inOrder()
-        page.drop(page.state.value.version!!.picks.first())
+        page.tap { drop(state.value.version!!.picks.first()) }
         page.saved()
         assertThat(inLibrary()).containsExactly("Rain 3")
     }
