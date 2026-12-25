@@ -39,6 +39,8 @@ If you keep high-quality files in the cloud, turn on **Settings › Audio & Qual
 
 No. Your sign-in and your files go straight between your phone and the cloud provider. No Stash server is in between.
 
+Only a song's title and artist are used like any other song's, for example to find its lyrics, or to scrobble it if you've turned that on. The [privacy page](/privacy#what-else-uses-a-songs-title-and-artist) has the full list.
+
 ## Do NAS, Plex, Jellyfin or Subsonic servers work?
 
 Not directly. You can play such files if the server's app also puts them in a folder on your phone, or in one of the three clouds above. An [add-on](/wiki/add-ons) someone else makes could also fill that gap.

@@ -10,7 +10,9 @@ related: [accounts, stash-account, support]
 
 ## Does Stash track me?
 
-No. The app has no analytics, no ads and no third-party crash reports. Your library and your listening history stay on your phone unless you choose to share or sync them.
+No. The app has no analytics, no ads and no third-party crash reports. Your library and your listening history are kept on your phone.
+
+To find music, lyrics and new songs for your mixes, Stash asks other services about artists and songs. Scrobbling, Stash Bot and a Stash account send more, and only when you use them.
 
 The [privacy page](/privacy) lists every service the app can reach, what each one is sent, and why.
 
@@ -20,7 +22,7 @@ On your phone, encrypted. Each one is only ever sent back to the service it belo
 
 ## Can you see what I listen to?
 
-Not by default. Some parts of Stash need a server of ours for a moment, such as shared links, Listen Together and finding some of the songs. Those see what they need to do the job, and the privacy page says how long it's kept. With a [Stash account](/wiki/stash-account), your library is encrypted before it leaves your device, and you decide whether to share your plays.
+Not by default. Some parts of Stash need a server of ours for a moment, such as shared links, Listen Together, your mixes and finding some of the songs. Those see what they need to do the job, and the privacy page says how long it's kept. With a [Stash account](/wiki/stash-account), your library is encrypted before it leaves your device, and you decide whether to share your plays.
 
 ## Is the app safe to install?
 

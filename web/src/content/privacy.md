@@ -166,7 +166,7 @@ Only after you connect a provider, and only in builds and on the web player wher
 
 You can play music you keep in your own Dropbox, OneDrive or Google Drive, in the Android app (Settings › Accounts) and in the web player at `play.stashfm.app` (Settings › Cloud storage). Each provider appears only in builds where it's turned on, and nothing is contacted until you connect it.
 
-Your browser or phone talks to the provider directly. Your sign-in, your file list, tags, covers and the audio go straight between the provider and you, and no Stash server, the web player's own included, ever sees a token, a file name or a byte of audio.
+Your browser or phone talks to the provider directly. Your sign-in, your file list, tags, covers and the audio go straight between the provider and you, and no Stash server, the web player's own included, ever sees a token, a file name or a byte of audio. What your songs are called is used like any other song's: see [What else uses a song's title and artist](#what-else-uses-a-songs-title-and-artist).
 
 ### What each provider is asked for
 
@@ -197,7 +197,15 @@ The app checks your picked folders and songs for changes about twice a day, and 
 
 All of this stays on your phone or in your browser. In the app, the sign-in tokens are stored encrypted with Google's [Tink](https://developers.google.com/tink), keyed in Android's hardware-backed Keystore, and are sent only to the provider they came from. In the web player, the tokens, the song list and the covers are kept in that browser's IndexedDB, for stashfm.app only. Google Drive songs in the web player play through the player's own service worker, which runs in your browser and adds your Google token to the request to Google; it keeps nothing.
 
-Data from your cloud storage is never sent to Stash's servers or to anyone else, never used for advertising, never sold, never used to train AI or machine-learning models, and no person reads it. Stash has no server-side copy to share.
+Your files, their names and your sign-in are never sent to Stash's servers or to anyone but the provider. Stash never uses data from your cloud storage for advertising, never sells it, never trains AI or machine-learning models with it, and no person reads it.
+
+### What else uses a song's title and artist
+
+Once a cloud song is in your library, Stash uses its title, artist and album the way it does for every other song, each time for something you see in the app. Your files and your account with the provider are never part of it.
+
+- **Without asking**: they go to the services under [Lyrics](#lyrics), to find its words, and to the ones that supply covers and artist photos. While Stash Mixes is on, they also go to Last.fm, through the project's proxy, to find similar music.
+- **Only if you use it**: scrobbling and Discord show what you play, Stash Bot can include your cloud songs in the summary of your listening, and a mix, a post or a Listen Together session shows the songs you put in it. With a Stash account they're in your library on the sync Worker, end-to-end encrypted.
+- **Never**: a cloud song isn't looked up at Qobuz or the project's Tidal relay, and it's never swapped for a copy from somewhere else.
 
 ### Disconnecting and revoking access
 
