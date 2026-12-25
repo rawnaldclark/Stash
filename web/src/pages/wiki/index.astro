@@ -8,7 +8,7 @@ import Icon from '../../components/Icon.astro';
 import RecordDisc from '../../components/RecordDisc.astro';
 import WikiEnd from '../../components/wiki/WikiEnd.astro';
 import WikiSearch from '../../components/wiki/WikiSearch.astro';
-import { menuName, pageUrl, POPULAR, wikiMenu } from '../../data/wiki';
+import { menuName, onlyIf, pageUrl, POPULAR, wikiMenu } from '../../data/wiki';
 
 const menu = await wikiMenu();
 ---
@@ -42,7 +42,7 @@ const menu = await wikiMenu();
               <p>{group.about}</p>
               <ul role="list">
                 {group.pages.map((page) => (
-                  <li>
+                  <li data-if={onlyIf(page)}>
                     <a href={pageUrl(page)}>
                       {menuName(page)}
                       <Icon name="arrow-forward" size="18px" />

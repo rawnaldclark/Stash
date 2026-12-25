@@ -3,7 +3,7 @@ title: Lossless and sound quality
 description: How lossless works in Stash, the daily allowance, and what to do when songs wait or play in a lower quality.
 group: listen
 order: 3
-draft: true
+signedIn: true
 words: [flac, hi-res, hires, 24-bit, 192, 96, cd, lossless, tidal, qobuz, aac, opus, 320, kbps, bitrate, via yt, waiting for lossless, allowance, limit, 300, supporter, unlimited, quality, vpn, region]
 related: [sound, downloads, add-ons, support]
 ---

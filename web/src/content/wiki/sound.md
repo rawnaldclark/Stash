@@ -4,7 +4,7 @@ description: The equalizer, crossfade, even volume, USB DACs, tuning, and what t
 group: listen
 order: 2
 words: [eq, equaliser, bass, treble, crossfade, gapless, normalize, replaygain, volume, loud, quiet, dac, usb, bit-perfect, hi-res output, resample, 48khz, bluetooth, ldac, 432, tuning, pitch, headphones, loudness]
-related: [player, play-on, fix]
+related: [lossless, player, play-on, fix]
 ---
 
 ## Use the equalizer

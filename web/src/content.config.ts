@@ -26,6 +26,8 @@ const wiki = defineCollection({
     related: z.array(z.string()).default([]),
     /** Written, but left out of the site. `WIKI_DRAFTS=1 npm run build` and `npm run dev` show it, marked as a draft. */
     draft: z.boolean().default(false),
+    /** Only for visitors signed in to the site: nobody else can open it, find it, or see a link to it (web/README.md, "The wiki"). */
+    signedIn: z.boolean().default(false),
   }),
 });
 

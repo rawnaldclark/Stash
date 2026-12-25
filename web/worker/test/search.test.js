@@ -93,8 +93,8 @@ test("the questions people ask most lead to their answers in the real wiki", { s
  * say that a link had stopped working, so this follows every one of them through the build.
  */
 test("every link inside the wiki, and every link to it, goes somewhere", { skip }, () => {
-    const files = [...readdirSync(DIST).filter((name) => name.endsWith(".html")), ...["wiki", "gate"].flatMap((folder) => readdirSync(new URL(`${folder}/`, DIST)).filter((name) => name.endsWith(".html")).map((name) => `${folder}/${name}`))];
-    const pages = new Map(files.map((name) => [`/${name.replace(/(^index)?\.html$/, "")}`, readFileSync(new URL(name, DIST), "utf8")]));
+    const files = [...readdirSync(DIST).filter((name) => name.endsWith(".html")), ...["wiki", "gate", "gate/wiki"].flatMap((folder) => readdirSync(new URL(`${folder}/`, DIST)).filter((name) => name.endsWith(".html")).map((name) => `${folder}/${name}`))];
+    const pages = new Map(files.map((name) => [`/${name.replace(/(^index)?\.html$/, "").replace(/^gate\/wiki\//, "wiki/")}`, readFileSync(new URL(name, DIST), "utf8")]));
     const ids = new Map([...pages].map(([path, html]) => [path, new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]))]));
     const served = new Set(["/access", "/request", "/player", "/admin", "/search", "/signout"]);
     const problems = [];
@@ -127,6 +127,12 @@ test("a wiki page only suggests pages that exist", () => {
     for (const [id, yaml] of front) {
         const related = /^related: \[(.*)\]$/m.exec(yaml)?.[1].split(",").map((s) => s.trim()).filter(Boolean) ?? [];
         for (const other of related) assert.ok(ids.has(other) && other !== id, `${id} suggests ${other}`);
+    }
+    // The Worker takes links to a signed-in visitors' page out of the lists, not out of a sentence.
+    const kept = front.filter(([, yaml]) => /^signedIn: true$/m.test(yaml)).map(([id]) => id);
+    for (const [id] of front) {
+        if (kept.includes(id)) continue;
+        for (const other of kept) assert.ok(!readFileSync(new URL(`${id}.md`, folder), "utf8").includes(`/wiki/${other}`), `${id} links to ${other}, which is for signed-in visitors only`);
     }
     const places = front.map(([, yaml]) => `${/^group: (.*)$/m.exec(yaml)[1]} ${/^order: (.*)$/m.exec(yaml)[1]}`);
     assert.equal(new Set(places).size, places.length, "two pages in the same place in the menu");

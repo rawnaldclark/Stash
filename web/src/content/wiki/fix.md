@@ -4,7 +4,7 @@ description: Quick fixes for songs that won't play, syncs that stop, crashes, ba
 group: help
 order: 1
 words: [troubleshooting, error, broken, not working, crash, freeze, slow, battery, drain, background, vpn, stuck, loading, skips, stops, notification, covers missing, samsung, xiaomi, huawei, oneplus]
-related: [support, online-offline, downloads]
+related: [support, online-offline, downloads, lossless]
 ---
 
 Most problems go away with one of these three, so try them first:

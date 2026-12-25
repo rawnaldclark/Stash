@@ -130,7 +130,8 @@ test("the built gate pages have every blank the Worker fills, and no scripts", {
         for (const m of markers) assert.ok(html.includes(m), `${file} is missing ${m}`);
         assert.doesNotMatch(html, /<script(?![^>]*type="application\/ld\+json")/i, `${file} has a script`);
     }
-    const gate = readdirSync(new URL("gate/", DIST)).sort();
+    // The wiki's pages for signed-in visitors, and the list their searches use, have tests of their own (wiki.test.js).
+    const gate = readdirSync(new URL("gate/", DIST)).filter((name) => !["wiki", "wiki-index.json"].includes(name)).sort();
     assert.deepEqual(gate, Object.keys(expect).filter((f) => f.startsWith("gate/")).map((f) => f.slice(5)).sort(), "a gate page with no test");
     for (const file of gate.filter((f) => f !== "front.html")) assert.match(page(`gate/${file}`), /<meta name="robots" content="noindex"/, file);
     assert.doesNotMatch(page("sitemap-0.xml"), /gate/);
@@ -171,8 +172,8 @@ test("every Worker route is in run_worker_first, and the public files aren't", (
     const patterns = config.assets.run_worker_first;
     const glob = (p) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
     const runsWorker = (path) => patterns.some((p) => !p.startsWith("!") && glob(p).test(path)) && !patterns.some((p) => p.startsWith("!") && glob(p.slice(1)).test(path));
-    for (const path of ["/", "/access", "/access/verify", "/request", "/signout", "/admin", "/player", "/goal.json", "/search", "/gate/front", "/404", "/a-page-added-later"]) assert.ok(runsWorker(path), path);
-    for (const path of ["/_astro/x.css", "/favicon.ico", "/robots.txt", "/ads.txt", "/sitemap-index.xml", "/privacy", "/wiki", "/wiki/sync", "/wiki/search-index.json", "/social-preview.jpg", socialImage()]) assert.ok(!runsWorker(path), path);
+    for (const path of ["/", "/access", "/access/verify", "/request", "/signout", "/admin", "/player", "/goal.json", "/search", "/wiki", "/wiki/sync", "/wiki/search-index.json", "/gate/front", "/404", "/a-page-added-later"]) assert.ok(runsWorker(path), path);
+    for (const path of ["/_astro/x.css", "/favicon.ico", "/robots.txt", "/ads.txt", "/sitemap-index.xml", "/privacy", "/social-preview.jpg", socialImage()]) assert.ok(!runsWorker(path), path);
     assert.equal(config.main, "worker/index.js");
     assert.equal(config.assets.binding, "ASSETS");
     // Least privilege: the early-access namespace only, never the tip jar's STASH_KV (the app's supporters list, the relay config).

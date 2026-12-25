@@ -4,7 +4,7 @@ description: Add more places for songs and lyrics, set the order they're asked i
 group: listen
 order: 5
 words: [addon, plugin, extension, source, mornye, repository, link, order, sources, custom server, spotiflac, install extension, verify]
-related: [search, privacy-safety, desktop]
+related: [lossless, search, privacy-safety, desktop]
 ---
 
 Stash asks a list of sources for each song, from top to bottom, and plays the first one that has it. In **Settings › Add-ons** you can see that list, change it, and add to it.

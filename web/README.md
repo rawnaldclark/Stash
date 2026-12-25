@@ -83,7 +83,7 @@ web/
     │   ├── gate/           The early-access pages' frame, the record in its browser window (Spinning), close-ups of the
     │   │                   player (CloseUp), goal bar, donate links and code box
     │   ├── home/           One component per home-page section, in page order
-    │   └── wiki/           The wiki's menu, search box and page end
+    │   └── wiki/           The wiki's menu, search box, article and page end
     ├── content.config.ts   What a wiki page's front matter holds
     ├── content/
     │   ├── privacy.md      The words on /privacy
@@ -91,7 +91,7 @@ web/
     ├── data/               Links and site facts (site.ts), screenshots and alt text (screenshots.ts), the wiki's menu (wiki.ts)
     ├── layouts/            BaseLayout.astro: <head>, meta tags, header and footer
     ├── pages/              One file per page: index, privacy, 404
-    │   ├── gate/           Pages the Worker fills in and serves (never at /gate/...): early access, the wiki's search results
+    │   ├── gate/           Pages the Worker fills in and serves (never at /gate/...): early access, the wiki's search results, wiki pages for signed-in visitors
     │   └── wiki/           /wiki, /wiki/<page>, /wiki/all, and the list the search reads
     └── styles/             tokens.css (design tokens) and global.css (reset and shared classes)
 ```
@@ -218,12 +218,18 @@ related: [accounts, playlists]
 **Keep a page back.** `draft: true` leaves it out of the site, the menu and the search. `npm run dev` shows drafts, and
 so does `WIKI_DRAFTS=1 npm run build`. Never deploy that build. A link from another page to a draft fails the tests.
 
+**Keep a page for signed-in visitors.** `signedIn: true` does that, as the home page does with its lossless section. The
+page has the same kind of address, but only someone signed in can open it; for anyone else it's a 404, and the menu, the
+lists, "Read next" and the search never mention it. To lead people to it, put it in another page's `related`, not in its
+words. The file itself is in this public repo, like everything else here.
+
 **After a release.** Change the pages the release touches, then the version and date in `CHECKED` (`src/data/wiki.ts`),
 which every page shows at its end. Use the app's own words for its buttons and settings, in bold, with `›` between steps:
 **Settings › Audio & Quality › Equalizer**. When the wiki and the app disagree, the app is right.
 
 **The search** has no script: the form asks `/search`, and the Worker looks through a list the build makes
-(`/wiki/search-index.json`). It stores and logs nothing, and `/wiki/privacy-safety` says so: keep that true. If a common
+(`/wiki/search-index.json`, and `/gate/wiki-index.json` for signed-in visitors). It stores and logs nothing, and
+`/wiki/privacy-safety` says so: keep that true. If a common
 question finds the wrong page, add the word people use to that page's `words`, or to `SAME` in `worker/search.js`, and
 the question to the list in `worker/test/search.test.js`.
 
@@ -294,6 +300,7 @@ in `worker/index.js`.
 | `POST /signout` | Clears the cookie (the button is in the home page's footer) |
 | `GET` and `POST /admin` | Requests, the access list and the goal, behind Cloudflare Access |
 | `GET /player` | Signed in with early access: a 2-minute ticket and a redirect to the web player (below) |
+| `GET /wiki` and `/wiki/*` | The wiki, for everyone. Links to a page marked `signedIn`, and the page itself, only for signed-in visitors ("The wiki", above) |
 | `GET /goal.json` | This month's goal as data, `{ "raised_cents": 16800, "goal_cents": 20000, "month": "2026-11" }`, from the same KV keys as the page's bar. Public (CORS `*`, no cookie), kept 10 minutes at the edge; a 503 nobody caches when KV can't be read. The app's Support card reads it at most once a day (`worker/goal-json.js`) |
 
 Which paths reach the Worker at all is `assets.run_worker_first` in `wrangler.jsonc`. With

@@ -117,8 +117,9 @@ export const PAGES = {
     "/": html('<main id="home">HOME<span data-if="not-open">EARLY ACCESS</span><span data-if="open">OPEN UNTIL <span data-fill="open-until">the end</span></span><a href="#web-player" data-if="signed-out">HERO SIGN IN</a><a href="/player" data-if="signed-in">HERO OPEN PLAYER</a><section id="web-player"><div class="access" data-if="signed-out"><form method="post" action="/access"><input type="hidden" name="signin" value="" data-value="signin"><input name="email"></form><a href="/request">Request access</a></div><div class="access" data-if="signed-in"><a href="/player">Open the player</a></div><div class="goal" data-if="goal" data-astro-cid-x><strong data-goal="raised">$0</strong> of <span data-goal="target">$100</span><div class="track" data-goal="bar" aria-valuenow="0"><span class="fill" data-goal="fill" style="width:0%"></span></div></div></section></main><footer><form class="signout" method="post" action="/signout" data-if="signed-in"><button>Sign out</button></form></footer>'),
     "/privacy": html("<main>PRIVACY</main>"),
     "/link": html("<main>LINK</main>"),
-    "/wiki": html("<main>WIKI</main>"),
-    "/wiki/sync": html("<main>WIKI SYNC</main>"),
+    "/wiki": html('<main>WIKI<ul><li><a href="/wiki/sync">Sync</a></li><li data-if="signed-in"><a href="/wiki/kept">KEPT</a></li></ul></main>'),
+    "/wiki/sync": html('<main>WIKI SYNC<nav><a href="/wiki/kept" data-if="signed-in">KEPT</a><a href="/wiki/fix" data-if="signed-out">FIX</a></nav></main>'),
+    "/gate/wiki/kept": html('<main>WIKI KEPT PAGE</main>'),
     "/404": html("<main>NOT FOUND PAGE</main>"),
     "/gate/wiki-search": html('<main id="wiki-search"><form action="/search"><input type="search" name="q" value="" data-value="q"></form><div data-if="found"><h2><span data-fill="count">Answers</span> for <span data-fill="q">it</span></h2><ol data-html="results"></ol></div><div data-if="nothing">NOTHING FOR <span data-fill="q">it</span></div><div data-if="empty">ASKED MOST</div></main>'),
     "/gate/front": html('<main id="front">FRONT<div class="goal" data-if="goal"><strong data-goal="raised">$0</strong> of <span data-goal="target">$100</span> this month<div class="track" role="progressbar" data-goal="bar" aria-valuenow="0" aria-valuetext="$0 of $100 this month"><span class="fill" data-goal="fill" style="width:0%"></span></div></div><form method="post" action="/access"><input type="hidden" name="next" value="" data-value="next"><input type="hidden" name="signin" value="" data-value="signin"><input name="email"></form></main>'),
@@ -169,6 +170,9 @@ export const WIKI_INDEX = {
     ],
 };
 
+/** The same for /gate/wiki-index.json, the pages only signed-in visitors get. */
+export const WIKI_KEPT_INDEX = { pages: [{ id: "kept", name: "Kept", group: "Listening", words: "", sections: [["The kept page", "", "Only for a playlist xylophone."]] }] };
+
 // The home page as a visitor who isn't signed in sees it: the sign-in form, no button to /player and no Sign out.
 export function assertSignedOutHome(page) {
     assert.match(page, /id="home"/);
@@ -190,8 +194,10 @@ export function fakeAssets(pages = PAGES) {
             const path = new URL(req.url).pathname;
             this.requests.push({ path, headers: Object.fromEntries(req.headers) });
             if (path === "/index.html" || path === "/index") return new Response(null, { status: 307, headers: { Location: "/" } });
+            if (path === "/wiki/sync/" && req.redirect === "manual") return new Response(null, { status: 307, headers: { Location: "/wiki/sync" } });
             if (path === "/privacy.html") return new Response(null, { status: 307, headers: { Location: "/privacy" } });
             if (path === "/wiki/search-index.json") return Response.json(WIKI_INDEX);
+            if (path === "/gate/wiki-index.json") return Response.json(WIKI_KEPT_INDEX);
             if (path === "/sitemap-index.xml") return new Response("<xml/>", { headers: { "content-type": "application/xml", etag: '"x"' } });
             if (Object.prototype.hasOwnProperty.call(pages, path) && path !== "/404") {
                 return new Response(pages[path], { headers: { "content-type": "text/html; charset=utf-8", etag: '"abc"', "cache-control": "public, max-age=0, must-revalidate" } });

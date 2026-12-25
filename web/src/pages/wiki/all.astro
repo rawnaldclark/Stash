@@ -4,7 +4,7 @@ import { render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import WikiEnd from '../../components/wiki/WikiEnd.astro';
 import WikiSearch from '../../components/wiki/WikiSearch.astro';
-import { menuName, pageUrl, wikiMenu } from '../../data/wiki';
+import { menuName, onlyIf, pageUrl, wikiMenu } from '../../data/wiki';
 
 const menu = await Promise.all(
   (await wikiMenu()).map(async (group) => ({
@@ -31,7 +31,7 @@ const menu = await Promise.all(
           </h2>
           <div class="pages">
             {group.pages.map(({ page, headings }) => (
-              <div class="page">
+              <div class="page" data-if={onlyIf(page)}>
                 <h3>
                   <a href={pageUrl(page)}>{menuName(page)}</a>
                 </h3>

@@ -4,7 +4,7 @@ description: Save songs to your phone, watch the queue, and fix downloads that w
 group: music
 order: 6
 words: [download, save, offline, queue, stuck, slow, failed, paused, waiting, wifi, quality, opus, aac, size, format, mp3, clear queue]
-related: [online-offline, storage, fix]
+related: [lossless, online-offline, storage, fix]
 ---
 
 A downloaded song plays with no connection and uses no data.

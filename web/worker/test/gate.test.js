@@ -102,7 +102,6 @@ test("public pages, files, redirects and 404s pass straight through", async () =
     const link = await handle(get("/link"), e);
     assert.equal(link.status, 200);
     assert.match(await link.text(), /LINK/);
-    for (const path of ["/wiki", "/wiki/sync"]) assert.match(await (await handle(get(path), e)).text(), /WIKI/, path);
     assert.equal((await handle(get("/sitemap-index.xml"), e)).status, 200);
     const redirect = await handle(get("/index.html"), e);
     assert.equal(redirect.status, 307);

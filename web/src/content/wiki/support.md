@@ -5,7 +5,7 @@ description: Where to ask, how to report a bug so it gets fixed, and how to supp
 group: help
 order: 4
 words: [contact, discord, github, bug report, issue, diagnostics, donate, ko-fi, paypal, upi, sponsor, translate, weblate, contribute, code, feature request, email]
-related: [fix, not-yet, what-is-stash]
+related: [fix, not-yet, what-is-stash, lossless]
 ---
 
 ## Get help

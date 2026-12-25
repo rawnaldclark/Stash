@@ -1,7 +1,7 @@
 ---
 /** The wiki's menu: the six groups, each folded, with the current page's group open. */
 import Icon from '../Icon.astro';
-import { menuName, pageUrl, wikiMenu } from '../../data/wiki';
+import { menuName, onlyIf, pageUrl, wikiMenu } from '../../data/wiki';
 
 interface Props {
   /** The page it's on: its file name, or nothing on the search page and the list of every question. */
@@ -24,7 +24,7 @@ const menu = await wikiMenu();
           </summary>
           <ul role="list">
             {group.pages.map((page) => (
-              <li>
+              <li data-if={onlyIf(page)}>
                 <a href={pageUrl(page)} aria-current={page.id === current ? 'page' : undefined}>
                   {menuName(page)}
                 </a>

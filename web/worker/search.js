@@ -6,6 +6,8 @@
  *
  *   { pages: [{ id, name, group, words, sections: [[heading, slug, text], ...] }] }
  *
+ * The pages only signed-in visitors get are in a second list, /gate/wiki-index.json, which only their searches look through.
+ *
  * `words` are extra words people use for the page (its front matter); the first section is the page's opening, with
  * no slug. A search gives each section points for each word asked: most in its heading, then in the page's name, then
  * in its extra words, then in its text. A section without some of the words loses that share of its points, and the
@@ -248,24 +250,33 @@ export function resultsHtml({ results, forms }) {
 
 const indexes = new WeakMap();
 
-/** The prepared index, read from the site's files once for as long as this Worker instance lives. */
-export function wikiIndex(env, url) {
-    const kept = indexes.get(env.ASSETS);
-    if (kept) return kept;
+/**
+ * The prepared index, everyone's or a signed-in visitor's, read from the site's files once for as long as this Worker
+ * instance lives.
+ */
+export function wikiIndex(env, url, signedIn = false) {
+    const kept = indexes.get(env.ASSETS) ?? new Map();
+    indexes.set(env.ASSETS, kept);
+    if (kept.has(signedIn)) return kept.get(signedIn);
     const loading = (async () => {
-        const res = await env.ASSETS.fetch(new Request(new URL("/wiki/search-index.json", url.origin)));
-        if (!res.ok) throw new Error(`no wiki search index (${res.status})`);
-        return prepare(await res.json());
+        const lists = await Promise.all(
+            ["/wiki/search-index.json", ...(signedIn ? ["/gate/wiki-index.json"] : [])].map(async (path) => {
+                const res = await env.ASSETS.fetch(new Request(new URL(path, url.origin)));
+                if (!res.ok) throw new Error(`no wiki search index at ${path} (${res.status})`);
+                return (await res.json()).pages;
+            }),
+        );
+        return prepare({ pages: lists.flat() });
     })();
-    indexes.set(env.ASSETS, loading);
-    loading.catch(() => indexes.delete(env.ASSETS));
+    kept.set(signedIn, loading);
+    loading.catch(() => kept.delete(signedIn));
     return loading;
 }
 
 /** What the results page needs for [query] (gatePage's text, html and flags). */
-export async function searchFills(env, url, query) {
+export async function searchFills(env, url, query, signedIn = false) {
     const q = String(query ?? "").trim().slice(0, MAX_QUERY);
-    const found = q ? search(await wikiIndex(env, url), q) : { results: [], forms: [] };
+    const found = q ? search(await wikiIndex(env, url, signedIn), q) : { results: [], forms: [] };
     const count = found.results.length;
     return {
         text: { q, count: `${count === MAX_RESULTS ? "The best " : ""}${count} ${count === 1 ? "answer" : "answers"}` },
