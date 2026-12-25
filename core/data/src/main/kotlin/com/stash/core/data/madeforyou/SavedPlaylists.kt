@@ -1,7 +1,9 @@
 package com.stash.core.data.madeforyou
 
 import android.content.Context
+import com.stash.core.common.TrackCanonical
 import com.stash.core.data.db.LibrarySwaps
+import com.stash.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -45,6 +47,34 @@ data class SavedPlaylist(
      */
     val withoutCloud: Boolean = false,
 )
+
+/**
+ * This playlist with the songs that are in it now: [tracks], as the library has them, in its order. Each keeps what is
+ * known of it (its reason, whether it was new); one put in from elsewhere (Save to Playlist, another device) comes in as
+ * the listener's own, and one taken out elsewhere is gone. With nothing read from the library, as it was kept.
+ */
+fun SavedPlaylist.withSongsOf(tracks: List<Track>): SavedPlaylist {
+    if (tracks.isEmpty()) return this
+    val ids = tracks.mapTo(HashSet()) { it.id }
+    val byId = picks.filter { it.trackId in ids }.associateBy { it.trackId }
+    // A song that was new had no row yet when it was kept, and a row can have been merged into another since.
+    val rest = picks.filterTo(mutableListOf()) { it.trackId !in ids }
+    return copy(
+        picks = tracks.map { t ->
+            val kept = byId[t.id] ?: rest.firstOrNull { sameWords(it.title, it.artist, t) }?.also(rest::remove)
+            kept?.copy(trackId = t.id) ?: SavedPick(t.title, t.artist, trackId = t.id, art = t.cover())
+        }.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() },
+    )
+}
+
+/** Whether [track] is the song [title] by [artist], the same take of it: a live one is another song. */
+internal fun sameWords(title: String, artist: String, track: Track): Boolean {
+    if (title.equals(track.title, ignoreCase = true) && artist.equals(track.artist, ignoreCase = true)) return true
+    val (t, a) = TrackCanonical.title(title) to TrackCanonical.artist(artist)
+    return !TrackCanonical.isBlankKey(t, a) && t == TrackCanonical.title(track.title) && a == TrackCanonical.artist(track.artist) && TrackCanonical.sameTake(title, track.title)
+}
+
+internal fun Track.cover(): String? = albumArtPath?.takeIf(String::isNotBlank) ?: albumArtUrl
 
 /**
  * Saved playlists' extras, one small JSON file each under the app's files. Losing a file loses nothing but the

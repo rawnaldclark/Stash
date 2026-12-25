@@ -441,4 +441,46 @@ class MadeForYouTest {
         assertThat(client.allowance()).isInstanceOf(Answer.Ok::class.java)
         assertThat(server.requestCount).isEqualTo(1)
     }
+
+    @Test fun `in a playlist made very long by hand, the songs past the most that is sent stay where they were`() = runBlocking {
+        val current = Version("Low Lamps", "", List(Brief.MAX_COUNT + 3) { Pick("Song $it", "A", "", isNew = false, trackId = it + 1L) }, null)
+        server.enqueue(answer(*Array(Brief.MAX_COUNT - 1) { song("Song ${it + 1}", true) }, did = "Took the first one out"))
+        val known = MadeForYou(
+            client = MadeForYouClient(OkHttpClient(), MadeForYouConfig(server.url("/").toString().trimEnd('/'))) { token },
+            library = { _, _ -> null }, catalog = { _, _ -> PickCatalog.Found.Yes(null) }, save = { 1L }, savePlaylist = { _, _, _, _ -> 1L },
+        )
+
+        val v = (known.change("the summary of listening, long enough", brief, current, "Without the first one", emptyList()) as Answer.Ok).value
+
+        val body = server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()
+        assertThat(body).contains("\"Song 49\"")
+        assertThat(body).doesNotContain("\"Song 50\"")
+        assertThat(v.picks.map { it.title }).isEqualTo(List(Brief.MAX_COUNT + 2) { "Song ${it + 1}" })
+    }
+
+    @Test fun `a kept playlist has the songs the library has in it, each with what was kept of it`() {
+        fun track(id: Long, title: String, artist: String = "Mazzy Star") = Track(id = id, title = title, artist = artist, albumArtUrl = "https://art/$id")
+        val kept = SavedPlaylist(
+            7, "Low Lamps", note = "Slow ones",
+            picks = listOf(
+                SavedPick("Halah", "Mazzy Star", "You liked it", trackId = 1, art = "a"),
+                SavedPick("Alison", "Slowdive", "New to you", isNew = true, art = "b"), // it had no row yet
+                SavedPick("Glue", "Bicep", "On repeat", trackId = 3, art = "c"),
+            ),
+        )
+        // Glue was taken out elsewhere, Alison has a row by now, and two songs were put in by hand.
+        val now = kept.withSongsOf(listOf(track(1, "Halah"), track(8, "Alison (2005 Remaster)", "Slowdive"), track(9, "Halah (Live)"), track(4, "Myth", "Beach House")))
+
+        assertThat(now.note).isEqualTo("Slow ones")
+        assertThat(now.picks).containsExactly(
+            SavedPick("Halah", "Mazzy Star", "You liked it", trackId = 1, art = "a"),
+            SavedPick("Alison", "Slowdive", "New to you", isNew = true, trackId = 8, art = "b"),
+            SavedPick("Halah (Live)", "Mazzy Star", trackId = 9, art = "https://art/9"),
+            SavedPick("Myth", "Beach House", trackId = 4, art = "https://art/4"),
+        ).inOrder()
+        // The library couldn't be read, or has no such playlist: as it was kept.
+        assertThat(kept.withSongsOf(emptyList())).isEqualTo(kept)
+        // One song, whatever the library has it as twice: the page tells its rows apart by title and artist.
+        assertThat(kept.withSongsOf(listOf(track(1, "Halah"), track(12, "halah"))).picks).hasSize(1)
+    }
 }

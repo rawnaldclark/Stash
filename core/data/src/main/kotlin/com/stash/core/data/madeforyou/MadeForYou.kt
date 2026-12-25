@@ -190,25 +190,27 @@ class MadeForYou(
     /**
      * [current] after [change]. [removed] is every song the listener took out by hand so far; it never comes back.
      * A song the change leaves alone keeps its line and cover. With [live], it is told what happens while the
-     * change is made, as a first playlist is. Cloud songs in it (put there by hand) stay where they were: they are
-     * not sent, so no change is about them.
+     * change is made, as a first playlist is. Songs that are not sent stay where they were, since no change is about
+     * them: cloud songs, and in a playlist made very long by hand those past the most the Worker takes.
      */
     suspend fun change(profile: String, brief: Brief, current: Version, change: String, removed: List<Pick>, live: ((Live) -> Unit)? = null): Answer<Version> {
+        val cloud = cloudAmong(current.picks.mapNotNull { it.trackId })
+        val sent = current.picks.filter { it.trackId !in cloud }.take(Brief.MAX_COUNT)
         val answer = ask(
             profile, brief,
-            request(profile, brief).copy(prior = current.picks.map(::wire), change = change, removed = removed.map(::wire)),
+            request(profile, brief).copy(prior = sent.map(::wire), change = change, removed = removed.map(::wire)),
             known = current.picks.associateBy { it.key }, removed = removed, live = live,
         )
         if (answer !is Answer.Ok) return answer
-        val cloud = cloudAmong(current.picks.mapNotNull { it.trackId })
-        return if (cloud.isEmpty()) answer else Answer.Ok(answer.value.copy(picks = putBack(answer.value.picks, current.picks, cloud)))
+        val held = current.picks.mapTo(HashSet()) { it.key } - sent.mapTo(HashSet()) { it.key }
+        return if (held.isEmpty()) answer else Answer.Ok(answer.value.copy(picks = putBack(answer.value.picks, current.picks, held)))
     }
 
-    /** [picks] with the [cloud] songs of [before] in their places: each after the song it followed there, if that is still in. */
-    private fun putBack(picks: List<Pick>, before: List<Pick>, cloud: Set<Long>): List<Pick> {
-        val whole = picks.filter { it.trackId !in cloud }.toMutableList()
+    /** [picks] with the songs of [before] that are [held] in their places: each after the song it followed there, if that is still in. */
+    private fun putBack(picks: List<Pick>, before: List<Pick>, held: Set<String>): List<Pick> {
+        val whole = picks.filter { it.key !in held }.toMutableList()
         before.forEachIndexed { i, pick ->
-            if (pick.trackId !in cloud) return@forEachIndexed
+            if (pick.key !in held) return@forEachIndexed
             val after = before.take(i).lastOrNull { b -> whole.any { it.key == b.key } }
             whole.add(if (after == null) 0 else whole.indexOfFirst { it.key == after.key } + 1, pick)
         }
@@ -408,6 +410,12 @@ class MadeForYou(
 
         /** A playlist saved from here has a source id starting with this; Home finds them by it. */
         const val SOURCE_PREFIX = "opus_"
+
+        /** [track], put into a playlist by hand, as a song of it: the listener's own. */
+        fun byHand(track: Track): Pick = Pick(track.title, track.artist, "", isNew = false, trackId = track.id, art = track.cover())
+
+        /** Whether [pick] is the library's [track]. */
+        fun isSame(pick: Pick, track: Track): Boolean = pick.trackId == track.id || sameWords(pick.title, pick.artist, track)
 
         /** The saved playlist's cover: its first few different covers, as the mosaic reads them. */
         internal fun cover(picks: List<Pick>): String? =
