@@ -10,6 +10,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -147,6 +148,83 @@ class DiscordRpcClientTest {
         client.sendNow(activity)
 
         assertEquals(1, fake.paths().count { it.endsWith("/oauth2/token") })
+    }
+
+    private fun Request.sent(): String = Buffer().also { body!!.writeTo(it) }.readUtf8()
+
+    private val card = nowPlayingActivity("Santeria", "Sublime", "Sublime", "https://covers.example/santeria.jpg", null)
+
+    @Test
+    fun `a refused button is left out, and not tried again with the next song`() = runTest {
+        val fake = FakeDiscord()
+        fake.sessionCodes += 400
+        val client = client(fake) {}
+
+        client.sendNow(card)
+        client.sendNow(card.copy(details = "What I Got", name = "What I Got"))
+
+        val sent = fake.sessionPosts().map { it.sent() }
+        assertEquals(3, sent.size)
+        assertTrue("button_urls" in sent[0])
+        assertFalse("button_urls" in sent[1])
+        assertTrue("the song is still the top line", "\"name\":\"Santeria\"" in sent[1])
+        assertFalse("button_urls" in sent[2])
+        assertTrue("\"name\":\"What I Got\"" in sent[2])
+    }
+
+    @Test
+    fun `a Discord that refuses the song as the top line is told it the old way`() = runTest {
+        val fake = FakeDiscord()
+        fake.sessionCodes += listOf(400, 400)
+
+        client(fake) {}.sendNow(card)
+
+        val last = fake.sessionPosts().map { it.sent() }.also { assertEquals(3, it.size) }.last()
+        assertTrue("\"name\":\"Stash\"" in last)
+        assertFalse("status_display_type" in last)
+        assertTrue("\"details\":\"Santeria\"" in last)
+    }
+
+    @Test
+    fun `a song refused in every wording is given up, and the next one starts with the whole card`() = runTest {
+        val fake = FakeDiscord()
+        fake.sessionCodes += listOf(400, 400, 400)
+        val client = client(fake) {}
+
+        client.sendNow(card)
+        assertEquals(3, fake.sessionPosts().size)
+        client.sendNow(card)
+
+        assertTrue("button_urls" in fake.sessionPosts().last().sent())
+    }
+
+    @Test
+    fun `a session that ended at Discord is replaced, and the card keeps its button`() = runTest {
+        val fake = FakeDiscord()
+        val client = client(fake) {}
+        client.sendNow(card)
+        fake.sessionCodes += 404
+
+        client.sendNow(card)
+
+        val sent = fake.sessionPosts().map { it.sent() }
+        assertEquals(3, sent.size)
+        assertTrue("\"token\":\"activity\"" in sent[1])
+        assertFalse("\"token\"" in sent[2])
+        assertTrue("button_urls" in sent[2])
+    }
+
+    @Test
+    fun `trouble at Discord is not a refusal`() = runTest {
+        val fake = FakeDiscord()
+        fake.sessionCodes += 500
+        val client = client(fake) {}
+
+        client.sendNow(card)
+        client.sendNow(card)
+
+        assertEquals(2, fake.sessionPosts().size)
+        assertTrue("button_urls" in fake.sessionPosts().last().sent())
     }
 
     @Test

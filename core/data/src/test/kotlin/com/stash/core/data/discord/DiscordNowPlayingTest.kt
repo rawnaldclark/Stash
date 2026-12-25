@@ -1,62 +1,92 @@
 package com.stash.core.data.discord
 
-import com.stash.core.data.prefs.DiscordStatusLine
-import com.stash.core.data.prefs.DiscordStatusOptions
-import com.stash.core.data.prefs.DiscordStatusVerb
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** How each option words the activity Discord gets. */
+/** The card on the Discord profile: the desktop app's, line by line (stash-desktop, crates/stashd/src/discord.rs). */
 class DiscordNowPlayingTest {
 
-    private val song = DiscordNowPlaying(
-        title = "Song",
-        artist = "Artist",
-        album = "Album",
-        albumArtUrl = "https://covers.example/a.jpg",
-        timestamps = DiscordActivity.Timestamps(start = 1_000, end = 2_000),
-    )
+    private val cover = "https://covers.example/santeria.jpg"
+
+    private fun card(title: String = "Santeria", artist: String = "Sublime", album: String = "Sublime", art: String? = cover) =
+        nowPlayingActivity(title, artist, album, art, DiscordActivity.Timestamps(start = 970_000, end = 1_170_000))
 
     @Test
-    fun `untouched options send what Stash always sent`() {
-        val activity = song.toActivity(DiscordStatusOptions())
-
+    fun `the card is the desktop's`() {
+        val sent = Json.encodeToString(DiscordActivity.serializer(), card())
         assertEquals(
-            DiscordActivity(
-                applicationId = DiscordRpcConfig.CLIENT_ID,
-                name = "Stash",
-                platform = "android",
-                type = 2,
-                details = "Song",
-                state = "Artist",
-                assets = DiscordActivity.Assets(largeText = "Album", largeImage = "https://covers.example/a.jpg"),
-                timestamps = DiscordActivity.Timestamps(start = 1_000, end = 2_000),
+            Json.parseToJsonElement(
+                """
+                {
+                  "application_id": "934292861724270632",
+                  "platform": "android",
+                  "type": 2,
+                  "name": "Santeria",
+                  "status_display_type": 2,
+                  "details": "Santeria",
+                  "state": "Sublime",
+                  "timestamps": { "start": 970000, "end": 1170000 },
+                  "assets": {
+                    "large_image": "https://covers.example/santeria.jpg",
+                    "large_text": "Sublime · on Stash",
+                    "small_image": "https://play.stashfm.app/icons/icon-512.png",
+                    "small_text": "Stash"
+                  },
+                  "buttons": ["Listen on Stash"],
+                  "metadata": { "button_urls": ["https://stashfm.app"] }
+                }
+                """,
             ),
-            activity,
+            Json.parseToJsonElement(sent),
         )
-        assertFalse(Json.encodeToString(DiscordActivity.serializer(), activity).contains("status_display_type"))
     }
 
     @Test
-    fun `the short status can show the song or the artist`() {
-        assertEquals(2, song.toActivity(DiscordStatusOptions(line = DiscordStatusLine.SONG)).statusDisplayType)
-        assertEquals(1, song.toActivity(DiscordStatusOptions(line = DiscordStatusLine.ARTIST)).statusDisplayType)
+    fun `without a cover the mark is the picture, with no second mark on it`() {
+        for (art in listOf(null, "http://covers.example/a.jpg", "content://media/1", "https://covers.example/" + "a".repeat(300))) {
+            val assets = card(art = art).assets!!
+            assertEquals(STASH_MARK, assets.largeImage)
+            assertNull(assets.smallImage)
+            assertNull(assets.smallText)
+        }
     }
 
     @Test
-    fun `an unknown artist leaves the song in the short status`() {
-        val activity = song.copy(artist = "").toActivity(DiscordStatusOptions(line = DiscordStatusLine.ARTIST))
-
-        assertEquals(2, activity.statusDisplayType)
+    fun `Stash is named whatever the album`() {
+        assertEquals("on Stash", card(album = "  ").assets!!.largeText)
+        val long = card(album = "a".repeat(300)).assets!!.largeText!!
+        assertEquals(128, long.length)
+        assertTrue(long, long.endsWith("a… · on Stash"))
     }
 
     @Test
-    fun `Playing and the listener's own title change nothing else`() {
-        val plain = song.toActivity(DiscordStatusOptions())
-        val worded = song.toActivity(DiscordStatusOptions(verb = DiscordStatusVerb.PLAYING, title = "my records"))
+    fun `an unknown artist is left out`() {
+        assertNull(card(artist = " ").state)
+    }
 
-        assertEquals(plain.copy(type = 0, name = "my records"), worded)
+    @Test
+    fun `lines fit Discord's 2 to 128 characters`() {
+        assertEquals("X\u2800", card(title = "X").name)
+        val long = card(title = "é".repeat(300))
+        assertEquals(128, long.details!!.length)
+        assertTrue(long.details!!.endsWith("é…"))
+        // the cut falls inside an emoji: the emoji goes, not half of it
+        val emoji = card(title = "a".repeat(126) + "🎵🎵").name!!
+        assertEquals("a".repeat(126) + "…", emoji)
+    }
+
+    @Test
+    fun `plainer wordings lose the button first, the song as the top line last`() {
+        val (whole, noButton, old) = card().wordings()
+        assertEquals(card(), whole)
+        assertEquals("Santeria", noButton.name)
+        assertNull(noButton.buttons)
+        assertNull(noButton.metadata)
+        assertEquals("Stash", old.name)
+        assertNull(old.statusDisplayType)
+        assertEquals("Sublime · on Stash", old.assets!!.largeText)
     }
 }

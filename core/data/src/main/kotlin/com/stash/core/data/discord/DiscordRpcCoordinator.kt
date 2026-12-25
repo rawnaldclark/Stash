@@ -4,8 +4,6 @@ import android.util.Log
 import com.stash.core.auth.TokenManager
 import com.stash.core.auth.model.AuthService
 import com.stash.core.auth.model.AuthState
-import com.stash.core.data.prefs.DiscordStatusOptions
-import com.stash.core.data.prefs.DiscordStatusPreference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -13,7 +11,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,17 +26,9 @@ private const val TAG = "DiscordRpc"
 @Singleton
 class DiscordRpcCoordinator @Inject constructor(
     private val tokenManager: TokenManager,
-    private val statusPreference: DiscordStatusPreference,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var client: DiscordRpcClient? = null
-
-    /** The song playing, or null while nothing is (paused, stopped). */
-    @Volatile private var nowPlaying: DiscordNowPlaying? = null
-    @Volatile private var options = DiscordStatusOptions()
-
-    /** Overridable so tests can answer Discord's endpoints without the network. */
-    internal var http: OkHttpClient = OkHttpClient()
 
     private val _needsPresenceConsent = MutableStateFlow(false)
     val needsPresenceConsent: StateFlow<Boolean> = _needsPresenceConsent.asStateFlow()
@@ -49,13 +38,6 @@ class DiscordRpcCoordinator @Inject constructor(
     }
 
     fun start() {
-        scope.launch {
-            // A changed option shows on the song already playing, not only from the next one.
-            statusPreference.options.collect {
-                options = it
-                if (nowPlaying != null) show()
-            }
-        }
         scope.launch {
             tokenManager.discordAuthState.collect { state ->
                 Log.d(TAG, "discordAuthState -> ${state::class.simpleName}")
@@ -78,7 +60,6 @@ class DiscordRpcCoordinator @Inject constructor(
                                     Log.w(TAG, "Presence needs one-time browser consent")
                                     _needsPresenceConsent.value = true
                                 },
-                                http = http,
                             ).also {
                                 // Right after linking, "Finish connecting" shows while the user is still on
                                 // Accounts instead of after the first song. ponytail: also runs at app start
@@ -103,8 +84,7 @@ class DiscordRpcCoordinator @Inject constructor(
     * connected. [isPlaying] false clears presence rather than showing a stale
     * "Listening to X" while paused.
     *
-    * [album] may be blank (not every source populates it) — falls back to
-    * omitting the third line rather than showing an empty one. [durationMs]
+    * How the song reads on the profile is [nowPlayingActivity]'s. [durationMs]
     * may be 0/unset right at a track transition before the player has fully
     * prepared the item — timestamps (and therefore the seekbar) are skipped
     * entirely in that case rather than showing a bogus/zero-length bar; the
@@ -119,43 +99,33 @@ class DiscordRpcCoordinator @Inject constructor(
         durationMs: Long,
         isPlaying: Boolean,
     ) {
-        nowPlaying = if (title.isBlank() || !isPlaying) {
-            null
-        } else {
-            val now = System.currentTimeMillis()
-            DiscordNowPlaying(
+        val active = client
+        if (active == null) {
+            Log.d(TAG, "updateNowPlaying('$title') ignored — no active Discord client (not connected)")
+            return
+        }
+        if (title.isBlank() || !isPlaying) {
+            Log.d(TAG, "Clearing presence (title blank or paused)")
+            active.requestActivity(null)
+            return
+        }
+        Log.d(TAG, "Requesting activity: '$title' by '$artist'")
+        active.requestActivity(
+            nowPlayingActivity(
                 title = title,
                 artist = artist,
                 album = album,
                 albumArtUrl = albumArtUrl,
                 timestamps = if (durationMs > 0) {
-                    DiscordActivity.Timestamps(start = now - positionMs, end = now + (durationMs - positionMs))
+                    val now = System.currentTimeMillis()
+                    DiscordActivity.Timestamps(
+                        start = now - positionMs,
+                        end = now + (durationMs - positionMs),
+                    )
                 } else {
                     null
                 },
-            )
-        }
-        show()
-    }
-
-    /**
-     * Sends what plays now, worded by the options as they are now. Playback and a changed option both end up here, on
-     * different threads: one at a time, so whichever comes last sends the newest of both.
-     */
-    @Synchronized
-    private fun show() {
-        val active = client
-        val song = nowPlaying
-        when {
-            active == null -> Log.d(TAG, "Presence update ignored — no active Discord client (not connected)")
-            song == null -> {
-                Log.d(TAG, "Clearing presence (title blank or paused)")
-                active.requestActivity(null)
-            }
-            else -> {
-                Log.d(TAG, "Requesting activity: '${song.title}' by '${song.artist}'")
-                active.requestActivity(song.toActivity(options))
-            }
-        }
+            ),
+        )
     }
 }

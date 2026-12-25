@@ -66,6 +66,9 @@ class DiscordRpcClient(
     @Volatile private var accessToken: String? = null
     @Volatile private var activityToken: String? = null
 
+    /** Which of a song's [wordings] Discord takes: a refused one isn't tried again with every song. */
+    @Volatile private var wording = 0
+
     private data class PendingUpdate(val activity: DiscordActivity?, val nonce: Long)
     private var nonceCounter = 0L
     private val pending = MutableStateFlow<PendingUpdate?>(null)
@@ -122,7 +125,7 @@ class DiscordRpcClient(
         if (activity == null) {
             deleteSession()
         } else {
-            runCatching { post(DiscordSession(listOf(activity), activityToken)) }
+            runCatching { post(activity) }
                 .onFailure { Log.w("DiscordRpc", "sendNow failed", it) }
         }
     }
@@ -187,21 +190,49 @@ class DiscordRpcClient(
         return newAccess
     }
 
-    private suspend fun post(session: DiscordSession) {
-        val payload = Json.encodeToString(DiscordSession.serializer(), session)
-        sendAuthorized { auth ->
+    /**
+     * Shows [activity], in its best wording Discord takes. A 400 says Discord
+     * won't have it as sent, so the song goes out again in plainer words
+     * rather than not at all.
+     */
+    private suspend fun post(activity: DiscordActivity) {
+        val ways = activity.wordings()
+        for (way in wording.coerceAtMost(ways.lastIndex)..ways.lastIndex) {
+            postSession(ways[way]).use { res ->
+                if (res.isSuccessful) {
+                    activityToken = Json.decodeFromString<JsonObject>(res.body?.string() ?: throw IllegalStateException("Empty response body"))["token"]!!.jsonPrimitive.content
+                    wording = way
+                    Log.i("DiscordRpc", "Presence posted successfully (wording ${way + 1} of ${ways.size})")
+                    return
+                }
+                val body = runCatching { res.body?.string() }.getOrNull()
+                Log.w("DiscordRpc", "headless-sessions POST failed: ${res.code} ${res.message} — body: $body")
+                if (res.code != 400) return // presence is best-effort — never crash playback over it
+            }
+        }
+    }
+
+    /**
+     * Posts to the session already on the profile, or a new one. A session can
+     * end at Discord without a word (it outlives a song by minutes, not
+     * hours); its token is then answered with 400 or 404, which says nothing
+     * about the song, so the song is posted once more as a new session.
+     */
+    private suspend fun postSession(activity: DiscordActivity): Response {
+        val token = activityToken
+        val res = postSession(activity, token)
+        if (token == null || (res.code != 400 && res.code != 404)) return res
+        res.close()
+        return postSession(activity, token = null)
+    }
+
+    private suspend fun postSession(activity: DiscordActivity, token: String?): Response {
+        val payload = Json.encodeToString(DiscordSession.serializer(), DiscordSession(listOf(activity), token))
+        return sendAuthorized { auth ->
             val req = Request.Builder().url("https://discord.com/api/v9/users/@me/headless-sessions")
             DiscordHeaders.apply(req, token = auth, bearer = true)
             req.post(payload.toRequestBody("application/json".toMediaType())).build()
-        }.use { res ->
-            if (!res.isSuccessful) {
-                val body = runCatching { res.body?.string() }.getOrNull()
-                Log.w("DiscordRpc", "headless-sessions POST failed: ${res.code} ${res.message} — body: $body")
-                return // presence is best-effort — never crash playback over it
-            }
-            activityToken = Json.decodeFromString<JsonObject>(res.body?.string() ?: throw IllegalStateException("Empty response body"))["token"]!!.jsonPrimitive.content
         }
-        Log.i("DiscordRpc", "Presence posted successfully")
     }
 
     private suspend fun deleteSession() {
