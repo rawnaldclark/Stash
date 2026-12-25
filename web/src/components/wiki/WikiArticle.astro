@@ -42,12 +42,10 @@ const contents = headings.filter((heading) => heading.depth <= 3);
         <p class="lead">{description}</p>
       </div>
       {
-        shot ? (
+        shot && (
           <div class="phone">
             <Device name={shot} theme={group.dark ? 'dark' : 'light'} sizes="230px" priority />
           </div>
-        ) : (
-          <span class="record" aria-hidden="true" />
         )
       }
     </div>
@@ -178,26 +176,12 @@ const contents = headings.filter((heading) => heading.depth <= 3);
     line-height: 1.45;
   }
 
-  /* A phone, or else a record with the band's colour for a label. Either stands behind the sheet's edge, so only its top shows. */
+  /* On the pages that have one, a phone stands behind the sheet's edge, so only its top shows. */
   .phone {
     --device-width: clamp(150px, 17vw, 230px);
     align-self: start;
     height: 0;
     margin-top: 6px;
-  }
-
-  .record {
-    --size: clamp(260px, 30vw, 400px);
-    position: absolute;
-    right: var(--gutter);
-    bottom: calc(0.7 * var(--rise) - 0.4 * var(--size));
-    width: var(--size);
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background:
-      radial-gradient(circle closest-side, var(--ink) 0 3.4%, var(--fill) 4% 35.6%, transparent 36.2%),
-      repeating-radial-gradient(circle closest-side, rgb(255 255 255 / 0.1) 0 1px, transparent 1.6px 7px),
-      var(--ink);
   }
 
   .sheet {
@@ -443,9 +427,8 @@ const contents = headings.filter((heading) => heading.depth <= 3);
 
   .dot {
     flex: none;
-    width: 26px;
-    height: 26px;
-    border: 8px solid var(--ink);
+    width: 18px;
+    height: 18px;
     border-radius: 50%;
   }
 
@@ -486,10 +469,6 @@ const contents = headings.filter((heading) => heading.depth <= 3);
   }
 
   @media (max-width: 860px) {
-    .record {
-      display: none;
-    }
-
     .layout {
       grid-template-columns: minmax(0, 1fr);
       gap: 32px;

@@ -229,9 +229,11 @@ which every page shows at its end. Use the app's own words for its buttons and s
 
 **The search** has no script: the form asks `/search`, and the Worker looks through a list the build makes
 (`/wiki/search-index.json`, and `/gate/wiki-index.json` for signed-in visitors). It stores and logs nothing, and
-`/wiki/privacy-safety` says so: keep that true. If a common
-question finds the wrong page, add the word people use to that page's `words`, or to `SAME` in `worker/search.js`, and
-the question to the list in `worker/test/search.test.js`.
+`/wiki/privacy-safety` says so: keep that true. If a common question finds the wrong page, add the word people use to
+that page's `words`, or to `SAME` in `worker/search.js`, and the question to the list in `worker/test/search.test.js`.
+
+**The record** on the wiki's first page is the home page's, with its colours running. The other pages have none: next to a
+text it would distract (the owner's call, 2026-12-24).
 
 ## Content rules
 
