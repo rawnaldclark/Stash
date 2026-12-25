@@ -52,7 +52,7 @@ No Stash account, no analytics, your logins stay encrypted on your phone. Free a
 ####  Sound
 - Real FLAC, up to Hi-Res
 - 5-band EQ, bass boost, crossfade, normalizer
-- Cast to Chromecast and Nest speakers
+- Cast to Chromecast, Nest speakers and DLNA speakers on your local network
 
 </td>
     <td width="50%" valign="top">

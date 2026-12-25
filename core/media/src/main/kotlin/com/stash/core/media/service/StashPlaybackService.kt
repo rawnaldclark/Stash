@@ -190,7 +190,7 @@ class StashPlaybackService : MediaLibraryService() {
     @Inject lateinit var stationsRepository: com.stash.core.data.community.StationsRepository
     @Inject lateinit var stationHeard: com.stash.core.data.community.StationHeard
 
-    /** Google Cast (spec 2026-10-06). */
+    /** Google Cast and DLNA speakers. */
     @Inject lateinit var castDevices: com.stash.core.media.cast.CastDevices
 
     /** Remote v2 (spec 2026-11-03): a linked browser as a speaker, through the same cast wrapper. */
@@ -578,7 +578,7 @@ class StashPlaybackService : MediaLibraryService() {
     /** The attached computer's name while its session shows ("On Stash on DESKTOP" in the notification). */
     @Volatile private var computerName: String? = null
 
-    /** What the cast wrapper plays through: a Chromecast, or a linked browser (Remote v2). Null while it plays here. */
+    /** Which output owns the cast wrapper. Null while Stash plays locally. */
     private enum class CastKind { SPEAKER, BROWSER, TIDAL }
     private var castKind: CastKind? = null
 
@@ -1167,7 +1167,8 @@ class StashPlaybackService : MediaLibraryService() {
                 .collect { if (listenTogetherController.active.value) triggerNotificationUpdate() }
         }
 
-        // Google Cast (spec 2026-10-06 §3), and a linked browser through the same wrapper (Remote v2, spec 2026-11-03 §2.2).
+        // Google Cast and DLNA share the speaker session (spec 2026-10-06 §3).
+        // A linked browser uses the same wrapper (Remote v2, spec 2026-11-03 §2.2).
         // Logged at the wiring site.
         android.util.Log.i("StashPlayback", "cast attached (speakers and browsers)")
         serviceScope.launch {
