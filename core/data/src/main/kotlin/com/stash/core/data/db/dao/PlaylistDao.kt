@@ -1076,6 +1076,10 @@ interface PlaylistDao {
     @Query("UPDATE playlists SET art_url = :artUrl WHERE id = :playlistId AND art_url IS NOT :artUrl")
     suspend fun updateArtUrlIfChanged(playlistId: Long, artUrl: String)
 
+    /** Every playlist's id, hidden ones too: a playlist not among them was deleted. */
+    @Query("SELECT id FROM playlists")
+    fun observeIds(): Flow<List<Long>>
+
     /** Every Stash Mix playlist's id, for [refreshMixCover]. */
     @Query("SELECT id FROM playlists WHERE type = 'STASH_MIX'")
     suspend fun getStashMixPlaylistIds(): List<Long>

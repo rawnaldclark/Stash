@@ -6,6 +6,10 @@ compatibility_date = "2026-10-01"
 # `wrangler deploy` create the DNS record and certificate, as for home.stashfm.app (infra/home-relay).
 routes = [{ pattern = "playlists.stashfm.app", custom_domain = true }]
 
+# Every night (UTC) the address counts of weeks that are over are deleted (src/index.js, forgetAddresses).
+[triggers]
+crons = ["17 4 * * *"]
+
 # Secret: ANTHROPIC_API_KEY (`wrangler secret put ANTHROPIC_API_KEY`). NOT committed. Without it every route
 # answers 503 not_configured.
 

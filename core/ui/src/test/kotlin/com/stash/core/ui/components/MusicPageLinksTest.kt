@@ -26,6 +26,22 @@ class MusicPageLinksTest {
         }
     }
 
+    @Test fun `a song without its album's name offers View Album while pages are looked up`() {
+        val unnamed = MusicPageQuery(title = "Sometimes", artist = "My Bloody Valentine")
+        listOf(
+            Triple(unnamed, true, true),
+            // Download mode: nothing could find it, and a row that can only say so stays away.
+            Triple(unnamed, false, false),
+            // Nothing to find it by.
+            Triple(unnamed.copy(title = " "), true, false),
+            Triple(unnamed.copy(artist = ""), true, false),
+            Triple(unnamed.copy(artist = SCANNED_UNKNOWN_ARTIST), true, false),
+        ).forEach { (song, looksUp, shown) ->
+            assertWithMessage("$song, looks up: $looksUp").that(MusicPageLinks.showAlbum(song, looksUp = looksUp)).isEqualTo(shown)
+        }
+        assertWithMessage("on the album's own page").that(MusicPageLinks.showAlbum(unnamed, onAlbumPage = true, looksUp = true)).isFalse()
+    }
+
     private data class ArtistRow(val artist: String, val albumArtist: String, val onArtistPage: String?, val shown: Boolean)
 
     @Test fun `View Artist shows for a named artist, away from that artist's own page`() {

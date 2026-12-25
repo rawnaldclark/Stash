@@ -398,7 +398,7 @@ fun SearchTrackMenu(
                     onClick = { menuOpen = false; onStartRadio() },
                 )
             }
-            if (musicPages != null && page != null && MusicPageLinks.showAlbum(page, onAlbumPage)) {
+            if (musicPages != null && page != null && MusicPageLinks.showAlbum(page, onAlbumPage, looksUp = musicPages.looksUp)) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.search_track_view_album)) },
                     leadingIcon = { Icon(Icons.Default.Album, contentDescription = null) },

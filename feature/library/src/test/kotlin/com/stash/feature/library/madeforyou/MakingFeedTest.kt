@@ -176,4 +176,20 @@ class MakingFeedTest {
         assertThat(Thinking.isMetaHeading("Where the drive goes")).isFalse()
         assertThat(Thinking.isMetaHeading("Responding to their late nights")).isFalse()
     }
+
+    // ── How far the list is ─────────────────────────────────────────────────────────────────
+
+    @Test fun a_first_playlist_counts_up_to_what_was_asked_for() {
+        assertThat(Making(count = 25).tally(0)).isEqualTo("0 of 25")
+        assertThat(Making(count = 25).tally(7)).isEqualTo("7 of 25")
+        assertThat(Making(count = 25).tally(27)).isEqualTo("27 of 27")
+    }
+
+    @Test fun a_change_does_not_say_how_long_it_will_be_until_it_is_whole() {
+        val longer = Making(count = 25, change = true)
+        assertThat(longer.tally(0)).isEmpty()
+        assertThat(longer.tally(1)).isEqualTo("1 song")
+        assertThat(longer.tally(12)).isEqualTo("12 songs")
+        assertThat(longer.finished(33).tally(30)).isEqualTo("30 of 33")
+    }
 }

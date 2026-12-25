@@ -36,4 +36,11 @@
          song's album, or of its artist (the first one credited on a collaboration). -->
     <string name="track_options_view_album">View Album</string>
     <string name="track_options_view_artist">View Artist</string>
+
+    <!-- Deleting a playlist Stash Bot made, from its card on Home or its own page. %1$s: the playlist's name. -->
+    <string name="made_playlist_delete">Delete playlist</string>
+    <string name="made_playlist_delete_title">Delete “%1$s”?</string>
+    <string name="made_playlist_delete_text">Songs you downloaded or liked stay. If you shared the playlist, its link stops working. This can\'t be undone.</string>
+    <string name="made_playlist_delete_everywhere">It\'s deleted on all your devices.</string>
+    <string name="made_playlist_delete_confirm">Delete</string>
 </resources>

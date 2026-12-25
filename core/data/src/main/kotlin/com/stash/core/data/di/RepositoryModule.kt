@@ -114,6 +114,10 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindStashBotPreference(impl: com.stash.core.data.prefs.StashBotPreferencesManager): com.stash.core.data.prefs.StashBotPreference
+
+    @Binds
+    @Singleton
     abstract fun bindRecordMixTaste(impl: com.stash.core.data.record.RoomRecordMixTaste): com.stash.core.data.record.RecordMixTaste
 
     @Binds

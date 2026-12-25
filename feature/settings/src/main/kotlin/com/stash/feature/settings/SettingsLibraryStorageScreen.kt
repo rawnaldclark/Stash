@@ -220,10 +220,13 @@ fun SettingsLibraryStorageScreen(
     yourRecordLastfm: (@Composable () -> List<@Composable () -> Unit>)? = null,
     /** Your record's rows for the mixes (feature:record's: "Use your record in mixes", "Kept out of your mixes"). */
     yourRecordInMixes: (@Composable () -> List<@Composable () -> Unit>)? = null,
+    /** Stash Bot's page: while it is off, that is where it asks to be turned on. */
+    onOpenStashBot: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
     webExport: WebLibraryExportViewModel = hiltViewModel(),
     webImport: WebLibraryImportViewModel = hiltViewModel(),
     listeningHistory: ListeningHistorySettingsViewModel = hiltViewModel(),
+    stashBot: StashBotSettingsViewModel = hiltViewModel(),
     yourRecord: YourRecordSettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -296,7 +299,7 @@ fun SettingsLibraryStorageScreen(
             }
         }
 
-        // -- Discovery: Stash Mixes, when its background work may run, Qobuz on Home --
+        // -- Discovery: Stash Mixes, Stash Bot, when background work may run, Qobuz on Home --
         var showNetworkSheet by rememberSaveable { mutableStateOf(false) }
         SettingsSectionLabel(stringResource(R.string.settings_discovery_section))
         SettingsGroupCard(
@@ -312,6 +315,16 @@ fun SettingsLibraryStorageScreen(
                         },
                         checked = uiState.stashMixesEnabled,
                         onCheckedChange = viewModel::onStashMixesEnabledChanged,
+                    )
+                },
+                {
+                    val botOn by stashBot.on.collectAsStateWithLifecycle()
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_stash_bot_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.STASH_BOT),
+                        subtitle = stringResource(if (botOn) R.string.settings_stash_bot_subtitle_on else R.string.settings_stash_bot_subtitle_off),
+                        checked = botOn,
+                        onCheckedChange = { on -> if (on) onOpenStashBot() else stashBot.turnOff() },
                     )
                 },
                 {

@@ -88,6 +88,8 @@ data class HomeUiState(
     val moodDecades: List<HomeMix> = emptyList(),
     val yourMixes: List<HomeMix> = emptyList(),
     val customMixPlaylistIds: Set<Long> = emptySet(),
+    /** The listener's own order for the hero pager's cards, by key ([orderedHeroCards]); empty until they reorder them. */
+    val cardOrder: List<String> = emptyList(),
 
     // ── "Your playlists" rail (user-pinned + optional Liked card) ──────
     /** Pinned playlists in pin order (pinnedToHomeAt ascending). */
@@ -110,6 +112,10 @@ data class HomeUiState(
         get() = hero == null && yourMixes.isEmpty() && madeForYou.isEmpty() &&
             radios.isEmpty() && moodDecades.isEmpty() && yourPlaylists.isEmpty() &&
             likedCard == null
+
+    /** The hero pager's cards in order. [minimized]: Daily Discover is off Home for now. */
+    fun heroCards(minimized: Boolean): List<HeroCard> =
+        orderedHeroCards(discover = (hero != null || heroBuilding) && !minimized, mixes = yourMixes, order = cardOrder)
 }
 
 /** A mix as a Home rail card. buildState only meaningful for STASH_MIX. */

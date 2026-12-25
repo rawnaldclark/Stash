@@ -185,8 +185,10 @@ fun NowPlayingScreen(
     var cycleIndex by remember(backCoverKey) { mutableStateOf(0) }
     var cycleSnap by remember { mutableStateOf(0) }
     var backUp by remember { mutableStateOf(false) }
-    // The page the back opens on: the one the cycle was showing when the art was turned over.
+    // The page the back face opens on: the back, or the page the cycle was showing while a tap turns
+    // that page over to the front cover.
     var packageStart by remember(backCoverKey) { mutableStateOf(0) }
+    val pageInView by com.stash.feature.nowplaying.ui.rememberPageInView(cycleIndex, backCoverKey, cycleSnap)
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     val npInSight = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
@@ -679,10 +681,10 @@ fun NowPlayingScreen(
     val isSoundCloudSong = track?.soundCloudId != null || track?.source == com.stash.core.model.MusicSource.SOUNDCLOUD
     val isPreview = track?.soundCloudPreview == true && !isDownloaded
     // View Album / View Artist: the app's one page opener (the player steps aside as the page opens), only for a song
-    // that names an album / an artist.
+    // with an album / an artist to open.
     val musicPages = com.stash.core.ui.components.LocalMusicPages.current
     val pageQuery = remember(track) { track?.toPageQuery() }
-    val hasAlbumPage = musicPages != null && pageQuery != null && MusicPageLinks.showAlbum(pageQuery)
+    val hasAlbumPage = musicPages != null && pageQuery != null && MusicPageLinks.showAlbum(pageQuery, looksUp = musicPages.looksUp)
     val hasArtistPage = musicPages != null && pageQuery != null && MusicPageLinks.showArtist(pageQuery)
     // Sessions: Go live is offered while the Worker says Sessions is on (GoLiveHost knows), from outside a room.
     val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current
@@ -1430,7 +1432,7 @@ fun NowPlayingScreen(
                                             back = backFace,
                                             modifier = artShared,
                                             onShowBackChange = { up ->
-                                                if (up && !backUp) packageStart = (cycleIndex - 1).coerceAtLeast(0)
+                                                if (up && !backUp) packageStart = 0
                                                 // Turned back by hand: the front comes up as the front,
                                                 // unfaded, whatever page the cycle had shown. Set here,
                                                 // not in the front face, which isn't composed while the
@@ -1440,6 +1442,14 @@ fun NowPlayingScreen(
                                                     cycleSnap++
                                                 }
                                                 backUp = up
+                                            },
+                                            // The cycle already shows the back or a page inside: a tap turns it
+                                            // over to the front cover, not to the back it is showing.
+                                            pageShown = cycleAlbumArt && backCover != null && pageInView > 0,
+                                            onTurnToFront = {
+                                                packageStart = (pageInView - 1).coerceAtLeast(0)
+                                                cycleIndex = 0
+                                                cycleSnap++
                                             },
                                         ) { faceModifier ->
                                             val front: @Composable (Modifier) -> Unit = { m ->
