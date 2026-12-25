@@ -8,6 +8,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.db.dao.PlaylistDao
 import com.stash.core.data.db.entity.PlaylistEntity
 import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.TrackEntity
@@ -21,10 +22,12 @@ import com.stash.core.data.sync.workers.artBackfillScheduleDataStore
 import com.stash.core.data.weblibrary.WebLibraryPickerPrefs
 import com.stash.core.data.weblibrary.WebLibraryPickerPrefs.Remembered
 import com.stash.core.model.MusicSource
+import io.mockk.every
 import io.mockk.mockk
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -114,16 +117,19 @@ class RowNumbersAfterRestoreTest {
         downloadJobs = DownloadJobRegistry(),
     )
 
+    /** What Stash Bot keeps of its playlists, as [app] opens it. */
+    private fun pagesOf(app: Context) = SavedPlaylists(app, mockk<PlaylistDao> { every { observeIds() } returns flowOf(listOf(1L, 2L)) })
+
     @Test fun `a restored playlist never opens as the one made for the listener before it`() = runBlocking<Unit> {
         val first = AppStart(phone)
-        SavedPlaylists(first).put(rainy)
-        assertThat(SavedPlaylists(AppStart(phone)).get(1L)).isEqualTo(rainy)
+        pagesOf(first).put(rainy)
+        assertThat(pagesOf(AppStart(phone)).get(1L)).isEqualTo(rainy)
 
         restore(first)
-        assertThat(SavedPlaylists(first).get(1L)).isEqualTo(rainy) // the app that restored is still about its own
-        SavedPlaylists(first).put(rainy.copy(playlistId = 2L))
+        assertThat(pagesOf(first).get(1L)).isEqualTo(rainy) // the app that restored is still about its own
+        pagesOf(first).put(rainy.copy(playlistId = 2L))
 
-        val pages = SavedPlaylists(AppStart(phone))
+        val pages = pagesOf(AppStart(phone))
         assertThat(pages.get(1L)).isNull()
         assertThat(pages.get(2L)).isNull()
         assertThat(pages.recentSongs()).isEmpty()
@@ -132,8 +138,8 @@ class RowNumbersAfterRestoreTest {
         // The restored library's own from here on, and the old ones are gone from the phone
         val wedding = SavedPlaylist(1L, "Wedding", note = "The first dance")
         pages.put(wedding)
-        assertThat(SavedPlaylists(AppStart(phone)).get(1L)).isEqualTo(wedding)
-        assertThat(SavedPlaylists(AppStart(phone)).get(2L)).isNull()
+        assertThat(pagesOf(AppStart(phone)).get(1L)).isEqualTo(wedding)
+        assertThat(pagesOf(AppStart(phone)).get(2L)).isNull()
         assertThat(File(phone.filesDir, "made_for_you").exists()).isFalse()
     }
 
@@ -192,7 +198,7 @@ class RowNumbersAfterRestoreTest {
     @Test fun `the update loses nothing on a phone that had restored before, and the next restore lets go of it`() = runBlocking<Unit> {
         // As 0.9.128 left it, which counted its restores and named nothing by them
         restoredBeforeTheUpdate(phone, times = 1)
-        SavedPlaylists(File(phone.filesDir, "made_for_you")).put(rainy)
+        SavedPlaylists(File(phone.filesDir, "made_for_you"), flowOf(listOf(1L))).put(rainy)
         phone.getSharedPreferences("web_library_picker", Context.MODE_PRIVATE).edit().putString("unticked_playlists", "1,3").commit()
         phone.getSharedPreferences("playlist_deletes", Context.MODE_PRIVATE).edit().putBoolean("1", false).commit()
         try {
@@ -204,14 +210,14 @@ class RowNumbersAfterRestoreTest {
 
             val updated = AppStart(phone)
             val live = library().playlistOne("Deleted when the app died", "Teardrop")
-            assertThat(SavedPlaylists(updated).get(1L)).isEqualTo(rainy)
+            assertThat(pagesOf(updated).get(1L)).isEqualTo(rainy)
             assertThat(WebLibraryPickerPrefs(updated).load().unticked).containsExactly(1L, 3L)
             assertThat(ArtBackfillSchedule(updated).read()).isEqualTo(ArtBackfillSchedule.State(1_000L, 900L))
             assertThat(repository(updated, live).finishInterruptedPlaylistDeletes()).isEqualTo(1)
 
             restore(updated, live)
             val next = AppStart(phone)
-            assertThat(SavedPlaylists(next).get(1L)).isNull()
+            assertThat(pagesOf(next).get(1L)).isNull()
             assertThat(WebLibraryPickerPrefs(next).load().unticked).isEmpty()
             assertThat(ArtBackfillSchedule(next).read()).isEqualTo(ArtBackfillSchedule.State(0L, 0L))
         } finally {

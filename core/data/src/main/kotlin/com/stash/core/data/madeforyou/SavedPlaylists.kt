@@ -3,12 +3,16 @@ package com.stash.core.data.madeforyou
 import android.content.Context
 import com.stash.core.common.TrackCanonical
 import com.stash.core.data.db.LibrarySwaps
+import com.stash.core.data.db.dao.PlaylistDao
 import com.stash.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -84,11 +88,14 @@ internal fun Track.cover(): String? = albumArtPath?.takeIf(String::isNotBlank) ?
  * has a folder of its own ([LibrarySwaps.nameFor]): from the old one's, another playlist would open under the wrong name and with
  * the wrong songs, and a change to it would put those in its place, here and on the account's other devices. [former] are the
  * folders of the libraries before this one.
+ *
+ * What is kept of a playlist goes when the playlist does ([forgetDeleted]). [playlists] are the ids of all there are.
  */
 @Singleton
-class SavedPlaylists(private val dir: File, private val former: List<File> = emptyList()) {
-    @Inject constructor(@ApplicationContext context: Context) : this(
+class SavedPlaylists(private val dir: File, private val playlists: Flow<List<Long>>, private val former: List<File> = emptyList()) {
+    @Inject constructor(@ApplicationContext context: Context, library: PlaylistDao) : this(
         File(context.filesDir, LibrarySwaps.nameFor(context, DIR)),
+        library.observeIds(),
         LibrarySwaps.formerNames(context, DIR).map { File(context.filesDir, it) },
     )
 
@@ -119,6 +126,26 @@ class SavedPlaylists(private val dir: File, private val former: List<File> = emp
     }
 
     /**
+     * Deletes what is kept of playlists that are not in the library any more, whichever way they went: from their page or
+     * Home, with Library's Remove or Delete, on another device, or before Stash looked. A file is written after its playlist
+     * is in the library, and a playlist's number is never given to another, so a file without its playlist is of a deleted one.
+     * The playlists something is still kept of, or null when the library can't be read (nothing is deleted then).
+     */
+    suspend fun forgetDeleted(): Set<Long>? = withContext(Dispatchers.IO) {
+        runCatching {
+            // Listed before the library is read: what is saved from here on is left alone.
+            val files = dir.listFiles().orEmpty().groupBy { it.name.substringBefore('.').toLongOrNull() }
+            if (files.isEmpty()) return@runCatching emptySet<Long>()
+            val there = playlists.first().toHashSet()
+            files.filterKeys { it != null && it !in there }.values.flatten().forEach { it.delete() }
+            files.keys.filterNotNullTo(HashSet()).apply { retainAll(there) }
+        }.getOrNull()
+    }
+
+    /** [forgetDeleted] now, and each time a playlist comes or goes. Runs for as long as the app does. */
+    suspend fun followLibrary() = playlists.distinctUntilChanged().collect { forgetDeleted() }
+
+    /**
      * The songs of the playlists saved most lately, newest playlist first, without [except]: what a new playlist
      * should not be made of again. With [withoutCloud], only of playlists that are ([SavedPlaylist.withoutCloud]).
      */
@@ -133,10 +160,13 @@ class SavedPlaylists(private val dir: File, private val former: List<File> = emp
         runCatching { recent(null, playlists, withoutCloud).filter { it.note.isNotBlank() }.map { "${it.name}: ${it.note}" } }.getOrDefault(emptyList())
     }
 
-    private fun recent(except: Long?, playlists: Int, withoutCloud: Boolean): List<SavedPlaylist> =
-        dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedByDescending { it.lastModified() }
+    /** Never of a deleted playlist: this is sent with the next request. */
+    private suspend fun recent(except: Long?, count: Int, withoutCloud: Boolean): List<SavedPlaylist> {
+        val there = forgetDeleted() ?: return emptyList()
+        return dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedByDescending { it.lastModified() }
             .mapNotNull { f -> runCatching { json.decodeFromString(SavedPlaylist.serializer(), f.readText()) }.getOrNull() }
-            .filter { it.playlistId != except && (it.withoutCloud || !withoutCloud) }.take(playlists)
+            .filter { it.playlistId in there && it.playlistId != except && (it.withoutCloud || !withoutCloud) }.take(count)
+    }
 
     private fun file(playlistId: Long) = File(dir, "$playlistId.json")
 }

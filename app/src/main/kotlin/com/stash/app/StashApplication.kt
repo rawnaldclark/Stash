@@ -254,6 +254,10 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var webLinkInbox: com.stash.core.data.weblink.inbox.WebLinkInbox
 
+    /** What Stash Bot keeps of its playlists beside the library: gone when a playlist is, whichever way it was deleted. */
+    @Inject
+    lateinit var savedPlaylists: dagger.Lazy<com.stash.core.data.madeforyou.SavedPlaylists>
+
     /** Link Stash on the web's mirror: runs after a library change in a kind that mirrors, on foreground, and every 6 h. */
     @Inject
     lateinit var mirrorSignal: com.stash.core.data.weblink.mirror.LibraryChangeSignal
@@ -623,6 +627,7 @@ class StashApplication : Application(), Configuration.Provider {
             runCatching { musicRepository.finishInterruptedPlaylistDeletes() }
                 .onFailure { Log.w("StashStartup", "finishing interrupted playlist deletes failed", it) }
         }
+        applicationScope.launch { savedPlaylists.get().followLibrary() }
         applicationScope.launch {
             runCatching { musicRepository.ensureDownloadsMixSeeded() }
                 .onFailure { Log.w("StashStartup", "ensureDownloadsMixSeeded failed", it) }

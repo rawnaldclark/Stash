@@ -88,7 +88,7 @@ class SongsAddedByHandTest {
             localFileOps = mockk(relaxed = true), syncPreferencesManager = mockk(relaxed = true), singleTrackDownloadEnqueuer = mockk(relaxed = true),
             lastFmRecommendationSource = mockk(relaxed = true), sharedMixDao = library.sharedMixDao(), downloadJobs = DownloadJobRegistry(),
         )
-        kept = SavedPlaylists(tmp.newFolder("made"))
+        kept = SavedPlaylists(tmp.newFolder("made"), library.playlistDao().observeIds())
         kept.put(SavedPlaylist(1L, "Rainy Sunday", note = "Slow ones", picks = (1..3).map { SavedPick("Rain $it", "Artist", "why $it", trackId = it.toLong()) }))
     }
 
