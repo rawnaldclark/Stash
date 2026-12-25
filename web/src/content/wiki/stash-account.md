@@ -39,7 +39,7 @@ Liked songs from Spotify and YouTube Music count only if you turn on **Include l
 
 ## What is "Share my listening"?
 
-A choice you make when you create the account. With it on, Stash may read your plays, skips and likes for your history and better recommendations. With **Keep it private**, nobody but you can. Everything syncs either way, and you can change it any time.
+A choice you make when you create the account. It says whether Stash may read your plays, skips and likes for better recommendations. For now Stash only saves your answer, and nothing readable is sent whichever you pick. Everything syncs either way, and you can change it any time.
 
 ## Link a browser or computer
 

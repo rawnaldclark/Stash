@@ -8,6 +8,12 @@
 #   linked device removed after 90 days  DEVICE_IDLE_DAYS, infra/sync-worker/src/space.js
 #   what's playing kept 7 days           SLOT_KEEP_DAYS, infra/sync-worker/src/space.js
 #   a send kept 7 days                   SEND_KEEP_DAYS, infra/sync-worker/src/space.js
+#   idle account deleted after 4 months  ACCOUNT_IDLE_DAYS (122), infra/sync-worker/src/account.js
+#   a deleted account's name, 30 days    NAME_HOLD_DAYS, same file
+#   wrong sign-ins kept 15 minutes       GUESSES.windowMs, same file
+#   what an account stores               "Accounts" in infra/sync-worker/README.md; test/account-store.test.js checks it
+#   every saved login is encrypted       SavedLoginsAreSealedTest.kt, app/src/test (since v0.9.128)
+#   "Share my listening" sends nothing   setSharing in AccountRepository.kt: true until something acts on the answer
 #   Last.fm proxy answers kept 14 days   CACHE_TTL_SECONDS, infra/lastfm-proxy/src/index.js
 #   Qobuz login retried once a minute    DEAD_COOLDOWN_MS, data/download/.../qbdlx/QbdlxCredentialStore.kt
 #   early-access emails hashed with a     EMAIL_PEPPER, required: the site's sign-in refuses to run without
@@ -23,21 +29,21 @@
 # Google's OAuth verification links to /privacy#cloud-storage. Don't rename it.
 #
 # Shown as "Last updated" on the page. Change it whenever this file changes.
-updated: 2026-11-08
+updated: 2026-12-24
 ---
 
 ## The short version
 
-- There's no Stash account, no analytics, and no third-party crash reporters.
-- Linking Stash on the web needs no account. What you choose to share between your devices is end-to-end encrypted.
-- Your credentials live on your phone. The Spotify, YouTube and Discord tokens are encrypted with AES-256-GCM via Google's [Tink](https://developers.google.com/tink), keyed per install in Android's hardware-backed Keystore; the rest (Qobuz, Last.fm, ListenBrainz) sit in app-private storage. When yt-dlp runs, Stash gives it a temporary copy of your YouTube cookie in a private file only Stash can read, and deletes it as soon as yt-dlp is done.
-- Each credential is only ever sent to the service it belongs to, over TLS 1.2 or higher. A handful of hosts the project runs are contacted too, and none of them ever receives a credential.
+- You don't need a Stash account. There are no analytics and no third-party crash reporters.
+- If you make an account, it's a name and a password, with no email. What your devices share, with an account or linked without one, is end-to-end encrypted, so the project can't read it.
+- Your credentials live on your phone. Every login Stash saves (cookies, tokens and session keys, including Qobuz, Last.fm and ListenBrainz) is encrypted with AES-256-GCM via Google's [Tink](https://developers.google.com/tink), keyed per install in Android's hardware-backed Keystore. When yt-dlp runs, Stash gives it a temporary copy of your YouTube cookie in a private file only Stash can read, and deletes it as soon as yt-dlp is done.
+- Each credential is only ever sent to the service it belongs to, over TLS 1.2 or higher. A handful of hosts the project runs are contacted too, and none of them ever receives one of these.
 - Your cloud storage (Dropbox, OneDrive, Google Drive), if you connect it, is read-only and goes straight between the provider and your phone or browser. The one exception is a choice you make in the app: saving your downloads to a Stash folder in your Google Drive. No Stash server ever sees your files or your sign-in. See [Your cloud storage](#cloud-storage).
 - Stash is free software under the GNU General Public License, version 3 or later, and every line of code is open source, so anything on this page can be checked in the [source code](https://github.com/rawnaldclark/Stash).
 
 ## What Stash talks to
 
-Stash has no account server, but it isn't a two-service app either. This is everything the official release APK can reach, and what for. A build you make yourself from a plain checkout reaches strictly less: it has no Last.fm keys or proxy and no Tidal relay config.
+Stash isn't a two-service app. This is everything the official release APK can reach, and what for. A build you make yourself from a plain checkout reaches strictly less: it has no Last.fm keys or proxy and no Tidal relay config.
 
 ### Spotify and YouTube
 
@@ -99,7 +105,9 @@ These features use a Worker the project runs. It answers at `stashfm.app`, the d
 
   The server never stores your key or IP address as they are. Rate limiting uses your IP address without keeping it. Each post and vote is kept with a scrambled form of your key (a hash), and a scrambled form of your IP address (a salted hash) used for the limits per connection; for IPv6, Community uses only the part of the address that identifies your connection. A vote (which post, which way, when) is kept until you take it back or its post is deleted. That you listened to a post is kept as the post, your key's hash and when, with no IP address, song or listening time; it's deleted with the post, at most 31 days after it was posted. If the owner blocks your phone, a record of the block (the key's hash, when, and which post) is kept until it's lifted. A post leaves Community as soon as it's taken down, or 30 days after posting; a once-a-day cleanup then deletes it and its votes 30–31 days after posting, or 1–2 days after a take-down, whichever comes first. Anything Community deletes stays restorable by the owner from Cloudflare's always-on database backups for up to 30 days.
 
-- **Linking Stash on the web**: a separate Worker the project runs, at `sync.stashfm.app`, used only after you link Stash on the web (Settings › Library & Storage › Link Stash on the web). It stores, end-to-end encrypted with a key only your linked devices have, what you chose to share between them: what's playing and your queue (when "Pick up where you left off" is on), the likes, plays and playlists you chose to mirror, and anything you send to the other device. The Worker can't read any of it; it sees sizes, times and a random id per device. Each device checks it when Stash opens and sends to it when what's playing or your mirrored library changes; while mirroring is on, the app also checks every 6 hours in the background and Stash on the web every few minutes while it's open. Logins, files, downloads and settings never go. Your IP address is used for rate limiting and isn't stored. A device that hasn't been seen for 90 days is removed, and a link with no devices left is deleted; what's playing is deleted after 7 days, and a send after 7 days or when it's received. Unlinking cuts a device off at once. Cloudflare's 30-day recovery history holds only the encrypted data.
+- **Your Stash account and linked devices**: a separate Worker the project runs, at `sync.stashfm.app`, used only after you make a Stash account or link a browser or computer without one (Settings › Library & Storage › Your Stash). It stores, end-to-end encrypted with a key only your devices have, what they share: your likes, playlists (with covers you picked) and plays, all of them with an account and only what you chose to mirror without one; what's playing and your queue (when "Pick up where you left off" is on); and anything you send to another device. The Worker can't read any of it; it sees sizes, times and a random id per device. Each device checks it when Stash opens and sends to it when what's playing or your mirrored library changes; while mirroring is on, the app also checks every 6 hours in the background and Stash on the web every few minutes while it's open. Logins, files, downloads and settings never go. Your IP address is used for rate limiting and isn't stored. A device that hasn't been seen for 90 days is removed, and a link with no devices left is deleted (an account's library stays as long as the account, below); what's playing is deleted after 7 days, and a send after 7 days or when it's received. Unlinking a device, or signing it out, cuts it off at once. Cloudflare's 30-day recovery history holds the same data in the same form.
+- **What an account adds** to that Worker: your Stash name; a hash of a proof your device makes from your password, and one from your recovery code; your account's key, sealed on your device with each of them; a few values your devices need to sign in, none of them secret; your answer to "Share my listening"; and when the account was made, last seen and last given a new password. Your password and your recovery code never leave your device, and none of this opens your library. That's also why the project can't reset a password. Someone who stole this data could still try to guess a short password, so pick a long one. Wrong sign-ins are counted under a scrambled form of the network's address (a keyed hash) until 15 minutes after the last one. Deleting your account deletes its library from the Worker too, and only the name is held, for 30 days, so nobody else can take it. An account nobody opens for about 4 months is deleted the same way.
+- **"Share my listening"** is a choice you make with the account, and you can change it any time. The Worker stores your answer, when you gave it and which wording you saw. Nothing else is sent because of it today, whichever you pick.
 
 ### Cloud storage hosts
 
@@ -198,7 +206,7 @@ Some of the requests above happen without you tapping anything. These are all of
 
 - With Download on, after downloads finish: a pass that looks for FLAC copies of downloaded songs that came in lossy, through your Qobuz account if you connected one, then Tidal.
 
-**Only if you turn it on**: Auto-sync, which syncs your library on the days and at the time you pick; and scrobbling, likes mirroring, YouTube Music history, Discord Rich Presence and cloud storage, as described above.
+**Only if you turn it on**: Auto-sync, which syncs your library on the days and at the time you pick; and scrobbling, likes mirroring, YouTube Music history, Discord Rich Presence, cloud storage, and a Stash account or linked devices, as described above.
 
 Opening Home also loads the Qobuz rows, unless you've turned them off, and the supporters list.
 
