@@ -42,8 +42,3 @@ data class DiscordSession(
 enum class DiscordActivityType(val value: Int) {
     Playing(0), Listening(2), Watching(3),
 }
-
-/** Which of the activity's lines the short status shows ("Listening to ..."): its name, its state or its details. */
-enum class DiscordStatusDisplayType(val value: Int) {
-    Name(0), State(1), Details(2),
-}
