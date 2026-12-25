@@ -129,7 +129,7 @@ class SavedPlaylists(private val dir: File, private val playlists: Flow<List<Lon
      * Deletes what is kept of playlists that are not in the library any more, whichever way they went: from their page or
      * Home, with Library's Remove or Delete, on another device, or before Stash looked. A file is written after its playlist
      * is in the library, and a playlist's number is never given to another, so a file without its playlist is of a deleted one.
-     * The playlists something is still kept of, or null when the library can't be read (nothing is deleted then).
+     * Returns the playlists something is still kept of, or null when the library can't be read (nothing is deleted then).
      */
     suspend fun forgetDeleted(): Set<Long>? = withContext(Dispatchers.IO) {
         runCatching {

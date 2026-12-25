@@ -1,6 +1,7 @@
 package com.stash.feature.library.madeforyou
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.ArtistImageDao
 import com.stash.core.data.madeforyou.Allowance
@@ -24,6 +25,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -106,8 +108,10 @@ class StashBotOnOffTest {
         assertThat(page.state.value.stage).isEqualTo(Stage.TurnOn)
         nothingAsked()
         // Not now: it stays off, and the next time it opens it asks again.
-        assertThat(page(bot).until { it.stage != Stage.Loading }.stage).isEqualTo(Stage.TurnOn)
+        val again = page(bot)
+        assertThat(again.until { it.stage != Stage.Loading }.stage).isEqualTo(Stage.TurnOn)
         nothingAsked()
+        again.viewModelScope.cancel() // left, as the app leaves it
 
         page.turnOn()
         val on = page.until { it.stage == Stage.Ask && !it.turningOn }
@@ -162,6 +166,28 @@ class StashBotOnOffTest {
         assertThat(page.state.value.stage).isEqualTo(Stage.Result)
         assertThat(page.state.value.off).isTrue()
         assertThat(page.state.value.version?.name).isEqualTo("Low Lamps")
+    }
+
+    @Test fun `turned off or on in Settings, a page that is open goes along`() = runBlocking<Unit> {
+        val bot = StashBotPreference.Fixed(on = true)
+        val playlist = page(bot, opened = lamps)
+        playlist.until { it.stage == Stage.Result && it.free }
+        val ask = page(bot)
+        ask.until { it.stage == Stage.Ask && it.allowance != null }
+
+        bot.setEnabled(false)
+        // The playlist stays, with the row that offers to turn it on in place of the change box; the ask is the question.
+        val off = playlist.until { it.off }
+        assertThat(off.stage).isEqualTo(Stage.Result)
+        assertThat(off.version?.name).isEqualTo("Low Lamps")
+        assertThat(ask.until { it.off }.stage).isEqualTo(Stage.TurnOn)
+
+        bot.setEnabled(true)
+        val on = playlist.until { !it.off && it.offerFrom == null }
+        assertThat(on.stage).isEqualTo(Stage.Result)
+        assertThat(on.version?.name).isEqualTo("Low Lamps")
+        assertThat(on.free).isTrue()
+        assertThat(ask.until { it.stage == Stage.Ask }.off).isFalse()
     }
 
     @Test fun `someone who is not a supporter changes a playlist made earlier, and it is saved`() = runBlocking<Unit> {

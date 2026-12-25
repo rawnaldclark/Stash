@@ -848,7 +848,7 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(paper(0.1f)))
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 6.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Kick("The playlist")
-                    Text("$got of ${making.count.coerceAtLeast(got)}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Paper)
+                    Text(making.tally(got), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Paper)
                     Spacer(Modifier.weight(1f))
                     if (fresh > 0) Text("$fresh new to you", style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp), color = Soft)
                 }
