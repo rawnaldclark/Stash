@@ -88,7 +88,7 @@ class SongsAddedByHandTest {
             localFileOps = mockk(relaxed = true), syncPreferencesManager = mockk(relaxed = true), singleTrackDownloadEnqueuer = mockk(relaxed = true),
             lastFmRecommendationSource = mockk(relaxed = true), sharedMixDao = library.sharedMixDao(), downloadJobs = DownloadJobRegistry(),
         )
-        kept = SavedPlaylists(tmp.newFolder("made"))
+        kept = SavedPlaylists(tmp.newFolder("made"), library.playlistDao().observeIds())
         kept.put(SavedPlaylist(1L, "Rainy Sunday", note = "Slow ones", picks = (1..3).map { SavedPick("Rain $it", "Artist", "why $it", trackId = it.toLong()) }))
     }
 
@@ -170,6 +170,28 @@ class SongsAddedByHandTest {
         page.saved()
         assertThat(inLibrary()).containsExactly("Rain 2", "Rain 3", "Rain 5", "Rain 6", "Rain 7").inOrder()
         assertThat(page.shown()).isEqualTo(inLibrary())
+    }
+
+    @Test fun `one put in while the page is open shows on it at once, and after a change that was being made`() = runBlocking<Unit> {
+        val page = page().opened()
+        putIn(5)
+        page.until { it.version!!.picks.size == 4 }
+        assertThat(page.shown()).containsExactly("Rain 1", "Rain 2", "Rain 3", "Rain 5").inOrder()
+
+        making = CompletableDeferred()
+        answer = listOf("Rain 5", "Rain 3", "Rain 2", "Rain 1")
+        page.tap { change("Another order") }
+        page.until { it.stage == Stage.Building }
+        putIn(6)
+        making.complete(Unit)
+        page.until { !it.changing && it.making.ready && it.saved && !it.saving }
+        // Only the one put in by hand comes on top of the change; what the save itself wrote is not taken for that.
+        assertThat(page.shown()).containsExactly("Rain 5", "Rain 3", "Rain 2", "Rain 1", "Rain 6").inOrder()
+        assertThat(inLibrary()).isEqualTo(page.shown())
+        page.tap { undo() }
+        page.saved()
+        assertThat(page.shown()).containsExactly("Rain 1", "Rain 2", "Rain 3", "Rain 5", "Rain 6").inOrder()
+        assertThat(inLibrary()).isEqualTo(page.shown())
     }
 
     @Test fun `one put in while a change is being made stays too`() = runBlocking<Unit> {

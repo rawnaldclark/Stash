@@ -145,7 +145,7 @@ class MadeForYouAfterRestoreTest {
             supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns OpusPass.None },
             artistImages = library.artistImageDao(),
             music = music,
-            savedPlaylists = SavedPlaylists(app),
+            savedPlaylists = SavedPlaylists(app, library.playlistDao()),
             player = mockk(relaxed = true),
             bot = StashBotPreference.Fixed(on = true),
             savedState = SavedStateHandle(mapOf("playlistId" to 1L)),
@@ -168,14 +168,14 @@ class MadeForYouAfterRestoreTest {
         val live = library().fill("Rain", name = "Rainy Sunday", made = 4..6)
         // As it was kept when it was made: with the note, and by row
         val made = SavedPlaylist(1L, "Rainy Sunday", note = "Slow ones", picks = (4..6).map { SavedPick("Rain $it", "Artist", trackId = it.toLong()) })
-        SavedPlaylists(first).put(made)
+        SavedPlaylists(first, live.playlistDao()).put(made)
         val before = page(first, live)
         assertThat(before.shown().note).isEqualTo("Slow ones")
         before.dropAndSave("Rain 4")
         assertThat(live.madeOf()).containsExactly("Rain 5", "Rain 6").inOrder()
 
         restore(first, live) { it.fill("Wedding", name = "Wedding", made = 1..3) }
-        SavedPlaylists(first).put(made) // a save on its way in the app that restored, which runs on until it starts again
+        SavedPlaylists(first, live.playlistDao()).put(made) // a save on its way in the app that restored, which runs on until it starts again
 
         val restored = library()
         val page = page(AppStart(phone), restored)

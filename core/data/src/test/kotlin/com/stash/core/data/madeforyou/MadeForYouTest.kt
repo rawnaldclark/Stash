@@ -5,6 +5,7 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -355,7 +356,7 @@ class MadeForYouTest {
 
     @Test fun `the songs of the playlists saved last come back newest first, without repeats`() = runBlocking {
         val dir = java.nio.file.Files.createTempDirectory("mfy").toFile()
-        val store = SavedPlaylists(dir)
+        val store = SavedPlaylists(dir, flowOf(listOf(1L, 2L)))
         store.put(SavedPlaylist(1, "Old", note = "The first note.", picks = listOf(SavedPick("Halah", "Mazzy Star"), SavedPick("Glue", "Bicep"))))
         java.io.File(dir, "1.json").setLastModified(1_000)
         store.put(SavedPlaylist(2, "New", picks = listOf(SavedPick("Alison", "Slowdive"), SavedPick("halah", "mazzy star"))))
@@ -363,14 +364,14 @@ class MadeForYouTest {
         assertThat(store.recentSongs().map { it.title }).containsExactly("Alison", "halah", "Glue").inOrder()
         assertThat(store.recentSongs(except = 2).map { it.title }).containsExactly("Halah", "Glue").inOrder()
         assertThat(store.recentNotes()).containsExactly("Old: The first note.")
-        assertThat(SavedPlaylists(java.io.File(dir, "none")).recentSongs()).isEmpty()
+        assertThat(SavedPlaylists(java.io.File(dir, "none"), flowOf(listOf(1L, 2L))).recentSongs()).isEmpty()
         dir.deleteRecursively()
         Unit
     }
 
     @Test fun `earlier playlists that cloud songs may be behind are left out when asked`() = runBlocking {
         val dir = java.nio.file.Files.createTempDirectory("mfy").toFile()
-        val store = SavedPlaylists(dir)
+        val store = SavedPlaylists(dir, flowOf(listOf(1L, 2L)))
         store.put(SavedPlaylist(1, "Before", note = "An older note.", picks = listOf(SavedPick("Glue", "Bicep"))))
         store.put(SavedPlaylist(2, "Since", note = "A newer note.", picks = listOf(SavedPick("Halah", "Mazzy Star")), withoutCloud = true))
 

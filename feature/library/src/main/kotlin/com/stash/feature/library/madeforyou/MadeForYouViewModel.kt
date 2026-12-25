@@ -38,6 +38,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -45,9 +46,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Which part of the screen is showing. [TurnOn] asks whether Stash Bot may be on, with what it sends. */
 enum class Stage { Loading, Offer, TurnOn, Ask, Building, Result }
@@ -107,6 +116,16 @@ data class Making(
 
     /** The answer is whole: the paragraph still arriving is finished, and [count] is what it came to. */
     fun finished(count: Int): Making = closed().copy(ready = true, count = count)
+
+    /**
+     * How far the list is with [got] songs on it: "7 of 25". What a change comes to is not known before it is whole ("Longer"),
+     * so until then it says only what is there.
+     */
+    fun tally(got: Int): String = when {
+        !change || ready -> "$got of ${count.coerceAtLeast(got)}"
+        got == 0 -> ""
+        else -> MadeForYouViewModel.songs(got)
+    }
 
     private fun add(entries: List<Feed>) = copy(done = done + entries, chars = chars + entries.sumOf { it.units })
 
@@ -229,7 +248,12 @@ class MadeForYouViewModel @Inject constructor(
     /** Every song taken out by hand since the playlist was made: none of them comes back in a change. */
     private var removed: List<Pick> = emptyList()
     private var work: Job? = null
-    private var playlistId: Long? = null
+
+    /** The library's playlist that is shown, once there is one. */
+    private val shown = MutableStateFlow<Long?>(null)
+    private var playlistId: Long?
+        get() = shown.value
+        set(value) { shown.value = value }
 
     /** What the shown playlist was made from; a change is asked for against it. */
     private var brief: Brief = Brief("")
@@ -243,6 +267,9 @@ class MadeForYouViewModel @Inject constructor(
      */
     private var inLibrary: Set<Long>? = null
 
+    /** Held while a save writes the playlist anew, so [takeIn] never takes what the save itself put there for a song from elsewhere. */
+    private val library = Mutex()
+
     init {
         viewModelScope.launch {
             // Read from this phone only; the offer shows its covers before anyone is a supporter.
@@ -253,7 +280,9 @@ class MadeForYouViewModel @Inject constructor(
                 .map { Source(it.name, it.artUrl, songs(it.trackCount), it.id) }
             _state.update { it.copy(read = read, artists = read.artists.map { name -> Source(name, images[name.lowercase()]) }, playlists = lists) }
             enter()
+            followSwitch()
         }
+        viewModelScope.launch { followPlaylist() }
     }
 
     /**
@@ -320,10 +349,20 @@ class MadeForYouViewModel @Inject constructor(
         return saved.withSongsOf(tracks)
     }
 
+    /** A song put into the shown playlist from elsewhere shows on this page at once; during a change, when that is done. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun followPlaylist() = shown
+        .flatMapLatest { id ->
+            if (id == null) emptyFlow()
+            else combine(music.getTracksByPlaylist(id).map { all -> all.map { it.id } }.distinctUntilChanged(), _state.map { it.changing }.distinctUntilChanged()) { ids, _ -> ids }
+        }
+        .catch { /* The library can't be followed: such a song comes in with the next change or save, as it did. */ }
+        .collect { ids -> if (inLibrary?.containsAll(ids) == false) library.withLock { if (!_state.value.changing) takeIn() } }
+
     /**
      * Songs put into the shown playlist from elsewhere (Save to Playlist, another device) since this page last read or
      * saved it come into every version of it, at the end: a change starts with them, and neither a save, which writes the
-     * playlist anew, nor an undo loses them.
+     * playlist anew, nor an undo loses them. Called with [library] held.
      */
     private suspend fun takeIn() {
         val before = inLibrary ?: return
@@ -351,6 +390,21 @@ class MadeForYouViewModel @Inject constructor(
             bot.setEnabled(true)
             enter()
             _state.update { it.copy(turningOn = false) }
+        }
+    }
+
+    /** Stash Bot turned off, or on again, elsewhere (Settings) while this page is open: the page goes along. */
+    private suspend fun followSwitch() = bot.enabled.collect { on ->
+        val s = _state.value
+        if (!on && !s.off) {
+            _state.update {
+                // With no playlist yet the question takes the ask's place. A playlist, or one being made, stays.
+                val asking = it.stage == Stage.Ask || (it.stage == Stage.Offer && it.offerFrom != Stage.Result)
+                if (asking) it.copy(off = true, stage = Stage.TurnOn, offerFrom = null, claim = null, picking = false) else it.copy(off = true)
+            }
+        } else if (on && s.off && !s.turningOn && (s.stage == Stage.Result || s.stage == Stage.TurnOn)) {
+            _state.update { it.copy(offerFrom = if (it.version != null) Stage.Result else null) }
+            enter()
         }
     }
 
@@ -471,7 +525,7 @@ class MadeForYouViewModel @Inject constructor(
         _state.update { it.copy(changing = true, draft = "", message = null) }
         work = viewModelScope.launch {
             keeping?.join()
-            takeIn()
+            library.withLock { takeIn() }
             val current = _state.value.version ?: return@launch _state.update { it.copy(changing = false) }
             val from = Feed.Note("Starting from the ${songs(current.picks.size)} in ${current.name}.")
             _state.update { it.copy(stage = Stage.Building, making = Making(done = listOf(from), title = ask, count = current.picks.size, change = true)) }
@@ -557,28 +611,32 @@ class MadeForYouViewModel @Inject constructor(
         keeping = viewModelScope.launch {
             do {
                 keepAgain = false
-                takeIn()
-                val v = _state.value.version ?: break
-                // Leaving the screen must not stop a save half way.
-                val id = withContext(NonCancellable) {
-                    attempt { made.keep(v.name, v.picks, existing = playlistId) }?.also { id ->
-                        playlistId = id
-                        val tracks = attempt { music.getPlaylistWithTracks(id) }?.tracks
-                        inLibrary = tracks?.mapTo(HashSet()) { it.id }
-                        savedPlaylists.put(
-                            SavedPlaylist(
-                                playlistId = id, name = v.name, note = v.note, free = v.free, withoutCloud = withoutCloud, ask = brief.ask, lean = brief.lean, count = brief.count, balance = brief.balance,
-                                picks = v.picks.map { SavedPick(it.title, it.artist, it.why, it.isNew, it.trackId, it.art) },
-                            ).withSongsOf(tracks.orEmpty()),
-                        )
-                    }
-                }
-                if (id == null) {
+                if (!save()) {
                     _state.update { it.copy(saving = false, message = "Couldn't save the playlist.") }
                     return@launch
                 }
             } while (keepAgain)
             _state.update { it.copy(saving = false, saved = true) }
+        }
+    }
+
+    /** One save of the shown playlist, with what was put into it from elsewhere. False when it couldn't be saved. */
+    private suspend fun save(): Boolean = library.withLock {
+        takeIn()
+        val v = _state.value.version ?: return@withLock true
+        // Leaving the screen must not stop a save half way.
+        withContext(NonCancellable) {
+            val id = attempt { made.keep(v.name, v.picks, existing = playlistId) } ?: return@withContext false
+            val tracks = attempt { music.getPlaylistWithTracks(id) }?.tracks
+            inLibrary = tracks?.mapTo(HashSet()) { it.id }
+            playlistId = id
+            savedPlaylists.put(
+                SavedPlaylist(
+                    playlistId = id, name = v.name, note = v.note, free = v.free, withoutCloud = withoutCloud, ask = brief.ask, lean = brief.lean, count = brief.count, balance = brief.balance,
+                    picks = v.picks.map { SavedPick(it.title, it.artist, it.why, it.isNew, it.trackId, it.art) },
+                ).withSongsOf(tracks.orEmpty()),
+            )
+            true
         }
     }
 
