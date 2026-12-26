@@ -50,6 +50,22 @@ class LibraryPreferencesStore @Inject constructor(
         context.libraryPrefsDataStore.edit { it[stringPreferencesKey(list.key)] = order.name }
     }
 
+    /** The sort picked for one playlist's page, or null for the playlist's own order. */
+    suspend fun getPlaylistSort(sourceId: String): SortOrder? {
+        val stored = context.libraryPrefsDataStore.data.first()[playlistSortKey(sourceId)]
+        return stored?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() }
+    }
+
+    /** The playlist's own order is the absence of a choice, so picking it keeps nothing. */
+    suspend fun setPlaylistSort(sourceId: String, order: SortOrder) {
+        context.libraryPrefsDataStore.edit {
+            if (order == SortOrder.PLAYLIST_ORDER) it.remove(playlistSortKey(sourceId)) else it[playlistSortKey(sourceId)] = order.name
+        }
+    }
+
+    /** By the playlist's source id, not its row's number: a restored backup can give that number to another playlist. */
+    private fun playlistSortKey(sourceId: String) = stringPreferencesKey("${SortList.PLAYLIST_PAGE.key}:$sourceId")
+
     suspend fun setSourceFilter(filter: SourceFilter) {
         context.libraryPrefsDataStore.edit { it[Keys.SOURCE_FILTER] = filter.name }
     }

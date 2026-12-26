@@ -40,10 +40,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -84,6 +86,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -192,6 +195,32 @@ fun PlaylistDetailScreen(
     }
     val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle(initialValue = emptyList())
 
+    // The listener's own playlist: its name is theirs to change, and while it is empty the page says how to fill it.
+    val canRename = !readOnly && state.playlist?.let { com.stash.core.data.repository.OwnPlaylists.canRename(it) } == true
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    if (renaming) state.playlist?.let { playlist ->
+        com.stash.core.ui.components.PlaylistNameDialog(
+            title = stringResource(R.string.playlist_rename),
+            confirmLabel = stringResource(R.string.playlist_rename_confirm),
+            initialName = playlist.name,
+            onConfirm = { renaming = false; viewModel.renamePlaylist(it) },
+            onDismiss = { renaming = false },
+        )
+    }
+
+    // The sort sheet: the Library's own, with this page's sorts only.
+    var sortOpen by remember { mutableStateOf(false) }
+    if (sortOpen) {
+        LibrarySortFilterSheet(
+            sortOrder = state.sortOrder,
+            sortList = SortList.PLAYLIST_PAGE,
+            showSourceFilter = false,
+            onSortSelected = viewModel::setSortOrder,
+            onDismiss = { sortOpen = false },
+            title = stringResource(R.string.library_sort_sheet_title_sort_only),
+        )
+    }
+
     // Image picker for custom playlist cover art
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -294,6 +323,7 @@ fun PlaylistDetailScreen(
                         onShare = { showShareSheet = true },
                         readOnly = readOnly,
                         albumArtist = albumArtist,
+                        onRename = { renaming = true }.takeIf { canRename },
                         onSetImage = {
                             imagePickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -305,7 +335,8 @@ fun PlaylistDetailScreen(
                 // ── Download button (#474), and beside it a Stash Mix's own toggle (Daily Discover: Your record) ──
                 // A followed mix has its Download in its follow block.
                 val mix = state.playlist?.takeIf { it.type == PlaylistType.STASH_MIX }
-                val button = downloadButton?.takeIf { !it.followed }
+                // With no songs there is nothing to download, and "Downloaded" would be said of nothing.
+                val button = downloadButton?.takeIf { !it.followed && !state.noSongs }
                 if (button != null || (stashMixRow != null && mix != null)) {
                     item(key = "download") {
                         Row(
@@ -378,7 +409,26 @@ fun PlaylistDetailScreen(
                     }
                 } else if (!savedAlbum && !selection.isActive && state.searchQuery.isEmpty() && state.tracks.size >= 2) {
                     item(key = "order-edit") {
-                        Box(Modifier.fillMaxWidth().padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                        // 8dp and a text button's own 12dp line the sort up with the header's text.
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = HeaderGutter - 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // It gives way first on a narrow screen (its label ellipsizes).
+                            TextButton(onClick = { sortOpen = true }, modifier = Modifier.weight(1f, fill = false)) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = stringResource(R.string.library_sort_artist_page_button),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(SortList.PLAYLIST_PAGE.labelRes(state.sortOrder)),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             TextButton(onClick = { selection.clear(); viewModel.startEditOrder() }) { Text("Edit order") }
                         }
                     }
@@ -453,7 +503,28 @@ fun PlaylistDetailScreen(
                                 )
                             }
                         }
-                        MixBuildState.READY -> Unit
+                        MixBuildState.READY -> if (state.noSongs && canRename) item(key = "playlist-empty") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 56.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.playlist_empty_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.playlist_empty_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 32.dp),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -964,6 +1035,8 @@ private fun PlaylistHeader(
     readOnly: Boolean,
     /** A saved album's artist: the header says "Album · artist", and the cover stays the album's. Null for a playlist. */
     albumArtist: String? = null,
+    /** Opens the rename dialog; null for a playlist whose name is not the listener's to change. */
+    onRename: (() -> Unit)? = null,
     onSetImage: () -> Unit,
 ) {
     val playlist = state.playlist ?: return
@@ -1051,15 +1124,28 @@ private fun PlaylistHeader(
                 .fillMaxWidth()
                 .padding(horizontal = HeaderGutter),
         ) {
-            // Playlist name
-            Text(
-                text = playlist.name,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // Playlist name, and the pencil that changes it
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = playlist.name,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (onRename != null) {
+                    IconButton(onClick = onRename) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = stringResource(R.string.playlist_rename),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
 
             if (albumArtist != null) {
                 Text(
@@ -1128,6 +1214,7 @@ private fun PlaylistHeader(
                 ) {
                     Button(
                         onClick = onPlayAll,
+                        enabled = !state.noSongs,
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(vertical = 12.dp),
                         shape = RoundedCornerShape(12.dp),
@@ -1142,6 +1229,7 @@ private fun PlaylistHeader(
                 ) {
                     OutlinedButton(
                         onClick = onShuffle,
+                        enabled = !state.noSongs,
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(vertical = 12.dp),
                         shape = RoundedCornerShape(12.dp),

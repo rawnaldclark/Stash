@@ -2,8 +2,10 @@ package com.stash.feature.library
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.stash.core.data.db.dao.PlaylistSongAdded
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Playlist
+import com.stash.core.model.PlaylistType
 import com.stash.core.model.Track
 import com.stash.feature.library.SortOrder.ALBUM
 import com.stash.feature.library.SortOrder.ALPHABETICAL
@@ -13,6 +15,7 @@ import com.stash.feature.library.SortOrder.FILE_SIZE
 import com.stash.feature.library.SortOrder.GENRE
 import com.stash.feature.library.SortOrder.MOST_PLAYED
 import com.stash.feature.library.SortOrder.MOST_SONGS
+import com.stash.feature.library.SortOrder.PLAYLIST_ORDER
 import com.stash.feature.library.SortOrder.RECENT
 import com.stash.feature.library.SortOrder.RECENTLY_PLAYED
 import org.junit.Test
@@ -240,6 +243,43 @@ class LibrarySortingTest {
         }
     }
 
+    // ── A playlist's page ───────────────────────────────────────────────────
+
+    /** In the playlist's own order. Synced in two goes: 1, 2 and 3 first, 4 and 5 a day later. */
+    private val inPlaylist = listOf(
+        song(3, "Charlie", artist = "Zed", plays = 1, durationMs = 10),
+        song(1, "alpha", artist = "ABBA", plays = 7, durationMs = 30),
+        song(2, "Bravo", artist = "Drake", plays = 1, durationMs = 20),
+        song(5, "Echo", artist = "Drake", album = "A", plays = 0, durationMs = 20),
+        song(4, "delta", artist = "abba", plays = 0, durationMs = 5),
+    )
+    private val whenAdded = listOf(
+        PlaylistSongAdded(3, addedAt = 100, position = 0),
+        PlaylistSongAdded(1, addedAt = 100, position = 1),
+        PlaylistSongAdded(2, addedAt = 101, position = 2),
+        PlaylistSongAdded(5, addedAt = 900, position = 3),
+        PlaylistSongAdded(4, addedAt = 901, position = 4),
+    )
+
+    @Test fun `a playlist's page in each of its orders`() {
+        fun order(o: SortOrder) = sortPlaylistPage(inPlaylist, o, whenAdded).ids()
+        assertThat(sortPlaylistPage(inPlaylist, PLAYLIST_ORDER)).isSameInstanceAs(inPlaylist)
+        // The latest to come in first; of two that came together, the one lower down.
+        assertThat(order(RECENT)).containsExactly(4L, 5L, 2L, 1L, 3L).inOrder()
+        assertThat(order(ALPHABETICAL)).containsExactly(1L, 2L, 3L, 4L, 5L).inOrder()
+        assertThat(order(ARTIST)).containsExactly(1L, 4L, 5L, 2L, 3L).inOrder()
+        // A tie by a number stays in the playlist's own order.
+        assertThat(order(MOST_PLAYED)).containsExactly(1L, 3L, 2L, 5L, 4L).inOrder()
+        assertThat(order(DURATION)).containsExactly(1L, 2L, 5L, 3L, 4L).inOrder()
+    }
+
+    @Test fun `Recently added puts a song whose date isn't read yet last, and keeps the likes' newest-first order`() {
+        assertThat(sortPlaylistPage(inPlaylist, RECENT, whenAdded.filter { it.trackId != 4L }).ids().last()).isEqualTo(4L)
+        // A service lists its likes newest first, though the sync stamps them from the top down.
+        assertThat(sortPlaylistPage(inPlaylist.reversed(), RECENT, whenAdded, PlaylistType.LIKED_SONGS).ids())
+            .containsExactly(3L, 1L, 2L, 5L, 4L).inOrder()
+    }
+
     // ── What each list offers, and the old shared sort ──────────────────────
 
     @Test fun `each list offers only its own orders`() {
@@ -252,6 +292,11 @@ class LibrarySortingTest {
         assertThat(SortList.ALBUMS.options).containsExactly(RECENT, ALPHABETICAL, ARTIST, MOST_SONGS).inOrder()
         assertThat(SortList.DEVICE.options).containsExactly(RECENT, ALPHABETICAL, DURATION).inOrder()
         assertThat(SortList.ARTIST_PAGE.options).containsExactly(ALBUM, ALPHABETICAL, MOST_PLAYED, RECENT).inOrder()
+        assertThat(SortList.PLAYLIST_PAGE.options).containsExactly(
+            PLAYLIST_ORDER, RECENT, ALPHABETICAL, ARTIST, ALBUM, MOST_PLAYED, RECENTLY_PLAYED, DURATION, FILE_SIZE,
+        ).inOrder()
+        // Only a playlist's page has an order of its own to go back to.
+        assertThat(SortList.entries.filter { PLAYLIST_ORDER in it.options }).containsExactly(SortList.PLAYLIST_PAGE)
         // Genre is Songs' alone.
         assertThat(SortList.entries.filter { GENRE in it.options }).containsExactly(SortList.SONGS)
     }
@@ -275,6 +320,7 @@ class LibrarySortingTest {
         }
         assertThat(SortList.ARTIST_PAGE.default).isEqualTo(ALBUM)
         assertThat(SortList.ARTISTS.default).isEqualTo(MOST_SONGS)
+        assertThat(SortList.PLAYLIST_PAGE.default).isEqualTo(PLAYLIST_ORDER)
     }
 
     @Test fun `a saved sort the list doesn't offer falls back to the shared one`() {
@@ -288,6 +334,7 @@ class LibrarySortingTest {
         assertThat(SortList.SONGS.labelRes(RECENT)).isEqualTo(R.string.library_sort_recently_added)
         assertThat(SortList.SONGS.labelRes(ALPHABETICAL)).isEqualTo(R.string.library_sort_title)
         assertThat(SortList.ARTIST_PAGE.labelRes(ALPHABETICAL)).isEqualTo(R.string.library_sort_title)
+        assertThat(SortList.PLAYLIST_PAGE.labelRes(ALPHABETICAL)).isEqualTo(R.string.library_sort_title)
         assertThat(SortList.ARTISTS.labelRes(ALPHABETICAL)).isEqualTo(R.string.library_sort_a_to_z)
         assertThat(SortList.ARTISTS.labelRes(DURATION)).isEqualTo(R.string.library_sort_total_length)
         assertThat(SortList.SONGS.labelRes(DURATION)).isEqualTo(R.string.library_sort_duration)

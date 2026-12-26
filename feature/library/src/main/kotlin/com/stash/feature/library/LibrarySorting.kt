@@ -1,7 +1,9 @@
 package com.stash.feature.library
 
 import androidx.annotation.StringRes
+import com.stash.core.data.db.dao.PlaylistSongAdded
 import com.stash.core.model.Playlist
+import com.stash.core.model.PlaylistType
 import com.stash.core.model.Track
 import com.stash.feature.library.SortOrder.ALBUM
 import com.stash.feature.library.SortOrder.ALPHABETICAL
@@ -11,6 +13,7 @@ import com.stash.feature.library.SortOrder.FILE_SIZE
 import com.stash.feature.library.SortOrder.GENRE
 import com.stash.feature.library.SortOrder.MOST_PLAYED
 import com.stash.feature.library.SortOrder.MOST_SONGS
+import com.stash.feature.library.SortOrder.PLAYLIST_ORDER
 import com.stash.feature.library.SortOrder.RECENT
 import com.stash.feature.library.SortOrder.RECENTLY_PLAYED
 
@@ -39,6 +42,12 @@ enum class SortList(internal val key: String, internal val options: List<SortOrd
     /** "On this device": scanned files have no play counts, sizes are not shown. */
     DEVICE("sort_order_device", listOf(RECENT, ALPHABETICAL, DURATION)),
     ARTIST_PAGE("sort_order_artist_page", listOf(ALBUM, ALPHABETICAL, MOST_PLAYED, RECENT)),
+
+    /** A playlist's page. Each playlist keeps a sort of its own ([LibraryPreferencesStore.getPlaylistSort]). */
+    PLAYLIST_PAGE(
+        "sort_order_playlist_page",
+        listOf(PLAYLIST_ORDER, RECENT, ALPHABETICAL, ARTIST, ALBUM, MOST_PLAYED, RECENTLY_PLAYED, DURATION, FILE_SIZE),
+    ),
     ;
 
     /**
@@ -52,7 +61,7 @@ enum class SortList(internal val key: String, internal val options: List<SortOrd
      *   "Duration" too. Playlists under "Duration", and every list but Songs under Genre, were
      *   Recently added.
      * - On this device under "Most played" or Genre was by title.
-     * - The artist page never had a sort: by album, as it always was.
+     * - The artist page never had a sort: by album, as it always was. Nor did a playlist's page: its own order.
      */
     fun fromShared(shared: SortOrder): SortOrder = when (this) {
         SONGS -> if (shared in options) shared else RECENT
@@ -79,6 +88,7 @@ enum class SortList(internal val key: String, internal val options: List<SortOrd
             else -> ALPHABETICAL
         }
         ARTIST_PAGE -> ALBUM
+        PLAYLIST_PAGE -> PLAYLIST_ORDER
     }
 
     /** A first run's sort: what the old shared sort's own default (Recently added) showed. */
@@ -102,10 +112,11 @@ enum class SortList(internal val key: String, internal val options: List<SortOrd
         FILE_SIZE -> R.string.library_sort_file_size
         MOST_SONGS -> R.string.library_sort_most_songs
         GENRE -> R.string.library_sort_genre
+        PLAYLIST_ORDER -> R.string.library_sort_playlist_order
     }
 
     private val isSongs: Boolean
-        get() = this == SONGS || this == LIKED || this == DEVICE || this == ARTIST_PAGE
+        get() = this == SONGS || this == LIKED || this == DEVICE || this == ARTIST_PAGE || this == PLAYLIST_PAGE
 }
 
 /** The list whose sort this tab's sheet sets. */
@@ -185,7 +196,7 @@ private val songByDateAdded: Comparator<Track> =
  * ([groupTracksByGenre]) on that same order.
  */
 internal fun songComparator(order: SortOrder): Comparator<Track>? = when (order) {
-    RECENT, GENRE, MOST_SONGS -> null
+    RECENT, GENRE, MOST_SONGS, PLAYLIST_ORDER -> null
     ALPHABETICAL -> songByTitle
     ARTIST -> blankLastByName<Track> { it.artist }.then(blankLastByName { it.album }).then(songByTitle)
     // The album artist keeps two albums of one name apart and an album's features together.
@@ -222,6 +233,29 @@ internal fun sortArtistPage(tracks: List<Track>, order: SortOrder): List<Track> 
     RECENT -> tracks.sortedWith(songByDateAdded)
     ALPHABETICAL, MOST_PLAYED -> sortSongs(tracks, order)
     else -> tracks
+}
+
+/**
+ * A playlist's page in [order]. [tracks] come in the playlist's own order, which breaks the ties of an order by a number.
+ *
+ * Recently added is by when each song came into the playlist ([added]), not into the library: the latest first. A sync
+ * stamps the songs it brings one after the other from the top, and services add at the end, so of songs that came together
+ * the lower one is the newer. The services' likes are the other way round, newest at the top, which is the order they are
+ * in already ([type]).
+ */
+internal fun sortPlaylistPage(
+    tracks: List<Track>,
+    order: SortOrder,
+    added: List<PlaylistSongAdded> = emptyList(),
+    type: PlaylistType = PlaylistType.CUSTOM,
+): List<Track> {
+    if (order != RECENT) return sortSongs(tracks, order)
+    val byId = added.associateBy { it.trackId }
+    if (type == PlaylistType.LIKED_SONGS) return tracks.sortedBy { byId[it.id]?.position ?: Int.MAX_VALUE }
+    return tracks.sortedWith(
+        compareByDescending<Track> { byId[it.id]?.addedAt ?: Long.MIN_VALUE }
+            .thenByDescending { byId[it.id]?.position ?: -1 },
+    )
 }
 
 /** Playlists in [order]; pinned ones first, A–Z among themselves, whatever the order. */

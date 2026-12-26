@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -24,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.stash.core.common.extensions.pluralize
 import java.text.Normalizer
@@ -205,6 +214,9 @@ fun SaveToPlaylistSheet(
     }
 }
 
+/** The longest playlist name: what a shared link and a Stash account carry (`MirrorWire.NAME_MAX`, the share server's limit). */
+const val PLAYLIST_NAME_MAX = 100
+
 /**
  * Simple dialog for naming a new playlist.
  */
@@ -212,27 +224,44 @@ fun SaveToPlaylistSheet(
 fun CreatePlaylistDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
+) = PlaylistNameDialog(title = "Create Playlist", confirmLabel = "Create", onConfirm = onConfirm, onDismiss = onDismiss)
+
+/**
+ * A playlist's name in a text field, ready to type: the keyboard is up, and [initialName] is selected, so typing replaces it
+ * and a tap edits it. [onConfirm] gets the trimmed name, never a blank one.
+ */
+@Composable
+fun PlaylistNameDialog(
+    title: String,
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+    initialName: String = "",
 ) {
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(initialName, TextRange(0, initialName.length)))
+    }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val confirm = { if (name.text.isNotBlank()) onConfirm(name.text.trim()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Playlist") },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = { name = if (it.text.length > PLAYLIST_NAME_MAX) it.copy(text = it.text.take(PLAYLIST_NAME_MAX)) else it },
                 label = { Text("Playlist name") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { confirm() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         },
         confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name.trim()) },
-                enabled = name.isNotBlank(),
-            ) {
-                Text("Create")
+            TextButton(onClick = confirm, enabled = name.text.isNotBlank()) {
+                Text(confirmLabel)
             }
         },
         dismissButton = {
