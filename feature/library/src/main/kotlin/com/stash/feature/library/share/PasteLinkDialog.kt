@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.stash.core.data.link.MusicLinks
 
 /**
- * "Add from a link": a field for a Spotify or YouTube link, filled in already when the clipboard holds one. [onOpen] gets the
+ * "Add from a link": a field for a music link ([MusicLinks]), filled in already when the clipboard holds one. [onOpen] gets the
  * link found in what was typed or pasted.
  */
 @Composable
@@ -34,7 +34,7 @@ fun PasteLinkDialog(onDismiss: () -> Unit, onOpen: (String) -> Unit) {
         text = {
             Column {
                 Text(
-                    "A Spotify, YouTube, SoundCloud or ListenBrainz link.",
+                    "A Spotify, YouTube, Deezer, SoundCloud or ListenBrainz link.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -55,7 +55,7 @@ data class SavedAlbum(
  *
  * Today's ways in, all `CUSTOM`:
  *  - Save on an album page: `album:youtube:<MPREb_…>` or `album:qobuz:<id>` ([sourceId]);
- *  - a pasted album link: `album:spotify:<id>` or `album:youtube:<MPREb_…>`;
+ *  - a pasted album link: `album:spotify:<id>`, `album:youtube:<MPREb_…>` or `album:deezer:<id>`;
  *  - YouTube Music's saved albums, synced: source YOUTUBE, id `MPREb_…`.
  *
  * Spotify's saved albums (item 5) plug in by snapshotting each one as source SPOTIFY under
@@ -68,7 +68,7 @@ object SavedAlbums {
     /** A YouTube Music album's browse id, which is how a synced saved album is keyed. */
     private const val YOUTUBE_ALBUM_ID = "MPREb"
 
-    /** The key an album from [service] ("youtube", "qobuz", "spotify") is saved under. */
+    /** The key an album from [service] ("youtube", "qobuz", "spotify", "deezer") is saved under. */
     fun sourceId(service: String, albumId: String): String = "$PREFIX$service:$albumId"
 
     /**

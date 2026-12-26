@@ -39,6 +39,21 @@ class MusicLinksTest {
     }
 
     @Test
+    fun `deezer links of each kind, with a locale and tracking, and its short links`() {
+        assertEquals(MusicLink.DeezerPlaylist("2255104706"), MusicLinks.find("https://www.deezer.com/us/playlist/2255104706?utm_campaign=x"))
+        assertEquals(MusicLink.DeezerPlaylist("2255104706"), MusicLinks.find("https://deezer.com/playlist/2255104706"))
+        assertEquals(MusicLink.DeezerAlbum("104660202"), MusicLinks.find("https://www.deezer.com/en/album/104660202"))
+        assertEquals(MusicLink.DeezerTrack("717273852"), MusicLinks.find("https://www.deezer.com/track/717273852"))
+        assertEquals(
+            MusicLink.DeezerShort("https://link.deezer.com/s/30aBcD"),
+            MusicLinks.find("Listen to Ivy by Frank Ocean on Deezer https://link.deezer.com/s/30aBcD?x=1"),
+        )
+        assertNull(MusicLinks.find("https://www.deezer.com/us/artist/1350335"))
+        assertNull(MusicLinks.find("https://www.deezer.com/us/playlist/not-a-number"))
+        assertNull(MusicLinks.find("https://notdeezer.com/playlist/2255104706"))
+    }
+
+    @Test
     fun `youtube playlists, albums and songs`() {
         assertEquals(MusicLink.YouTubePlaylist("PLabcdefghij"), MusicLinks.find("https://music.youtube.com/playlist?list=PLabcdefghij&si=q"))
         assertEquals(MusicLink.YouTubePlaylist("OLAK5uy_abc"), MusicLinks.find("https://www.youtube.com/playlist?list=OLAK5uy_abc"))

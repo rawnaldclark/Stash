@@ -36,7 +36,7 @@ fun playlistSourceMark(source: MusicSource, sourceId: String): MusicSource? = wh
  * ([playlistSourceMark]). A link import (`custom_link_…`) names the services its [tracks] really
  * come from (a SoundCloud song, a song from both, or the song's own source), since the playlist
  * itself is kept as the listener's own. A list that came as song names alone (a playlist file, a
- * ListenBrainz playlist) names none: its songs are kept as BOTH, which says nothing about where the
+ * ListenBrainz or Deezer playlist) names none: its songs are kept as BOTH, which says nothing about where the
  * list is from.
  */
 fun playlistSourceMarks(source: MusicSource, sourceId: String, tracks: List<Track>): List<MusicSource> = when {
@@ -57,8 +57,8 @@ fun playlistSourceMarks(source: MusicSource, sourceId: String, tracks: List<Trac
 /** A playlist from a pasted link or a playlist file (core:data's `LinkImporter.PLAYLIST_PREFIX`). */
 private const val LINK_IMPORT_PREFIX = "custom_link_"
 
-/** Imports of song names alone: a playlist file (core:data's `PlaylistFileImport.SOURCE_PREFIX`), ListenBrainz (`LinkImporter.listenBrainzSourceId`). */
-private val NAME_IMPORT_PREFIXES = listOf("custom_link_file_", "custom_link_lb_")
+/** Imports of song names alone: a playlist file (core:data's `PlaylistFileImport.SOURCE_PREFIX`), ListenBrainz (`LinkImporter.listenBrainzSourceId`), Deezer (`LinkImporter.deezerPlaylistSourceId`), which has no dot of its own. */
+private val NAME_IMPORT_PREFIXES = listOf("custom_link_file_", "custom_link_lb_", "custom_link_dz_")
 
 /** The keys core:data's `SavedAlbums.sourceId` files a Spotify and a YouTube Music album under. */
 private const val SPOTIFY_ALBUM_PREFIX = "album:spotify:"

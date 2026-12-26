@@ -38,7 +38,7 @@ data class LinkPreview(
     /** Who made the playlist, the album's artist, the song's artist. */
     val byline: String?,
     val coverUrl: String?,
-    /** "Spotify", "YouTube Music" or "SoundCloud"; empty for a file ([fromFile]). */
+    /** "Spotify", "YouTube Music", "Deezer" or "SoundCloud"; empty for a file ([fromFile]). */
     val service: String,
     val songs: List<WireSong>,
     /** The playlist it becomes (an album's is the one saving it from its album page makes, so the page shows it saved). */
@@ -69,13 +69,13 @@ data class LinkAdded(val playlistId: Long, val songsAdded: Int)
  * playlist pasted again gains the songs it lacks). Songs go through the web library's importer ([WebLibraryImporter]: matched
  * by identity to a song already here, else a new stream-only row; songs this phone blocked are left out; nothing is removed).
  *
- * - A playlist becomes a playlist of the listener's own (`custom_link_spotify_<id>`, `custom_link_yt_<id>`).
- * - An album becomes the playlist its album page's Save makes (`album:youtube:<MPREb_…>`), or `album:spotify:<id>`.
+ * - A playlist becomes a playlist of the listener's own (`custom_link_spotify_<id>`, `custom_link_yt_<id>`, `custom_link_dz_<id>`).
+ * - An album becomes the playlist its album page's Save makes (`album:youtube:<MPREb_…>`), or `album:spotify:<id>`, `album:deezer:<id>`.
  * - A song goes into one playlist of songs from links ([SONGS_SOURCE_ID]).
  * - A playlist file ("+" › Import a playlist file) is read into a preview elsewhere
  *   ([com.stash.core.data.playlistfile.PlaylistFileImport], `custom_link_file_<its name's hash>`) and added here like a link's.
  *
- * Nothing needs a login: Spotify's embed pages and YouTube Music's own pages are read anonymously. A Spotify playlist
+ * Nothing needs a login: Spotify's embed pages, YouTube Music's own pages and Deezer's open catalog are read anonymously. A Spotify playlist
  * longer than its embed page's 100 songs comes whole only through [SpotifyLibrary.getPlaylistTracks] (a Spotify login, or
  * the Web API when it isn't rate-limited); otherwise its first 100, and the preview says so.
  */
@@ -89,6 +89,7 @@ class LinkImporter @Inject constructor(
     private val musicRepository: MusicRepository,
     private val soundCloud: SoundCloudLinkImport? = null,
     private val listenBrainz: ListenBrainzPlaylistClient? = null,
+    private val deezer: DeezerLinkClient? = null,
 ) {
 
     /** Reads [link]; never throws but a cancellation. */
@@ -111,6 +112,10 @@ class LinkImporter @Inject constructor(
             } ?: LinkLoad.Failed(CANT_OPEN)
             is MusicLink.YouTubePlaylist -> youtubePlaylist(link.id)
             is MusicLink.ListenBrainzPlaylist -> listenBrainzPlaylist(link.mbid)
+            is MusicLink.DeezerShort -> deezer?.resolveShortLink(link.url)?.let { load(it) } ?: LinkLoad.Failed(NOT_MUSIC)
+            is MusicLink.DeezerPlaylist -> deezer(LinkKind.PLAYLIST, deezerPlaylistSourceId(link.id)) { it.playlist(link.id) }
+            is MusicLink.DeezerAlbum -> deezer(LinkKind.ALBUM, SavedAlbums.sourceId("deezer", link.id)) { it.album(link.id) }
+            is MusicLink.DeezerTrack -> deezer(LinkKind.SONG, SONGS_SOURCE_ID) { it.track(link.id) }
             is MusicLink.YouTubeAlbum -> youtubeAlbum(link.browseId)
             is MusicLink.YouTubeSong -> youtube.getSong(link.videoId)?.let { s ->
                 val song = WireSong(
@@ -274,6 +279,22 @@ class LinkImporter @Inject constructor(
         }
     }
 
+    /** A public Deezer playlist, album or song. Its songs come with their ISRCs, so they are matched as the exact recordings. */
+    private suspend fun deezer(
+        kind: LinkKind,
+        sourceId: String,
+        read: suspend (DeezerLinkClient) -> DeezerLinkClient.Fetch<DeezerList>,
+    ): LinkLoad {
+        val client = deezer ?: return LinkLoad.Failed(CANT_OPEN)
+        return when (val r = read(client)) {
+            is DeezerLinkClient.Fetch.Ok -> ok(
+                LinkPreview(kind, r.value.title, r.value.byline, r.value.coverUrl, DEEZER, r.value.songs, sourceId, partial = r.value.partial),
+            )
+            DeezerLinkClient.Fetch.NotFound -> LinkLoad.Failed(if (kind == LinkKind.PLAYLIST) CANT_OPEN_PLAYLIST else CANT_OPEN)
+            DeezerLinkClient.Fetch.Unavailable -> LinkLoad.Failed(CANT_OPEN)
+        }
+    }
+
     private suspend fun youtubeAlbum(browseId: String): LinkLoad {
         val album = youtube.getAlbum(browseId)
         if (album.title.isBlank()) return LinkLoad.Failed(CANT_OPEN)
@@ -304,6 +325,7 @@ class LinkImporter @Inject constructor(
         private const val SPOTIFY = "Spotify"
         private const val YOUTUBE = "YouTube Music"
         const val LISTENBRAINZ = "ListenBrainz"
+        const val DEEZER = "Deezer"
 
         /** A playlist from a link: CUSTOM, shown by Library like every `custom_%` playlist. */
         const val PLAYLIST_PREFIX = "custom_link_"
@@ -318,6 +340,9 @@ class LinkImporter @Inject constructor(
         /** The library playlist that keeps ListenBrainz playlist [mbid]. */
         fun listenBrainzSourceId(mbid: String): String = "${PLAYLIST_PREFIX}lb_${mbid.lowercase()}"
 
+        /** The library playlist that keeps Deezer playlist [id]. */
+        fun deezerPlaylistSourceId(id: String): String = "${PLAYLIST_PREFIX}dz_$id"
+
         /** The playlist songs pasted one at a time go into. */
         const val SONGS_SOURCE_ID = "custom_link_songs"
         const val SONGS_NAME = "Songs from links"
@@ -329,7 +354,7 @@ class LinkImporter @Inject constructor(
         fun tidalUnsupported(kind: String) = "Tidal $kind links aren't supported yet."
 
         const val TIDAL_OPEN_ALBUM = "Open Tidal album links from Search, or share them to Stash."
-        const val NOT_MUSIC = "That link isn't a Spotify or YouTube playlist, album or song."
+        const val NOT_MUSIC = "That link isn't a playlist, an album or a song."
         const val CANT_OPEN = "Couldn't open this link. Check your connection and try again."
         const val CANT_OPEN_PLAYLIST = "Couldn't open this playlist. It may be private."
         const val NO_SONGS = "There are no songs here to add."
