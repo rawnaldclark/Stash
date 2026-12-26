@@ -527,10 +527,18 @@ class SyncViewModel @Inject constructor(
      * Per-source auth expiry state from SyncStateManager. The Sync tab's
      * AuthExpiredBanner subscribes to this flow and renders nothing when
      * `anyExpired == false`, so re-auth surfaces only when probes flag a
-     * problem at sync start.
+     * problem at sync start. A flag counts only while its service is connected,
+     * as on the Accounts screen: it is kept over a restart, and a sign-in that is
+     * gone altogether is not one that ran out.
      */
     val authExpiry: StateFlow<AuthExpiryState> =
-        syncStateManager.authExpiry
+        combine(
+            syncStateManager.authExpiry,
+            spotifyAccounts.spotifyAuthState,
+            tokenManager.youTubeAuthState,
+        ) { expiry, spotify, youtube ->
+            expiry.cleared(spotify = spotify !is AuthState.Connected, youtube = youtube !is AuthState.Connected)
+        }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),

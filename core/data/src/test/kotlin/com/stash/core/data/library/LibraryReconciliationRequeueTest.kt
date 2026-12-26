@@ -296,6 +296,64 @@ class LibraryReconciliationRequeueTest {
         assertNull(db.downloadQueueDao().getByTrackId(song))
     }
 
+    /**
+     * The song's own service says where Stash first saw it, not who wants it now: one streamed from YouTube and then
+     * added to a Spotify playlist sat there without a file, and never showed in Downloads
+     * (ParaliyzedEvo/Stash#481 is the same the other way round).
+     */
+    @Test fun `Spotify only, a song Stash knows from YouTube is queued once it joins a Spotify playlist`() = runTest {
+        val song = youtubeSong("Streamed Before")
+        playlistWith(song, source = MusicSource.SPOTIFY)
+
+        assertEquals(1, spotifyOnlyReconcile().unqueuedRequeued)
+
+        val taken = db.downloadQueueDao().getAllPendingBySources(listOf("SPOTIFY", "BOTH")).map { it.trackId }
+        assertEquals("the download step takes it", listOf(song), taken)
+        assertEquals(true, db.downloadQueueDao().hasResumableSyncDownload(listOf("SPOTIFY", "BOTH")))
+    }
+
+    @Test fun `only a switched-on playlist that's still there lends a song its service`() = runTest {
+        playlistWith(youtubeSong("Switched off"), source = MusicSource.SPOTIFY, syncEnabled = false)
+        playlistWith(youtubeSong("Hidden"), source = MusicSource.SPOTIFY, isActive = false)
+        // Wanted by a YouTube playlist only, and YouTube isn't connected. A Stash Mix never downloads, so it doesn't count.
+        val inMix = youtubeSong("In a Stash Mix")
+        playlistWith(inMix, source = MusicSource.YOUTUBE)
+        playlistWith(inMix, source = MusicSource.BOTH, type = PlaylistType.STASH_MIX)
+
+        assertEquals(0, spotifyOnlyReconcile().unqueuedRequeued)
+    }
+
+    /** One sync's requeue with only Spotify connected. */
+    private suspend fun spotifyOnlyReconcile(): ReconciliationResult {
+        val spotifySignedIn = mockk<SpotifyAccounts> { coEvery { isSpotifyAuthenticated() } returns true }
+        val run = db.syncHistoryDao().insert(SyncHistoryEntity())
+        return LibraryReconciliationUseCase(db.downloadQueueDao(), db.trackDao(), tokens, spotifySignedIn, db.playlistDao(), DownloadJobRegistry())
+            .reconcile(syncId = run)
+    }
+
+    private suspend fun youtubeSong(title: String): Long = db.trackDao().insert(
+        TrackEntity(
+            title = title, artist = "A", durationMs = 1000L, source = MusicSource.YOUTUBE, youtubeId = "vid-$title",
+            canonicalTitle = com.stash.core.common.TrackCanonical.title(title), canonicalArtist = "a",
+        )
+    )
+
+    private suspend fun playlistWith(
+        song: Long,
+        source: MusicSource,
+        type: PlaylistType = PlaylistType.CUSTOM,
+        syncEnabled: Boolean = true,
+        isActive: Boolean = true,
+    ) {
+        val playlist = db.playlistDao().insert(
+            PlaylistEntity(
+                name = "$source $type $song", source = source, sourceId = "$source-$type-$song", type = type,
+                syncEnabled = syncEnabled, isActive = isActive,
+            )
+        )
+        db.playlistDao().insertCrossRef(PlaylistTrackCrossRef(playlistId = playlist, trackId = song, position = 0))
+    }
+
     @Test fun `a copy whose file is gone doesn't count, so its song is requeued`() = runTest {
         val song = missingSong(title = "Starting Over")
         val gone = db.trackDao().insert(
