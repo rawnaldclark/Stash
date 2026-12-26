@@ -617,8 +617,8 @@ interface DownloadQueueDao {
 
     /**
      * Cancels an active row without allowing a terminal state to be overwritten. [keptOut]: the
-     * user cancelled this one song on its own, and it stays out ([KEPT_OUT_MARK]); false is Clear
-     * queue's cancel, which only stops this attempt.
+     * user cancelled this one song on its own, and it stays out ([KEPT_OUT_MARK]); false only stops
+     * this attempt, as Clear queue does to every row at once ([cancelAllActive]).
      */
     @Query("""
         UPDATE download_queue
@@ -629,6 +629,27 @@ interface DownloadQueueDao {
            AND status IN ('PENDING', 'IN_PROGRESS', 'WAITING_FOR_LOSSLESS')
     """)
     suspend fun markCancelledIfActive(id: Long, completedAt: Long, keptOut: Boolean): Int
+
+    /** [cancelAllActive]'s one write. No mark ([KEPT_OUT_MARK]): it only stops this attempt. */
+    @Query("""
+        UPDATE download_queue
+           SET status = 'SKIPPED', error_message = NULL,
+               failure_type = 'NONE', completed_at = :completedAt
+         WHERE status IN ('PENDING', 'IN_PROGRESS', 'WAITING_FOR_LOSSLESS')
+    """)
+    suspend fun markAllActiveCancelled(completedAt: Long): Int
+
+    /**
+     * Clear queue: cancels every active row in one write, however many there are, and returns the
+     * rows it cancelled. A write per row made every open list read the queue again after each song,
+     * so a queue of thousands emptied one song at a time.
+     */
+    @Transaction
+    suspend fun cancelAllActive(completedAt: Long): List<Long> {
+        val ids = activeIds()
+        if (ids.isNotEmpty()) markAllActiveCancelled(completedAt)
+        return ids
+    }
 
     /**
      * [com.stash.core.data.db.LoneCancelBackfill]'s one update: a cancel from before [KEPT_OUT_MARK]
