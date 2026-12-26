@@ -71,6 +71,32 @@ class TuningMonitorTest {
         assertThat(last.seconds).isLessThan(10.0)
     }
 
+    @Test fun `each reading names the play its measurement was started for`() {
+        val m = monitor()
+        m.restart(of = 7)
+        m.play(chord(432.0, seconds = 9.0))
+        assertThat(readings.filterNotNull().map { it.of }.distinct()).containsExactly(7)
+
+        m.restart(of = 8)
+        m.play(chord(444.0, seconds = 9.0))
+        assertThat(readings.last()!!.of).isEqualTo(8)
+    }
+
+    @Test fun `a reading worked out after the next song began still names the song it heard`() {
+        val held = mutableListOf<Runnable>()
+        val m = monitor { held += it }
+        m.restart(of = 7)
+        m.play(chord(432.0, seconds = 5.0), buffer = 48_000)
+        val before = held.toList()
+        held.clear()
+        m.restart(of = 8) // the next song starts while song 7's last blocks are still queued
+
+        before.forEach { it.run() }
+
+        // Work for a measurement that was replaced is thrown away: nothing of song 7 is reported as song 8's.
+        assertThat(readings.filterNotNull().filter { it.of == 8 }).isEmpty()
+    }
+
     @Test fun `a new sample rate starts a new measurement`() {
         val m = monitor()
         m.play(chord(432.0, seconds = 9.0))

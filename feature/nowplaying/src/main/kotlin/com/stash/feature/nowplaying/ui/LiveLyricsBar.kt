@@ -56,7 +56,9 @@ internal fun liveBarModeFor(state: LyricsViewState, liveEnabled: Boolean): LiveB
     // lyrics view's own (breaks folded by [linesWithBreaks]), so the two always
     // agree on the live line, ♪ row included.
     is LyricsViewState.Synced ->
-        if (liveEnabled) LiveBarMode.Live(linesWithBreaks(state.lines), state.syllables) else LiveBarMode.Static
+        // Spicy Lyrics' terms (§6): its lyrics carry their credit, and the bar has no room for it, so it
+        // points at the lyrics view instead of showing the line.
+        if (liveEnabled && state.attribution == null) LiveBarMode.Live(linesWithBreaks(state.lines), state.syllables) else LiveBarMode.Static
     is LyricsViewState.Plain -> LiveBarMode.Static
     else -> LiveBarMode.Hidden
 }

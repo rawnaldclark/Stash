@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.await
 import com.stash.core.common.matchesArtistCredits
 import com.stash.core.data.album.toSavedAlbum
+import com.stash.core.data.db.LibrarySwaps
 import com.stash.core.data.db.chunkedForBind
 import com.stash.core.data.db.dao.AlbumSummary
 import com.stash.core.data.db.dao.ArtistSummary
@@ -48,7 +49,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -314,32 +314,12 @@ class MusicRepositoryImpl @Inject constructor(
 
     // ── Track queries ───────────────────────────────────────────────────
 
-    override fun getAllTracks(): Flow<List<Track>> =
-        trackDao.getLibraryByDateAdded()
-            // #380 root-cause fix lives in the DAO: a narrow projection
-            // (rows small enough that realistic libraries fit one
-            // ~2 MB CursorWindow), `is_downloaded = 1` in SQL instead
-            // of the in-memory filter below, and @Transaction so each
-            // emission reads one consistent snapshot even when a
-            // playlist delete mutates `tracks` mid-query (the old
-            // SELECT * re-executed per window refill and raced the
-            // delete — issues #14/#380). This retry predates that fix;
-            // it stays as the last-resort belt for any CursorWindow
-            // surprise a vendor SQLite build cooks up. Cap at 3
-            // attempts so a non-race failure doesn't loop forever.
-            .retryWhen { cause, attempt ->
-                val raced = cause is IllegalStateException &&
-                    cause.message?.contains("CursorWindow") == true
-                raced && attempt < 3
-            }
-            .map { rows -> rows.map { it.toDomain() } }
-            // Room queries off Main, but this conversion ran in the COLLECTOR's context: Main for
-            // every ViewModel without its own flowOn (Album detail maps all 10K rows here), again
-            // on each tracks write (a play count, a lyrics stamp, every finished download).
-            .flowOn(Dispatchers.Default)
+    private val downloadedSongs = LibrarySongs(trackDao::getLibraryIdsByDateAdded, trackDao::getLibraryRows)
+    private val songsWithOnline = LibrarySongs(trackDao::getLibraryWithOnlineIdsByDateAdded, trackDao::getLibraryRows)
 
-    override fun getLibraryTracksIncludingOnline(): Flow<List<Track>> =
-        trackDao.getLibraryWithOnlineByDateAdded().map { rows -> rows.map { it.toDomain() } }
+    override fun getAllTracks(): Flow<List<Track>> = downloadedSongs.songs()
+
+    override fun getLibraryTracksIncludingOnline(): Flow<List<Track>> = songsWithOnline.songs()
 
     override fun getTracksByArtist(artist: String): Flow<List<Track>> =
         libraryScope { includeNotDownloaded, libraryOnly ->
@@ -444,6 +424,15 @@ class MusicRepositoryImpl @Inject constructor(
         return streamingPreference.enabled.flatMapLatest { streamOnly ->
             trackDao.search(sanitized, includeStreamable = streamOnly)
         }.map { entities -> entities.map { it.toDomain() } }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun searchSongCards(query: String, limit: Int): Flow<List<com.stash.core.data.db.dao.SongCardRow>> {
+        val match = com.stash.core.data.db.ftsPrefixMatch(query) ?: return flowOf(emptyList())
+        // The mode's songs, as search above: Online, songs that stream too; Offline, only what is on the phone.
+        return streamingPreference.enabled.flatMapLatest { streamOnly ->
+            trackDao.searchSongCards(match, includeStreamable = streamOnly, limit = limit)
+        }
     }
 
     override suspend fun findByYoutubeIds(videoIds: Collection<String>): List<Track> =
@@ -1659,8 +1648,13 @@ class MusicRepositoryImpl @Inject constructor(
         }
     }
 
-    /** Playlist deletes started and not finished: id → alsoBlacklist. */
-    private val deleteJournal by lazy { context.getSharedPreferences(DELETE_JOURNAL, Context.MODE_PRIVATE) }
+    /**
+     * Playlist deletes started and not finished: id → alsoBlacklist. One for each library ([LibrarySwaps]): a restore gives the
+     * id to another playlist, and that one must not be deleted for it, with its songs' files.
+     */
+    private val deleteJournal by lazy {
+        context.getSharedPreferences(LibrarySwaps.nameFor(context, DELETE_JOURNAL), Context.MODE_PRIVATE)
+    }
 
     /** Notes a delete about to start, so a process death mid-cascade is finished at the next launch. */
     internal fun recordDeleteStarted(playlistId: Long, alsoBlacklist: Boolean) {
@@ -1673,6 +1667,7 @@ class MusicRepositoryImpl @Inject constructor(
      * many were finished.
      */
     suspend fun finishInterruptedPlaylistDeletes(): Int = withContext(Dispatchers.IO) {
+        LibrarySwaps.formerNames(context, DELETE_JOURNAL).forEach(context::deleteSharedPreferences)
         var done = 0
         for ((key, value) in deleteJournal.all) {
             val id = key.toLongOrNull()

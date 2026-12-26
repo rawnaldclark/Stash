@@ -31,7 +31,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -73,14 +75,18 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -128,6 +134,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.stash.core.model.Track
+import com.stash.core.ui.components.DeleteMadePlaylistDialog
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.PlaylistInfo
+import com.stash.core.ui.components.SaveToPlaylistSheet
+import com.stash.core.ui.components.ShareTrackSheet
+import com.stash.core.ui.components.SheetOptionRow
+import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
 import androidx.compose.ui.unit.sp
@@ -138,6 +156,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.Version
+import com.stash.core.ui.theme.StashTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -162,7 +181,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
     val state by viewModel.state.collectAsStateWithLifecycle()
     // From the playlist or the making screen, back returns to what was asked before it leaves.
     val inner = (state.stage == Stage.Result && !state.opened) || state.stage == Stage.Building
-    val offered = state.stage == Stage.Offer && state.offerFrom != null
+    val offered = (state.stage == Stage.Offer || state.stage == Stage.TurnOn) && state.offerFrom != null
     val back = {
         when {
             state.picking -> viewModel.closePicker()
@@ -174,6 +193,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
         }
     }
     BackHandler(enabled = state.picking || state.claim != null || inner || offered, onBack = back)
+    LaunchedEffect(state.gone) { if (state.gone) onBack() }
     LaunchedEffect(state.message) { if (state.message != null) { delay(6_000); viewModel.dismissMessage() } }
 
     Box(Modifier.fillMaxSize().clipToBounds().background(Ink)) {
@@ -196,7 +216,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
             when (stage) {
                 Stage.Loading -> Box(Modifier.fillMaxSize())
                 Stage.Offer -> Offer(state, viewModel)
-                Stage.First -> First(onGotIt = viewModel::gotIt, onNotNow = onBack)
+                Stage.TurnOn -> TurnOnStashBot(busy = state.turningOn, onTurnOn = viewModel::turnOn, onNotNow = back)
                 Stage.Ask -> Ask(state, viewModel)
                 Stage.Building -> Making(state, onOpen = viewModel::openPlaylist)
                 Stage.Result -> Playlist(state, viewModel, onOpenHome)
@@ -229,6 +249,10 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
+            if (state.stage == Stage.Result && (state.saved || state.saving) && !state.changing) {
+                Spacer(Modifier.width(4.dp))
+                IconBtn(Icons.Filled.Delete, "Delete this playlist", onClick = viewModel::askDelete)
+            }
         }
         state.message?.let { m ->
             Text(
@@ -238,6 +262,50 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
             )
         }
         if (state.picking) Picker(state, viewModel)
+    }
+    SongMenus(state.menu, viewModel)
+    state.deleteAsked?.let { DeleteMadePlaylistDialog(name = it.name, everywhere = it.everywhere, onDelete = viewModel::delete, onDismiss = viewModel::closeDelete) }
+}
+
+/** The app's song menu for a song of the playlist, and the sheets it opens (as History has them). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SongMenus(menu: SongMenu?, vm: MadeForYouViewModel) {
+    var share by remember { mutableStateOf<Track?>(null) }
+    var save by remember { mutableStateOf<Track?>(null) }
+    val pages = LocalMusicPages.current
+    menu?.let { m ->
+        StashModalBottomSheet(
+            onDismissRequest = vm::closeMenu,
+            sheetState = rememberModalBottomSheetState(),
+            containerColor = StashTheme.extendedColors.elevatedSurface,
+            properties = sheetBarsFollow(StashTheme.extendedColors.elevatedSurface),
+        ) {
+            TrackOptionsSheet(
+                track = m.track,
+                onPlayNext = { vm.playNext(it); vm.closeMenu() },
+                onAddToQueue = { vm.addToQueue(it); vm.closeMenu() },
+                onStartRadio = { vm.startRadio(it); vm.closeMenu() },
+                onSaveToPlaylist = { save = it; vm.closeMenu() },
+                onShare = { share = it; vm.closeMenu() },
+                onViewAlbum = pages.viewAlbumOf { vm.closeMenu() },
+                onViewArtist = pages.viewArtistOf { vm.closeMenu() },
+                onDismiss = vm::closeMenu,
+                extraOptions = {
+                    SheetOptionRow(icon = Icons.Outlined.RemoveCircleOutline, label = "Take out of this playlist", onClick = { vm.drop(m.pick); vm.closeMenu() })
+                },
+            )
+        }
+    }
+    share?.let { ShareTrackSheet(track = it, onDismiss = { share = null }) }
+    save?.let { track ->
+        val playlists by vm.pickable.collectAsStateWithLifecycle(emptyList())
+        SaveToPlaylistSheet(
+            playlists = playlists.map { PlaylistInfo(it.id, it.name, it.trackCount) },
+            onSaveToPlaylist = { id -> vm.saveTo(track, id); save = null },
+            onCreatePlaylist = { name -> vm.saveToNew(track, name); save = null },
+            onDismiss = { save = null },
+        )
     }
 }
 
@@ -283,27 +351,21 @@ private fun Offer(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             )
             Text("Supporters get about 40 playlists a month.", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper, modifier = Modifier.padding(top = 14.dp))
         } else {
-            // Round 5 of the mockups (2026-12-09): what a listener who is not a supporter sees at the two limits.
-            val change = state.offer == OfferWhy.Change
-            Fan(if (change) state.version?.picks.orEmpty().mapNotNull { it.art }.distinct().take(3) else state.read?.covers.orEmpty().take(3))
-            if (change) {
-                Kick("For supporters")
-                Text("Change it until it's right.", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
-                Text("Longer, slower at the end, more songs you haven't heard, none of one artist. Say it, and the playlist is remade around what you kept.", style = body, color = paper(0.9f), modifier = Modifier.padding(top = 16.dp))
-            } else {
-                val of = state.allowance?.of?.takeIf { it > 0 } ?: 3
-                val word = listOf("", "one", "two", "three", "four", "five", "six").getOrNull(of) ?: of.toString()
-                Kick("$of of $of made this week")
-                Text("That's this week's $word.", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
-                Text(
-                    "${word.replaceFirstChar(Char::uppercase)} more on ${MadeForYouViewModel.resetDay(state.allowance)}. The ones you made are in your Library, and they play as often as you like.",
-                    style = body, color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
-                )
-            }
+            // Round 5 of the mockups (2026-12-09): what a listener who is not a supporter sees once the week's are used.
+            Fan(state.read?.covers.orEmpty().take(3))
+            val of = state.allowance?.of?.takeIf { it > 0 } ?: 3
+            val word = listOf("", "one", "two", "three", "four", "five", "six").getOrNull(of) ?: of.toString()
+            // "Used", not "made": many changes can use up the week before the last playlist.
+            Kick("$of of $of used this week")
+            Text("That's this week's $word.", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
+            Text(
+                "${word.replaceFirstChar(Char::uppercase)} more on ${MadeForYouViewModel.resetDay(state.allowance)}. The ones you made are in your Library, and they play as often as you like.",
+                style = body, color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
+            )
             Box(Modifier.padding(top = 26.dp, bottom = 22.dp).fillMaxWidth().height(1.dp).background(paper(0.14f)))
             Kick("Supporting Stash")
             Text("About 40 playlists a month", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp), color = Paper, modifier = Modifier.padding(top = 10.dp))
-            Text("Made by Claude Opus 5.5, which reads more into what you play, and you can ask for changes after.", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 23.sp), color = paper(0.8f), modifier = Modifier.padding(top = 8.dp))
+            Text("Made by Claude Opus 5.5, which reads more into what you play.", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 23.sp), color = paper(0.8f), modifier = Modifier.padding(top = 8.dp))
         }
         Spacer(Modifier.height(28.dp))
         if (claim == null) {
@@ -342,28 +404,36 @@ private fun Fan(covers: List<String>) {
     }
 }
 
-// ── Before the first one ────────────────────────────────────────────────────────────────────────
+// ── Off until it is turned on ───────────────────────────────────────────────────────────────────
 
+/**
+ * The question Stash Bot opens with while it is off, with everything a request holds ([ListeningSummary], PlaylistRequest):
+ * a new kind of thing sent needs a line here. How long Anthropic keeps a request is from its privacy center (December 2026).
+ */
 @Composable
-private fun First(onGotIt: () -> Unit, onNotNow: () -> Unit) {
+internal fun TurnOnStashBot(busy: Boolean, onTurnOn: () -> Unit, onNotNow: () -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 76.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Kick("Before your first one")
-            Text("What leaves your phone", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
+            BotKick("Stash Bot is off")
+            Text("Turn on Stash Bot?", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             Text(
-                "To make a playlist yours, Stash sends a short summary of your listening to an AI service, with what you ask for.",
+                "It makes playlists from how you listen. Each time you ask for one, or change one, Stash sends this to Claude, Anthropic's AI:",
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp), color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
             )
-            Spacer(Modifier.height(22.dp))
-            Sent("Artists and songs you play most, with counts", yes = true)
-            Sent("What you liked, skipped and played lately", yes = true)
-            Sent("Songs from a playlist you pick to build around", yes = true)
+            Spacer(Modifier.height(10.dp))
+            Sent("Songs, artists and genres you play most, with counts", yes = true)
+            Sent("What you liked, skipped and played lately, and when you listen", yes = true)
+            Sent("Your last few Stash Bot playlists, and any playlist you build around", yes = true)
             Sent("The words you type", yes = true)
             Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(paper(0.14f)))
-            Sent("Never your name, account, logins, files or where you are", yes = false)
-            Text("Stash keeps none of it after the playlist is made.", style = MaterialTheme.typography.bodySmall, color = Soft, modifier = Modifier.padding(top = 14.dp, bottom = 16.dp))
+            Sent("Never your name, logins, files, where you are, or songs only in your cloud storage", yes = false)
+            Text(
+                "Stash's server passes it on and keeps no copy. Anthropic deletes it within 30 days, with a few exceptions. " +
+                    "You can turn Stash Bot off again in Settings, under Library & Storage.",
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp), color = Soft, modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
+            )
         }
-        Cta("Got it", onClick = onGotIt)
+        Cta("Turn on", busy = busy, onClick = onTurnOn)
         TextLink("Not now", onClick = onNotNow)
         Spacer(Modifier.navigationBarsPadding().height(12.dp))
     }
@@ -371,7 +441,7 @@ private fun First(onGotIt: () -> Unit, onNotNow: () -> Unit) {
 
 @Composable
 private fun Sent(text: String, yes: Boolean) {
-    Row(Modifier.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(26.dp).clip(CircleShape).background(if (yes) Paper else paper(0.14f)), contentAlignment = Alignment.Center) {
             Icon(if (yes) Icons.Filled.Check else Icons.Filled.Close, contentDescription = if (yes) "Sent" else "Never sent", tint = if (yes) Ink else Paper, modifier = Modifier.size(15.dp))
         }
@@ -404,7 +474,9 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             Spacer(Modifier.height(18.dp))
             Surprise(state.read?.covers.orEmpty(), enabled = state.canMake) { vm.make(surprise = true) }
             if (state.read?.thin == true) {
-                Text("Play and like a little more first: there isn't enough listening yet to make one from.", style = MaterialTheme.typography.bodyMedium, color = paper(0.9f), modifier = Modifier.padding(top = 14.dp))
+                val words = "Play and like a little more first: there isn't enough listening yet to make one from." +
+                    if (state.read.hasCloudSongs) " Songs from your cloud storage don't count, because Stash Bot never sees them." else ""
+                Text(words, style = MaterialTheme.typography.bodyMedium, color = paper(0.9f), modifier = Modifier.padding(top = 14.dp))
             }
             Spacer(Modifier.height(20.dp))
         }
@@ -477,7 +549,7 @@ private fun Surprise(covers: List<String>, enabled: Boolean, onClick: () -> Unit
         }
         Column(Modifier.padding(start = 16.dp)) {
             Text("Surprise me", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp), color = Paper)
-            Text("It reads everything you play, like and skip, then decides.", style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp), color = Soft)
+            Text("It reads what you play, like and skip, then decides.", style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp), color = Soft)
         }
     }
 }
@@ -776,7 +848,7 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(paper(0.1f)))
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 6.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Kick("The playlist")
-                    Text("$got of ${making.count.coerceAtLeast(got)}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Paper)
+                    Text(making.tally(got), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Paper)
                     Spacer(Modifier.weight(1f))
                     if (fresh > 0) Text("$fresh new to you", style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp), color = Soft)
                 }
@@ -897,7 +969,7 @@ private fun Playlist(state: MadeForYouUiState, vm: MadeForYouViewModel, onOpenHo
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 190.dp)) {
             item(key = "head") { Head(state, version, vm, onOpenHome) }
             items(version.picks, key = { it.key }) { pick ->
-                SongRow(pick, onPlay = { vm.play(from = pick) }, onDrop = { vm.drop(pick) }, modifier = Modifier.animateItem())
+                SongRow(pick, onPlay = { vm.play(from = pick) }, onDrop = { vm.drop(pick) }, onMore = { vm.openMenu(pick) }, modifier = Modifier.animateItem())
             }
         }
         Column(
@@ -905,15 +977,15 @@ private fun Playlist(state: MadeForYouUiState, vm: MadeForYouViewModel, onOpenHo
                 .imePadding().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 46.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (state.free) {
-                // Changing a playlist is a supporter's: one quiet row says so, and opens what supporting adds.
+            if (state.off) {
+                // A saved playlist opens with Stash Bot off; one quiet row says what a change needs.
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(32.dp)).background(Color(0xFF26262E)).padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Want it longer, or slower?", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), color = Paper)
-                        Text("Supporters can ask for changes.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Soft)
+                        Text("Turn on Stash Bot to ask for changes.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Soft)
                     }
-                    Box(Modifier.padding(start = 12.dp).height(44.dp).clip(RoundedCornerShape(22.dp)).background(Paper).clickable(role = Role.Button, onClick = vm::seeChange).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
-                        Text("See how", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Ink)
+                    Box(Modifier.padding(start = 12.dp).height(44.dp).clip(RoundedCornerShape(22.dp)).background(Paper).clickable(role = Role.Button, onClick = vm::askToTurnOn).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+                        Text("Turn on", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Ink)
                     }
                 }
                 return@Column
@@ -973,7 +1045,7 @@ private fun Head(state: MadeForYouUiState, version: Version, vm: MadeForYouViewM
         )
         if (version.note.isNotBlank()) {
             Text(version.note, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 25.sp), color = paper(0.9f), modifier = Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 22.dp))
-            if (!state.madeFree) Kick("Claude Opus 5.5", Modifier.fillMaxWidth().padding(start = 28.dp, top = 10.dp))
+            if (!version.free) Kick("Claude Opus 5.5", Modifier.fillMaxWidth().padding(start = 28.dp, top = 10.dp))
         }
         Row(Modifier.padding(top = 26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Ghost(if (state.saved) Icons.Filled.Check else Icons.Filled.Add, if (state.saved) "Saved" else "Save", filled = state.saved, busy = state.saving, onClick = vm::keep)
@@ -1022,9 +1094,10 @@ private fun Ghost(icon: ImageVector, label: String, filled: Boolean, busy: Boole
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongRow(pick: Pick, onPlay: () -> Unit, onDrop: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().heightIn(min = 66.dp).clickable(onClick = onPlay).padding(start = 20.dp, end = 6.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SongRow(pick: Pick, onPlay: () -> Unit, onDrop: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().heightIn(min = 66.dp).combinedClickable(onClick = onPlay, onLongClickLabel = "More for ${pick.title}", onLongClick = onMore).padding(start = 20.dp, end = 6.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Sleeve(pick.art, 48.dp, corner = 6.dp, flat = true)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(pick.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp), color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)

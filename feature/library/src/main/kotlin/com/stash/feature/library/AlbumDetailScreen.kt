@@ -40,7 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -71,6 +71,8 @@ import com.stash.core.ui.components.DetailTrackRow
 import com.stash.core.ui.components.NowPlayingJumpChip
 import com.stash.core.ui.components.SearchFilterBar
 import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
 import com.stash.core.ui.selection.SelectionAction
 import com.stash.core.ui.selection.removeDownloadsNeedsConfirm
@@ -307,8 +309,10 @@ fun AlbumDetailScreen(
     }
 
     // -- Track options bottom sheet --
+    // View Artist only: View Album would open this page.
+    val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { selectedTrack = null },
             sheetState = sheetState,
             containerColor = extendedColors.elevatedSurface,
@@ -338,6 +342,7 @@ fun AlbumDetailScreen(
                     selectedTrack = null
                 },
                 onShare = { trackToShare = it; selectedTrack = null },
+                onViewArtist = musicPages.viewArtistOf { selectedTrack = null },
                 onDownload = {
                     viewModel.queueDownload(it.id)
                     selectedTrack = null

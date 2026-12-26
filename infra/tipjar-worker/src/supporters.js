@@ -31,6 +31,10 @@ export const SUPPORTER_PREFIX = "supporter:";
 /** KV refuses metadata over 1,024 bytes of JSON; an entry bigger than this is read from its value instead. */
 const METADATA_MAX_BYTES = 1000;
 
+/** A listed name and message are cut to these many characters. */
+const NAME_MAX = 40;
+const MESSAGE_MAX = 280;
+
 const enc = new TextEncoder();
 
 /** A Ko-fi time as "2026-10-04T12:00:00.000Z", or null. Every key's time has this one shape, so the keys sort by time. */
@@ -44,15 +48,54 @@ function isoTime(value) {
  * (`is_public: false`) is listed as "Anonymous" with no message: the list is public (every Stash install's Home
  * ticker, and `Access-Control-Allow-Origin: *`), so their name and message are never stored at all.
  */
+/**
+ * `text` on one line: every run of spaces, line breaks, tabs and other control characters becomes one space, ends
+ * trimmed.
+ * The apps' ticker is a single line of text. A line break in one donor's message (Ko-fi lets them type one) put
+ * every supporter after it on a second line the Android app never draws: its tape ran blank for most of the loop.
+ */
+export const oneLine = (text) => String(text ?? "").replace(/[\s\u0085\p{Cc}]+/gu, " ").trim();
+
+/**
+ * Whether a word holds an email address: something, an @, and a name with a dot in it. Looked for piece by piece and
+ * not with a regular expression, which takes many seconds on one very long word (a donor can send one).
+ */
+function holdsEmail(word) {
+    const parts = word.split("@");
+    return parts.some((part, i) => i > 0 && parts[i - 1] !== "" && part.slice(1, -2).includes("."));
+}
+
+/**
+ * [text] (on one line) with every word that holds an email address replaced by [by]. Ko-fi asks a donor for a name
+ * and some type their address there; the list is public, so an address never goes out, not even one that a cut at
+ * [max] left half of.
+ */
+function withoutEmails(text, by, max) {
+    const words = text.split(" ");
+    const cut = text.length >= max ? words.length - 1 : -1;
+    return words.map((word, i) => (holdsEmail(word) || (i === cut && word.indexOf("@") > 0) ? by : word)).join(" ");
+}
+
+/** A donor's name as everyone may see it: one line, no email address; "Anonymous" when nothing is left of it. */
+export function publicName(name) {
+    return (oneLine(withoutEmails(oneLine(name), " ", NAME_MAX)) || "Anonymous").slice(0, NAME_MAX);
+}
+
+/** A donor's message as everyone may see it: one line, "…" where an email address was; empty when it was only that. */
+export function publicMessage(message) {
+    const text = withoutEmails(oneLine(message), "…", MESSAGE_MAX).slice(0, MESSAGE_MAX);
+    return text.replaceAll("…", "").trim() === "" ? "" : text;
+}
+
 export function supporterEntry(payload, now = new Date()) {
     const isPublic = payload.is_public !== false;
     // Ko-fi's `amount` is in the donation's own currency: a ¥1000 tip used to show as "$1000". Converted like the
     // goal is (src/access.js); a currency with no known rate shows 0 rather than a wrong dollar figure.
     const cents = toUsdCents(payload.amount, payload.currency);
     return {
-        name: (isPublic && payload.from_name ? payload.from_name : "Anonymous").slice(0, 40),
+        name: publicName(isPublic ? payload.from_name : ""),
         amountUsd: cents === null ? 0 : Math.floor(cents / 100),
-        message: (isPublic ? payload.message || "" : "").slice(0, 280),
+        message: publicMessage(isPublic ? payload.message : ""),
         timestamp: payload.timestamp || now.toISOString(),
     };
 }

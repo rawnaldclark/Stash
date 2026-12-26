@@ -176,6 +176,8 @@ class SpicyLyricsSource(
                     sourceId = id, plainText = parsed.toPlainText(), syncedLrc = parsed.toLrc(),
                     instrumental = false, language = null, sourceLyricsId = lyricsId,
                     ttml = ttml, credits = credits,
+                    provider = provider(body),
+                    ids = ids(body),
                 )
             }
             "Line" -> {
@@ -193,6 +195,8 @@ class SpicyLyricsSource(
                 LyricsResult(
                     sourceId = id, plainText = plain.toString().trimEnd(), syncedLrc = lrc.toString().trimEnd(),
                     instrumental = false, language = null, sourceLyricsId = lyricsId, credits = credits,
+                    provider = provider(body),
+                    ids = ids(body),
                 )
             }
             // "Static" (plain text) and anything new: a miss, so the sources after this one get
@@ -215,6 +219,27 @@ class SpicyLyricsSource(
         val (mName, mUrl) = person("Maker")
         if (uName == null && mName == null) return null
         return LyricsCredits(uName, uUrl, mName, mUrl)
+    }
+
+    /** The provider named by the response's `source`: always shown in the credit, never assumed. Null = it didn't say. */
+    private fun provider(body: JSONObject): String? = when (val s = body.str("source")) {
+        null -> null
+        "spicy_lyrics" -> DISPLAY_NAME
+        "apple_music" -> "Apple Music"
+        "spotify" -> "Spotify"
+        else -> s.replace('_', ' ').replace('-', ' ').trim().split(' ')
+            .filter { it.isNotEmpty() }
+            .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+    }
+
+    /** The ids the response names for the song. Never stored: they only let other sources ask for the same recording. */
+    private fun ids(body: JSONObject): LyricsIds? {
+        val o = body.optJSONObject("ids") ?: return null
+        val spotify = o.str("spotify")?.takeIf { SpotifyTrackId.parse(it) != null }
+        val isrc = normalizeIsrc(o.str("isrc"))
+        val apple = o.str("apple_music")?.takeIf { it.all(Char::isDigit) }
+        if (spotify == null && isrc == null && apple == null) return null
+        return LyricsIds(spotify, isrc, apple)
     }
 
     /** Apple-style TTML (the shape [TtmlParser] reads): one <p> per vocal line, bg vocals as x-bg spans. */
@@ -251,9 +276,7 @@ class SpicyLyricsSource(
         if (n == 0) return null
         val start = body.optDouble("StartTime", 0.0)
         val end = body.optDouble("EndTime", 0.0)
-        return "<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:itunes=\"http://music.apple.com/lyric-ttml-internal\" " +
-            "xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" itunes:timing=\"Word\">" +
-            "<head><metadata><ttm:agent type=\"person\" xml:id=\"v1\"/><ttm:agent type=\"person\" xml:id=\"v2\"/></metadata></head>" +
+        return BUILT_TTML_HEAD +
             "<body dur=\"${ts(end)}\"><div begin=\"${ts(start)}\" end=\"${ts(end)}\">$ps</div></body></tt>"
     }
 
@@ -308,8 +331,18 @@ class SpicyLyricsSource(
 
     companion object {
         const val SOURCE_ID = "spicy-lyrics"
-        /** Also the provider named in the lyrics credit ("Lyrics by Spicy Lyrics"). */
+        /** Also the provider named in the lyrics credit ("Lyrics from Spicy Lyrics") when its own catalogue answered. */
         const val DISPLAY_NAME = "Spicy Lyrics"
+
+        /**
+         * How every TTML built here starts ([buildTtml]). No other source's TTML has this head, so the clean-up of the
+         * files older builds wrote ([com.stash.data.lyrics.sidecar.LyricsSidecarWriter.deleteSidecars]) can tell a
+         * `.ttml` made from a Spicy answer from any other.
+         */
+        internal const val BUILT_TTML_HEAD =
+            "<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:itunes=\"http://music.apple.com/lyric-ttml-internal\" " +
+                "xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" itunes:timing=\"Word\">" +
+                "<head><metadata><ttm:agent type=\"person\" xml:id=\"v1\"/><ttm:agent type=\"person\" xml:id=\"v2\"/></metadata></head>"
         const val DEFAULT_BASE_URL = "https://api.spicylyrics.org"
         private const val TAG = "SpicyLyricsSource"
         internal const val SKIP_WINDOW_MS = 10 * 60_000L

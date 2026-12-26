@@ -220,6 +220,8 @@ class PlaylistFetchWorker @AssistedInject constructor(
     private val spotifyAccountDao: com.stash.core.data.db.dao.SpotifyAccountDao? = null,
     /** The clock of [EXTRA_ACCOUNTS_BACKGROUND_BUDGET_MS]; the phone's own when not given (tests give theirs). */
     syncClock: com.stash.core.data.sync.SyncElapsedClock? = null,
+    /** The YouTube Music playlists Stash made itself, left out while what they were made from is here (#1111). */
+    private val exportedPlaylists: com.stash.core.data.youtube.ExportedYouTubePlaylists? = null,
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
@@ -1731,7 +1733,9 @@ class PlaylistFetchWorker @AssistedInject constructor(
                 when (val result = ytMusicApiClient.getUserPlaylists()) {
                     is SyncResult.Success -> {
                         val paged = result.data
-                        val userPlaylists = paged.playlists
+                        val doubles = exportedDoubles()
+                        val userPlaylists = paged.playlists.filterNot { it.playlistId in doubles }
+                        val leftOut = paged.playlists.size - userPlaylists.size
                         val partialMsg = if (paged.partial) "partial library list: ${paged.partialReason}" else null
                         diagnostics.add(
                             SyncStepResult(
@@ -1740,6 +1744,7 @@ class PlaylistFetchWorker @AssistedInject constructor(
                                 StepStatus.SUCCESS,
                                 userPlaylists.size,
                                 errorMessage = partialMsg,
+                                note = if (leftOut > 0) "$leftOut made with Add to YouTube Music left out, the originals are here" else null,
                             )
                         )
                         if (paged.partial) {
@@ -1776,6 +1781,19 @@ class PlaylistFetchWorker @AssistedInject constructor(
             innerTubeClient.endSyncSession()
         }
         return youtubeInventoryComplete.get()
+    }
+
+    /**
+     * The account's playlists that Stash made from ones still here
+     * ([com.stash.core.data.youtube.ExportedYouTubePlaylists.doubles]). None when that
+     * can't be read: a playlist shown twice is better than one that stops syncing.
+     */
+    private suspend fun exportedDoubles(): Set<String> = try {
+        exportedPlaylists?.doubles().orEmpty()
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Log.w(TAG, "fetchYouTubePlaylists: couldn't read the exported playlists, leaving none out", e)
+        emptySet()
     }
 
     /**

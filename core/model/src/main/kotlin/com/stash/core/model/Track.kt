@@ -132,4 +132,31 @@ data class Track(
      * `stash-cloud://onedrive/<accountId>/<itemId>?v=<cTag>`. Null for every other source.
      */
     val cloudUri: String? = null,
+    /**
+     * What this song shows while it plays, when the audio being heard came from a trusted catalog
+     * match (Tidal, the user's own Qobuz, an official add-on, or a file tagged from one): that
+     * catalog's title, artist, album and cover ([CatalogDisplay]). Null when the row's own words
+     * are what is shown.
+     *
+     * Set only on the in-memory Track rebuilt from the playing queue's items; never stored. The
+     * other fields ([title], [artist], [album]) stay the row's: they name the song for likes,
+     * sharing, scrobbles, history, radio seeds and searches. Read it through [shownTitle],
+     * [shownArtist] and [shownAlbum] where the song is drawn.
+     */
+    val playingAs: CatalogDetails? = null,
 )
+
+/** The title to draw for this song: the playing catalog's when it plays from one, else the row's. */
+val Track.shownTitle: String get() = playingAs?.title ?: title
+
+/** The artist to draw for this song: the playing catalog's when it plays from one, else the row's. */
+val Track.shownArtist: String get() = playingAs?.artist?.takeIf { it.isNotBlank() } ?: artist
+
+/** The album to draw for this song: the playing catalog's when it said one, else the row's. */
+val Track.shownAlbum: String get() = playingAs?.album?.takeIf { it.isNotBlank() } ?: album
+
+/**
+ * The cover to draw for this song: the one shown with the playing catalog's details, else the
+ * cover kept on the phone, else the cover's address.
+ */
+val Track.shownArt: String? get() = playingAs?.coverArtUrl?.takeIf { it.isNotBlank() } ?: albumArtPath ?: albumArtUrl

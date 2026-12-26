@@ -42,7 +42,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -78,6 +78,9 @@ import com.stash.core.ui.components.ShareTrackSheet
 import com.stash.core.ui.components.SheetOptionRow
 import com.stash.core.ui.components.TrackListItem
 import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.components.TrackRowFitScope
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.theme.StashTheme
@@ -272,10 +275,11 @@ fun HistoryScreen(
         )
     }
 
+    val musicPages = LocalMusicPages.current
     optionsFor?.let { row ->
         val sheetState = rememberModalBottomSheetState()
         val track = remember(row.track) { row.track.toDomain() }
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { optionsFor = null },
             sheetState = sheetState,
             containerColor = StashTheme.extendedColors.elevatedSurface,
@@ -288,6 +292,8 @@ fun HistoryScreen(
                 onStartRadio = { viewModel.startRadio(it); optionsFor = null },
                 onSaveToPlaylist = { saveTrack = it; optionsFor = null },
                 onShare = { shareTrack = it; optionsFor = null },
+                onViewAlbum = musicPages.viewAlbumOf { optionsFor = null },
+                onViewArtist = musicPages.viewArtistOf { optionsFor = null },
                 onDismiss = { optionsFor = null },
                 extraOptions = {
                     SheetOptionRow(

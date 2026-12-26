@@ -40,7 +40,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -260,13 +260,13 @@ fun LivePill(pausedLocally: Boolean, accent: Color, ink: Color, onRejoin: () -> 
             modifier
                 .clip(shape)
                 .border(1.dp, accent, shape)
-                .clickable(onClickLabel = "Rejoin the room", onClick = onRejoin)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = androidx.compose.ui.res.stringResource(R.string.room_rejoin), onClick = onRejoin)
                 .padding(horizontal = 10.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Default.Refresh, contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(4.dp))
-            Text("BACK TO LIVE", style = label)
+            Text(androidx.compose.ui.res.stringResource(R.string.room_back_to_live), style = label)
         }
     } else {
         Row(
@@ -275,7 +275,7 @@ fun LivePill(pausedLocally: Boolean, accent: Color, ink: Color, onRejoin: () -> 
         ) {
             Box(Modifier.size(6.dp).background(accent, CircleShape))
             Spacer(Modifier.width(5.dp))
-            Text("LIVE", style = label)
+            Text(androidx.compose.ui.res.stringResource(R.string.room_live), style = label)
         }
     }
 }
@@ -393,7 +393,7 @@ fun SessionSheet(
             seenSession = true
         }
     }
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = StashTheme.extendedColors.elevatedSurface,
         // Its bars follow the sheet, not Material's grey content colour: no white strip in dark.

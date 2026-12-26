@@ -1,6 +1,7 @@
 package com.stash.data.download.files
 
 import android.util.Log
+import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.data.audio.AudioDurationExtractor
 import com.stash.core.data.audio.AudioMetadata
 import com.stash.core.data.db.dao.TrackDao
@@ -154,6 +155,8 @@ class SwapCoordinator @Inject constructor(
     private val metadataEmbedder: MetadataEmbedder,
     private val albumArtCache: AlbumArtCache,
     private val journal: SwapJournal,
+    /** Keeps the replacement's cover as the song's cover on the phone, with the new file. */
+    private val downloadedArt: DownloadedArtRecorder? = null,
 ) {
     companion object {
         private const val TAG = "SwapCoordinator"
@@ -409,12 +412,14 @@ class SwapCoordinator @Inject constructor(
             return taken
         }
 
-        val tagged = embedTags(tempFile, before)
+        val tagging = embedTags(tempFile, before, newVideoId)
         // Read off the temp copy: a plain path even when the library is a
         // SAF tree, and the same bytes the commit writes.
         val meta = readAudioMetadata(tempFile)
-        return when (val saved = saveReplacement(before, newVideoId, tempFile, meta, tagged)) {
+        return when (val saved = saveReplacement(before, newVideoId, tempFile, meta, tagging.tagged)) {
             is Save.Done -> {
+                // The cover the new file was given, kept on the phone with it.
+                downloadedArt?.keepFor(trackId, tagging.art)
                 // The cached StreamUrl was resolved against the OLD youtubeId —
                 // without evicting it, buildMediaItemForTrack keeps serving the
                 // stale (possibly-expired, definitely wrong-song) URL after a swap.
@@ -623,20 +628,27 @@ class SwapCoordinator @Inject constructor(
      * are YouTube's). True when written. Best-effort: an untagged file still
      * plays, and its stamp stays empty for a later tag pass.
      */
-    private suspend fun embedTags(file: File, track: TrackEntity): Boolean = try {
-        val domain = track.toDomain()
-        val art = try {
-            albumArtCache.resolveArt(domain)
+    /** What [embedTags] came to: whether the tags went in, and the cover it gave the file. */
+    private class Tagging(val tagged: Boolean, val art: File?)
+
+    private suspend fun embedTags(file: File, track: TrackEntity, newVideoId: String): Tagging {
+        var art: File? = null
+        return try {
+            val domain = track.toDomain()
+            art = try {
+                // A row with no cover address takes the new video's own thumbnail.
+                albumArtCache.resolveArt(domain.withArtFallback(ArtUrlUpgrader.youTubeThumbnail(newVideoId)))
+            } catch (e: Exception) {
+                rethrowIfCancelled(e)
+                null
+            }
+            metadataEmbedder.embedMetadata(file, domain, art)
+            Tagging(tagged = true, art = art)
         } catch (e: Exception) {
             rethrowIfCancelled(e)
-            null
+            Log.w(TAG, "swap: couldn't tag the replacement for trackId=${track.id}", e)
+            Tagging(tagged = false, art = art)
         }
-        metadataEmbedder.embedMetadata(file, domain, art)
-        true
-    } catch (e: Exception) {
-        rethrowIfCancelled(e)
-        Log.w(TAG, "swap: couldn't tag the replacement for trackId=${track.id}", e)
-        false
     }
 
     /**

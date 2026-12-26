@@ -91,6 +91,9 @@ internal fun otherVersionStartMs(positionMs: Long, versionDurationMs: Long): Lon
 /** How far before a shorter version's end a swap may start it. */
 internal const val OTHER_VERSION_END_MARGIN_MS = 2_000L
 
+/** [PlayerRepository.radioStarting] where nothing starts a station at once: hand-built players in tests. */
+private val NotStartingRadio: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false)
+
 /**
  * Abstraction over the playback engine. Consumers observe [playerState] for UI updates
  * and call the suspend functions to control playback.
@@ -293,11 +296,25 @@ interface PlayerRepository {
     ): com.stash.core.model.RadioStartResult
 
     /**
-     * Opens the Start a radio sheet on [from] (recommendations v2): the listener can add more to start from and
-     * choose how far the station reaches, and it starts from there. [keepCurrent]: [from] is the song playing now.
-     * Nothing where there is no sheet (hand-built players in tests).
+     * A radio button: opens the Start a radio sheet on [from] (recommendations v2), where the listener can add more to
+     * start from and choose how far the station reaches, and it starts from there. With "Start radio right away" on
+     * (Settings > Playback) a song or an artist starts its station at once instead, from the saved engine and reach,
+     * and [radioStarting] shows it being built; a playlist still opens the sheet. [keepCurrent]: [from] is the song
+     * playing now. Nothing where there is no sheet (hand-built players in tests).
      */
     fun requestRadio(from: com.stash.core.media.radio.RadioPick, keepCurrent: Boolean = false) {}
+
+    /**
+     * Opens the Start a radio sheet on [from] whatever "Start radio right away" says: Now Playing's long press on its
+     * radio button and its Radio options row, the way back to the sheet's choices when radio buttons skip it.
+     */
+    fun openRadioSheet(from: com.stash.core.media.radio.RadioPick, keepCurrent: Boolean = false) {}
+
+    /**
+     * True while a station a radio button started at once ([requestRadio] with "Start radio right away" on) is being
+     * built: the tuning indicators show it, and radio buttons do nothing meanwhile. Always false without that switch.
+     */
+    val radioStarting: StateFlow<Boolean> get() = NotStartingRadio
 
     /** Stop the active station (queued tracks remain; no more auto-grow). */
     fun stopRadio()

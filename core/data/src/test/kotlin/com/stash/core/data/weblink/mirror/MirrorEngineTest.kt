@@ -445,6 +445,19 @@ class MirrorEngineTest {
         assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>()).isEmpty()
     }
 
+    @Test fun `a playlist song the phone couldn't hold comes in with the same version once it can`() = runTest {
+        link()
+        lib.unholdable += "Ghost"
+        val mix = webPlaylist("m_WebPlaylist00002", listOf("One", "Ghost"))
+        assertThat(lib.playlists.getValue(mix).items.map { it.title }).containsExactly("One")
+        lib.unholdable.clear() // its file was imported here since
+        web.configure(playlists = Dir.OFF)
+        run()
+        assertThat(webPlaylist("m_WebPlaylist00002", listOf("One", "Ghost"))).isEqualTo(mix) // turned on again, the web sends it again
+        assertThat(lib.playlists.getValue(mix).items.map { it.title }).containsExactly("One", "Ghost").inOrder()
+        assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>()).isEmpty()
+    }
+
     // ------------------------------------------------------------------------------------------------ Phase 6 review
 
     /** The web sends playlist [items] under [mid]; returns the phone's local id for it. */
@@ -997,7 +1010,7 @@ class MirrorEngineTest {
         assertThat(web.ops(me).filterIsInstance<MirrorOp.Pl>()).isEmpty()
     }
 
-    @Test fun `M4 - a playlist holding a song the mirror doesn't carry is never the same songs as one in the space`() = runTest {
+    @Test fun `M4 - a playlist holding a song the mirror doesn't carry goes by the songs it does carry, and keeps that one`() = runTest {
         link()
         web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00001"))
         val since = web.head
@@ -1009,10 +1022,34 @@ class MirrorEngineTest {
         web.configure(ids = listOf("m_WebPlaylist00001", "m_WebPlaylist00002"))
         web.post(MirrorOp.Pl("m_WebPlaylist00002", web.at(), null, "Gym", listOf(song("G2"))))
         run()
-        // It stays its own: the web's comes in beside it.
-        assertThat(engine.status.value.mirrored["m_WebPlaylist00002"]).isNotEqualTo(mine)
-        assertThat(lib.playlists).hasSize(3)
+        assertThat(engine.status.value.mirrored["m_WebPlaylist00002"]).isEqualTo(mine)
+        assertThat(lib.playlists).hasSize(2)
         assertThat(lib.playlists.getValue(mine).let { it.items.map { s -> s.title } to it.held }).isEqualTo(listOf("G2") to 1)
+        // One with nothing the mirror carries is no empty playlist: it never becomes one of the web's with other songs.
+        val files = lib.addPlaylist("Voice notes", emptyList())
+        lib.playlists.getValue(files).held = 2
+        web.configure(ids = listOf("m_WebPlaylist00001", "m_WebPlaylist00002", "m_WebPlaylist00003"))
+        web.post(MirrorOp.Pl("m_WebPlaylist00003", web.at(), null, "Voice notes", listOf(song("V1"))))
+        run()
+        assertThat(engine.status.value.mirrored["m_WebPlaylist00003"]).isNotEqualTo(files)
+        assertThat(lib.playlists.getValue(files).items).isEmpty()
+    }
+
+    @Test fun `M4 - a playlist of nothing but files without an artist never becomes a new empty one of its name, nor goes with that one`() = runTest {
+        link()
+        web.configure(playlists = Dir.BOTH, ids = listOf("m_WebPlaylist00001"))
+        val since = web.head
+        web.post(MirrorOp.Pl("m_WebPlaylist00001", web.at(), null, "Gym", listOf(song("G1"))), MirrorOp.Joined(Kind.PLAYLISTS, since))
+        run()
+        val files = lib.addPlaylist("Voice notes", emptyList())
+        lib.playlists.getValue(files).held = 3
+        web.configure(ids = listOf("m_WebPlaylist00001", "m_WebPlaylist00002"))
+        web.post(MirrorOp.Pl("m_WebPlaylist00002", web.at(), null, "Voice notes", emptyList()))
+        run()
+        assertThat(engine.status.value.mirrored["m_WebPlaylist00002"]).isNotEqualTo(files)
+        web.post(MirrorOp.Pl("m_WebPlaylist00002", web.at(), null, "Voice notes", null))
+        run()
+        assertThat(lib.playlists.filterValues { it.name == "Voice notes" }.keys).containsExactly(files)
     }
 
     @Test fun `M4 - a mirrored playlist longer than the mirror carries goes once, then not while it is that long`() = runTest {
@@ -1238,6 +1275,407 @@ class MirrorEngineTest {
         link()
         server.failNext("logAfter", SyncResult.Error(409, SyncErrorCode.ROTATION_DUE))
         assertThat(run()).isEqualTo(MirrorRun.Done) // a key change in the middle is settled and the run goes again
+    }
+
+    // ------------------------------------------------------------------------------------------------ #1110: a service's lists
+
+    private fun plOps() = web.ops(me).filterIsInstance<MirrorOp.Pl>()
+
+    /** A computer that took this phone's library sends the service's lists it holds as plain playlists, with Joined. */
+    private suspend fun computerSends(vararg pls: MirrorOp.Pl) {
+        web.configure(playlists = Dir.BOTH, ids = pls.map { it.id })
+        val since = web.head
+        web.post(*pls, MirrorOp.Joined(Kind.PLAYLISTS, since))
+    }
+
+    @Test fun `issue 1110 - a computer's plain copy of a Spotify list synced here is not made a second playlist, and its edits stay out`() = runTest {
+        link()
+        val synced = lib.addPlaylist("Chill", listOf(song("S1"), song("S2"), song("S3")), ro = true)
+        val mine = lib.addPlaylist("Made in Stash", listOf(song("M1")))
+        computerSends(
+            MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Chill", listOf(song("S1"), song("S2"), song("S3"))),
+            MirrorOp.Pl("m_DeskPlaylist0002", web.at(), null, "Made in Stash", listOf(song("M1"))),
+        )
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        // One "Chill" (Spotify's, untouched) and one "Made in Stash" (same songs = one, as before).
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Chill", "Made in Stash")
+        assertThat(lib.playlists.getValue(synced).items.map { it.title }).containsExactly("S1", "S2", "S3").inOrder()
+        assertThat(engine.status.value.mirrored).containsExactly("m_DeskPlaylist0002", mine)
+        assertThat(records.record!!.shadowed).containsExactly("m_DeskPlaylist0001", synced)
+        assertThat(plOps()).isEmpty()
+
+        // An edit on the computer still makes no copy here and never writes Spotify's list.
+        web.post(MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Chill", listOf(song("S1"), song("W"))))
+        run()
+        assertThat(lib.playlists).hasSize(2)
+        assertThat(lib.playlists.getValue(synced).items.map { it.title }).containsExactly("S1", "S2", "S3").inOrder()
+        assertThat(plOps()).isEmpty()
+        // The computer's playlist is still chosen in the space: nothing here took it away.
+        assertThat(web.config()!!.ids).containsExactly("m_DeskPlaylist0001", "m_DeskPlaylist0002")
+    }
+
+    @Test fun `issue 1110 - a Spotify list that moved on since the copy still counts, a playlist of its name with other songs comes in`() = runTest {
+        link()
+        lib.addPlaylist("Daily Mix 1", listOf(song("D1"), song("D2"), song("D3"), song("D5")), ro = true)
+        lib.addPlaylist("Gym", listOf(song("G1"), song("G2"), song("G3")), ro = true)
+        computerSends(
+            MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Daily Mix 1", listOf(song("D1"), song("D2"), song("D3"), song("D4"))),
+            MirrorOp.Pl("m_DeskPlaylist0002", web.at(), null, "Gym", listOf(song("X1"), song("X2"))),
+        )
+        run()
+        assertThat(lib.playlists.values.map { it.name to it.ro })
+            .containsExactly("Daily Mix 1" to true, "Gym" to true, "Gym" to false)
+        assertThat(records.record!!.shadowed.keys).containsExactly("m_DeskPlaylist0001")
+    }
+
+    /** The state #1110 left phones in: the computer's copy came first, then Spotify synced the same list here. */
+    private suspend fun alreadyDoubled(): Pair<Long, Long> {
+        computerSends(MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Chill", listOf(song("S1"), song("S2"))))
+        run()
+        val copy = lib.playlists.entries.single { it.value.name == "Chill" }.key
+        val synced = lib.addPlaylist("Chill", listOf(song("S1"), song("S2")), ro = true)
+        return copy to synced
+    }
+
+    @Test fun `issue 1110 - a copy already made here goes from this phone only, and nothing is sent`() = runTest {
+        link()
+        val (copy, synced) = alreadyDoubled()
+        assertThat(engine.status.value.mirrored).containsExactly("m_DeskPlaylist0001", copy)
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(lib.playlists.keys).containsExactly(synced)
+        assertThat(engine.status.value.mirrored).isEmpty()
+        assertThat(records.record!!.shadowed).containsExactly("m_DeskPlaylist0001", synced)
+        assertThat(records.record!!.deleting).isEmpty()
+        // No delete went to the computer, and the playlist stays chosen there.
+        assertThat(plOps()).isEmpty()
+        assertThat(web.config()!!.ids).containsExactly("m_DeskPlaylist0001")
+        run()
+        assertThat(lib.playlists.keys).containsExactly(synced)
+        assertThat(plOps()).isEmpty()
+    }
+
+    @Test fun `issue 1110 - told by its name alone, a copy goes only once the listener sees the list here, and never comes back with it`() = runTest {
+        link()
+        val (copy, synced) = alreadyDoubled()
+        fun edit(vararg titles: String) = MirrorOp.Pl("m_DeskPlaylist0001", web.at(), web.ops(web.id).filterIsInstance<MirrorOp.Pl>().last().let { MirrorView.hashOf(it) }, "Chill", titles.map { song(it) })
+        // Switched off in Download mode, say: the copy is the only one there is to see, and goes on as it was.
+        lib.hidden += synced
+        run()
+        assertThat(lib.playlists.keys).containsExactly(copy, synced)
+        web.post(edit("S1", "S2", "S3"))
+        run()
+        assertThat(lib.playlists.getValue(copy).items.map { it.title }).containsExactly("S1", "S2", "S3").inOrder()
+        lib.hidden.clear()
+        run()
+        assertThat(lib.playlists.keys).containsExactly(synced)
+        // Out of sight again: what the computer does with its own doesn't bring the copy back.
+        lib.hidden += synced
+        web.post(edit("S1", "S2"))
+        run()
+        assertThat(lib.playlists.keys).containsExactly(synced)
+        assertThat(plOps()).isEmpty()
+    }
+
+    @Test fun `issue 1110 - told by its name alone, a copy still comes in while the listener doesn't see the list here`() = runTest {
+        link()
+        lib.hidden += lib.addPlaylist("Chill", listOf(song("S1"), song("S2")), ro = true)
+        computerSends(MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Chill", listOf(song("S1"), song("S2"))))
+        run()
+        assertThat(lib.playlists.values.map { it.name to it.ro }).containsExactly("Chill" to true, "Chill" to false)
+        assertThat(records.record!!.shadowed).isEmpty()
+    }
+
+    @Test fun `issue 1110 - a copy whose delete fails is deleted at the start of the next run, never sent as a playlist of its own`() = runTest {
+        link()
+        val (copy, synced) = alreadyDoubled()
+        lib.failDeletes = 1
+        run()
+        assertThat(records.record!!.deleting).containsExactly("m_DeskPlaylist0001", copy)
+        run()
+        assertThat(lib.playlists.keys).containsExactly(synced)
+        assertThat(records.record!!.deleting).isEmpty()
+        assertThat(plOps()).isEmpty()
+    }
+
+    @Test fun `issue 1110 - a restore landing before such a copy goes loses none of its own playlists, and the run stops there`() = runTest {
+        link()
+        val (copy, _) = alreadyDoubled()
+        records.beforeDelete = {
+            lib.restore(mapOf(copy to FakeMirrorLibrary.Pl("Gym", listOf(song("G1")))))
+            records.swapped = true
+        }
+        assertThat(run()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Gym")
+    }
+
+    @Test fun `issue 1110 - a copy edited here stays, and so does one this phone already sent its own version of`() = runTest {
+        link()
+        val (copy, _) = alreadyDoubled()
+        // Changed here and not sent yet: kept, and the edit goes.
+        lib.playlists.getValue(copy).items = listOf(song("S1"), song("S2"), song("Mine"))
+        run()
+        assertThat(lib.playlists).containsKey(copy)
+        assertThat(plOps().last().items!!.map { it.title }).containsExactly("S1", "S2", "Mine").inOrder()
+        // Once this phone's own version is the base, the playlist is the listener's here too: kept for good.
+        run()
+        run()
+        assertThat(lib.playlists).containsKey(copy)
+        assertThat(engine.status.value.mirrored).containsExactly("m_DeskPlaylist0001", copy)
+        assertThat(records.record!!.shadowed).isEmpty()
+    }
+
+    @Test fun `issue 1110 - a copy with Download on stays, and goes once it is off`() = runTest {
+        link()
+        val (copy, synced) = alreadyDoubled()
+        lib.playlists.getValue(copy).keepOffline = true
+        run()
+        assertThat(lib.playlists.keys).containsExactly(copy, synced)
+        assertThat(engine.status.value.mirrored).containsExactly("m_DeskPlaylist0001", copy)
+        lib.playlists.getValue(copy).keepOffline = false
+        run()
+        assertThat(lib.playlists.keys).containsExactly(synced)
+        assertThat(plOps()).isEmpty()
+    }
+
+    @Test fun `issue 1110 - a copy with Download on stays also when the computer says what it is`() = runTest {
+        link()
+        lib.lists += listOf(mix, album, stashMix).map { it.second to true }
+        computerSends(*copiesOfLists())
+        run()
+        val kept = lib.playlists.values.single { it.name == "An Album" }
+        kept.keepOffline = true
+        web.configure(from = mapOf(mix, album, stashMix))
+        run()
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("An Album")
+        // Still a copy like any other until then: the computer's edit comes in.
+        web.post(MirrorOp.Pl(album.first, web.at(), SyncHashes.playlistHash("An Album", listOf(song("Track 1"), song("Track 2")), null), "An Album", listOf(song("Track 1"))))
+        run()
+        assertThat(kept.items.map { it.title }).containsExactly("Track 1")
+        kept.keepOffline = false
+        run()
+        assertThat(lib.playlists).isEmpty()
+        assertThat(plOps()).isEmpty()
+    }
+
+    @Test fun `issue 1110 - this phone's own playlist with a Spotify list's songs is never touched`() = runTest {
+        link()
+        val own = lib.addPlaylist("Chill", listOf(song("S1"), song("S2")))
+        engine.configure(MirrorChange(dirs = mapOf(Kind.PLAYLISTS to Dir.BOTH), add = listOf(own)))
+        run()
+        val synced = lib.addPlaylist("Chill", listOf(song("S1"), song("S2")), ro = true)
+        run()
+        run()
+        assertThat(lib.playlists.keys).containsExactly(own, synced)
+        assertThat(records.record!!.shadowed).isEmpty()
+    }
+
+    @Test fun `issue 1110 - once the Spotify list is gone here, the computer's playlist comes in with its next edit`() = runTest {
+        link()
+        val synced = lib.addPlaylist("Chill", listOf(song("S1")), ro = true)
+        computerSends(MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Chill", listOf(song("S1"))))
+        run()
+        assertThat(records.record!!.shadowed).containsKey("m_DeskPlaylist0001")
+        lib.playlists.remove(synced)
+        run()
+        assertThat(records.record!!.shadowed).isEmpty()
+        web.post(MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Chill", listOf(song("S1"), song("S2"))))
+        run()
+        val chill = lib.playlists.entries.single { it.value.name == "Chill" }
+        assertThat(chill.value.ro).isFalse()
+        assertThat(chill.value.items.map { it.title }).containsExactly("S1", "S2").inOrder()
+    }
+
+    // The computer says which list of the phone's each of its copies was taken from (sync-v1 §5.2 `from`).
+
+    private val mix = "m_DeskPlaylist000A" to "spotify-37i9dQZF1E35w5OSqpLQLs"
+    private val album = "m_DeskPlaylist000B" to "spotify-album-6dVIqQ8qmQ5GBnJ9shOYGE"
+    private val stashMix = "m_DeskPlaylist000C" to "stash-mix-daily-discover"
+
+    /** The copies of a Daily Mix (another day's songs), a saved album and a Stash Mix, as a computer holds them. */
+    private fun copiesOfLists() = arrayOf(
+        MirrorOp.Pl(mix.first, web.at(), null, "Daily Mix 1", listOf(song("Yesterday 1"), song("Yesterday 2"))),
+        MirrorOp.Pl(album.first, web.at(), null, "An Album", listOf(song("Track 1"), song("Track 2"))),
+        MirrorOp.Pl(stashMix.first, web.at(), null, "Daily Discover", listOf(song("Found"))),
+    )
+
+    @Test fun `issue 1110 - a computer's copies of this phone's mixes, albums and Stash Mixes are known by the list they were taken from`() = runTest {
+        link()
+        // Shown here or not: a mix Spotify stopped offering, Stash Mixes switched off.
+        lib.lists += mapOf(mix.second to false, album.second to true, stashMix.second to false)
+        val roadTrip = "m_DeskPlaylist000D"
+        web.configure(
+            playlists = Dir.BOTH, ids = listOf(mix.first, album.first, stashMix.first, roadTrip),
+            // Taken from a list this phone doesn't have (another phone's, say): the account's playlist like any other.
+            from = mapOf(mix, album, stashMix, roadTrip to "spotify-5QzYhZ4vJkq0q8bQp2n7Lw"),
+        )
+        val since = web.head
+        web.post(
+            *copiesOfLists(),
+            MirrorOp.Pl(roadTrip, web.at(), null, "Road trip", listOf(song("R1"))),
+            MirrorOp.Joined(Kind.PLAYLISTS, since),
+        )
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Road trip")
+        // The next day's songs stay out too; nothing is sent, and the computer's playlists stay in the account.
+        web.post(MirrorOp.Pl(mix.first, web.at(), null, "Daily Mix 1", listOf(song("Today 1"))))
+        run()
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Road trip")
+        assertThat(plOps()).isEmpty()
+        assertThat(web.config()!!.ids).containsExactly(mix.first, album.first, stashMix.first, roadTrip).inOrder()
+    }
+
+    @Test fun `issue 1110 - copies already made here go once the computer says what they are, but one the listener changed here`() = runTest {
+        link()
+        lib.lists += listOf(mix, album, stashMix).map { it.second to true }
+        computerSends(*copiesOfLists())
+        run()
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Daily Mix 1", "An Album", "Daily Discover")
+        // Kept by the listener under a song of their own.
+        val kept = lib.playlists.entries.single { it.value.name == "Daily Mix 1" }
+        kept.value.items = kept.value.items + song("Mine")
+        run()
+        val sent = plOps().size
+
+        web.configure(from = mapOf(mix, album, stashMix))
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Daily Mix 1")
+        assertThat(engine.status.value.mirrored).containsExactly(mix.first, kept.key)
+        assertThat(records.record!!.deleting).isEmpty()
+        assertThat(plOps()).hasSize(sent)
+        assertThat(web.config()!!.ids).containsExactly(mix.first, album.first, stashMix.first).inOrder()
+        // The changed one goes on as any playlist: another device's edit comes in.
+        web.post(MirrorOp.Pl(mix.first, web.at(), plOps().last().let { SyncHashes.playlistHash(it.name, it.items, it.follow) }, "Daily Mix 1", listOf(song("Yesterday 1"), song("Mine"))))
+        run()
+        assertThat(lib.playlists.values.single().items.map { it.title }).containsExactly("Yesterday 1", "Mine").inOrder()
+        // Theirs for good, however often it is changed elsewhere from now on.
+        repeat(6) { i ->
+            val was = lib.playlists.values.single().let { SyncHashes.playlistHash(it.name, it.items, it.follow) }
+            web.post(MirrorOp.Pl(mix.first, web.at(), was, "Daily Mix 1", listOf(song("Edit $i"), song("Mine"))))
+            run()
+        }
+        assertThat(lib.playlists.values.single().items.map { it.title }).containsExactly("Edit 5", "Mine").inOrder()
+    }
+
+    @Test fun `issue 1110 - a copy already made here stays while its list isn't shown here, so the only one left never goes`() = runTest {
+        link()
+        computerSends(*copiesOfLists())
+        run()
+        assertThat(lib.playlists).hasSize(3)
+        // The listener had already taken the phone's own ones away to be rid of the doubles.
+        lib.lists += listOf(mix, album, stashMix).map { it.second to false }
+        web.configure(from = mapOf(mix, album, stashMix))
+        run()
+        web.post(MirrorOp.Pl(album.first, web.at(), SyncHashes.playlistHash("An Album", listOf(song("Track 1"), song("Track 2")), null), "An Album", listOf(song("Track 1"))))
+        run()
+        assertThat(lib.playlists.values.map { it.name to it.items.size }).containsExactly("Daily Mix 1" to 2, "An Album" to 1, "Daily Discover" to 1)
+        // Shown again: then it is a double again.
+        lib.lists[album.second] = true
+        run()
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Daily Mix 1", "Daily Discover")
+        // Not shown once more (the mode changed, say): a copy goes once, it doesn't come and go with the list here.
+        lib.lists[album.second] = false
+        web.post(MirrorOp.Pl(album.first, web.at(), SyncHashes.playlistHash("An Album", listOf(song("Track 1")), null), "An Album", listOf(song("Track 1"), song("Track 2"))))
+        run()
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Daily Mix 1", "Daily Discover")
+        assertThat(plOps()).isEmpty()
+    }
+
+    @Test fun `issue 1110 - once copies are named, a list with the name and songs of the listener's own playlist never stands for it`() = runTest {
+        link()
+        lib.lists[mix.second] = true
+        val roadTrip = "m_DeskPlaylist000D"
+        val gym = "m_DeskPlaylist000E"
+        web.configure(playlists = Dir.BOTH, ids = listOf(mix.first, roadTrip), from = mapOf(mix))
+        val since = web.head
+        web.post(copiesOfLists().first(), MirrorOp.Pl(roadTrip, web.at(), null, "Road trip", listOf(song("R1"), song("R2"))), MirrorOp.Joined(Kind.PLAYLISTS, since))
+        run()
+        assertThat(lib.playlists.values.map { it.name }).containsExactly("Road trip")
+        // Made on the computer and added to YouTube Music by the listener: the next sync brings it here as a list of that name.
+        lib.addPlaylist("Road trip", listOf(song("R1"), song("R2")), ro = true)
+        run()
+        assertThat(lib.playlists.values.map { it.name to it.ro }).containsExactly("Road trip" to false, "Road trip" to true)
+        // Nor is one kept out whose list came here first.
+        lib.addPlaylist("Gym", listOf(song("G1")), ro = true)
+        web.configure(ids = web.config()!!.ids + gym)
+        web.post(MirrorOp.Pl(gym, web.at(), null, "Gym", listOf(song("G1"))))
+        run()
+        assertThat(lib.playlists.values.filter { it.name == "Gym" }.map { it.ro }).containsExactly(true, false)
+        assertThat(records.record!!.shadowed).isEmpty()
+        assertThat(plOps()).isEmpty()
+    }
+
+    @Test fun `issue 1110 - a playlist kept out for its name alone comes in as it is now once the computer names its copies`() = runTest {
+        link()
+        val chill = lib.addPlaylist("Chill", listOf(song("S1"), song("S2")), ro = true)
+        val trip = lib.addPlaylist("Road trip", listOf(song("R1")), ro = true)
+        computerSends(
+            MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Chill", listOf(song("S1"), song("S2"))),
+            // The listener's own, which they added to YouTube Music too.
+            MirrorOp.Pl("m_DeskPlaylist0002", web.at(), null, "Road trip", listOf(song("R1"))),
+        )
+        run()
+        web.post(MirrorOp.Pl("m_DeskPlaylist0002", web.at(), SyncHashes.playlistHash("Road trip", listOf(song("R1")), null), "Road trip", listOf(song("R1"), song("R2"))))
+        run()
+        assertThat(records.record!!.shadowed).containsExactly("m_DeskPlaylist0001", chill, "m_DeskPlaylist0002", trip)
+        assertThat(lib.playlists.keys).containsExactly(chill, trip)
+
+        // The computer is updated: its copy of the Spotify list is named, the other one is no copy.
+        lib.lists["spotify-5QzYhZ4vJkq0q8bQp2n7Lw"] = true
+        web.configure(from = mapOf("m_DeskPlaylist0001" to "spotify-5QzYhZ4vJkq0q8bQp2n7Lw"))
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        val back = lib.playlists.entries.single { it.key != chill && it.key != trip }
+        assertThat(back.value.name to back.value.items.map { it.title }).isEqualTo("Road trip" to listOf("R1", "R2"))
+        assertThat(engine.status.value.mirrored).containsExactly("m_DeskPlaylist0002", back.key)
+        assertThat(records.record!!.shadowed).isEmpty()
+        // It stays, and what the computer changes comes in as for any playlist; nothing went out for any of it.
+        web.post(MirrorOp.Pl("m_DeskPlaylist0002", web.at(), SyncHashes.playlistHash("Road trip", listOf(song("R1"), song("R2")), null), "Road trip", listOf(song("R2"))))
+        web.post(MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Chill", listOf(song("S1"))))
+        run()
+        assertThat(lib.playlists.keys).containsExactly(chill, trip, back.key)
+        assertThat(back.value.items.map { it.title }).containsExactly("R2")
+        assertThat(plOps()).isEmpty()
+    }
+
+    @Test fun `issue 1110 - settings written by an app that doesn't know where copies are from lose nothing here, and this phone writes it back`() = runTest {
+        link()
+        lib.lists[mix.second] = true
+        web.configure(playlists = Dir.BOTH, ids = listOf(mix.first), from = mapOf(mix))
+        val since = web.head
+        web.post(copiesOfLists().first(), MirrorOp.Joined(Kind.PLAYLISTS, since))
+        run()
+        web.configure(from = emptyMap())
+        assertThat(web.config()!!.from).isEmpty()
+        web.post(MirrorOp.Pl(mix.first, web.at(), null, "Daily Mix 1", listOf(song("Today 1"))))
+        run()
+        assertThat(lib.playlists).isEmpty()
+        // A playlist added here writes the settings: with it goes what the last ones left out.
+        val mine = lib.addPlaylist("Mine", listOf(song("M1")))
+        engine.configure(MirrorChange(add = listOf(mine)))
+        run()
+        assertThat(web.config()!!.from).containsExactly(mix.first, mix.second)
+        // A playlist no longer chosen takes its entry with it.
+        web.configure(ids = web.config()!!.ids - mix.first)
+        run()
+        assertThat(MirrorWire.readConfig(records.record!!.configJson!!).from).isEmpty()
+    }
+
+    @Test fun `issue 1110 - of two with one name and songs, this phone's own playlist is the one that isn't a copy of its list`() = runTest {
+        link()
+        lib.lists["spotify-5QzYhZ4vJkq0q8bQp2n7Lw"] = true
+        val mine = lib.addPlaylist("Chill", listOf(song("S1"), song("S2")))
+        web.configure(
+            playlists = Dir.BOTH, ids = listOf("m_DeskPlaylist0001", "m_DeskPlaylist0002"),
+            from = mapOf("m_DeskPlaylist0001" to "spotify-5QzYhZ4vJkq0q8bQp2n7Lw"),
+        )
+        val since = web.head
+        web.post(
+            MirrorOp.Pl("m_DeskPlaylist0001", web.at(), null, "Chill", listOf(song("S1"), song("S2"))),
+            MirrorOp.Pl("m_DeskPlaylist0002", web.at(), null, "Chill", listOf(song("S1"), song("S2"))),
+            MirrorOp.Joined(Kind.PLAYLISTS, since),
+        )
+        run()
+        assertThat(lib.playlists.keys).containsExactly(mine)
+        assertThat(engine.status.value.mirrored).containsExactly("m_DeskPlaylist0002", mine)
     }
 
     private companion object {

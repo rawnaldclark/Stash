@@ -188,8 +188,8 @@ android {
         applicationId = "com.stash.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 163
-        versionName = "0.9.127"
+        versionCode = 165
+        versionName = "0.9.129"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Cloud storage sign-in. OneDrive redirects to `${applicationId}://oauth/onedrive` (the
         // data:cloud manifest declares it, so debug and release each get their own); Dropbox to
@@ -387,6 +387,9 @@ dependencies {
     implementation(project(":core:addons"))
     // Mornye extensions: the Rust engine behind a JNI library (core/mornye/rust); PR 1 is the build and a debug self test.
     implementation(project(":core:mornye"))
+    // Stash's own USB audio driver (core/usbaudio: Rust behind a JNI library), used by core:media's output stage and
+    // by the debug build's hardware probe (app/src/debug, UsbProbeActivity).
+    implementation(project(":core:usbaudio"))
     implementation(project(":feature:home"))
     implementation(project(":feature:library"))
     implementation(project(":feature:nowplaying"))
@@ -453,4 +456,5 @@ dependencies {
 
     // Plain JVM tests of the app's own pieces (navigation routes); no Android in them.
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1")
 }

@@ -143,6 +143,51 @@ class WebmAudioRemuxerTest {
         assertFalse("partial OPUS must be removed on cancellation", output.exists())
     }
 
+    /** A remux that fails once (the process couldn't start, say) is tried again: the song ends up an `.opus`. */
+    @Test fun aRemuxThatFailsOnceIsTriedAgain() = runTest {
+        val input = temp.newFile("flaky.webm").apply { writeBytes(ByteArray(PARTIAL_SIZE_BYTES) { 1 }) }
+        val output = WebmAudioRemuxer.opusTarget(input)
+        var runs = 0
+        val bridge = object : FFmpegBridge {
+            override suspend fun runWithStderrCapture(args: List<String>): String {
+                runs++
+                if (runs == 1) {
+                    output.writeBytes(ByteArray(10) { 2 })
+                    throw java.io.IOException("ffmpeg exited 1")
+                }
+                output.writeBytes(ByteArray(PARTIAL_SIZE_BYTES) { 3 })
+                return ""
+            }
+        }
+
+        val result = WebmAudioRemuxer(bridge).toOpusIfWebm(input)
+
+        assertEquals(2, runs)
+        assertEquals(output, result)
+        assertFalse("the webm goes once the opus is made", input.exists())
+        assertEquals(PARTIAL_SIZE_BYTES.toLong(), output.length())
+    }
+
+    @Test fun aRemuxThatKeepsFailingIsTriedTwiceThenTheWebmIsKept() = runTest {
+        val input = temp.newFile("broken.webm").apply { writeBytes(ByteArray(PARTIAL_SIZE_BYTES) { 1 }) }
+        val output = WebmAudioRemuxer.opusTarget(input)
+        var runs = 0
+        val bridge = object : FFmpegBridge {
+            override suspend fun runWithStderrCapture(args: List<String>): String {
+                runs++
+                output.writeBytes(ByteArray(10) { 2 })
+                throw java.io.IOException("Invalid data found when processing input")
+            }
+        }
+
+        val result = WebmAudioRemuxer(bridge).toOpusIfWebm(input)
+
+        assertEquals(WebmAudioRemuxer.ATTEMPTS, runs)
+        assertEquals(input, result)
+        assertTrue(input.exists())
+        assertFalse(output.exists())
+    }
+
     private companion object {
         const val PARTIAL_SIZE_BYTES = 32 * 1024
     }

@@ -32,6 +32,19 @@ class WebmAudioRemuxer @Inject constructor(
      */
     suspend fun toOpusIfWebm(file: File): File {
         if (!needsRemux(file)) return file
+        // Tried twice: a `.webm` left behind is a song whose cover no tag pass can write (its muxer takes
+        // no picture) and that Android files as a video. Nothing in the stream makes the copy fail (ffmpeg
+        // puts Opus and even Vorbis into `.opus`), so a failure is most likely the moment's (the process
+        // couldn't start, memory, storage) and a second try is cheap next to a download.
+        for (attempt in 1..ATTEMPTS) {
+            remuxOnce(file, attempt)?.let { return it }
+        }
+        Log.w(TAG, "webm->opus remux failed $ATTEMPTS times for ${file.name}; keeping original")
+        return file
+    }
+
+    /** One remux of [file]: the `.opus` it made, or null (any partial output deleted). */
+    private suspend fun remuxOnce(file: File, attempt: Int): File? {
         val output = opusTarget(file)
         return try {
             ffmpeg.runWithStderrCapture(buildRemuxArgs(file, output))
@@ -40,17 +53,17 @@ class WebmAudioRemuxer @Inject constructor(
                 Log.i(TAG, "remuxed webm->opus: ${file.name} -> ${output.name}")
                 output
             } else {
-                Log.w(TAG, "webm->opus remux produced no output for ${file.name}; keeping original")
+                Log.w(TAG, "webm->opus remux produced no output for ${file.name} (try $attempt)")
                 deletePartialOutput(output)
-                file
+                null
             }
         } catch (e: CancellationException) {
             deletePartialOutput(output)
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "webm->opus remux failed for ${file.name}: ${e.message}; keeping original")
+            Log.w(TAG, "webm->opus remux failed for ${file.name} (try $attempt): ${e.message}")
             deletePartialOutput(output)
-            file
+            null
         }
     }
 
@@ -62,6 +75,9 @@ class WebmAudioRemuxer @Inject constructor(
 
     companion object {
         private const val TAG = "WebmAudioRemuxer"
+
+        /** Remux tries before the `.webm` is kept as it is. */
+        internal const val ATTEMPTS = 2
 
         /** True only for `.webm` containers (the ones MediaStore tags as video). */
         fun needsRemux(file: File): Boolean = file.extension.equals("webm", ignoreCase = true)

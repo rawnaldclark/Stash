@@ -30,7 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -105,7 +105,7 @@ fun UpdateSheetHost(viewModel: UpdateViewModel = hiltViewModel()) {
     val scope = rememberCoroutineScope()
     // A button that closes the sheet slides it down first, then acts (Later, Skip, Hide).
     val closing: (() -> Unit) -> () -> Unit = { action -> { scope.launch { sheetState.hide() }.invokeOnCompletion { action() } } }
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = viewModel::dismiss,
         sheetState = sheetState,
         containerColor = StashTheme.extendedColors.elevatedSurface,

@@ -24,6 +24,8 @@ sealed interface QobuzLoginResult {
     object FreeAccount : QobuzLoginResult
     /** Network error, couldn't scrape app creds, or an unexpected response. */
     object Error : QobuzLoginResult
+    /** Logged in, but this phone could not store the sign-in encrypted, so nothing was kept. */
+    object NotSaved : QobuzLoginResult
 }
 
 /**

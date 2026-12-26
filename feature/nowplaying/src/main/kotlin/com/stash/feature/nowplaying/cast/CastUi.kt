@@ -27,7 +27,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -59,8 +59,8 @@ import com.stash.feature.nowplaying.R
 import com.stash.core.ui.components.SheetOptionRow
 
 /**
- * The "Play on" icon for Now Playing's top bar (Remote v2 §3). Draws nothing when there is nowhere else to play: no Cast on
- * the phone (no Play Services) and no linked browser. Accented while the music plays elsewhere; a spinner on its way there.
+ * The "Play on" icon for Now Playing's top bar (Remote v2 §3). Shows a spinner while connecting
+ * and uses the accent color while the music plays elsewhere.
  */
 @Composable
 internal fun CastButton(
@@ -87,8 +87,8 @@ internal fun CastButton(
 }
 
 /**
- * "Play on" (Remote v2 §3): this phone, the linked browsers, and the Cast speakers (scanned for only while it is open, and
- * only on a phone that can Cast). The browser or speaker playing shows its controls in its section.
+ * "Play on" scans for Google Cast and DLNA speakers only while the sheet is open.
+ * The active output shows its controls in its section.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,7 +110,7 @@ internal fun CastSheet(
     }
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
     val context = androidx.compose.ui.platform.LocalContext.current
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = extendedColors.elevatedSurface,

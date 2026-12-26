@@ -13,6 +13,7 @@ import io.mockk.slot
 import io.mockk.verify
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
@@ -40,7 +41,16 @@ class RadioStarterTest {
 
         assertThat(from.captured).isEqualTo(RadioPick.Song("Starting Over", "LSD and the Search for God", "yt123", null))
         coVerify(exactly = 0) { player.startRadio(any(), any()) }
+    }
+
+    @Test
+    fun `the Library's tuning indicator follows a station the player starts at once`() {
+        val starting = MutableStateFlow(false)
+        every { player.radioStarting } returns starting
+
         assertThat(starter.tuning.value).isFalse()
+        starting.value = true // "Start radio right away": the station is being built
+        assertThat(starter.tuning.value).isTrue()
     }
 
     @Test

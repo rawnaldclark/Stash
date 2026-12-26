@@ -1,0 +1,108 @@
+---
+/**
+ * Stash's major features, printed round the rim of the record this section is, which turns for ever: the scrolling
+ * banner, as a circle. Each one is in the README's "What it does", or in the release notes and the app's code where the
+ * README hasn't caught up (Sessions v0.9.126, Stash Bot v0.9.127, the ten-band equalizer v0.9.128). The owner's call
+ * (2026-12-22): the big features, not screen names. Lossless stays out, as on the rest of the public page.
+ *
+ * The record is drawn 2000 units across. The text's size is picked so the whole list, printed `times` times over, just
+ * fills the circle, and `textLength` closes what's left. If you change the list, work the size out again:
+ * size = 2π × radius ÷ (times × the list's width in em, separators and letter-spacing included).
+ */
+const FEATURES = [
+  'Spotify + YouTube Music sync',
+  'Cloud storage: Google Drive, Dropbox, OneDrive',
+  'Live sessions',
+  'Stash Bot playlists',
+  'Offline downloads',
+  'Listen Together',
+  'Word-by-word lyrics',
+  'Ten-band equalizer',
+  'Chromecast + Nest',
+  'Mixes and radio',
+  'Shared mixes',
+  'Monthly recap',
+  'Last.fm + ListenBrainz',
+  'Discord status',
+];
+
+/** The gap and dot between two features: an en space, a bullet, an en space. */
+const GAP = '\u2002\u2022\u2002';
+const once = FEATURES.map((feature) => feature + GAP).join('');
+
+/** Wide screens fit the list twice; on a phone the record is smaller, so once, in bigger letters. */
+const prints = [
+  { name: 'wide', radius: 966, size: 19.8, times: 2 },
+  { name: 'narrow', radius: 938, size: 38.4, times: 1 },
+];
+---
+
+<ul class="visually-hidden" aria-label="Major features">
+  {FEATURES.map((feature) => <li>{feature}</li>)}
+</ul>
+<div class="rim" aria-hidden="true">
+  {
+    prints.map(({ name, radius, size, times }) => (
+      <svg class={name} viewBox="-1000 -1000 2000 2000" focusable="false">
+        <path id={`rim-${name}`} d={`M0 ${-radius}A${radius} ${radius} 0 1 1 -0.01 ${-radius}`} fill="none" />
+        <text font-size={size}>
+          <textPath href={`#rim-${name}`} textLength={Math.floor(2 * Math.PI * radius) - 1} lengthAdjust="spacing">
+            {once.repeat(times)}
+          </textPath>
+        </text>
+      </svg>
+    ))
+  }
+</div>
+
+<style>
+  .rim {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: calc(2 * var(--rim));
+    height: calc(2 * var(--rim));
+    margin-left: calc(-1 * var(--rim));
+    pointer-events: none;
+  }
+
+  svg {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+  }
+
+  text {
+    fill: var(--lilac);
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .narrow {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    svg {
+      animation: turn 210s linear infinite;
+    }
+  }
+
+  @keyframes turn {
+    to {
+      transform: rotate(-360deg);
+    }
+  }
+
+  @media (max-width: 700px) {
+    .wide {
+      display: none;
+    }
+
+    .narrow {
+      display: block;
+      animation-duration: 95s;
+    }
+  }
+</style>

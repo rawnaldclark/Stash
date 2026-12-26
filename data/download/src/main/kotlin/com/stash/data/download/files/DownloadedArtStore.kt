@@ -50,6 +50,10 @@ class DownloadedArtStore @VisibleForTesting internal constructor(val dir: File) 
                 } finally {
                     tmp.delete()
                 }
+            } else {
+                // Reused: made new again, so the start's sweep of covers no song records (which spares
+                // a file written in the last hour) can't delete it before the caller's row records it.
+                file.setLastModified(System.currentTimeMillis())
             }
             file.absolutePath
         } catch (e: Exception) {

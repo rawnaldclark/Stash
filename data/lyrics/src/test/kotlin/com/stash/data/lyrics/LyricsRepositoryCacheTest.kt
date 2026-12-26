@@ -29,7 +29,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
  * One network walk per song, one store per track: the memory, the join and the single-flight
@@ -41,7 +44,13 @@ class LyricsRepositoryCacheTest {
     /** A clock the TTL tests move. */
     private val clock = object : Clock {
         var nowMs = 1_700_000_000_000L
-        override fun now() = nowMs
+
+        /** Runs inside [now], on the asking thread: lets a test stop a thread where it reads the time. */
+        @Volatile var onNow: (() -> Unit)? = null
+        override fun now(): Long {
+            onNow?.invoke()
+            return nowMs
+        }
     }
 
     private val lrcHit = LyricsResult("lrclib", "plain", "[00:01.00]plain", false, null, "42")
@@ -143,6 +152,62 @@ class LyricsRepositoryCacheTest {
         assertNull(repo.resolveTransient(query(0L)))
         assertEquals(1, apple.calls.get())
         assertEquals(1, lrclib.calls.get())
+    }
+
+    /**
+     * The walk runs on another thread and files its answer under the repository's lock. Here that
+     * lock is held at the moment the walk ends, and a second asker arrives meanwhile: whoever is
+     * given the walk's answer must find it in memory, whichever of them gets the lock first.
+     */
+    @Test fun `an answer is in memory the moment the lookup returns`() = runTest {
+        val apple = FakeSource(AppleTtmlLyricsSource.SOURCE_ID, null, failing = true)
+        val lrclib = object : LyricsSource {
+            override val id = "lrclib"
+            override val displayName = id
+            @Volatile var entered: CompletableDeferred<Unit>? = null
+            @Volatile var gate: CompletableDeferred<Unit>? = null
+            override suspend fun resolve(query: LyricsQuery): LyricsResult {
+                entered?.complete(Unit)
+                gate?.await()
+                return lrcHit
+            }
+        }
+        val repo = repo(apple, lrclib)
+        // A degraded answer for another song: reading it asks the clock under the lock, which is
+        // where this test holds the lock.
+        val other = query(0L, yt = "another song")
+        repo.resolveTransient(other)
+        assertTrue(repo.cached(other)!!.degraded)
+        apple.failing = false
+
+        repeat(RACE_ROUNDS) { round ->
+            val q = query(0L, yt = "vid$round")
+            val entered = CompletableDeferred<Unit>().also { lrclib.entered = it }
+            val gate = CompletableDeferred<Unit>().also { lrclib.gate = it }
+            val first = async(Dispatchers.Default) { repo.resolveTransient(q) }
+            entered.await() // the walk is in flight, waiting at its source
+
+            val holding = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            lateinit var holder: Thread
+            holder = thread(start = false) { repo.cached(other) }
+            clock.onNow = { if (Thread.currentThread() === holder) { holding.countDown(); release.await() } }
+            holder.start()
+            assertTrue("round $round: the lock is held", holding.await(10, TimeUnit.SECONDS))
+
+            gate.complete(Unit) // the walk ends; its filing needs the lock
+            val second = async(Dispatchers.Default) {
+                repo.resolveTransient(q)
+                repo.cached(q)
+            }
+            Thread.sleep(5) // both are waiting for the lock by now
+            release.countDown()
+
+            assertNotNull("round $round", second.await())
+            assertEquals(lrcHit, first.await())
+            holder.join()
+            clock.onNow = null
+        }
     }
 
     @Test fun `a failure is not remembered, so the next ask walks again`() = runTest {
@@ -317,5 +382,10 @@ class LyricsRepositoryCacheTest {
         assertNotNull(watched) // answered while the worker's walk is still stuck
         gate.complete(Unit)
         worker.await()
+    }
+
+    private companion object {
+        /** Which thread gets the lock first is the machine's choice, so the held-lock test repeats. */
+        const val RACE_ROUNDS = 20
     }
 }

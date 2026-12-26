@@ -594,6 +594,12 @@ internal fun stashMixIdOf(mix: WebLibraryExportDao.StashMixKey): String {
     return if (slug.isNotEmpty() && DESKTOP_ID.matches("stash-mix-$slug")) "stash-mix-$slug" else hashedId("stash-mix", mix.name)
 }
 
+/** Whether [id] is a built-in Stash Mix's ([stashMixIdOf]), not one's made in Mix Builder (`stash-mix-c<ms>`). */
+internal fun isBuiltInMixId(id: String): Boolean = id.startsWith("stash-mix-") && !MADE_MIX.matches(id)
+
+/** A mix made in Mix Builder, by when it was made. */
+private val MADE_MIX = Regex("^stash-mix-c[0-9]+$")
+
 /** What a built-in Stash Mix's name loses in its id: anything but lower-case letters and digits, each run one `-`. */
 private val NOT_SLUG = Regex("[^a-z0-9]+")
 

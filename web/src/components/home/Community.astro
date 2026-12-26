@@ -1,229 +1,205 @@
 ---
 /**
- * Community and support, from the README's "Community" and "Support Stash"
+ * Community and support, from the README's "Support Stash" and "Help out"
  * sections. The support line doesn't pitch Stash as a replacement for a paid
  * subscription, and neither does the README's.
  */
 import Icon from '../Icon.astro';
+import Lyric from '../Lyric.astro';
 import { LINKS } from '../../data/site';
 ---
 
-<section class="section community" id="community" aria-labelledby="community-title">
+<section class="community" id="community" aria-labelledby="community-title">
   <div class="container">
-    <div class="section-head is-centered">
-      <p class="overline">Community</p>
-      <h2 id="community-title" class="section-title">Made in the open</h2>
-      <p class="section-intro">
-        Every line of Stash is open source. Come say hi, report a bug, or help build what's next.
-      </p>
+    <Lyric id="community-title" text="Made by rawn, Evo and anyone who helps." class="community-title" />
+
+    <div class="doors">
+      <a class="door discord" href={LINKS.discord}>
+        <Icon name="discord" size="52px" />
+        <div class="words">
+          <h3>Join the Discord</h3>
+          <p>Questions, requests, "is this thing on": the Stash Discord is the place. Active dev there, fast answers.</p>
+        </div>
+      </a>
+      <a class="door github" href={LINKS.github}>
+        <Icon name="github" size="52px" />
+        <div class="words">
+          <h3>Build it on GitHub</h3>
+          <p>
+            Every line of Stash is open source. Bug reports and feature requests go to GitHub Issues, and pull requests
+            are welcome. A star helps too.
+          </p>
+        </div>
+      </a>
     </div>
 
-    <div class="grid">
-      <a class="card glass discord" href={LINKS.discord}>
-        <span class="logo"><Icon name="discord" size="28px" /></span>
-        <h3>Join the Discord</h3>
-        <p>Questions, requests, "is this thing on": the Stash Discord is the place. Active dev there, fast answers.</p>
-        <span class="go">Join the server <Icon name="arrow-forward" size="18px" /></span>
-      </a>
-
-      <a class="card glass github" href={LINKS.github}>
-        <span class="logo"><Icon name="github" size="28px" /></span>
-        <h3>Build it on GitHub</h3>
-        <p>
-          Bug reports and feature requests go to GitHub Issues, and pull requests are welcome. A star helps too.
-        </p>
-        <span class="go">Open the repo <Icon name="arrow-forward" size="18px" /></span>
-      </a>
-
-      <div class="card glass support">
-        <span class="logo"><Icon name="favorite" size="28px" /></span>
+    <div class="support">
+      <div>
         <h3>Support Stash</h3>
-        <p>Stash is free, open source, and has no ads or analytics. If you'd like to chip in:</p>
-        <ul role="list" class="people">
-          <li>
-            <a class="person" href={LINKS.githubRawn}>
-              <img src="/people/rawn.jpg" width="48" height="48" alt="" />
-              <span class="who">
-                <strong>rawn</strong>
-                <span>Made Stash, main dev</span>
-              </span>
-            </a>
-            <div class="give">
-              <a class="button button-small kofi" href={LINKS.kofi}>
-                <Icon name="kofi" size="18px" />
-                Ko-fi
-              </a>
-              <a class="button button-small paypal" href={LINKS.paypalRawn}>
-                <Icon name="paypal" size="18px" />
-                PayPal
-              </a>
-              <a class="button button-small sponsors" href={LINKS.sponsors}>
-                <Icon name="github-sponsors" size="18px" />
-                Sponsors
-              </a>
-              <a class="button button-small sponsors" href={LINKS.upi} title="For supporters in India">UPI (India)</a>
-            </div>
-          </li>
-          <li>
-            <a class="person" href={LINKS.githubEvo}>
-              <img src="/people/evo.jpg" width="48" height="48" alt="" />
-              <span class="who">
-                <strong>Evo</strong>
-                <span>Co-dev, makes the beta builds</span>
-              </span>
-            </a>
-            <div class="give">
-              <a class="button button-small paypal" href={LINKS.paypalEvo}>
-                <Icon name="paypal" size="18px" />
-                PayPal
-              </a>
-            </div>
-          </li>
-        </ul>
-        <p class="small">A star, a bug report, or telling a friend helps just as much. Thanks.</p>
+        <p>Stash is free, open source, and has no ads or analytics. If you'd like to chip in, thank you.</p>
+        <p>
+          A star, a bug report, or telling a friend helps just as much. So does
+          <a href={LINKS.weblate}>translating Stash on Weblate</a>.
+        </p>
       </div>
+      <ul role="list" class="people">
+        <li>
+          <img src="/people/rawn.jpg" width="88" height="88" alt="" loading="lazy" />
+          <a class="who" href={LINKS.githubRawn}><strong>rawn</strong><span>Made Stash, main dev</span></a>
+          <div class="give">
+            <a class="button button-secondary button-small" href={LINKS.kofi}><Icon name="kofi" size="18px" />Ko-fi</a>
+            <a class="button button-secondary button-small" href={LINKS.paypalRawn}><Icon name="paypal" size="18px" />PayPal</a>
+            <a class="button button-secondary button-small" href={LINKS.sponsors}><Icon name="github-sponsors" size="18px" />Sponsors</a>
+            <a class="button button-secondary button-small" href={LINKS.upi} title="For supporters in India">UPI (India)</a>
+          </div>
+        </li>
+        <li>
+          <img src="/people/evo.jpg" width="88" height="88" alt="" loading="lazy" />
+          <a class="who" href={LINKS.githubEvo}><strong>Evo</strong><span>Co-dev, makes the beta builds</span></a>
+          <div class="give">
+            <a class="button button-secondary button-small" href={LINKS.paypalEvo}><Icon name="paypal" size="18px" />PayPal</a>
+          </div>
+        </li>
+      </ul>
     </div>
-
-    <p class="translate">
-      <Icon name="translate" size="20px" />
-      <span>Want Stash in your language? <a href={LINKS.weblate}>Help translate it on Weblate</a>.</span>
-    </p>
   </div>
 </section>
 
 <style>
-  .grid {
+  .community {
+    /* Room for the closing section to rise over it. */
+    padding-bottom: calc(var(--rise) + var(--section-space));
+  }
+
+  .community :global(.community-title) {
+    max-width: 17ch;
+  }
+
+  .doors {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px;
+    gap: clamp(14px, 1.8vw, 24px);
+    margin-top: clamp(36px, 4.5vw, 64px);
   }
 
-  .card {
-    display: flex;
-    flex-direction: column;
-    padding: 28px;
-    border-radius: var(--radius-2xl);
-    color: inherit;
-    text-decoration: none;
-  }
-
-  a.card {
-    transition:
-      border-color 200ms ease,
-      background-color 200ms ease,
-      transform 200ms ease;
-  }
-
-  a.card:hover {
-    border-color: var(--glass-border-bright);
-    background-color: var(--glass-hover);
-    transform: translateY(-2px);
-  }
-
-  .support {
-    grid-column: 1 / -1;
-  }
-
-  .logo {
+  .door {
+    --text: #fff;
+    --focus-ring: var(--ink);
+    position: relative;
     display: grid;
-    place-items: center;
-    width: 56px;
-    height: 56px;
-    border-radius: 18px;
+    align-content: space-between;
+    gap: 48px;
+    min-height: 340px;
+    padding: clamp(24px, 3vw, 44px);
+    overflow: hidden;
+    border-radius: var(--radius-2xl);
     color: #fff;
+    text-decoration: none;
+    isolation: isolate;
   }
 
-  .discord .logo {
-    background: #5865f2; /* Discord blurple, as in the README badge */
+  .discord {
+    background: #4f5be0; /* Discord blurple, a step deeper for the small text on it */
   }
 
-  .github .logo {
-    background: #24292f;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+  .github {
+    background: var(--ink);
   }
 
-  .support .logo {
-    background: var(--button-bg);
+  /* Rings coming out of the corner, which spread when you point at the door. */
+  .door::after {
+    content: '';
+    position: absolute;
+    right: -22%;
+    bottom: -46%;
+    z-index: -1;
+    width: 78%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.1);
+    box-shadow:
+      0 0 0 46px rgb(255 255 255 / 0.06),
+      0 0 0 100px rgb(255 255 255 / 0.04);
+    transition: transform 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .door:hover::after {
+    transform: scale(1.18);
   }
 
   h3 {
-    margin-top: 22px;
-    font-size: 1.5rem;
+    font-weight: 700;
   }
 
-  .card p {
-    margin-top: 10px;
+  .door h3 {
+    font-size: clamp(2rem, 1.4rem + 2.2vw, 3.5rem);
+    letter-spacing: -0.045em;
+    line-height: 1;
+  }
+
+  .door p {
+    margin-top: 14px;
+    max-width: 30em;
+  }
+
+  .support {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+    gap: 32px 64px;
+    margin-top: clamp(40px, 5vw, 72px);
+  }
+
+  .support h3 {
+    font-size: clamp(1.75rem, 1.4rem + 1.2vw, 2.5rem);
+    letter-spacing: -0.035em;
+    line-height: 1.05;
+  }
+
+  .support p {
+    margin-top: 12px;
     color: var(--text-2);
-  }
-
-  .go {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: auto;
-    padding-top: 22px;
-    color: var(--link);
-    font-weight: 600;
-  }
-
-  .go :global(.icon) {
-    transition: transform 160ms ease;
-  }
-
-  a.card:hover .go :global(.icon) {
-    transform: translateX(3px);
   }
 
   .people {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin-top: 22px;
+    gap: 28px;
   }
 
   .people li {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    padding: 18px 20px;
-    border-radius: var(--radius-xl);
-    border: 1px solid var(--glass-border);
-    background: var(--glass);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 20px;
   }
 
-  .person {
-    display: flex;
-    align-items: center;
-    gap: 14px;
+  .people img {
+    grid-row: 1 / 3;
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+  }
+
+  .who {
+    justify-self: start;
     color: inherit;
     text-decoration: none;
   }
 
-  .person img {
-    flex: none;
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 2px var(--glass-border-bright);
-  }
-
-  .person:hover strong {
-    text-decoration: underline;
-  }
-
-  .who {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
   .who strong {
-    font-weight: 600;
+    display: block;
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
   }
 
   .who span {
     color: var(--text-2);
-    font-size: 0.9375rem;
+  }
+
+  .who:hover strong {
+    text-decoration: underline;
   }
 
   .give {
@@ -232,64 +208,28 @@ import { LINKS } from '../../data/site';
     gap: 8px;
   }
 
-  .sponsors {
-    background: var(--glass);
-    border-color: var(--glass-border-bright);
-    color: var(--text);
-  }
-
-  .sponsors :global(.icon) {
-    color: #db61a2; /* GitHub Sponsors pink */
-  }
-
-  .kofi {
-    background: #72a4f2; /* Ko-fi blue */
-    color: #0b1a33;
-  }
-
-  .paypal {
-    background: #00457c; /* PayPal blue, as in the README badge */
-    color: #fff;
-  }
-
-  .kofi:hover,
-  .paypal:hover,
-  .sponsors:hover {
-    transform: translateY(-1px);
-    filter: brightness(1.08);
-  }
-
-  .card .small {
-    margin-top: 18px;
-    font-size: 0.9375rem;
-  }
-
-  .translate {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    margin-top: 32px;
-    color: var(--text-2);
-    text-align: center;
-  }
-
-  @media (max-width: 760px) {
-    .grid,
-    .people {
+  @media (max-width: 860px) {
+    .doors,
+    .support {
       grid-template-columns: minmax(0, 1fr);
     }
+
+    .door {
+      min-height: 260px;
+    }
   }
 
-  /* Phones: the sentence wraps, so the icon flows with its first line instead of standing apart on the left. */
-  @media (max-width: 560px) {
-    .translate {
-      display: block;
-      text-wrap: balance;
+  /* Phones: the buttons go under the person, across the full width. */
+  @media (max-width: 480px) {
+    .people img {
+      grid-row: auto;
+      width: 64px;
+      height: 64px;
     }
 
-    .translate :global(.icon) {
-      margin-right: 8px;
+    .give {
+      grid-column: 1 / -1;
+      margin-top: 6px;
     }
   }
 </style>

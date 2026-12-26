@@ -1,0 +1,16 @@
+name: Install NDK and CMake
+description: Tuning's pitch engine is native code (core/media/src/main/cpp).
+
+runs:
+  using: composite
+  steps:
+    # The versions core/media/build.gradle.kts pins: change them together. Google's download comes in broken now and then
+    # ("Error reading Zip content"), so it is asked for up to three times.
+    - shell: bash
+      run: |
+        for try in 1 2 3; do
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" <<< y > /dev/null && exit 0
+          echo "::warning::The NDK did not install (try $try of 3)"
+          sleep $((try * 5))
+        done
+        exit 1

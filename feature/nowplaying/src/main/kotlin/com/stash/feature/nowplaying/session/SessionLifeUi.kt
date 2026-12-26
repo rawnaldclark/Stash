@@ -5,13 +5,13 @@ import com.stash.feature.nowplaying.R
 
 /**
  * The room's life (Sessions step 4), as plain rules: what a reaction is drawn as, what a phrase id reads as, and the
- * feed under the crowd.
+ * room's feed.
  */
 
 /**
  * A reaction's text face ([com.stash.core.model.listen.RoomProtocol.FACES]) as its frames: one for most, two for a
- * big one, which steps between them as it climbs, drawn larger. The last frame is the face at rest, as the tray shows
- * it. Null for an id this app doesn't know (a newer app's, or an emoji, which a session never passes on): nothing is
+ * big one, which steps between them as it climbs, drawn larger. The last frame is the face at rest, as the room's
+ * strip of faces and its feed show it. Null for an id this app doesn't know (a newer app's, or an emoji, which a session never passes on): nothing is
  * shown.
  */
 internal fun faceFrames(id: String): List<String>? = FACE_FRAMES[id]
@@ -22,7 +22,7 @@ internal fun faceText(id: String): String? = FACE_FRAMES[id]?.last()
 /** A big one: it plays over everyone's screen, larger, stepping between its frames. */
 internal fun isBigFace(id: String): Boolean = (FACE_FRAMES[id]?.size ?: 0) > 1
 
-/** Its name, as the tray shows it under the face: "/shrug". Also what a screen reader says, without the slash. */
+/** Its name, as the open room shows it under the face: "/shrug". Also what a screen reader says, without the slash. */
 internal fun faceName(id: String): String = "/" + id.removePrefix(FACE_PREFIX)
 
 private const val FACE_PREFIX = "k:"
@@ -83,32 +83,76 @@ internal sealed interface FeedLine {
 
     /** "Last song": the host is ending after this one. */
     data object LastSong : FeedLine
+
+    /**
+     * "Sam  ʕ•ᴥ•ʔ", or "Sam  ʕ•ᴥ•ʔ ×3" once Sam sent the same face again within [Feed.FOLD_MS] ([count] over 1).
+     * [face] is the face's id (k:bear), drawn by [faceText].
+     */
+    data class Reacted(val name: String?, val face: String, val count: Int = 1) : FeedLine
+}
+
+/** The name of the person a line is about, as the room knows it; null for the room's own lines, and for someone it can't name. */
+internal fun FeedLine.personName(): String? = when (this) {
+    is FeedLine.Joined -> name
+    is FeedLine.Said -> name
+    is FeedLine.Back -> name
+    is FeedLine.OffDecks -> name
+    is FeedLine.Reacted -> name
+    is FeedLine.Favourite, FeedLine.LastSong -> null
 }
 
 /**
- * The feed under the crowd: the last [SHOWN] lines, newest last, kept only while the session is on screen's side of
- * memory (nothing is stored). The same phrase said again within [FOLD_MS] folds into its line instead of adding one.
- * Immutable: each change returns the next feed.
+ * The room's feed: the last [SHOWN] lines, newest last, kept only while the session is on screen's side of memory
+ * (nothing is stored). The same phrase said again within [FOLD_MS] folds into its line instead of adding one, and so
+ * does the same face from the same person. Immutable: each change returns the next feed.
  */
 internal data class Feed(val lines: List<Entry> = emptyList()) {
-    data class Entry(val id: Long, val line: FeedLine, val at: Long)
+    /** [who]: the member the line is about (their face and colour beside it); null for the room's own lines. */
+    data class Entry(val id: Long, val line: FeedLine, val at: Long, val who: String? = null)
 
-    fun add(line: FeedLine, now: Long): Feed {
-        if (line is FeedLine.Said) {
-            val i = lines.indexOfLast { (it.line as? FeedLine.Said)?.phrase == line.phrase && now - it.at < FOLD_MS }
-            if (i >= 0) {
-                val old = lines[i]
-                val folded = (old.line as FeedLine.Said).let { it.copy(count = it.count + 1) }
-                // It moves to the end, as the newest thing said, and keeps its id so the screen doesn't flash it.
-                return Feed(lines.filterIndexed { j, _ -> j != i } + old.copy(line = folded, at = now))
+    /**
+     * Where [line] would fold into at [now], or -1 for a line of its own. A phrase folds into the same phrase whoever
+     * said it ("Tune! ×4"). A face folds only into the same person's same face ("Sam  ʕ•ᴥ•ʔ ×3"): who reacted is the
+     * point of the line, so two people's faces stay two lines.
+     */
+    fun foldsAt(line: FeedLine, now: Long, who: String? = null): Int = when (line) {
+        is FeedLine.Said -> lines.indexOfLast { (it.line as? FeedLine.Said)?.phrase == line.phrase && now - it.at < FOLD_MS }
+        is FeedLine.Reacted ->
+            if (who == null) -1
+            else lines.indexOfLast { it.who == who && (it.line as? FeedLine.Reacted)?.face == line.face && now - it.at < FOLD_MS }
+        else -> -1
+    }
+
+    fun add(line: FeedLine, now: Long, who: String? = null): Feed {
+        val i = foldsAt(line, now, who)
+        if (i >= 0) {
+            val old = lines[i]
+            val folded = when (val was = old.line) {
+                is FeedLine.Said -> was.copy(count = was.count + 1)
+                is FeedLine.Reacted -> was.copy(count = was.count + 1)
+                else -> was
             }
+            // It moves to the end, as the newest thing in the room, and keeps its id so the screen doesn't flash it.
+            return Feed(lines.filterIndexed { j, _ -> j != i } + old.copy(line = folded, at = now))
         }
         val id = (lines.maxOfOrNull { it.id } ?: 0L) + 1
-        return Feed((lines + Entry(id, line, now)).takeLast(SHOWN))
+        return Feed((lines + Entry(id, line, now, who)).takeLast(SHOWN))
     }
 
     companion object {
-        const val SHOWN = 4
+        /** The open room's feed, as the mockup draws it. */
+        const val SHOWN = 5
         const val FOLD_MS = 10_000L
     }
 }
+
+/**
+ * The closed room's one line: the newest thing in the feed (a folded line is new again each time it grows), while
+ * it is fresh. Null when the feed is empty or its newest line is older than [freshMs]: the peek then says who is
+ * here instead of repeating old news.
+ */
+internal fun peekLine(feed: Feed, now: Long, freshMs: Long = PEEK_FRESH_MS): Feed.Entry? =
+    feed.lines.lastOrNull()?.takeIf { now - it.at < freshMs }
+
+/** How long the newest feed line stays on the closed room's peek. */
+internal const val PEEK_FRESH_MS = 60_000L

@@ -19,6 +19,7 @@ class PlaylistKeyPrefixesTest {
         assertThat(LinkImporter.SONGS_SOURCE_ID).startsWith("custom_link_")
         assertThat(LinkImporter.youTubePlaylistSourceId("VLPLabc")).isEqualTo("custom_link_yt_PLabc")
         assertThat(PlaylistFileImport.SOURCE_PREFIX).isEqualTo("custom_link_file_")
+        assertThat(LinkImporter.listenBrainzSourceId("0F4C-ab")).isEqualTo("custom_link_lb_0f4c-ab")
     }
 
     @Test fun `a saved Spotify or YouTube Music album's key starts album_spotify_ or album_youtube_`() {

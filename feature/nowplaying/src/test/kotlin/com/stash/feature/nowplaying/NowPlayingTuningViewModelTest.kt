@@ -38,9 +38,11 @@ class NowPlayingTuningViewModelTest {
     private val tunings = mutableMapOf<Long, MutableStateFlow<SongTuning>>()
 
     private val output = MutableStateFlow<TuningMonitor.Reading?>(null)
+    private val held = MutableStateFlow<TuningController.HeldShift?>(null)
     private val tuning: TuningController = mockk(relaxed = true) {
         every { effectiveHz } returns reference
         every { outputReading } returns output
+        every { heldShift } returns held
         every { available } returns true
     }
     private val player: PlayerRepository = mockk(relaxed = true) { every { playerState } returns state }
@@ -102,6 +104,43 @@ class NowPlayingTuningViewModelTest {
     }
 
     // ── the view model ──────────────────────────────────────────────────
+
+    @Test fun `a play that began without a reading says so to its end, though the reading has landed since`() = runTest(UnconfinedTestDispatcher()) {
+        val vm = vm()
+        backgroundScope.launch { vm.songLine.collect() }
+        state.value = PlayerState(currentTrack = song(1))
+        held.value = TuningController.HeldShift(key = "1", cents = 0f, measured = false) // started as a standard recording
+
+        tunings.getValue(1L).value = SongTuning.Measured(7.85f) // measured while it plays: for the next play
+        assertThat(vm.songLine.value).isEqualTo(SongTuningLine.NotMeasured)
+
+        held.value = TuningController.HeldShift(key = "1", cents = 7.85f, measured = true) // played again
+        val line = vm.songLine.value as SongTuningLine.Shifted
+        assertThat(line.songHz).isWithin(0.01).of(442.0)
+    }
+
+    @Test fun `the line says what this play is shifted by, not what was learnt after it began`() {
+        val row = SongTuning.Measured(7.85f)
+        // Another song's play, or none yet: the row speaks.
+        assertThat(playedAs(row, null, "1")).isEqualTo(row)
+        assertThat(playedAs(row, TuningController.HeldShift("2", 0f, measured = false), "1")).isEqualTo(row)
+        // This play started on a piece read ahead of the stream (-17.4), and the row was filled in later.
+        assertThat(playedAs(row, TuningController.HeldShift("1", -17.4f, measured = true), "1")).isEqualTo(SongTuning.Measured(-17.4f))
+        assertThat(playedAs(SongTuning.NotMeasured, TuningController.HeldShift("1", -17.4f, measured = true), "1"))
+            .isEqualTo(SongTuning.Measured(-17.4f))
+        // Measured, with nothing to read: that is what it says.
+        assertThat(playedAs(SongTuning.NoPitch, TuningController.HeldShift("1", 0f, measured = true), "1")).isEqualTo(SongTuning.NoPitch)
+    }
+
+    @Test fun `at standard pitch the line is about the recording alone`() = runTest(UnconfinedTestDispatcher()) {
+        reference.value = 440f
+        val vm = vm()
+        backgroundScope.launch { vm.songLine.collect() }
+        state.value = PlayerState(currentTrack = song(1))
+        held.value = TuningController.HeldShift(key = "1", cents = 0f, measured = false) // from before Tuning was switched off
+        tunings.getValue(1L).value = SongTuning.Measured(7.85f)
+        assertThat(vm.songLine.value).isInstanceOf(SongTuningLine.RecordedAt::class.java)
+    }
 
     @Test fun `the output line follows the monitor`() = runTest(UnconfinedTestDispatcher()) {
         val vm = vm()

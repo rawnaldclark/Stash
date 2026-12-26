@@ -12,8 +12,10 @@ import com.stash.core.data.prefs.NowPlayingAction.QUEUE
 import com.stash.core.data.prefs.NowPlayingAction.RADIO
 import com.stash.core.data.prefs.NowPlayingAction.SAVE_TO_PLAYLIST
 import com.stash.core.data.prefs.NowPlayingAction.SHARE
+import com.stash.core.data.prefs.NowPlayingAction.SOUND
 import com.stash.core.data.prefs.NowPlayingAction.STREAM_QUALITY
 import com.stash.core.data.prefs.NowPlayingAction.VIEW_ALBUM
+import com.stash.core.data.prefs.NowPlayingAction.VIEW_ARTIST
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -43,7 +45,7 @@ class NowPlayingActionsTest {
 
     @Test fun `default menu keeps the old items in their old order, with Lyrics first`() {
         assertEquals(
-            listOf(LYRICS, LISTEN_TOGETHER, SAVE_TO_PLAYLIST, SHARE, VIEW_ALBUM, PLAYBACK_SPEED, DOWNLOAD, FLAG_WRONG_MATCH),
+            listOf(LYRICS, LISTEN_TOGETHER, SAVE_TO_PLAYLIST, SHARE, VIEW_ALBUM, VIEW_ARTIST, PLAYBACK_SPEED, SOUND, DOWNLOAD, FLAG_WRONG_MATCH),
             menuActions(NowPlayingAction.DefaultPins, solo),
         )
     }
@@ -130,7 +132,7 @@ class NowPlayingActionsTest {
 
     @Test fun `Streaming quality is a menu row right after Speed while songs stream`() {
         assertEquals(
-            listOf(LYRICS, LISTEN_TOGETHER, SAVE_TO_PLAYLIST, SHARE, VIEW_ALBUM, PLAYBACK_SPEED, STREAM_QUALITY, DOWNLOAD, FLAG_WRONG_MATCH),
+            listOf(LYRICS, LISTEN_TOGETHER, SAVE_TO_PLAYLIST, SHARE, VIEW_ALBUM, VIEW_ARTIST, PLAYBACK_SPEED, SOUND, STREAM_QUALITY, DOWNLOAD, FLAG_WRONG_MATCH),
             menuActions(NowPlayingAction.DefaultPins, ActionContext(streams = true)),
         )
     }
@@ -348,6 +350,44 @@ class NowPlayingActionsTest {
         assertTrue(NowPlayingAction.PLAYBACK_SPEED in shown)
         // A library song keeps them all.
         assertTrue(SCANNED_HIDDEN.all { isActionAvailable(it, ctx.copy(isScannedSong = false, sessionsOn = true)) })
+    }
+
+    // ── View Album / View Artist ─────────────────────────────────────────────────────────────
+
+    @Test fun `View Artist is a menu row right after View Album, and pins like any action`() {
+        val menu = menuActions(NowPlayingAction.DefaultPins, solo)
+        assertEquals(menu.indexOf(VIEW_ALBUM) + 1, menu.indexOf(VIEW_ARTIST))
+        assertEquals(listOf(RADIO, VIEW_ARTIST), topRowActions(setOf(RADIO, VIEW_ARTIST), solo).leading)
+        assertTrue(VIEW_ARTIST in editableActions(NowPlayingAction.DefaultPins, solo))
+    }
+
+    @Test fun `a song with no album offers no View Album, and one with no artist no View Artist, pinned or not`() {
+        val noAlbum = solo.copy(hasAlbum = false)
+        assertFalse(VIEW_ALBUM in menuActions(emptySet(), noAlbum))
+        assertFalse(VIEW_ALBUM in topRowActions(setOf(VIEW_ALBUM), noAlbum).leading)
+        assertTrue(VIEW_ARTIST in menuActions(emptySet(), noAlbum))
+        assertEquals(R.string.np_hidden_no_album, hiddenReason(VIEW_ALBUM, noAlbum))
+
+        val noArtist = solo.copy(hasArtist = false)
+        assertFalse(VIEW_ARTIST in menuActions(emptySet(), noArtist))
+        assertFalse(VIEW_ARTIST in topRowActions(setOf(VIEW_ARTIST), noArtist).leading)
+        assertTrue(VIEW_ALBUM in menuActions(emptySet(), noArtist))
+        assertEquals(R.string.np_hidden_no_artist, hiddenReason(VIEW_ARTIST, noArtist))
+        // In a room the reason is still the song's, not the room's.
+        assertEquals(R.string.np_hidden_no_artist, hiddenReason(VIEW_ARTIST, noArtist.copy(inRoom = true)))
+    }
+
+    @Test fun `View Album and View Artist stay in a room, on a cast and for a file from your folders`() {
+        listOf(ActionContext(inRoom = true), ActionContext(casting = true), ActionContext(isScannedSong = true)).forEach { ctx ->
+            assertTrue("$ctx", isActionAvailable(VIEW_ALBUM, ctx))
+            assertTrue("$ctx", isActionAvailable(VIEW_ARTIST, ctx))
+        }
+    }
+
+    @Test fun `View Artist's words come from the screen, its icon is its own`() {
+        val v = actionVisual(VIEW_ARTIST, ActionVisualState(viewArtistLabel = "View Artist"))
+        assertEquals("View Artist", v.label)
+        assertFalse(v.icon == actionVisual(VIEW_ALBUM, ActionVisualState()).icon)
     }
 
     @Test fun `a cloud song can't be flagged as a wrong match but keeps download and share`() {

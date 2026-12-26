@@ -1,6 +1,7 @@
 package com.stash.core.data.weblibrary
 
 import com.stash.core.data.weblink.handoff.WireSong
+import com.stash.core.data.weblink.merge.LikeOrigins
 import com.stash.core.model.weblink.SongIdentity
 import com.stash.core.model.weblink.SongIndex
 import com.stash.core.model.weblink.SongKey
@@ -67,7 +68,8 @@ data class MergePlan(
 /**
  * The importer's rules, pure (library-file v1 "Merging", spec §3 identity):
  * - **Likes** by identity (`sameSong`): a song already liked here, under either key, is skipped; a song liked twice in the file
- *   is taken once.
+ *   is taken once. A like the file names `liked_on` for, without `stash` (a Send to computer file: liked only on a service
+ *   where it was made), is skipped too: it never becomes a Stash like here (sync-v1 §7.1).
  * - **Playlists** by id (a followed mix by its share id). A new one is added whole; one already here gains only the songs it
  *   doesn't have (by `sameSong`, occurrence by occurrence), at the end; a followed mix already here is left alone.
  * - **Plays** by the song's words and `playedAt`: the same play is never added twice.
@@ -81,7 +83,10 @@ object WebLibraryMergePlanner {
         if (selection.likes) {
             val liked = SongIndex<Boolean>().apply { local.likes.forEach { add(it, true) } }
             for (l in content.likes) {
-                if (liked.has(l.song)) {
+                if (l.likedOn != null && LikeOrigins.STASH !in l.likedOn) {
+                    // Liked only on a service where the file was made (`liked_on` without `stash`): never a Stash like here.
+                    likesSkipped++
+                } else if (liked.has(l.song)) {
                     likesSkipped++
                 } else {
                     likes += l

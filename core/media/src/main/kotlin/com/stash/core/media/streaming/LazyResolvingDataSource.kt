@@ -173,6 +173,20 @@ class LazyResolvingDataSource(
      * add-on's links are in ([AddonStreamCheck.opened]). Null: nobody asks.
      */
     private val onOpened: ((trackId: Long, stream: StreamUrl) -> Unit)? = null,
+    /**
+     * Told what this source plays for its slot, once it is open, on the loader thread: the slot's own
+     * placeholder URI, and the stream it opened or null for the row's downloaded file. What the
+     * playing song shows is read from it ([PlayingAsKeeper]): the stream a slot really plays, which
+     * the link cache cannot say once a later resolve has replaced its entry. Null: nobody asks.
+     */
+    private val onSlotOpened: ((slot: Uri, stream: StreamUrl?) -> Unit)? = null,
+    /** Called before a song is looked up, outside the deadline ([StashMediaSourceFactory]). Null: nothing to wait for. */
+    private val beforeResolve: (suspend (TrackEntity) -> Unit)? = null,
+    /**
+     * What a [withRowOverride] placeholder was just looked up as, taken once: its source was picked by that
+     * answer, which [urlCache] never holds. Null, or an answer of null: it is looked up here.
+     */
+    private val answered: ((Uri) -> StreamUrl?)? = null,
 ) : DataSource {
 
     private var active: DataSource? = null
@@ -222,7 +236,7 @@ class LazyResolvingDataSource(
         if (file != null) {
             val local = localDelegate ?: throw IOException("local playback isn't wired")
             pinnedFile = file
-            return delegateTo(local(), dataSpec.buildUpon().setUri(file).build())
+            return delegateTo(local(), dataSpec.buildUpon().setUri(file).build()).also { onSlotOpened?.invoke(uri, null) }
         }
         if (!streamAllowed()) throw IOException("Download mode: track $trackId isn't on the phone; not streaming it")
 
@@ -234,16 +248,15 @@ class LazyResolvingDataSource(
             // when stale — see its monotonic-TTL KDoc), so no freshness re-check here.
             // Nor a Data saver one: it serves no lossless link while Data saver applies,
             // so a FLAC link saved on Wi-Fi resolves again here on mobile data.
-            val next = (if (overridesRow(uri)) null else urlCache.get(trackId))
+            val next = (if (overridesRow(uri)) answered?.invoke(uri) else urlCache.get(trackId))
                 ?: resolveBlocking(trackId, uri)
                 ?: throw IOException("stream resolve failed for track $trackId")
             // A DASH MPD (Tidal Hi-Res, an add-on's) cannot be byte-piped into the
             // progressive extractor this source feeds. ResolveFirstMediaSource routes
-            // those to a DASH source up front; reaching here means it was bypassed: an
-            // override item, or an item built before a Tidal server was set or a
-            // DASH-capable add-on was switched on. The player's retry evicts the cached
-            // answer and opens this same source again, which asks again and fails here
-            // the same way; the song is then skipped (review-882 round 3, nit 1).
+            // those to a DASH source up front; reaching here means Tidal or a
+            // DASH-capable add-on was switched on after this song's source was picked
+            // (a song re-opened mid-play whose link had lapsed). The player's retry
+            // prepares the song again, which picks its source again.
             if (next.isDash || next.isHls) {
                 throw IOException("track $trackId resolved to a DASH manifest; needs a DASH media source")
             }
@@ -292,6 +305,8 @@ class LazyResolvingDataSource(
         }
         if (stream !== pin) pinStream(stream)
         onOpened?.invoke(trackId, stream)
+        // Not for an override item: it plays what its own params name (a Listen Together host's recording).
+        if (!overridesRow(uri)) onSlotOpened?.invoke(uri, stream)
         return length
     }
 
@@ -350,6 +365,7 @@ class LazyResolvingDataSource(
 
     private fun resolveBlocking(trackId: Long, uri: Uri): StreamUrl? = try {
         runBlocking {
+            if (beforeResolve != null && !overridesRow(uri)) placeholderEntity(trackDao, trackId, uri)?.let { beforeResolve.invoke(it) }
             withTimeout(resolveDeadlineMs) {
                 // DAO first; a track with no Room row (search-surface synthetic
                 // id) falls back to the resolver inputs carried in the URI's

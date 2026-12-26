@@ -61,6 +61,32 @@ class QbdlxQobuzSourceTest {
         coVerify { rateLimiter.reportSuccess(sid) }
     }
 
+    @Test fun `a match says what Qobuz calls the recording, for what it is shown as`() = runTest {
+        enabledAndAcquired()
+        coEvery { apiClient.search(any()) } returns listOf(
+            candidate().copy(album = QbdlxAlbum(QbdlxImage(large = "https://art/large.jpg"), title = "The Will to Death")),
+        )
+        coEvery { router.getFileUrl(42, 27) } returns ok()
+
+        val catalog = source().resolve(query)!!.catalog!!
+
+        assertThat(catalog.title).isEqualTo("Murderers")
+        assertThat(catalog.artist).isEqualTo("John Frusciante")
+        assertThat(catalog.album).isEqualTo("The Will to Death")
+        assertThat(catalog.coverArtUrl).isEqualTo("https://art/large.jpg")
+    }
+
+    @Test fun `Qobuz's separate version field stays in the title it is shown under`() {
+        // Qobuz keeps "Live" out of the title; dropping it would show a live take as the studio song.
+        assertThat(QbdlxQobuzSource.titleWithVersion("Song", "Live")).isEqualTo("Song (Live)")
+        assertThat(QbdlxQobuzSource.titleWithVersion("Song", "Remastered 2011")).isEqualTo("Song (Remastered 2011)")
+        assertThat(QbdlxQobuzSource.titleWithVersion("Song (Taylor's Version)", "Taylor's Version")).isEqualTo("Song (Taylor's Version)")
+        assertThat(QbdlxQobuzSource.titleWithVersion("Song - Acoustic", "acoustic")).isEqualTo("Song - Acoustic")
+        assertThat(QbdlxQobuzSource.titleWithVersion(" Song ", null)).isEqualTo("Song")
+        assertThat(QbdlxQobuzSource.titleWithVersion("Song", " ")).isEqualTo("Song")
+        assertThat(QbdlxQobuzSource.catalogOf(QbdlxTrack(title = " "), art = null)).isNull()
+    }
+
     @Test fun `no file-url path available - returns null with ZERO catalog calls`() = runTest {
         enabledAndAcquired()
         coEvery { availability.fileUrlAvailableNow() } returns false

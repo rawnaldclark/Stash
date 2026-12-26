@@ -80,6 +80,10 @@ private const val DATA_SAVER_RETRY_MAX_STEPS = 12L
 @HiltAndroidApp
 class StashApplication : Application(), Configuration.Provider {
 
+    /** Spicy Lyrics' terms (§5, §7): the one-time purge of its old rows and files, and the 30-day cap at each start. */
+    @Inject
+    lateinit var lyricsRepository: com.stash.data.lyrics.LyricsRepository
+
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
@@ -180,6 +184,15 @@ class StashApplication : Application(), Configuration.Provider {
     lateinit var qbdlxCredentialStore: com.stash.data.download.lossless.qbdlx.QbdlxCredentialStore
 
     @Inject
+    lateinit var lastFmSessionPreference: com.stash.core.data.lastfm.LastFmSessionPreference
+
+    @Inject
+    lateinit var listenBrainzPreference: com.stash.core.data.listenbrainz.ListenBrainzPreference
+
+    @Inject
+    lateinit var communityKeyStore: com.stash.core.data.community.CommunityKeyStore
+
+    @Inject
     lateinit var streamingPreference: com.stash.core.data.prefs.StreamingPreference
 
     @Inject
@@ -240,6 +253,10 @@ class StashApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var webLinkInbox: com.stash.core.data.weblink.inbox.WebLinkInbox
+
+    /** What Stash Bot keeps of its playlists beside the library: gone when a playlist is, whichever way it was deleted. */
+    @Inject
+    lateinit var savedPlaylists: dagger.Lazy<com.stash.core.data.madeforyou.SavedPlaylists>
 
     /** Link Stash on the web's mirror: runs after a library change in a kind that mirrors, on foreground, and every 6 h. */
     @Inject
@@ -596,12 +613,21 @@ class StashApplication : Application(), Configuration.Provider {
             runCatching { spotifyExtraSignInCleanup.clearOrphans() }
                 .onFailure { Log.w("StashStartup", "clearing orphaned Spotify sign-ins failed", it) }
         }
+        // Logins an older version saved readable are sealed where they lie (LoginSeal). The supporter token and the
+        // Tidal pass seal their own when they load. A read each when there is nothing to do; never throws.
+        applicationScope.launch {
+            qbdlxCredentialStore.sealSaved()
+            lastFmSessionPreference.sealSaved()
+            listenBrainzPreference.sealSaved()
+            communityKeyStore.sealSaved()
+        }
         // A playlist delete cut short by the process dying: its playlist is hidden and half
         // emptied, so finish it (last look L-N1).
         applicationScope.launch {
             runCatching { musicRepository.finishInterruptedPlaylistDeletes() }
                 .onFailure { Log.w("StashStartup", "finishing interrupted playlist deletes failed", it) }
         }
+        applicationScope.launch { savedPlaylists.get().followLibrary() }
         applicationScope.launch {
             runCatching { musicRepository.ensureDownloadsMixSeeded() }
                 .onFailure { Log.w("StashStartup", "ensureDownloadsMixSeeded failed", it) }
@@ -690,6 +716,7 @@ class StashApplication : Application(), Configuration.Provider {
             ArtistGenreWorker.schedulePeriodic(this@StashApplication)
             // Your record's taste once a day (nothing without an import): the mixes follow the newest plays
             com.stash.feature.record.taste.RecordTasteWorker.schedule(this@StashApplication)
+            com.stash.data.lyrics.worker.SpicyLyricsExpiryWorker.schedulePeriodic(this@StashApplication)
         }
         // Auto-sync used to be one delayed chain that nothing re-armed, so an
         // upgrading user with it on has no daily trigger yet. KEEP leaves an
@@ -824,6 +851,7 @@ class StashApplication : Application(), Configuration.Provider {
         applicationScope.launch { maybeBackfillCodecsFromExtension() }
         applicationScope.launch { maybeBackfillTrackAlbums() }
         applicationScope.launch { maybePurgeRetiredSourceArtifacts() }
+        applicationScope.launch { maybePurgeSpicyLyrics() }
         // Every start until it has moved (a Keystore failure keeps the old keys for the next one).
         applicationScope.launch { ownTidalServerMigration.run() }
         applicationScope.launch { relabelYouTubeRowsClaimingSpotify() }
@@ -959,6 +987,21 @@ class StashApplication : Application(), Configuration.Provider {
             prefs.edit().putInt("artist_cache_version", ARTIST_CACHE_VERSION).apply()
         }
     }
+
+    private suspend fun maybePurgeSpicyLyrics() {
+        val prefs = getSharedPreferences("stash_migrations", MODE_PRIVATE)
+        if (prefs.getInt("spicy_lyrics_purge_version", 0) < SPICY_LYRICS_PURGE_VERSION) {
+            val purged = lyricsRepository.purgeSpicy(maxAgeMs = null, deleteSidecars = true)
+            Log.i("StashMigration", "maybePurgeSpicyLyrics: removed $purged stored Spicy Lyrics row(s) and their files")
+            prefs.edit().putInt("spicy_lyrics_purge_version", SPICY_LYRICS_PURGE_VERSION).apply()
+        }
+        runCatching { lyricsRepository.purgeSpicy() }
+            .onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                Log.w("StashMigration", "Spicy Lyrics expiry failed", it)
+            }
+    }
+
 
     /**
      * One-shot cleanup after a source is removed: deletes credentials and
@@ -1463,6 +1506,8 @@ class StashApplication : Application(), Configuration.Provider {
     }
 
     companion object {
+        private const val SPICY_LYRICS_PURGE_VERSION = 1
+
         /**
          * Never-again gate for the one-shot lyrics miss-stamp repair. NOT
          * version-keyed on purpose: post-fix 0L stamps are genuine misses

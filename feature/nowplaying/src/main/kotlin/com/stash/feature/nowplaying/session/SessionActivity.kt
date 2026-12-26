@@ -2,7 +2,7 @@ package com.stash.feature.nowplaying.session
 
 /**
  * What the room did, kept for the whole session (owner 12-02, the booth mockup C: "See all"): each face and phrase, who
- * tuned in, and each request, newest first. A face floats for a few seconds and the feed keeps four lines; this is
+ * tuned in, and each request, newest first. A face floats for a few seconds and the feed keeps a few lines; this is
  * where the host finds them afterwards. Names are kept as they were then, so someone who left still has theirs.
  * Nothing is stored: it lives as long as the session's screen. Same rules as the web player's and the PC's
  * src/lib/sessions/activity.ts.

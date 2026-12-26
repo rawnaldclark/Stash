@@ -94,6 +94,10 @@ enum class CloudScanStatus { RUNNING, OK, ERROR, WAITING }
  * what the scan last saw of it. One row per `tracks` row ([trackId] is both key and FK, so
  * deleting the track drops this row). The scan compares [cTag] to decide whether to read the
  * file's tags again.
+ *
+ * Since v62 a download can have one too: the link to its copy in Google Drive ("Save to Google
+ * Drive", "Back up my downloads"; [com.stash.core.data.db.dao.CloudDao.linkUpload]). So a row here
+ * alone doesn't make a track a cloud song; its source does.
  */
 @Entity(
     tableName = "cloud_items",

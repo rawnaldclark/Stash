@@ -60,6 +60,10 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindDacLevelPreference(impl: com.stash.core.data.prefs.DacLevelPreferencesManager): com.stash.core.data.prefs.DacLevelPreference
+
+    @Binds
+    @Singleton
     abstract fun bindTuningPreference(impl: TuningPreferencesManager): TuningPreference
 
     @Binds
@@ -73,6 +77,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindRadioDepthPreference(impl: RadioEnginePreferencesManager): com.stash.core.data.prefs.RadioDepthPreference
+
+    @Binds
+    @Singleton
+    abstract fun bindRadioStartPreference(impl: RadioEnginePreferencesManager): com.stash.core.data.prefs.RadioStartPreference
 
     /** The Stash engine (v2) is always in the graph: it is what [RadioEngines.active] falls back to first. */
     @Binds
@@ -98,7 +106,15 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindOtherAppSoundPreference(impl: com.stash.core.data.prefs.OtherAppSoundPreferencesManager): com.stash.core.data.prefs.OtherAppSoundPreference
+
+    @Binds
+    @Singleton
     abstract fun bindRecordInMixesPreference(impl: com.stash.core.data.prefs.RecordInMixesPreferencesManager): com.stash.core.data.prefs.RecordInMixesPreference
+
+    @Binds
+    @Singleton
+    abstract fun bindStashBotPreference(impl: com.stash.core.data.prefs.StashBotPreferencesManager): com.stash.core.data.prefs.StashBotPreference
 
     @Binds
     @Singleton

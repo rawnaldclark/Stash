@@ -72,6 +72,28 @@ class PlayingSongClock @Inject constructor() {
     }
 
     /**
+     * Keeps a song another app will play ([elsewhere], the phone's Tidal app) from being looked up here: a look-ahead
+     * waits until the song starts, and the song that is starting gives the hand-over [HAND_OVER_MS] (it stops this
+     * player, and the lookup with it). Returns as soon as the song is this player's after all.
+     */
+    suspend fun leaveTo(trackId: Long, elsewhere: () -> Boolean) {
+        while (elsewhere() && msBeforeJoin(trackId) != null) {
+            withTimeoutOrNull(LEAVE_STEP_MS) { snapshot.first { it?.msBeforeJoin(trackId, elapsedMs()) == null } }
+        }
+        var waitedMs = 0L
+        while (elsewhere() && waitedMs < HAND_OVER_MS) {
+            kotlinx.coroutines.delay(HAND_OVER_STEP_MS)
+            waitedMs += HAND_OVER_STEP_MS
+        }
+    }
+
+    internal companion object {
+        const val LEAVE_STEP_MS = 1_000L
+        const val HAND_OVER_MS = 1_500L
+        const val HAND_OVER_STEP_MS = 50L
+    }
+
+    /**
      * Waits [waitMs] for a look-ahead of [trackId], unless it can no longer afford to: [trackId]
      * starts playing (the listener skipped to it), or a seek, a speed change or a new song leaves
      * less than the rest of the wait plus [thenNeedMs] before the join. True when the whole wait

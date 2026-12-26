@@ -7,6 +7,7 @@ import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.LyricsEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.prefs.StoragePreference
+import com.stash.data.lyrics.source.SpicyLyricsSource
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
@@ -249,6 +250,59 @@ class LyricsSidecarWriterTest {
         assertFalse(".ttml must be gone", File(audio.parent, "wipe.ttml").exists())
         assertTrue(".lrc must be untouched", File(audio.parent, "wipe.lrc").exists())
         assertEquals("keep me", File(audio.parent, "wipe.lrc").readText(Charsets.UTF_8))
+    }
+
+    // ── Spicy Lyrics' terms §5: its data is never a file, and the files older builds wrote are cleaned up ──
+
+    @Test fun `a Spicy Lyrics row is never written as a file`() = runTest {
+        val audio = tmp.newFile("never.flac")
+        val track = stubTrack(filePath = audio.absolutePath)
+        val writer = makeWriter(track)
+        val spicy = lyricsEntity(syncedLrc = "[00:01.00]hi", plainText = "hi", ttml = "<tt>hi</tt>")
+            .copy(source = SpicyLyricsSource.SOURCE_ID)
+
+        assertThrows(IOException::class.java) { runBlocking { writer.write(track.id, spicy) } }
+        assertThrows(IOException::class.java) { runBlocking { writer.writeLrcSidecar(track.id, spicy) } }
+
+        assertFalse(File(audio.parent, "never.lrc").exists())
+        assertFalse(File(audio.parent, "never.ttml").exists())
+    }
+
+    @Test fun `deleteSidecars removes the ttml written from the row and the lrc that carries Stash's line`() = runTest {
+        val audio = tmp.newFile("old.flac")
+        File(audio.parent, "old.ttml").writeText("<tt>from the row</tt>\n", Charsets.UTF_8)
+        File(audio.parent, "old.lrc").writeText("[ti:T]\n[by:Stash]\n[00:01.00]hello", Charsets.UTF_8)
+        val track = stubTrack(filePath = audio.absolutePath)
+
+        makeWriter(track).deleteSidecars(track.id, "<tt>from the row</tt>")
+
+        assertFalse(".ttml Stash wrote from the row must be gone", File(audio.parent, "old.ttml").exists())
+        assertFalse(".lrc with Stash's line must be gone", File(audio.parent, "old.lrc").exists())
+    }
+
+    @Test fun `deleteSidecars leaves a ttml and an lrc that are not Stash's`() = runTest {
+        val audio = tmp.newFile("own.flac")
+        val ttml = File(audio.parent, "own.ttml").apply { writeText("<tt xml:lang=\"en\">my own</tt>", Charsets.UTF_8) }
+        val lrc = File(audio.parent, "own.lrc").apply { writeText("[00:01.00]my own", Charsets.UTF_8) }
+        val track = stubTrack(filePath = audio.absolutePath)
+        val writer = makeWriter(track)
+
+        writer.deleteSidecars(track.id, "<tt>from the row</tt>")
+        writer.deleteSidecars(track.id, null) // a line-synced row has no TTML of its own
+
+        assertEquals("<tt xml:lang=\"en\">my own</tt>", ttml.readText(Charsets.UTF_8))
+        assertEquals("[00:01.00]my own", lrc.readText(Charsets.UTF_8))
+    }
+
+    @Test fun `deleteSidecars removes a ttml in the shape Stash builds from a Spicy answer, whatever the row holds now`() = runTest {
+        val audio = tmp.newFile("stale.flac")
+        File(audio.parent, "stale.ttml")
+            .writeText(SpicyLyricsSource.BUILT_TTML_HEAD + "<body dur=\"1.000\"></body></tt>", Charsets.UTF_8)
+        val track = stubTrack(filePath = audio.absolutePath)
+
+        makeWriter(track).deleteSidecars(track.id, null)
+
+        assertFalse(File(audio.parent, "stale.ttml").exists())
     }
 
     @Test fun `deleteTtmlSidecar on a missing track is a silent no-op`() = runTest {

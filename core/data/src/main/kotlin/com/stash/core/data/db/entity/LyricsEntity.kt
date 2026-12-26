@@ -49,4 +49,5 @@ data class LyricsEntity(
     @ColumnInfo("credit_uploader_url")         val creditUploaderUrl: String? = null,
     @ColumnInfo("credit_maker_name")           val creditMakerName: String? = null,
     @ColumnInfo("credit_maker_url")            val creditMakerUrl: String? = null,
+    @ColumnInfo("credit_provider")             val creditProvider: String? = null,
 )

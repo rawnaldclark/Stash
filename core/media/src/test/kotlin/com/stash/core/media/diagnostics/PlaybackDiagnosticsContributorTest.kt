@@ -17,7 +17,7 @@ import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.EqStore
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.LoudnessStore
-import com.stash.core.media.equalizer.NamedPreset
+import com.stash.core.media.equalizer.Look
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -51,17 +51,23 @@ class PlaybackDiagnosticsContributorTest {
         override val enabled = flowOf(true)
         override suspend fun setEnabled(value: Boolean) = Unit
     }
-    private val eqStore: EqStore = mockk { coEvery { read() } returns EqState(enabled = true, presetId = "bass") }
+    private val eqStore: EqStore = mockk { coEvery { read() } returns EqState(on = true, look = "bass") }
     private val loudnessStore: LoudnessStore = mockk { coEvery { read() } returns LoudnessState(enabled = false) }
 
-    private fun contributor() = PlaybackDiagnosticsContributor(context, crossfade, autoplayOn, eqStore, loudnessStore, log)
+    private val hiRes: com.stash.core.media.output.HiResOutputController = mockk {
+        every { diagnostics() } returns "Hi-Res output:          Standard"
+    }
+
+    private fun contributor() =
+        PlaybackDiagnosticsContributor(context, crossfade, autoplayOn, eqStore, loudnessStore, log) { hiRes }
 
     @Test fun `reports the audio settings in plain words, and says when nothing has been played yet`() = runTest {
         val s = contributor().section()
         assertThat(s).contains("Crossfade:              on · 6 s")
-        assertThat(s).contains("Equalizer:              on · Bass Boost")
+        assertThat(s).contains("Equalizer:              on · Bass")
         assertThat(s).contains("Loudness normalization: off")
         assertThat(s).contains("Autoplay radio:         on")
+        assertThat(s).contains("Hi-Res output:          Standard")
         assertThat(s).contains("Recent resolves: none this app run")
         assertThat(s).contains("Recent playback errors: none this app run")
     }
@@ -140,14 +146,14 @@ class PlaybackDiagnosticsContributorTest {
         assertThat(s.indexOf("session started")).isLessThan(s.indexOf("connect requested"))
     }
 
-    @Test fun `a saved equalizer preset's name is the user's own words and stays out`() = runTest {
+    @Test fun `a saved equalizer look's name is the user's own words and stays out`() = runTest {
         coEvery { eqStore.read() } returns EqState(
-            enabled = true,
-            presetId = "u_1",
-            customPresets = listOf(NamedPreset("u_1", "Sam's car", FloatArray(5), 0f)),
+            on = true,
+            look = "u_1",
+            looks = listOf(Look("u_1", "Sam's car", EqState.FLAT)),
         )
         val s = contributor().section()
-        assertThat(s).contains("Equalizer:              on · a saved preset")
+        assertThat(s).contains("Equalizer:              on · a saved look")
         assertThat(s).doesNotContain("Sam's car")
     }
 

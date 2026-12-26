@@ -148,6 +148,7 @@ class AddonLosslessSource internal constructor(
             coverArtUrl = ref.artwork,
             isDash = info.manifest == Delivery.DASH,
             maxBytes = ceilingBytes(ceilingLengthMs(query.durationMs, query.durationReliable, ref.durationMs), info),
+            catalog = ref.catalog,
         )
     }
 
@@ -170,6 +171,7 @@ class AddonLosslessSource internal constructor(
             // The downloader's time limit comes from this ceiling, as for a file by URL.
             maxBytes = ceilingBytes(ceilingLengthMs(query.durationMs, query.durationReliable, ref.durationMs), null),
             mornyeKeep = MornyeKeep(addon, ref.remoteId, request, query),
+            catalog = ref.catalog,
         )
     }
 

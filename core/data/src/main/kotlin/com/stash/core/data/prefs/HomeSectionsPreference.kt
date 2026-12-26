@@ -244,6 +244,19 @@ fun withCommunityFirst(order: List<HomeSection>): List<HomeSection> {
     }
 }
 
+/** Daily Discover's key in the order of Home's cards ([HomeSectionsPreference.cardOrder]); a mix's is its playlist id. */
+const val DISCOVER_CARD_KEY = "discover"
+
+/**
+ * The order of Home's cards to save once the cards [shown] were put in that order. One in [saved] that isn't on Home right
+ * now (a mix hidden from Home, Daily Discover minimized) keeps its place among them; one never saved comes after the rest.
+ */
+internal fun mergedCardOrder(saved: List<String>, shown: List<String>): List<String> {
+    val next = shown.iterator()
+    val merged = saved.map { key -> if (key in shown) next.next() else key }
+    return merged + next.asSequence()
+}
+
 /** The tab a plain cold launch opens on (#428). Missing or unknown stored values read as [HOME]. */
 enum class StartTab { HOME, LIBRARY, SEARCH }
 
@@ -268,6 +281,7 @@ class HomeSectionsPreference @Inject constructor(
 ) {
     private val orderKey = stringPreferencesKey("home_sections_order")
     private val hiddenKey = stringPreferencesKey("home_sections_hidden")
+    private val cardOrderKey = stringPreferencesKey("home_cards_order")
     private val showLikedKey = booleanPreferencesKey("show_liked_on_home")
     private val communityOnKey = booleanPreferencesKey("community_on")
     private val searchBrowseKey = booleanPreferencesKey("search_moods_genres")
@@ -289,6 +303,14 @@ class HomeSectionsPreference @Inject constructor(
     val hidden: Flow<Set<HomeSection>> = context.homeSectionsDataStore.data.map { prefs ->
         prefs[hiddenKey].toKeys().mapNotNull(HomeSection::fromKey).toSet()
     }.distinctUntilChanged().catch { emit(emptySet()) }
+
+    /**
+     * The listener's order for the cards in Home's Discover section (Daily Discover and the mixes), by [DISCOVER_CARD_KEY]
+     * and playlist id. Empty until they put one somewhere else: Daily Discover, then the mixes by name.
+     */
+    val cardOrder: Flow<List<String>> = context.homeSectionsDataStore.data.map { prefs ->
+        prefs[cardOrderKey].toKeys()
+    }.distinctUntilChanged().catch { emit(emptyList()) }
 
     /** Community's own switch (spec 2026-09-26 §3): off until turned on in Settings ▸ Home layout. */
     val communityOn: Flow<Boolean> = context.homeSectionsDataStore.data.map { prefs ->
@@ -363,6 +385,13 @@ class HomeSectionsPreference @Inject constructor(
             prefs[listeningPromotedKey] = true
             // Placed by hand before it was ever on: keep that spot when it's turned on.
             if (section == HomeSection.COMMUNITY && prefs[communityOnKey] == null) prefs[communityOnKey] = false
+        }
+    }
+
+    /** Saves the cards on Home in the order [shown] ([mergedCardOrder]). */
+    suspend fun setCardOrder(shown: List<String>) {
+        context.homeSectionsDataStore.edit { prefs ->
+            prefs[cardOrderKey] = mergedCardOrder(prefs[cardOrderKey].toKeys().distinct(), shown.distinct()).joinToString(",")
         }
     }
 

@@ -1,6 +1,6 @@
 ---
 /**
- * Lossless. FLAC depends on a lossless source being able to serve the song:
+ * Lossless, for signed-in visitors only (index.astro). FLAC depends on a lossless source being able to serve the song:
  * the user's own Qobuz account first, then Tidal (the project's Tidal relay in
  * official builds, or the user's own Tidal server, set under Advanced). Don't
  * promise or pitch free lossless here: the project's relay gets one neutral
@@ -11,29 +11,66 @@
  * to JioSaavn (AAC) or YouTube (Opus), and Now Playing shows "via JioSaavn" /
  * "via YT".
  */
-import FeatureRow from '../FeatureRow.astro';
+import Device from '../Device.astro';
 import Icon from '../Icon.astro';
+import Lyric from '../Lyric.astro';
 ---
 
-{/* A light phone: the Listening row above is dark. */}
-<FeatureRow id="lossless" icon="graphic-eq" overline="Lossless" title="FLAC, when a source has it" screens={['queue']} theme="light" reverse>
-  <p>When a lossless source has a song, Stash streams and downloads it as FLAC and shows its quality as it plays.</p>
-  <p>
-    The source can be your own Qobuz account, set up in Settings › Audio &amp; Quality.
-    Official builds can also use a Tidal relay the project runs, which the
-    <a href="/privacy#lossless-and-fallback-audio">privacy page</a> describes.
-  </p>
-  <p>
-    When no lossless source has a song, it streams in AAC or Opus instead, and Now Playing shows where it came from.
-    Downloads wait for FLAC unless you turn on Lossy fallback.
-  </p>
-  <p class="more">
-    <a class="arrow-link" href="#faq-lossless">Where lossless comes from <Icon name="arrow-forward" size="18px" /></a>
-  </p>
-</FeatureRow>
+<section class="side lossless" id="lossless" aria-labelledby="lossless-title">
+  <div class="container layout">
+    <div>
+      <Lyric id="lossless-title" text="FLAC, when a source has it." />
+      <div class="words">
+        <p class="section-intro">
+          When a lossless source has a song, Stash streams and downloads it as FLAC and shows its quality as it plays.
+        </p>
+        <p>
+          The source can be your own Qobuz account, set up in Settings › Audio &amp; Quality.
+          Official builds can also use a Tidal relay the project runs, which the
+          <a href="/privacy#lossless-and-fallback-audio">privacy page</a> describes.
+        </p>
+        <p>
+          When no lossless source has a song, it streams in AAC or Opus instead, and Now Playing shows where it came from.
+          Downloads wait for FLAC unless you turn on Lossy fallback.
+        </p>
+        <p>
+          <a class="arrow-link" href="#faq-lossless">Where lossless comes from <Icon name="arrow-forward" size="20px" /></a>
+        </p>
+      </div>
+    </div>
+    <Device name="queue" theme="light" sizes="(max-width: 900px) 62vw, 320px" />
+  </div>
+</section>
 
 <style>
-  .more {
-    margin-top: 24px;
+  .lossless {
+    --fill: var(--navy);
+    --on: #fff;
+    --device-width: clamp(220px, 23vw, 320px);
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: center;
+    justify-items: start;
+    gap: clamp(32px, 6vw, 96px);
+  }
+
+  .layout > :global(.device) {
+    justify-self: center;
+  }
+
+  .words {
+    display: grid;
+    gap: 16px;
+    max-width: 38em;
+    margin-top: 32px;
+  }
+
+  @media (max-width: 900px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

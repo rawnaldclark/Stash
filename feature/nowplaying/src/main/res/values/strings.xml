@@ -76,6 +76,12 @@
     <string name="np_hidden_cloud">Not for songs from your cloud storage</string>
     <string name="np_hidden_no_cast">Cast isn\'t available on this phone</string>
     <string name="np_hidden_other">Not available right now</string>
+    <!-- Now Playing's action (a ⋮ menu row, or pinned to the top bar): opens the page of the song's artist, the first
+         one credited on a collaboration. Next to "View Album". -->
+    <string name="np_action_view_artist">View Artist</string>
+    <!-- The song playing names no album (View Album), or no artist (View Artist): nothing to open. -->
+    <string name="np_hidden_no_album">This song names no album</string>
+    <string name="np_hidden_no_artist">This song names no artist</string>
     <string name="np_hidden_overflow">In the menu for now: no room on this screen</string>
 
     <!-- Lyrics credit under Spicy Lyrics' lyrics in Now Playing (#837): "Lyrics by Spicy Lyrics · Uploaded by NAME · Made by NAME".
@@ -132,7 +138,7 @@
     <string name="np_tuning_song_higher">This song was recorded at A = %1$s Hz. Shifted %2$s cents higher.</string>
     <string name="np_tuning_song_already">This song is already at A = %1$s Hz. Not shifted.</string>
     <string name="np_tuning_song_no_pitch">This song\'s tuning couldn\'t be measured. Shifted as a standard recording.</string>
-    <string name="np_tuning_song_not_measured">This song is being measured as it plays. Until then it\'s shifted as a standard recording.</string>
+    <string name="np_tuning_song_not_measured">This song hasn\'t been measured yet. This play is shifted as a standard recording.</string>
     <string name="np_tuning_output_on">Measured at the output: A = %1$s Hz</string>
     <string name="np_tuning_output_off">Measured at the output: A = %1$s Hz, %2$s cents off</string>
     <string name="np_tuning_measure_again">Measure again</string>
@@ -222,12 +228,59 @@
     </plurals>
     <!-- A listener\'s button to ask the host for a song -->
     <string name="room_request">Request</string>
-    <string name="room_react">React</string>
 
-    <!-- Sessions: the React tray, quick phrases, the feed, a song\'s crowd -->
-    <string name="life_say">SAY</string>
-    <!-- Over the React tray's last row: text faces that play big, over everyone's screen -->
-    <string name="life_big">BIG ONES · PLAY OVER EVERYONE\'S SCREEN</string>
+    <!-- Sessions on Now Playing: the room is a panel at the foot of the player (the pull-up room) -->
+    <!-- The panel\'s name for a screen reader, once it is pulled up -->
+    <string name="room_pane">The room</string>
+    <!-- What a tap on the closed room\'s handle does, and on the open one\'s -->
+    <string name="room_pull_up">Pull up the room</string>
+    <string name="room_lower">Lower the room</string>
+    <!-- The panel\'s state for a screen reader -->
+    <string name="room_state_up">Open</string>
+    <string name="room_state_down">Closed</string>
+    <!-- The small word beside the closed room\'s arrow (the open one says Close) -->
+    <string name="room_open_hint">Room</string>
+    <!-- The button after the quick faces: every face a listener can send -->
+    <string name="room_all_reactions">All reactions</string>
+    <!-- A big face, for a screen reader. %1$s: its name ("tableflip") -->
+    <string name="room_face_big">%1$s, plays big on everyone\'s screen</string>
+    <!-- Over the room\'s feed, and what it says before anything has happened -->
+    <string name="room_feed_label">IN THE ROOM</string>
+    <string name="room_feed_empty">Quiet so far. Send a face or say hi.</string>
+    <!-- Over the quick phrases -->
+    <string name="room_say_label">SAY SOMETHING</string>
+    <!-- The session menu: the playing song\'s own options, and the cover\'s two sizes -->
+    <string name="room_song_options">Song options</string>
+    <string name="room_full_art">Full art</string>
+    <string name="room_standard_art">Standard art</string>
+    <!-- A listener\'s own pause and play: the room plays on -->
+    <string name="room_pause">Pause on this phone</string>
+    <string name="room_play">Play</string>
+    <!-- The pill between the progress bar\'s two times, and what a tap on BACK TO LIVE does -->
+    <string name="room_back_to_live">BACK TO LIVE</string>
+    <string name="room_rejoin">Rejoin the room</string>
+    <!-- What the top bar says, in a few words, when the room isn\'t simply live. %1$s: the host\'s name -->
+    <string name="room_notice_reconnecting">Reconnecting…</string>
+    <string name="room_notice_paused">Paused</string>
+    <string name="room_notice_nothing">Nothing playing yet</string>
+    <string name="room_notice_unavailable">This phone can\'t play this song</string>
+    <string name="room_notice_waiting">Waiting for %1$s…</string>
+    <string name="room_notice_away">%1$s is away</string>
+    <!-- The same, in full, at the top of the open room. %1$s: the host\'s name, or the song as "Title · Artist" -->
+    <string name="room_notice_reconnecting_long">Reconnecting to the room. The music carries on meanwhile.</string>
+    <string name="room_notice_nothing_host">Nothing is playing. Play a song to start the session.</string>
+    <string name="room_notice_nothing_long">%1$s hasn\'t played a song yet.</string>
+    <string name="room_notice_unavailable_long">This phone can\'t play %1$s. You\'ll hear the room again with the next song.</string>
+    <string name="room_notice_waiting_long">This phone has the song. Waiting for %1$s\'s phone to load it.</string>
+    <string name="room_notice_last_song_long">Last song. The session ends when it finishes.</string>
+
+    <!-- Sessions: quick phrases, the feed, a song\'s crowd -->
+    <!-- A feed line for a face someone sent: "Sam  ʕ•ᴥ•ʔ"; again within 10 seconds, "Sam  ʕ•ᴥ•ʔ ×3". %1$s: who, %2$s: the face -->
+    <string name="life_reacted">%1$s  %2$s</string>
+    <string name="life_reacted_many">%1$s  %2$s ×%3$d</string>
+    <!-- The same for a screen reader. %2$s: the face\'s name ("shrug") -->
+    <string name="life_reacted_spoken">%1$s sent %2$s</string>
+    <string name="life_reacted_many_spoken">%1$s sent %2$s, %3$d times</string>
     <string name="phrase_hi">Hi all</string>
     <string name="phrase_who">Who is this?</string>
     <string name="phrase_tune">Tune!</string>
@@ -561,14 +614,9 @@
     <string name="radio_sheet_no_artists">No artists in your library yet.</string>
     <!-- Shown when no more can be added. %1$d: the most a station starts from -->
     <string name="radio_sheet_full">A station starts from up to %1$d things.</string>
-    <!-- Section label over the three choices of how far the station goes from what it starts from -->
+    <!-- Section label over the three choices of how far the station goes from what it starts from (core:media's
+         radio_depth_*, which Settings > Playback shows too) -->
     <string name="radio_sheet_how_far">How far from it</string>
-    <string name="radio_depth_close">Close</string>
-    <string name="radio_depth_close_note">Who you\'d expect</string>
-    <string name="radio_depth_mixed">Mixed</string>
-    <string name="radio_depth_mixed_note">Some known, most new</string>
-    <string name="radio_depth_far">Far out</string>
-    <string name="radio_depth_far_note">Deep cuts</string>
     <!-- The artists the station draws on most. %1$s: a list of artist names, e.g. "Julee Cruise, Galaxie 500, Mojave 3 and Low" -->
     <string name="radio_sheet_leans">Leans on %1$s, and more like them</string>
     <!-- Joins the last two names of a list. %1$s: the names before, comma separated; %2$s: the last name -->
@@ -586,6 +634,9 @@
         <item quantity="other">%1$s and %2$d more</item>
     </plurals>
     <string name="radio_sheet_start">Start radio</string>
+    <!-- Now Playing's way to the Start a radio sheet while Settings' "Start radio right away" is on: the ⋮ menu row, and
+         what a long press on the radio button does (read out by TalkBack) -->
+    <string name="np_radio_options">Radio options</string>
     <!-- %1$d: how many things the station starts from (2 or more) -->
     <string name="radio_sheet_start_from">Start radio from %1$d</string>
     <!-- The station\'s name in the queue when it started from several things. %1$s: the first; %2$d: how many others -->
@@ -594,4 +645,16 @@
         <item quantity="other">%1$s + %2$d more</item>
     </plurals>
     <string name="radio_sheet_empty_playlist">That playlist has no songs to start from.</string>
+    <!-- A song playing in the phone's own Tidal app -->
+    <string name="tidal_playing_line">Playing in your Tidal app</string>
+    <string name="tidal_stopped">Tidal stopped. Your account may be playing on another device.</string>
+    <string name="tidal_sheet_lead">On your own plan, straight from Tidal.</string>
+    <string name="tidal_sheet_quality">Quality</string>
+    <string name="tidal_sheet_quality_value">As set in Tidal</string>
+    <string name="tidal_sheet_volume">Volume and Bluetooth</string>
+    <string name="tidal_sheet_volume_value">As always</string>
+    <string name="tidal_sheet_sound">Equalizer and Tuning</string>
+    <string name="tidal_sheet_crossfade">Crossfade</string>
+    <string name="tidal_sheet_off">Off for Tidal songs</string>
+    <string name="tidal_sheet_stop">Stop using my Tidal</string>
 </resources>

@@ -42,7 +42,7 @@ class MixGeneratorEraTest {
         coEvery { listeningEventDao.getPlayCountsSinceWithLatest(any()) } returns emptyList()
         coEvery { listeningEventDao.getTrackIdsPlayedSince(any()) } returns emptyList()
         // Every track was added this year, as in any library built recently.
-        coEvery { trackDao.getAllDownloaded() } returns (1L..10L).map { stubTrack(it) }
+        trackDao.stubLibrary((1L..10L).map { stubTrack(it) })
     }
 
     @Test fun `an era keeps the library tracks tagged with that decade`() = runTest {

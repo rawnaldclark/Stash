@@ -63,6 +63,8 @@ class LoudnessMeasurer @Inject constructor(
     private val bridge: FFmpegBridge,
     private val trackDao: TrackDao,
     private val chargingMonitor: ChargingMonitor,
+    /** A finished download's tuning is measured from the same call as its loudness ([measureAndPersistInBackground]). */
+    private val songTunings: SongTunings,
 ) {
     // NOT a constructor parameter — Hilt doesn't honour Kotlin default values,
     // so injecting CoroutineDispatcher would require a project-wide @Qualifier
@@ -176,6 +178,10 @@ class LoudnessMeasurer @Inject constructor(
      * so the daily backfill worker won't pick it up again immediately.
      */
     fun measureAndPersistInBackground(trackId: Long, file: File) {
+        // This is where every finished download hands over its file (DownloadManager, SearchDownloadCoordinator),
+        // so its tuning is measured from here too, charging or not: Tuning must know a song's pitch before its
+        // first play, and that decode is a fraction of this one (see SongTunings.measureSoon).
+        songTunings.measureSoon(trackId, file, replace = true)
         // Off power, hand this to LoudnessBackfillWorker instead of doing it
         // now. A full ffmpeg decode per downloaded track is the single most
         // expensive thing the download pipeline does, and downloads run in

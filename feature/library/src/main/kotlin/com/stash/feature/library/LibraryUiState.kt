@@ -13,12 +13,13 @@ import com.stash.core.model.Track
 data class LibraryUiState(
     val activeTab: LibraryTab = LibraryTab.TRACKS,
     val searchQuery: String = "",
-    val sortOrder: SortOrder = SortOrder.RECENT,
+    /** Each list's own sort (see [SortList]). */
+    val sorts: LibrarySorts = LibrarySorts(),
     val sourceFilter: SourceFilter = SourceFilter.ALL,
     val tracks: List<Track> = emptyList(),
 
     /**
-     * Under [SortOrder.GENRE]: [tracks] cut into one section per genre, in the order [tracks]
+     * Under [SortOrder.GENRE] for Songs: [tracks] cut into one section per genre, in the order [tracks]
      * has (so playing or selecting "all" follows what is on screen). Empty under every other sort.
      */
     val genreSections: List<GenreSection> = emptyList(),
@@ -27,7 +28,7 @@ data class LibraryUiState(
     /** Recently downloaded tracks — feeds the Songs recently-downloaded rail. */
     val recentlyAdded: List<Track> = emptyList(),
 
-    /** Artists with 2+ tracks, sorted by track count descending. */
+    /** Artists with 2+ tracks, in the Artists sort. */
     val artists: List<ArtistInfo> = emptyList(),
     /** Artists with exactly 1 track, collapsed by default. */
     val singleTrackArtists: List<ArtistInfo> = emptyList(),
@@ -64,10 +65,28 @@ enum class LibraryTab { PLAYLISTS, TRACKS, LIKED, ARTISTS, ALBUMS, DEVICE }
 enum class LikedFilter { ALL, STASH, SPOTIFY, YOUTUBE, SOUNDCLOUD }
 
 /**
- * Sort options applicable to every content tab. DURATION is offered for Songs (and Artists);
- * GENRE for Songs only (the other tabs read it as RECENT).
+ * The orders a list can be in. Each list offers only the ones that mean something for its rows
+ * ([SortList.options]), and names some its own way ([SortList.labelRes]). The names are what is
+ * saved ([LibraryPreferencesStore]): never rename one, add new ones at the end.
  */
-enum class SortOrder { RECENT, ALPHABETICAL, MOST_PLAYED, DURATION, GENRE }
+enum class SortOrder {
+    RECENT, ALPHABETICAL, MOST_PLAYED, DURATION, GENRE,
+
+    /** Songs by artist, then album, then title; albums by artist. */
+    ARTIST,
+
+    /** Songs by album (then album artist, then title); on an artist's page, the page's own order. */
+    ALBUM,
+
+    /** The latest play first; never played last. */
+    RECENTLY_PLAYED,
+
+    /** The biggest file first (a song not on the phone has none). */
+    FILE_SIZE,
+
+    /** Playlists, artists and albums with the most songs first. */
+    MOST_SONGS,
+}
 
 /**
  * Top-level filter applied to the Tracks tab. Originally just service
@@ -94,6 +113,11 @@ enum class SourceFilter {
  * @property artUrl         Remote artwork URL (album art proxy from their top track).
  * @property downloadedCount What "Delete All by Artist" removes and its dialog names: the
  *                          downloaded songs whose credit leads with this artist. 0 hides it.
+ * @property latestDateAdded When the newest of those songs was added (epoch millis): Recently added.
+ * @property totalPlays     Their plays added up: Most played. Kept current only while the Artists
+ *                          sort reads plays (see [SortOrder.readsPlays]); don't show it.
+ * @property lastPlayed     The latest play of any of them, null when none was ever played:
+ *                          Recently played. Current under the same rule as [totalPlays].
  */
 data class ArtistInfo(
     val name: String,
@@ -102,6 +126,9 @@ data class ArtistInfo(
     val artUrl: String? = null,
     val photoUrl: String? = null,
     val downloadedCount: Int = 0,
+    val latestDateAdded: Long = 0L,
+    val totalPlays: Int = 0,
+    val lastPlayed: Long? = null,
 )
 
 /**

@@ -51,7 +51,7 @@ class MixGeneratorShortfallFillTest {
     }
 
     @Test fun `shortfall fill triggers at discoveryRatio = 0_4`() = runTest {
-        coEvery { trackDao.getAllDownloaded() } returns (1L..50L).map { stubTrack(it) }
+        trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
 
         val result = generator.generate(
             stubRecipe(discoveryRatio = 0.4f, targetLength = 50),
@@ -62,7 +62,7 @@ class MixGeneratorShortfallFillTest {
     }
 
     @Test fun `shortfall fill does NOT trigger at discoveryRatio = 0_5`() = runTest {
-        coEvery { trackDao.getAllDownloaded() } returns (1L..50L).map { stubTrack(it) }
+        trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
 
         val result = generator.generate(
             stubRecipe(discoveryRatio = 0.5f, targetLength = 50),
@@ -73,7 +73,7 @@ class MixGeneratorShortfallFillTest {
     }
 
     @Test fun `shortfall fill does NOT trigger at discoveryRatio = 0_85`() = runTest {
-        coEvery { trackDao.getAllDownloaded() } returns (1L..50L).map { stubTrack(it) }
+        trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
 
         val result = generator.generate(
             stubRecipe(discoveryRatio = 0.85f, targetLength = 40),
@@ -87,18 +87,18 @@ class MixGeneratorShortfallFillTest {
     }
 
     @Test fun `the shipped Daily Discover never reads the downloads`() = runTest {
-        coEvery { trackDao.getAllDownloaded() } returns (1L..50L).map { stubTrack(it) }
+        trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
         val daily = StashMixDefaults.ALL.single { it.name == "Daily Discover" }.copy(id = 1L)
 
         val result = generator.generate(daily)
 
         // All 40 places are recommendations (materializeMix fills them); none are downloads.
         assertTrue("expected empty, got ${result.size}", result.isEmpty())
-        coVerify(exactly = 0) { trackDao.getAllDownloaded() }
+        coVerify(exactly = 0) { trackDao.getMixPoolDownloaded() }
     }
 
     @Test fun `pure discovery recipe at ratio = 1_0 returns empty library slice`() = runTest {
-        coEvery { trackDao.getAllDownloaded() } returns (1L..50L).map { stubTrack(it) }
+        trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
 
         val result = generator.generate(
             stubRecipe(discoveryRatio = 1.0f, targetLength = 50),
@@ -107,7 +107,7 @@ class MixGeneratorShortfallFillTest {
         // librarySlots = 0; no shortfall fill (already gated by < 0.5).
         assertTrue("expected empty, got ${result.size}", result.isEmpty())
         // ...so the library is not even loaded, let alone scored.
-        coVerify(exactly = 0) { trackDao.getAllDownloaded() }
+        coVerify(exactly = 0) { trackDao.getMixPoolDownloaded() }
     }
 
     /**
@@ -116,7 +116,7 @@ class MixGeneratorShortfallFillTest {
      * large library, repeated for every recipe.
      */
     @Test fun `tags are read in batched queries and not one per track`() = runTest {
-        coEvery { trackDao.getAllDownloaded() } returns (1L..50L).map { stubTrack(it) }
+        trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
         coEvery { listeningEventDao.getPlayCountsSinceWithLatest(any()) } returns listOf(
             TrackPlayCountWithLatest(trackId = 1L, plays = 3, latestPlayedAt = System.currentTimeMillis()),
         )

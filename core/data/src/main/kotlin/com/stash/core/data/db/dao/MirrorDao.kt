@@ -64,6 +64,23 @@ interface MirrorDao {
     )
     suspend fun likes(): List<LikedRow>
 
+    /**
+     * The services whose Liked Songs list this phone syncs (sync-v1 §7.1 rule 7, `owns`): one row per Spotify, YouTube Music or
+     * SoundCloud Liked Songs playlist here, as `spotify`, `youtube`, `soundcloud` (another source is left out). The same lists, read
+     * the same way, as [likes] and [WebLibraryExportDao.likePlaces] read: a list here, active or not, is one this phone speaks for.
+     */
+    @Query(
+        """
+        SELECT DISTINCT CASE
+            WHEN p.source = 'SPOTIFY' THEN 'spotify'
+            WHEN p.source = 'YOUTUBE' THEN 'youtube'
+            ELSE 'soundcloud'
+        END AS place
+        FROM playlists p WHERE p.type = 'LIKED_SONGS' AND p.source IN ('SPOTIFY', 'YOUTUBE', 'SOUNDCLOUD')
+        """,
+    )
+    suspend fun likeServices(): List<String>
+
     /** This phone's own plays (never one from another device) that started at or after [since], newest first. */
     @Query(
         """
@@ -92,6 +109,12 @@ interface MirrorDao {
         """,
     )
     suspend fun playKeysBetween(fromMs: Long, toMs: Long): List<WebLibraryExportDao.PlayKeyRow>
+
+    /** Which song's row was played when, between [fromMs] and [toMs]: one row at one moment is one play, whatever its words. */
+    @Query("SELECT track_id AS trackId, started_at AS startedAt FROM listening_events WHERE started_at BETWEEN :fromMs AND :toMs")
+    suspend fun playedRowsBetween(fromMs: Long, toMs: Long): List<PlayedRow>
+
+    data class PlayedRow(val trackId: Long, val startedAt: Long)
 
     @Query("DELETE FROM listening_events WHERE origin_device = :origin AND started_at < :before")
     suspend fun dropPlaysFrom(origin: String, before: Long): Int
@@ -133,6 +156,18 @@ interface MirrorDao {
         """,
     )
     suspend fun playlists(): List<PlaylistEntity>
+
+    /**
+     * The lists here that aren't the listener's own to mirror: what a service syncs (playlists and mixes) and the saved albums
+     * ([SAVED_ALBUM]), hidden ones too (a mix its service stopped offering, a list no longer followed). With them come the rows
+     * of a service's songs made here (`custom_…`), which the caller tells apart by [PlaylistEntity.sourceId].
+     */
+    @Query(
+        """
+        SELECT p.* FROM playlists p
+        WHERE (p.type IN ('CUSTOM', 'DAILY_MIX') AND p.source IN ('SPOTIFY', 'YOUTUBE', 'SOUNDCLOUD')) OR """ + SAVED_ALBUM,
+    )
+    suspend fun serviceLists(): List<PlaylistEntity>
 
     /** [trackId] has a like, a play (any device's) or a place in a playlist: the mirror may know it by its own words. */
     @Query(
@@ -187,14 +222,37 @@ interface MirrorDao {
         "UPDATE playlists SET source_id = 'custom_' || lower(hex(randomblob(16))) " +
             "WHERE substr(source_id, 1, 12) = 'custom_sync_'",
     )
+    suspend fun disownMirrored(): Int
+
+    /**
+     * The same as a first merge begins, but the new key keeps the mirror id (`custom_<16 random hex digits>_<mirror id>`): nothing
+     * finds the playlist by it, and one that turns out to be the space's of that id again takes its old key back ([rekey]).
+     */
+    @Query(
+        "UPDATE playlists SET source_id = 'custom_' || lower(hex(randomblob(8))) || '_' || substr(source_id, 13) " +
+            "WHERE substr(source_id, 1, 12) = 'custom_sync_'",
+    )
     suspend fun releaseMirrored(): Int
+
+    /** Playlist [playlistId] goes by [key] from here on, if it still goes by [now]. Source ids are unique: one another playlist has stays its. */
+    @Query("UPDATE OR IGNORE playlists SET source_id = :key WHERE id = :playlistId AND source_id = :now")
+    suspend fun rekey(playlistId: Long, now: String, key: String): Int
 
     // ------------------------------------------------------------------------------------- the change signal's cheap digests
 
-    /** Likes: how many and the newest like time (a like or an unlike moves one of them). */
+    /**
+     * Likes: how many and the newest like time (a like or an unlike moves one of them), and where they are liked (sync-v1 §7.1,
+     * `likedOn`): how many are Stash likes, and the songs on each Liked Songs list. A heart taken off a song still on Spotify, or a
+     * hearted song a Spotify sync adds to its list, changes no like but changes what the mirror sends.
+     */
     @Query(
         """
-        SELECT COUNT(*) || ':' || COALESCE(SUM(t.id), 0) || ':' || COALESCE(MAX(t.stash_liked_at), 0) FROM tracks t
+        SELECT COUNT(*) || ':' || COALESCE(SUM(t.id), 0) || ':' || COALESCE(MAX(t.stash_liked_at), 0) || ':' || COUNT(t.stash_liked_at)
+          || ':' || (
+            SELECT COUNT(*) || '/' || COALESCE(SUM(pt.track_id), 0) FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id
+            WHERE pt.removed_at IS NULL AND p.type IN ('LIKED_SONGS', 'STASH_LIKED')
+          )
+        FROM tracks t
         WHERE t.stash_liked_at IS NOT NULL OR EXISTS (
             SELECT 1 FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id
             WHERE pt.track_id = t.id AND pt.removed_at IS NULL AND p.type IN ('LIKED_SONGS', 'STASH_LIKED')

@@ -4,6 +4,8 @@ import com.stash.core.data.weblink.handoff.HandoffWire
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.data.weblink.merge.FirstMerge
 import com.stash.core.data.weblink.merge.Follow
+import com.stash.core.data.weblink.merge.LikeOrigins
+import com.stash.core.data.weblink.merge.LikeState
 import com.stash.core.model.weblink.Hlc
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -66,6 +68,12 @@ data class MirrorConfig(
     val ids: List<String> = emptyList(),
     /** "Mirror new playlists too". */
     val newOnes: Boolean = false,
+    /**
+     * Of [ids], the ones a computer holds as its copy of a list it took from a phone ("Bring in your music"), each with that
+     * list's id as the phone names it in Send to computer's file (`spotify-<id>`, `stash-mix-…`; sync-v1 §5.2). The phone that
+     * has the list itself makes no second one of the copy (#1110).
+     */
+    val from: Map<String, String> = emptyMap(),
 ) {
     fun of(k: Kind): KindConfig = when (k) {
         Kind.LIKES -> likes
@@ -81,6 +89,20 @@ data class MirrorConfig(
 
     val anyOn: Boolean get() = Kind.entries.any { of(it).dir != Dir.OFF }
 
+    /**
+     * These settings with what [before] (the last ones read here) said of [from] and these don't: what a playlist is a copy of
+     * never changes, so an entry missing now was only left out by an app that doesn't know them (sync-v1 §5.2).
+     */
+    fun keepingFrom(before: MirrorConfig?): MirrorConfig =
+        if (before == null || before.from.isEmpty()) this else copy(from = before.from + from).tidyFrom()
+
+    /** [from] without the playlists no longer chosen. */
+    fun tidyFrom(): MirrorConfig {
+        if (from.isEmpty()) return this
+        val chosen = ids.toHashSet()
+        return if (from.keys.all { it in chosen }) this else copy(from = from.filterKeys { it in chosen })
+    }
+
     companion object {
         /** Every kind off, nothing chosen: what a space starts with. */
         fun off(at: Hlc) = MirrorConfig(at)
@@ -89,7 +111,8 @@ data class MirrorConfig(
 
 /** One op of a `stash-mirror-ops` batch (sync-v1 §5.3). */
 sealed interface MirrorOp {
-    data class Like(val s: WireSong, val on: Boolean, val at: Hlc) : MirrorOp
+    /** [likedOn]: where the like was made (sync-v1 §7.1), only on `on = true`; null unknown. */
+    data class Like(val s: WireSong, override val on: Boolean, override val at: Hlc, override val likedOn: List<String>? = null) : MirrorOp, LikeState
     data class Play(val s: WireSong, val playedAt: Long) : MirrorOp
     data class ClearPlays(val before: Long, val at: Hlc, val all: Boolean = false) : MirrorOp
 
@@ -137,7 +160,7 @@ data class MirrorState(
      */
     val covers: List<CoverIn>? = null,
 ) {
-    data class StateLike(val s: WireSong, val on: Boolean, val at: Hlc)
+    data class StateLike(val s: WireSong, override val on: Boolean, override val at: Hlc, override val likedOn: List<String>? = null) : LikeState
     data class StatePlay(val s: WireSong, val playedAt: Long, val device: String)
     data class StatePl(val id: String, val name: String, val items: List<WireSong>?, val follow: Follow?, val ro: Boolean, val at: Hlc, val hash: String)
 }
@@ -160,6 +183,9 @@ object MirrorWire {
     const val NAME_MAX = 100
 
     val MIRROR_ID = Regex("^m_[A-Za-z0-9]{16}$")
+
+    /** A phone's list as Send to computer's file names it ([MirrorConfig.from]). */
+    private val LIST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
     private val PL_HASH = Regex("^h_[A-Za-z0-9_-]{22}$")
     private val DEVICE_ID = Regex("^[A-Za-z0-9_-]{8,64}$")
     private val FOLLOW_ID = Regex("^[A-Za-z0-9_-]{4,64}$")
@@ -285,7 +311,10 @@ object MirrorWire {
         val ids = (pl["ids"] as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(MIRROR_ID::matches) }
             .distinct()
-        return MirrorConfig(at, kind(d["likes"]), kind(d["plays"]), kind(pl), ids, pl.isTrue("newOnes"))
+        val from = (pl["from"] as? JsonObject).orEmpty()
+            .mapNotNull { (id, e) -> (e as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(LIST_ID::matches)?.let { id to it } }
+            .toMap()
+        return MirrorConfig(at, kind(d["likes"]), kind(d["plays"]), kind(pl), ids, pl.isTrue("newOnes"), from).tidyFrom()
     }
 
     fun configJson(c: MirrorConfig): String = buildJsonObject {
@@ -305,12 +334,16 @@ object MirrorWire {
                 kind(c.playlists) + mapOf(
                     "ids" to buildJsonArray { c.ids.forEach { add(it) } },
                     "newOnes" to JsonPrimitive(c.newOnes),
-                ),
+                ) + if (c.from.isEmpty()) emptyMap() else mapOf("from" to JsonObject(c.from.mapValues { JsonPrimitive(it.value) })),
             ),
         )
     }.toString()
 
     // ---------------------------------------------------------------------------------------- ops
+
+    /** `likedOn` as written (sync-v1 §7.1 rule 3): only on a like, only when known (an empty list included), in order. */
+    private fun likedOnJson(on: Boolean, likedOn: List<String>?): JsonArray? =
+        likedOn?.takeIf { on }?.let { o -> buildJsonArray { LikeOrigins.originsIn(o).forEach { add(it) } } }
 
     private fun readOp(e: JsonElement): MirrorOp? {
         val o = e as? JsonObject ?: return null
@@ -319,7 +352,7 @@ object MirrorWire {
                 val s = HandoffWire.readSong(o["s"]) ?: return null
                 val at = readHlc(o["at"]) ?: return null
                 val on = o.bool("on") ?: return null
-                MirrorOp.Like(s, on, at)
+                MirrorOp.Like(s, on, at, if (on) LikeOrigins.read(o["likedOn"]) else null)
             }
             "play" -> {
                 val s = HandoffWire.readSong(o["s"]) ?: return null
@@ -374,6 +407,7 @@ object MirrorWire {
                 put("s", HandoffWire.songJson(o.s))
                 put("on", o.on)
                 put("at", hlcJson(o.at))
+                likedOnJson(o.on, o.likedOn)?.let { put("likedOn", it) }
             }
             is MirrorOp.Play -> {
                 put("t", "play")
@@ -434,7 +468,7 @@ object MirrorWire {
             val s = HandoffWire.readSong(o["s"]) ?: return@mapNotNull null
             val at = readHlc(o["at"]) ?: return@mapNotNull null
             val on = o.bool("on") ?: return@mapNotNull null
-            MirrorState.StateLike(s, on, at)
+            MirrorState.StateLike(s, on, at, if (on) LikeOrigins.read(o["likedOn"]) else null)
         }
         val plays = (d["plays"] as? JsonArray).orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
@@ -476,7 +510,14 @@ object MirrorWire {
         put("v", VERSION)
         put("uptoSeq", st.uptoSeq)
         putJsonArray("likes") {
-            st.likes.forEach { l -> addJsonObject { put("s", HandoffWire.songJson(l.s)); put("on", l.on); put("at", hlcJson(l.at)) } }
+            st.likes.forEach { l ->
+                addJsonObject {
+                    put("s", HandoffWire.songJson(l.s))
+                    put("on", l.on)
+                    put("at", hlcJson(l.at))
+                    likedOnJson(l.on, l.likedOn)?.let { put("likedOn", it) }
+                }
+            }
         }
         putJsonArray("plays") {
             st.plays.forEach { p -> addJsonObject { put("s", HandoffWire.songJson(p.s)); put("playedAt", p.playedAt); put("device", p.device) } }

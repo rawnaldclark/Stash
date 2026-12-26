@@ -24,6 +24,17 @@ fun PlayOnNotices(
 ) {
     val context = LocalContext.current
     LaunchedEffect(cast, context) {
+        cast.tidalStopped.collect {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = context.resources.getString(R.string.tidal_stopped),
+                actionLabel = context.resources.getString(R.string.play_on_notice_play),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed && !player.uiState.value.isPlaying) player.onPlayPauseClick()
+        }
+    }
+    LaunchedEffect(cast, context) {
         cast.notices.collect { notice ->
             val res = context.resources
             val message = when (notice) {

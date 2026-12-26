@@ -86,6 +86,20 @@ class TidalClientQuotaTest {
         assertThat(server.requestCount).isEqualTo(0)
     }
 
+    /** A song is shown as its cached Tidal match only when a play would be answered by Tidal. */
+    @Test fun `spent - the cached match is not shown on the owner's relay, but is on a user's own server`() = runBlocking {
+        client.lookup(query)
+        assertThat(client.cachedMatch(query)?.title).isEqualTo("Get Lucky")
+        val asked = server.requestCount
+
+        quota.onHeaders("500/500", "$resetsAt")
+        assertThat(client.cachedMatch(query)).isNull()
+
+        userEndpoint = server.url("/").toString().trimEnd('/')
+        assertThat(client.cachedMatch(query)?.title).isEqualTo("Get Lucky")
+        assertThat(server.requestCount).isEqualTo(asked) // read from the phone, never asked
+    }
+
     @Test fun `spent - a user's own server is still asked for FLAC`() = runBlocking {
         userEndpoint = server.url("/").toString().trimEnd('/')
         quota.onHeaders("500/500", "$resetsAt")
