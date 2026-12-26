@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.work.WorkManager
 import com.stash.core.data.db.dao.DownloadQueueDao
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,7 +25,10 @@ class DownloadCancellationController @Inject constructor(
      * songs waited for a Resume the user had no reason to tap.
      */
     suspend fun cancel(queueId: Long): Boolean {
-        if (!cancelRow(queueId, keptOut = true)) return false
+        if (downloadQueueDao.markCancelledIfActive(queueId, System.currentTimeMillis(), keptOut = true) == 0) return false
+        jobs.cancel(queueId)
+        WorkManager.getInstance(context)
+            .cancelUniqueWork(SingleTrackDownloadEnqueuer.workName(queueId))
         if (downloadQueueDao.activeIds().isEmpty()) queueState.setPaused(false)
         return true
     }
@@ -40,20 +45,18 @@ class DownloadCancellationController @Inject constructor(
      * mix in Stream-only mode waits for its button or its next update. Before, the songs
      * were kept out like a song cancelled on its own, and a playlist said "Downloaded" with
      * most of it missing.
+     *
+     * The queue empties at once, whatever its length: one write and one call to WorkManager, not
+     * one of each per song. Leaving the screen right after the tap doesn't cut it short
+     * (NonCancellable), so nothing it cancelled keeps downloading.
      */
-    suspend fun cancelAll(): Int {
-        val cancelled = downloadQueueDao.activeIds().count { cancelRow(it, keptOut = false) }
+    suspend fun cancelAll(): Int = withContext(NonCancellable) {
+        val cancelled = downloadQueueDao.cancelAllActive(System.currentTimeMillis())
+        cancelled.forEach(jobs::cancel)
+        // Every single-song run, in one call: each works for a row that was just cancelled.
+        WorkManager.getInstance(context).cancelAllWorkByTag(SingleTrackDownloadEnqueuer.TAG)
         queueState.setPaused(false)
-        return cancelled
-    }
-
-    private suspend fun cancelRow(queueId: Long, keptOut: Boolean): Boolean {
-        val changed = downloadQueueDao.markCancelledIfActive(queueId, System.currentTimeMillis(), keptOut)
-        if (changed == 0) return false
-        jobs.cancel(queueId)
-        WorkManager.getInstance(context)
-            .cancelUniqueWork(SingleTrackDownloadEnqueuer.workName(queueId))
-        return true
+        cancelled.size
     }
 
     /**

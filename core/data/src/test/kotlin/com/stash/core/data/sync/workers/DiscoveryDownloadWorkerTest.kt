@@ -429,12 +429,32 @@ class DiscoveryDownloadWorkerTest {
         val entry = entry(id = 100L, trackId = 1L)
         coEvery { downloadQueueDao.pendingDiscoveryDownloads() } returns listOf(entry)
         coEvery { trackDao.getById(1L) } returns stubTrack(1L)
-        coEvery { downloadQueueDao.getStatusById(100L) } returns DownloadStatus.SKIPPED
+        // Waiting when its turn came, cancelled as it was claimed.
+        coEvery { downloadQueueDao.getStatusById(100L) } returnsMany listOf(DownloadStatus.PENDING, DownloadStatus.SKIPPED)
 
         newWorker().doWork()
 
         coVerify(exactly = 0) { trackDownloader.downloadTrack(any(), any()) }
         coVerify(exactly = 0) { downloadQueueDao.completeIfInProgress(any(), any()) }
+    }
+
+    @Test fun `songs Clear queue cancelled while they waited are passed over, with no notification each`() = runTest {
+        coEvery { downloadQueueDao.pendingDiscoveryDownloads() } returns (1L..1_000L).map { entry(id = it, trackId = it) }
+        coEvery { trackDao.getById(any()) } answers { stubTrack(firstArg()) }
+        // Clear queue lands while the first song downloads.
+        var cleared = false
+        coEvery { downloadQueueDao.getStatusById(any()) } answers { if (cleared) DownloadStatus.SKIPPED else DownloadStatus.PENDING }
+        coEvery { trackDownloader.downloadTrack(any(), any()) } coAnswers {
+            cleared = true
+            TrackDownloadOutcome.Deferred
+        }
+
+        newWorker().doWork()
+
+        coVerify(exactly = 1) { trackDownloader.downloadTrack(any(), any()) }
+        coVerify(exactly = 1) { downloadQueueDao.claimForDownload(any()) }
+        // "Preparing", then the first song's.
+        verify(exactly = 2) { syncNotificationManager.buildProgressNotification(any(), any(), any(), any(), any(), any()) }
     }
 
     private fun entry(id: Long, trackId: Long) = DownloadQueueEntity(

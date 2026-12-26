@@ -154,6 +154,30 @@ class DownloadQueueDaoManagementTest {
         assertEquals(DownloadFailureType.NONE, row.failureType)
     }
 
+    @Test fun `clear queue's write takes every active row and no other`() = runTest {
+        (1L..6L).forEach { seedTrack(it, "Track $it", "Artist", "Album", null) }
+        seedQueue(1, 1, DownloadStatus.PENDING, createdAt = 100, error = "old", failureType = DownloadFailureType.NETWORK)
+        seedQueue(2, 2, DownloadStatus.IN_PROGRESS, createdAt = 100)
+        seedQueue(3, 3, DownloadStatus.WAITING_FOR_LOSSLESS, createdAt = 100, error = "wait:aac")
+        seedQueue(4, 4, DownloadStatus.COMPLETED, createdAt = 100, completedAt = 200)
+        seedQueue(5, 5, DownloadStatus.FAILED, createdAt = 100, completedAt = 300, error = "boom")
+        seedQueue(6, 6, DownloadStatus.SKIPPED, createdAt = 100, completedAt = 400, error = KEPT_OUT_MARK)
+        val settled = (4L..6L).map { dao.getById(it) }
+
+        assertEquals(listOf(1L, 2L, 3L), dao.cancelAllActive(completedAt = 700).sorted())
+
+        (1L..3L).forEach {
+            val row = dao.getById(it)!!
+            assertEquals(DownloadStatus.SKIPPED, row.status)
+            assertEquals(Instant.ofEpochMilli(700), row.completedAt)
+            // No mark, no old error or wait reason: only this attempt stops.
+            assertNull(row.errorMessage)
+            assertEquals(DownloadFailureType.NONE, row.failureType)
+        }
+        assertEquals(settled, (4L..6L).map { dao.getById(it) })
+        assertEquals(emptyList<Long>(), dao.cancelAllActive(completedAt = 900))
+    }
+
     @Test fun cancel_then_late_terminal_writes_are_noops() = runTest {
         seedTrack(1, "Track", "Artist", "Album", null)
         seedQueue(1, 1, DownloadStatus.IN_PROGRESS, createdAt = 100)
