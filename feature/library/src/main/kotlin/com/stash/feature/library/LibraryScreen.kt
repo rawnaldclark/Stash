@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
@@ -311,6 +312,8 @@ fun LibraryScreen(
             onUnfollowPlaylist = viewModel::unfollowPlaylist,
             onSetPlaylistImage = viewModel::setPlaylistImage,
             onRemovePlaylistImage = viewModel::removePlaylistImage,
+            onRenamePlaylist = viewModel::renamePlaylist,
+            onCreatePlaylist = { name -> viewModel.createPlaylist(name, onCreated = onNavigateToPlaylist) },
             onTogglePlaylistPinned = viewModel::togglePlaylistPinned,
             onTogglePlaylistOnHome = viewModel::togglePlaylistOnHome,
             onPlayArtist = onNavigateToArtist,
@@ -635,6 +638,9 @@ private fun LibraryContent(
     onUnfollowPlaylist: (Playlist) -> Unit = {},
     onSetPlaylistImage: (Long, Uri) -> Unit,
     onRemovePlaylistImage: (Long) -> Unit,
+    onRenamePlaylist: (Playlist, String) -> Unit = { _, _ -> },
+    /** "+" › New playlist: a playlist of this name with nothing in it, which then opens. */
+    onCreatePlaylist: (String) -> Unit = {},
     onTogglePlaylistPinned: (Playlist) -> Unit,
     onTogglePlaylistOnHome: (Playlist) -> Unit,
     onPlayArtist: (String) -> Unit,
@@ -784,14 +790,20 @@ private fun LibraryContent(
                     tint = chrome.accent,
                 )
             }
-            // "+": a Spotify / YouTube link, a playlist file another app exported, or audio files from the phone.
+            // "+": a new playlist, a Spotify / YouTube link, a playlist file another app exported, or audio files from the phone.
             Box {
                 var addMenu by remember { mutableStateOf(false) }
+                var newPlaylist by rememberSaveable { mutableStateOf(false) }
                 var pasteLink by remember { mutableStateOf(false) }
                 IconButton(onClick = { addMenu = true }) {
                     Icon(Icons.Filled.Add, contentDescription = "Add music")
                 }
                 DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.library_new_playlist)) },
+                        leadingIcon = { Icon(Icons.Filled.PlaylistAdd, contentDescription = null) },
+                        onClick = { addMenu = false; newPlaylist = true },
+                    )
                     DropdownMenuItem(
                         text = { Text("Add from a link") },
                         leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null) },
@@ -806,6 +818,12 @@ private fun LibraryContent(
                         text = { Text(stringResource(R.string.library_import_playlist_file)) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
                         onClick = { addMenu = false; playlistFilePicker.launch(PLAYLIST_FILE_TYPES) },
+                    )
+                }
+                if (newPlaylist) {
+                    com.stash.core.ui.components.CreatePlaylistDialog(
+                        onConfirm = { newPlaylist = false; onCreatePlaylist(it) },
+                        onDismiss = { newPlaylist = false },
                     )
                 }
                 if (pasteLink) {
@@ -985,6 +1003,7 @@ private fun LibraryContent(
                         onUnfollowPlaylist = onUnfollowPlaylist,
                         onSetPlaylistImage = onSetPlaylistImage,
                         onRemovePlaylistImage = onRemovePlaylistImage,
+                        onRenamePlaylist = onRenamePlaylist,
                         onTogglePlaylistPinned = onTogglePlaylistPinned,
                         onTogglePlaylistOnHome = onTogglePlaylistOnHome,
                         header = {},
@@ -1518,6 +1537,7 @@ private fun PlaylistsGrid(
     onUnfollowPlaylist: (Playlist) -> Unit = {},
     onSetPlaylistImage: (Long, Uri) -> Unit,
     onRemovePlaylistImage: (Long) -> Unit,
+    onRenamePlaylist: (Playlist, String) -> Unit = { _, _ -> },
     onTogglePlaylistPinned: (Playlist) -> Unit,
     onTogglePlaylistOnHome: (Playlist) -> Unit,
     header: @Composable () -> Unit = {},
@@ -1532,6 +1552,8 @@ private fun PlaylistsGrid(
     // Playlist whose share sheet is open.
     // Held as an id so the sheet survives rotation; the Playlist is looked up from the list shown.
     var sharePlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Playlist being renamed. An id, as above.
+    var renamePlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
     // Playlist pending delete confirmation.
     var playlistToDelete by remember { mutableStateOf<Playlist?>(null) }
     // Playlist pending remove confirmation (the list goes; its songs stay).
@@ -1808,6 +1830,17 @@ private fun PlaylistsGrid(
             }
             // An active follow is read-only (spec §6): no image edits, and Unfollow replaces Remove/Delete.
             val followed = playlist.id in followedPlaylistIds
+            // The listener's own playlists only: a synced one takes its name from the service again at each sync.
+            if (!followed && com.stash.core.data.repository.OwnPlaylists.canRename(playlist)) {
+                BottomSheetActionRow(
+                    icon = Icons.Default.Edit,
+                    label = stringResource(R.string.playlist_rename),
+                    onClick = {
+                        renamePlaylistId = playlist.id
+                        selectedPlaylist = null
+                    },
+                )
+            }
             // Image options — only for custom playlists
             if (playlist.type == PlaylistType.CUSTOM && !followed) {
                 BottomSheetActionRow(
@@ -1875,6 +1908,16 @@ private fun PlaylistsGrid(
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    renamePlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }?.let { playlist ->
+        com.stash.core.ui.components.PlaylistNameDialog(
+            title = stringResource(R.string.playlist_rename),
+            confirmLabel = stringResource(R.string.playlist_rename_confirm),
+            initialName = playlist.name,
+            onConfirm = { renamePlaylistId = null; onRenamePlaylist(playlist, it) },
+            onDismiss = { renamePlaylistId = null },
+        )
     }
 
     sharePlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }?.let {

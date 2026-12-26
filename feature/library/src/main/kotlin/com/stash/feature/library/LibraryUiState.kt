@@ -92,6 +92,9 @@ enum class SortOrder {
 
     /** Playlists, artists and albums with the most songs first. */
     MOST_SONGS,
+
+    /** A playlist's page: the playlist's own order, the listener's (Edit order) or the service's. */
+    PLAYLIST_ORDER,
 }
 
 /**

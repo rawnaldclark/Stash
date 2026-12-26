@@ -346,7 +346,8 @@ class MadeForYouViewModel @Inject constructor(
         val tracks = playlist?.tracks.orEmpty()
         val saved = savedPlaylists.get(id) ?: SavedPlaylist(playlistId = id, name = playlist?.name.orEmpty()).takeIf { tracks.isNotEmpty() } ?: return null
         inLibrary = playlist?.let { tracks.mapTo(HashSet()) { it.id } }
-        return saved.withSongsOf(tracks)
+        // Its name is the library's too: renamed there, or on another device, it is that here.
+        return saved.copy(name = playlist?.name?.takeIf { it.isNotBlank() } ?: saved.name).withSongsOf(tracks)
     }
 
     /** A song put into the shown playlist from elsewhere shows on this page at once; during a change, when that is done. */

@@ -3,6 +3,15 @@
     <!-- Library's "+" menu: bring in a playlist from an .m3u, .pls, .xspf, .csv or .txt file (another service's export, issue #61). -->
     <string name="library_import_playlist_file">Import a playlist file</string>
 
+    <!-- Library's "+" menu: make a playlist with nothing in it. The app then opens it. -->
+    <string name="library_new_playlist">New playlist</string>
+    <!-- A playlist's long-press menu in Library (neighbors: Pin Playlist, Remove Playlist), and the screen reader's name for the pencil beside the name on the playlist's page. -->
+    <string name="playlist_rename">Rename Playlist</string>
+    <!-- The button that saves the new name in that dialog. Short. -->
+    <string name="playlist_rename_confirm">Rename</string>
+    <!-- The page of a playlist the listener made, with no songs in it: the title, then how to add one. "Save to Playlist" is the menu item's name. -->
+    <string name="playlist_empty_title">No songs yet</string>
+    <string name="playlist_empty_hint">Tap ⋮ beside any song, then Save to Playlist, and it shows up here.</string>
     <!-- The preview a picked playlist file opens (the one a pasted link opens). Above its name, where a link's says "Spotify playlist". -->
     <string name="playlist_file_kind">Playlist</string>
     <!-- Beside its song count, where a link's shows who made the playlist ("From a file · 52 songs · 3 hr 10 min"). -->
@@ -73,6 +82,8 @@
     <string name="library_sort_file_size">File size</string>
     <!-- Playlists, artists and albums with the most songs first. -->
     <string name="library_sort_most_songs">Most songs</string>
+    <!-- A playlist's page, the first choice: the order the playlist itself has (as synced, or as the listener dragged it). -->
+    <string name="library_sort_playlist_order">Playlist order</string>
     <!-- Library sort & filter sheet, under "Sort by": the last choice, Songs only. Short. -->
     <string name="library_sort_genre">Genre</string>
     <!-- Under the sort choices while Genre is offered. Genres come from Last.fm tags of the artist. -->
