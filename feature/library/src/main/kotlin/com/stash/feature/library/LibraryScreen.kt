@@ -292,6 +292,7 @@ fun LibraryScreen(
             onSearchQueryChanged = viewModel::setSearchQuery,
             onSortOrderChanged = viewModel::setSortOrder,
             onSourceFilterChanged = viewModel::setSourceFilter,
+            onFlacRateChanged = viewModel::setFlacRate,
             onLibraryOnlyChanged = viewModel::setLibraryOnly,
             onListScrolling = viewModel::setListScrolling,
             onTrackClick = { track -> viewModel.playTrack(track, state.tracks) },
@@ -611,6 +612,8 @@ private fun LibraryContent(
     onSearchQueryChanged: (String) -> Unit,
     onSortOrderChanged: (LibraryTab, SortOrder) -> Unit,
     onSourceFilterChanged: (SourceFilter) -> Unit,
+    /** The FLAC filter's sample rate, in Hz; null = any. */
+    onFlacRateChanged: (Int?) -> Unit = {},
     /** Artists' "In your library" choice (Stream only). */
     onLibraryOnlyChanged: (Boolean) -> Unit = {},
     /** The Songs list started or stopped scrolling (the Genre grouping waits for it to rest). */
@@ -862,7 +865,7 @@ private fun LibraryContent(
         // -- Active source filter, on the tab it narrows. It's persisted and re-applied every
         // launch, and since the chip rows moved into the sheet nothing on screen showed it: a
         // FLAC filter from days ago left Songs at 40 of 5,000 with no hint why. Tap to clear.
-        val activeFilterLabel = activeFilterChipLabel(state.sourceFilter)
+        val activeFilterLabel = activeFilterChipLabel(state.sourceFilter, state.flacRate)
         if (activeFilterLabel != null && state.activeTab == LibraryTab.TRACKS) {
             ActiveFilterChip(
                 label = activeFilterLabel,
@@ -913,6 +916,9 @@ private fun LibraryContent(
                 onLibraryOnlySelected = onLibraryOnlyChanged,
                 onSortSelected = { order -> onSortOrderChanged(sortTab, order) },
                 onFilterSelected = onSourceFilterChanged,
+                flacRates = state.flacRates,
+                flacRate = state.flacRate,
+                onFlacRateSelected = onFlacRateChanged,
                 onDismiss = { sortFilterOpen = false },
             )
         }
@@ -1004,7 +1010,7 @@ private fun LibraryContent(
                         onDownloadTrack = onDownloadTrack,
                         onRemoveDownloadTrack = onRemoveDownloadTrack,
                         header = libraryHeader,
-                        noMatch = noMatchMessage("songs", state.searchQuery, state.sourceFilter),
+                        noMatch = noMatchMessage("songs", state.searchQuery, state.sourceFilter, state.flacRate),
                         onClearFilters = clearSearchAndFilter,
                         sectionName = songSectionName(sorts.songs),
                         onImport = { importPicker.launch(arrayOf("audio/*")) },

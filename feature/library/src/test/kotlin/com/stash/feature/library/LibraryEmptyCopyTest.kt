@@ -17,6 +17,10 @@ class LibraryEmptyCopyTest {
 
     @Test fun `a filter alone is named`() {
         assertEquals("No FLAC songs in your library", noMatchMessage("songs", "", SourceFilter.FLAC))
+        assertEquals(
+            "No 44.1 kHz FLAC songs in your library",
+            noMatchMessage("songs", "", SourceFilter.FLAC, flacRate = 44_100),
+        )
     }
 
     @Test fun `a search alone is quoted`() {
@@ -57,6 +61,11 @@ class LibraryEmptyCopyTest {
     @Test fun `every other filter's chip names it`() {
         assertNull(activeFilterChipLabel(SourceFilter.ALL))
         assertEquals("Showing FLAC only", activeFilterChipLabel(SourceFilter.FLAC))
+        assertEquals("Showing 96 kHz FLAC only", activeFilterChipLabel(SourceFilter.FLAC, flacRate = 96_000))
+        assertEquals(
+            "Showing FLAC with no known sample rate",
+            activeFilterChipLabel(SourceFilter.FLAC, flacRate = UNKNOWN_FLAC_RATE),
+        )
         assertEquals("Showing Downloaded only", activeFilterChipLabel(SourceFilter.DOWNLOADED))
     }
 

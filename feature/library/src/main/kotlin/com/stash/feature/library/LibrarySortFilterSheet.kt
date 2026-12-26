@@ -1,6 +1,8 @@
 package com.stash.feature.library
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +21,11 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +40,8 @@ import com.stash.core.ui.components.CrispChipRow
  * shared [CrispChipRow]. The sorts are [sortList]'s own ([SortList.options]): each
  * list offers only orders its rows have, under its own names. Artists in Stream only
  * get a SHOW row too ([showLibraryOnly]): Everything, or only the songs in your
- * library. An artist's page opens it with the sorts alone.
+ * library. An artist's page opens it with the sorts alone. Picking FLAC opens a row under it
+ * for one sample rate ([flacRates]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,6 +61,11 @@ fun LibrarySortFilterSheet(
     onLibraryOnlySelected: (Boolean) -> Unit = {},
     onSortSelected: (SortOrder) -> Unit,
     onFilterSelected: (SourceFilter) -> Unit = {},
+    /** Under the FLAC filter: the sample rates to offer, in Hz (see FlacRates.kt). */
+    flacRates: List<Int> = emptyList(),
+    /** The one picked; null = any. */
+    flacRate: Int? = null,
+    onFlacRateSelected: (Int?) -> Unit = {},
     onDismiss: () -> Unit,
     title: String = stringResource(R.string.library_sort_sheet_title),
     sheetState: SheetState = rememberModalBottomSheetState(),
@@ -73,8 +86,16 @@ fun LibrarySortFilterSheet(
         }
     }
 
+    // The sorts and two rows of chips are taller than a small phone, or a large font size, has room for.
+    val scroll = rememberScrollState()
+    // The row of rates opens under everything else: a tap on FLAC brings it into view.
+    var flacTapped by remember { mutableStateOf(false) }
+    LaunchedEffect(flacTapped, scroll.maxValue) {
+        if (flacTapped) scroll.animateScrollTo(scroll.maxValue)
+    }
+
     StashModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(modifier = Modifier.padding(bottom = 28.dp)) {
+        Column(modifier = Modifier.verticalScroll(scroll).padding(bottom = 28.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -125,9 +146,34 @@ fun LibrarySortFilterSheet(
                 CrispChipRow(
                     chips = filters.map { it.first },
                     selected = filters.first { it.second == sourceFilter }.first,
-                    onSelect = { label -> onFilterSelected(filters.first { it.first == label }.second) },
+                    onSelect = { label ->
+                        val picked = filters.first { it.first == label }.second
+                        flacTapped = picked == SourceFilter.FLAC
+                        onFilterSelected(picked)
+                    },
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                     // Sheet column already pads horizontally — don't add the gutter.
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                )
+            }
+
+            if (showSourceFilter && sourceFilter == SourceFilter.FLAC) {
+                // The picked one stays on offer when its last song has gone, so it can be seen and changed.
+                val rates = (flacRates + listOfNotNull(flacRate)).distinct()
+                val choices: List<Pair<String, Int?>> = buildList {
+                    add(stringResource(R.string.library_flac_rate_any) to null)
+                    rates.forEach { rate ->
+                        val label = if (rate == UNKNOWN_FLAC_RATE) stringResource(R.string.library_flac_rate_unknown)
+                        else flacRateLabel(rate)
+                        add(label to rate)
+                    }
+                }
+                SheetLabel(stringResource(R.string.library_flac_rate))
+                CrispChipRow(
+                    chips = choices.map { it.first },
+                    selected = choices.first { it.second == flacRate }.first,
+                    onSelect = { label -> onFlacRateSelected(choices.first { it.first == label }.second) },
+                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                 )
             }
