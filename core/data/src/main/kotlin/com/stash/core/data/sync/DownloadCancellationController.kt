@@ -16,6 +16,7 @@ class DownloadCancellationController @Inject constructor(
     private val downloadQueueDao: DownloadQueueDao,
     private val jobs: DownloadJobRegistry,
     private val queueState: DownloadQueueState,
+    private val notifications: SyncNotificationManager,
 ) {
     /**
      * Cancels one download, on purpose: the song stays out of the downloads nobody asks for again
@@ -29,7 +30,7 @@ class DownloadCancellationController @Inject constructor(
         jobs.cancel(queueId)
         WorkManager.getInstance(context)
             .cancelUniqueWork(SingleTrackDownloadEnqueuer.workName(queueId))
-        if (downloadQueueDao.activeIds().isEmpty()) queueState.setPaused(false)
+        if (downloadQueueDao.activeIds().isEmpty()) queueEmptied()
         return true
     }
 
@@ -55,8 +56,14 @@ class DownloadCancellationController @Inject constructor(
         cancelled.forEach(jobs::cancel)
         // Every single-song run, in one call: each works for a row that was just cancelled.
         WorkManager.getInstance(context).cancelAllWorkByTag(SingleTrackDownloadEnqueuer.TAG)
-        queueState.setPaused(false)
+        queueEmptied()
         cancelled.size
+    }
+
+    /** Nothing is left to wait for: the Pause ends, and "Downloads slowed down", with the time of its next try, goes. */
+    private suspend fun queueEmptied() {
+        queueState.setPaused(false)
+        notifications.cancelRateLimited()
     }
 
     /**

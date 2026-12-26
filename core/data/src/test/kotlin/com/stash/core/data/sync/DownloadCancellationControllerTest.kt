@@ -1,5 +1,6 @@
 package com.stash.core.data.sync
 
+import android.app.NotificationManager
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -38,6 +39,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.hours
@@ -54,6 +56,7 @@ class DownloadCancellationControllerTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var db: StashDatabase
     private val queueState = mockk<DownloadQueueState>(relaxed = true)
+    private val notifications = SyncNotificationManager(context)
     private val network = mockk<DownloadNetworkPreference> { coEvery { current() } returns DownloadNetworkMode.ANY_NETWORK }
     private val jobs = DownloadJobRegistry()
     private lateinit var controller: DownloadCancellationController
@@ -61,7 +64,7 @@ class DownloadCancellationControllerTest {
     @Before fun setUp() {
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
         db = Room.inMemoryDatabaseBuilder(context, StashDatabase::class.java).allowMainThreadQueries().build()
-        controller = DownloadCancellationController(context, db.downloadQueueDao(), jobs, queueState)
+        controller = DownloadCancellationController(context, db.downloadQueueDao(), jobs, queueState, notifications)
     }
 
     @After fun tearDown() { db.close() }
@@ -141,6 +144,25 @@ class DownloadCancellationControllerTest {
         assertEquals(WorkInfo.State.ENQUEUED, runState(TrackDownloadWorker.RESUME_WORK_NAME))
     }
 
+    /** Pixel 5, 2026-12-26: "Downloads slowed down", with a time for its next try, stayed over an empty queue. */
+    @Test fun `with nothing left queued, Downloads slowed down goes`() = runBlocking {
+        notifications.createChannels()
+        notifications.showRateLimited(retryAtMs = 1_000)
+        val first = queue(1)
+        val last = queue(2)
+        assertEquals(1, notificationsShown())
+
+        controller.cancel(first)
+        assertEquals("one song still waits for that try", 1, notificationsShown())
+        controller.cancel(last)
+        assertEquals(0, notificationsShown())
+
+        notifications.showRateLimited(retryAtMs = 1_000)
+        queue(3)
+        controller.cancelAll()
+        assertEquals(0, notificationsShown())
+    }
+
     @Test fun `clear queue finishes even when the screen closes right after the tap`() = runBlocking {
         val songs = (1..3).map { queue(it) }
 
@@ -179,6 +201,9 @@ class DownloadCancellationControllerTest {
         title = "Song $n", artist = "Artist", durationMs = 1000L, source = MusicSource.YOUTUBE,
         canonicalTitle = "song $n", canonicalArtist = "artist",
     )
+
+    private fun notificationsShown(): Int =
+        shadowOf(context.getSystemService(NotificationManager::class.java)).size()
 
     private fun runState(uniqueName: String): WorkInfo.State =
         WorkManager.getInstance(context).getWorkInfosForUniqueWork(uniqueName).get().single().state
