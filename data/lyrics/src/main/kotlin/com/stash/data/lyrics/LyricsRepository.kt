@@ -13,6 +13,8 @@ import com.stash.data.lyrics.source.IsrcLyricsHostBreaker
 import com.stash.data.lyrics.source.IsrcTtmlLyricsSource
 import com.stash.data.lyrics.source.LyricsQuery
 import com.stash.data.lyrics.source.LyricsIds
+import com.stash.data.lyrics.source.AmllLyricsSource
+import com.stash.data.lyrics.source.UnisonLyricsSource
 import com.stash.data.lyrics.source.LyricsResult
 import com.stash.data.lyrics.source.LyricsSource
 import com.stash.data.lyrics.source.SpicyLyricsSource
@@ -257,6 +259,7 @@ class LyricsRepository @Inject constructor(
             creditUploaderUrl = result.credits?.uploaderUrl,
             creditMakerName = result.credits?.makerName,
             creditMakerUrl = result.credits?.makerUrl,
+            creditProvider = result.provider,
         )
         lyricsDao.upsert(entity)
         trackDao.setLyricsFetchedAt(query.trackId, now)
@@ -808,6 +811,8 @@ class LyricsRepository @Inject constructor(
             IsrcTtmlLyricsSource.LRC_RED_ID,
             IsrcTtmlLyricsSource.BINIMUM_ID,
             SpicyLyricsSource.SOURCE_ID,
+            UnisonLyricsSource.SOURCE_ID,
+            AmllLyricsSource.SOURCE_ID,
         )
 
         /** Tracks remembered as having had their on-demand follow-up this process. */

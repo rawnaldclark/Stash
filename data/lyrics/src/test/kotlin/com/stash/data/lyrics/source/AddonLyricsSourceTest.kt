@@ -53,16 +53,18 @@ class AddonLyricsSourceTest {
         val kugou = mockk<KugouLyricsSource>()
         val ytmusic = mockk<YtMusicLyricsSource>()
         val spicy = mockk<SpicyLyricsSource>()
+        val unison = mockk<UnisonLyricsSource>()
+        val amll = mockk<AmllLyricsSource>()
         val addons = AddonLyricsSource(Registry(emptyList()), mockk())
         val context = mockk<Context> {
             every { packageName } returns "com.stash.test"
             every { packageManager } returns mockk { every { getPackageInfo("com.stash.test", 0) } returns PackageInfo() }
         }
         val chain = LyricsModule.provideLyricsSources(
-            apple, lrclib, kugou, ytmusic, spicy, addons, OkHttpClient(), context, mockk(relaxed = true), mockk(relaxed = true),
+            apple, lrclib, kugou, ytmusic, spicy, unison, amll, addons, OkHttpClient(), context, mockk(relaxed = true), mockk(relaxed = true),
         )
-        assertThat(chain.take(6)).containsExactly(apple, spicy, lrclib, kugou, addons, ytmusic).inOrder()
-        assertThat(chain.drop(6).map { it.id })
+        assertThat(chain.take(8)).containsExactly(apple, spicy, unison, amll, lrclib, kugou, addons, ytmusic).inOrder()
+        assertThat(chain.drop(8).map { it.id })
             .containsExactly(IsrcTtmlLyricsSource.LRC_RED_ID, IsrcTtmlLyricsSource.BINIMUM_ID).inOrder()
         assertThat(addons.onDemandOnly).isFalse()
     }

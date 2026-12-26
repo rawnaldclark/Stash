@@ -1,6 +1,7 @@
 package com.stash.feature.nowplaying.ui
 
 import com.stash.core.data.db.entity.LyricsEntity
+import com.stash.data.lyrics.source.UnisonLyricsSource
 import com.stash.core.model.Track
 import com.stash.data.lyrics.source.LyricsCredits
 import com.stash.data.lyrics.source.LyricsResult
@@ -121,6 +122,27 @@ class LyricsViewStateTest {
         )
         val state = lyricsViewStateForResult(result) as LyricsViewState.Synced
         assertEquals(LyricsAttribution("Spicy Lyrics", LyricsCredits(null, null, "bob", null)), state.attribution)
+    }
+
+    @Test fun `Unison lyrics carry the song link and the submitter, and stay copyable`() {
+        val unison = sampleRow(plainText = "words").copy(
+            source = UnisonLyricsSource.SOURCE_ID,
+            sourceLyricsId = "Ugr4KKK_SqY",
+            creditUploaderName = "boidu",
+            creditUploaderUrl = "https://unison.betterlyrics.org/curator/abc",
+        )
+        assertEquals(
+            LyricsViewState.Plain(
+                "words",
+                LyricsAttribution(
+                    provider = "Unison",
+                    credits = LyricsCredits("boidu", "https://unison.betterlyrics.org/curator/abc", null, null),
+                    providerUrl = "https://unison.betterlyrics.org/song/Ugr4KKK_SqY",
+                    termsBarCopy = false,
+                ),
+            ),
+            lyricsViewStateFor(track = trackWithStamp(1L), row = unison),
+        )
     }
 
     private fun trackWithStamp(stamp: Long?): Track = Track(

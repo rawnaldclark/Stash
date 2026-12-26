@@ -5,6 +5,7 @@ import android.content.Context
 import com.stash.core.common.Clock
 import com.stash.core.common.SystemClock
 import com.stash.data.lyrics.source.AddonLyricsSource
+import com.stash.data.lyrics.source.AmllLyricsSource
 import com.stash.data.lyrics.source.AppleMusicIdResolver
 import com.stash.data.lyrics.source.AppleTtmlLyricsSource
 import com.stash.data.lyrics.source.InnerTubeLyricsGateway
@@ -16,6 +17,7 @@ import com.stash.data.lyrics.source.KugouLyricsSource
 import com.stash.data.lyrics.source.LrclibLyricsSource
 import com.stash.data.lyrics.source.LyricsSource
 import com.stash.data.lyrics.source.SpicyLyricsSource
+import com.stash.data.lyrics.source.UnisonLyricsSource
 import com.stash.data.lyrics.source.YtMusicLyricsSource
 import dagger.Binds
 import dagger.Module
@@ -73,11 +75,12 @@ abstract class LyricsModule {
         /**
          * Ordered source chain consumed by `LyricsRepository`. The order
          * defines fallback priority: Apple TTML (word-synced), Spicy Lyrics
-         * (word- or line-synced), LRCLIB (synced LRC), KuGou, the add-ons that offer
+         * (word- or line-synced), Unison (word- or line-synced), AMLL TTML DB
+         * (word-synced), LRCLIB (synced LRC), KuGou, the add-ons that offer
          * lyrics ([AddonLyricsSource]: none in phase 1, so it answers null at once and
          * asks nothing), InnerTube (plain text), then lrc.red and Binimum.
          *
-         * Spicy Lyrics, lrc.red and Binimum are on-demand-only (see
+         * Spicy Lyrics, Unison, AMLL TTML DB, lrc.red and Binimum are on-demand-only (see
          * `LyricsSource.onDemandOnly`): asked only for a track being played or
          * just downloaded, and their failures count as misses. Spicy sits right
          * after Apple (owner's decision on #837); lrc.red and Binimum come LAST
@@ -97,6 +100,8 @@ abstract class LyricsModule {
             kugou: KugouLyricsSource,
             ytmusic: YtMusicLyricsSource,
             spicy: SpicyLyricsSource,
+            unison: UnisonLyricsSource,
+            amll: AmllLyricsSource,
             addons: AddonLyricsSource,
             okHttpClient: OkHttpClient,
             @ApplicationContext context: Context,
@@ -107,6 +112,8 @@ abstract class LyricsModule {
             return listOf(
                 appleTtml, // lyrics.paxsenix.org
                 spicy,
+                unison,
+                amll,
                 lrclib,
                 kugou,
                 addons, // Stash Add-ons v1 (empty in phase 1)
@@ -155,6 +162,40 @@ abstract class LyricsModule {
                 appleMusicIds = appleMusicIds,
             )
         }
+
+        /** Unison (unison.betterlyrics.org): community-synced lyrics, right after Spicy. Its credit is mandatory, see [UnisonLyricsSource]. */
+        @Provides
+        @Singleton
+        fun provideUnisonLyricsSource(
+            okHttpClient: OkHttpClient,
+            @ApplicationContext context: Context,
+            clock: Clock,
+            isrcResolver: IsrcResolver,
+            appleMusicIds: AppleMusicIdResolver,
+        ): UnisonLyricsSource = UnisonLyricsSource(
+            client = okHttpClient,
+            appVersionName = versionName(context),
+            clock = clock,
+            isrcResolver = isrcResolver,
+            appleMusicIds = appleMusicIds,
+        )
+
+        /** AMLL TTML DB (api.amll.dev): word-synced TTML, right after Unison. */
+        @Provides
+        @Singleton
+        fun provideAmllLyricsSource(
+            okHttpClient: OkHttpClient,
+            @ApplicationContext context: Context,
+            clock: Clock,
+            isrcResolver: IsrcResolver,
+            appleMusicIds: AppleMusicIdResolver,
+        ): AmllLyricsSource = AmllLyricsSource(
+            client = okHttpClient,
+            appVersionName = versionName(context),
+            clock = clock,
+            isrcResolver = isrcResolver,
+            appleMusicIds = appleMusicIds,
+        )
 
         /** title/artist -> ISRC for the lrc.red/Binimum sources; same DNS, User-Agent and breaker as they use. */
         @Provides
