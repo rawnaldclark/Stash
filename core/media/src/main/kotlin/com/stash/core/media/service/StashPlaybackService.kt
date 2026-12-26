@@ -46,7 +46,7 @@ import com.stash.core.media.streaming.PrefetchOrchestrator
 import com.stash.core.media.streaming.StashMediaSourceFactory
 import com.stash.core.media.streaming.StreamingMediaSourceFactory
 import com.stash.core.media.streaming.forThisPlayOnly
-import com.stash.core.media.streaming.usableDownload
+import com.stash.core.media.streaming.usableFile
 import com.stash.core.media.widget.skippedOne
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -174,6 +174,7 @@ class StashPlaybackService : MediaLibraryService() {
     @Inject lateinit var addonStreamCheck: com.stash.core.media.streaming.AddonStreamCheck
     @Inject lateinit var cloudLinkResolver: com.stash.data.cloud.playback.CloudLinkResolver
     @Inject lateinit var cloudCopyFinder: com.stash.core.media.streaming.CloudCopyFinder
+    @Inject lateinit var ownFiles: com.stash.core.data.library.OwnFiles
     @Inject @field:com.stash.core.media.streaming.StreamCache
     lateinit var streamCache: androidx.media3.datasource.cache.SimpleCache
     @Inject lateinit var discordRpcCoordinator: com.stash.core.data.discord.DiscordRpcCoordinator
@@ -485,7 +486,7 @@ class StashPlaybackService : MediaLibraryService() {
     private suspend fun guessHeard(trackId: Long): com.stash.core.media.streaming.Heard? =
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             val row = trackDao.getById(trackId) ?: return@withContext null
-            if (row.usableDownload(this@StashPlaybackService) != null) return@withContext null
+            if (row.usableFile(this@StashPlaybackService, ownFiles) != null) return@withContext null
             // A fallback kept for one play (Tidal was busy) is not what a new play of the song takes.
             streamUrlCache.get(trackId)?.takeIf { !it.forThisPlayOnly }
                 ?.let { return@withContext com.stash.core.media.streaming.Heard.of(it) }
@@ -934,6 +935,7 @@ class StashPlaybackService : MediaLibraryService() {
                 cloudLinkResolver, ::cloudHttpDataSource, ::cloudAuthorizedHttpDataSource,
             ),
             cloudCopies = cloudCopyFinder,
+            ownFiles = ownFiles,
             // What each placeholder really opened, for what the playing song shows.
             onSlotOpened = playingAsKeeper::onSlotOpened,
             // A song the Tidal app will play isn't looked up here too.
