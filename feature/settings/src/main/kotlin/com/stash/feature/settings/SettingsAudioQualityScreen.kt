@@ -177,6 +177,17 @@ fun SettingsAudioQualityScreen(
                 streaming += { TidalAacFallbackRow(tidalAacFallback, viewModel::onTidalAacFallbackChanged) }
             }
         }
+        streaming += {
+            val ownFiles: OwnFilesSettingsViewModel = hiltViewModel()
+            val playOwnFilesFirst by ownFiles.playFirst.collectAsStateWithLifecycle()
+            SettingsToggleRow(
+                title = stringResource(R.string.settings_play_own_files_first_title),
+                modifier = Modifier.settingsTarget(SettingsKey.PLAY_OWN_FILES),
+                subtitle = stringResource(R.string.settings_play_own_files_first_subtitle),
+                checked = playOwnFilesFirst,
+                onCheckedChange = ownFiles::setPlayFirst,
+            )
+        }
         SettingsGroupCard(rows = streaming)
 
         // -- Downloads ---------------------------------------------------------

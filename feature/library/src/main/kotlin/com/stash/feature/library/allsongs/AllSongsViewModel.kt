@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -38,7 +39,17 @@ class AllSongsViewModel @Inject constructor(
     private val scanner: AllSongsScanner,
     private val player: PlayerRepository,
     private val covers: ScannedCoverStore,
+    /** "Play my own files first" (null in tests that don't need it). */
+    private val ownFiles: com.stash.core.data.prefs.OwnFilesPreference? = null,
 ) : ViewModel() {
+
+    /** Playlists play these files in place of a stream or a download. The same switch as in Settings › Audio & Quality. */
+    val playOwnFilesFirst: StateFlow<Boolean> = (ownFiles?.playFirst ?: flowOf(false))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setPlayOwnFilesFirst(on: Boolean) {
+        viewModelScope.launch { ownFiles?.setPlayFirst(on) }
+    }
 
     val folders: StateFlow<List<ScanFolderEntity>> = dao.observeFolders()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

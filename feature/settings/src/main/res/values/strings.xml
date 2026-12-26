@@ -544,6 +544,8 @@
     <string name="settings_on_cellular">On cellular</string>
     <string name="settings_prefer_cloud_copies_title">Play my cloud copies first</string>
     <string name="settings_prefer_cloud_copies_subtitle">Your lossless files in cloud storage, before Qobuz or Tidal</string>
+    <string name="settings_play_own_files_first_title">Play my own files first</string>
+    <string name="settings_play_own_files_first_subtitle">A playlist\'s song plays from your file when it\'s in a folder you added in Library, under On this device</string>
     <string name="settings_prefer_tidal_aac_streaming_title">Prefer Tidal AAC while streaming</string>
     <string name="settings_prefer_tidal_aac_streaming_subtitle">Smaller streams when Tidal has the song</string>
     <string name="settings_state_expanded">expanded</string>

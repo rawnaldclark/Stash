@@ -57,6 +57,8 @@ class LibraryReconciliationUseCase @Inject constructor(
     private val downloadJobs: DownloadJobRegistry,
     /** The one-time pass over old cancels, which the requeue waits for. Null only in tests that don't need it. */
     private val loneCancelBackfill: com.stash.core.data.db.LoneCancelBackfill? = null,
+    /** "Play my own files first": a song the listener has a file of is not requeued. Null in tests that don't need it. */
+    private val ownFiles: OwnFiles? = null,
 ) {
     companion object {
         const val TOTAL_STEPS = 5
@@ -152,9 +154,14 @@ class LibraryReconciliationUseCase @Inject constructor(
         // sync links that copy instead and leaves the song unqueued, and this requeue would
         // otherwise file it again in the same pass. Read after the disk check and the adoption
         // above, so a copy whose file is gone doesn't count and the song is queued as before.
-        val copies = if (unqueued.isEmpty()) emptyMap() else trackDao.libraryCopiesOf(trackDao.getByIds(unqueued))
+        val unqueuedSongs = if (unqueued.isEmpty()) emptyList() else trackDao.getByIds(unqueued)
+        val copies = if (unqueuedSongs.isEmpty()) emptyMap() else trackDao.libraryCopiesOf(unqueuedSongs)
         if (copies.isNotEmpty()) linkCopies(copies)
-        val unqueuedTrackIds = unqueued.filterNot { it in copies }
+        // Nor one that plays from the listener's own file. It is queued by the next sync once that ends (the switch
+        // goes off, the file goes).
+        val own = if (unqueuedSongs.isEmpty()) null else ownFiles?.current()
+        val withOwnFile = own?.let { files -> unqueuedSongs.filter { files.standInFor(it) != null }.mapTo(HashSet()) { it.id } }.orEmpty()
+        val unqueuedTrackIds = unqueued.filterNot { it in copies || it in withOwnFile }
         // A song Clear queue cancelled before this sync comes back here (it only stopped that
         // attempt). queueSongs checks each song again, drops its cancelled row (History doesn't
         // list it as cancelled while it downloads) and keeps a tap's ask, in one transaction. A

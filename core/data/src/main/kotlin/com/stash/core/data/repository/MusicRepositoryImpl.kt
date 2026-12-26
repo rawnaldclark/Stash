@@ -94,6 +94,8 @@ class MusicRepositoryImpl @Inject constructor(
      * orphan sweep waits for. Null only in tests that don't need it.
      */
     private val ownDownloadsBackfill: com.stash.core.data.db.OwnDownloadsBackfill? = null,
+    /** "Play my own files first": a song with an own file is on the phone, and no download fetches it. Null in tests that don't need it. */
+    private val ownFiles: com.stash.core.data.library.OwnFiles? = null,
 ) : MusicRepository {
 
     // ── Deletion event plumbing ─────────────────────────────────────────
@@ -538,9 +540,12 @@ class MusicRepositoryImpl @Inject constructor(
     }
 
     override fun getShownTracksByPlaylist(playlistId: Long): Flow<List<Track>> =
-        combine(getSongsByPlaylist(playlistId), streamingPreference.enabled) { tracks, streamOnly ->
-            if (streamOnly) tracks else tracks.filter { it.isDownloaded }
-        }
+        combine(getSongsByPlaylist(playlistId), streamingPreference.enabled, ownFileIndex()) { tracks, streamOnly, own ->
+            if (streamOnly) tracks else tracks.filter { it.isDownloaded || own.standInFor(it) != null }
+        }.let { shown -> if (ownFiles == null) shown else shown.flowOn(Dispatchers.Default) }
+
+    private fun ownFileIndex(): Flow<com.stash.core.data.library.OwnFileIndex> =
+        ownFiles?.index ?: kotlinx.coroutines.flow.flowOf(com.stash.core.data.library.OwnFileIndex.NONE)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun getAllPlaylists(): Flow<List<Playlist>> =
@@ -1109,13 +1114,17 @@ class MusicRepositoryImpl @Inject constructor(
      * copy is linked where the song sits, as the sync links its own (DiffWorker), unless it is a
      * member already or one the user took out (never brought back). The song's own row stays.
      *
+     * With "Play my own files first" on, a song the listener has a file of is left out as well: that file plays. A
+     * Download on the song itself still fetches it.
+     *
      * Waits for the one-time pass over old cancels first ([com.stash.core.data.db.LoneCancelBackfill.ensureRan]):
      * queueing drops a song's unmarked cancel, so a lone one it hadn't marked yet would be lost.
      */
     private suspend fun planDownloads(playlistId: Long, runningSync: Long?): DownloadPlan {
         loneCancelBackfill?.ensureRan()
+        val own = ownFiles?.current()
         val candidates = trackDao.getByPlaylist(playlistId, includeStreamable = true).first()
-            .filter { !it.isDownloaded && !it.matchDismissed && !it.soundCloudPreview }
+            .filter { !it.isDownloaded && !it.matchDismissed && !it.soundCloudPreview && own?.standInFor(it) == null }
         val leave = downloadQueueDao.songsToLeaveAlone(candidates.map { it.id }, runningSync)
         val open = candidates.filter { it.id !in leave }
         if (open.isEmpty()) return DownloadPlan(emptyList(), emptyList())

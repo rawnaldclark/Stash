@@ -218,6 +218,8 @@ class DiffWorker @AssistedInject constructor(
     private val soundCloudAccounts: com.stash.core.auth.soundcloud.SoundCloudAccountManager? = null,
     /** Whether Spotify Liked Songs were fetched in full: like mirroring reads "not liked there" only from such a fetch. */
     private val likedSongsFetch: com.stash.core.data.social.SpotifyLikedSongsFetch? = null,
+    /** "Play my own files first": a new song the listener has a file of is not downloaded. */
+    private val ownFiles: com.stash.core.data.library.OwnFiles? = null,
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
@@ -235,6 +237,12 @@ class DiffWorker @AssistedInject constructor(
         private const val NEW_TRACKS_NAMED = 3
         private const val NEVER_MATCH_SENTINEL = "\u0000__stash_never_match__"
     }
+
+    private var ownFileIndexOnce: com.stash.core.data.library.OwnFileIndex? = null
+
+    /** The listener's own files, read once for the whole sync. */
+    private suspend fun ownFileIndex(): com.stash.core.data.library.OwnFileIndex? =
+        ownFileIndexOnce ?: ownFiles?.current()?.also { ownFileIndexOnce = it }
 
     /**
      * Mutable identity state for one playlist batch. Newly discovered tracks
@@ -1058,6 +1066,7 @@ class DiffWorker @AssistedInject constructor(
         // users playlists and Spotify mixes that I don't need"). The protection
         // is now the switch — discovered mixes start off — not the type.
         var linkedCopies = 0
+        var ownFileSongs = 0
         // Copies of new songs already on the phone, by copy id: written after [crossRefsToInsert]
         // and insert-if-absent, so they never move or revive a link that is already there.
         val copyLinks = linkedMapOf<Long, PlaylistTrackCrossRef>()
@@ -1076,8 +1085,13 @@ class DiffWorker @AssistedInject constructor(
             )
             val firstPositionOf = newOccurrences.groupBy({ it.first }, { it.second.position })
                 .mapValues { (_, positions) -> positions.min() }
+            val own = if (newTracks.isEmpty()) null else ownFileIndex()
             for (batchTrack in newTracks) {
                 if (batchTrack.entity.soundCloudPreview) continue // A preview is never queued for download.
+                if (own?.standInFor(batchTrack.entity) != null) {
+                    ownFileSongs++
+                    continue
+                }
                 val trackId = checkNotNull(batchTrack.persistedId)
                 val copy = copies[trackId]
                 if (copy != null) {
@@ -1195,7 +1209,7 @@ class DiffWorker @AssistedInject constructor(
                 TAG,
                 "Playlist '${playlistSnapshot.playlistName}' (id=${localPlaylist.id}): " +
                     "$newTrackCount new track(s), streamingMode=$streamingMode, " +
-                    "downloadsQueued=${downloadEntries.size}, alreadyOnPhone=$linkedCopies",
+                    "downloadsQueued=${downloadEntries.size}, alreadyOnPhone=$linkedCopies, ownFiles=$ownFileSongs",
             )
         }
 

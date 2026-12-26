@@ -103,6 +103,8 @@ class StashMediaSourceFactory(
     private val onSlotOpened: ((slot: android.net.Uri, stream: StreamUrl?) -> Unit)? = null,
     /** Called before a song is looked up: waits while another app is to play it ([PlayingSongClock.leaveTo]). Null: none does. */
     private val beforeResolve: (suspend (com.stash.core.data.db.entity.TrackEntity) -> Unit)? = null,
+    /** "Play my own files first": the listener's own file plays in place of a stream. Null in tests that don't ask. */
+    private val ownFiles: com.stash.core.data.library.OwnFiles? = null,
 ) : MediaSource.Factory {
 
     private val resolver = resolver
@@ -157,7 +159,7 @@ class StashMediaSourceFactory(
                 cloudDelegate = cloudDataSourceFactory?.let { { cloudSourceFactory.createDataSource() } },
                 cloudCopies = cloudCopies,
                 // A song whose download finished after it was queued plays its file.
-                downloadedFile = { row -> row.usableDownload(context) },
+                downloadedFile = { row -> row.usableFile(context, ownFiles) },
                 localDelegate = { localDataSourceFactory.createDataSource() },
                 streamAllowed = streamAllowed,
                 addonDelegate = addonSourceFactory?.let { f -> { f.createDataSource() } },
@@ -231,7 +233,7 @@ class StashMediaSourceFactory(
     internal suspend fun resolveForSource(trackId: Long, uri: android.net.Uri): StreamUrl? {
         if (isRowOverride(uri)) return placeholderEntity(trackDao, trackId, uri)?.let { resolveServable(it) }
         val row = trackDao.getById(trackId)
-        if (row?.usableDownload(context) != null) return null
+        if (row?.usableFile(context, ownFiles) != null) return null
         val cached = urlCache.get(trackId)?.takeIf {
             !it.forThisPlayOnly &&
                 ((row?.soundCloudId == null && row?.source != com.stash.core.model.MusicSource.SOUNDCLOUD) || it.origin == "soundcloud")
@@ -361,7 +363,7 @@ class StashMediaSourceFactory(
                 val resolved = kotlinx.coroutines.withContext(resolveScope.coroutineContext) { resolveForSource(trackId, uri) }
                 if (resolved == null) {
                     // A downloaded file plays as itself. Otherwise nothing answered.
-                    if (trackDao.getById(trackId)?.usableDownload(context) != null) return null
+                    if (trackDao.getById(trackId)?.usableFile(context, ownFiles) != null) return null
                     throw java.io.IOException("stream resolve failed for track $trackId")
                 }
                 if (!resolved.isDash) return null

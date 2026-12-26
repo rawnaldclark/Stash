@@ -51,6 +51,8 @@ internal fun trackQualityText(track: Track): String? {
         when (track.streamOrigin) {
             "jiosaavn" -> add("via JioSaavn")
             "youtube" -> add("via YT")
+            // "Play my own files first": this is the listener's file, not a stream.
+            com.stash.core.data.library.OwnFiles.ORIGIN -> add("your own file")
         }
     }.joinToString(" · ")
 }
