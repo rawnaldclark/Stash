@@ -168,6 +168,10 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var cloudUploads: com.stash.data.cloud.upload.CloudUploads
 
+    /** Automatic backups to a folder the listener picked: off until they turn them on. */
+    @Inject
+    lateinit var autoBackups: com.stash.core.data.backup.AutoBackups
+
     @Inject
     lateinit var losslessSourcePreferences: com.stash.data.download.lossless.LosslessSourcePreferences
 
@@ -717,6 +721,7 @@ class StashApplication : Application(), Configuration.Provider {
             // Your record's taste once a day (nothing without an import): the mixes follow the newest plays
             com.stash.feature.record.taste.RecordTasteWorker.schedule(this@StashApplication)
             com.stash.data.lyrics.worker.SpicyLyricsExpiryWorker.schedulePeriodic(this@StashApplication)
+            autoBackups.ensureScheduled()
         }
         // Auto-sync used to be one delayed chain that nothing re-armed, so an
         // upgrading user with it on has no daily trigger yet. KEEP leaves an

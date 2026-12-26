@@ -131,6 +131,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_storage_move_library_title), SettingsPage.LIBRARY, listOf("sd card", "external", "move library"), key = SettingsKey.MOVE_LIBRARY),
         SettingsSearchEntry(s(R.string.settings_storage_reorganize_title), SettingsPage.LIBRARY, listOf("organize", "folders"), key = SettingsKey.REORGANIZE),
         SettingsSearchEntry(s(R.string.settings_storage_backup_title), SettingsPage.LIBRARY, listOf("restore", "export", "import"), key = SettingsKey.BACKUP),
+        SettingsSearchEntry(s(R.string.settings_auto_backup_title), SettingsPage.LIBRARY, listOf("schedule", "scheduled", "every day", "daily", "weekly", "folder", "restore"), key = SettingsKey.AUTO_BACKUP),
         SettingsSearchEntry(s(R.string.settings_send_computer_title), SettingsPage.LIBRARY, listOf("transfer", "usb", "pc", "desktop", "copy", "file transfer", "stash for desktop"), key = SettingsKey.SEND_TO_COMPUTER),
         SettingsSearchEntry(s(R.string.settings_download_recommendations_title), SettingsPage.LIBRARY, listOf("run recommendations when", "wifi", "charging", "any network", "downloads"), key = SettingsKey.DOWNLOAD_RECOMMENDATIONS),
         SettingsSearchEntry(s(R.string.settings_stash_mixes_title), SettingsPage.LIBRARY, listOf("daily discover", "deep cuts", "first listen"), key = SettingsKey.STASH_MIXES),

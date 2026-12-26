@@ -809,6 +809,22 @@
     <string name="settings_storage_backup_subtitle">Settings and library in one file</string>
     <string name="settings_storage_export_backup_button">Export backup</string>
     <string name="settings_storage_import_backup_button">Import backup</string>
+    <!-- Automatic backups: "Export backup"'s file for "Everything", saved on a schedule to a folder the listener picks -->
+    <string name="settings_auto_backup_title">Automatic backups</string>
+    <string name="settings_auto_backup_off">Off</string>
+    <string name="settings_auto_backup_every_day">Every day</string>
+    <string name="settings_auto_backup_every_week">Every week</string>
+    <string name="settings_auto_backup_off_subtitle">Save one on a schedule, to a folder you pick</string>
+    <string name="settings_auto_backup_first_subtitle">The first one is on its way</string>
+    <!-- %1$s is when, in the phone's own words: "3 hours ago, 3:12 AM", "Dec 26, 3:12 AM" -->
+    <string name="settings_auto_backup_saved_subtitle">Last saved: %1$s</string>
+    <string name="settings_auto_backup_folder_gone_subtitle">Stash can\'t open the folder. Pick it again below.</string>
+    <string name="settings_auto_backup_not_saved_subtitle">The last one didn\'t save. Check that there\'s space in the folder.</string>
+    <string name="settings_auto_backup_folder_title">Backup folder</string>
+    <string name="settings_auto_backup_folder_none">Pick a folder</string>
+    <string name="settings_auto_backup_no_picker">This phone has no folder picker.</string>
+    <!-- Under the choices. %1$d is how many backups stay (7). -->
+    <string name="settings_auto_backup_footer">Each backup holds your library and settings, not your downloaded songs or your sign-ins. The newest %1$d stay in the folder.</string>
 
     <string name="settings_storage_total_tracks_label">Total tracks</string>
     <plurals name="settings_storage_tracks">

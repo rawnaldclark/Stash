@@ -15,6 +15,7 @@
     The songs still owed a catalogue lookup (owed_tag_lookups) are track ids of this phone's library, so they stay too, and so
     are the likes on their way to Spotify, YouTube Music and Last.fm (like_mirror), the queue that was playing last
     (playback_state) and the newest song whose cover was looked for (art_backfill_schedule).
+    The automatic backups' folder (auto_backup) can be written to by this install alone: a new phone picks one again.
     Mornye extensions (their packages, what they sealed and the Keystore-sealed key, all in no_backup/mornye and
     no_backup/mornye.key) are logins too and stay on this phone: a new phone installs them again.
     And the three that were already left out of the app's own backup but not of this one: the Community key
@@ -48,6 +49,7 @@
         <exclude domain="file" path="datastore/like_mirror.preferences_pb" />
         <exclude domain="file" path="datastore/playback_state.preferences_pb" />
         <exclude domain="file" path="datastore/art_backfill_schedule.preferences_pb" />
+        <exclude domain="file" path="datastore/auto_backup.preferences_pb" />
         <exclude domain="file" path="datastore/community_preference.preferences_pb" />
         <exclude domain="file" path="datastore/supporter.preferences_pb" />
         <exclude domain="file" path="datastore/download_queue_state.preferences_pb" />
@@ -79,6 +81,7 @@
         <exclude domain="file" path="datastore/like_mirror.preferences_pb" />
         <exclude domain="file" path="datastore/playback_state.preferences_pb" />
         <exclude domain="file" path="datastore/art_backfill_schedule.preferences_pb" />
+        <exclude domain="file" path="datastore/auto_backup.preferences_pb" />
         <exclude domain="file" path="datastore/community_preference.preferences_pb" />
         <exclude domain="file" path="datastore/supporter.preferences_pb" />
         <exclude domain="file" path="datastore/download_queue_state.preferences_pb" />
