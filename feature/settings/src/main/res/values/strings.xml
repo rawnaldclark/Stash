@@ -371,6 +371,15 @@
     <string name="settings_listenbrainz_validating">Checking your token…</string>
     <string name="settings_listenbrainz_connected">Connected</string>
     <string name="settings_listenbrainz_now_playing_title">Show what you\'re playing now</string>
+    <string name="settings_listenbrainz_weekly_jams">Weekly Jams</string>
+    <string name="settings_listenbrainz_weekly_exploration">Weekly Exploration</string>
+    <string name="settings_listenbrainz_daily_jams">Daily Jams</string>
+    <string name="settings_listenbrainz_playlist">ListenBrainz playlist</string>
+    <string name="settings_listenbrainz_weekly_open">Open</string>
+    <string name="settings_listenbrainz_weekly_loading">Looking for your weekly playlists…</string>
+    <string name="settings_listenbrainz_weekly_none_yet">ListenBrainz makes Weekly Jams and Weekly Exploration once it has about a week of your listens.</string>
+    <string name="settings_listenbrainz_weekly_unavailable">Couldn\'t load your weekly playlists.</string>
+    <string name="settings_listenbrainz_weekly_retry">Try again</string>
 
     <!-- Settings > Common / Reusable components -->
     <string name="settings_back">Back</string>
@@ -464,6 +473,7 @@
     <string name="settings_home_show_liked_title">Show Liked Songs on Home</string>
     <string name="settings_home_show_liked_subtitle">Your Stash, Spotify and YouTube likes as one card in Your playlists</string>
     <string name="settings_home_section_discover">Daily Discover &amp; your mixes</string>
+    <string name="settings_home_section_discover_desc">Press and hold one of its cards on Home to put them in your order.</string>
     <string name="settings_home_section_your_playlists">Your playlists</string>
     <string name="settings_home_section_new_releases">New Releases</string>
     <string name="settings_home_section_qobuz_playlists">Qobuz Playlists</string>
@@ -523,6 +533,7 @@
     <string name="settings_hires_output_title">Hi-Res output</string>
     <string name="settings_hires_value_match_rate">Match DAC</string>
     <string name="settings_hires_value_bit_perfect">Bit-perfect</string>
+    <string name="settings_hires_value_exclusive">USB driver</string>
     <string name="settings_lossless_tier_max_short">Max</string>
     <string name="settings_lossless_tier_hires_short">Hi-Res</string>
     <string name="settings_lossless_tier_cd_short">CD</string>
@@ -561,10 +572,16 @@
     <string name="settings_hires_mode_standard">Standard</string>
     <string name="settings_hires_mode_standard_desc">Android\'s mixer, usually 48 kHz. What every app gets.</string>
     <string name="settings_hires_mode_match_rate">Match USB DAC to each song</string>
-    <string name="settings_hires_mode_match_rate_desc">Your DAC switches to each song\'s sample rate when it offers that rate. If it doesn\'t, Android resamples the song, and Signal Path says so.</string>
+    <string name="settings_hires_mode_match_rate_desc">Your DAC switches to each song\'s sample rate when your phone offers that rate for it. Some phones leave out rates a DAC has; Android then resamples the song, and Signal Path says so.</string>
     <string name="settings_hires_needs_android_14">Needs Android 14 or newer.</string>
     <string name="settings_hires_mode_bit_perfect">Bit-perfect USB</string>
-    <string name="settings_hires_mode_bit_perfect_desc">Untouched audio when your DAC offers the song\'s rate. EQ, normalization and crossfade turn off; your DAC sets the volume.</string>
+    <string name="settings_hires_mode_bit_perfect_desc">Untouched audio when your phone offers bit-perfect at the song\'s rate for your DAC. EQ, normalization and crossfade turn off; your DAC sets the volume.</string>
+    <string name="settings_hires_mode_exclusive">Stash USB driver</string>
+    <string name="settings_hires_mode_exclusive_desc">Stash plays to your DAC itself, at each song\'s own sample rate, whatever your phone offers. EQ keeps working and the volume keys set the DAC\'s volume. Crossfade is off, and other apps can\'t use the DAC meanwhile.</string>
+    <string name="settings_hires_exclusive_unavailable">Not available on this phone.</string>
+    <string name="settings_hires_exclusive_dialog_title">Your DAC will start quiet</string>
+    <string name="settings_hires_exclusive_dialog_body">The first song on a DAC starts very quiet. Turn it up with the volume keys while it plays; Stash remembers the level for each DAC.\n\nWhen you play a song after plugging your DAC in, Android asks whether Stash may use it: tap OK.\n\nHalf a minute after you pause, other apps can use the DAC again.</string>
+    <string name="settings_hires_exclusive_confirm">Turn it on</string>
     <string name="settings_hires_footer_note">For USB DACs and USB-C dongles. Bluetooth, the speaker and the headphone jack always go through Android\'s mixer.</string>
     <string name="settings_hires_bit_perfect_dialog_title">Turn your DAC down first</string>
     <string name="settings_hires_bit_perfect_dialog_body">In bit-perfect mode Android doesn\'t touch the volume: your DAC sets it. If your DAC has no volume control of its own, the phone\'s volume keys may stop working and music can play at full level.\n\nTurn the volume down before you press play. EQ, normalization and crossfade are bypassed while bit-perfect is active.</string>
@@ -622,6 +639,8 @@
     <string name="settings_lossless_routing_header">ROUTING</string>
     <string name="settings_lossless_routing_footer">Lossless comes from the sources above. Misses try JioSaavn before falling back to YouTube, shown as \"via YT\" while it plays.</string>
     <string name="settings_sources_check_again">Check again</string>
+    <!-- Under the routing rows on Lossless sources: opens Settings › Add-ons at its Play order, where the rows are dragged. -->
+    <string name="settings_lossless_routing_change_order">Change order</string>
     <string name="settings_sources_checking">Checking…</string>
     <string name="source_state_ready">Ready</string>
     <string name="source_state_off">Off</string>
@@ -671,6 +690,15 @@
         <item quantity="other">%d sec</item>
     </plurals>
     <string name="settings_playing_section">Playing</string>
+    <string name="settings_other_apps_section">Other apps</string>
+    <string name="settings_other_app_sound_title">When another app plays sound</string>
+    <string name="settings_other_app_sound_desc">Directions and message tones. Calls always pause the music.</string>
+    <string name="settings_other_app_sound_lower">Lower Stash</string>
+    <string name="settings_other_app_sound_lower_desc">Music gets quieter until the other sound ends.</string>
+    <string name="settings_other_app_sound_pause">Pause Stash</string>
+    <string name="settings_other_app_sound_pause_desc">Music pauses and comes back when the other sound ends.</string>
+    <string name="settings_other_app_sound_keep">Keep playing</string>
+    <string name="settings_other_app_sound_keep_desc">Music stays at full volume and the other sound plays over it.</string>
     <string name="settings_headphones_section">Headphones</string>
     <string name="settings_headphone_resume_on_reconnect_title">Resume when headphones reconnect</string>
     <string name="settings_headphone_resume_on_reconnect_desc">If unplugging paused the music, it picks up again when they\'re back within a few minutes.</string>
@@ -725,6 +753,9 @@
     <string name="settings_stash_mixes_title">Stash Mixes (beta)</string>
     <string name="settings_stash_mixes_subtitle_enabled">Daily Discover, Deep Cuts and First Listen refresh on their own</string>
     <string name="settings_stash_mixes_subtitle_disabled">Mixes hidden; no background discovery</string>
+    <string name="settings_stash_bot_title">Stash Bot</string>
+    <string name="settings_stash_bot_subtitle_on">Makes playlists with AI, from a summary of your listening that it sends when you ask for one</string>
+    <string name="settings_stash_bot_subtitle_off">Off, and it sends nothing. The playlists it made still play</string>
     <string name="settings_qobuz_discovery_title">Qobuz discovery on Home</string>
     <string name="settings_qobuz_discovery_subtitle_enabled">New Releases, Qobuz Playlists and Top Albums on Home</string>
     <string name="settings_qobuz_discovery_subtitle_disabled">Home shows only your mixes and music</string>
@@ -2032,4 +2063,27 @@
     <string name="account_problem_old_key">This phone has the key from before you signed out everywhere. Sign in on it again first.</string>
     <string name="account_problem_everywhere_unfinished">Sign out everywhere hasn\'t finished. Run it again from this phone first.</string>
     <string name="account_problem_still_working">Still finishing the last try. Wait a moment, then try again.</string>
+    <!-- Audio & Quality: playing streams in the phone's own Tidal app -->
+    <string name="tidal_app_row">Play in your Tidal app</string>
+    <string name="tidal_app_row_on">On</string>
+    <string name="tidal_app_row_off">Streams play on your own Tidal plan</string>
+    <string name="tidal_app_title">Your Tidal,\nplayed from Stash</string>
+    <string name="tidal_app_title_on">You\'re set</string>
+    <string name="tidal_app_lead">Songs play in the Tidal app on this phone, on your own plan. Stash keeps the queue.</string>
+    <string name="tidal_app_lead_on">Songs you stream now play in your Tidal app. Downloads, and songs Tidal doesn\'t have, play in Stash as before.</string>
+    <string name="tidal_app_step_app">Tidal app</string>
+    <string name="tidal_app_step_app_found">Found on this phone. Make sure you\'re signed in there.</string>
+    <string name="tidal_app_step_app_missing">Not on this phone yet. You need a paid Tidal plan.</string>
+    <string name="tidal_app_step_control">Let Stash control Tidal</string>
+    <string name="tidal_app_step_control_line">Android calls this notification access, and warns that it can read your notifications. Stash only uses it to play, pause and skip in Tidal.</string>
+    <string name="tidal_app_step_control_done">Allowed</string>
+    <string name="tidal_app_get">Get Tidal</string>
+    <string name="tidal_app_allow">Allow control</string>
+    <string name="tidal_app_start">Start listening</string>
+    <string name="tidal_app_done">Done</string>
+    <string name="tidal_app_stop">Stop using my Tidal</string>
+    <string name="tidal_app_blocked">Is the switch greyed out? Tap it once. Then open App info, tap the ⋮ menu and Allow restricted settings. Come back and tap Allow control again.</string>
+    <string name="tidal_app_open_info">Open App info</string>
+    <string name="tidal_app_cd_done">Done</string>
+    <string name="tidal_app_cd_todo">Not done yet</string>
 </resources>

@@ -20,10 +20,11 @@ class SignalPathExplainerTest {
         reason: MixerDecision.Reason? = MixerDecision.Reason.MODE_STANDARD,
         mixerFormat: SampleFormat? = null,
         miss: BitPerfectMiss? = null,
+        offered: List<Int> = emptyList(),
     ) = OutputPathState(
         sampleRate = rate, channelCount = 2, decodedFormat = SampleFormat.FLOAT, trackFormat = track,
         mixer = mixer, mixerSampleRate = mixerRate, mixerFormat = mixerFormat, device = device, mode = mode,
-        bitPerfectMiss = miss, sharedReason = reason,
+        bitPerfectMiss = miss, sharedReason = reason, offeredRates = offered,
     )
 
     /** Match mode on a USB DAC at the source's own rate. */
@@ -91,6 +92,33 @@ class SignalPathExplainerTest {
         // The sheet is the only place resampling is told (the quality line carries no badge for it).
         assertThat(android.detail).startsWith("Resampled to 48 kHz")
         assertThat(android.detail).contains("turn on Hi-Res USB output")
+    }
+
+    @Test fun `a rate the phone leaves out is the phone's doing, never the DAC's`() {
+        val cd = SourceFormat("FLAC", lossless = true, sampleRate = 44_100, bitsPerSample = 16, channelCount = 2)
+        fun android(o: OutputPathState) =
+            SignalPathExplainer.explain(cd, o, dspActive = false)!!.stages.first { it.title == "Android" }.detail
+
+        val cut = out(
+            rate = 44_100, mode = HiResOutputMode.BIT_PERFECT, reason = MixerDecision.Reason.RATE_NOT_OFFERED,
+            offered = listOf(48_000, 88_200, 96_000),
+        )
+        assertThat(android(cut)).isEqualTo(
+            "Resampled to 48 kHz (this phone doesn't offer 44.1 kHz for this DAC; it offers 48, 88.2, 96 kHz)",
+        )
+        assertThat(android(cut)).doesNotContain("your DAC doesn't")
+
+        val nothing = out(rate = 44_100, mode = HiResOutputMode.BIT_PERFECT, reason = MixerDecision.Reason.NOTHING_OFFERED)
+        assertThat(android(nothing))
+            .isEqualTo("Resampled to 48 kHz (this phone gives apps no control of the DAC's sample rate)")
+
+        val refused = out(rate = 44_100, mode = HiResOutputMode.BIT_PERFECT, reason = MixerDecision.Reason.REJECTED)
+        assertThat(android(refused)).isEqualTo("Resampled to 48 kHz (Android refused 44.1 kHz on this DAC)")
+
+        val onlyBitPerfect = out(rate = 44_100, mode = HiResOutputMode.MATCH_RATE, reason = MixerDecision.Reason.BIT_PERFECT_ONLY_AT_RATE)
+        assertThat(android(onlyBitPerfect)).isEqualTo(
+            "Resampled to 48 kHz (at 44.1 kHz this phone offers only bit-perfect, which this song can't have right now)",
+        )
     }
 
     @Test fun `matched USB mixer with a hi-res source is hi-res, not resampled`() {
@@ -267,5 +295,55 @@ class SignalPathExplainerTest {
         assertThat(SignalPathExplainer.explain(flac1644, out(rate = 44_100, mixerRate = 48_000, device = wired), false)!!.bluetooth).isNull()
         assertThat(SignalPathExplainer.explain(flac1644, out(rate = 44_100, mixerRate = null, device = headphones), false)!!.bluetooth).isNull()
         assertThat(SignalPathExplainer.explain(flac1644, out(rate = 44_100, mixerRate = 48_000, device = null), false)!!.bluetooth).isNull()
+    }
+
+    /** Stash's own USB driver at the source's rate. */
+    private fun driver(rate: Int = 44_100, format: SampleFormat = SampleFormat.INT24) = out(
+        rate = rate, mixer = MixerPath.EXCLUSIVE, mixerRate = rate, track = format, mixerFormat = format,
+        mode = HiResOutputMode.EXCLUSIVE, reason = null,
+    )
+
+    private fun SignalVerdict.stage(title: String) = stages.first { it.title == title }
+
+    @Test fun `Stash's own driver takes Android's place in the path`() {
+        val v = SignalPathExplainer.explain(flac1644, driver(), false, untouched = true)!!
+        assertThat(v.stages.map { it.title }).containsExactly("Source", "Stash", "Output", "Stash USB driver", "USB DAC").inOrder()
+        assertThat(v.stage("Stash USB driver")).isEqualTo(SignalStage("Stash USB driver", "44.1 kHz / 24-bit, past Android's mixer", true))
+        assertThat(v.quality).isEqualTo(SignalQuality.BIT_PERFECT)
+    }
+
+    @Test fun `a volume Stash sets is not called bit-perfect`() {
+        val v = SignalPathExplainer.explain(flac1644, driver(), false, untouched = false)!!
+        assertThat(v.stage("Stash USB driver").detail).endsWith("past Android's mixer · volume set by Stash")
+        assertThat(v.quality).isEqualTo(SignalQuality.LOSSLESS)
+        assertThat(v.headline).isEqualTo("Lossless, not resampled")
+    }
+
+    @Test fun `the EQ on Stash's own driver is said as anywhere else`() {
+        val v = SignalPathExplainer.explain(flac1644, driver(), dspActive = true, untouched = true)!!
+        assertThat(v.stage("Stash").detail).isEqualTo("EQ / normalization in 32-bit float (no truncation)")
+        assertThat(v.quality).isEqualTo(SignalQuality.ENHANCED)
+    }
+
+    @Test fun `a 24-bit song on a 16-bit DAC is not bit-perfect on Stash's own driver`() {
+        val v = SignalPathExplainer.explain(flac2496, driver(96_000, SampleFormat.INT16), false, untouched = true)!!
+        assertThat(v.stage("Stash USB driver").detail).isEqualTo("96 kHz / 16-bit (your DAC's maximum), past Android's mixer")
+        assertThat(v.stage("Stash USB driver").ok).isFalse()
+        assertThat(v.quality).isEqualTo(SignalQuality.LOSSLESS)
+    }
+
+    @Test fun `why Stash's own driver isn't playing is said in place of the phone's reason`() {
+        fun detail(miss: com.stash.core.media.output.usb.ExclusiveMiss) = SignalPathExplainer.explain(
+            flac1644,
+            out(rate = 44_100, mode = HiResOutputMode.EXCLUSIVE, reason = MixerDecision.Reason.RATE_NOT_OFFERED).copy(exclusiveMiss = miss),
+            false,
+        )!!.stage("Android").detail
+        assertThat(detail(com.stash.core.media.output.usb.ExclusiveMiss.RATE_NOT_ON_DAC))
+            .isEqualTo("Resampled to 48 kHz (your DAC has no 44.1 kHz)")
+        assertThat(detail(com.stash.core.media.output.usb.ExclusiveMiss.NOT_ALLOWED)).contains("tap OK when Android asks")
+        assertThat(detail(com.stash.core.media.output.usb.ExclusiveMiss.MICROPHONE_OFF)).contains("while microphone access is off")
+        val matched = matched(44_100, SampleFormat.INT24).copy(exclusiveMiss = com.stash.core.media.output.usb.ExclusiveMiss.SPEED)
+        assertThat(SignalPathExplainer.explain(flac1644, matched, false)!!.stage("Android").detail)
+            .isEqualTo("Matched to 44.1 kHz / 24-bit, not resampled (Stash's USB driver needs 1x speed)")
     }
 }

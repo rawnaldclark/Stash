@@ -29,12 +29,13 @@ class CastMediaServerTest {
 
     private class Response(val status: Int, val headers: Map<String, String>, val body: ByteArray)
 
-    private fun request(url: String, method: String = "GET", range: String? = null): Response {
+    private fun request(url: String, method: String = "GET", range: String? = null, dlna: Boolean = false): Response {
         val parsed = Uri.parse(url)
         Socket(parsed.host, parsed.port).use { socket ->
             val head = buildString {
                 append("$method ${parsed.path} HTTP/1.1\r\nHost: ${parsed.host}\r\n")
                 range?.let { append("Range: $it\r\n") }
+                if (dlna) append("getcontentFeatures.dlna.org: 1\r\n")
                 append("\r\n")
             }
             socket.getOutputStream().write(head.toByteArray())
@@ -59,6 +60,19 @@ class CastMediaServerTest {
         assertThat(response.headers["content-type"]).isEqualTo("audio/flac")
         assertThat(response.headers["content-length"]).isEqualTo(song.size.toString())
         assertThat(response.body).isEqualTo(song)
+    }
+
+    @Test fun `a DLNA renderer can probe and range read the original FLAC bytes`() {
+        server.start()
+        val url = server.audioUrl(Uri.parse("content://music/10"), payload = null)!!
+        val get = request(url, range = "bytes=0-4095", dlna = true)
+        assertThat(get.headers["transfermode.dlna.org"]).isEqualTo("Streaming")
+        assertThat(get.headers["content-type"]).isEqualTo("audio/flac")
+        assertThat(get.body).isEqualTo(song.copyOfRange(0, 4096))
+        val head = request(url, method = "HEAD", dlna = true)
+        assertThat(head.headers["contentfeatures.dlna.org"]).isEqualTo("DLNA.ORG_OP=01;DLNA.ORG_CI=0")
+        assertThat(head.body).isEmpty()
+        assertThat(request(url, method = "HEAD").headers).doesNotContainKey("contentfeatures.dlna.org")
     }
 
     @Test fun `answers range requests, which is how the speaker seeks`() {

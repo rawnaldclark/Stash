@@ -23,7 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -123,7 +123,7 @@ private fun GoLiveSheet(form: GoLiveViewModel.Step.Form, onSubmit: (name: String
     val canGo = name.isNotBlank() && !form.sending
     // The app's sheet ground (as the Listen Together sheet), and its bars follow it: no white strip in dark.
     val ground = com.stash.core.ui.theme.StashTheme.extendedColors.elevatedSurface
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = ground,

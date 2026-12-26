@@ -44,6 +44,40 @@ jobs:
         working-directory: core/mornye/rust
         run: cargo test --locked -j 2
 
+  # Stash's own USB audio driver (core/usbaudio): the driver core against an in-memory DAC and the descriptors of
+  # real DACs (rust/), and the session, trace and report of the JNI library (jni/). No phone and no NDK: both crates
+  # test on the runner, and on Linux the core also checks its usbfs structure sizes and ioctl numbers.
+  usbaudio-rust:
+    name: USB audio Rust tests
+    if: >-
+      github.event_name != 'push' ||
+      github.ref == 'refs/heads/master' ||
+      contains(github.event.head_commit.message, '[do test]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@1.100.0
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            core/usbaudio/rust
+            core/usbaudio/jni
+
+      - name: Test the driver core
+        working-directory: core/usbaudio/rust
+        run: cargo test --locked
+
+      - name: Test the JNI library's session, trace and report
+        working-directory: core/usbaudio/jni
+        run: cargo test --locked
+
   # Compiles the unit-test source set of EVERY module. This is the gate the
   # repo was missing: `unit-tests` below runs only :core:media, and
   # `assembleDebug` compiles main sources only — so a test that no longer
@@ -77,10 +111,8 @@ jobs:
       - name: Fix gradlew permission
         run: chmod +x gradlew
 
-      # Tuning's pitch engine is native code (core/media/src/main/cpp). The same NDK and CMake
-      # versions as core/media/build.gradle.kts pins: change them together.
       - name: Install NDK and CMake
-        run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+        uses: ./.github/actions/setup-ndk
 
       # `--continue` for the same reason as the unit-tests job: a compile error
       # in one module otherwise hides every other module's.
@@ -209,18 +241,27 @@ jobs:
       - name: Fix gradlew permission
         run: chmod +x gradlew
 
-      # Tuning's pitch engine is native code (core/media/src/main/cpp). The same NDK and CMake
-      # versions as core/media/build.gradle.kts pins: change them together.
       - name: Install NDK and CMake
-        run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+        uses: ./.github/actions/setup-ndk
 
       # Robolectric downloads its Android jars while the tests run, the second one after it has made Conscrypt the JVM's
       # security provider. When that is the JVM's first TLS connection it crashes ("unhandled field class ECFieldF2m")
       # and the module's tests fail. With the jars already in ~/.m2 it opens no connection. One jar per SDK level the
-      # tests use (26, 27, 33, 34), at the versions of Robolectric 4.13: change them together.
+      # tests use (26, 27, 33, 34), at the versions of Robolectric 4.13: change them together, the cache's key too.
+      # Kept from one run to the next: half a gigabyte for every run was more than Maven Central allows on a busy day (it
+      # answered 429, Robolectric's own download as well, and a good change showed red).
+      - name: Robolectric's Android jars, kept from an earlier run
+        id: kept-jars
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-4.13-i6-sdk-26-27-33-34
+
       # A stalled download is dropped after 15 s and retried. If it can't be done in 5 minutes the tests run anyway and
       # Robolectric fetches the jars itself, as before.
       - name: Download Robolectric's Android jars
+        id: download-jars
+        if: steps.kept-jars.outputs.cache-hit != 'true'
         timeout-minutes: 5
         continue-on-error: true
         run: |
@@ -234,6 +275,14 @@ jobs:
             echo "$(get --max-time 30 "$url.sha512" | cut -c1-128)  $RUNNER_TEMP/$jar" | sha512sum -c -
             mv "$RUNNER_TEMP/$jar" "$dir/$jar"
           done
+
+      # Only a whole set: `outcome` is what the download came to before continue-on-error.
+      - name: Keep them for the next run
+        if: steps.download-jars.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-4.13-i6-sdk-26-27-33-34
 
       - name: Run all unit tests
         run: ./gradlew testDebugUnitTest --continue --no-daemon
@@ -271,10 +320,8 @@ jobs:
       - name: Fix gradlew permission
         run: chmod +x gradlew
 
-      # Tuning's pitch engine is native code (core/media/src/main/cpp). The same NDK and CMake
-      # versions as core/media/build.gradle.kts pins: change them together.
       - name: Install NDK and CMake
-        run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+        uses: ./.github/actions/setup-ndk
 
       # Mornye extensions (core/mornye/rust): Rust + cargo-ndk + libclang. Any job that packages the app builds
       # libstash_mornye_jni.so, so it needs them (-Pstash.mornye=skip builds without).
@@ -339,10 +386,8 @@ jobs:
       - name: Fix gradlew permission
         run: chmod +x gradlew
 
-      # Tuning's pitch engine is native code (core/media/src/main/cpp). The same NDK and CMake
-      # versions as core/media/build.gradle.kts pins: change them together.
       - name: Install NDK and CMake
-        run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+        uses: ./.github/actions/setup-ndk
 
       # Mornye extensions (core/mornye/rust): Rust + cargo-ndk + libclang. Any job that packages the app builds
       # libstash_mornye_jni.so, so it needs them (-Pstash.mornye=skip builds without).
@@ -363,13 +408,13 @@ jobs:
               }' settings.gradle.kts
 
       # A 6 GB Gradle heap, as release.yml uses: building from cold on the runner with gradle.properties' 4 GB, R8
-      # ran for over 20 minutes without finishing. The runner has 16 GB.
+      # ran for over 20 minutes without finishing. The runner has 16 GB. The 512 MB for compiled code: gradle.properties.
       - name: Assemble release APK
         env:
           # A feature flag, not a secret. It is a BuildConfig constant, so with it off R8 would drop the Drive code
           # and shrink a different program than release.yml does.
           GOOGLE_DRIVE_ENABLED: 'true'
-        run: ./gradlew :app:assembleRelease -Pstash.mornye.abis=arm64-v8a,armeabi-v7a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+        run: ./gradlew :app:assembleRelease -Pstash.mornye.abis=arm64-v8a,armeabi-v7a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -XX:ReservedCodeCacheSize=512m -Dfile.encoding=UTF-8"
 
       - name: Report APK size
         run: |

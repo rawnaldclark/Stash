@@ -4,13 +4,16 @@ package com.stash.core.data.weblink.mirror
 
 import android.content.Context
 import android.util.AtomicFile
+import com.stash.core.data.db.LibrarySwaps
 import com.stash.core.data.weblink.handoff.HandoffWire
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.data.weblink.merge.Follow
+import com.stash.core.data.weblink.merge.LikeOrigins
 import com.stash.core.data.weblink.merge.LikeState
 import com.stash.core.model.weblink.Hlc
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.InputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import javax.inject.Inject
@@ -19,9 +22,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
@@ -31,6 +37,8 @@ import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 
 /** A wire song kept as the wire writes it, read back with the wire's reader. */
 object WireSongSerializer : KSerializer<WireSong> {
@@ -41,7 +49,24 @@ object WireSongSerializer : KSerializer<WireSong> {
 
     override fun deserialize(decoder: Decoder): WireSong {
         val e: JsonElement = (decoder as JsonDecoder).decodeJsonElement()
-        return HandoffWire.readSong(e) ?: WireSong("?", "?")
+        val song = HandoffWire.readSong(e) ?: WireSong("?", "?")
+        val seen = shared.get() ?: return song
+        return seen.getOrPut(song) { song }
+    }
+
+    private val shared = ThreadLocal<HashMap<WireSong, WireSong>>()
+
+    /**
+     * What [read] decodes holds each song once. A record names a mirrored playlist's songs in the view, in the base and in the
+     * bases before it: read back as songs of their own, a library of 700 playlists took most of an app's memory.
+     */
+    internal fun <T> sharing(read: () -> T): T {
+        shared.set(HashMap())
+        try {
+            return read()
+        } finally {
+            shared.remove()
+        }
     }
 }
 
@@ -53,6 +78,16 @@ object HlcSerializer : KSerializer<Hlc> {
 
     override fun deserialize(decoder: Decoder): Hlc =
         MirrorWire.readHlc((decoder as JsonDecoder).decodeJsonElement()) ?: Hlc(0, 0, "d_unknown0")
+}
+
+/** The services noted on a like ([BaseLike.listed]), read back as one of the few lists there are ([LikeOrigins.services]). */
+object ServicesSerializer : KSerializer<List<String>> {
+    private val names = ListSerializer(String.serializer())
+    override val descriptor: SerialDescriptor = names.descriptor
+
+    override fun serialize(encoder: Encoder, value: List<String>) = names.serialize(encoder, value)
+
+    override fun deserialize(decoder: Decoder): List<String> = LikeOrigins.services(names.deserialize(decoder))
 }
 
 @Serializable
@@ -113,9 +148,22 @@ data class SpaceView(
 
 // ---------------------------------------------------------------------------------------------- what this phone keeps
 
-/** A like this phone last agreed on with the space; [likedOn] as in [ViewLike]. */
+/**
+ * A like this phone last agreed on with the space; [likedOn] as in [ViewLike].
+ *
+ * [listed], only on a like: the services whose Liked Songs list on this phone has held the song. Those alone may this phone take back
+ * from it (sync-v1 §7.1 rule 7): a like its own list never had is another phone's word, however empty or half filled that list is.
+ * This phone's own note: it goes into no op, no view and no snapshot. Null: saved by a version before the note (up to 0.9.128); the
+ * next run notes it before it compares anything.
+ */
 @Serializable
-data class BaseLike(val s: WireSong, override val on: Boolean, override val at: Hlc, override val likedOn: List<String>? = null) : LikeState
+data class BaseLike(
+    val s: WireSong,
+    override val on: Boolean,
+    override val at: Hlc,
+    override val likedOn: List<String>? = null,
+    @Serializable(with = ServicesSerializer::class) val listed: List<String>? = null,
+) : LikeState
 
 /**
  * The plays base: this phone's own plays the space has. A play that started before [floor] counts as in the base (the newest
@@ -185,9 +233,13 @@ enum class FirstMergeChoice { COMBINE, THEIRS, MINE }
 @Serializable
 data class PendingMark(val kind: Kind, val since: Long)
 
-/** A mirrored playlist here: its local playlist and, for a copy of a followed shared mix, the follow it mirrors. */
+/**
+ * A mirrored playlist here: its local playlist and, for a copy of a followed shared mix, the follow it mirrors. [sent]: this phone
+ * sent a version of its own, so a copy of a list here is the listener's from then on, whoever changed it last (#1110). Also when it
+ * may have: one found here again at a first merge doesn't say.
+ */
 @Serializable
-data class MappedPl(val localId: Long, val follow: FollowRec? = null)
+data class MappedPl(val localId: Long, val follow: FollowRec? = null, val sent: Boolean = false)
 
 @Serializable
 data class ClockSample(val sent: Long, val received: Long, val serverTime: Long)
@@ -258,6 +310,14 @@ data class MirrorRecord(
      * defaults, new playlists, "same songs = one"), else it would go to every device again as a new playlist.
      */
     var deleting: Map<String, Long> = emptyMap(),
+    /**
+     * Mirror id → this phone's read-only playlist (one a service syncs here) that the space's plain playlist of that id is a copy
+     * of (#1110): a computer that took the phone's library holds the service's lists as plain playlists and sends them so. Its
+     * versions are never written here (that would be a second copy beside the service's list) and nothing of it is sent; on the
+     * other devices it stays as it is. Ends when the list here is gone or no longer synced, and once the settings name a
+     * computer's copies ([MirrorConfig.from]).
+     */
+    var shadowed: Map<String, Long> = emptyMap(),
     /** Unlikes held back because one run would remove too many (N7); the listener sends or keeps them. */
     var heldRemovals: Int = 0,
     var allowRemovals: Boolean = false,
@@ -288,10 +348,69 @@ data class MirrorRecord(
     var keptLikes: List<WireSong> = emptyList(),
 )
 
+/**
+ * What the screens and the diagnostics ask of a [MirrorRecord], read from the same file without its songs: those are passed
+ * over as the file is read, so opening Library costs little however much is mirrored.
+ */
+@Serializable
+data class MirrorSummary(
+    val v: Int = 1,
+    val spaceId: String,
+    val seen: Long = 0,
+    val snapUpto: Long = 0,
+    val snapEpoch: Int = 0,
+    val view: View = View(),
+    val configJson: String? = null,
+    val joined: Map<Kind, Long> = emptyMap(),
+    val basePlaylists: Map<String, Pl> = emptyMap(),
+    val question: LikesQuestion? = null,
+    val waiting: Boolean = false,
+    val account: Boolean = false,
+    val map: Map<String, MappedPl> = emptyMap(),
+    val gaps: List<Long> = emptyList(),
+    val heldRemovals: Int = 0,
+    val heldExternal: Int = 0,
+    val lastRunAt: Long = 0,
+    val lastResult: String? = null,
+    val lastPushAt: Long = 0,
+) {
+    @Serializable data class View(val likes: List<Like> = emptyList(), val plays: List<Play> = emptyList(), val playlists: Map<String, Pl> = emptyMap())
+    @Serializable data class Like(val on: Boolean)
+    @Serializable data class Play(val seq: Long)
+    @Serializable data class Pl(val ro: Boolean = false)
+
+    companion object {
+        fun of(r: MirrorRecord) = MirrorSummary(
+            r.v, r.spaceId, r.seen, r.snapUpto, r.snapEpoch,
+            View(r.view.likes.map { Like(it.on) }, r.view.plays.map { Play(it.seq) }, r.view.playlists.mapValues { Pl(it.value.ro) }),
+            r.configJson, r.joined, r.basePlaylists.mapValues { Pl(it.value.ro) }, r.question, r.waiting, r.account, r.map, r.gaps,
+            r.heldRemovals, r.heldExternal, r.lastRunAt, r.lastResult, r.lastPushAt,
+        )
+    }
+}
+
+/** The record is more than this phone's memory holds. The file stays as it is: an unreadable one starts again, this one must not. */
+class MirrorTooBig : Exception("the mirror's record doesn't fit in memory")
+
 /** Where [MirrorRecord] lives. */
 interface MirrorStore {
+    /** @throws MirrorTooBig when it doesn't fit in memory */
     suspend fun load(): MirrorRecord?
+
+    /** @throws MirrorTooBig when it doesn't fit in memory; what was saved before stays */
     suspend fun save(r: MirrorRecord)
+
+    suspend fun summary(): MirrorSummary? = load()?.let(MirrorSummary::of)
+
+    /** Notes when and how a run that stopped ended, beside what its last save point wrote for [spaceId]; that, or null when there is none. */
+    suspend fun noteEnd(spaceId: String, at: Long, how: String): MirrorSummary? {
+        val kept = load()?.takeIf { it.spaceId == spaceId } ?: return null
+        kept.lastRunAt = at
+        kept.lastResult = how
+        save(kept)
+        return MirrorSummary.of(kept)
+    }
+
     suspend fun clear()
 
     /**
@@ -299,25 +418,89 @@ interface MirrorStore {
      * which of this phone's playlists mirror which id (a rejoin would otherwise duplicate them: review N1).
      */
     suspend fun savedMap(spaceId: String): Map<String, MappedPl> = emptyMap()
+
+    /**
+     * A restore has put a backup's library in the place of the one this app started with ([LibrarySwaps]). A row number read
+     * before it and one read after it are two libraries' numbers, so nothing more is sent, nor written to the library: the app
+     * starts again after a restore.
+     */
+    fun swapped(): Boolean = false
 }
 
 /**
  * [MirrorStore] as one gzipped JSON file in `no_backup/` (written atomically). A file, not a Room row: the view of a big space
  * is several MB, past what one cursor window can read back.
  */
+@OptIn(ExperimentalSerializationApi::class)
 @Singleton
-class FileMirrorStore internal constructor(private val file: File, private val prefs: android.content.SharedPreferences?) : MirrorStore {
-    @Inject constructor(@ApplicationContext context: Context) :
-        this(File(context.noBackupFilesDir, FILE_NAME), context.getSharedPreferences(MAP_PREFS, Context.MODE_PRIVATE))
+class FileMirrorStore internal constructor(
+    private val file: File,
+    private val prefs: android.content.SharedPreferences?,
+    /** How many times a restore has swapped this phone's library ([LibrarySwaps.count]). */
+    private val swaps: () -> Long = { 0L },
+) : MirrorStore {
+    @Inject constructor(@ApplicationContext context: Context) : this(
+        File(context.noBackupFilesDir, FILE_NAME), context.getSharedPreferences(MAP_PREFS, Context.MODE_PRIVATE), { LibrarySwaps.count(context) },
+    )
 
     private val lock = Mutex()
     private val atomic = AtomicFile(file)
 
-    override suspend fun load(): MirrorRecord? = withContext(Dispatchers.IO) {
+    /**
+     * The library this app started with, by [swaps]: what is written here is about that one, and nothing more is once a restore
+     * swaps it ([save]). What a version that didn't say so left here is about it too.
+     */
+    private val library: Long by lazy {
+        swaps().also { now -> if (prefs?.contains(LIBRARY_KEY) == false) prefs.edit().putLong(LIBRARY_KEY, now).commit() }
+    }
+
+    override fun swapped(): Boolean = swaps() != library
+
+    /**
+     * Whether what is kept here is about the library this app started with. After a restore with Replace it isn't: the backup's
+     * library has other playlists under the same row numbers, and the next run would send those to every device in place of the
+     * account's. It counts as nothing kept then, so that run is a first merge, which overwrites no playlist.
+     */
+    private fun aboutThisLibrary(): Boolean {
+        val here = library
+        return prefs == null || prefs.getLong(LIBRARY_KEY, here) == here
+    }
+
+    /**
+     * Before a restore counts its swap: what is kept here says which library it is about, on the phone's disk and not only in
+     * memory. What an older version left doesn't say so until it is read, and would pass for the restored library's at the next
+     * start. What it says already stands. False when it can't be written: the library must not be swapped then.
+     */
+    internal fun saysLibrary(): Boolean {
+        val here = library
+        return prefs == null || prefs.edit().putLong(LIBRARY_KEY, prefs.getLong(LIBRARY_KEY, here)).commit()
+    }
+
+    override suspend fun load(): MirrorRecord? = read { WireSongSerializer.sharing { json.decodeFromStream(MirrorRecord.serializer(), it) } }
+        ?.also { r -> endNote(r.spaceId)?.takeIf { it.at > r.lastRunAt }?.let { r.lastRunAt = it.at; r.lastResult = it.how } }
+
+    override suspend fun summary(): MirrorSummary? = read { json.decodeFromStream(MirrorSummary.serializer(), it) }
+        ?.let { s -> endNote(s.spaceId)?.takeIf { it.at > s.lastRunAt }?.let { s.copy(lastRunAt = it.at, lastResult = it.how) } ?: s }
+
+    /** Beside the file, not in it: two values aren't worth reading and writing every song a second time while the run still holds them. */
+    override suspend fun noteEnd(spaceId: String, at: Long, how: String): MirrorSummary? {
+        if (prefs == null) return super.noteEnd(spaceId, at, how)
+        val kept = summary()?.takeIf { it.spaceId == spaceId } ?: return null
+        prefs.edit().putString(END_KEY, json.encodeToString(EndNote.serializer(), EndNote(spaceId, at, how))).apply()
+        return kept.copy(lastRunAt = at, lastResult = how)
+    }
+
+    private fun endNote(spaceId: String): EndNote? =
+        prefs?.getString(END_KEY, null)?.let { runCatching { json.decodeFromString(EndNote.serializer(), it) }.getOrNull() }?.takeIf { it.spaceId == spaceId }
+
+    /** The file through [decode] as it is unpacked: a big record is far more text than one piece of memory can hold. */
+    private suspend fun <T> read(decode: (InputStream) -> T): T? = withContext(Dispatchers.IO) {
         lock.withLock {
-            if (!file.exists()) return@withLock null
+            if (!file.exists() || !aboutThisLibrary()) return@withLock null
             try {
-                GZIPInputStream(atomic.openRead()).use { json.decodeFromString(MirrorRecord.serializer(), it.readBytes().decodeToString()) }
+                GZIPInputStream(atomic.openRead(), BUFFER).buffered(BUFFER).use(decode)
+            } catch (e: OutOfMemoryError) {
+                throw MirrorTooBig()
             } catch (e: Exception) {
                 null // unreadable: start again (a fresh record joins every kind again, which is safe)
             }
@@ -326,15 +509,20 @@ class FileMirrorStore internal constructor(private val file: File, private val p
 
     override suspend fun save(r: MirrorRecord): Unit = withContext(Dispatchers.IO) {
         lock.withLock {
+            // From a run still going after a restore: it is about the library before it, and of no use to the next start.
+            if (swapped()) return@withLock
             file.parentFile?.mkdirs()
             val out = atomic.startWrite()
             try {
-                val gz = GZIPOutputStream(out)
-                gz.write(json.encodeToString(MirrorRecord.serializer(), r).encodeToByteArray())
+                val gz = GZIPOutputStream(out, BUFFER)
+                json.encodeToStream(MirrorRecord.serializer(), r, gz)
                 gz.finish()
                 atomic.finishWrite(out)
-                prefs?.edit()?.putString(MAP_KEY, json.encodeToString(MapBackup.serializer(), MapBackup(r.spaceId, r.map)))?.apply()
+                prefs?.edit()?.putString(MAP_KEY, json.encodeToString(MapBackup.serializer(), MapBackup(r.spaceId, r.map)))?.putLong(LIBRARY_KEY, library)?.apply()
                 Unit
+            } catch (e: OutOfMemoryError) {
+                atomic.failWrite(out)
+                throw MirrorTooBig()
             } catch (e: Exception) {
                 atomic.failWrite(out)
                 throw e
@@ -345,18 +533,21 @@ class FileMirrorStore internal constructor(private val file: File, private val p
     override suspend fun clear(): Unit = withContext(Dispatchers.IO) {
         lock.withLock {
             atomic.delete()
-            prefs?.edit()?.remove(MAP_KEY)?.commit()
+            prefs?.edit()?.remove(MAP_KEY)?.remove(END_KEY)?.commit()
         }
         Unit
     }
 
     override suspend fun savedMap(spaceId: String): Map<String, MappedPl> = withContext(Dispatchers.IO) {
-        val text = prefs?.getString(MAP_KEY, null) ?: return@withContext emptyMap()
+        val text = prefs?.getString(MAP_KEY, null)?.takeIf { aboutThisLibrary() } ?: return@withContext emptyMap()
         runCatching { json.decodeFromString(MapBackup.serializer(), text) }.getOrNull()?.takeIf { it.spaceId == spaceId }?.map.orEmpty()
     }
 
     @Serializable
     internal data class MapBackup(val spaceId: String, val map: Map<String, MappedPl>)
+
+    @Serializable
+    internal data class EndNote(val spaceId: String, val at: Long, val how: String)
 
     companion object {
         const val FILE_NAME = "stash_mirror.json.gz"
@@ -364,6 +555,9 @@ class FileMirrorStore internal constructor(private val file: File, private val p
         /** Excluded from backups and transfers with the rest of the link's state. */
         const val MAP_PREFS = "weblink_mirror"
         private const val MAP_KEY = "map"
+        private const val END_KEY = "end"
+        private const val LIBRARY_KEY = "library"
+        private const val BUFFER = 32 * 1024
         internal val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = false

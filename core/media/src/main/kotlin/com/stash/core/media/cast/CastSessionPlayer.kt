@@ -86,6 +86,9 @@ class CastSessionPlayer(
     /** The contentId whose FINISHED we already acted on — status repeats it until the next load. */
     private var finishedContentId: String? = null
 
+    /** The contentId already handed back to the phone ([CastFeed.playHere]): status repeats its error until the next load. */
+    private var handedBackContentId: String? = null
+
     /** The song queued on the speaker after the current one, and where it sits in the local queue. */
     private data class Queued(val contentId: String, val mediaId: String, val index: Int)
     private var queued: Queued? = null
@@ -226,6 +229,10 @@ class CastSessionPlayer(
     private fun send(target: CastRemote, feed: CastFeed, item: MediaItem, contentId: String, ready: Boolean) {
         val media = if (ready) feed.mediaFor(item, contentId) else null
         if (media == null) {
+            feed.playHere?.let {
+                it(item)
+                return invalidateState() // buffering until the phone has it
+            }
             if (ready && feed.skipsUnsendable) return skipUnsendable(target)
             error = if (ready) {
                 castError("This song can't be sent to the speaker", PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
@@ -420,7 +427,12 @@ class CastSessionPlayer(
                         advance("finished $loadedContentId")
                         return
                     }
-                    CastStatus.IdleReason.ERROR -> if (error == null) {
+                    CastStatus.IdleReason.ERROR -> if (feed.playHere != null) {
+                        if (handedBackContentId != loadedContentId) {
+                            handedBackContentId = loadedContentId
+                            player.currentMediaItem?.let { feed.playHere?.invoke(it) }
+                        }
+                    } else if (error == null) {
                         error = castError("The speaker couldn't play this song", PlaybackException.ERROR_CODE_REMOTE_ERROR)
                     }
                     else -> Unit
@@ -506,10 +518,17 @@ class CastSessionPlayer(
             Player.COMMAND_SET_DEVICE_VOLUME, Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
             Player.COMMAND_ADJUST_DEVICE_VOLUME, Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
         )
+        val onThisPhone = target.onThisPhone
         @Suppress("DEPRECATION")
         val commands = base.availableCommands.buildUpon()
             .removeAll(Player.COMMAND_SET_SPEED_AND_PITCH, Player.COMMAND_SET_VOLUME)
-            .apply { if (status.canSetVolume) addAll(*deviceVolume) else removeAll(*deviceVolume) }
+            .apply {
+                when {
+                    onThisPhone -> Unit // the phone's volume, as the player under this one has it
+                    status.canSetVolume -> addAll(*deviceVolume)
+                    else -> removeAll(*deviceVolume)
+                }
+            }
             .build()
 
         val builder = base.buildUpon()
@@ -522,9 +541,11 @@ class CastSessionPlayer(
             .setContentPositionMs { currentPositionMs() }
             .setContentBufferedPositionMs { currentPositionMs() }
             .setTotalBufferedDurationMs(PositionSupplier.ZERO)
-            .setDeviceInfo(REMOTE_DEVICE)
-            .setDeviceVolume((status.volume * MAX_VOLUME).roundToInt().coerceIn(0, MAX_VOLUME))
-            .setIsDeviceMuted(status.muted)
+        if (!onThisPhone) {
+            builder.setDeviceInfo(REMOTE_DEVICE)
+                .setDeviceVolume((status.volume * MAX_VOLUME).roundToInt().coerceIn(0, MAX_VOLUME))
+                .setIsDeviceMuted(status.muted)
+        }
 
         // The stopped local player may never have learned this song's length;
         // the speaker does, and until then the track row did.
@@ -651,28 +672,28 @@ class CastSessionPlayer(
         if (remote == null) super.handleSetPlaybackParameters(playbackParameters) else DONE
 
     override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> {
-        val target = remote ?: return super.handleSetDeviceVolume(deviceVolume, flags)
+        val target = remote?.takeUnless { it.onThisPhone } ?: return super.handleSetDeviceVolume(deviceVolume, flags)
         logVolume("set $deviceVolume/$MAX_VOLUME")
         target.setVolume(deviceVolume.coerceIn(0, MAX_VOLUME) / MAX_VOLUME.toFloat())
         return DONE
     }
 
     override fun handleIncreaseDeviceVolume(flags: Int): ListenableFuture<*> {
-        val target = remote ?: return super.handleIncreaseDeviceVolume(flags)
+        val target = remote?.takeUnless { it.onThisPhone } ?: return super.handleIncreaseDeviceVolume(flags)
         logVolume("up")
         target.setVolume(((target.status.volume * MAX_VOLUME).roundToInt() + 1).coerceAtMost(MAX_VOLUME) / MAX_VOLUME.toFloat())
         return DONE
     }
 
     override fun handleDecreaseDeviceVolume(flags: Int): ListenableFuture<*> {
-        val target = remote ?: return super.handleDecreaseDeviceVolume(flags)
+        val target = remote?.takeUnless { it.onThisPhone } ?: return super.handleDecreaseDeviceVolume(flags)
         logVolume("down")
         target.setVolume(((target.status.volume * MAX_VOLUME).roundToInt() - 1).coerceAtLeast(0) / MAX_VOLUME.toFloat())
         return DONE
     }
 
     override fun handleSetDeviceMuted(muted: Boolean, flags: Int): ListenableFuture<*> {
-        val target = remote ?: return super.handleSetDeviceMuted(muted, flags)
+        val target = remote?.takeUnless { it.onThisPhone } ?: return super.handleSetDeviceMuted(muted, flags)
         logVolume("muted=$muted")
         target.setMuted(muted)
         return DONE
@@ -753,4 +774,9 @@ class CastFeed(
      */
     val skipsUnsendable: Boolean = false,
     val onSkipped: (count: Int) -> Unit = {},
+    /**
+     * The phone's Tidal app: a song it isn't to play ([mediaFor] null), or didn't find, is handed back for this phone to play
+     * itself, in the same place in the queue. Null for a receiver elsewhere.
+     */
+    val playHere: ((item: MediaItem) -> Unit)? = null,
 )

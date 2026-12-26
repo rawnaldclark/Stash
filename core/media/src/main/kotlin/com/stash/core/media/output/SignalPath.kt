@@ -1,6 +1,7 @@
 package com.stash.core.media.output
 
 import com.stash.core.data.prefs.HiResOutputMode
+import com.stash.core.media.output.usb.ExclusiveMiss
 import com.stash.core.model.TuningMath
 
 /** Where the audio physically goes, as far as the signal path cares. */
@@ -18,6 +19,9 @@ enum class MixerPath {
 
     /** The bit-perfect mixer: samples reach the DAC unaltered. */
     BIT_PERFECT,
+
+    /** No mixer: Stash's own USB driver plays to the DAC, at the song's rate. */
+    EXCLUSIVE,
 }
 
 /**
@@ -33,6 +37,7 @@ enum class MixerPath {
  * @property bitPerfectMiss bit-perfect was asked for and the output fell back
  *   to rate matching, and why.
  * @property sharedReason why the mixer was left shared, for the explanation line.
+ * @property offeredRates the rates the phone offers for this DAC, when the song's is not among them.
  */
 data class OutputPathState(
     val sampleRate: Int,
@@ -46,8 +51,11 @@ data class OutputPathState(
     val mode: HiResOutputMode,
     val bitPerfectMiss: BitPerfectMiss? = null,
     val sharedReason: MixerDecision.Reason? = null,
+    val offeredRates: List<Int> = emptyList(),
     /** The reference (A4, Hz) this stream is actually retuned to, or null when it isn't. */
     val tuningHz: Float? = null,
+    /** Stash's own USB driver was asked for and Android plays this song instead, and why. */
+    val exclusiveMiss: ExclusiveMiss? = null,
 )
 
 /** What the source is, from the decoder's input format. */
@@ -126,15 +134,20 @@ object SignalPathExplainer {
     /** Title of a Bluetooth device's stage. */
     const val BLUETOOTH_TITLE = "Bluetooth"
 
+    /** Title of the stage in the Android mixer's place when Stash's own USB driver plays. */
+    const val DRIVER_TITLE = "Stash USB driver"
+
     /**
      * @param dspActive the EQ or normalization is shaping the sound.
      * @param tuningHz the reference playback is retuned to, or null at standard (440 Hz).
+     * @param untouched on Stash's own USB driver: it changes no sample either, the DAC does the volume.
      */
     fun explain(
         source: SourceFormat?,
         output: OutputPathState?,
         dspActive: Boolean,
         tuningHz: Float? = null,
+        untouched: Boolean = false,
     ): SignalVerdict? {
         if (output == null) return null
         val stages = ArrayList<SignalStage>(5)
@@ -184,14 +197,17 @@ object SignalPathExplainer {
         val mixerBits = output.mixerFormat?.takeIf { output.mixer != MixerPath.SHARED }?.bits
         val sourceBits = source?.bitsPerSample
         val narrowed = mixerBits != null && sourceBits != null && mixerBits < sourceBits
-        val matchedNarrowed = output.mixer == MixerPath.MATCHED && narrowed
+        val exclusive = output.mixer == MixerPath.EXCLUSIVE
+        val matchedNarrowed = (output.mixer == MixerPath.MATCHED || exclusive) && narrowed
         stages += SignalStage(
-            title = ANDROID_TITLE,
+            title = if (exclusive) DRIVER_TITLE else ANDROID_TITLE,
             detail = when (output.mixer) {
+                MixerPath.EXCLUSIVE -> exclusiveDetail(output, matchedNarrowed, untouched)
                 MixerPath.BIT_PERFECT -> "Bit-perfect · ${output.mixerFormat?.label ?: ""}".trimEnd(' ', '·')
                 MixerPath.MATCHED -> matchedDetail(output, srcRate, matchedNarrowed)
                 MixerPath.SHARED -> when {
-                    resampled -> "Resampled to ${khz(output.mixerSampleRate!!)}" + sharedHint(output)
+                    resampled -> "Resampled to ${khz(output.mixerSampleRate!!)}" +
+                        (output.exclusiveMiss?.let { " (${missNote(it, output.sampleRate)})" } ?: sharedHint(output))
                     output.mixerSampleRate != null -> "Shared mixer at ${khz(output.mixerSampleRate)}, no resampling"
                     else -> "Shared mixer"
                 }
@@ -217,6 +233,7 @@ object SignalPathExplainer {
             output.mixer == MixerPath.BIT_PERFECT && bitDepthKept &&
                 output.device?.kind == OutputDeviceKind.USB -> SignalQuality.BIT_PERFECT
             dspInPath -> SignalQuality.ENHANCED
+            exclusive && untouched && bitDepthKept -> SignalQuality.BIT_PERFECT
             else -> SignalQuality.LOSSLESS
         }
         // Counted from what reaches the DAC: a 24-bit file on a 16-bit DAC isn't hi-res there.
@@ -262,12 +279,36 @@ object SignalPathExplainer {
         val notes = listOfNotNull(
             "your DAC's maximum".takeIf { narrowed },
             o.bitPerfectMiss?.let { missNote(it) },
+            o.exclusiveMiss?.let { missNote(it, o.sampleRate) },
         )
         if (notes.isNotEmpty()) append(" (").append(notes.joinToString("; ")).append(')')
     }
 
+    /**
+     * "44.1 kHz / 24-bit, past Android's mixer". Low down on the volume scale (or all the way on a DAC without a volume
+     * control) Stash turns the samples down itself: never resampled, but not untouched either.
+     */
+    private fun exclusiveDetail(o: OutputPathState, narrowed: Boolean, untouched: Boolean): String = buildString {
+        append(khz(o.mixerSampleRate ?: o.sampleRate))
+        o.mixerFormat?.let { append(" / ").append(it.label) }
+        if (narrowed) append(" (your DAC's maximum)")
+        append(", past Android's mixer")
+        if (!untouched) append(" · volume set by Stash")
+    }
+
+    /** Why Stash's own USB driver isn't playing this song of [rate]. Here the DAC itself was asked, not the phone. */
+    private fun missNote(miss: ExclusiveMiss, rate: Int): String = when (miss) {
+        ExclusiveMiss.NOT_ALLOWED -> "Stash may not use your DAC yet: tap OK when Android asks, or plug it in again"
+        ExclusiveMiss.MICROPHONE_OFF -> "Android blocks this DAC while microphone access is off: turn it on in quick settings"
+        ExclusiveMiss.SPEED -> "Stash's USB driver needs 1x speed"
+        ExclusiveMiss.LISTEN_TOGETHER -> "Stash's USB driver is off during Listen Together"
+        ExclusiveMiss.RATE_NOT_ON_DAC -> "your DAC has no ${khz(rate)}"
+        ExclusiveMiss.FAILED -> "your DAC didn't work with Stash's USB driver"
+    }
+
     private fun missNote(miss: BitPerfectMiss): String = when (miss) {
         BitPerfectMiss.NOT_OFFERED -> "bit-perfect not offered at this rate"
+        BitPerfectMiss.REFUSED -> "Android refused bit-perfect at this rate"
         BitPerfectMiss.SPEED -> "bit-perfect needs 1x speed"
         BitPerfectMiss.TUNING -> "bit-perfect needs standard tuning"
         BitPerfectMiss.EQUALIZER -> "bit-perfect is off for the equalizer"
@@ -277,8 +318,20 @@ object SignalPathExplainer {
     /** "Retuned to A = 432 Hz". */
     private fun retunedTo(hz: Float): String = "Retuned to A = ${TuningMath.number(hz)} Hz"
 
+    /**
+     * Why Android resamples this song. The list of rates is the phone's own for the DAC, not the DAC's:
+     * a rate missing from it says nothing about the DAC, so the phone is named, never the DAC.
+     */
     private fun sharedHint(o: OutputPathState): String = when (o.sharedReason) {
-        MixerDecision.Reason.RATE_UNSUPPORTED_BY_DAC -> " (your DAC doesn't offer ${khz(o.sampleRate)})"
+        MixerDecision.Reason.NOTHING_OFFERED ->
+            " (this phone gives apps no control of the DAC's sample rate)"
+        MixerDecision.Reason.RATE_NOT_OFFERED ->
+            " (this phone doesn't offer ${khz(o.sampleRate)} for this DAC" +
+                (if (o.offeredRates.isEmpty()) "" else "; it offers ${rates(o.offeredRates)}") + ")"
+        MixerDecision.Reason.BIT_PERFECT_ONLY_AT_RATE ->
+            " (at ${khz(o.sampleRate)} this phone offers only bit-perfect, which this song can't have right now)"
+        MixerDecision.Reason.REJECTED ->
+            if (o.device?.kind == OutputDeviceKind.USB) " (Android refused ${khz(o.sampleRate)} on this DAC)" else ""
         MixerDecision.Reason.MODE_STANDARD ->
             if (o.device?.kind == OutputDeviceKind.USB) " · turn on Hi-Res USB output to avoid this" else ""
         MixerDecision.Reason.UNSUPPORTED_ANDROID ->
@@ -295,8 +348,11 @@ object SignalPathExplainer {
     }
 
     /** 44100 → "44.1 kHz", 96000 → "96 kHz". */
-    fun khz(hz: Int): String {
-        val k = hz / 1000.0
-        return if (hz % 1000 == 0) "${hz / 1000} kHz" else "${"%.1f".format(java.util.Locale.ROOT, k)} kHz"
-    }
+    fun khz(hz: Int): String = "${khzNumber(hz)} kHz"
+
+    /** [48000, 88200, 96000] → "48, 88.2, 96 kHz". */
+    fun rates(hz: List<Int>): String = hz.joinToString(", ") { khzNumber(it) } + " kHz"
+
+    private fun khzNumber(hz: Int): String =
+        if (hz % 1000 == 0) "${hz / 1000}" else "%.1f".format(java.util.Locale.ROOT, hz / 1000.0)
 }

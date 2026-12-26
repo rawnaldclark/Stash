@@ -1,0 +1,43 @@
+package com.stash.core.ui.components
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.stash.core.ui.R
+
+/**
+ * Asks before a playlist Stash Bot made is deleted, from its card on Home or its own page: it can't be brought back, and its
+ * shared link goes with it.
+ *
+ * @param everywhere It is deleted on all the listener's devices (a Stash account's space), and the question says so.
+ */
+@Composable
+fun DeleteMadePlaylistDialog(name: String, everywhere: Boolean, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.made_playlist_delete_title, name)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.made_playlist_delete_text))
+                if (everywhere) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.made_playlist_delete_everywhere), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDelete) {
+                Text(stringResource(R.string.made_playlist_delete_confirm), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+    )
+}

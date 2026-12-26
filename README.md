@@ -4,7 +4,7 @@
 
 # Stash (stashfm.app)
 
-### your Spotify + YouTube Music library, on your phone or browser
+### your Spotify + YouTube Music library, on your phone, PC, or browser
 
 [![Latest release](https://img.shields.io/github/v/release/rawnaldclark/Stash?style=for-the-badge&labelColor=0d1117&color=8b5cf6&include_prereleases)](https://github.com/rawnaldclark/Stash/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/rawnaldclark/Stash/total?style=for-the-badge&labelColor=0d1117&color=8b5cf6)](https://github.com/rawnaldclark/Stash/releases)
@@ -52,7 +52,7 @@ No Stash account, no analytics, your logins stay encrypted on your phone. Free a
 ####  Sound
 - Real FLAC, up to Hi-Res
 - 5-band EQ, bass boost, crossfade, normalizer
-- Cast to Chromecast and Nest speakers
+- Cast to Chromecast, Nest speakers and DLNA speakers on your local network
 
 </td>
     <td width="50%" valign="top">
@@ -76,7 +76,7 @@ No Stash account, no analytics, your logins stay encrypted on your phone. Free a
 
 ####  Social
 - Listen Together, in sync with friends
-- Last.fm and ListenBrainz scrobbling
+- Last.fm and ListenBrainz scrobbling, and ListenBrainz's Weekly Jams and Weekly Exploration playlists
 - Discord status (what you're playing, with the art)
 
 </td>
@@ -91,14 +91,14 @@ Dark, light and pure black themes. Everything optional is off until you turn it 
 ### Dark
 
 <table>
-  <tr><td><img src="docs/screenshots/dark/home.webp" alt="Home: Daily Discover, your mixes and radios (dark theme)"></td><td><img src="docs/screenshots/dark/now-playing.webp" alt="Now Playing: the colour wash follows the album art (dark theme)"></td><td><img src="docs/screenshots/dark/lyrics.webp" alt="Lyrics that light up word by word (dark theme)"></td><td><img src="docs/screenshots/dark/library.webp" alt="Library: songs from Spotify and YouTube, with their FLAC quality (dark theme)"></td></tr>
+  <tr><td><img src="docs/screenshots/dark/home.webp" alt="Home: Daily Discover, and songs picked from what you like (dark theme)"></td><td><img src="docs/screenshots/dark/now-playing.webp" alt="Now Playing: the screen takes its colours from the album cover (dark theme)"></td><td><img src="docs/screenshots/dark/lyrics.webp" alt="Lyrics that light up word by word (dark theme)"></td><td><img src="docs/screenshots/dark/library.webp" alt="Library: songs from Spotify and YouTube, with their FLAC quality (dark theme)"></td></tr>
   <tr><td><img src="docs/screenshots/dark/playlist.webp" alt="A playlist page with its Download button (dark theme)"></td><td><img src="docs/screenshots/dark/artist.webp" alt="An artist page (dark theme)"></td><td><img src="docs/screenshots/dark/album.webp" alt="An album page (dark theme)"></td><td><img src="docs/screenshots/dark/sync.webp" alt="Sync: your library at a glance (dark theme)"></td></tr>
 </table>
 
 ### Light
 
 <table>
-  <tr><td><img src="docs/screenshots/light/home.webp" alt="Home: Daily Discover, your mixes and radios (light theme)"></td><td><img src="docs/screenshots/light/now-playing.webp" alt="Now Playing: the colour wash follows the album art (light theme)"></td><td><img src="docs/screenshots/light/lyrics.webp" alt="Lyrics that light up word by word (light theme)"></td><td><img src="docs/screenshots/light/library.webp" alt="Library: songs from Spotify and YouTube, with their FLAC quality (light theme)"></td></tr>
+  <tr><td><img src="docs/screenshots/light/home.webp" alt="Home: Daily Discover, and songs picked from what you like (light theme)"></td><td><img src="docs/screenshots/light/now-playing.webp" alt="Now Playing: the screen takes its colours from the album cover (light theme)"></td><td><img src="docs/screenshots/light/lyrics.webp" alt="Lyrics that light up word by word (light theme)"></td><td><img src="docs/screenshots/light/library.webp" alt="Library: songs from Spotify and YouTube, with their FLAC quality (light theme)"></td></tr>
   <tr><td><img src="docs/screenshots/light/playlist.webp" alt="A playlist page with its Download button (light theme)"></td><td><img src="docs/screenshots/light/artist.webp" alt="An artist page (light theme)"></td><td><img src="docs/screenshots/light/album.webp" alt="An album page (light theme)"></td><td><img src="docs/screenshots/light/sync.webp" alt="Sync: your library at a glance (light theme)"></td></tr>
 </table>
 

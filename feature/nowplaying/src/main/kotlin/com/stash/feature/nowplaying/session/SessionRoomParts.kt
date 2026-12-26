@@ -24,7 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -211,7 +211,7 @@ internal fun EveryoneSheet(room: ListenTogetherState.InRoom, crowd: Crowd, dj: S
     val cohosts = room.session?.cohosts.orEmpty()
     // The host taps someone for Co-host or Boot: one person's row open at a time.
     var open by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ground, properties = com.stash.core.ui.components.sheetBarsFollow(ground)) {
+    StashModalBottomSheet(onDismissRequest = onDismiss, containerColor = ground, properties = com.stash.core.ui.components.sheetBarsFollow(ground)) {
         Text(
             pluralStringResource(R.plurals.room_here, crowd.everyone.size, crowd.everyone.size),
             style = MaterialTheme.typography.titleLarge,
@@ -270,7 +270,7 @@ internal fun EveryoneSheet(room: ListenTogetherState.InRoom, crowd: Crowd, dj: S
 @Composable
 internal fun UpNextSheet(room: ListenTogetherState.InRoom, onDismiss: () -> Unit) {
     val ground = StashTheme.extendedColors.elevatedSurface
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ground, properties = com.stash.core.ui.components.sheetBarsFollow(ground)) {
+    StashModalBottomSheet(onDismissRequest = onDismiss, containerColor = ground, properties = com.stash.core.ui.components.sheetBarsFollow(ground)) {
         Text(
             stringResource(R.string.room_up_next),
             style = MaterialTheme.typography.titleLarge,

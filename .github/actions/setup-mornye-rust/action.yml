@@ -2,7 +2,8 @@ name: Set up Rust for Mornye
 description: >-
   Everything core/mornye/rust needs to build on a runner: Rust with the Android targets, cargo-ndk, libclang for
   rquickjs's bindgen, and a build cache. Used by every job that assembles an APK. Keep the versions in step with
-  core/mornye/rust/README.md.
+  core/mornye/rust/README.md. The USB audio driver (core/usbaudio/jni, in debug APKs) builds with the same Rust,
+  targets and cargo-ndk and needs nothing more; its build is cached here too.
 
 runs:
   using: composite
@@ -15,7 +16,9 @@ runs:
     - name: Cache Rust build
       uses: Swatinem/rust-cache@v2
       with:
-        workspaces: core/mornye/rust
+        workspaces: |
+          core/mornye/rust
+          core/usbaudio/jni
 
     - name: Cache cargo-ndk
       id: cargo-ndk-cache
@@ -27,7 +30,9 @@ runs:
     - name: Install cargo-ndk
       if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
       shell: bash
-      run: cargo install cargo-ndk --locked --version 4.1.2
+      # --force: the Rust cache above can bring the binary back after this step's own cache entry is gone, and cargo
+      # refuses to write over a file it has no record of.
+      run: cargo install cargo-ndk --locked --version 4.1.2 --force
 
     # rquickjs ships no prebuilt bindings for Android targets, so bindgen makes them and needs libclang.
     - name: Install libclang

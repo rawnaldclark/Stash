@@ -17,6 +17,7 @@ import androidx.media3.test.utils.TestExoPlayerBuilder
 import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.media.playTo
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -73,7 +74,7 @@ class CrossfadeEngineTuningTest {
         setMediaItem(song)
         prepare()
         play()
-        TestPlayerRunHelper.playUntilPosition(this, 0, 10_000)
+        playTo(this, 10_000)
         pause()
         TestPlayerRunHelper.run(this).untilPendingCommandsAreFullyHandled()
     }
@@ -106,7 +107,7 @@ class CrossfadeEngineTuningTest {
 
         // Resumed: no further reset, it plays on from there.
         master.play()
-        TestPlayerRunHelper.playUntilPosition(master, 0, at + 2_000)
+        playTo(master, at + 2_000)
         assertThat(masterAudio.positionResetCount).isEqualTo(resets + 1)
     }
 

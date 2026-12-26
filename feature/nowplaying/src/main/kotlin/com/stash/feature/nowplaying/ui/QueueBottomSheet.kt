@@ -37,7 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -194,7 +194,7 @@ fun QueueBottomSheet(
     // the sheet is open can't stale the committed absolute indices.
     val liveCurrentIndex by rememberUpdatedState(currentIndex)
 
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -625,7 +625,7 @@ fun QueueBottomSheet(
     val musicPages = com.stash.core.ui.components.LocalMusicPages.current
     menuTrack?.let { t ->
         val menuSheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { menuTrack = null },
             sheetState = menuSheetState,
             containerColor = MaterialTheme.colorScheme.surface,

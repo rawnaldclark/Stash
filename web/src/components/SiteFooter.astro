@@ -29,6 +29,7 @@ const columns = [
       { href: LINKS.releases, label: 'All releases' },
       { href: '/#web-player', label: 'Web player' },
       { href: '/#faq', label: 'FAQ' },
+      { href: '/wiki', label: 'Wiki' },
       { href: '/privacy', label: 'Privacy' },
     ],
   },
@@ -58,7 +59,7 @@ const columns = [
   <div class="container">
     <div class="top">
       <div class="about">
-        <a class="brand" href="/" aria-label="Stash, home"><Wordmark height="22px" /></a>
+        <a class="brand" href="/" aria-label="Stash, home"><Wordmark height="30px" ink="#fff" /></a>
         <p>Your Spotify and YouTube Music library, on your Android phone and in your browser. Free and open source.</p>
       </div>
 
@@ -119,17 +120,19 @@ const columns = [
 
 <style>
   .site-footer {
-    position: relative;
-    margin-top: clamp(40px, 6vw, 80px);
-    padding-block: 64px 40px;
-    border-top: 1px solid var(--glass-border);
-    background: linear-gradient(to bottom, transparent, var(--glass) 70%);
+    --link: #fff;
+    --text: #fff;
+    --focus-ring: #fff;
+    /* The home page's mini player floats over the last 96px or so. */
+    padding-block: clamp(48px, 6vw, 80px) 128px;
+    background: var(--ink);
+    color: #d9cfe8;
     font-size: 0.9375rem;
   }
 
   .top {
     display: grid;
-    grid-template-columns: 1.6fr repeat(3, 1fr);
+    grid-template-columns: 1.7fr repeat(3, 1fr);
     gap: 40px;
   }
 
@@ -139,33 +142,27 @@ const columns = [
   }
 
   .about p {
-    margin-top: 16px;
+    margin-top: 18px;
     max-width: 34ch;
-    color: var(--text-2);
   }
 
   .column h2 {
-    margin-bottom: 14px;
-    font-family: var(--font-body);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--text);
+    margin-bottom: 12px;
+    font-size: 1.0625rem;
   }
 
   .column ul {
     display: grid;
-    gap: 10px;
+    gap: 9px;
   }
 
   .column a {
-    color: var(--text-2);
+    color: inherit;
     text-decoration: none;
   }
 
   .column a:hover {
-    color: var(--text);
+    color: #fff;
     text-decoration: underline;
   }
 
@@ -174,8 +171,8 @@ const columns = [
     gap: 10px;
     margin-top: 48px;
     padding-top: 28px;
-    border-top: 1px solid var(--glass-border);
-    color: var(--text-2);
+    border-top: 1px solid rgb(255 255 255 / 0.2);
+    color: #b9acd0;
     font-size: 0.8125rem;
     line-height: 1.65;
   }
@@ -189,8 +186,8 @@ const columns = [
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 8px 32px;
-    margin-top: 28px;
-    color: var(--text-2);
+    margin-top: 24px;
+    color: #b9acd0;
     font-size: 0.8125rem;
   }
 
@@ -198,11 +195,10 @@ const columns = [
     padding: 0;
     border: 0;
     background: none;
-    color: var(--link);
+    color: #fff;
     font-size: inherit;
     font-weight: 600;
     text-decoration: underline;
-    text-decoration-thickness: 1px;
     text-underline-offset: 0.18em;
     cursor: pointer;
   }

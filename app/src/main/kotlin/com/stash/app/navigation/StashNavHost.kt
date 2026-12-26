@@ -496,8 +496,12 @@ private fun StashNavGraph(
                 onBack = { navController.popBackStack() },
                 onNavigateToEqualizer = { openSound?.invoke() ?: navController.navigate(EqualizerRoute) },
                 onNavigateToLosslessSources = { navController.navigate(SettingsLosslessSourcesRoute) },
+                onNavigateToTidalApp = { navController.navigate(SettingsTidalAppRoute) },
                 viewModel = viewModel,
             )
+        }
+        composable<SettingsTidalAppRoute> {
+            com.stash.feature.settings.tidal.TidalAppScreen(onBack = { navController.popBackStack() })
         }
         composable<SettingsLosslessSourcesRoute> { backStackEntry ->
             val settingsEntry = remember(backStackEntry) { navController.getBackStackEntry(SettingsRoute) }
@@ -505,6 +509,11 @@ private fun StashNavGraph(
                 androidx.hilt.navigation.compose.hiltViewModel(settingsEntry)
             com.stash.feature.settings.SettingsLosslessSourcesScreen(
                 onBack = { navController.popBackStack() },
+                // Change order on the routing rows: the play order is dragged on Add-ons (#1112). Reached
+                // from Add-ons (its Qobuz row opens this page), it goes back there instead of stacking another.
+                onOpenAddons = {
+                    if (!navController.popBackStack<SettingsAddonsRoute>(inclusive = false)) navController.navigate(SettingsAddonsRoute)
+                },
                 viewModel = viewModel,
             )
         }
@@ -569,6 +578,7 @@ private fun StashNavGraph(
                     onBack = { navController.popBackStack() },
                     focusCloud = backStackEntry.toRoute<SettingsAccountsRoute>().cloud,
                     viewModel = viewModel,
+                    onOpenLink = { navController.openMusicLink(it) },
                 )
             }
         }
@@ -589,6 +599,7 @@ private fun StashNavGraph(
                     com.stash.feature.settings.weblink.BackupShortcut.entries.firstOrNull { it.name == name }
                 },
                 onOpenRecord = { navController.openRecord() },
+                onOpenStashBot = { navController.navigate(MadeForYouRoute()) },
                 // Not connected: the app's own Last.fm sign-in, on Accounts & Sync
                 yourRecordLastfm = {
                     com.stash.feature.record.lastfm.recordLastfmSettingsRows(onConnect = { navController.navigate(SettingsAccountsRoute()) { launchSingleTop = true } })

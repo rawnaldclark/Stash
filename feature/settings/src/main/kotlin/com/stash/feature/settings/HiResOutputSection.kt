@@ -24,13 +24,16 @@ import com.stash.feature.settings.components.SettingsValueRow
 
 /**
  * Audio & Quality > Output > Hi-Res output: one row showing the current mode,
- * opening a sheet with the three choices, each saying what it costs:
+ * opening a sheet with the four choices, each saying what it costs:
  *  - **Standard**: Android's shared mixer (usually 48 kHz), what every app gets.
  *  - **Match USB DAC**: a USB DAC is reopened at the song's sample rate, so
  *    nothing is resampled; EQ, crossfade and notifications still work.
  *  - **Bit-perfect**: the samples reach the DAC unaltered; EQ, normalization
  *    and crossfade step aside, and volume becomes the DAC's job (confirmed
  *    with a warning, since some DACs then play at full level).
+ *  - **Stash USB driver**: Stash plays to the DAC itself, at every rate the DAC
+ *    has, also those the phone doesn't offer (confirmed with a note that it
+ *    starts quiet and that Android asks for the DAC).
  *
  * While something plays, the row's subtitle (and the sheet's top line) is the
  * same verdict the Now Playing signal-path sheet shows, so the listener can
@@ -43,6 +46,7 @@ fun HiResOutputRow(viewModel: HiResOutputViewModel = hiltViewModel()) {
     val supported = viewModel.isSupported
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     var confirmBitPerfect by remember { mutableStateOf(false) }
+    var confirmDriver by remember { mutableStateOf(false) }
 
     val now = verdict
     val device = now?.deviceName
@@ -65,6 +69,7 @@ fun HiResOutputRow(viewModel: HiResOutputViewModel = hiltViewModel()) {
                 HiResOutputMode.STANDARD -> R.string.settings_hires_mode_standard
                 HiResOutputMode.MATCH_RATE -> R.string.settings_hires_value_match_rate
                 HiResOutputMode.BIT_PERFECT -> R.string.settings_hires_value_bit_perfect
+                HiResOutputMode.EXCLUSIVE -> R.string.settings_hires_value_exclusive
             },
         ),
         subtitle = verdictText,
@@ -100,17 +105,47 @@ fun HiResOutputRow(viewModel: HiResOutputViewModel = hiltViewModel()) {
                     if (supported) stringResource(R.string.settings_hires_mode_bit_perfect_desc) else unsupported,
                     enabled = supported,
                 ),
+                SettingsChoice(
+                    HiResOutputMode.EXCLUSIVE,
+                    stringResource(R.string.settings_hires_mode_exclusive),
+                    stringResource(
+                        if (viewModel.driverAvailable) {
+                            R.string.settings_hires_mode_exclusive_desc
+                        } else {
+                            R.string.settings_hires_exclusive_unavailable
+                        },
+                    ),
+                    enabled = viewModel.driverAvailable,
+                ),
             ),
             selected = mode,
             onSelect = { picked ->
                 when {
                     picked == mode -> Unit
                     picked == HiResOutputMode.BIT_PERFECT -> confirmBitPerfect = true
+                    picked == HiResOutputMode.EXCLUSIVE -> confirmDriver = true
                     else -> viewModel.setMode(picked)
                 }
             },
             onDismiss = { sheetOpen = false },
             footer = stringResource(R.string.settings_hires_footer_note),
+        )
+    }
+
+    if (confirmDriver) {
+        AlertDialog(
+            onDismissRequest = { confirmDriver = false },
+            title = { Text(stringResource(R.string.settings_hires_exclusive_dialog_title)) },
+            text = { Text(stringResource(R.string.settings_hires_exclusive_dialog_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDriver = false
+                    viewModel.setMode(HiResOutputMode.EXCLUSIVE)
+                }) { Text(stringResource(R.string.settings_hires_exclusive_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDriver = false }) { Text(stringResource(R.string.settings_cancel)) }
+            },
         )
     }
 

@@ -68,7 +68,7 @@ class TrackDaoLibraryProjectionTest {
         dao.insert(track(2, downloaded = false))
         dao.insert(track(3, downloaded = true))
 
-        val rows = dao.getLibraryByDateAdded().first()
+        val rows = dao.libraryRows()
 
         assertEquals(listOf(3L, 1L), rows.map { it.id })
     }
@@ -78,7 +78,7 @@ class TrackDaoLibraryProjectionTest {
         dao.insert(track(2, dateAdded = Instant.ofEpochMilli(300)))
         dao.insert(track(3, dateAdded = Instant.ofEpochMilli(200)))
 
-        val rows = dao.getLibraryByDateAdded().first()
+        val rows = dao.libraryRows()
 
         assertEquals(listOf(2L, 3L, 1L), rows.map { it.id })
     }
@@ -96,7 +96,7 @@ class TrackDaoLibraryProjectionTest {
             )
         )
 
-        val rows = dao.getLibraryByDateAdded().first()
+        val rows = dao.libraryRows()
 
         assertEquals(listOf(2L), rows.map { it.id })
     }
@@ -139,7 +139,7 @@ class TrackDaoLibraryProjectionTest {
         )
         dao.insert(full)
 
-        val row = dao.getLibraryByDateAdded().first().single()
+        val row = dao.libraryRows().single()
 
         assertEquals(full.id, row.id)
         assertEquals(full.title, row.title)

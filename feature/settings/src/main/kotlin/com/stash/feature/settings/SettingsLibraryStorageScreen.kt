@@ -2,7 +2,10 @@ package com.stash.feature.settings
 
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +28,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +44,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.db.BackupExportScope
 import com.stash.core.data.db.BackupImportScope
@@ -184,9 +190,9 @@ private fun com.stash.core.data.prefs.LibraryLayout.displayDescription(): String
  * and the move-library state machine) from the monolithic [SettingsScreen].
  *
  * This is the most STATEFUL relocation: it re-homes the canonical host-level
- * [treePicker] (which handles all three [LibStoragePickerIntent]s including the
- * import-restore restart-kill), the export/import activity-result launchers,
- * and both backup dialogs verbatim. Every control calls the SAME
+ * [treePicker] (which handles both [LibStoragePickerIntent]s; an import's
+ * restored folder is asked for by [RestoredFolderQuestion]), the export/import
+ * activity-result launchers, and both backup dialogs. Every control calls the SAME
  * [SettingsViewModel] method the old screen used; no logic is changed.
  *
  * Transient duplication: [LibStoragePickerIntent], [LibStorageMoveLibrarySection],
@@ -214,10 +220,13 @@ fun SettingsLibraryStorageScreen(
     yourRecordLastfm: (@Composable () -> List<@Composable () -> Unit>)? = null,
     /** Your record's rows for the mixes (feature:record's: "Use your record in mixes", "Kept out of your mixes"). */
     yourRecordInMixes: (@Composable () -> List<@Composable () -> Unit>)? = null,
+    /** Stash Bot's page: while it is off, that is where it asks to be turned on. */
+    onOpenStashBot: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
     webExport: WebLibraryExportViewModel = hiltViewModel(),
     webImport: WebLibraryImportViewModel = hiltViewModel(),
     listeningHistory: ListeningHistorySettingsViewModel = hiltViewModel(),
+    stashBot: StashBotSettingsViewModel = hiltViewModel(),
     yourRecord: YourRecordSettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -227,37 +236,22 @@ fun SettingsLibraryStorageScreen(
     LaunchedEffect(viewModel) {
         viewModel.refreshStorageUsage()
     }
+    RestoredFolderQuestion(viewModel)
 
     SettingsScaffold(title = stringResource(R.string.settings_library_storage_title), onBack = onBack, modifier = modifier) {
         val context = LocalContext.current
         val contentResolver = context.contentResolver
         // Tracks what action the user intended when they tapped the folder
         // picker. "SetOnly" = redirect new downloads; "SetAndMove" = also start
-        // the library migration to the picked folder as soon as it's granted;
-        // "SetAndRestart" = an import-restore re-grant, restart after.
+        // the library migration to the picked folder as soon as it's granted.
         // Saveable: rotating (or "Don't keep activities") while the picker is
-        // up used to reset this to SetOnly, so a restore's re-grant never
-        // restarted the app and it kept running on the swapped files.
+        // up used to reset this to SetOnly. A restore's re-grant has a picker
+        // of its own ([RestoredFolderQuestion]).
         var pendingLibStoragePickerIntent by rememberSaveable { mutableStateOf(LibStoragePickerIntent.SetOnly) }
         val treePicker = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocumentTree(),
         ) { uri ->
-            if (pendingLibStoragePickerIntent == LibStoragePickerIntent.SetAndRestart) {
-                // A restore's folder re-grant: the VM restarts the app for
-                // EVERY outcome, cancel included, and records a changed folder
-                // for the next start instead of writing it through the stale
-                // in-memory DataStore (see onRestoreFolderRegrantResult).
-                if (uri != null) {
-                    runCatching {
-                        contentResolver.takePersistableUriPermission(
-                            uri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                        )
-                    }
-                }
-                viewModel.onRestoreFolderRegrantResult(uri)
-            } else if (uri != null) {
+            if (uri != null) {
                 // Take a persistable permission BEFORE handing the URI to the
                 // VM — without this, the permission is revoked when the app
                 // is backgrounded and the persisted URI becomes useless.
@@ -271,8 +265,6 @@ fun SettingsLibraryStorageScreen(
                 viewModel.setExternalStorageUri(uri)
                 when (pendingLibStoragePickerIntent) {
                     LibStoragePickerIntent.SetAndMove -> viewModel.startMoveLibrary(uri)
-                    // Handled above, before any DataStore write.
-                    LibStoragePickerIntent.SetAndRestart -> Unit
                     LibStoragePickerIntent.SetOnly -> Unit
                 }
             }
@@ -307,7 +299,7 @@ fun SettingsLibraryStorageScreen(
             }
         }
 
-        // -- Discovery: Stash Mixes, when its background work may run, Qobuz on Home --
+        // -- Discovery: Stash Mixes, Stash Bot, when background work may run, Qobuz on Home --
         var showNetworkSheet by rememberSaveable { mutableStateOf(false) }
         SettingsSectionLabel(stringResource(R.string.settings_discovery_section))
         SettingsGroupCard(
@@ -323,6 +315,16 @@ fun SettingsLibraryStorageScreen(
                         },
                         checked = uiState.stashMixesEnabled,
                         onCheckedChange = viewModel::onStashMixesEnabledChanged,
+                    )
+                },
+                {
+                    val botOn by stashBot.on.collectAsStateWithLifecycle()
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_stash_bot_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.STASH_BOT),
+                        subtitle = stringResource(if (botOn) R.string.settings_stash_bot_subtitle_on else R.string.settings_stash_bot_subtitle_off),
+                        checked = botOn,
+                        onCheckedChange = { on -> if (on) onOpenStashBot() else stashBot.turnOff() },
                     )
                 },
                 {
@@ -437,10 +439,7 @@ fun SettingsLibraryStorageScreen(
         if (databaseBackupState !is DatabaseBackupState.Idle) {
             AlertDialog(
                 onDismissRequest = {
-                    if (databaseBackupState !is DatabaseBackupState.Exporting &&
-                        databaseBackupState !is DatabaseBackupState.Importing) {
-                        viewModel.onDismissDatabaseBackupStatus()
-                    }
+                    viewModel.onDismissDatabaseBackupStatus(byButton = false)
                 },
                 containerColor = MaterialTheme.colorScheme.surface,
                 shape = MaterialTheme.shapes.large,
@@ -486,7 +485,7 @@ fun SettingsLibraryStorageScreen(
                 confirmButton = {
                     if (databaseBackupState is DatabaseBackupState.Success ||
                         databaseBackupState is DatabaseBackupState.Error) {
-                        TextButton(onClick = viewModel::onDismissDatabaseBackupStatus) {
+                        TextButton(onClick = { viewModel.onDismissDatabaseBackupStatus() }) {
                             Text(stringResource(R.string.settings_backup_status_ok))
                         }
                     }
@@ -634,18 +633,7 @@ fun SettingsLibraryStorageScreen(
                 },
                 confirmButton = {
                     TextButton(
-                        onClick = {
-                            viewModel.onConfirmImportDatabase(selectedScope) { restoredUri ->
-                                pendingLibStoragePickerIntent = LibStoragePickerIntent.SetAndRestart
-                                try {
-                                    treePicker.launch(restoredUri)
-                                } catch (e: android.content.ActivityNotFoundException) {
-                                    // No folder picker on this device: still restart.
-                                    pendingLibStoragePickerIntent = LibStoragePickerIntent.SetOnly
-                                    viewModel.onRestoreFolderRegrantResult(null)
-                                }
-                            }
-                        },
+                        onClick = { viewModel.onConfirmImportDatabase(selectedScope) },
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = if (option.destructive) {
                                 MaterialTheme.colorScheme.error
@@ -877,7 +865,56 @@ private fun StorageInfoRow(title: String, value: String, modifier: Modifier = Mo
  * Verbatim copy of the file-private enum in [SettingsScreen] (transient
  * duplication; removed there at the Task D1 cutover).
  */
-private enum class LibStoragePickerIntent { SetOnly, SetAndMove, SetAndRestart }
+private enum class LibStoragePickerIntent { SetOnly, SetAndMove }
+
+/**
+ * A restore's folder re-grant: once the backup's settings are in place, asks for the folder they name, and hands the answer to
+ * [viewModel], which restarts the app for EVERY outcome, cancel included, and records a changed folder for the next start
+ * instead of writing it through the stale in-memory DataStore (see [SettingsViewModel.onRestoreFolderRegrantResult]).
+ *
+ * The view model holds the question until it can be asked: when the restore ends the screen may be about to be drawn anew
+ * (a rotation), or behind another app. And it is told when the screen is gone, since it restarts without an answer then.
+ */
+@Composable
+internal fun RestoredFolderQuestion(viewModel: SettingsViewModel) {
+    val contentResolver = LocalContext.current.contentResolver
+    val activity = LocalActivity.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+        }
+        viewModel.onRestoreFolderRegrantResult(uri)
+    }
+    val folder by viewModel.restoredFolderToAskFor.collectAsStateWithLifecycle()
+    LaunchedEffect(folder) {
+        val restored = folder ?: return@LaunchedEffect
+        viewModel.onRestoredFolderAsked()
+        try {
+            picker.launch(restored)
+        } catch (e: ActivityNotFoundException) {
+            // No folder picker on this device: still restart.
+            viewModel.onRestoreFolderRegrantResult(null)
+        }
+    }
+    DisposableEffect(viewModel) {
+        viewModel.onScreenOpened()
+        onDispose { viewModel.onScreenClosed(comesBack = activity?.comesBack() == true) }
+    }
+}
+
+/**
+ * True while the system takes this activity down only to make it anew: at once after a rotation, or when the listener comes
+ * back to it ("Don't keep activities", little memory). One that is still there, with the screen left for another page, or one
+ * that is finished (the app swiped away) brings no screen back by itself.
+ */
+private fun Activity.comesBack(): Boolean =
+    !isFinishing && (this as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.DESTROYED
 
 /**
  * Renders the "Move existing library" action inside the Storage card.

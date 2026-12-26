@@ -43,7 +43,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -165,7 +165,7 @@ fun RecordImportHost(onOpenRecord: () -> Unit, onConnectLastfm: () -> Unit = {},
     val pick = { picker.launch(IMPORT_TYPES) }
     // The way whose steps show (none at first, as on the web: two equal choices)
     var way by rememberSaveable { mutableStateOf<ImportWay?>(null) }
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = imports::closeSheet,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = StashTheme.extendedColors.elevatedSurface,

@@ -7,6 +7,7 @@ import androidx.work.Configuration
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.db.LibrarySwaps
 import com.stash.core.data.db.dao.PlaylistDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
@@ -258,6 +259,19 @@ class SendToComputerCoordinatorTest {
         // What the computer has stays about songs: the library file is no song of the send.
         assertThat(memory().sending().keys).containsExactly("1.flac", "2.flac")
         assertThat(File(context.filesDir, "send_to_computer.json").readText()).doesNotContain(SongSender.LIBRARY_NAME)
+    }
+
+    @Test fun `asked right after a restore, before the app starts again, what the computer has is still about the library from before it`() {
+        val swaps = LibrarySwaps.startedWith(context)
+        SendMemory(File(context.filesDir, "send_to_computer.json"), swaps).apply {
+            startSending(sent(1, 2))
+            taken(present = emptySet(), trashed = emptySet())
+            doneSending()
+        }
+        LibrarySwaps.note(context)
+        // The first look at it since the app started. Taken for the restored library's, what the computer takes until the next start
+        // would be noted as songs of that one, by the numbers they have in this one.
+        assertThat(runBlocking { coordinator.count() }).isEqualTo(SendCount(songs = 0, bytes = 0, onComputer = 2))
     }
 
     @Test fun `a library file that can't be written still sends the songs, and the card says it didn't go`() {

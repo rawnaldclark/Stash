@@ -2,11 +2,13 @@ package com.stash.core.data.weblink.mirror
 
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.weblink.Base64Url
+import com.stash.core.data.weblink.DeviceAuth
 import com.stash.core.data.weblink.FakeBrowser
 import com.stash.core.data.weblink.FakeSyncServer
 import com.stash.core.data.weblink.InMemoryWebLinkStore
 import com.stash.core.data.weblink.PairingSession
 import com.stash.core.data.weblink.PairingState
+import com.stash.core.data.weblink.SyncApi
 import com.stash.core.data.weblink.SyncCrypto
 import com.stash.core.data.weblink.SyncErrorCode
 import com.stash.core.data.weblink.SyncResult
@@ -132,6 +134,28 @@ class MirrorCoversEngineTest {
         run()
         assertThat(localMix().value.cover).isNull()
         assertThat(coverOps()).isEmpty() // taking is never an edit: nothing was sent back
+    }
+
+    @Test fun `a restore landing while a cover downloads - no restored playlist gets it, and the next start brings it to its own`() = runTest {
+        link()
+        webPlaylist()
+        run()
+        val mix = localMix().key
+        web.wall = server.serverNow + 120_000
+        web.post(MirrorOp.PlCover(mid, web.at(), webCover(jpeg(1))))
+        val busy = object : SyncApi by server {
+            override suspend fun getCover(auth: DeviceAuth, spaceId: String, cid: String) = server.getCover(auth, spaceId, cid).also {
+                lib.restore(mapOf(mix to FakeMirrorLibrary.Pl("Wedding", listOf(song("First dance")))))
+                records.swapped = true
+            }
+        }
+        val underWay = MirrorEngine(busy, store, repo, records, lib, { clock }, { "m_underway00000000" })
+        assertThat(underWay.sync()).isInstanceOf(MirrorRun.Retry::class.java)
+        assertThat(lib.coverWrites).isEmpty()
+        records.startedAgain()
+        assertThat(run()).isEqualTo(MirrorRun.Done)
+        assertThat(localMix().value.cover).isEqualTo(jpeg(1))
+        assertThat(lib.playlists.getValue(mix).cover).isNull()
     }
 
     @Test fun `the first-sync rule - the phone's own cover goes only when the space has none`() = runTest {

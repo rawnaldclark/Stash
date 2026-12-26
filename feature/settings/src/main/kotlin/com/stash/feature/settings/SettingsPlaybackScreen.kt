@@ -29,6 +29,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.common.constants.StashConstants
 import com.stash.core.data.radio.RadioEngineId
+import com.stash.core.data.prefs.OtherAppSound
 import com.stash.core.data.radio.v2.RadioDepth
 import com.stash.core.media.R as MediaR
 import com.stash.core.ui.R as UiR
@@ -88,6 +89,8 @@ fun SettingsPlaybackScreen(
     val crossfadeEnabled by viewModel.crossfadeEnabled.collectAsStateWithLifecycle()
     val crossfadeDurationMs by viewModel.crossfadeDurationMs.collectAsStateWithLifecycle()
     val headphoneResumeOnReconnect by viewModel.headphoneResumeOnReconnect.collectAsStateWithLifecycle()
+    val otherAppSound by viewModel.otherAppSound.collectAsStateWithLifecycle()
+    var otherAppSoundSheetOpen by remember { mutableStateOf(false) }
 
     SettingsScaffold(title = stringResource(R.string.settings_playback_title), onBack = onBack, modifier = modifier) {
         if (StashConstants.STREAMING_ENGINE_ENABLED) {
@@ -244,6 +247,19 @@ fun SettingsPlaybackScreen(
             },
         )
 
+        SettingsSectionLabel(stringResource(R.string.settings_other_apps_section))
+        SettingsGroupCard(
+            rows = listOf {
+                SettingsValueRow(
+                    title = stringResource(R.string.settings_other_app_sound_title),
+                    modifier = Modifier.settingsTarget(SettingsKey.OTHER_APP_SOUND),
+                    subtitle = stringResource(R.string.settings_other_app_sound_desc),
+                    value = stringResource(otherAppSound.labelRes()),
+                    onClick = { otherAppSoundSheetOpen = true },
+                )
+            },
+        )
+
         SettingsSectionLabel(stringResource(R.string.settings_headphones_section))
         SettingsGroupCard(
             rows = listOf {
@@ -333,6 +349,18 @@ fun SettingsPlaybackScreen(
         )
     }
 
+    if (otherAppSoundSheetOpen) {
+        SettingsChoiceSheet(
+            title = stringResource(R.string.settings_other_app_sound_title),
+            choices = OtherAppSound.entries.map { choice ->
+                SettingsChoice(value = choice, title = stringResource(choice.labelRes()), subtitle = stringResource(choice.noteRes()))
+            },
+            selected = otherAppSound,
+            onSelect = viewModel::onOtherAppSoundChange,
+            onDismiss = { otherAppSoundSheetOpen = false },
+        )
+    }
+
     if (radioReachSheetOpen) {
         SettingsChoiceSheet(
             title = stringResource(R.string.settings_radio_reach_title),
@@ -418,4 +446,18 @@ private fun CrossfadeDurationRow(
             ),
         )
     }
+}
+
+@StringRes
+private fun OtherAppSound.labelRes(): Int = when (this) {
+    OtherAppSound.LOWER -> R.string.settings_other_app_sound_lower
+    OtherAppSound.PAUSE -> R.string.settings_other_app_sound_pause
+    OtherAppSound.KEEP -> R.string.settings_other_app_sound_keep
+}
+
+@StringRes
+private fun OtherAppSound.noteRes(): Int = when (this) {
+    OtherAppSound.LOWER -> R.string.settings_other_app_sound_lower_desc
+    OtherAppSound.PAUSE -> R.string.settings_other_app_sound_pause_desc
+    OtherAppSound.KEEP -> R.string.settings_other_app_sound_keep_desc
 }

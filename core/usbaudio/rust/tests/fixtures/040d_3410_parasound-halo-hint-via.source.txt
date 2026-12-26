@@ -1,0 +1,14 @@
+Page URL:      https://github.com/CachyOS/linux-cachyos/issues/839#issuecomment-4402554649
+Downloaded:    gh api repos/CachyOS/linux-cachyos/issues/comments/4402554649 --jq .body
+               (= https://api.github.com/repos/CachyOS/linux-cachyos/issues/comments/4402554649, field "body")
+Fetched:       2026-12-21
+Posted by:     GitHub user "shankman333", 2026-05-08T01:35:58Z
+Device name:   poster: "Parasound Halo HINT DAC (VID:040d, PID:3410)"; lsusb: "ID 040d:3410 VIA Technologies, Inc. PARASOUND - Digital Audio"
+Command shown: none shown (the comment body is the lsusb -v text alone, newer usbutils: prints "Negotiated speed:")
+Cut:           lines 1-340 of the comment body (Bus line .. Device Status); no line-ending change needed.
+Licence:       none stated for issue comments; repository licence GPL-3.0 (GitHub ToS applies to issue content)
+Companion:     040d_3410_parasound-halo-hint-via.stream0.txt = /proc/asound/card1/stream0 of the same DAC, same poster,
+               from the issue body (https://github.com/CachyOS/linux-cachyos/issues/839, 2026-05-05T21:57:03Z),
+               downloaded with: gh api repos/CachyOS/linux-cachyos/issues/839 --jq .body ; lines 22-64 (after the
+               "cat /proc/asound/card1/stream0" line). Its first line ends "high spe : USB Audio" as published
+               (the kernel's 80-char card longname truncation, not a cut).

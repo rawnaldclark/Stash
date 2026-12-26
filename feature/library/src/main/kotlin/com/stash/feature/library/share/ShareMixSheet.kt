@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,11 +13,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -35,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.common.extensions.pluralize
+import com.stash.core.data.playlistfile.PlaylistTextExport
 import com.stash.core.model.community.PostTarget
 import com.stash.core.ui.components.LocalPostToCommunity
 
@@ -60,8 +66,8 @@ fun ShareMixSheet(
         if (justCreated && s is ShareMixUiState.Shared) { justCreated = false; sendLink(context, s.name, trackCount, s.url) }
         if (s is ShareMixUiState.NotShared && s.error != null) justCreated = false
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+    StashModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
             Text("Share mix", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
             when (val s = state) {
@@ -107,8 +113,99 @@ fun ShareMixSheet(
                     s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
+            ExportSection(playlistId, playlistName, trackCount)
         }
     }
+}
+
+/**
+ * Save as text file (issue #1111): the playlist as a song a line, "Artist - Title", saved where the listener picks, to keep
+ * or to take to another app. Offered whether or not the mix has a link.
+ */
+@Composable
+private fun ExportSection(
+    playlistId: Long,
+    playlistName: String,
+    trackCount: Int,
+    viewModel: PlaylistExportViewModel = hiltViewModel(key = "export-$playlistId"),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(PlaylistTextExport.MIME_TYPE)) { uri ->
+        viewModel.save(playlistId, uri?.toString())
+    }
+    Spacer(Modifier.height(16.dp))
+    HorizontalDivider()
+    Spacer(Modifier.height(12.dp))
+    Text("Export", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "A text file with a song a line, \"Artist - Title\". Other apps and playlist converters can read it.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(
+        onClick = { picker.launch(viewModel.fileName(playlistName)) },
+        enabled = !state.working && trackCount > 0,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(if (state.working) "Saving…" else "Save as text file") }
+    state.message?.let {
+        Text(it, color = if (state.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    YouTubeMusicExport(playlistId, playlistName, trackCount, viewModel)
+}
+
+/**
+ * Add to YouTube Music (issue #1111): a private copy of the playlist in the YouTube profile Stash is signed in to. Offered only
+ * with a YouTube sign-in; songs that aren't in it are listed after, so nothing goes missing unsaid.
+ */
+@Composable
+private fun YouTubeMusicExport(playlistId: Long, playlistName: String, trackCount: Int, viewModel: PlaylistExportViewModel) {
+    LaunchedEffect(Unit) { viewModel.checkYouTube() }
+    val yt by remember(viewModel, playlistId) { viewModel.youTubeState(playlistId) }.collectAsStateWithLifecycle(YouTubeExportUiState())
+    val context = LocalContext.current
+    if (!yt.available && yt.message == null) return
+    Spacer(Modifier.height(8.dp))
+    if (yt.available) {
+        OutlinedButton(
+            onClick = { viewModel.addToYouTubeMusic(playlistId, playlistName) },
+            enabled = !yt.working && trackCount > 0,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                when {
+                    !yt.working -> if (yt.playlistUrl != null) "Add another copy to YouTube Music" else "Add to YouTube Music"
+                    yt.total > 0 -> "Finding songs ${yt.done} of ${yt.total}…"
+                    else -> "Adding…"
+                },
+            )
+        }
+    }
+    yt.message?.let {
+        Text(it, color = if (yt.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    yt.playlistUrl?.let { url ->
+        TextButton(onClick = { openUrl(context, url) }) { Text("Open in YouTube Music") }
+    }
+    if (yt.missing.isNotEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        Text("${yt.missingTitle} (${yt.missing.size}):", style = MaterialTheme.typography.labelLarge)
+        yt.missing.take(MAX_MISSING_SHOWN).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (yt.missing.size > MAX_MISSING_SHOWN) {
+            Text("and ${yt.missing.size - MAX_MISSING_SHOWN} more", style = MaterialTheme.typography.bodySmall)
+        }
+        TextButton(onClick = { copyList(context, yt.missing) }) { Text("Copy the list") }
+    }
+}
+
+private const val MAX_MISSING_SHOWN = 8
+
+private fun openUrl(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+}
+
+private fun copyList(context: Context, lines: List<String>) {
+    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+        .setPrimaryClip(ClipData.newPlainText("Songs not added", lines.joinToString("\n")))
 }
 
 private fun sendLink(context: Context, name: String, count: Int, url: String) {

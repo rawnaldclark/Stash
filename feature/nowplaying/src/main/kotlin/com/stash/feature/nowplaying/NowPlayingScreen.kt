@@ -75,7 +75,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.FilterChip
@@ -185,8 +185,10 @@ fun NowPlayingScreen(
     var cycleIndex by remember(backCoverKey) { mutableStateOf(0) }
     var cycleSnap by remember { mutableStateOf(0) }
     var backUp by remember { mutableStateOf(false) }
-    // The page the back opens on: the one the cycle was showing when the art was turned over.
+    // The page the back face opens on: the back, or the page the cycle was showing while a tap turns
+    // that page over to the front cover.
     var packageStart by remember(backCoverKey) { mutableStateOf(0) }
+    val pageInView by com.stash.feature.nowplaying.ui.rememberPageInView(cycleIndex, backCoverKey, cycleSnap)
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     val npInSight = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
@@ -303,6 +305,7 @@ fun NowPlayingScreen(
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     // Signal path (hi-res output): opened by tapping the quality line.
     var showSignalPath by remember { mutableStateOf(false) }
+    var showTidalApp by remember { mutableStateOf(false) }
     val signalPathViewModel: com.stash.feature.nowplaying.ui.SignalPathViewModel = hiltViewModel()
     val signalVerdict by signalPathViewModel.verdict.collectAsStateWithLifecycle()
     var showCustomTimerDialog by remember { mutableStateOf(false) }
@@ -333,11 +336,12 @@ fun NowPlayingScreen(
     val togetherOffline by together.offlineMode.collectAsStateWithLifecycle()
     val room = togetherState as? ListenTogetherState.InRoom
     var showStartTogether by remember { mutableStateOf(false) }
-    // Google Cast (spec 2026-10-06 §5). Hidden on phones without Play Services.
+    // Both Google Cast and DLNA speakers use the same picker.
     val castViewModel: com.stash.feature.nowplaying.cast.CastViewModel = hiltViewModel()
     val castConnection by castViewModel.connection.collectAsStateWithLifecycle()
     // Where the music plays: this phone, a speaker or a linked browser (Remote v2 §6).
     val playOn by castViewModel.playOn.collectAsStateWithLifecycle()
+    val inTidalApp by castViewModel.inTidalApp.collectAsStateWithLifecycle()
     val phoneOnlyIds by castViewModel.phoneOnly.collectAsStateWithLifecycle()
     // The receiver decodes (a speaker or a browser): speed is no longer the phone's.
     val casting = castConnection is com.stash.core.media.cast.CastConnection.Connected || playOn.onBrowser
@@ -555,6 +559,11 @@ fun NowPlayingScreen(
     val lyricsPosition = viewModel.currentPositionMs.collectAsStateWithLifecycle()
     val playerPosition = viewModel.positionMs.collectAsStateWithLifecycle()
     val liveLyricsEnabled by viewModel.liveLyricsBarEnabled.collectAsStateWithLifecycle()
+    // The live line over the cover (ui/CoverLyricsLine): timed lyrics with live lyrics on. Kept while it closes.
+    val coverLyrics = remember(lyricsState, liveLyricsEnabled) {
+        com.stash.feature.nowplaying.ui.liveBarModeFor(lyricsState, liveLyricsEnabled) as? com.stash.feature.nowplaying.ui.LiveBarMode.Live
+    }
+    val lastCoverLyrics = remember { mutableStateOf<com.stash.feature.nowplaying.ui.LiveBarMode.Live?>(null) }.also { if (coverLyrics != null) it.value = coverLyrics }.value
     val lyricsSyncOffsetMs by viewModel.lyricsSyncOffsetMs.collectAsStateWithLifecycle()
     val lyricsOutputOffset by viewModel.lyricsOutputOffset.collectAsStateWithLifecycle()
     val appleLyricsEnabled by viewModel.appleLyricsEnabled.collectAsStateWithLifecycle()
@@ -672,10 +681,10 @@ fun NowPlayingScreen(
     val isSoundCloudSong = track?.soundCloudId != null || track?.source == com.stash.core.model.MusicSource.SOUNDCLOUD
     val isPreview = track?.soundCloudPreview == true && !isDownloaded
     // View Album / View Artist: the app's one page opener (the player steps aside as the page opens), only for a song
-    // that names an album / an artist.
+    // with an album / an artist to open.
     val musicPages = com.stash.core.ui.components.LocalMusicPages.current
     val pageQuery = remember(track) { track?.toPageQuery() }
-    val hasAlbumPage = musicPages != null && pageQuery != null && MusicPageLinks.showAlbum(pageQuery)
+    val hasAlbumPage = musicPages != null && pageQuery != null && MusicPageLinks.showAlbum(pageQuery, looksUp = musicPages.looksUp)
     val hasArtistPage = musicPages != null && pageQuery != null && MusicPageLinks.showArtist(pageQuery)
     // Sessions: Go live is offered while the Worker says Sessions is on (GoLiveHost knows), from outside a room.
     val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current
@@ -946,6 +955,16 @@ fun NowPlayingScreen(
         com.stash.feature.nowplaying.cast.CastSheet(
             viewModel = castViewModel,
             onDismiss = { showCastSheet = false },
+        )
+    }
+
+    if (showTidalApp) {
+        com.stash.feature.nowplaying.cast.TidalAppSheet(
+            onStop = {
+                castViewModel.stopUsingTidalApp()
+                showTidalApp = false
+            },
+            onDismiss = { showTidalApp = false },
         )
     }
 
@@ -1413,7 +1432,7 @@ fun NowPlayingScreen(
                                             back = backFace,
                                             modifier = artShared,
                                             onShowBackChange = { up ->
-                                                if (up && !backUp) packageStart = (cycleIndex - 1).coerceAtLeast(0)
+                                                if (up && !backUp) packageStart = 0
                                                 // Turned back by hand: the front comes up as the front,
                                                 // unfaded, whatever page the cycle had shown. Set here,
                                                 // not in the front face, which isn't composed while the
@@ -1423,6 +1442,14 @@ fun NowPlayingScreen(
                                                     cycleSnap++
                                                 }
                                                 backUp = up
+                                            },
+                                            // The cycle already shows the back or a page inside: a tap turns it
+                                            // over to the front cover, not to the back it is showing.
+                                            pageShown = cycleAlbumArt && backCover != null && pageInView > 0,
+                                            onTurnToFront = {
+                                                packageStart = (pageInView - 1).coerceAtLeast(0)
+                                                cycleIndex = 0
+                                                cycleSnap++
                                             },
                                         ) { faceModifier ->
                                             val front: @Composable (Modifier) -> Unit = { m ->
@@ -1488,6 +1515,30 @@ fun NowPlayingScreen(
                                     // crowded top icon row); symmetric horizontal padding keeps the
                                     // title/artist block optically centred under the album art.
                                     // Settings > Appearance > Button beside the title: the sleep timer,
+                                    // The live lyrics line, when it is on and the song's lyrics are timed: large, over the
+                                    // bottom of the cover and right above the title. It opens and closes with the lyrics,
+                                    // and the cover takes or gives the room.
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = coverLyrics != null,
+                                        enter = androidx.compose.animation.fadeIn(tween(350)) + androidx.compose.animation.expandVertically(tween(350)),
+                                        exit = androidx.compose.animation.fadeOut(tween(200)) + androidx.compose.animation.shrinkVertically(tween(250)),
+                                    ) {
+                                        val live = coverLyrics ?: lastCoverLyrics
+                                        if (live != null) {
+                                            Column {
+                                                com.stash.feature.nowplaying.ui.CoverLyricsLine(
+                                                    mode = live,
+                                                    currentPositionMs = { lyricsPosition.value },
+                                                    isPlaying = uiState.isPlaying && !uiState.isBuffering,
+                                                    playbackSpeed = playbackSpeed,
+                                                    ink = npInk(),
+                                                    alignStart = alignStart,
+                                                    onTap = viewModel::onShowLyrics,
+                                                )
+                                                Spacer(modifier = Modifier.height(10.dp))
+                                            }
+                                        }
+                                    }
                                     // nothing, or one of the actions (none while it can't be used here).
                                     val titleAction = titleButton.action?.takeIf { isActionAvailable(it, actionCtx) }
                                     TrackInfoBlock(
@@ -1532,7 +1583,16 @@ fun NowPlayingScreen(
                                     // the line so the user knows playback is using their connection.
                                     if (track != null) {
                                         val qualityText = trackQualityText(track)
-                                        if (qualityText != null) {
+                                        if (inTidalApp && !playOn.elsewhere) {
+                                            // Tidal makes the sound, and doesn't say in what quality.
+                                            Spacer(modifier = Modifier.height(spacing.artistToQuality.dp))
+                                            QualityLine(
+                                                qualityText = androidx.compose.ui.res.stringResource(R.string.tidal_playing_line),
+                                                isStreaming = true,
+                                                onClick = { showTidalApp = true },
+                                                alignStart = alignStart,
+                                            )
+                                        } else if (qualityText != null) {
                                             Spacer(modifier = Modifier.height(spacing.artistToQuality.dp))
                                             // The live verdict ("Bit-perfect", "Hi-Res") rides on the end;
                                             // tapping opens the full signal path, the only place that
@@ -1580,7 +1640,8 @@ fun NowPlayingScreen(
                                 // screens (the scaffold hides MiniPlayer on this route), directly
                                 // above the nav bar. Zero-height when Hidden, so the content
                                 // column keeps the full screen for lyric-less tracks.
-                                WithAlbumChrome { barChrome ->
+                                // Not with the live line over the cover: that is the lyrics, and a tap on it opens them.
+                                if (coverLyrics == null) WithAlbumChrome { barChrome ->
                                     LiveLyricsBar(
                                         state = lyricsState,
                                         currentPositionMs = { lyricsPosition.value },
@@ -2494,7 +2555,7 @@ private fun SleepTimerSheet(
     sheetState: androidx.compose.material3.SheetState,
 ) {
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = extendedColors.elevatedSurface,
@@ -2621,7 +2682,7 @@ private fun SpeedSheet(
     outputTuningLine: OutputTuningLine? = null,
 ) {
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = extendedColors.elevatedSurface,

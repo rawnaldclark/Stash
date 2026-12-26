@@ -320,6 +320,30 @@ class AccountLikesOwnOnlyTest {
         assertThat(a.sentLikes().map { it.first }).doesNotContain("Imported")
     }
 
+    @Test fun `off, or not readable, at the sign-in - what another phone likes on Spotify stays in the account, here or not`() = runTest {
+        a.lib.like(song("Here too"), external = true)
+        a.lib.like(song("Not here"), external = true)
+        aCreates()
+        a.sync()
+        for (readable in listOf(true, false)) {
+            val phone = Phone(if (readable) "Pixel 7" else "Pixel 8")
+            phone.include = false
+            phone.readFails = !readable
+            phone.lib.like(song("Here too"), external = true)
+            assertThat(phone.accounts.signIn(NAME, PASSWORD, byCode = false)).isEqualTo(AccountResult.Ok)
+            phone.accounts.firstSync()
+            assertThat(phone.sentLikes()).isEmpty()
+            // Read again, then switched on: neither makes an unlike of the song that never was here.
+            phone.readFails = false
+            phone.sync()
+            phone.include = true
+            phone.sync()
+            assertThat(phone.sentLikes()).isEmpty()
+        }
+        a.sync()
+        assertThat(a.records.record!!.view.likes.filter { it.on }.map { it.s.title }).containsExactly("Here too", "Not here")
+    }
+
     @Test fun `origins - off sends a Stash like also on Spotify as stash alone, and on again names Spotify again`() = runTest {
         a.lib.likeOn(song("Both"), "stash", "spotify")
         a.lib.like(song("Imported"), external = true)

@@ -83,6 +83,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_radio_start_at_once_title), SettingsPage.PLAYBACK, listOf("one tap", "skip", "radio sheet", "quick", "instant", "default radio"), key = SettingsKey.RADIO_START_AT_ONCE),
         SettingsSearchEntry(s(R.string.settings_radio_reach_title), SettingsPage.PLAYBACK, listOf("depth", "close", "mixed", "far out", "deep cuts", "discovery"), key = SettingsKey.RADIO_REACH),
         SettingsSearchEntry(s(R.string.settings_crossfade_title), SettingsPage.PLAYBACK, listOf("fade", "gapless", "transition"), key = SettingsKey.CROSSFADE),
+        SettingsSearchEntry(s(R.string.settings_other_app_sound_title), SettingsPage.PLAYBACK, listOf("duck", "ducking", "maps", "navigation", "directions", "notification", "call", "audio focus", "lower volume", "interrupt", "mix"), key = SettingsKey.OTHER_APP_SOUND),
         SettingsSearchEntry(s(R.string.settings_headphone_resume_on_reconnect_title), SettingsPage.PLAYBACK, listOf("bluetooth", "earbuds", "unplug", "auto play", "dac"), key = SettingsKey.HEADPHONE_RESUME),
         SettingsSearchEntry(s(R.string.settings_lyrics_section), SettingsPage.PLAYBACK, listOf("lrc", "synced", "karaoke", "apple music"), key = SettingsKey.LYRICS),
         SettingsSearchEntry(s(R.string.settings_search_battery_saver), SettingsPage.PLAYBACK, listOf("power saving", "animations", "prefetch"), key = SettingsKey.BATTERY_SAVER),
@@ -105,6 +106,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_loudness_title), SettingsPage.AUDIO, listOf("loudness", "normalization", "normalisation", "volume", "replaygain", "level"), key = SettingsKey.LOUDNESS),
         // Lossless sources
         SettingsSearchEntry(s(R.string.settings_lossless_sources_title), SettingsPage.LOSSLESS_SOURCES, listOf("routing", "allowance", "daily limit", "quota", "tidal", "qobuz"), key = SettingsKey.LOSSLESS_SOURCES),
+        SettingsSearchEntry(s(R.string.tidal_app_row), SettingsPage.AUDIO, listOf("tidal", "own account", "subscription", "login", "sign in", "flac"), key = SettingsKey.TIDAL_APP),
         SettingsSearchEntry(s(R.string.settings_qobuz_account_title), SettingsPage.LOSSLESS_SOURCES, listOf("sign in", "login", "subscription"), key = SettingsKey.QOBUZ_ACCOUNT),
         SettingsSearchEntry(s(R.string.settings_supporter_offer), SettingsPage.LOSSLESS_SOURCES, listOf("supporter", "ko fi", "kofi", "unlock", "code", "donate"), key = SettingsKey.SUPPORTER_OFFER),
         // Add-ons (add-ons phase 4): the play order, each add-on's switch and page, Add from a link. The
@@ -131,6 +133,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_send_computer_title), SettingsPage.LIBRARY, listOf("transfer", "usb", "pc", "desktop", "copy", "file transfer", "stash for desktop"), key = SettingsKey.SEND_TO_COMPUTER),
         SettingsSearchEntry(s(R.string.settings_download_recommendations_title), SettingsPage.LIBRARY, listOf("run recommendations when", "wifi", "charging", "any network", "downloads"), key = SettingsKey.DOWNLOAD_RECOMMENDATIONS),
         SettingsSearchEntry(s(R.string.settings_stash_mixes_title), SettingsPage.LIBRARY, listOf("daily discover", "deep cuts", "first listen"), key = SettingsKey.STASH_MIXES),
+        SettingsSearchEntry(s(R.string.settings_stash_bot_title), SettingsPage.LIBRARY, listOf("ai", "claude", "anthropic", "made for you", "playlists", "privacy", "turn off"), key = SettingsKey.STASH_BOT),
         SettingsSearchEntry(s(R.string.settings_qobuz_discovery_title), SettingsPage.LIBRARY, listOf("new releases", "qobuz playlists", "top albums"), key = SettingsKey.QOBUZ_DISCOVERY),
         SettingsSearchEntry(s(R.string.settings_library_health_title), SettingsPage.LIBRARY, listOf("duplicates", "missing", "flac upgrade"), key = SettingsKey.LIBRARY_HEALTH),
         SettingsSearchEntry(s(R.string.settings_lyrics_recheck_title), SettingsPage.PLAYBACK, listOf("lyrics", "synced"), key = SettingsKey.LYRICS_RECHECK),

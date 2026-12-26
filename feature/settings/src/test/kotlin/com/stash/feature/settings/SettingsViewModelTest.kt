@@ -1,6 +1,12 @@
 package com.stash.feature.settings
 
+import android.net.Uri
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
+import com.stash.core.data.db.BackupImportResult
+import com.stash.core.data.db.BackupImportScope
+import com.stash.core.data.db.DatabaseBackupManager
+import com.stash.core.data.db.RestoreUndoneException
 import com.stash.core.data.prefs.HomeSectionsPreference
 import com.stash.core.data.prefs.StartTab
 import com.stash.data.download.files.LibrarySizeHolder
@@ -13,16 +19,23 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -63,6 +76,8 @@ class SettingsViewModelTest {
     private var syncPreferences: com.stash.core.data.sync.SyncPreferencesManager = mockk(relaxed = true)
     private val spotifyAccountDao = mockk<com.stash.core.data.db.dao.SpotifyAccountDao>(relaxed = true)
     private val spotifyExtraAccountRemover = mockk<com.stash.core.data.sync.SpotifyExtraAccountRemover>(relaxed = true)
+
+    private val backups = mockk<DatabaseBackupManager>(relaxed = true)
 
     private fun newVm(
         losslessConfigured: Boolean = true,
@@ -111,7 +126,8 @@ class SettingsViewModelTest {
         radioStartPreference = radioStartPreference,
         radioDepthPreference = radioDepthPreference,
         headphonePreference = mockk(relaxed = true),
-        databaseBackupManager = mockk(relaxed = true),
+        otherAppSoundPreference = mockk(relaxed = true),
+        databaseBackupManager = backups,
         sleepTimerController = mockk(relaxed = true),
         homeDiscoveryPreference = mockk(relaxed = true),
         nowPlayingPreference = mockk(relaxed = true),
@@ -277,6 +293,15 @@ class SettingsViewModelTest {
 
     // -- Restore: folder re-grant (A9) ---------------------------------------------------
 
+    /** How often the app was restarted, and what was said over other apps. */
+    private var restarts = 0
+    private val toldElsewhere = mutableListOf<String>()
+
+    private fun vmToRestoreIn() = newVm().apply {
+        restartProcess = { restarts++ }
+        tellElsewhere = { toldElsewhere += it }
+    }
+
     /**
      * After a full restore the files are already swapped under the live Room and
      * DataStore singletons. Cancelling the folder picker used to return to
@@ -285,9 +310,7 @@ class SettingsViewModelTest {
      */
     @Test
     fun `cancelling the restore folder re-grant still restarts, even once the screen is gone`() = runTest {
-        val vm = newVm()
-        var restarts = 0
-        vm.restartProcess = { restarts++ }
+        val vm = vmToRestoreIn()
 
         vm.onRestoreFolderRegrantResult(null)
         vm.viewModelScope.cancel() // the user leaves Settings during the message
@@ -302,15 +325,262 @@ class SettingsViewModelTest {
      */
     @Test
     fun `a re-granted folder restarts without writing through the stale storage prefs`() = runTest {
-        val vm = newVm()
-        var restarts = 0
-        vm.restartProcess = { restarts++ }
+        val vm = vmToRestoreIn()
 
         vm.onRestoreFolderRegrantResult(mockk<android.net.Uri>(relaxed = true))
         advanceUntilIdle()
 
         assertThat(restarts).isEqualTo(1)
         coVerify(exactly = 0) { storagePreference.setExternalTreeUri(any()) }
+    }
+
+    // -- Restore: to its end and to the restart, whatever becomes of the screen (#1130) -------
+
+    private val backup = mockk<Uri>()
+    private val folder = mockk<Uri>()
+
+    /** Chosen and confirmed on the screen, which is in front for a VM that has been [look]ed at. */
+    private fun SettingsViewModel.restore(scope: BackupImportScope = BackupImportScope.EVERYTHING_REPLACE) {
+        onScreenOpened()
+        onImportDatabase(backup)
+        onConfirmImportDatabase(scope)
+    }
+
+    /** The restore that ends as [end] says, when the test says. */
+    private fun restoreEnds(): CompletableDeferred<Result<BackupImportResult>> =
+        CompletableDeferred<Result<BackupImportResult>>().also { end -> coEvery { backups.importDatabase(any(), any()) } coAnswers { end.await() } }
+
+    private fun restored(folder: Uri? = null) = Result.success(BackupImportResult(restoredTreeUri = folder, requiresRestart = true))
+
+    /** The screen is in front: it collects the folder it may have to ask for only then. */
+    private fun TestScope.look(vm: SettingsViewModel): Job = backgroundScope.launch { vm.restoredFolderToAskFor.collect {} }
+
+    /** What the system does with it once the screen is closed for good, or its activity is taken down. */
+    private fun SettingsViewModel.letGo() = ViewModelStore().also { it.put("vm", this) }.clear()
+
+    @Test fun `a restore runs to its restart after its screen is closed`() = runTest {
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        vm.restore()
+        runCurrent()
+
+        vm.onScreenClosed(comesBack = false)
+        vm.letGo()
+        advanceUntilIdle()
+        assertThat(restarts).isEqualTo(0)
+        end.complete(restored())
+        advanceUntilIdle()
+
+        assertThat(restarts).isEqualTo(1)
+        assertThat(toldElsewhere).containsExactly("Database imported. Restarting...")
+    }
+
+    @Test fun `a merge ends with its screen, and restarts nothing`() = runTest {
+        var ended = false
+        coEvery { backups.importDatabase(any(), BackupImportScope.LIBRARY_MERGE) } coAnswers { try { awaitCancellation() } finally { ended = true } }
+        val vm = vmToRestoreIn()
+        vm.restore(BackupImportScope.LIBRARY_MERGE)
+        runCurrent()
+        assertThat(ended).isFalse()
+
+        vm.letGo()
+        advanceUntilIdle()
+
+        assertThat(ended).isTrue()
+        assertThat(restarts).isEqualTo(0)
+    }
+
+    @Test fun `a merge that is done only tells what it added`() = runTest {
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        look(vm)
+        vm.restore(BackupImportScope.LIBRARY_MERGE)
+
+        end.complete(Result.success(BackupImportResult(restoredTreeUri = null, requiresRestart = false, addedTracks = 2)))
+        advanceUntilIdle()
+        assertThat((vm.databaseBackupState as DatabaseBackupState.Success).message).contains("2 new tracks")
+        vm.onDismissDatabaseBackupStatus()
+        advanceUntilIdle()
+
+        assertThat(vm.databaseBackupState).isEqualTo(DatabaseBackupState.Idle)
+        assertThat(restarts).isEqualTo(0)
+    }
+
+    /** The library was closed for it: this app keeps nothing any more, no play, like or download. */
+    @Test fun `a restore that was undone says so, and restarts once that can be read`() = runTest {
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        look(vm)
+        vm.restore()
+
+        end.complete(Result.failure(RestoreUndoneException()))
+        advanceTimeBy(5_000)
+        runCurrent()
+
+        val said = (vm.databaseBackupState as DatabaseBackupState.Error).message
+        assertThat(said).contains("Your library is as it was")
+        assertThat(said).contains("restarts")
+        assertThat(restarts).isEqualTo(0)
+        assertThat(toldElsewhere).isEmpty()
+        advanceUntilIdle()
+        assertThat(restarts).isEqualTo(1)
+    }
+
+    @Test fun `OK under the message restarts at once`() = runTest {
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        vm.onDismissDatabaseBackupStatus() // of an export before it
+        vm.restore()
+        end.complete(Result.failure(RestoreUndoneException()))
+        runCurrent()
+        assertThat(restarts).isEqualTo(0)
+
+        vm.onDismissDatabaseBackupStatus()
+        runCurrent()
+        assertThat(restarts).isEqualTo(1)
+        advanceUntilIdle()
+        assertThat(restarts).isEqualTo(1)
+    }
+
+    /** Taps beside the dialog do nothing while it says "Importing"; the next one must not take the message away unread. */
+    @Test fun `a tap beside the message, or Back, doesn't restart the app before it could be read`() = runTest {
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        look(vm)
+        vm.restore()
+        runCurrent()
+        vm.onDismissDatabaseBackupStatus(byButton = false)
+        assertThat(vm.databaseBackupState).isEqualTo(DatabaseBackupState.Importing)
+
+        end.complete(Result.failure(RestoreUndoneException()))
+        runCurrent()
+        vm.onDismissDatabaseBackupStatus(byButton = false)
+        runCurrent()
+        assertThat(vm.databaseBackupState).isInstanceOf(DatabaseBackupState.Error::class.java)
+        assertThat(restarts).isEqualTo(0)
+
+        advanceUntilIdle()
+        assertThat(restarts).isEqualTo(1)
+    }
+
+    @Test fun `a restore that failed before anything was closed restarts nothing`() = runTest {
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        look(vm)
+        vm.restore()
+
+        end.complete(Result.failure(IllegalStateException("The selected file is not a valid Stash backup.")))
+        advanceUntilIdle()
+        assertThat(vm.databaseBackupState).isEqualTo(DatabaseBackupState.Error("The selected file is not a valid Stash backup."))
+        vm.onDismissDatabaseBackupStatus(byButton = false)
+        assertThat(vm.databaseBackupState).isEqualTo(DatabaseBackupState.Idle)
+        advanceUntilIdle()
+
+        assertThat(restarts).isEqualTo(0)
+        assertThat(toldElsewhere).isEmpty()
+    }
+
+    @Test fun `a failure is told also when the screen is gone`() = runTest {
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        vm.restore()
+        vm.onScreenClosed(comesBack = false)
+
+        end.complete(Result.failure(IllegalStateException("not a backup")))
+        advanceUntilIdle()
+
+        assertThat(toldElsewhere).containsExactly("not a backup")
+        assertThat(restarts).isEqualTo(0)
+    }
+
+    @Test fun `the restored folder is asked for once, and the answer restarts`() = runTest {
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        look(vm)
+        vm.restore()
+
+        end.complete(restored(folder))
+        advanceUntilIdle()
+        assertThat(vm.restoredFolderToAskFor.value).isEqualTo(folder)
+        assertThat(vm.databaseBackupState).isEqualTo(DatabaseBackupState.Idle)
+        vm.onRestoredFolderAsked()
+        advanceUntilIdle()
+        assertThat(vm.restoredFolderToAskFor.value).isNull()
+        assertThat(restarts).isEqualTo(0) // the picker is open
+
+        vm.onRestoreFolderRegrantResult(folder)
+        advanceUntilIdle()
+        assertThat(restarts).isEqualTo(1)
+    }
+
+    /** When the screen is closed, seen from the restore: while it runs, once it waits to ask, and with the picker open. */
+    private enum class Closed { WHILE_IT_RUNS, BEFORE_IT_ASKS, WHILE_IT_ASKS }
+
+    private fun TestScope.closeDuringARestore(at: Closed, close: SettingsViewModel.() -> Unit) {
+        restarts = 0
+        toldElsewhere.clear()
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        vm.restore()
+        runCurrent()
+        if (at == Closed.WHILE_IT_RUNS) vm.close()
+        end.complete(restored(folder))
+        runCurrent()
+        if (at == Closed.BEFORE_IT_ASKS) vm.close()
+        if (at == Closed.WHILE_IT_ASKS) {
+            vm.onRestoredFolderAsked()
+            vm.close()
+        }
+        advanceTimeBy(60_000)
+        runCurrent()
+    }
+
+    @Test fun `a restore whose folder nobody can be asked about any more restarts without it`() = runTest {
+        for (at in Closed.entries) {
+            closeDuringARestore(at) { onScreenClosed(comesBack = false) }
+
+            assertWithMessage("$at").that(restarts).isEqualTo(1)
+            assertWithMessage("$at").that(toldElsewhere.single()).contains("Choose your library folder again in Library & Storage")
+        }
+    }
+
+    /** A rotation: the same view model, and the screen drawn anew is the one that asks, or gets the picker's answer. */
+    @Test fun `a screen that is drawn anew is waited for`() = runTest {
+        for (at in Closed.entries) {
+            closeDuringARestore(at) { onScreenClosed(comesBack = true) }
+            advanceUntilIdle()
+
+            assertWithMessage("$at").that(restarts).isEqualTo(0)
+        }
+    }
+
+    /**
+     * "Don't keep activities": the view model goes as well. The next one gets the open picker's answer, but it doesn't know about
+     * a question that hasn't been asked. And there is no next one when the app is swiped away behind the picker.
+     */
+    @Test fun `an activity taken down by the system leaves only the open picker waiting`() = runTest {
+        for (at in Closed.entries) {
+            closeDuringARestore(at) { onScreenClosed(comesBack = true); letGo() }
+
+            assertWithMessage("$at").that(restarts).isEqualTo(if (at == Closed.WHILE_IT_ASKS) 0 else 1)
+            advanceUntilIdle()
+            assertWithMessage("$at, and in the end").that(restarts).isEqualTo(1)
+        }
+    }
+
+    @Test fun `a screen that was left and opened again can be asked in`() = runTest {
+        val end = restoreEnds()
+        val vm = vmToRestoreIn()
+        vm.restore()
+        runCurrent()
+        vm.onScreenClosed(comesBack = false)
+        vm.onScreenOpened()
+
+        end.complete(restored(folder))
+        advanceUntilIdle()
+
+        assertThat(vm.restoredFolderToAskFor.value).isEqualTo(folder)
+        assertThat(restarts).isEqualTo(0)
     }
 
     @Test fun `turning on Last_fm loves needs no unofficial-endpoint warning`() = runTest {

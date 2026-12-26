@@ -54,13 +54,16 @@ import com.stash.feature.settings.components.SettingsScaffold
  * Settings > Audio & Quality > Lossless sources: where FLAC comes from, kept
  * off the main quality screen so it stays short. The routing rows, today's
  * free allowance, the supporter unlock and the listener's own Qobuz account. On a debug build
- * only, a collapsed Advanced card holds the Tidal wire instruments. The add-ons, and the listener's
- * own Tidal server, are on Settings › Add-ons.
+ * only, a collapsed Advanced card holds the Tidal wire instruments. The add-ons, the listener's
+ * own Tidal server and the play order the routing rows follow are on Settings › Add-ons; the
+ * routing block's Change order opens it at the play order.
  */
 @Composable
 fun SettingsLosslessSourcesScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens Settings › Add-ons; the routing block's Change order asks it to land on the Play order. */
+    onOpenAddons: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -87,6 +90,11 @@ fun SettingsLosslessSourcesScreen(
                     probe = sourceProbe,
                     checking = sourceProbing,
                     onCheck = viewModel::onCheckSources,
+                    // The rows' order is the play order, dragged on Settings › Add-ons (#1112).
+                    onChangeOrder = {
+                        com.stash.feature.settings.components.SettingsFocusRequest.request(SettingsKey.ADDONS_ORDER)
+                        onOpenAddons()
+                    },
                 )
 
                 // The daily lossless allowance (300 free a day, counted by Stash's Tidal

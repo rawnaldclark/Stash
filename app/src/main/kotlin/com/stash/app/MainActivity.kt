@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
@@ -51,6 +52,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import com.stash.core.data.social.LikeCoordinator
 import com.stash.core.data.social.serviceName
 import com.stash.core.media.PlayerRepository
+import com.stash.core.media.output.usb.ExclusiveDac
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.drop
@@ -137,6 +139,10 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var playerRepository: PlayerRepository
+
+    /** Stash's own USB output, for the volume keys; see [dispatchKeyEvent]. */
+    @Inject
+    lateinit var exclusiveDac: dagger.Lazy<ExclusiveDac>
 
     @Inject
     lateinit var likeCoordinator: LikeCoordinator
@@ -340,6 +346,22 @@ class MainActivity : AppCompatActivity() {
             handleShareIntent(intent)
             handleDeepLinkIntent(intent)
         }
+    }
+
+    /** The volume key that is down was the DAC's, and so is its release. */
+    private var volumeKeyTaken = false
+
+    /** While a song plays on a USB DAC through Stash's own driver, the volume keys are the DAC's ([ExclusiveDac.volumeKey]). */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val louder = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> true
+            KeyEvent.KEYCODE_VOLUME_DOWN -> false
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            volumeKeyTaken = exclusiveDac.get().volumeKey(louder, repeat = event.repeatCount > 0)
+        }
+        return volumeKeyTaken || super.dispatchKeyEvent(event)
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -1,0 +1,12 @@
+Page URL:      https://gist.github.com/vext01/958756d0fd515cc321f99a3ee1e3351a  (gist "DAC Audio", file "2 lsbusb -v output")
+Downloaded:    https://gist.githubusercontent.com/vext01/958756d0fd515cc321f99a3ee1e3351a/raw/1b7508bff5cea5e949736306f16cb4a3288121e9/2%20lsbusb%20-v%20output
+Fetched:       2026-12-21
+Posted by:     GitHub user "vext01", gist created 2021-01-22T13:59:24Z (OpenBSD 6.8 / -current; lsusb from the OpenBSD usbutils port,
+               which prints "Bus 000 Device 002")
+Device name:   gist: OpenBSD attach line "E+ Corp. DAC Audio" rev 1.10/0.01, "class v1, full-speed, async"; strings
+               "E+ Corp." / "DAC Audio"; vendor 0x262a = Savitech (older SA9023-class part, not the SA9312L)
+Cut:           the whole raw file, lines 1-326 (this one device only); no line-ending change needed.
+Licence:       none stated (GitHub gist; GitHub ToS applies)
+Note:          UAC1 ASYNCHRONOUS playback with its feedback (synch) endpoint described the UAC1 way: the data endpoint
+               has bSynchAddress 131 (0x83) and the sync endpoint has bRefresh 3; lsusb prints the sync endpoint's
+               "Usage Type" as Data (UAC1/USB1.1 style), so a "Usage Type Feedback" search does not find it.

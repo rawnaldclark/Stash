@@ -10,6 +10,7 @@ import com.stash.core.media.equalizer.dsp.FixedDelayFakeStage
 import com.stash.core.media.equalizer.dsp.FloatDspChain
 import com.stash.core.media.equalizer.dsp.PitchStageFactory
 import io.mockk.clearMocks
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.ByteArrayOutputStream
@@ -74,7 +75,9 @@ class StashAudioOutputTuningTest {
         override fun setPreferredDevice(preferredDevice: AudioDeviceInfo?) = Unit
     }
 
-    private val controller = mockk<HiResOutputController>(relaxed = true)
+    private val controller = mockk<HiResOutputController>(relaxed = true) {
+        every { activate(any()) } returns true
+    }
     private var hz = 432f
     private val stages = mutableListOf<FixedDelayFakeStage>()
 

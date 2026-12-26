@@ -34,7 +34,7 @@ fun PasteLinkDialog(onDismiss: () -> Unit, onOpen: (String) -> Unit) {
         text = {
             Column {
                 Text(
-                    "A Spotify, YouTube or SoundCloud link.",
+                    "A Spotify, YouTube, SoundCloud or ListenBrainz link.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

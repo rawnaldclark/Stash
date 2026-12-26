@@ -5,20 +5,21 @@
  * Path data comes from feature/home/src/main/res/drawable/wordmark_stash_dark.xml
  * (the Bungee Shade letters, SIL OFL, by David Jonathan Ross). One ink, like the
  * web player's logo: the light theme's dark base colour (the accent shade is
- * drawn in the same ink).
+ * drawn in the same ink), or the one passed as `ink`, for a dark background.
  */
 interface Props {
   /** Rendered height in CSS units; the width follows the 4.56:1 aspect ratio. */
   height?: string;
+  ink?: string;
   class?: string;
 }
 
-const { height = '1.5rem', class: className } = Astro.props;
+const { height = '1.5rem', ink = '#1e0742', class: className } = Astro.props;
 ---
 
 <svg
   class:list={['wordmark', className]}
-  style={`height: ${height}`}
+  style={`height: ${height}; color: ${ink}`}
   viewBox="27 290 3874 849"
   role="img"
   aria-label="Stash"
@@ -36,16 +37,13 @@ const { height = '1.5rem', class: className } = Astro.props;
     display: block;
     width: auto;
     aspect-ratio: 3874 / 849;
-    /* The light theme's #7C3AED and #1E0742 (the app's drawables). */
-    --wordmark-accent: #7c3aed;
-    --wordmark-base: #1e0742;
   }
 
   .accent {
-    fill: var(--wordmark-base);
+    fill: currentColor;
   }
 
   .base {
-    fill: var(--wordmark-base);
+    fill: currentColor;
   }
 </style>

@@ -150,6 +150,9 @@ class PlayerRepositoryImpl @Inject constructor(
     // "Start radio right away" (Settings > Playback). Off in hand-built tests: a radio button opens the sheet.
     private val radioStartPreference: com.stash.core.data.prefs.RadioStartPreference =
         com.stash.core.data.prefs.RadioStartPreference.Off,
+    // The phone's Tidal app plays the songs that stream, when that is set up: this phone looks none of those up itself.
+    // Null in hand-built tests (never set up).
+    private val tidalApp: com.stash.core.media.tidal.TidalApp? = null,
 ) : PlayerRepository {
 
     /**
@@ -1339,6 +1342,7 @@ class PlayerRepositoryImpl @Inject constructor(
         }
         val nextLocalPath = next.filePath
         val hasRecordedDownload = next.isDownloaded && !nextLocalPath.isNullOrBlank()
+        if (!hasRecordedDownload && tidalApp?.wantsStream(nextId.toString(), next.source, next.soundCloudId) == true) return
         val knownTooSmall = next.fileSizeBytes in 1 until StashConstants.MIN_PLAYABLE_LOCAL_BYTES
         if (hasRecordedDownload && !knownTooSmall) {
             // Full-library startup intentionally validates only the selected
@@ -3940,6 +3944,10 @@ class PlayerRepositoryImpl @Inject constructor(
         if (playsOnBrowser) return StreamRoutingResult.Item(track.toDomain().toStreamPlaceholderMediaItem())
         if (connectivity.isCellular() && !streamingPreference.streamOnCellular.first()) {
             return StreamRoutingResult.CellularRefused
+        }
+        // The Tidal app plays it, found by its words: the placeholder resolves only if Tidal hasn't got the song.
+        if (tidalApp?.wantsStream(track.id.toString(), track.source, track.soundCloudId) == true) {
+            return StreamRoutingResult.Item(track.toDomain().toStreamPlaceholderMediaItem())
         }
         // A cloud song plays from the user's own cloud through its stash-cloud:// address.
         if (track.source == com.stash.core.model.MusicSource.CLOUD) {
