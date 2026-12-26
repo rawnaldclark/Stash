@@ -66,7 +66,8 @@ class PlayerRepositoryAutoplayRadioTest {
     private val trackIdentityEvents: TrackIdentityEvents = mockk { every { changes } returns MutableSharedFlow() }
 
     private val autoplayOn = object : AutoplayRadioPreference {
-        override val enabled = flowOf(true)
+        override val enabled = kotlinx.coroutines.flow.MutableStateFlow(true)
+        override val songTapRadio = kotlinx.coroutines.flow.MutableStateFlow(false)
         override suspend fun setEnabled(value: Boolean) = Unit
     }
 
@@ -253,6 +254,79 @@ class PlayerRepositoryAutoplayRadioTest {
             built++
             mockk<RadioSession>(relaxed = true) to songs
         }
+    }
+
+    @Test
+    fun `a late tap station cannot take over an album ending with the same song`() = runTest {
+        autoplayOn.enabled.value = false
+        autoplayOn.songTapRadio.value = true
+        every { connectivity.isConnected() } returns true
+        repo.playSongFromList(listOf(track(2)), 0, com.stash.core.model.PlaybackSource.Library)
+        stationBuilds(station(2, 201)) {
+            repo.setQueue(listOf(track(1), track(2)), 0, com.stash.core.model.PlaybackSource.Album("Album", "A", "SAVED:7"))
+        }
+        playerEvent()
+        assertThat(fake.ids()).containsExactly(1L, 2L).inOrder()
+        assertThat(repo.radioSeedLabel.value).isNull()
+    }
+
+    @Test
+    fun `a search tap on the playing album song seeds radio without restarting it`() = runTest {
+        autoplayOn.enabled.value = false
+        autoplayOn.songTapRadio.value = true
+        every { connectivity.isConnected() } returns true
+        coEvery { musicRepository.ensureTrackPersisted(any()) } returns 2L
+        repo.setQueue(listOf(track(1), track(2), track(3)), 1)
+        val item = com.stash.core.model.TrackItem(videoId = "song2", title = "T2", artist = "A", durationSeconds = 180.0, thumbnailUrl = null)
+        stationBuilds(station(2, 201))
+        repo.playFromStream(item)
+        awaitMain { built > 0 }
+        assertThat(fake.ids()).containsExactly(2L, 201L).inOrder()
+        io.mockk.verify(exactly = 0) { controller.setMediaItem(any<MediaItem>()) }
+    }
+
+    @Test
+    fun `an album keeps its order with tap radio on and starts radio only at its end`() = runTest {
+        autoplayOn.songTapRadio.value = true
+        every { connectivity.isConnected() } returns true
+        val album = com.stash.core.model.PlaybackSource.Album("Album", "A", "SAVED:7")
+        repo.setQueue(listOf(track(1), track(2), track(3)), startIndex = 1, source = album)
+        stationBuilds(station(3, 201))
+        repo.updateState(controller)
+        idle()
+        coVerify(exactly = 0) { radioGenerator.start(any()) }
+        assertThat(fake.ids()).containsExactly(1L, 2L, 3L).inOrder()
+        fake.cur = 2
+        playerEvent()
+        coVerify(exactly = 1) { radioGenerator.start(RadioSeed.Song("T3", "A", null)) }
+        assertThat(fake.ids()).containsExactly(1L, 2L, 3L, 201L).inOrder()
+    }
+
+    @Test
+    fun `a library tap starts radio from the selected song without queue-end autoplay`() = runTest {
+        autoplayOn.enabled.value = false
+        autoplayOn.songTapRadio.value = true
+        every { connectivity.isConnected() } returns true
+        val songs = listOf(track(1), track(2), track(3))
+        repo.playSongFromList(songs, 1, com.stash.core.model.PlaybackSource.Library)
+        assertThat(fake.ids()).containsExactly(2L)
+        stationBuilds(station(2, 201, 202))
+        playerEvent()
+        assertThat(fake.ids()).containsExactly(2L, 201L, 202L).inOrder()
+        assertThat(repo.radioSeedLabel.value).isEqualTo("T2")
+    }
+
+    @Test
+    fun `off or offline a tap keeps the surrounding songs and index`() = runTest {
+        val songs = listOf(track(1), track(2), track(3))
+        every { connectivity.isConnected() } returns true
+        repo.playSongFromList(songs, 1, com.stash.core.model.PlaybackSource.Library)
+        assertThat(fake.ids()).containsExactly(1L, 2L, 3L).inOrder()
+        assertThat(fake.cur).isEqualTo(1)
+        autoplayOn.songTapRadio.value = true
+        every { connectivity.isConnected() } returns false
+        repo.playSongFromList(songs, 1, com.stash.core.model.PlaybackSource.Library)
+        assertThat(fake.ids()).containsExactly(1L, 2L, 3L).inOrder()
     }
 
     @Test

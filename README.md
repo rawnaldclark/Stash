@@ -185,6 +185,15 @@ Disconnecting clears your status right away and deletes the token from your phon
 ## FAQ
 
 <details>
+<summary><b>Can I start a radio just by tapping a song?</b></summary>
+
+Turn on **Settings → Playback → Start song radio on tap**. Tap a song in your library, All Songs, Home recommendations, search results or an artist’s popular tracks. The song plays first. Stash looks for similar songs in the background and adds them after it. Offline, the original list still plays.
+
+Album, playlist and liked song taps keep their normal queues, as do Play all and Shuffle. Leave **Autoplay radio** on if you want radio to follow the last song in those queues.
+
+</details>
+
+<details>
 <summary><b>Download or stream, what's the difference?</b></summary>
 <br>
 
