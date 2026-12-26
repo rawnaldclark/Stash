@@ -9,6 +9,7 @@ import com.stash.core.media.listen.SessionRole
 import com.stash.core.model.listen.RoomMember
 import com.stash.core.model.listen.RoomProtocol
 import com.stash.core.model.listen.RoomRequest
+import com.stash.core.model.listen.RoomSuggestion
 import com.stash.core.model.listen.ServerMessage
 import com.stash.core.model.listen.SessionInfo
 import com.stash.core.model.listen.SongStats
@@ -52,17 +53,27 @@ class SessionLifeTest {
         assertThat(RoomProtocol.PHRASES.map(::phraseRes).toSet()).hasSize(10)
     }
 
-    @Test fun `a face is drawn as its text, named as its command, and an emoji or an id from a newer app as nothing`() {
+    @Test fun `a face is drawn as its text, named as its command, and an id from a newer app as nothing`() {
         assertThat(faceText("k:shrug")).isEqualTo("""¯\_(ツ)_/¯""")
         assertThat(faceName("k:shrug")).isEqualTo("/shrug")
         assertThat(faceText("k:tableflip")).isEqualTo("(╯°□°)╯︵ ┻━┻")
         assertThat(isBigFace("k:shrug")).isFalse()
         assertThat(isBigFace("k:tableflip")).isTrue()
-        // A session passes on only faces, so an emoji (a private room's) shows nothing here.
-        assertThat(faceFrames("🔥")).isNull()
         assertThat(faceFrames("k:from-next-year")).isNull()
         assertThat(isBigFace("k:from-next-year")).isFalse()
         assertThat(phraseRes("from-next-year")).isNull()
+    }
+
+    @Test fun `one of the six emoji, from a friend's older app, is drawn as itself and has no name under it`() {
+        for (emoji in RoomProtocol.EMOJI) {
+            assertThat(faceFrames(emoji)).containsExactly(emoji)
+            assertThat(isBigFace(emoji)).isFalse()
+            assertThat(faceName(emoji)).isNull()
+            assertThat(faceSpoken(emoji)).isEqualTo(emoji)
+        }
+        assertThat(faceSpoken("k:shrug")).isEqualTo("shrug")
+        // Any other text a room might carry is not a reaction.
+        assertThat(faceFrames("hello")).isNull()
     }
 
     @Test fun `the feed keeps the last five lines, newest last`() {
@@ -194,17 +205,46 @@ class SessionLifeTest {
         ).inOrder()
     }
 
-    @Test fun `a phrase this app doesn't know, this phone's own arrival, and anything in a private room add nothing`() = runTest(dispatcher) {
+    @Test fun `a phrase this app doesn't know, and this phone's own arrival add nothing`() = runTest(dispatcher) {
         state.value = room()
         val vm = SessionLifeViewModel(controller); runCurrent()
         said.tryEmit(ServerMessage.Said("b", "from-next-year")); runCurrent()
         events.tryEmit(SessionEvent(SessionEvent.Kind.JOINED, "me", "Rawn")); runCurrent()
         events.tryEmit(SessionEvent(SessionEvent.Kind.SKIPPED, "h", "Maya")); runCurrent()
         assertThat(lines(vm)).isEmpty()
+    }
 
-        state.value = room(session = null); runCurrent()
+    @Test fun `a private session's feed says what friends do, and keeps through a change of host`() = runTest(dispatcher) {
+        state.value = room(session = null)
+        val vm = SessionLifeViewModel(controller); runCurrent()
+        val joined = SessionEvent(SessionEvent.Kind.JOINED, "x", "Jo")
+        val added = SessionEvent(SessionEvent.Kind.ADDED, "b", "Ben", song = "Xtal", count = 1)
+        val hosting = SessionEvent(SessionEvent.Kind.HOSTING, "me", "Rawn")
+        events.tryEmit(joined); runCurrent()
+        events.tryEmit(added); runCurrent()
         said.tryEmit(ServerMessage.Said("b", "tune")); runCurrent()
-        assertThat(lines(vm)).isEmpty()
+        reactions.tryEmit(ServerMessage.Reaction("b", "🔥")); runCurrent()
+        // The host left and this phone has it now: the same room, so the same feed, and no second greeting.
+        advanceTimeBy(20_000); runCurrent()
+        state.value = room(host = true, session = null); runCurrent()
+        events.tryEmit(hosting); runCurrent()
+        assertThat(lines(vm)).containsExactly(
+            FeedLine.Did(joined, mine = false), FeedLine.Did(added, mine = false), FeedLine.Said("Ben", "tune"),
+            FeedLine.Reacted("Ben", "🔥"), FeedLine.Did(hosting, mine = true),
+        ).inOrder()
+        assertThat(vm.greet.value).isFalse()
+        assertThat(FeedLine.Did(added, mine = false).personName()).isEqualTo("Ben")
+    }
+
+    @Test fun `a private session's suggestions go into its activity, once each`() = runTest(dispatcher) {
+        val hosted = room(host = true, session = null)
+        val asked = RoomSuggestion("s1", "b", SharedTrack("Dreams", "The Cranberries"))
+        state.value = hosted
+        val vm = SessionLifeViewModel(controller); runCurrent()
+        state.value = hosted.copy(suggestions = listOf(asked)); runCurrent()
+        state.value = hosted.copy(suggestions = listOf(asked), qv = 4); runCurrent()
+        assertThat(vm.activity.value.items.map { Triple(it.kind, it.name, it.what) })
+            .containsExactly(Triple(RoomActivity.Kind.REQUEST, "Ben", "Dreams · The Cranberries"))
     }
 
     @Test fun `a song becoming a crowd favourite is said once`() = runTest(dispatcher) {
@@ -273,16 +313,17 @@ class SessionLifeTest {
         assertThat(vm.energy.value).isEqualTo(0)
     }
 
-    @Test fun `the energy starts again with a new session, and a private room has none`() = runTest(dispatcher) {
+    @Test fun `the energy starts again with a new session, private or public`() = runTest(dispatcher) {
         state.value = room(host = true)
         val vm = SessionLifeViewModel(controller).also { it.clock = { testScheduler.currentTime } }; runCurrent()
         reactions.tryEmit(ServerMessage.Reaction("b", "🔥")); runCurrent()
         assertThat(vm.energy.value).isEqualTo(1)
         state.value = room(code = "SECOND02", host = true); runCurrent()
         assertThat(vm.energy.value).isEqualTo(0)
-        state.value = room(session = null); runCurrent()
-        reactions.tryEmit(ServerMessage.Reaction("b", "🔥")); runCurrent()
+        state.value = room(code = "FRIENDS1", session = null); runCurrent()
         assertThat(vm.energy.value).isEqualTo(0)
+        reactions.tryEmit(ServerMessage.Reaction("b", "🔥")); runCurrent()
+        assertThat(vm.energy.value).isEqualTo(1)
     }
 
     @Test fun `a new session starts with an empty feed`() = runTest(dispatcher) {
@@ -341,7 +382,7 @@ class SessionLifeTest {
         val vm = SessionLifeViewModel(controller); runCurrent()
         events.tryEmit(SessionEvent(SessionEvent.Kind.JOINED, "x", "Jo")); runCurrent()
         reactions.tryEmit(ServerMessage.Reaction("b", "k:cool")); runCurrent()
-        reactions.tryEmit(ServerMessage.Reaction("b", "🔥")); runCurrent() // not a face: nothing to show
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:from-next-year")); runCurrent() // not a face here: nothing to show
         said.tryEmit(ServerMessage.Said("gone", "chills")); runCurrent()
         state.value = room(host = true).copy(requests = listOf(request)); runCurrent()
         // The same list again (another state change) adds nothing.
@@ -411,12 +452,9 @@ class SessionLifeTest {
         assertThat(lines(vm).last()).isEqualTo(FeedLine.Reacted("Rawn", "k:love", count = 6))
     }
 
-    @Test fun `faces in a private room, and after the session, add nothing to the feed`() = runTest(dispatcher) {
-        state.value = room(session = null)
+    @Test fun `faces after the session add nothing to the feed`() = runTest(dispatcher) {
+        state.value = room()
         val vm = SessionLifeViewModel(controller); runCurrent()
-        reactions.tryEmit(ServerMessage.Reaction("b", "k:bear")); runCurrent()
-        assertThat(lines(vm)).isEmpty()
-        state.value = room(); runCurrent()
         reactions.tryEmit(ServerMessage.Reaction("b", "k:bear")); runCurrent()
         assertThat(lines(vm)).hasSize(1)
         state.value = ListenTogetherState.Idle; runCurrent()
@@ -425,15 +463,12 @@ class SessionLifeTest {
         assertThat(lines(vm)).isEmpty()
     }
 
-    @Test fun `a new session starts with no activity, and a private room keeps none`() = runTest(dispatcher) {
+    @Test fun `a new session starts with no activity`() = runTest(dispatcher) {
         state.value = room(host = true)
         val vm = SessionLifeViewModel(controller); runCurrent()
         reactions.tryEmit(ServerMessage.Reaction("b", "k:cool")); runCurrent()
         assertThat(vm.activity.value.items).hasSize(1)
         state.value = room(host = true, code = "NEWROOM1"); runCurrent()
-        assertThat(vm.activity.value.items).isEmpty()
-        state.value = room(host = true, code = "NEWROOM1", session = null); runCurrent()
-        reactions.tryEmit(ServerMessage.Reaction("b", "k:cool")); runCurrent()
         assertThat(vm.activity.value.items).isEmpty()
     }
 

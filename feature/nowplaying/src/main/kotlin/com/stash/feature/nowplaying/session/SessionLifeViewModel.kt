@@ -72,10 +72,12 @@ class SessionLifeViewModel @Inject constructor(
     private var lastSongSaid = false
 
     init {
-        // A new session starts with an empty feed, and greets a listener.
+        // A new session starts with an empty feed, and greets a listener. A private one can change hands: the feed is the
+        // room's, so it stays, and nobody is greeted again.
         viewModelScope.launch {
+            var hosting = false
             controller.state
-                .map { (it as? ListenTogetherState.InRoom)?.takeIf { r -> r.session != null }?.let { r -> r.code to r.isHost } }
+                .map { (it as? ListenTogetherState.InRoom)?.also { r -> hosting = r.isHost }?.code }
                 .distinctUntilChanged()
                 .collectLatest { entered ->
                     _feed.value = Feed()
@@ -86,7 +88,7 @@ class SessionLifeViewModel @Inject constructor(
                     countEnergy()
                     favouriteSaid = -1
                     lastSongSaid = false
-                    _greet.value = entered != null && !entered.second
+                    _greet.value = entered != null && !hosting
                     if (_greet.value) {
                         delay(GREET_MS)
                         _greet.value = false
@@ -106,7 +108,7 @@ class SessionLifeViewModel @Inject constructor(
             controller.reactions.collect { reaction ->
                 val room = session() ?: return@collect
                 if (reaction.from != room.myId) energised()
-                // One this app doesn't know (a newer app's face, or an emoji) shows as nothing, here as over the cover.
+                // One this app doesn't know (a newer app's face) shows as nothing, here as over the cover.
                 if (faceText(reaction.emoji) == null) return@collect
                 val name = nameOf(room, reaction.from)
                 note(RoomActivity.Kind.FACE, reaction.from, name, reaction.emoji)
@@ -125,21 +127,25 @@ class SessionLifeViewModel @Inject constructor(
         viewModelScope.launch {
             controller.events.collect { event ->
                 val room = session() ?: return@collect
+                // Friends' comings, goings and songs are the feed of a private session; "tuned in" is a station's word.
+                if (room.isPrivate) add(FeedLine.Did(event, mine = event.memberId == room.myId), event.memberId)
                 if (event.kind == SessionEvent.Kind.JOINED && event.memberId != room.myId) {
                     // A regular is greeted as one: the room marks them in its members.
                     val regular = room.members.firstOrNull { it.id == event.memberId }?.regular == true
-                    add(if (regular) FeedLine.Back(event.name) else FeedLine.Joined(event.name), event.memberId)
+                    if (!room.isPrivate) add(if (regular) FeedLine.Back(event.name) else FeedLine.Joined(event.name), event.memberId)
                     note(RoomActivity.Kind.JOIN, event.memberId, event.name?.takeIf(String::isNotBlank), "")
                 }
             }
         }
         viewModelScope.launch {
             controller.state.collect { state ->
-                val room = (state as? ListenTogetherState.InRoom)?.takeIf { it.session != null } ?: return@collect
-                // Each request once, as it arrives (the host and co-hosts see everyone's; a listener, their own).
-                for (r in room.requests) {
-                    if (!requestsSeen.add(r.id)) continue
-                    note(RoomActivity.Kind.REQUEST, r.from, nameOf(room, r.from), "${r.track.title} · ${r.track.artist}")
+                val room = state as? ListenTogetherState.InRoom ?: return@collect
+                // Each request once, as it arrives (the host and co-hosts see everyone's; a listener, their own). A private
+                // session's are suggestions.
+                val asked = if (room.isPrivate) room.suggestions.map { Triple(it.id, it.from, it.track) } else room.requests.map { Triple(it.id, it.from, it.track) }
+                for ((id, from, track) in asked) {
+                    if (!requestsSeen.add(id)) continue
+                    note(RoomActivity.Kind.REQUEST, from, nameOf(room, from), "${track.title} · ${track.artist}")
                 }
                 // "Last song", once each time the host calls it.
                 val last = room.session?.lastSong == true
@@ -174,8 +180,7 @@ class SessionLifeViewModel @Inject constructor(
         }
     }
 
-    private fun session(): ListenTogetherState.InRoom? =
-        (controller.state.value as? ListenTogetherState.InRoom)?.takeIf { it.session != null }
+    private fun session(): ListenTogetherState.InRoom? = controller.state.value as? ListenTogetherState.InRoom
 
     private fun nameOf(room: ListenTogetherState.InRoom, id: String): String? =
         (room.members.firstOrNull { it.id == id }?.name ?: room.names[id])?.takeIf(String::isNotBlank)

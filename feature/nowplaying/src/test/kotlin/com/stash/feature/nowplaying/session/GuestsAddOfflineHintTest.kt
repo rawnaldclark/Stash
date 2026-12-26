@@ -1,4 +1,4 @@
-package com.stash.feature.nowplaying.listen
+package com.stash.feature.nowplaying.session
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -13,6 +13,7 @@ import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.model.listen.RoomMember
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
+import com.stash.feature.nowplaying.listen.ListenTogetherViewModel
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -24,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The line under the host's "Let guests add songs" switch, in the Session sheet's real content: the host in Offline
+ * The line under the host's "Let guests add songs" switch, in the guests' songs sheet's real content: the host in Offline
  * mode sees it with the switch on or off, a guest never does, and it follows the phone's mode while it's on screen.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -67,19 +68,7 @@ class GuestsAddOfflineHintTest {
 
     @androidx.compose.runtime.Composable
     private fun sheetContent(room: ListenTogetherState.InRoom, offline: Boolean) {
-        RoomContent(
-            room = room,
-            onAnswer = { _, _ -> },
-            onMakeHost = {},
-            onEditQueue = { _, _ -> },
-            onCopyLink = {},
-            onShare = {},
-            onLeave = {},
-            onEnd = {},
-            offlineMode = offline,
-            onGuestsAddChange = {},
-            onUnqueue = { _, _ -> },
-        )
+        GuestSongsContent(room = room, offline = offline, onGuestsAddChange = {}, onAnswer = { _, _ -> })
     }
 
     private fun assertHint(shown: Boolean) {

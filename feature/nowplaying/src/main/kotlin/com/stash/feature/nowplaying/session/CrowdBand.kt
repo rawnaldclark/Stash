@@ -70,11 +70,13 @@ internal fun CrowdBand(
     myId: String,
     onShowEveryone: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A private session: with nobody else in it, "Waiting for friends to join". */
+    private: Boolean = false,
 ) {
     val ext = StashTheme.extendedColors
     val shape = MaterialTheme.shapes.extraLarge
     val gap = MaterialTheme.colorScheme.background
-    val names = crowdLine(crowd, myId)
+    val names = crowdLine(crowd, myId, private)
     Row(
         modifier
             .fillMaxWidth()
@@ -194,13 +196,14 @@ private val RegularGold = Color(0xFFF2C14E)
 
 /**
  * "You, Lee, Jo and 8 more": this phone first when it's on the floor, then the floor's first names, then how many
- * others are there. With nobody on the floor: "Nobody's tuned in yet".
+ * others are there. With nobody on the floor: "Nobody's tuned in yet", or in a [private] session "Waiting for friends
+ * to join".
  */
 @Composable
-internal fun crowdLine(crowd: Crowd, myId: String): String {
+internal fun crowdLine(crowd: Crowd, myId: String, private: Boolean = false): String {
     val you = stringResource(R.string.room_you)
     val someone = stringResource(R.string.listen_someone)
-    if (crowd.floor.isEmpty() && crowd.more == 0) return stringResource(R.string.room_nobody)
+    if (crowd.floor.isEmpty() && crowd.more == 0) return stringResource(if (private) R.string.private_waiting else R.string.room_nobody)
     // "You" leads when this phone is on the floor, wherever it joined (even past "+N"): the line is about who you're with.
     val onFloor = crowd.booth.none { it.member.id == myId } && crowd.everyone.any { it.id == myId }
     val others = crowd.floor.filter { it.id != myId }.map { it.name?.takeIf(String::isNotBlank) ?: someone }

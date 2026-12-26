@@ -1,7 +1,7 @@
 // Sessions step 4: quick phrases, animated reactions, a song's crowd counts and the crowd favourite.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { step, publicState, nextAlarm, PUBLIC_V, FACES, EMOJI, PHRASES, STATS_GAP_MS, FAVOURITE_MIN } from "../src/room.js";
+import { step, publicState, nextAlarm, PROTOCOL_V, PUBLIC_V, FACES, EMOJI, PHRASES, STATS_GAP_MS, FAVOURITE_MIN } from "../src/room.js";
 
 const T0 = 1_000_000;
 const TRACK = { t: "Avril 14th", a: "Aphex Twin", d: 125000 };
@@ -10,8 +10,8 @@ const FIRE = "\u{1F525}";
 /** A session's reaction: a text face, by id. */
 const FACE = "k:yay";
 
-const hello = (s, id, { host = false, at = T0 } = {}) =>
-    step(s, { type: "hello", msg: { t: "hello", name: id, v: PUBLIC_V }, hostKeyOk: host, listenerHash: host ? undefined : `kh-${id}`, newId: id, newToken: `tok-${id}` }, at);
+const hello = (s, id, { host = false, at = T0, v = PUBLIC_V } = {}) =>
+    step(s, { type: "hello", msg: { t: "hello", name: id, v }, hostKeyOk: host, listenerHash: host ? undefined : `kh-${id}`, newId: id, newToken: `tok-${id}` }, at);
 const send = (s, from, msg, at = T0) => step(s, { type: "msg", from, msg }, at);
 const sent = (r, t) => r.out.filter((o) => o.msg.t === t).map((o) => o.msg);
 
@@ -23,10 +23,10 @@ function playing(n = 2) {
     s = send(s, "h", { t: "load", track: TRACK, positionMs: 0, queue: [NEXT] }).state;
     return send(s, "h", { t: "status", status: "ready", trackKey: 1 }).state;
 }
+/** A private session with host "h" and friend "g", both on an app that knows its faces. */
 const privateRoom = () => {
-    let s = step(null, { type: "create", code: "ABCDEFGH", hostName: "Rawn", keyHash: "h" }, T0).state;
-    s = step(s, { type: "hello", msg: { t: "hello", name: "h" }, hostKeyOk: true, newId: "h", newToken: "t" }, T0).state;
-    return step(s, { type: "hello", msg: { t: "hello", name: "g" }, hostKeyOk: false, newId: "g", newToken: "t2" }, T0).state;
+    const s = step(null, { type: "create", code: "ABCDEFGH", hostName: "Rawn", keyHash: "h" }, T0).state;
+    return hello(hello(s, "h", { host: true, v: PROTOCOL_V }).state, "g", { v: PROTOCOL_V }).state;
 };
 
 // ── Phrases ───────────────────────────────────────────────────────────────────
@@ -58,12 +58,48 @@ test("only the fixed phrases pass: no text, no unknown id", () => {
     }
 });
 
-test("a private room has no phrases, saves or text faces", () => {
+test("a private session has the phrases and text faces of a public one, and still no save count", () => {
     const s = privateRoom();
-    assert.deepEqual(send(s, "g", { t: "say", phrase: "tune" }).out, []);
+    const said = send(s, "g", { t: "say", phrase: "tune" });
+    assert.deepEqual(said.out, [{ to: "all", msg: { t: "said", from: "g", phrase: "tune" } }]);
+    assert.equal(said.state, s, "nothing is stored");
+    assert.deepEqual(send(s, "g", { t: "say", phrase: "hello there" }).out, [], "only the phrases, never text");
     assert.deepEqual(send(s, "g", { t: "saved", trackKey: 0 }).out, []);
-    assert.deepEqual(send(s, "g", { t: "react", emoji: "k:shrug" }).out, []);
+    for (const face of FACES) {
+        assert.deepEqual(send(s, "g", { t: "react", emoji: face }).out, [{ to: "all", msg: { t: "reaction", from: "g", emoji: face } }]);
+    }
     assert.equal(send(s, "g", { t: "react", emoji: FIRE }).out.length, 1, "the six emoji as before");
+    for (const emoji of ["k:nope", "shrug", "", null]) assert.deepEqual(send(s, "g", { t: "react", emoji }).out, [], String(emoji));
+});
+
+test("a friend whose app is from before faces in a private session is sent an emoji, never a face's id", () => {
+    // The released app says v 3 in every hello; one from before sessions says 2, and the first said nothing.
+    let s = privateRoom();
+    s = hello(s, "old3", { v: 3 }).state;
+    s = hello(s, "old0", { v: null }).state;
+    for (const face of FACES) {
+        const got = Object.fromEntries(send(s, "g", { t: "react", emoji: face }).out.map((o) => [o.to, o.msg.emoji]));
+        assert.deepEqual(Object.keys(got).sort(), ["g", "h", "old0", "old3"]);
+        assert.equal(got.h, face);
+        assert.equal(got.g, face, "the sender sees what they sent");
+        assert.ok(EMOJI.includes(got.old3) && got.old0 === got.old3, `${face} has an emoji beside it`);
+    }
+    const emoji = send(s, "old3", { t: "react", emoji: FIRE }).out;
+    assert.deepEqual(emoji, [{ to: "all", msg: { t: "reaction", from: "old3", emoji: FIRE } }], "their emoji reaches everyone as it is");
+});
+
+test("a private session never sends a session frame: every released app would take it for a public one", () => {
+    let s = privateRoom();
+    const seen = [];
+    const run = (r) => { seen.push(...r.out.map((o) => o.msg)); s = r.state; };
+    run(hello(s, "x", { v: PROTOCOL_V }));
+    run(send(s, "h", { t: "load", track: { t: "Xtal", a: "Aphex Twin" }, positionMs: 0, queue: [], qv: 0 }));
+    run(send(s, "g", { t: "say", phrase: "hi" }));
+    run(send(s, "g", { t: "react", emoji: "k:bear" }));
+    run(send(s, "h", { t: "makeHost", memberId: "g" }));
+    assert.ok(seen.length > 5);
+    assert.ok(!seen.some((m) => m.t === "session" || m.session || m.state?.session));
+    assert.equal(publicState(s).v, 4, "what tells a new app that the faces and phrases are here");
 });
 
 // ── Text faces ────────────────────────────────────────────────────────────────

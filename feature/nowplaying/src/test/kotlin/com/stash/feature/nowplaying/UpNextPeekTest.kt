@@ -2,14 +2,13 @@ package com.stash.feature.nowplaying
 
 import com.stash.core.model.RepeatMode
 import com.stash.core.model.Track
-import com.stash.core.model.share.SharedTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
  * The "Up next" peek under Now Playing's transport: which song it names for the queue's ends and
- * the repeat modes, a Listen Together room's own queue, and what it shows and reads.
+ * the repeat modes, and what it shows and reads.
  */
 class UpNextPeekTest {
 
@@ -40,12 +39,6 @@ class UpNextPeekTest {
         assertNull(upNextPeek(queue, currentIndex = 5, repeatMode = RepeatMode.OFF))
     }
 
-    @Test fun `a room peeks at its own queue, and hides when it is empty`() {
-        val room = listOf(SharedTrack(title = "Room song", artist = "Simon & Garfunkel"), SharedTrack(title = "Later", artist = "B"))
-        assertEquals(UpNextPeek.Song("Room song", "Simon & Garfunkel"), roomUpNextPeek(room))
-        assertNull(roomUpNextPeek(emptyList()))
-    }
-
     @Test fun `the line shows title and artist, or the title alone`() {
         assertEquals("Two — Metro Boomin", upNextDetail(UpNextPeek.Song("Two", "Metro Boomin")))
         assertEquals("Two", upNextDetail(UpNextPeek.Song("Two", "")))
@@ -55,9 +48,9 @@ class UpNextPeekTest {
     @Test fun `TalkBack hears the song and where a tap goes`() {
         assertEquals(
             "Up next: Two by Metro Boomin. Opens the queue.",
-            upNextDescription(UpNextPeek.Song("Two", "Metro Boomin"), inRoom = false),
+            upNextDescription(UpNextPeek.Song("Two", "Metro Boomin")),
         )
-        assertEquals("Up next: Two. Opens the session.", upNextDescription(UpNextPeek.Song("Two", ""), inRoom = true))
-        assertEquals("Up next: repeating this song. Opens the queue.", upNextDescription(UpNextPeek.SameSongAgain, inRoom = false))
+        assertEquals("Up next: Two. Opens the queue.", upNextDescription(UpNextPeek.Song("Two", "")))
+        assertEquals("Up next: repeating this song. Opens the queue.", upNextDescription(UpNextPeek.SameSongAgain))
     }
 }

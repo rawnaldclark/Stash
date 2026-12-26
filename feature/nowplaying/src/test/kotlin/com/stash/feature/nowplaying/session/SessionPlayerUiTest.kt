@@ -36,6 +36,10 @@ class SessionPlayerUiTest {
     private val cohost = room(role = SessionRole.COHOST)
     private val host = room(role = SessionRole.HOST)
 
+    /** A private session, as a guest and as its host. */
+    private val friend = room(role = null, session = null)
+    private val friendHost = friend.copy(isHost = true, hostId = "me", members = friend.members.filter { it.id != "h" })
+
     // ── LIVE / BACK TO LIVE ─────────────────────────────────────────────
 
     @Test fun `a listener's pill says LIVE with the room, and BACK TO LIVE once they pause on this phone`() {
@@ -90,7 +94,21 @@ class SessionPlayerUiTest {
         // The host's own app is on their screen: they are never told they're away.
         assertThat(sessionNotice(room(role = SessionRole.HOST, session = SessionInfo("s", presence = SessionInfo.AWAY)), true)).isNull()
         // Only the notices that mean this phone hears nothing take LIVE off the bar.
-        assertThat(SessionNotice.entries.filter { !it.offAir }).containsExactly(SessionNotice.LAST_SONG, SessionNotice.HOST_AWAY)
+        assertThat(SessionNotice.entries.filter { !it.offAir }).containsExactly(
+            SessionNotice.LAST_SONG, SessionNotice.HOST_AWAY, SessionNotice.HOST_GONE, SessionNotice.OTHER_VERSION,
+        )
+    }
+
+    @Test fun `a private session says when its host dropped out, and when this phone plays another version`() {
+        assertThat(sessionNotice(friend, true)).isNull()
+        val gone = friend.copy(members = friend.members.filter { it.id != "h" })
+        assertThat(sessionNotice(gone, true)).isEqualTo(SessionNotice.HOST_GONE)
+        assertThat(sessionNotice(friend.copy(versionMismatch = true), true)).isEqualTo(SessionNotice.OTHER_VERSION)
+        assertThat(sessionNotice(gone.copy(versionMismatch = true), true)).isEqualTo(SessionNotice.HOST_GONE)
+        // This phone's own trouble still comes first.
+        assertThat(sessionNotice(gone.copy(unavailable = true), true)).isEqualTo(SessionNotice.UNAVAILABLE)
+        // A public session ends with its host, and its bar has the count to say.
+        assertThat(sessionNotice(guest.copy(members = guest.members.filter { it.id != "h" }, versionMismatch = true), true)).isNull()
     }
 
     // ── A listener's controls ───────────────────────────────────────────
@@ -98,8 +116,12 @@ class SessionPlayerUiTest {
     @Test fun `the host keeps the transport, a listener gets pause and Request`() {
         assertThat(guestControls(host)).isNull()
         assertThat(guestControls(guest)).isEqualTo(GuestControls(RoomAsk.REQUEST, skip = false))
-        // A private room is not a session: the player's own row, as before.
-        assertThat(guestControls(room(role = null, session = null))).isNull()
+    }
+
+    @Test fun `a private session's guest adds songs, or suggests them while the host approves each one`() {
+        assertThat(guestControls(friend)).isEqualTo(GuestControls(RoomAsk.SUGGEST, skip = false))
+        assertThat(guestControls(friend.copy(guestsAdd = true))).isEqualTo(GuestControls(RoomAsk.ADD, skip = false))
+        assertThat(guestControls(friendHost)).isNull()
     }
 
     @Test fun `a co-host answers requests and can skip`() {
@@ -118,21 +140,33 @@ class SessionPlayerUiTest {
 
     private val maya = Station(id = "MAYA0001", name = "Maya's Desk Radio", vibe = "late-night r&b")
 
-    @Test fun `a listener's menu follows, leaves, shares, tells about the station and opens the song's options`() {
+    @Test fun `a listener's menu follows, leaves, invites, tells about the station and opens the song's options`() {
         assertThat(sessionMenu(guest, maya, hasSong = true)).containsExactly(
-            SessionMenuItem.FOLLOW, SessionMenuItem.LEAVE, SessionMenuItem.SHARE, SessionMenuItem.ABOUT, SessionMenuItem.SONG_OPTIONS,
+            SessionMenuItem.FOLLOW, SessionMenuItem.LEAVE, SessionMenuItem.INVITE, SessionMenuItem.ABOUT, SessionMenuItem.SONG_OPTIONS,
         ).inOrder()
         assertThat(sessionMenu(guest, maya.copy(following = true), hasSong = true).first()).isEqualTo(SessionMenuItem.UNFOLLOW)
     }
 
     @Test fun `the host ends instead of leaving and can't follow their own station`() {
         assertThat(sessionMenu(host, maya.copy(mine = true), hasSong = true)).containsExactly(
-            SessionMenuItem.END, SessionMenuItem.SHARE, SessionMenuItem.ABOUT, SessionMenuItem.SONG_OPTIONS,
+            SessionMenuItem.END, SessionMenuItem.INVITE, SessionMenuItem.ABOUT, SessionMenuItem.SONG_OPTIONS,
         ).inOrder()
     }
 
-    @Test fun `until the station is read, and with no song on this phone, the menu still leaves and shares`() {
-        assertThat(sessionMenu(guest, station = null, hasSong = false)).containsExactly(SessionMenuItem.LEAVE, SessionMenuItem.SHARE).inOrder()
+    @Test fun `a private session's menu opens with Invite, and its host can leave it to the others or end it`() {
+        assertThat(sessionMenu(friend, station = null, hasSong = true)).containsExactly(
+            SessionMenuItem.INVITE, SessionMenuItem.LEAVE, SessionMenuItem.SONG_OPTIONS,
+        ).inOrder()
+        assertThat(sessionMenu(friendHost, station = null, hasSong = false)).containsExactly(
+            SessionMenuItem.INVITE, SessionMenuItem.LEAVE, SessionMenuItem.END,
+        ).inOrder()
+        // Alone there is nobody to leave it to.
+        val alone = friendHost.copy(members = listOf(RoomMember("me", "Rawn")))
+        assertThat(sessionMenu(alone, station = null, hasSong = false)).containsExactly(SessionMenuItem.INVITE, SessionMenuItem.END).inOrder()
+    }
+
+    @Test fun `until the station is read, and with no song on this phone, the menu still leaves and invites`() {
+        assertThat(sessionMenu(guest, station = null, hasSong = false)).containsExactly(SessionMenuItem.LEAVE, SessionMenuItem.INVITE).inOrder()
     }
 
     @Test fun `the menu switches full art, which has no button in a session's top row`() {
@@ -187,6 +221,46 @@ class SessionPlayerUiTest {
         val unread = roomSections(guest, true, 0, station = null)
         assertThat(unread.station).isFalse()
         assertThat(unread.follow).isFalse()
+    }
+
+    @Test fun `a private session's room has its invite, and tells a guest what happens to their songs`() {
+        val lively = friend.copy(livelyRoom = true, guestsAdd = true)
+        assertThat(roomSections(lively, playing = true, activityCount = 9, station = null)).isEqualTo(
+            RoomSections(
+                notice = null, songCrowd = false, seeAll = false, presence = null, requests = false, decks = false, follow = false,
+                station = false, phrases = true, guestSongs = GuestSongsNote.ADDS, invite = InvitePlace.FOOT,
+            ),
+        )
+        assertThat(roomSections(friend, true, 0, null).guestSongs).isEqualTo(GuestSongsNote.APPROVED)
+        assertThat(roomSections(friend.copy(hostAppOutdated = true), true, 0, null).guestSongs).isEqualTo(GuestSongsNote.HOST_NEEDS_UPDATE)
+        // The host answers the guests' songs instead, and has the invite first while nobody else is here.
+        val mine = roomSections(friendHost, true, 0, null)
+        assertThat(mine.requests).isTrue()
+        assertThat(mine.guestSongs).isNull()
+        assertThat(mine.invite).isEqualTo(InvitePlace.FOOT)
+        assertThat(roomSections(friendHost.copy(members = listOf(RoomMember("me", "Rawn"))), true, 0, null).invite).isEqualTo(InvitePlace.TOP)
+        // A public session's invite is in its menu.
+        assertThat(roomSections(guest, true, 0, maya).invite).isNull()
+    }
+
+    @Test fun `on a server from before private faces, the room offers the six emoji and no phrases`() {
+        assertThat(roomSections(friend, true, 0, null).phrases).isFalse()
+        assertThat(roomFaces(friend)).isEqualTo(RoomProtocol.EMOJI)
+        val lively = friend.copy(livelyRoom = true)
+        assertThat(roomSections(lively, true, 0, null).phrases).isTrue()
+        assertThat(roomFaces(lively)).isEqualTo(roomFaces(guest))
+        // Every face once, the quick ones first.
+        assertThat(roomFaces(guest).take(4)).isEqualTo(QUICK_FACES)
+        assertThat(roomFaces(guest)).containsExactlyElementsIn(RoomProtocol.FACES)
+        assertThat(roomSections(guest, true, 0, maya).phrases).isTrue()
+    }
+
+    // ── Starting one ────────────────────────────────────────────────────
+
+    @Test fun `public is there to pick only while Community is on and the server offers sessions`() {
+        assertThat(publicStart(communityOn = true, available = true)).isEqualTo(PublicStart.READY)
+        assertThat(publicStart(communityOn = false, available = false)).isEqualTo(PublicStart.COMMUNITY_OFF)
+        assertThat(publicStart(communityOn = true, available = false)).isEqualTo(PublicStart.UNAVAILABLE)
     }
 
     // ── The quick faces and the floaters ────────────────────────────────

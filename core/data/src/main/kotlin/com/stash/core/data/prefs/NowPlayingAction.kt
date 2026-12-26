@@ -19,13 +19,11 @@ enum class NowPlayingAction {
     RADIO,
     LYRICS,
     QUEUE,
-    LISTEN_TOGETHER,
     /**
-     * Go live (Sessions): play your station for anyone in Community who tunes in. Only while Community is on and the
-     * server says Sessions is. Not in [DefaultPins]; pins are saved by name and the menu lists every unpinned action in
-     * this order, so it needs no migration.
+     * Start a session, private (friends with your invite) or public (your station). Named for what it was, Listen
+     * together, since pins are saved by name. Go live was an action of its own until the two became one: see [parsePins].
      */
-    GO_LIVE,
+    LISTEN_TOGETHER,
     SAVE_TO_PLAYLIST,
     SHARE,
     POST_TO_COMMUNITY,
@@ -60,14 +58,19 @@ enum class NowPlayingAction {
          */
         const val MAX_PINS = 5
 
+        /** Saved names of actions that are part of another now: a pin of the old one pins that. */
+        private val MERGED: Map<String, NowPlayingAction> = mapOf("GO_LIVE" to LISTEN_TOGETHER)
+
         /**
          * Reads persisted pin names. Null (never saved) is the default row; unknown names (a
-         * value removed in a later release, or a hand-edited file) are skipped; more than
-         * [MAX_PINS] (only possible from a corrupt file) keeps the first in canonical order.
+         * value removed in a later release, or a hand-edited file) are skipped, but one that
+         * became part of another ([MERGED]) pins that; more than [MAX_PINS] (only possible from
+         * a corrupt file) keeps the first in canonical order.
          */
         fun parsePins(stored: Set<String>?): Set<NowPlayingAction> {
             if (stored == null) return DefaultPins
-            return entries.filter { it.name in stored }.take(MAX_PINS).toSet()
+            val merged = stored.mapNotNull { MERGED[it] }
+            return entries.filter { it.name in stored || it in merged }.take(MAX_PINS).toSet()
         }
 
         /**

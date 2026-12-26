@@ -3,6 +3,7 @@ package com.stash.core.model.share
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.Locale
 
 /** Where share links live (spec §1; moved to stashfm.app on 2026-10-03). */
 object ShareConfig {
@@ -67,7 +68,7 @@ object ShareLinks {
         /** A short song link, `https://…/t/{id}`: the song itself is on the share Worker (`GET /v1/tracks/{id}`). */
         data class TrackRef(val id: String) : Parsed
 
-        /** A Listen Together invite, `https://…/l/{code}` (spec 2026-09-24 §5). */
+        /** A session's invite, `https://…/l/{code}` (spec 2026-09-24 §5). */
         data class Room(val code: String) : Parsed
 
         /** A station's link, `https://…/s/{id}` (Sessions): its page in the app. Station ids keep their case. */
@@ -78,6 +79,16 @@ object ShareLinks {
 
     /** 8 of the Worker's 32 room-code symbols (no 0/O, 1/I). Keep in sync with ROOM_API in infra/share-worker/src/index.js. */
     private val ROOM_CODE = Regex("^[A-HJ-NP-Z2-9]{8}$")
+
+    /**
+     * The room code in what someone typed or pasted: "R2YH-WS55", "r2yh ws55", or a whole invite link. Null when it
+     * isn't one.
+     */
+    fun roomCode(typed: String): String? {
+        val text = typed.trim()
+        (parse(text) as? Parsed.Room)?.let { return it.code }
+        return text.filterNot { it.isWhitespace() || it == '-' || it == '–' }.uppercase(Locale.ROOT).takeIf { ROOM_CODE.matches(it) }
+    }
 
     /** A share id for logs: the id is the only secret a link has, so logs show just a prefix. */
     fun logId(shareId: String): String = shareId.take(3) + "…"

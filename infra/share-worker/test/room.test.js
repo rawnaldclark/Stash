@@ -462,7 +462,7 @@ test("the room says it knows guest adds, and whether they're on: a v2 host's swi
     const s = room2();
     const r = hello(s, "c", { at: T0 + 30 });
     const { state } = sent(r, "welcome")[0].msg;
-    assert.equal(state.v, 2);
+    assert.equal(state.v, 4);
     assert.equal(state.guestsAdd, true);
     assert.equal(state.qv, 1);
     assert.deepEqual(state.members.map((m) => [m.id, m.v ?? null]), [["h", 2], ["a", 2], ["b", 2], ["o", null], ["c", null]]);

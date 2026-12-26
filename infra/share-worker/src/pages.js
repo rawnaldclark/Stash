@@ -145,14 +145,14 @@ export function messagePage(title, text, pageUrl) {
     return shell({ title, description: text, pageUrl, body: `<h1>${esc(title)}</h1><p class="muted">${esc(text)}</p>` });
 }
 
-/** GET /l/{code}: the Listen Together invite page (spec 2026-09-24 §2), built like the mix page. */
+/** GET /l/{code}: a session's invite page (spec 2026-09-24 §2), built like the mix page. A public one's code opens it too. */
 export function roomPage(pv, pageUrl) {
     const host = pv.hostName || "A friend";
     const listening = `${pv.memberCount} listening${pv.full ? " · full" : ""}`;
     const now = pv.track ? `<p class="muted">Now playing: ${esc(pv.track.t)} · ${esc(pv.track.a)}</p>` : "";
     return shell({
         title: `Join ${host}'s session in Stash`,
-        description: `${listening} · Listen Together on Stash`,
+        description: `${listening} · ${pv.station ? "A session" : "A private session"} on Stash`,
         image: cover(cleanCover(pv.track?.art)),
         imageAlt: pv.track ? `Album art for ${pv.track.t} by ${pv.track.a}` : undefined,
         pageUrl,

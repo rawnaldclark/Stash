@@ -239,7 +239,7 @@ class ListenTogetherSession(
             }
             Command.LeaveDecks -> if (stationId != null && !isHost) send(ClientMessage.DeckLeave)
             is Command.RemoveFromDecks -> if (role() == SessionRole.HOST) send(ClientMessage.DeckRemove(command.memberId))
-            is Command.Say -> if (stationId != null && command.phrase in RoomProtocol.PHRASES) send(ClientMessage.Say(command.phrase))
+            is Command.Say -> if (lively() && command.phrase in RoomProtocol.PHRASES) send(ClientMessage.Say(command.phrase))
             // Once a song here too: the room would drop a second, and a heart tapped on and off shouldn't keep asking.
             Command.SavedSong -> room?.takeIf { stationId != null && it.track != null && it.trackKey != savedKey }?.let {
                 if (connection?.send(ClientMessage.Saved(it.trackKey)) == true) savedKey = it.trackKey
@@ -570,6 +570,9 @@ class ListenTogetherSession(
             }
         }
     }
+
+    /** The room takes faces and phrases ([ListenTogetherState.InRoom.livelyRoom]). */
+    private fun lively(): Boolean = room?.let { it.session != null || it.v >= RoomProtocol.FACES_VERSION } == true
 
     /** This phone's part in a session ([ListenTogetherState.InRoom.role]); null in a private room or before the welcome. */
     private fun role(): SessionRole? {
@@ -1566,6 +1569,7 @@ class ListenTogetherSession(
                 // A session has no guests-add switch to show: its listeners request, its co-hosts add.
                 roomKnowsAdds = r.v >= RoomProtocol.ADDS_VERSION && r.session == null,
                 guestsAdd = r.v >= RoomProtocol.ADDS_VERSION && r.guestsAdd,
+                livelyRoom = lively(),
                 myGuestsAdd = myGuestsAdd,
                 hostAppOutdated = r.v >= RoomProtocol.ADDS_VERSION &&
                     r.members.firstOrNull { it.id == r.host }?.let { (it.v ?: 1) < RoomProtocol.ADDS_VERSION } == true,

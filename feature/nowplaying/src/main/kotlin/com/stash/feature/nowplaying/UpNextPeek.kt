@@ -5,11 +5,10 @@ import com.stash.core.model.RepeatMode
 import com.stash.core.model.Track
 import com.stash.core.model.shownArtist
 import com.stash.core.model.shownTitle
-import com.stash.core.model.share.SharedTrack
 
 /**
  * What the one-line "Up next" peek under Now Playing's transport says plays when this song ends.
- * Null hides the line: nothing is coming (the end of a queue without repeat, an empty room queue).
+ * Null hides the line: nothing is coming (the end of a queue without repeat).
  */
 internal sealed interface UpNextPeek {
     /** [title] by [artist] (the lead act, see primaryArtist; blank when unknown). */
@@ -41,14 +40,6 @@ internal fun upNextPeek(queue: List<Track>, currentIndex: Int, repeatMode: Repea
     return UpNextPeek.Song(next.shownTitle, next.shownArtist.primaryArtist())
 }
 
-/**
- * The peek in a Listen Together room: the room's own Up next (the player holds only the room's
- * current song, and the user's queue is set aside). An empty room queue hides the line, even though
- * the room may start a station when the song ends: nothing is known to be coming yet.
- */
-internal fun roomUpNextPeek(roomQueue: List<SharedTrack>): UpNextPeek? =
-    roomQueue.firstOrNull()?.let { UpNextPeek.Song(it.title, it.artist.primaryArtist()) }
-
 /** The line's text after "Up next · ": "Title — Artist", the title alone without an artist. */
 internal fun upNextDetail(peek: UpNextPeek): String = when (peek) {
     is UpNextPeek.Song -> if (peek.artist.isBlank()) peek.title else "${peek.title} — ${peek.artist}"
@@ -56,13 +47,12 @@ internal fun upNextDetail(peek: UpNextPeek): String = when (peek) {
 }
 
 /**
- * What TalkBack reads for the line, saying where a tap goes: "Up next: Title by Artist. Opens the
- * queue." In a room the tap opens the session, whose sheet holds the room's Up next.
+ * What TalkBack reads for the line, saying where a tap goes: "Up next: Title by Artist. Opens the queue."
  */
-internal fun upNextDescription(peek: UpNextPeek, inRoom: Boolean): String {
+internal fun upNextDescription(peek: UpNextPeek): String {
     val what = when (peek) {
         is UpNextPeek.Song -> if (peek.artist.isBlank()) peek.title else "${peek.title} by ${peek.artist}"
         UpNextPeek.SameSongAgain -> "repeating this song"
     }
-    return "Up next: $what. Opens the ${if (inRoom) "session" else "queue"}."
+    return "Up next: $what. Opens the queue."
 }
