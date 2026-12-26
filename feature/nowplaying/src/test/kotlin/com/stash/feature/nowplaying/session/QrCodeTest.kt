@@ -68,8 +68,8 @@ class QrCodeTest {
 
     @Test fun `the runs cover every dark module once`() {
         val code = qrCode(ShareLinks.roomUrl("R2YHWS55"))!!
-        for (y in 0 until code.size) {
-            val dark = (0 until code.size).filter { code[it, y] }
+        for (y in 0 until code.side) {
+            val dark = (0 until code.side).filter { code[it, y] }
             assertThat(code.runs(y).flatMap { (from, length) -> (from until from + length).toList() }).isEqualTo(dark)
         }
     }

@@ -25,17 +25,17 @@ import kotlin.math.floor
 /** The empty border a camera needs around a QR code, in its modules: the standard's own. */
 internal const val QR_QUIET = 4
 
-/** A QR code as its square of modules, [size] a side; true is dark. The quiet border isn't in it. */
-internal class QrCode(val size: Int, private val dark: BooleanArray) {
-    operator fun get(x: Int, y: Int): Boolean = dark[y * size + x]
+/** A QR code as its square of modules, [side] a side; true is dark. The quiet border isn't in it. */
+internal class QrCode(val side: Int, private val dark: BooleanArray) {
+    operator fun get(x: Int, y: Int): Boolean = dark[y * side + x]
 
     /** The dark runs of row [y], as first module to length: a run is one rectangle, so no hairlines show between modules. */
     fun runs(y: Int): List<Pair<Int, Int>> = buildList {
         var x = 0
-        while (x < size) {
+        while (x < side) {
             if (!get(x, y)) { x++; continue }
             val from = x
-            while (x < size && get(x, y)) x++
+            while (x < side && get(x, y)) x++
             add(from to x - from)
         }
     }
@@ -64,9 +64,9 @@ internal fun QrCard(text: String, description: String, modifier: Modifier = Modi
             .semantics { contentDescription = description; role = Role.Image },
     ) {
         // Whole pixels a module, so every edge is sharp; what is left over joins the border.
-        val module = floor(size.minDimension / (code.size + QR_QUIET * 2)).coerceAtLeast(1f)
-        val start = floor((size.minDimension - module * code.size) / 2)
-        for (y in 0 until code.size) {
+        val module = floor(size.minDimension / (code.side + QR_QUIET * 2)).coerceAtLeast(1f)
+        val start = floor((size.minDimension - module * code.side) / 2)
+        for (y in 0 until code.side) {
             for ((x, length) in code.runs(y)) {
                 drawRect(QrInk, topLeft = Offset(start + x * module, start + y * module), size = Size(length * module, module))
             }
