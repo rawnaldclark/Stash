@@ -1,6 +1,7 @@
 package com.stash.data.download.lossless
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
@@ -28,6 +29,7 @@ class LosslessSourcePreferencesTest {
         prefs.writeRawForTest {
             it.remove(stringPreferencesKey("play_order_off"))
             it.remove(stringPreferencesKey("lossless_quality_tier"))
+            it.remove(booleanPreferencesKey("enabled")) // set by another class, it makes MAX the default tier
         }
     }
 
@@ -68,6 +70,7 @@ class LosslessSourcePreferencesTest {
         prefs.writeRawForTest { it[stringPreferencesKey("lossless_quality_tier")] = "HI_RES_384" }
         assertThat(prefs.rateCeilingNow()).isEqualTo(LosslessQualityTier.MAX)
         assertThat(prefs.qualityTierPicked.first()).isFalse()
+        prefs.writeRawForTest { it.remove(stringPreferencesKey("lossless_quality_tier")) }
     }
 
     /** The priority list no screen ever wrote is gone with the play order: the startup purge deletes a stored one. */
