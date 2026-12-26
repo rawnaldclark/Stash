@@ -1,0 +1,26 @@
+name = "stash-discord-mcp"
+main = "src/index.js"
+compatibility_date = "2026-05-01"
+
+# No KV, D1 or Durable Objects: every tool call reads Discord's REST API and keeps nothing.
+
+[vars]
+# The Stash Discord server's id (Discord: Settings > Advanced > Developer Mode, then right-click the server >
+# Copy Server ID). Every read is limited to this server.
+DISCORD_GUILD_ID = "1508402965042561054"
+
+# Optional: the channels and categories the bot may read, comma-separated ids. A category covers its channels,
+# and a channel covers its threads. Empty = every channel the bot's role can see, so it's simplest to leave
+# this empty and give the bot's role View Channel only where it should read (README step 3).
+# Set 2026-12-21: app-issues (forum), questions, suggestions (forum), general (the public one, not the
+# private staff general).
+ALLOWED_CHANNEL_IDS = "1513407521123995689, 1509542752222974004, 1510638694220955788, 1508402965042561057"
+
+# Posting is off. To let Claude post (for example "this is now issue #123" under a report), set ALLOW_POSTING
+# to "true" AND list the channels in POST_CHANNEL_IDS; with either missing, post_message doesn't exist.
+ALLOW_POSTING = "false"
+POST_CHANNEL_IDS = ""
+
+# Secrets, set with `npx wrangler secret put <NAME>`, never committed:
+#   DISCORD_BOT_TOKEN  the bot's token (Discord developer portal > your app > Bot > Reset Token)
+#   MCP_SECRET         32+ random characters; it's the last part of the connector URL (README step 5)
