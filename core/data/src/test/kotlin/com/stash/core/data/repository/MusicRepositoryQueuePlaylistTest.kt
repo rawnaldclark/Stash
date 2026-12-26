@@ -147,7 +147,7 @@ class MusicRepositoryQueuePlaylistTest {
         val repo = repo()
         assertEquals(4, repo.queueDownloadsForPlaylist(pid))
         val dao = db.downloadQueueDao()
-        val controller = DownloadCancellationController(context, dao, DownloadJobRegistry(), mockk(relaxed = true))
+        val controller = DownloadCancellationController(context, dao, DownloadJobRegistry(), mockk(relaxed = true), mockk(relaxed = true))
         controller.cancel(dao.getByTrackId(kept)!!.id)
         assertEquals(3, controller.cancelAll())
 
@@ -169,7 +169,7 @@ class MusicRepositoryQueuePlaylistTest {
         val running = db.syncHistoryDao().insert(SyncHistoryEntity(startedAt = java.time.Instant.now().minusSeconds(60)))
         assertEquals(2, repo.queueDownloadsForPlaylist(pid))
         // Clear queue while that sync runs: on mobile data, say.
-        val controller = DownloadCancellationController(context, dao, DownloadJobRegistry(), mockk(relaxed = true))
+        val controller = DownloadCancellationController(context, dao, DownloadJobRegistry(), mockk(relaxed = true), mockk(relaxed = true))
         assertEquals(2, controller.cancelAll())
 
         assertEquals(0, repo.queueKeptPlaylists(runningSync = running))
