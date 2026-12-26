@@ -20,16 +20,20 @@
  * withdrawn. A supporter's month is counted by the pass's donor handle, the same on all their phones. Without a
  * pass, a listener's
  * app sends the id it made up at install in `X-Stash-Install` and gets a few free playlists a week from a
- * smaller model (see INSTALL_HEADER below); a free listener cannot change a playlist. The AI service's key is the
+ * smaller model (see INSTALL_HEADER below), and changes to them from the same one. The AI service's key is the
  * secret ANTHROPIC_API_KEY and never leaves this Worker.
  *
  * What is kept: per supporter token (or install id) and per month, what its answers cost and how many there were,
  * and for free listeners how many playlists came from one network address, under a hash of the address that
- * changes monthly (ai_usage in the stash-quota database). Nothing of a request or an answer is stored or logged.
+ * changes every week (ai_usage in the stash-quota database). A nightly run deletes the address counts of weeks that
+ * are over. Nothing of a request or an answer is stored or logged.
  *
  * Limits: each supporter has AI_MONTHLY_MICROS a month (default 5,000,000 = $5), everyone together
  * AI_GLOBAL_MONTHLY_MICROS (default 60,000,000 = $60). A request is answered while the supporter and the month are
  * under their limits, so the last answer of a month may run a few cents over.
+ *
+ * Until AI_UNLIMITED_UNTIL (unset: never) no one person has a limit, supporter or not: only what everyone together may
+ * cost still holds. `allowance` is null for as long, and the app then shows no counter and asks for as many as it likes.
  */
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -62,13 +66,17 @@ const PRICES = {
  * new one, so two more limits hold: playlists a week from one network address, and what all of them together
  * may cost a month (AI_FREE_GLOBAL_MICROS). The address is kept only as a hash that changes every week. Weeks start
  * on Monday, 00:00 UTC.
+ *
+ * Changing a playlist does not use up one of the week's. It costs like any answer, and a listener's week as a whole
+ * may cost AI_FREE_PLAYLISTS times FREE_PLAYLIST_MICROS: well over what the playlists themselves take, so the rest is
+ * for changes. When changes have used even that, there is nothing left of the week, and `left` says so.
  */
 const INSTALL_HEADER = "X-Stash-Install";
 const INSTALL_ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 const DEFAULT_FREE_MODEL = "claude-haiku-5-5";
 const DEFAULT_FREE_GLOBAL_MICROS = 40_000_000;
 /**
- * The most one free playlist's calls together may cost. A plan is about 1,700 and a 50-song playlist 4,000 to 8,000
+ * The most one free playlist's calls together may cost, changes to it included. A plan is about 1,700 and a 50-song playlist 4,000 to 8,000
  * (measured 2026-12-09), with a top-up the same again; lower than that and the last of a week's playlists is refused.
  */
 const FREE_PLAYLIST_MICROS = 30_000;
@@ -109,6 +117,11 @@ function weekStartMs(ms) {
 }
 /** The week's key in ai_usage's `month` column, e.g. "2026-12-07w": never the same text as a month's. */
 export const weekOf = (ms) => new Date(weekStartMs(ms)).toISOString().slice(0, 10) + "w";
+/**
+ * Whether [ms] is in the time without a limit for each person. The setting is a date with its time zone; one that is
+ * missing or cannot be read means the limits hold.
+ */
+const unlimitedAt = (env, ms) => ms < Date.parse(env.AI_UNLIMITED_UNTIL || "");
 const nextWeekSec = (ms) => Math.floor(weekStartMs(ms) / 1000) + 7 * 86_400;
 
 /** What [usage] cost on [model], in millionths of a dollar, rounded up. */
@@ -124,16 +137,19 @@ export function costMicros(usage, model = DEFAULT_MODEL) {
 /**
  * Who is asking, and what they have used this month: a supporter (counted by what their answers cost) or a free
  * listener (counted by playlists started). `refusal(starts)` is why a request cannot be answered, or null;
- * `count(micros, started)` writes down an answer; `allowance()` is what the app shows.
+ * `count(micros, started)` writes down an answer; `allowance()` is what the app shows, null while there is no limit.
  */
 async function meterFor(env, who, nowMs) {
     // A free listener's own counts (and their address's) are the week's; what everyone costs together, and a
     // supporter's spending, are the month's. Both live in the `month` column: a week's key ends in "w".
-    const month = monthOf(nowMs), week = weekOf(nowMs);
-    const periodOf = (subject) => (who.free && subject !== "free" ? week : month);
+    // What one person makes while there is no limit is written under a key of its own ("2026-12-28w+", "2026-12+"), so
+    // that none of it counts against them on the day the limits return. What everyone costs together always counts.
+    const unlimited = unlimitedAt(env, nowMs);
+    const month = monthOf(nowMs), own = (who.free ? weekOf(nowMs) : month) + (unlimited ? "+" : "");
+    const periodOf = (subject) => (subject === "free" || subject === "all" ? month : own);
     const subjects = who.free ? ["f:" + who.id, "fs:" + who.id, "fi:" + who.address, "free"] : ["t:" + who.id, "all"];
     const rows = await env.QUOTA_DB.prepare(`SELECT month, subject, micros, n FROM ai_usage WHERE month IN (?1, ?2) AND subject IN (${subjects.map((_, i) => "?" + (i + 3)).join(", ")})`)
-        .bind(month, week, ...subjects).all();
+        .bind(month, own, ...subjects).all();
     const at = (s, field) => Number(rows.results?.find((r) => r.subject === s && r.month === periodOf(s))?.[field] ?? 0);
     const add = "INSERT INTO ai_usage (month, subject, micros, n) VALUES (?1, ?2, ?3, 1) ON CONFLICT(month, subject) DO UPDATE SET micros = micros + ?3, n = n + 1";
     const write = (list) => env.QUOTA_DB.batch(list.map(([subject, micros]) => env.QUOTA_DB.prepare(add).bind(periodOf(subject), subject, micros)));
@@ -144,9 +160,9 @@ async function meterFor(env, who, nowMs) {
         let mine = at("t:" + who.id, "micros"), all = at("all", "micros");
         return {
             model: env.AI_MODEL || DEFAULT_MODEL,
-            refusal: () => (mine >= cap ? "allowance_used" : all >= positive(env.AI_GLOBAL_MONTHLY_MICROS, DEFAULT_GLOBAL_MICROS) ? "month_full" : null),
+            refusal: () => (!unlimited && mine >= cap ? "allowance_used" : all >= positive(env.AI_GLOBAL_MONTHLY_MICROS, DEFAULT_GLOBAL_MICROS) ? "month_full" : null),
             async count(micros) { await write([["t:" + who.id, micros], ["all", micros]]); mine += micros; all += micros; },
-            allowance: () => ({ left: Math.max(0, Math.floor((cap - mine) / PLAYLIST_MICROS)), of: Math.floor(cap / PLAYLIST_MICROS), resets_at }),
+            allowance: () => (unlimited ? null : { left: Math.max(0, Math.floor((cap - mine) / PLAYLIST_MICROS)), of: Math.floor(cap / PLAYLIST_MICROS), resets_at }),
         };
     }
     const playlists = positive(env.AI_FREE_PLAYLISTS, 0);
@@ -155,14 +171,15 @@ async function meterFor(env, who, nowMs) {
         free: true,
         model: env.AI_FREE_MODEL || DEFAULT_FREE_MODEL,
         refusal: (starts) =>
-            (starts && started >= playlists) || mine >= playlists * FREE_PLAYLIST_MICROS || (starts && address >= FREE_PER_ADDRESS) ? "allowance_used"
+            !unlimited && ((starts && started >= playlists) || mine >= playlists * FREE_PLAYLIST_MICROS || (starts && address >= FREE_PER_ADDRESS)) ? "allowance_used"
                 : all >= positive(env.AI_FREE_GLOBAL_MICROS, DEFAULT_FREE_GLOBAL_MICROS) ? "month_full" : null,
         async count(micros, starts) {
             await write([["f:" + who.id, micros], ["free", micros], ...(starts ? [["fs:" + who.id, 0], ["fi:" + who.address, 0]] : [])]);
             mine += micros; all += micros;
             if (starts) { started++; address++; }
         },
-        allowance: () => ({ left: Math.max(0, playlists - started), of: playlists, resets_at, free: true }),
+        // No more are left than the week's cost has room for: the app never offers a playlist that would be refused.
+        allowance: () => (unlimited ? null : { left: Math.max(0, Math.min(playlists - started, Math.ceil(playlists - mine / FREE_PLAYLIST_MICROS))), of: playlists, resets_at, free: true }),
     };
 }
 
@@ -173,6 +190,15 @@ async function addressKey(request, nowMs) {
     const text = `${weekOf(nowMs)}|${request.headers.get("CF-Connecting-IP") || "none"}`;
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
     return [...hash.slice(0, 12)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Deletes the address counts ("fi:") of the weeks before the one [nowMs] is in: they are only read in their own week.
+ * This week's stay, with a limit ("2026-12-21w") or without ("2026-12-21w+"), and so does every other row. Keys sort by
+ * date, so every older one is less than this week's, and so is a month's ("2026-12"), should one ever have been written.
+ */
+export async function forgetAddresses(env, nowMs) {
+    await env.QUOTA_DB.prepare("DELETE FROM ai_usage WHERE month < ?1 AND subject LIKE 'fi:%'").bind(weekOf(nowMs)).run();
 }
 
 const line = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -282,8 +308,6 @@ async function playlist(request, env, ctx, who, nowMs) {
         const { success } = await env.PLAYLIST_RL.limit({ key: (who.free ? "f:" : "t:") + who.id });
         if (!success) return json(429, { error: "slow_down" }, { "Retry-After": "20" });
     }
-    // Changing a playlist after it is made is a supporter's.
-    if (who.free && body.change) return json(403, { error: "supporters_only" });
     let meter;
     try {
         meter = await meterFor(env, who, nowMs);
@@ -319,6 +343,11 @@ async function playlist(request, env, ctx, who, nowMs) {
 }
 
 export default {
+    /** Nightly (wrangler.toml, triggers). A run that fails is made up for by the next one. */
+    async scheduled(_controller, env) {
+        await forgetAddresses(env, Date.now());
+    },
+
     async fetch(request, env, ctx) {
         const url = new URL(request.url);
         const route = `${request.method} ${url.pathname}`;

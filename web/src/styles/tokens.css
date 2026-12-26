@@ -28,17 +28,17 @@
   --youtube: #ff0033;       /* StashYouTubeRed */
 
   /*
-   * The home page's flat colours. Each section takes its colour from the record on screen in it, the way
+   * The home page's flat colours. Each section takes its colour from a record in the screenshots, the way
    * the app's Now Playing takes its colour wash from the album art.
    */
   --ink: #160a26;           /* the record, and the text */
   --lilac: #b792f2;         /* the label on the vinyl icon */
   --lilac-pale: #dccbfb;
   --violet: #6a2be0;        /* a step deeper than StashPurpleDark */
-  --crimson: #b2224c;       /* "Currents", the web player's Now Playing */
+  --crimson: #b2224c;       /* "Currents", in the early-access page's lyrics close-up */
   --sky: #8fcdf0;           /* "Climb", in the light Library */
-  --amber: #f2953f;         /* "Hide To Seek", the dark Now Playing */
-  --navy: #0b2a7c;          /* "Sour Times", the signed-in Lossless section */
+  --amber: #f2953f;         /* "Hide To Seek", in the web player's Home */
+  --navy: #0b2a7c;          /* "Sour Times", for the signed-in Lossless section */
   --paper: #fbf8ff;
 
   /* Theme (the app's light theme) */
@@ -69,6 +69,7 @@
   --browser-edge: rgb(46 16 101 / 0.12);
   --browser-dot: rgb(46 16 101 / 0.16);
   --browser-field: #f1ecfc;
+  --browser-address: #4b3a66;   /* --text-2, which a coloured section turns white */
   /* A light screen still loading: the light screenshots' background with a faint purple top (dark shots set their own). */
   --screen-placeholder: radial-gradient(120% 45% at 50% 0%, rgb(124 58 237 / 0.12), transparent 70%), #f6f4ff;
 

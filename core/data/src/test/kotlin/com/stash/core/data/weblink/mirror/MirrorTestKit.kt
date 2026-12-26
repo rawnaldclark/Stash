@@ -34,9 +34,11 @@ class FakeMirrorLibrary : MirrorLibrary {
         var cover: ByteArray? = null,
         var otherArt: Boolean = false,
         /** The mirror id it was written here as a new playlist for (as the real library's `custom_sync_` source id), or null. */
-        val copyOf: String? = null,
+        var copyOf: String? = null,
         /** Its page's Download switch. */
         var keepOffline: Boolean = false,
+        /** What [copyOf] was before [release]. */
+        var was: String? = null,
     )
 
     /**
@@ -179,7 +181,7 @@ class FakeMirrorLibrary : MirrorLibrary {
         plays.removeAll { it.playedAt < before && (it.origin != null || it.playedAt >= floor) }
     }
 
-    override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size, p.copyOf, p.keepOffline) }
+    override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size, p.copyOf, p.keepOffline, p.was) }
 
     override suspend fun listsHere(ids: Set<String>) = lists.filterKeys { it in ids }
 
@@ -197,20 +199,55 @@ class FakeMirrorLibrary : MirrorLibrary {
     /** The next putPlaylist throws, as a matcher batch that failed (nothing written). */
     var failPut = false
 
+    /** Runs before each playlist is written, with its name: a run stopped there leaves what a killed app does. */
+    var beforePut: ((String) -> Unit)? = null
+
     override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>, shown: List<Long>?): PutPlaylist {
         if (failPut) throw com.stash.core.data.weblink.handoff.MirrorMatchException(IllegalStateException("db"))
+        beforePut?.invoke(name)
         putShown += shown
         // A song this library can't hold, and a repeat (one row per song, as the real library keeps it), aren't held.
         val seen = HashSet<String>()
         val held = items.map { it.title !in unholdable && seen.add(it.title) }
         val kept = items.filterIndexed { i, _ -> held[i] }
-        val p = localId?.let { playlists[it] }
-        if (p != null) {
+        // As the real library: one it made for that id before is found by it when no number is given.
+        val id = localId?.takeIf { it in playlists } ?: playlists.entries.firstOrNull { it.value.copyOf == mirrorId }?.key
+        if (id != null) {
+            val p = playlists.getValue(id)
             p.name = name
             p.items = kept
-            return PutPlaylist(localId, held)
+            return PutPlaylist(id, held)
         }
         return PutPlaylist(addPlaylist(name, kept, copyOf = mirrorId), held)
+    }
+
+    override suspend fun forget() = playlists.values.forEach { it.copyOf = null }
+
+    override suspend fun release() = playlists.values.forEach { p ->
+        p.was = p.copyOf ?: p.was
+        p.copyOf = null
+    }
+
+    /** Runs before a playlist gets its lasting id back, with its number and that id. */
+    var beforeKeyBack: ((Long, String) -> Unit)? = null
+
+    override suspend fun takeKeyBack(localId: Long, mirrorId: String) {
+        beforeKeyBack?.invoke(localId, mirrorId)
+        val p = playlists[localId]?.takeIf { it.was == mirrorId } ?: return
+        if (playlists.values.any { it.copyOf == mirrorId }) return // one key, one playlist
+        p.copyOf = mirrorId
+        p.was = null
+    }
+
+    /** The playlists as they are now, as a backup made now holds them ([restore]). */
+    fun backup(): Map<Long, Pl> = playlists.mapValues { (_, p) ->
+        Pl(p.name, p.items, p.ro, p.follow, p.createdAt, p.held, p.overCap, p.cover, p.otherArt, p.copyOf, p.keepOffline, p.was)
+    }
+
+    /** A restore with Replace: [backup]'s playlists, under the numbers they have there. */
+    fun restore(backup: Map<Long, Pl>) {
+        playlists.clear()
+        playlists += backup
     }
 
     /** Every cover write the engine made, by playlist: the JPEG, or null for a removal. */

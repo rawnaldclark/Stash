@@ -9,6 +9,7 @@ import com.stash.core.auth.model.SpotifyConnectResult
 import com.stash.core.auth.youtube.YouTubeCookieHelper
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.diagnostics.CrashFileStore
 import com.stash.core.data.prefs.DownloadNetworkPreference
@@ -35,6 +36,7 @@ import com.stash.core.data.lastfm.LastFmSessionPreference
 import com.stash.core.data.db.BackupImportResult
 import com.stash.core.data.db.BackupImportScope
 import com.stash.core.data.db.DatabaseBackupManager
+import com.stash.core.data.db.RestoreUndoneException
 import com.stash.core.data.db.dao.ListeningEventDao
 import com.stash.data.download.YtCookieFiles
 import com.stash.data.download.files.LibrarySizeBreakdown
@@ -59,9 +61,13 @@ import com.stash.core.model.QualityTier
 import com.stash.core.model.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -76,11 +82,21 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /** Shown when a connect call failed with an error (e.g. the sign-in could not be stored) rather than a rejection. */
 private const val CONNECT_SAVE_FAILED =
     "Couldn't finish connecting on this device. Please try again."
+
+/** How long the message that a restore is done stands before the app restarts. */
+private const val RESTORED_MESSAGE_MS = 1_500L
+
+/** The same when it didn't go through: three sentences nobody expects, to be read to the end. */
+private const val UNDONE_RESTORE_MESSAGE_MS = 8_000L
+
+/** How long the picker for the restored folder is waited for once the screen that opened it is gone. */
+private const val PICKER_ALONE_MS = 5 * 60_000L
 
 /** Shown in the Spotify paste dialog when the cookie gives no signed-in session. */
 private const val SPOTIFY_COOKIE_INVALID = "Invalid or expired sp_dc cookie. Please try again."
@@ -975,15 +991,17 @@ class SettingsViewModel @Inject constructor(
 
     /**
      * Confirms the pending database import with the user-chosen [scope].
+     *
+     * One that swaps files runs to its end and to the restart, whatever becomes
+     * of this screen ([restoreScope]). A merge restarts nothing, and stays in the
+     * screen's own scope.
      */
-    fun onConfirmImportDatabase(
-        scope: BackupImportScope,
-        onExternalPermissionNeeded: (Uri) -> Unit,
-    ) {
+    fun onConfirmImportDatabase(scope: BackupImportScope) {
         val uri = _localState.value.pendingImportUri ?: return
         _localState.update { it.copy(showImportConfirmation = false, pendingImportUri = null) }
 
-        viewModelScope.launch {
+        val runIn = if (scope == BackupImportScope.LIBRARY_MERGE) viewModelScope else restoreScope
+        runIn.launch {
             _localState.update { it.copy(databaseBackupState = DatabaseBackupState.Importing) }
             val result = databaseBackupManager.importDatabase(uri, scope)
 
@@ -1015,6 +1033,8 @@ class SettingsViewModel @Inject constructor(
 
                     if (hasPermission) {
                         finishImportAndRestart()
+                    } else if (!screenOpen) {
+                        onRestoreFolderRegrantResult(null) // nobody is left to ask
                     } else {
                         // We need the user to re-grant permission for the restored folder
                         // BEFORE we restart, so that the startup migrations can see the files.
@@ -1022,19 +1042,19 @@ class SettingsViewModel @Inject constructor(
                         // the picker's outcome — the files are already swapped.
                         restoreAwaitingFolderGrant = restoredTreeUri
                         _localState.update { it.copy(databaseBackupState = DatabaseBackupState.Idle) }
-                        onExternalPermissionNeeded(restoredTreeUri)
+                        _restoredFolderToAskFor.value = restoredTreeUri
                     }
                 } else {
                     finishImportAndRestart()
                 }
             } else {
-                _localState.update {
-                    it.copy(
-                        databaseBackupState = DatabaseBackupState.Error(
-                            result.exceptionOrNull()?.message ?: "Import failed"
-                        )
-                    )
-                }
+                val failure = result.exceptionOrNull()
+                val message = failure?.message ?: "Import failed"
+                // Undone, but the library was closed for it and can't be opened again before the app
+                // starts anew: no play, like or download would be kept until then.
+                val restarts = failure is RestoreUndoneException
+                showOutcome(DatabaseBackupState.Error(message), message, restarts)
+                if (restarts) restartAfter(UNDONE_RESTORE_MESSAGE_MS)
             }
         }
     }
@@ -1055,11 +1075,61 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
+     * Where a restore that swaps files runs, up to the restart it ends in. Not
+     * [viewModelScope]: that ends with the screen, while music can keep the app
+     * alive, which would go on running on the swapped files.
+     */
+    private val restoreScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+
+    /**
      * The restored library folder the screen is asking the user to re-grant,
      * between [onConfirmImportDatabase] handing it off and
      * [onRestoreFolderRegrantResult] answering. Null when no re-grant is pending.
      */
     private var restoreAwaitingFolderGrant: Uri? = null
+
+    /**
+     * That folder until the screen has asked for it ([onRestoredFolderAsked]). It is held here because the restore can end while
+     * the screen can't ask: it is being drawn anew after a rotation, or the app is in the background, from where no picker opens.
+     */
+    private val _restoredFolderToAskFor = MutableStateFlow<Uri?>(null)
+    val restoredFolderToAskFor: StateFlow<Uri?> = _restoredFolderToAskFor.asStateFlow()
+
+    /** The Library & Storage screen is there to ask in, also while it is being drawn anew. */
+    private var screenOpen = true
+
+    /** The folder picker is being opened: from now on the answer is awaited, and nothing asks again. */
+    fun onRestoredFolderAsked() {
+        _restoredFolderToAskFor.value = null
+    }
+
+    fun onScreenOpened() {
+        screenOpen = true
+    }
+
+    /**
+     * The screen is gone. With [comesBack] the system takes the activity down and makes it anew, and the new one asks, or gets
+     * the open picker's answer. Without it nobody does any more, so a restore that waits for the folder restarts without it.
+     */
+    fun onScreenClosed(comesBack: Boolean) {
+        if (comesBack) return
+        screenOpen = false
+        if (restoreAwaitingFolderGrant != null) onRestoreFolderRegrantResult(null)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        screenOpen = false
+        if (restoreAwaitingFolderGrant == null) return
+        // The activity made anew has a view model of its own. That doesn't know about a question that hasn't been asked, but it
+        // gets the open picker's answer and restarts with it. Only when the app is swiped away behind the picker there is none,
+        // and nothing tells: so the picker has its time, and no more.
+        val pickerOpen = _restoredFolderToAskFor.value == null
+        restoreScope.launch {
+            if (pickerOpen) delay(PICKER_ALONE_MS)
+            onRestoreFolderRegrantResult(null)
+        }
+    }
 
     /**
      * Answers the folder re-grant that [onConfirmImportDatabase] asked for, for
@@ -1083,6 +1153,7 @@ class SettingsViewModel @Inject constructor(
     fun onRestoreFolderRegrantResult(pickedUri: Uri?) {
         val restored = restoreAwaitingFolderGrant
         restoreAwaitingFolderGrant = null
+        _restoredFolderToAskFor.value = null
         if (pickedUri != null && pickedUri != restored) {
             RestoredFolderHandoff.record(appContext, pickedUri)
         }
@@ -1110,20 +1181,39 @@ class SettingsViewModel @Inject constructor(
     }
 
     private fun finishImportAndRestart(message: String = "Database imported. Restarting...") {
-        _localState.update {
-            it.copy(databaseBackupState = DatabaseBackupState.Success(message))
-        }
-        // Deliberately NOT viewModelScope: the files are already swapped, so the
-        // restart must happen even if this ViewModel is cleared first. Backing
-        // out of Settings during the 1.5 s message used to cancel the restart and
-        // leave the app running on the swapped files.
-        kotlinx.coroutines.CoroutineScope(
-            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main,
-        ).launch {
-            kotlinx.coroutines.delay(1500)
+        showOutcome(DatabaseBackupState.Success(message), message, restarts = true)
+        restartAfter(RESTORED_MESSAGE_MS)
+    }
+
+    /** OK under the message the app restarts after; null while no restart is coming. */
+    private var messageRead: CompletableDeferred<Unit>? = null
+
+    /**
+     * Restarts the app after [messageMs], the time to read what is on the screen, or at once with OK. In [restoreScope]: the
+     * restart must happen even if this ViewModel is cleared first. Backing out of Settings during the message used to cancel
+     * it and leave the app running on the swapped files.
+     */
+    private fun restartAfter(messageMs: Long) {
+        val read = CompletableDeferred<Unit>()
+        messageRead = read
+        restoreScope.launch {
+            withTimeoutOrNull(messageMs) { read.await() }
             restartProcess()
         }
     }
+
+    /**
+     * Shows on the screen how a restore ended. Where nobody gets to read it there, since the screen is gone or the app restarts
+     * before the listener is back at it, [message] comes up over whatever is in front instead.
+     */
+    private fun showOutcome(outcome: DatabaseBackupState, message: String, restarts: Boolean) {
+        _localState.update { it.copy(databaseBackupState = outcome) }
+        val inFront = _restoredFolderToAskFor.subscriptionCount.value > 0
+        if (!inFront && (restarts || !screenOpen)) tellElsewhere(message)
+    }
+
+    /** A `var` for the same reason as [restartProcess]. */
+    internal var tellElsewhere: (String) -> Unit = { Toast.makeText(appContext, it, Toast.LENGTH_LONG).show() }
 
     /**
      * Cancels the pending database import.
@@ -1132,9 +1222,19 @@ class SettingsViewModel @Inject constructor(
         _localState.update { it.copy(showImportConfirmation = false, pendingImportUri = null) }
     }
 
-    /** Dismisses the backup Success/Error overlay. */
-    fun onDismissDatabaseBackupStatus() {
+    /** What the backup dialog shows, for tests: [uiState] waits for forty other flows before it says anything. */
+    internal val databaseBackupState: DatabaseBackupState get() = _localState.value.databaseBackupState
+
+    /**
+     * Dismisses the backup Success/Error overlay, and with it the wait before a restart. A tap beside it or Back ([byButton]
+     * false) dismisses nothing while something runs, nor while a restart is coming: somebody who taps on while "Importing" stands
+     * there would restart the app before they could read why.
+     */
+    fun onDismissDatabaseBackupStatus(byButton: Boolean = true) {
+        val state = _localState.value.databaseBackupState
+        if (!byButton && (state is DatabaseBackupState.Exporting || state is DatabaseBackupState.Importing || messageRead != null)) return
         _localState.update { it.copy(databaseBackupState = DatabaseBackupState.Idle) }
+        messageRead?.complete(Unit)
     }
 
     // -- Last.fm actions ------------------------------------------------------

@@ -25,6 +25,7 @@ import com.stash.data.cloud.tags.Fixtures.ascii
 import com.stash.data.cloud.tags.Fixtures.flacBlock
 import com.stash.data.cloud.tags.Fixtures.streamInfo
 import com.stash.data.cloud.tags.Fixtures.vorbisComments
+import com.stash.data.cloud.unrestoredLibrary
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertThrows
@@ -60,7 +61,7 @@ class GoogleDriveScanTest {
             .allowMainThreadQueries().build()
         dao = db.cloudDao()
         val auth = GoogleDriveAuth(authorizer, drive.client)
-        tokens = CloudTokenManager(store, mapOf(CloudProvider.GOOGLE_DRIVE to auth))
+        tokens = CloudTokenManager(store, mapOf(CloudProvider.GOOGLE_DRIVE to auth), dao, unrestoredLibrary())
         tokens.nowSeconds = { 1_000 }
         provider = GoogleDriveProvider(
             enabled = true, auth = auth, http = CloudHttp(drive.client, gate),

@@ -4,8 +4,9 @@
  * equalizer with Bass and Treble (EqState, EqLooks, since v0.9.128), Loudness Normalization and Crossfade
  * (Settings › Playback). There has been no virtualizer since v0.8.0.
  *
- * The title does what it says (Lyric.astro). The section is the orange of the record in its screenshots (Laura Misch,
- * "Hide To Seek").
+ * The title does what it says (Lyric.astro). The section is the orange of Laura Misch's "Hide To Seek",
+ * as it plays in the web player's Home (WebPlayer.astro). The phones play the same song from the album Sample The Sky,
+ * whose blue cover stands out against it.
  */
 import Lyric from '../Lyric.astro';
 import PhonePair from '../PhonePair.astro';
@@ -18,7 +19,7 @@ import Equalizer from './Equalizer.astro';
     <div class="layout">
       <div>
         <p class="section-intro">
-          Now Playing's colour wash follows the album art. Synced lyrics scroll with the song, and where word-synced
+          Now Playing takes its colours from the album cover. Synced lyrics scroll with the song, and where word-synced
           lyrics exist, each word lights up as it's sung.
         </p>
         <Equalizer />

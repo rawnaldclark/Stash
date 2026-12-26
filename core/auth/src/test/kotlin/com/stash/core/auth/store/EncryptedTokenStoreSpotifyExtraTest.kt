@@ -154,7 +154,7 @@ class EncryptedTokenStoreSpotifyExtraTest {
         connectMain()
         store.saveSpotifyExtra(7, samToken, sam)
         store.saveSpotifyExtra(8, kimToken, kim)
-        store.saveCloudToken("gdrive_3", ServiceToken("g", "g-refresh", expiresAtEpoch = 5))
+        store.saveCloudToken("gdrive_3", ServiceToken("g", "g-refresh", expiresAtEpoch = 5), ownerId = "perm-1")
         assertEquals(
             setOf("spotify_token", "spotify_account", "spotify_extra_7", "spotify_extra_8", "cloud_token_gdrive_3"),
             keys(),
@@ -183,7 +183,7 @@ class EncryptedTokenStoreSpotifyExtraTest {
         connectMain()
         store.saveSpotifyExtra(7, samToken, sam)
         store.saveSpotifyExtra(12, kimToken, kim)
-        store.saveCloudToken("gdrive_3", ServiceToken("g", "g-refresh", expiresAtEpoch = 5))
+        store.saveCloudToken("gdrive_3", ServiceToken("g", "g-refresh", expiresAtEpoch = 5), ownerId = "perm-1")
         assertEquals(setOf(7L, 12L), store.spotifyExtraRowIds())
 
         store.clearSpotifyExtra(7)

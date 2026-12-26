@@ -42,7 +42,8 @@ class NoLastFmSessionException : Exception("Last.fm is not connected")
  * the service's own; anything else is left on the service, its stamp cleared so
  * a later heart asks again. Builds before the epoch stamped every like they sent,
  * also songs already in the listener's Spotify Liked Songs, and un-hearting one
- * deleted their own years-old like.
+ * deleted their own years-old like. Once a restore has swapped the library, nothing
+ * more is sent or written down ([sameLibrary]).
  *
  * Parallelism: three destinations fire concurrently. Total time =
  * slowest single-destination time, not sum.
@@ -175,6 +176,7 @@ class LikeDestinationDispatcher internal constructor(
         }
 
         return try {
+            sameLibrary()
             when (dest) {
                 Destination.STASH -> {
                     stashLikedRepository.remove(track.id)
@@ -182,14 +184,10 @@ class LikeDestinationDispatcher internal constructor(
                 Destination.SPOTIFY -> {
                     val uri = track.spotifyUri ?: throw NoSpotifyUriException()
                     spotifyLibraryClient.removeTracks(listOf(uri))
-                    runCatching { trackDao.clearSpotifySaved(track.id) }
-                        .onFailure { Log.w(TAG, "clearSpotifySaved failed for ${track.id}", it) }
                 }
                 Destination.YT_MUSIC -> {
                     val videoId = track.youtubeId ?: throw NoYouTubeIdException()
                     ytMusicLibraryClient.removeLike(videoId)
-                    runCatching { trackDao.clearYtMusicSaved(track.id) }
-                        .onFailure { Log.w(TAG, "clearYtMusicSaved failed for ${track.id}", it) }
                 }
                 Destination.LAST_FM -> {
                     // Only reached when lastFmLovedAt is set and the love isn't
@@ -204,10 +202,9 @@ class LikeDestinationDispatcher internal constructor(
                         track = track.title,
                         loved = false,
                     ).getOrThrow()
-                    runCatching { trackDao.clearLastFmLoved(track.id) }
-                        .onFailure { Log.w(TAG, "clearLastFmLoved failed for ${track.id}", it) }
                 }
             }
+            bookkeep("clear $dest stamp") { clearStamp(track.id, dest) }
             Result.success(Unit)
         } catch (ce: CancellationException) {
             throw ce
@@ -252,6 +249,7 @@ class LikeDestinationDispatcher internal constructor(
         if (there == LikedThere.YES) {
             Log.d(TAG, "skip $dest for track ${track.id} — already liked there; it stays the listener's own")
         } else {
+            sameLibrary()
             send()
         }
         val now = System.currentTimeMillis()
@@ -272,6 +270,7 @@ class LikeDestinationDispatcher internal constructor(
 
     private suspend fun bookkeep(what: String, block: suspend () -> Unit) {
         try {
+            sameLibrary()
             block()
         } catch (ce: CancellationException) {
             throw ce
@@ -279,6 +278,12 @@ class LikeDestinationDispatcher internal constructor(
             Log.w(TAG, "$what failed", t)
         }
     }
+
+    /**
+     * Asked right before a like or unlike goes out, and before its stamp is written: the song's row number and whose like it is
+     * ([LikeOwnership]) are another song's once a restore has swapped the library.
+     */
+    private fun sameLibrary() = check(!ownership.swapped()) { "The library was restored from a backup meanwhile." }
 
     /**
      * Why the like on [dest] stays on the service, or null when it is Stash's to take back: stamped at or after the epoch and

@@ -201,6 +201,26 @@ class WebLibraryImporterTest {
         assertEquals(null, db.playlistDao().findBySourceId("custom_web_app-$drive"))
     }
 
+    @Test fun `this phone's playlist comes back under its number and when it was made, and is still that playlist`() = runTest {
+        val drive = fill().getValue("drive")
+        val made = db.playlistDao().getById(drive)!!.dateAdded.toEpochMilli()
+        db.playlistDao().updateName(drive, "Night drive 2026")
+        // The web player had another phone's playlist under this number. The one from here got a song there.
+        val file = webFile("""{"id":"app-$drive-$made","name":"Night drive","items":[{"title":"Halo","artist":"Beyoncé"}]}""")
+        val r = importer.import(WebLibraryReader.read(file, T), ImportSelection.ALL, WebLibraryImporter.ORIGIN_FILE)
+        assertEquals(0, r.playlistsAdded)
+        assertEquals(listOf("Ivy", "Pink + White", "Halo"), db.webLibraryExportDao().playlistItems(drive, 100).map { it.track.title })
+    }
+
+    @Test fun `another phone's playlist with this one's number and name stays its own, by when it was made`() = runTest {
+        val drive = fill().getValue("drive")
+        val made = db.playlistDao().getById(drive)!!.dateAdded.toEpochMilli() - 86_400_000
+        val file = webFile("""{"id":"app-$drive-$made","name":"Night drive","items":[{"title":"Halo","artist":"Beyoncé"}]}""")
+        repeat(2) { importer.import(WebLibraryReader.read(file, T), ImportSelection.ALL, WebLibraryImporter.ORIGIN_FILE) }
+        assertEquals(listOf("Ivy", "Pink + White"), db.webLibraryExportDao().playlistItems(drive, 100).map { it.track.title })
+        assertEquals(1, db.playlistDao().findBySourceId("custom_web_app-$drive-$made")!!.trackCount)
+    }
+
     @Test fun `a shared mix is followed here, and kept as a copy when the share service is out of reach`() = runTest {
         fill()
         val mix = """{"id":"w9","name":"Sam's mix","items":[{"title":"Halo","artist":"Beyoncé"}],"follow":{"id":"Zz99Yy88","version":2}}"""

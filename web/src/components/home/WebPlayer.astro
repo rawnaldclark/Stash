@@ -1,7 +1,7 @@
 ---
 /**
  * The web player (play.stashfm.app), in early access: three screens of it, the way in, and this month's goal. The
- * section is the crimson of the record playing in its screenshots (Tame Impala, "Currents").
+ * section shares its crimson with the early-access pages (gate/GateShell.astro).
  *
  * The way in has two versions, and the Worker keeps the one that fits the visitor (data-if, worker/pages.js):
  * the sign-in form for a visitor who isn't signed in, or a button to /player (worker/player.js) for one who is.
@@ -31,10 +31,10 @@ import { LINKS } from '../../data/site';
       <p class="section-intro">Stream in your browser and download songs in FLAC, with nothing to install.</p>
     </div>
 
-    {/* The dark Now Playing's own wash is this section's colour, so it leads. */}
+    {/* Laura Misch's page leads (owner's call, 2026-12-24): light, over two dark ones. */}
     <ul role="list" class="showcase" aria-label="Web player screens">
-      <li class="main"><BrowserFrame name="now-playing" theme="dark" sizes="(max-width: 700px) 86vw, min(92vw, 1240px)" /></li>
-      <li><BrowserFrame name="search" theme="light" sizes="(max-width: 700px) 86vw, min(45vw, 610px)" /></li>
+      <li class="main"><BrowserFrame name="artist" theme="light" sizes="(max-width: 700px) 86vw, min(92vw, 1240px)" /></li>
+      <li><BrowserFrame name="home" theme="dark" sizes="(max-width: 700px) 86vw, min(45vw, 610px)" /></li>
       <li><BrowserFrame name="album" theme="dark" sizes="(max-width: 700px) 86vw, min(45vw, 610px)" /></li>
     </ul>
 
@@ -106,7 +106,7 @@ import { LINKS } from '../../data/site';
     background: currentColor;
   }
 
-  /* Now Playing large on top, Search and an album side by side under it. */
+  /* The artist page large on top, Home and an album side by side under it. */
   .showcase {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

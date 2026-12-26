@@ -6,15 +6,18 @@
  * How the loop is seamless: ring n's edge sits at GROWTH^(n + flow) of the radius, so moving `flow` by one whole cycle
  * of colours (CYCLE) lands every ring exactly on the ring of the same colour that was ahead of it. The very middle does
  * jump when it starts over, so something has to cover the inner tenth (the hero's phone, the closing section's label).
+ * Where nothing does, `bare` draws the rings on down to a point, too small to see it jump (the wiki's first page).
  *
  * CSS only: `flow` is a registered number, animated. For reduced motion, or a browser without pow(), it stands still.
  * Give it a width; what's in the slot sits on top, in the middle.
  */
 interface Props {
+  /** Nothing covers the middle. */
+  bare?: boolean;
   class?: string;
 }
 
-const { class: className } = Astro.props;
+const { bare = false, class: className } = Astro.props;
 
 /** From the middle outwards: each ring's colour, and its width on the log scale. */
 const RINGS: [colour: string, width: number][] = [
@@ -29,7 +32,7 @@ const RINGS: [colour: string, width: number][] = [
 const GROWTH = 1.36;
 const CYCLE = RINGS.reduce((sum, [, width]) => sum + width, 0);
 /** Cycles of colour drawn, counting in from the edge. One more than ever shows, since `flow` pushes one off the edge. */
-const CYCLES = 3;
+const CYCLES = bare ? 5 : 3;
 
 function rings(edge: (at: number) => string): string {
   const stops: string[] = [];

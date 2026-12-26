@@ -179,7 +179,7 @@ class RecordMixesShelfViewModel @Inject constructor(
         if (words.value?.first != tags) words.value = tags to w
     }
 
-    val cards: StateFlow<List<Card>> = combine(words.filterNotNull(), mixes.changes, mixes.libraryChanges, mixDays()) { w, _, _, _ -> w.second }
+    val cards: StateFlow<List<Card>> = combine(words.filterNotNull(), mixes.changes, mixes.settledLibraryChanges, mixDays()) { w, _, _, _ -> w.second }
         .flatMapLatest { w ->
             channelFlow {
                 val now = try {

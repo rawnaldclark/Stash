@@ -19,6 +19,8 @@ import com.stash.core.data.db.entity.CloudUploadState
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.model.MusicSource
 import com.stash.data.cloud.CloudConfig
+import com.stash.data.cloud.LibraryAtStart
+import com.stash.data.cloud.unrestoredLibrary
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -59,12 +61,16 @@ class CloudUploadWorkerTest {
 
     @After fun tearDown() = db.close()
 
-    private fun worker(attempts: Int = 0, enabled: Boolean = true) = TestListenableWorkerBuilder.from(context, CloudUploadWorker::class.java)
+    private fun worker(
+        attempts: Int = 0, enabled: Boolean = true, restore: UploadsAfterRestore = UploadsAfterRestore(dao, settings, unrestoredLibrary()),
+    ) = TestListenableWorkerBuilder.from(context, CloudUploadWorker::class.java)
         .setRunAttemptCount(attempts)
         .setWorkerFactory(
             object : WorkerFactory() {
                 override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
-                    CloudUploadWorker(appContext, workerParameters, dao, uploader, settings, CloudConfig("", "", "com.stash.app", googleDriveEnabled = enabled))
+                    CloudUploadWorker(
+                        appContext, workerParameters, dao, uploader, settings, CloudConfig("", "", "com.stash.app", googleDriveEnabled = enabled), restore,
+                    )
             },
         )
         .build()
@@ -111,6 +117,25 @@ class CloudUploadWorkerTest {
         assertThat(worker().doWork()).isEqualTo(ListenableWorker.Result.success())
 
         assertThat(dao.getUpload(track)!!.state).isEqualTo(CloudUploadState.DONE.name)
+    }
+
+    @Test fun `a run from before a restore sends nothing of the queue the backup brought back`() = runTest {
+        // Android starts the run by itself, maybe before anything else in the app has looked at the restored library.
+        val restored = LibraryAtStart(swaps = { 1L }, firstCount = { 0L })
+
+        assertThat(worker(restore = UploadsAfterRestore(dao, settings, restored)).doWork()).isEqualTo(ListenableWorker.Result.success())
+
+        coVerify(exactly = 0) { uploader.upload(any(), any()) }
+        assertThat(dao.getUpload(track)!!.state).isEqualTo(CloudUploadState.EXISTING.name)
+    }
+
+    @Test fun `a run that can't tell whether there was a restore sends nothing and asks for another`() = runTest {
+        val restore = mockk<UploadsAfterRestore> { coEvery { settle() } throws IllegalStateException("database hiccup") }
+
+        assertThat(worker(restore = restore).doWork()).isEqualTo(ListenableWorker.Result.retry())
+
+        coVerify(exactly = 0) { uploader.upload(any(), any()) }
+        assertThat(dao.getUpload(track)!!.state).isEqualTo(CloudUploadState.QUEUED.name)
     }
 
     @Test fun `a build without Google Drive sends nothing`() = runTest {

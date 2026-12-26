@@ -8,7 +8,9 @@ import com.stash.core.data.weblink.merge.PlayRec
 /**
  * One of this phone's playlists as the mirror sees it. [ro]: synced from Spotify or YouTube Music (it mirrors phone → web only).
  * [copyOf]: the mirror id this playlist was made here for, as a new playlist holding another device's (null: one of this phone's
- * own, also one that became one of the space's by "same songs = one"). [keepOffline]: its page's Download switch is on.
+ * own, also one that became one of the space's by "same songs = one"). [was]: the mirror id it was made here for before a backup was
+ * restored, until it is known to be that one again ([MirrorLibrary.release], [MirrorLibrary.takeKeyBack]). [keepOffline]: its page's
+ * Download switch is on.
  */
 data class LocalPlaylist(
     val id: Long,
@@ -19,6 +21,7 @@ data class LocalPlaylist(
     val songs: Int,
     val copyOf: String? = null,
     val keepOffline: Boolean = false,
+    val was: String? = null,
 )
 
 /**
@@ -48,8 +51,8 @@ data class LikeWrite(val liked: List<Pair<WireSong, Long>> = emptyList(), val un
  *
  * @property held rows here the mirror doesn't carry (not in [items]): songs it can't describe (a file with no tags, which no
  *   other device could ever find) and songs past the [MirrorWire.MAX_PL_ITEMS] it carries. They stay here when another
- *   device's version is written ([MirrorLibrary.putPlaylist]), and a playlist holding any is never "the same songs" as one in
- *   the space (sync-v1 §7.4): it stays its own (review M4).
+ *   device's version is written ([MirrorLibrary.putPlaylist]; review M4). "The same songs" as one in the space (sync-v1 §7.4)
+ *   goes by [items] alone; a playlist that holds nothing but such rows is only ever one with no songs there either.
  * @property overCap some held rows are songs past [MirrorWire.MAX_PL_ITEMS]: a song an insert pushes past it would read as
  *   removed, so such a playlist is not sent while it is that long.
  * @property order every row's id, carried or held, in the order the screen shows them: what [MirrorLibrary.putPlaylist] is
@@ -77,7 +80,10 @@ interface MirrorLibrary {
      */
     suspend fun likes(): List<LikedSong<WireSong>>
 
-    /** The services whose Liked Songs list this phone syncs (`spotify`, `youtube`, `soundcloud`): with `stash`, the origins it decides (`owns`). */
+    /**
+     * The services whose Liked Songs list this phone syncs (`spotify`, `youtube`, `soundcloud`): with `stash`, the origins it
+     * decides (`owns`), a service only for the likes its list here has held ([BaseLike.listed]).
+     */
     suspend fun likeServices(): Set<String>
 
     /**
@@ -165,6 +171,94 @@ interface MirrorLibrary {
      */
     suspend fun setCover(localId: Long, jpeg: ByteArray?, expect: LocalCover): Boolean = false
 
-    /** Unlinked: forget what only the mirror needed (the identities loosely matched rows stand for). */
+    /**
+     * Unlinked: forget what only the mirror needed (the identities loosely matched rows stand for, and which playlists it made
+     * here: they are this phone's own from now on).
+     */
     suspend fun forget() {}
+
+    /**
+     * A first merge begins: the playlists the mirror made here are this phone's own again, so it decides about each. Which mirror id
+     * each was made for stays known ([LocalPlaylist.was]). What loosely matched rows stand for stays too, where the row still is
+     * that song: without it, a playlist with a song this phone holds under other words would no longer be the same songs as the
+     * account's, and come in a second time after every restored backup.
+     */
+    suspend fun release() {}
+
+    /**
+     * Playlist [localId] is the space's [mirrorId] again, the one it was made here for ([LocalPlaylist.was]): it goes by its lasting
+     * id again. Send to computer names it by that id, a backup merged later finds it by it, and "Add to YouTube Music" remembers it
+     * by it: under another, each takes it for one more playlist.
+     */
+    suspend fun takeKeyBack(localId: Long, mirrorId: String) {}
+}
+
+/** A restore has put another library here than the one the run was reading ([MirrorStore.swapped]). */
+internal class LibrarySwapped : Exception("The library was restored from a backup during the run.")
+
+/**
+ * [lib] with [check] before every write, which throws ([LibrarySwapped]) once a restore has put another library here. Until the
+ * app starts again after one, a run still going holds the row numbers of the library before it: its next cover would go on another
+ * playlist, and its next delete would take one of the restored ones. A write added to [MirrorLibrary] belongs here too.
+ */
+internal class CheckedLibrary(private val lib: MirrorLibrary, private val check: () -> Unit) : MirrorLibrary by lib {
+    override suspend fun setLikes(on: List<WireSong>, off: List<WireSong>, at: Long): LikeWrite {
+        check()
+        return lib.setLikes(on, off, at)
+    }
+
+    override suspend fun sendOn(likes: List<Pair<Long, Boolean>>) {
+        check()
+        lib.sendOn(likes)
+    }
+
+    override suspend fun addPlays(plays: List<PlayRec<WireSong>>, live: Boolean) {
+        check()
+        lib.addPlays(plays, live)
+    }
+
+    override suspend fun dropPlaysFrom(origin: String, before: Long) {
+        check()
+        lib.dropPlaysFrom(origin, before)
+    }
+
+    override suspend fun dropOthersBefore(before: Long) {
+        check()
+        lib.dropOthersBefore(before)
+    }
+
+    override suspend fun dropPlaysBefore(before: Long, floor: Long) {
+        check()
+        lib.dropPlaysBefore(before, floor)
+    }
+
+    override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>, shown: List<Long>?): PutPlaylist {
+        check()
+        return lib.putPlaylist(localId, mirrorId, name, items, shown)
+    }
+
+    override suspend fun deletePlaylist(localId: Long) {
+        check()
+        lib.deletePlaylist(localId)
+    }
+
+    override suspend fun setCover(localId: Long, jpeg: ByteArray?, expect: LocalCover): Boolean {
+        check()
+        return lib.setCover(localId, jpeg, expect)
+    }
+
+    override suspend fun forget() {
+        check()
+        lib.forget()
+    }
+
+    override suspend fun release() {
+        check()
+        lib.release()
+    }
+
+    override suspend fun takeKeyBack(localId: Long, mirrorId: String) {
+        check()
+        lib.takeKeyBack(localId, mirrorId)
+    }
 }
