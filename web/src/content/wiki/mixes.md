@@ -37,6 +37,10 @@ What you type, and a short summary of your listening: what you play most, when y
 
 That goes through our server to an AI service, Anthropic's Claude, to make the playlist. It's off until you turn it on, and sends nothing before that. Our server keeps none of it, only a count of playlists. Anthropic says it deletes such requests within 30 days, with a few exceptions. The [privacy page](/privacy) has the full list.
 
+## Turn Stash Bot off
+
+Turn off **Settings › Library & Storage › Stash Bot**. It then sends nothing, and the playlists it made still play. To delete one of those, hold it on Home.
+
 ## Stash Bot says there isn't enough listening yet
 
 Play and like some songs first. It needs a little history to work from.
