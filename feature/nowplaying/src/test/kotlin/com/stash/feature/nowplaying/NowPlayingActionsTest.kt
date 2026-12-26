@@ -340,7 +340,7 @@ class NowPlayingActionsTest {
         assertTrue(NowPlayingAction.RADIO in shown)
         assertTrue(NowPlayingAction.PLAYBACK_SPEED in shown)
         // A library song keeps them all.
-        assertTrue(SCANNED_HIDDEN.all { isActionAvailable(it, ctx.copy(isScannedSong = false, sessionsOn = true)) })
+        assertTrue(SCANNED_HIDDEN.all { isActionAvailable(it, ctx.copy(isScannedSong = false)) })
     }
 
     // ── View Album / View Artist ─────────────────────────────────────────────────────────────

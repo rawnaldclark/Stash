@@ -110,7 +110,7 @@ internal fun RequestSheet(room: ListenTogetherState.InRoom, viewModel: SessionDj
     val ground = StashTheme.extendedColors.elevatedSurface
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
-    val mine = remember(room.queue, room.requests, room.myId) { myRequests(room) }
+    val mine = remember(room.queue, room.requests, room.suggestions, room.myId) { myRequests(room) }
     val waiting = myWaiting(room)
     val full = askFull(room)
     // A private session's guest adds songs themselves, or suggests them while its host approves each one.
