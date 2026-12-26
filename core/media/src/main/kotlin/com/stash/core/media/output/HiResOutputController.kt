@@ -217,6 +217,11 @@ class HiResOutputController @Inject constructor(
     /** The audible output's path, or null before anything has played. */
     val output: StateFlow<OutputPathState?> = _output.asStateFlow()
 
+    private val _dacRates = MutableStateFlow<DacRates?>(null)
+
+    /** The USB DAC that is plugged in and what it takes, or null: for matching downloads to it in Settings. */
+    val dacRates: StateFlow<DacRates?> = _dacRates.asStateFlow()
+
     private val _source = MutableStateFlow<SourceFormat?>(null)
     val source: StateFlow<SourceFormat?> = _source.asStateFlow()
 
@@ -326,6 +331,7 @@ class HiResOutputController @Inject constructor(
                     }
                     settleDac()
                     publishDac()
+                    publishDacRates()
                     recheckLiveOutputs()
                 }
                 override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
@@ -337,6 +343,7 @@ class HiResOutputController @Inject constructor(
                     }
                     settleDac()
                     publishDac()
+                    publishDacRates()
                     recheckLiveOutputs()
                 }
             },
@@ -800,6 +807,16 @@ class HiResOutputController @Inject constructor(
      */
     private fun publishDac() {
         eqDacGate.setDac(runCatching { bitPerfectDac() }.getOrNull())
+    }
+
+    /** Looks at the USB outputs anew. While Stash's own driver has the DAC Android lists none: what it said before stays. */
+    private fun publishDacRates() {
+        val listed = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isUsb() }
+                .mapNotNull { DacRates.of(it.productName, it.sampleRates) }
+                .maxByOrNull { it.maxRateHz }
+        }.getOrNull()
+        if (listed != null || !exclusiveDac.holds) _dacRates.value = listed
     }
 
     private fun bitPerfectDac(): BitPerfectDac? {

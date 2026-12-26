@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.prefs.HiResOutputMode
 import com.stash.core.data.prefs.HiResOutputPreference
+import com.stash.core.media.output.DacRates
 import com.stash.core.media.output.HiResOutputController
 import com.stash.core.media.output.SignalVerdict
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -41,6 +42,9 @@ class HiResOutputViewModel @Inject constructor(
 
     /** True while bit-perfect output is bypassing the EQ (the Equalizer screen says so). */
     val bitPerfectEngaged: StateFlow<Boolean> = controller.bitPerfectEngaged
+
+    /** The USB DAC that is plugged in and the highest rate Android lists for it; null without one. */
+    val dacRates: StateFlow<DacRates?> = controller.dacRates
 
     fun setMode(mode: HiResOutputMode) {
         viewModelScope.launch { preference.setMode(mode) }

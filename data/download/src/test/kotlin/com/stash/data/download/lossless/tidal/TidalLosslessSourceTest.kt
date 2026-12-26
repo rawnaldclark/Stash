@@ -2,6 +2,7 @@ package com.stash.data.download.lossless.tidal
 
 import com.google.common.truth.Truth.assertThat
 import com.stash.data.download.lossless.AggregatorRateLimiter
+import com.stash.data.download.lossless.LosslessQualityTier
 import com.stash.data.download.lossless.RateLimitState
 import com.stash.data.download.lossless.TrackQuery
 import com.stash.data.download.lossless.relay.LosslessDownloadPurpose
@@ -204,17 +205,110 @@ class TidalLosslessSourceTest {
         coEvery { client.isConfigured() } returns true
         coEvery { rateLimiter.acquire(id) } returns true
         coEvery { client.lookup(query, false, false, false, any()) } returns TidalLookup.Found(stream)
-        var cd = true
-        val source = TidalLosslessSource(client, rateLimiter, { cd }) { now }
+        var tier = LosslessQualityTier.CD
+        val source = TidalLosslessSource(client, rateLimiter, { tier }) { now }
 
         assertThat(source.resolve(query)).isNotNull()
         coVerify(exactly = 1) { client.lookup(query, cdOnly = true) }
         coVerify(exactly = 0) { client.lookup(query, cdOnly = false) }
 
-        cd = false
+        tier = LosslessQualityTier.HI_RES
         assertThat(source.resolve(query)).isNotNull()
         coVerify(exactly = 1) { client.lookup(query, cdOnly = false) }
         // The free look at the cache asks no server, so it carries no quality.
         coVerify(exactly = 2) { client.lookup(query, cacheOnly = true) }
+    }
+
+    // ── The download quality's sample rate ───────────────────────────────
+
+    private val best = "https://relay/best.mpd"
+    private val cdUrl = "https://relay/cd.mpd"
+
+    /** Tidal's best is at [rateHz]; [cd] answers the CD ask, on a server that has that lane or not. */
+    private fun tidalHas(rateHz: Int, cd: TidalLookup = cdVersion, cdLane: Boolean = true) {
+        state()
+        coEvery { client.isConfigured() } returns true
+        coEvery { client.hasCdLane() } returns cdLane
+        coEvery { rateLimiter.acquire(id) } returns true
+        coEvery { client.lookup(query, cdOnly = false) } returns TidalLookup.Found(stream.copy(url = best, sampleRateHz = rateHz))
+        coEvery { client.lookup(query, cdOnly = true) } returns cd
+    }
+
+    private val cdVersion get() = TidalLookup.Found(stream.copy(url = cdUrl, bitDepth = 16, sampleRateHz = 44_100))
+
+    private fun at(tier: LosslessQualityTier) = TidalLosslessSource(client, rateLimiter, { tier }) { now }
+
+    @Test fun `a song within the chosen rate is asked for once`() = runTest {
+        for ((rate, tier) in listOf(
+            192_000 to LosslessQualityTier.MAX, 96_000 to LosslessQualityTier.HI_RES, 88_200 to LosslessQualityTier.HI_RES,
+            48_000 to LosslessQualityTier.HI_RES_48, 44_100 to LosslessQualityTier.HI_RES_48,
+            0 to LosslessQualityTier.HI_RES_48, // the server doesn't say
+        )) {
+            tidalHas(rate)
+            assertThat(at(tier).resolve(query)!!.downloadUrl).isEqualTo(best)
+        }
+        coVerify(exactly = 0) { client.lookup(query, cdOnly = true) }
+    }
+
+    @Test fun `a song above the chosen rate comes in CD`() = runTest {
+        for ((rate, tier) in listOf(
+            192_000 to LosslessQualityTier.HI_RES, 176_400 to LosslessQualityTier.HI_RES,
+            96_000 to LosslessQualityTier.HI_RES_48, 88_200 to LosslessQualityTier.HI_RES_48,
+        )) {
+            tidalHas(rate)
+            val r = at(tier).resolve(query)!!
+            assertThat(r.downloadUrl).isEqualTo(cdUrl)
+            assertThat(r.format.sampleRateHz).isEqualTo(44_100)
+            assertThat(r.format.bitsPerSample).isEqualTo(16)
+        }
+    }
+
+    @Test fun `a song above the chosen rate is still downloaded where there is no CD version to be had`() = runTest {
+        for (none in listOf(TidalLookup.NoMatch, TidalLookup.Failed)) {
+            tidalHas(192_000, cd = none)
+            assertThat(at(LosslessQualityTier.HI_RES).resolve(query)!!.downloadUrl).isEqualTo(best)
+        }
+        coVerify(exactly = 0) { rateLimiter.reportFailure(any()) }
+    }
+
+    @Test fun `a server with no CD lane is not asked a second time`() = runTest {
+        tidalHas(192_000, cdLane = false)
+        assertThat(at(LosslessQualityTier.HI_RES_48).resolve(query)!!.downloadUrl).isEqualTo(best)
+        coVerify(exactly = 0) { client.lookup(query, cdOnly = true) }
+    }
+
+    /** The first answer has cost a unit of the day's allowance: the next try doesn't pay for it again. */
+    @Test fun `a CD ask that has to wait makes the song wait, and its next try asks for CD only`() = runTest {
+        now = 1_000L
+        tidalHas(96_000, cd = TidalLookup.Busy(31_000L))
+        val source = at(LosslessQualityTier.HI_RES_48)
+        val purpose = LosslessDownloadPurpose()
+        assertThat(withContext(purpose) { source.resolve(query) }).isNull()
+        assertThat(purpose.searchIncomplete).isTrue()
+        coVerify(exactly = 1) { rateLimiter.reportRateLimited(id, 30_000L) }
+
+        coEvery { client.lookup(query, cdOnly = true) } returns cdVersion
+        assertThat(source.resolve(query)!!.downloadUrl).isEqualTo(cdUrl)
+        coVerify(exactly = 1) { client.lookup(query, cdOnly = false) }
+        coVerify(exactly = 2) { client.lookup(query, cdOnly = true) }
+    }
+
+    @Test fun `a next try that finds no CD version goes back to the best one`() = runTest {
+        tidalHas(96_000, cd = TidalLookup.Busy(31_000L))
+        val source = at(LosslessQualityTier.HI_RES_48)
+        assertThat(source.resolve(query)).isNull()
+
+        coEvery { client.lookup(query, cdOnly = true) } returns TidalLookup.NoMatch
+        assertThat(source.resolve(query)).isNull()
+        assertThat(source.resolve(query)!!.downloadUrl).isEqualTo(best)
+    }
+
+    @Test fun `the source paused in between makes the song wait too`() = runTest {
+        tidalHas(96_000)
+        coEvery { rateLimiter.acquire(id) } returnsMany listOf(true, false)
+        val purpose = LosslessDownloadPurpose()
+        assertThat(withContext(purpose) { at(LosslessQualityTier.HI_RES_48).resolve(query) }).isNull()
+        assertThat(purpose.searchIncomplete).isTrue()
+        coVerify(exactly = 0) { client.lookup(query, cdOnly = true) }
     }
 }

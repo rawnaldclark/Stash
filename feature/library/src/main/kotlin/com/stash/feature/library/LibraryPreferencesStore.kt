@@ -2,6 +2,7 @@ package com.stash.feature.library
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,6 +25,7 @@ class LibraryPreferencesStore @Inject constructor(
     private object Keys {
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val SOURCE_FILTER = stringPreferencesKey("source_filter")
+        val FLAC_RATE = intPreferencesKey("flac_rate_hz")
     }
 
     /**
@@ -46,12 +48,19 @@ class LibraryPreferencesStore @Inject constructor(
         return stored?.let { runCatching { SourceFilter.valueOf(it) }.getOrNull() } ?: SourceFilter.ALL
     }
 
+    /** The sample rate the FLAC filter is narrowed to, in Hz (see FlacRates.kt); null = any. */
+    suspend fun getFlacRate(): Int? = context.libraryPrefsDataStore.data.first()[Keys.FLAC_RATE]
+
     suspend fun setSortOrder(list: SortList, order: SortOrder) {
         context.libraryPrefsDataStore.edit { it[stringPreferencesKey(list.key)] = order.name }
     }
 
-    suspend fun setSourceFilter(filter: SourceFilter) {
-        context.libraryPrefsDataStore.edit { it[Keys.SOURCE_FILTER] = filter.name }
+    /** Saves [filter], and [flacRate] with it: the rate means nothing without the FLAC filter. */
+    suspend fun setSourceFilter(filter: SourceFilter, flacRate: Int? = null) {
+        context.libraryPrefsDataStore.edit {
+            it[Keys.SOURCE_FILTER] = filter.name
+            if (flacRate == null) it.remove(Keys.FLAC_RATE) else it[Keys.FLAC_RATE] = flacRate
+        }
     }
 }
 

@@ -126,6 +126,48 @@ class QbdlxQobuzSourceTest {
         coVerify(exactly = 0) { rateLimiter.reportFailure(sid) }
     }
 
+    // ── 48 kHz: Qobuz has no code for it ─────────────────────────────────
+
+    private fun at48(masterKhz: Float) {
+        enabledAndAcquired()
+        coEvery { prefs.qualityTierNow() } returns LosslessQualityTier.HI_RES_48
+        coEvery { apiClient.search(any()) } returns listOf(candidate().copy(maximumBitDepth = 24, maximumSamplingRate = masterKhz))
+    }
+
+    private val cdFile = QbdlxResolveResult.Ok("https://cdn/cd", "flac", 16, 44_100)
+
+    @Test fun `at 48 kHz a master within it comes in 24-bit`() = runTest {
+        at48(masterKhz = 48f)
+        coEvery { router.getFileUrl(42, 7) } returns QbdlxResolveResult.Ok("https://cdn/hires", "flac", 24, 48_000)
+        assertThat(source().resolve(query)!!.downloadUrl).isEqualTo("https://cdn/hires")
+        coVerify(exactly = 1) { router.getFileUrl(any(), any()) }
+    }
+
+    @Test fun `at 48 kHz a higher master is asked for in CD at once`() = runTest {
+        at48(masterKhz = 96f)
+        coEvery { router.getFileUrl(42, 6) } returns cdFile
+        assertThat(source().resolve(query)!!.format.sampleRateHz).isEqualTo(44_100)
+        coVerify(exactly = 1) { router.getFileUrl(any(), any()) }
+    }
+
+    @Test fun `at 48 kHz an answer above it is asked for again in CD, and stands when there is none`() = runTest {
+        at48(masterKhz = 0f) // the catalog doesn't say
+        coEvery { router.getFileUrl(42, 7) } returns ok("https://cdn/96")
+        coEvery { router.getFileUrl(42, 6) } returns cdFile
+        assertThat(source().resolve(query)!!.downloadUrl).isEqualTo("https://cdn/cd")
+
+        coEvery { router.getFileUrl(42, 6) } returns null
+        assertThat(source().resolve(query)!!.downloadUrl).isEqualTo("https://cdn/96")
+    }
+
+    @Test fun `Hi-Res leaves the 96 kHz ceiling to Qobuz's own code`() = runTest {
+        at48(masterKhz = 192f)
+        coEvery { prefs.qualityTierNow() } returns LosslessQualityTier.HI_RES
+        coEvery { router.getFileUrl(42, 7) } returns ok("https://cdn/96")
+        assertThat(source().resolve(query)!!.downloadUrl).isEqualTo("https://cdn/96")
+        coVerify(exactly = 1) { router.getFileUrl(any(), any()) }
+    }
+
     @Test fun `streaming tier is honoured on resolveImmediate`() = runTest {
         enabledAndAcquired()
         coEvery { apiClient.search(any()) } returns listOf(candidate())

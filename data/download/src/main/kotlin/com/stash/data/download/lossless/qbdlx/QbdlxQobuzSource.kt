@@ -4,6 +4,7 @@ import android.util.Log
 import com.stash.data.download.lossless.AggregatorRateLimiter
 import com.stash.data.download.lossless.AudioFormat
 import com.stash.data.download.lossless.LosslessAvailability
+import com.stash.data.download.lossless.LosslessQualityTier
 import com.stash.data.download.lossless.LosslessSource
 import com.stash.data.download.lossless.LosslessSourcePreferences
 import com.stash.data.download.lossless.RateLimitState
@@ -77,13 +78,33 @@ class QbdlxQobuzSource @Inject constructor(
         val (track, conf) = search(query, bypassRateLimit) ?: return null
         // Honor the user's quality tier on the download path (CD/Hi-Res/Max → qobuzCode 6/7/27); the
         // stream path passes the streaming tier explicitly.
-        val formatId = requestedQuality ?: losslessPrefs.qualityTierNow().qobuzCode
-        val result = callLimited(bypassRateLimit) { router.getFileUrl(track.id, formatId) } ?: return null
-        return when (result) {
+        val answer = if (requestedQuality != null) {
+            callLimited(bypassRateLimit) { router.getFileUrl(track.id, requestedQuality) }
+        } else {
+            fileUrlWithin(losslessPrefs.qualityTierNow(), track, bypassRateLimit)
+        }
+        return when (val result = answer ?: return null) {
             is QbdlxResolveResult.Ok -> build(track, conf, result)
             QbdlxResolveResult.TokenDead -> { Log.w(TAG, "connected account dead for '${query.title}'"); null }
             QbdlxResolveResult.RegionLocked -> { Log.d(TAG, "not streamable/region-locked: '${query.title}'"); null }
         }
+    }
+
+    /**
+     * The file for a download at [tier], no higher than its sample rate. Qobuz's codes stop at 96
+     * and 192 kHz, so only 48 needs more than a code: the catalog says what a track's master is, and
+     * one above the ceiling is asked for in CD quality at once. Where it doesn't say, the answer
+     * does, and CD is asked for after it; with no CD version, the first answer stands.
+     */
+    private suspend fun fileUrlWithin(tier: LosslessQualityTier, track: QbdlxTrack, bypassRateLimit: Boolean): QbdlxResolveResult? {
+        suspend fun ask(asked: LosslessQualityTier) =
+            callLimited(bypassRateLimit) { router.getFileUrl(track.id, asked.qobuzCode) }
+
+        val masterHz = (track.maximumSamplingRate * 1000f).toInt()
+        val masterIsHigher = tier == LosslessQualityTier.HI_RES_48 && !tier.holds(masterHz)
+        val first = ask(if (masterIsHigher) LosslessQualityTier.CD else tier)
+        if (masterIsHigher || first !is QbdlxResolveResult.Ok || tier.holds(first.sampleRateHz)) return first
+        return ask(LosslessQualityTier.CD) as? QbdlxResolveResult.Ok ?: first
     }
 
     /** Tokenless catalog search + match. Null when nothing crosses threshold or the catalog rejects us. */
