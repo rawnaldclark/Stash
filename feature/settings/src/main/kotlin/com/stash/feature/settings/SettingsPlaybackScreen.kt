@@ -61,7 +61,10 @@ fun SettingsPlaybackScreen(
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
     lyricsViewModel: LyricsSettingsViewModel = hiltViewModel(),
+    translationViewModel: LyricsTranslationSettingsViewModel = hiltViewModel(),
 ) {
+    val lyricsTranslation by translationViewModel.state.collectAsStateWithLifecycle()
+    var translateIntoSheetOpen by remember { mutableStateOf(false) }
     val lyricsSourcePreference by lyricsViewModel.sourcePreference.collectAsStateWithLifecycle()
     val lyricsRecheckState by lyricsViewModel.recheckState.collectAsStateWithLifecycle()
     val streamingEnabled by viewModel.streamingEnabled.collectAsStateWithLifecycle()
@@ -322,6 +325,14 @@ fun SettingsPlaybackScreen(
                         )
                     }
                 }
+                addAll(
+                    lyricsTranslationRows(
+                        state = lyricsTranslation,
+                        onTurn = translationViewModel::turn,
+                        onPickLanguage = { translateIntoSheetOpen = true },
+                        onRemove = translationViewModel::remove,
+                    ),
+                )
             },
         )
 
@@ -331,6 +342,14 @@ fun SettingsPlaybackScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.settingsTarget(SettingsKey.BATTERY_SAVER).padding(start = 4.dp, end = 4.dp, top = 12.dp),
+        )
+    }
+
+    if (translateIntoSheetOpen) {
+        LyricsTranslationLanguageSheet(
+            state = lyricsTranslation,
+            onPick = translationViewModel::setInto,
+            onDismiss = { translateIntoSheetOpen = false },
         )
     }
 

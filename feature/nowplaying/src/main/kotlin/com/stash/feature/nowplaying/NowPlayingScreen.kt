@@ -569,6 +569,12 @@ fun NowPlayingScreen(
     val appleLyricsEnabled by viewModel.appleLyricsEnabled.collectAsStateWithLifecycle()
     val upgradingLyricsTrackId by viewModel.upgradingLyricsTrackId.collectAsStateWithLifecycle()
     val reading = lyricsMode && track != null
+    // The translation under the lyrics, while they are open and "Translate lyrics" is on.
+    val lyricsTranslator: LyricsTranslationViewModel = hiltViewModel()
+    val canTranslate by lyricsTranslator.available.collectAsStateWithLifecycle()
+    val translateLyrics by lyricsTranslator.on.collectAsStateWithLifecycle()
+    val translation by lyricsTranslator.translation.collectAsStateWithLifecycle()
+    LaunchedEffect(lyricsState, reading) { lyricsTranslator.show(lyricsState.takeIf { reading }) }
     if (sheet != null) {
         // Back while reading leaves lyrics first; the sheet's own handler then collapses the player.
         val currentReading by androidx.compose.runtime.rememberUpdatedState(reading)
@@ -1737,6 +1743,8 @@ fun NowPlayingScreen(
                                         gettingWordSynced = upgradingLyricsTrackId != null,           // new
                                         onGetWordSynced = { viewModel.getWordSyncedLyricsForCurrentTrack() }, // new
                                         copyText = remember(lyricsState) { com.stash.feature.nowplaying.ui.lyricsCopyText(lyricsState) },
+                                        translating = translateLyrics.takeIf { canTranslate && com.stash.feature.nowplaying.ui.lyricsHaveText(lyricsState) },
+                                        onTranslate = lyricsTranslator::turn,
                                         ink = headerInk,
                                     )
                                 }
@@ -1750,6 +1758,26 @@ fun NowPlayingScreen(
                                     ink = npInk(),
                                     accent = { chrome.ink },
                                     light = npIsLight(),
+                                    translated = remember(translation) { com.stash.feature.nowplaying.ui.translatedLines(translation) },
+                                    translationFoot = {
+                                        val justAsked by lyricsTranslator.justAsked.collectAsStateWithLifecycle()
+                                        val sources by lyricsTranslator.sources.collectAsStateWithLifecycle()
+                                        com.stash.feature.nowplaying.ui.LyricsTranslationFoot(
+                                            translation = translation,
+                                            justAsked = justAsked,
+                                            sources = sources,
+                                            actions = remember(lyricsTranslator) {
+                                                com.stash.feature.nowplaying.ui.LyricsTranslationActions(
+                                                    onDownload = lyricsTranslator::download,
+                                                    onCancelDownload = lyricsTranslator::cancelDownload,
+                                                    onRetry = lyricsTranslator::retry,
+                                                    onChooseLanguage = lyricsTranslator::choose,
+                                                    onAnswered = lyricsTranslator::answered,
+                                                )
+                                            },
+                                            ink = npInk(),
+                                        )
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f)

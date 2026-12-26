@@ -519,6 +519,34 @@
     </plurals>
     <string name="np_lyrics_copy_menu">Copy lyrics</string>
     <string name="np_lyrics_copy_blocked">The lyrics provider doesn\'t allow copying</string>
+    <!-- Translating lyrics in Now Playing's lyrics view. The switch in the lyrics options menu: -->
+    <string name="np_translate_menu">Translate lyrics</string>
+    <!-- Asked before a language's translator is downloaded. %1$s: the language the lyrics are in ("Spanish") -->
+    <string name="np_translate_ask_title">Translate from %1$s?</string>
+    <!-- %1$s: the language the lyrics are in; %2$s: the reader's language; %3$s: a size ("26 MB") -->
+    <string name="np_translate_ask_body">To turn %1$s into %2$s, Stash downloads Firefox\'s translator from Mozilla: %3$s, once. After that, lyrics are translated on your phone, and they never leave it.</string>
+    <!-- A button under that text, for when Stash guessed the language wrong -->
+    <string name="np_translate_other_language">It\'s another language</string>
+    <string name="np_translate_download">Download</string>
+    <string name="np_translate_not_now">Not now</string>
+    <string name="np_translate_choose_title">Which language are these lyrics in?</string>
+    <!-- One line at the foot of the lyrics. %1$s: a language; %2$s: a size -->
+    <string name="np_translate_offer">Translate from %1$s · %2$s</string>
+    <!-- %1$s: a language; %2$s of %3$s: how much is downloaded ("12 MB of 26 MB") -->
+    <string name="np_translate_getting">Getting %1$s: %2$s of %3$s</string>
+    <string name="np_translate_cancel">Cancel</string>
+    <string name="np_translate_working">Translating from %1$s…</string>
+    <!-- A tap on it opens the list of languages, for when Stash guessed the language wrong -->
+    <string name="np_translate_done">Translated from %1$s on your phone</string>
+    <string name="np_translate_same">These lyrics are already in %1$s</string>
+    <string name="np_translate_unknown">Which language is this? Choose it to translate</string>
+    <!-- %1$s: the language the lyrics are in; %2$s: the reader's language -->
+    <string name="np_translate_no_model">Stash can\'t translate %1$s into %2$s yet</string>
+    <string name="np_translate_failed_download">Couldn\'t download %1$s. Try again</string>
+    <string name="np_translate_failed_room">Not enough room on your phone for %1$s. Try again</string>
+    <!-- "Android System WebView" is the name of an app on the phone -->
+    <string name="np_translate_failed_webview">Update Android System WebView to translate lyrics, then try again</string>
+    <string name="np_translate_failed">Couldn\'t translate these lyrics. Try again</string>
     <!-- Shown only on Android 12 and older; newer versions show their own "Copied" message -->
     <string name="np_lyrics_copied_all">Lyrics copied</string>
     <string name="np_lyrics_copied_line">Line copied</string>
