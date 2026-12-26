@@ -302,6 +302,8 @@ class CastMediaServer(
 
         val range = request.headers["range"]?.let(::parseRange)
         val start = range?.first ?: 0L
+        val dlna = !entry.isArtwork && (request.headers["getcontentfeatures.dlna.org"] == "1" ||
+            request.headers["transfermode.dlna.org"].equals("Streaming", ignoreCase = true))
 
         // A HEAD after the first read is answered from what that read learned.
         // Opening the source would resolve the stream (possibly yt-dlp, seconds)
@@ -311,7 +313,7 @@ class CastMediaServer(
             val total = entry.totalLength
             if (start >= total) return respondEmpty(out, 416, "Range Not Satisfiable")
             val end = range?.second?.let { minOf(it, total - 1) } ?: (total - 1)
-            writeHeaders(out, partial = range != null, start = start, end = end, total = total, type = knownType)
+            writeHeaders(out, partial = range != null, start = start, end = end, total = total, type = knownType, dlna = dlna)
             return out.flush()
         }
 
@@ -368,7 +370,7 @@ class CastMediaServer(
             }
             val type = entry.sniffedType ?: if (entry.isArtwork) "image/jpeg" else "audio/mpeg"
 
-            writeHeaders(out, partial = range != null && total >= 0, start = start, end = end, total = total, type = type)
+            writeHeaders(out, partial = range != null && total >= 0, start = start, end = end, total = total, type = type, dlna = dlna)
             if (request.method == "HEAD") return out.flush()
 
             out.write(head, 0, headLength)
@@ -387,7 +389,7 @@ class CastMediaServer(
     }
 
     /** Status line and headers; [end] and [total] are -1 when the length is unknown. */
-    private fun writeHeaders(out: OutputStream, partial: Boolean, start: Long, end: Long, total: Long, type: String) {
+    private fun writeHeaders(out: OutputStream, partial: Boolean, start: Long, end: Long, total: Long, type: String, dlna: Boolean) {
         val headers = StringBuilder()
         if (partial) {
             headers.append("HTTP/1.1 206 Partial Content\r\n")
@@ -397,6 +399,11 @@ class CastMediaServer(
         }
         if (end >= 0) headers.append("Content-Length: ${end - start + 1}\r\n")
         headers.append("Content-Type: $type\r\n")
+        if (dlna) {
+            // Original bytes, byte-range seeking for known lengths. Leave ordinary Cast responses unchanged.
+            headers.append("transferMode.dlna.org: Streaming\r\n")
+            headers.append("contentFeatures.dlna.org: DLNA.ORG_OP=${if (total >= 0) "01" else "00"};DLNA.ORG_CI=0\r\n")
+        }
         headers.append("Accept-Ranges: bytes\r\n")
         headers.append("Access-Control-Allow-Origin: *\r\n")
         headers.append("Cache-Control: no-store\r\n")
@@ -420,7 +427,7 @@ class CastMediaServer(
 
     internal class Request(val method: String, val path: String, val headers: Map<String, String>)
 
-    internal companion object {
+    companion object {
         private const val TAG = "CastMediaServer"
         private const val BACKLOG = 16
         private const val MAX_ENTRIES = 32
@@ -435,7 +442,7 @@ class CastMediaServer(
         private val NON_LAN_INTERFACES = listOf("rmnet", "ccmni", "tun", "ppp", "v4-")
 
         /** Reads the request line and headers. Null for an empty or malformed request. */
-        fun readRequest(input: InputStream, deadlineMs: Long = Long.MAX_VALUE): Request? {
+        internal fun readRequest(input: InputStream, deadlineMs: Long = Long.MAX_VALUE): Request? {
             val lines = mutableListOf<String>()
             val line = StringBuilder()
             var total = 0
@@ -463,7 +470,7 @@ class CastMediaServer(
         }
 
         /** `bytes=a-` or `bytes=a-b` → (a, b?). Suffix and multi-ranges aren't used by speakers; ignored. */
-        fun parseRange(header: String): Pair<Long, Long?>? {
+        internal fun parseRange(header: String): Pair<Long, Long?>? {
             val match = Regex("""^bytes=(\d+)-(\d*)$""").matchEntire(header.trim()) ?: return null
             val start = match.groupValues[1].toLongOrNull() ?: return null
             val end = match.groupValues[2].takeIf { it.isNotEmpty() }?.toLongOrNull()
@@ -472,14 +479,14 @@ class CastMediaServer(
         }
 
         /** True when [bytes] start like a DASH manifest or an HLS playlist (after any byte-order mark and blank space). */
-        fun isManifest(bytes: ByteArray, length: Int): Boolean {
+        internal fun isManifest(bytes: ByteArray, length: Int): Boolean {
             val text = String(bytes, 0, minOf(length, 512), Charsets.ISO_8859_1)
                 .removePrefix("ï»¿") // UTF-8 BOM, read as Latin-1
                 .trimStart()
             return text.startsWith("<?xml") || text.startsWith("<MPD") || text.startsWith("#EXTM3U")
         }
 
-        fun sniff(bytes: ByteArray, length: Int, isArtwork: Boolean): String? {
+        internal fun sniff(bytes: ByteArray, length: Int, isArtwork: Boolean): String? {
             fun at(i: Int, vararg expected: Int) =
                 length >= i + expected.size && expected.indices.all { bytes[i + it].toInt() and 0xFF == expected[it] }
             return if (isArtwork) {
@@ -519,7 +526,7 @@ class CastMediaServer(
         )
 
         /** [lanAddress]'s choice among the (interface name, address) pairs of the phone's up interfaces. */
-        fun pickLanAddress(candidates: List<Pair<String, InetAddress>>): InetAddress? {
+        internal fun pickLanAddress(candidates: List<Pair<String, InetAddress>>): InetAddress? {
             fun rank(name: String, address: InetAddress): Int {
                 val byInterface = when {
                     name.startsWith("wlan") -> 0

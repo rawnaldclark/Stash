@@ -35,10 +35,9 @@ import javax.inject.Singleton
  * and an AppCompat theme. Selecting a cast route makes the SDK start a
  * session; [sessionListener] turns that into [remote].
  *
- * Main thread only. Without Play Services [connection] stays Unavailable and
- * the cast button stays hidden. With them it is Disconnected from the start,
- * but the Cast framework itself only starts when the speaker sheet first scans
- * ([startScan]), so a phone that never casts never runs it.
+ * Main thread only. Without Play Services [connection] stays Unavailable for
+ * this provider. [SpeakerDevices] can still offer DLNA. With Play Services
+ * the Cast framework starts on the first [startScan] from the speaker sheet.
  */
 @Singleton
 class GoogleCastDevices @Inject constructor(
