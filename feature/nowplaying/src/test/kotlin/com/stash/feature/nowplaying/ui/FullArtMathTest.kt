@@ -111,4 +111,81 @@ class FullArtMathTest {
         val r = panCrop(1200f, 1200f, 390f, 520f, elapsedS = 5f, direction = 1, holdS = 38f, speedPxPerS = 0f)
         assertEquals(-65f, r.left, 0.01f)
     }
+
+    // ── The shade under the top row ──────────────────────────────────────────
+
+    /** A grey level's luminance (WCAG), from its sRGB value 0..1. */
+    private fun luminance(v: Float): Double =
+        if (v <= 0.04045f) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+
+    private fun luminance(r: Float, g: Float, b: Float): Double = 0.2126 * luminance(r) + 0.7152 * luminance(g) + 0.0722 * luminance(b)
+
+    /** WCAG contrast of an ink (sRGB, drawn at [inkAlpha]) on a white page under black at [shade]. */
+    private fun contrastOnWhite(shade: Float, r: Float, g: Float, b: Float, inkAlpha: Float = 1f): Double {
+        val ground = 1f - shade
+        fun over(c: Float) = c * inkAlpha + ground * (1f - inkAlpha)
+        val ink = luminance(over(r), over(g), over(b))
+        return (ink + 0.05) / (luminance(ground) + 0.05)
+    }
+
+    @Test fun `the shade under the player's own top row is as it was`() {
+        // 38 % at the top of the screen, gone 170 dp down, whatever the status bar and the text size.
+        val s = topShade(statusBarDp = 24f, text = false)
+        assertEquals(170f, s.heightDp, 0f)
+        assertEquals(listOf(0f to 0.38f, 1f to 0f), s.stops)
+        assertEquals(0.38f, s.alphaAt(0f), 0.0001f)
+        assertEquals(0.19f, s.alphaAt(85f), 0.0001f)
+        assertEquals(0f, s.alphaAt(170f), 0.0001f)
+        assertEquals(s.stops, topShade(statusBarDp = 48f, text = false, fontScale = 2f).stops)
+    }
+
+    @Test fun `under a row of small type the shade holds through the status bar and the row`() {
+        for (statusBar in listOf(0f, 24f, 36f, 52f)) {
+            val s = topShade(statusBar, text = true)
+            val foot = statusBar + TOP_ROW_DP
+            assertEquals(foot + TOP_SHADE_FALL_DP, s.heightDp, 0.001f)
+            assertEquals(TOP_SHADE_TEXT, s.alphaAt(0f), 0.0001f)
+            assertEquals(TOP_SHADE_TEXT, s.alphaAt(statusBar + 8f), 0.0001f) // the station's name
+            assertEquals(TOP_SHADE_TEXT, s.alphaAt(foot), 0.0001f) // under the LIVE line
+            assertEquals(0f, s.alphaAt(s.heightDp), 0.0001f)
+        }
+    }
+
+    @Test fun `the type's shade only ever falls, and ends without an edge`() {
+        val s = topShade(24f, text = true)
+        // The stops run top to bottom, darkest first.
+        assertEquals(0f, s.stops.first().first, 0f)
+        assertEquals(1f, s.stops.last().first, 0.0001f)
+        s.stops.zipWithNext { a, b ->
+            assertTrue(b.first >= a.first)
+            assertTrue(b.second <= a.second)
+        }
+        // Eased at both ends of the fall: the first and last steps are the smallest.
+        val fall = s.stops.drop(1).map { it.second }
+        val steps = fall.zipWithNext { a, b -> a - b }
+        assertTrue(steps.first() < steps[steps.size / 2])
+        assertTrue(steps.last() < steps[steps.size / 2])
+        // Half way down the fall it is half as dark.
+        assertEquals(TOP_SHADE_TEXT / 2f, s.alphaAt(24f + TOP_ROW_DP + TOP_SHADE_FALL_DP / 2f), 0.001f)
+    }
+
+    @Test fun `large text makes the row taller and the shade holds through it`() {
+        // At font scale 1 and 1.2 the buttons' 48 dp set the row; at 2 the two lines are 80 dp tall.
+        assertEquals(topShade(24f, text = true).heightDp, topShade(24f, text = true, fontScale = 1.2f).heightDp, 0.001f)
+        val s = topShade(24f, text = true, fontScale = 2f)
+        assertEquals(TOP_SHADE_TEXT, s.alphaAt(24f + 8f + 80f), 0.0001f)
+        assertEquals(24f + 88f + TOP_SHADE_FALL_DP, s.heightDp, 0.001f)
+    }
+
+    @Test fun `a session's top row reads on a white page, where the icons' shade leaves it unreadable`() {
+        // White (the station's name, the chevron, the menu), white at two thirds (the listener count) and LIVE's
+        // pink (0xF4A3A3): each at 4.5:1 or better on a pure white page under the type's shade.
+        assertTrue(contrastOnWhite(TOP_SHADE_TEXT, 1f, 1f, 1f) >= 4.5)
+        assertTrue(contrastOnWhite(TOP_SHADE_TEXT, 1f, 1f, 1f, inkAlpha = 0.66f) >= 4.5)
+        assertTrue(contrastOnWhite(TOP_SHADE_TEXT, 0xF4 / 255f, 0xA3 / 255f, 0xA3 / 255f) >= 4.5)
+        // The finding: at the LIVE line (64 dp down on a 24 dp status bar) the icons' shade gives white type 2:1.
+        val icons = topShade(24f, text = false).alphaAt(64f)
+        assertTrue(contrastOnWhite(icons, 1f, 1f, 1f) < 2.0)
+        assertTrue(contrastOnWhite(icons, 1f, 1f, 1f, inkAlpha = 0.66f) < 1.6)
+    }
 }

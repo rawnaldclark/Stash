@@ -1,0 +1,2 @@
+# Published text, kept byte for byte as its source served it.
+*.txt -text

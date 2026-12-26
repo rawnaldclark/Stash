@@ -78,7 +78,7 @@ class LyricsOnDemandSourcesTest {
     }
 
     private fun trackDao(): TrackDao = mockk(relaxed = true) {
-        coEvery { getById(1L) } returns mockk(relaxed = true)
+        coEvery { getById(1L) } returns mockk(relaxed = true) { every { filePath } returns null }
     }
 
     private fun query(onDemand: Boolean = true) = LyricsQuery(

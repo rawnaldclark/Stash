@@ -19,7 +19,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -330,7 +330,7 @@ private fun OtherAccountSheet(
 ) {
     val extended = StashTheme.extendedColors
     val (status, tone) = otherAccountStatus(account, mainName)
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = extended.elevatedSurface,

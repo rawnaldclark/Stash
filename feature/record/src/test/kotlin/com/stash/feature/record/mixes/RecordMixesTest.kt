@@ -17,8 +17,14 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,13 +80,16 @@ class RecordMixesTest {
         reads: MutableList<Pair<Long, Long>> = mutableListOf(),
         ownReads: IntArray = IntArray(1),
         blocked: BlockedSongs = BlockedSongs.NONE,
+        libraryStamp: Flow<Any> = flowOf(Unit),
+        blockedChanges: Flow<Any> = flowOf(Unit),
     ) = RecordMixes(
         tastes = db.dao,
         between = { from, to -> reads += from to to; imported.filter { it.s >= from && it.s < to }.shuffled() },
         own = RecordArchiveSource { _, emit -> ownReads[0]++; emit(own, true) },
         library = { library },
-        libraryStamp = flowOf(Unit),
+        libraryStamp = libraryStamp,
         blocked = { blocked },
+        blockedChanges = blockedChanges,
         io = EmptyCoroutineContext,
     )
 
@@ -212,6 +221,28 @@ class RecordMixesTest {
         stamp = 2
         m.now(words, now, ZoneOffset.UTC)
         assertThat(reads).isEqualTo(2)
+    }
+
+    /** A large import writes the library over and over for minutes: started over each time, Home's mixes were never done. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `an import's many writes make the mixes again once, when it is done, and a song blocked at once`() = runTest {
+        val library = MutableStateFlow<Any>(0)
+        val blocklist = MutableStateFlow<Any>(0)
+        val made = mutableListOf<Any>()
+        val m = mixes(Db(null), libraryStamp = library, blockedChanges = blocklist)
+        backgroundScope.launch { m.settledLibraryChanges.collect { made += it } }
+        runCurrent()
+        assertThat(made).containsExactly(0 to 0) // the library as it is, with no wait
+        repeat(100) {
+            library.value = it + 1
+            advanceTimeBy(RecordMixes.SETTLE_MS / 2)
+        }
+        assertThat(made).hasSize(1)
+        blocklist.value = 1
+        runCurrent()
+        assertThat(made).containsExactly(0 to 0, 0 to 1).inOrder()
+        advanceTimeBy(RecordMixes.SETTLE_MS + 1)
+        assertThat(made).containsExactly(0 to 0, 0 to 1, 100 to 1).inOrder()
     }
 
     private fun Long.minusYears(n: Int): Long =

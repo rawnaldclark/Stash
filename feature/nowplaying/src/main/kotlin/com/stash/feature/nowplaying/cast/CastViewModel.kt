@@ -76,7 +76,19 @@ class CastViewModel @Inject constructor(
     private val computers: ComputerRemote = ComputerRemote.unlinked(),
     private val player: com.stash.core.media.PlayerRepository? = null,
     private val restorer: com.stash.core.media.handoff.HandoffRestorer? = null,
+    private val tidalApp: com.stash.core.media.tidal.TidalApp? = null,
 ) : ViewModel() {
+    /** The song plays in the phone's own Tidal app. */
+    val inTidalApp: StateFlow<Boolean> = tidalApp?.playing ?: kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Tidal stopped in the middle of a song ([PlayOnNotices] says so). */
+    val tidalStopped: kotlinx.coroutines.flow.Flow<Unit> = tidalApp?.stopped ?: kotlinx.coroutines.flow.emptyFlow()
+
+    /** "Stop using my Tidal": the song carries on in Stash. */
+    fun stopUsingTidalApp() {
+        viewModelScope.launch { tidalApp?.setEnabled(false) }
+    }
+
     val connection: StateFlow<CastConnection> = devices.connection
 
     val speakers: StateFlow<List<CastDevice>> = devices.devices

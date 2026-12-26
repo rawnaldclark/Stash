@@ -14,7 +14,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,7 +60,7 @@ class MusicRepositoryMergedAliasTest {
     private suspend fun mergedPair(): Pair<Long, Long> {
         val kept = row(youtubeId = "handVideo01", file = "/music/starting-over.flac")
         val gone = row(youtubeId = "otherVideo1")
-        assertNotNull(TrackMerger(db).merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE))
+        assertTrue(TrackMerger(db).merge(kept, gone, TrackMergeLogEntity.REASON_USER_MERGE) is TrackMerger.Merged)
         return kept to gone
     }
 

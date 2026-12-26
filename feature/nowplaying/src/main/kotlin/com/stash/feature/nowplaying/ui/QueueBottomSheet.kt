@@ -1,5 +1,7 @@
 package com.stash.feature.nowplaying.ui
 
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -35,7 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -84,6 +86,9 @@ import coil3.compose.AsyncImage
 import com.stash.core.common.primaryArtist
 import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Track
+import com.stash.core.model.shownArt
+import com.stash.core.model.shownArtist
+import com.stash.core.model.shownTitle
 import com.stash.core.ui.components.DragAutoScrollEdge
 import com.stash.core.ui.components.DragAutoScrollMaxStep
 import com.stash.core.ui.components.DragPickUpHaptic
@@ -189,7 +194,7 @@ fun QueueBottomSheet(
     // the sheet is open can't stale the committed absolute indices.
     val liveCurrentIndex by rememberUpdatedState(currentIndex)
 
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -450,7 +455,7 @@ fun QueueBottomSheet(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
-                                        text = track.title,
+                                        text = track.shownTitle,
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -466,7 +471,7 @@ fun QueueBottomSheet(
                                     text = if (dimmed) {
                                         phoneOnlyLabel
                                     } else {
-                                        remember(track.artist) { track.artist.primaryArtist() }
+                                        remember(track.shownArtist) { track.shownArtist.primaryArtist() }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -616,9 +621,11 @@ fun QueueBottomSheet(
     // ── Per-track options, opened over the queue by a row's ⋮ ────────────────
     // Queue-appropriate subset: Add-to-Queue and Delete are omitted (the track
     // is already queued; swipe removes it), so those rows don't render.
+    // View Album / View Artist close the queue too: the page opens behind it (the player, if open, steps aside).
+    val musicPages = com.stash.core.ui.components.LocalMusicPages.current
     menuTrack?.let { t ->
         val menuSheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = { menuTrack = null },
             sheetState = menuSheetState,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -631,6 +638,8 @@ fun QueueBottomSheet(
                 onDismiss = { menuTrack = null },
                 onStartRadio = onStartRadio?.let { cb -> { track: Track -> cb(track); menuTrack = null } },
                 onShare = onShare?.let { cb -> { track: Track -> cb(track); menuTrack = null } },
+                onViewAlbum = musicPages.viewAlbumOf { menuTrack = null; onDismiss() },
+                onViewArtist = musicPages.viewArtistOf { menuTrack = null; onDismiss() },
                 onDownload = onToggleDownload?.let { cb -> { track: Track -> cb(track); menuTrack = null } },
                 onRemoveDownload = onToggleDownload?.let { cb -> { track: Track -> cb(track); menuTrack = null } },
             )
@@ -724,7 +733,7 @@ private fun CurrentTrackRow(track: Track, accentColor: Color) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    track.title,
+                    track.shownTitle,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = accentColor,
@@ -740,7 +749,7 @@ private fun CurrentTrackRow(track: Track, accentColor: Color) {
                 )
             }
             Text(
-                remember(track.artist) { track.artist.primaryArtist() },
+                remember(track.shownArtist) { track.shownArtist.primaryArtist() },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -754,7 +763,7 @@ private fun CurrentTrackRow(track: Track, accentColor: Color) {
 
 @Composable
 private fun QueueTrackArt(track: Track) {
-    val artUrl = track.albumArtPath ?: track.albumArtUrl
+    val artUrl = track.shownArt
     Box(
         modifier = Modifier
             .size(48.dp)

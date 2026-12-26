@@ -1,0 +1,12 @@
+---
+/** The wiki's pages for signed-in visitors only. The Worker serves each at /wiki/<page>, to them and nobody else (worker/index.js). */
+import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
+import WikiArticle from '../../../components/wiki/WikiArticle.astro';
+import { articlePaths } from '../../../data/wiki';
+
+export const getStaticPaths = (() => articlePaths({ signedIn: true })) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+---
+
+<WikiArticle {...Astro.props} />

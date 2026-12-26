@@ -49,6 +49,9 @@ data class UnlinkedDownloadFile(
     @ColumnInfo(name = "file_size_bytes") val sizeBytes: Long,
 )
 
+/** A download that has no upload row yet, with its file. */
+data class DownloadWithoutUpload(val id: Long, @ColumnInfo(name = "file_path") val filePath: String)
+
 /** A download linked to a cloud file, by that file's content version (Google Drive: its md5). */
 data class LinkedDownloadVersion(val version: String, val trackId: Long)
 
@@ -405,8 +408,18 @@ interface CloudDao {
     )
     suspend fun failUploadAttempt(trackId: Long, error: String, maxAttempts: Int, now: Long)
 
-    @Query("SELECT state, COUNT(*) AS count FROM cloud_uploads WHERE account_id = :accountId GROUP BY state")
-    fun observeUploadCounts(accountId: Long): Flow<List<CloudUploadCount>>
+    /**
+     * How many of [accountId]'s songs are in each state. With [onPhoneOnly] a waiting one counts only while it is on the phone, as
+     * in [queueExistingUploads]: a restored library also waits with songs that came without their files ([insertUploadsForRestored]).
+     */
+    @Query(
+        """
+        SELECT state, COUNT(*) AS count FROM cloud_uploads
+        WHERE account_id = :accountId AND (NOT :onPhoneOnly OR state != 'EXISTING' OR $ON_THIS_PHONE)
+        GROUP BY state
+        """,
+    )
+    fun observeUploadCounts(accountId: Long, onPhoneOnly: Boolean = false): Flow<List<CloudUploadCount>>
 
     /** Of [trackIds], the ones that can be uploaded (downloaded, file on record, not a cloud song). */
     @Query("SELECT id FROM tracks WHERE id IN (:trackIds) AND $UPLOADABLE")
@@ -422,18 +435,35 @@ interface CloudDao {
      * DONE, on that account, whatever [accountId] is, and counts under "Backed up N songs", never
      * under "Back up N existing". A song lives in one Drive.
      */
+    @Query("$INSERT_UPLOADS WHERE $UPLOADABLE")
+    suspend fun insertUploadsForDownloads(accountId: Long, state: String, now: Long)
+
+    /** [insertUploadsForDownloads] for these songs only (at most [BIND_CHUNK]). */
+    @Query("$INSERT_UPLOADS WHERE $UPLOADABLE AND id IN (:trackIds)")
+    suspend fun insertUploadsForDownloads(trackIds: List<Long>, accountId: Long, state: String, now: Long)
+
+    /**
+     * [insertUploadsForDownloads] in a library a restore just brought back: also for the downloads it lost. The files of another
+     * phone's library, or ones deleted since the backup was made, aren't on this phone. The app marks those songs as not
+     * downloaded, maybe before this runs, and downloading them again is not a new download to send.
+     */
+    @Query("$INSERT_UPLOADS WHERE (is_downloaded = 1 OR file_path IS NOT NULL OR download_missing_at IS NOT NULL) AND source != 'CLOUD'")
+    suspend fun insertUploadsForRestored(accountId: Long, state: String, now: Long)
+
+    /**
+     * A restored library brings back the queue of the day the backup was made, and nothing in it was asked for since: what was
+     * queued only waits again (EXISTING, never sent by itself), and starts over when it is asked for. The sessions go too. One from
+     * another phone would carry on into that phone's Drive, since a session needs no sign-in of its own. Returns how many rows
+     * changed.
+     */
     @Query(
         """
-        INSERT OR IGNORE INTO cloud_uploads (track_id, account_id, state, origin, queued_at, updated_at, bytes_sent, attempts, drive_file_id)
-        SELECT id,
-            COALESCE((SELECT i.account_id FROM cloud_items i WHERE i.track_id = tracks.id), :accountId),
-            CASE WHEN EXISTS (SELECT 1 FROM cloud_items i WHERE i.track_id = tracks.id) THEN 'DONE' ELSE :state END,
-            'BACKUP', :now, :now, 0, 0,
-            (SELECT i.item_id FROM cloud_items i WHERE i.track_id = tracks.id)
-        FROM tracks WHERE $UPLOADABLE
+        UPDATE cloud_uploads SET state = CASE state WHEN 'QUEUED' THEN 'EXISTING' ELSE state END, attempts = 0,
+            session_uri = NULL, session_size = NULL, session_md5 = NULL, bytes_sent = 0, updated_at = :now
+        WHERE state = 'QUEUED' OR session_uri IS NOT NULL
         """,
     )
-    suspend fun insertUploadsForDownloads(accountId: Long, state: String, now: Long)
+    suspend fun unqueueAllUploads(now: Long): Int
 
     /**
      * Rows still waiting (EXISTING) for downloads that are linked to a file in a Drive: they are in
@@ -490,18 +520,24 @@ interface CloudDao {
     @Query("SELECT COUNT(*) FROM tracks WHERE $UPLOADABLE AND NOT EXISTS (SELECT 1 FROM cloud_uploads u WHERE u.track_id = tracks.id)")
     fun observeDownloadsWithoutUpload(): Flow<Int>
 
+    /** The songs [observeDownloadsWithoutUpload] counts. */
+    @Query("SELECT id, file_path FROM tracks WHERE $UPLOADABLE AND NOT EXISTS (SELECT 1 FROM cloud_uploads u WHERE u.track_id = tracks.id)")
+    suspend fun downloadsWithoutUpload(): List<DownloadWithoutUpload>
+
     /**
      * "Back up N existing downloads" for [accountId]: queues the ones waiting on that account,
-     * except a song linked to a file in another Drive, which lives there.
+     * except a song linked to a file in another Drive, which lives there. With [onPhoneOnly] also
+     * except one that isn't on the phone right now: queued, it would be skipped for good, and a
+     * restored library may well download it again ([insertUploadsForRestored]).
      */
     @Query(
         """
         UPDATE cloud_uploads SET state = 'QUEUED', origin = 'BACKUP', queued_at = :now, updated_at = :now
-        WHERE state = 'EXISTING' AND account_id = :accountId
+        WHERE state = 'EXISTING' AND account_id = :accountId AND (NOT :onPhoneOnly OR $ON_THIS_PHONE)
             AND NOT EXISTS (SELECT 1 FROM cloud_items i WHERE i.track_id = cloud_uploads.track_id AND i.account_id != :accountId)
         """,
     )
-    suspend fun queueExistingUploads(accountId: Long, now: Long): Int
+    suspend fun queueExistingUploads(accountId: Long, now: Long, onPhoneOnly: Boolean = false): Int
 
     /** [accountId]'s backup switch turned off: what it queued goes back to waiting (the user's own saves carry on). */
     @Query("UPDATE cloud_uploads SET state = 'EXISTING', updated_at = :now WHERE state = 'QUEUED' AND origin = 'BACKUP' AND account_id = :accountId")
@@ -668,6 +704,20 @@ interface CloudDao {
 
         /** A `tracks` row Stash can upload: a download with its file on record, not a cloud song. */
         const val UPLOADABLE = "is_downloaded = 1 AND file_path IS NOT NULL AND source != 'CLOUD'"
+
+        /** The song of a `cloud_uploads` row is a download Stash can upload. */
+        const val ON_THIS_PHONE = "EXISTS (SELECT 1 FROM tracks WHERE tracks.id = cloud_uploads.track_id AND $UPLOADABLE)"
+
+        /** [insertUploadsForDownloads], up to which songs get a row. */
+        const val INSERT_UPLOADS = """
+            INSERT OR IGNORE INTO cloud_uploads (track_id, account_id, state, origin, queued_at, updated_at, bytes_sent, attempts, drive_file_id)
+            SELECT id,
+                COALESCE((SELECT i.account_id FROM cloud_items i WHERE i.track_id = tracks.id), :accountId),
+                CASE WHEN EXISTS (SELECT 1 FROM cloud_items i WHERE i.track_id = tracks.id) THEN 'DONE' ELSE :state END,
+                'BACKUP', :now, :now, 0, 0,
+                (SELECT i.item_id FROM cloud_items i WHERE i.track_id = tracks.id)
+            FROM tracks
+        """
 
         /** [markLinkedUploadsDone]: waiting rows of linked songs become DONE on the account of their link. */
         const val LINKED_UPLOADS_DONE = """

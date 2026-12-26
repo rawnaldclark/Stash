@@ -14,11 +14,14 @@
  *   GET  /player         signed in with early access: a 2-minute ticket and a 302 to the web player (player.js).
  *                        Not signed in: the early-access sign-in page, which comes back to /player after signing in.
  *   GET|POST /admin      requests, the access list and the goal (Cloudflare Access + access-jwt.js)
+ *   GET  /wiki, /wiki/*  the wiki, for everyone. A page marked signedIn (src/content.config.ts), and every link to it, is
+ *                        there only for a signed-in visitor; for anyone else its address is a 404.
+ *   GET  /search?q=...   the wiki's search: public, nothing stored or logged (search.js). The same rule.
  *   GET  /goal.json      this month's goal as data, { raised_cents, goal_cents, month }, for the app's Support card:
  *                        public, CORS *, 10 minutes at the edge (goal-json.js)
  *
  * Anything else goes to the static assets: files, /privacy and the 404 page are public, and any other HTML
- * page needs a session (so a page added later is private until it's listed in PUBLIC_PAGES). Which paths
+ * page needs a session (so a page added later is private until isPublic says otherwise). Which paths
  * reach this Worker at all is `assets.run_worker_first` in wrangler.jsonc; the rest (/_astro/*, images,
  * fonts, robots.txt, the sitemap, /privacy) Cloudflare serves directly.
  *
@@ -43,6 +46,7 @@ import { KEYS } from "./keys.js";
 import { grantOpenAccess, isOpen, openFills, openSendAllowed } from "./open.js";
 import { fetchAsset, fill, gatePage, personal, withSecurityHeaders } from "./pages.js";
 import { authUrl, mintTicket, playerNext, playerOrigin, playerPath, playerReturn, playerSub, ticketKey } from "./player.js";
+import { searchFills } from "./search.js";
 import {
     asSigninId,
     clearedCookie,
@@ -130,12 +134,43 @@ async function route(request, env, later, fetchImpl, edgeCache) {
         case "/player":
             if (method !== "GET") return notAllowed("GET");
             return player(request, env, url);
+        case "/search":
+            if (method !== "GET") return notAllowed("GET");
+            return gatePage(env, url, "wiki-search", await searchFills(env, url, url.searchParams.get("q"), await wikiSignedIn(request, env)));
         case "/goal.json":
             return goalJson(request, env, method, later, edgeCache);
     }
     // The gate's own page templates are only ever served through the routes above (however the path is spelled).
     if (/^\/gate(?:[/.]|$)/.test(loosePath(path))) return env.ASSETS.fetch(new Request(new URL("/404-not-a-page", url.origin)));
+    if (method === "GET" && /^\/wiki(?:\/|$)/.test(path)) return wiki(request, env, url);
     return staticSite(request, env, url);
+}
+
+/** Whether to show the wiki as signed-in visitors see it. If that can't be checked right now, it's the wiki everyone sees. */
+async function wikiSignedIn(request, env) {
+    try {
+        return Boolean(await currentSession(request, env));
+    } catch (err) {
+        console.error("wiki: session not checked:", err && err.message);
+        return false;
+    }
+}
+
+/**
+ * The wiki. Its pages carry links that only signed-in visitors get (data-if), so none is served without coming through
+ * here. The pages those links lead to are built in /gate/wiki/, which has no address of its own.
+ */
+async function wiki(request, env, url) {
+    const signedIn = await wikiSignedIn(request, env);
+    // A redirect (/wiki/sync/ to /wiki/sync) is the browser's to follow, so the address it shows is right.
+    let res = await env.ASSETS.fetch(new Request(new URL(url.pathname, url.origin), { redirect: "manual" }));
+    const page = /^\/wiki\/([a-z0-9-]+)\/?$/.exec(url.pathname)?.[1];
+    if (res.status === 404 && signedIn && page) {
+        const kept = await fetchAsset(env, url, `/gate/wiki/${page}`);
+        if (kept.status === 200) res = kept;
+    }
+    if (res.status !== 200 || !(res.headers.get("content-type") || "").includes("text/html")) return res;
+    return personal(fill(res, { flags: { "signed-in": signedIn, "signed-out": !signedIn } }));
 }
 
 /** Files, public pages, redirects and 404s pass through; any other page needs a session. */

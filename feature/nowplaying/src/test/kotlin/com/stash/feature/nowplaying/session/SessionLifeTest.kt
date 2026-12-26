@@ -45,7 +45,7 @@ class SessionLifeTest {
         for (id in RoomProtocol.FACES) assertThat(faceText(id)).isNotNull()
         assertThat(RoomProtocol.FACES.map(::faceText).toSet()).hasSize(17)
         assertThat(RoomProtocol.FACES.map(::faceName).toSet()).hasSize(17)
-        // The big ones are the tray's last row, five of them, each with two frames.
+        // The big ones are the last five (the end of the room's strip), each with two frames.
         assertThat(RoomProtocol.FACES.filter(::isBigFace)).containsExactly("k:tableflip", "k:unflip", "k:dance", "k:rockon", "k:sparkle").inOrder()
         assertThat(RoomProtocol.FACES.filter(::isBigFace).map { faceFrames(it)!!.size }.toSet()).containsExactly(2)
         for (id in RoomProtocol.PHRASES) assertThat(phraseRes(id)).isNotNull()
@@ -65,13 +65,13 @@ class SessionLifeTest {
         assertThat(phraseRes("from-next-year")).isNull()
     }
 
-    @Test fun `the feed keeps the last four lines, newest last`() {
+    @Test fun `the feed keeps the last five lines, newest last`() {
         var feed = Feed()
-        listOf("Ana", "Ben", "Cy", "Di", "Eve").forEachIndexed { i, name -> feed = feed.add(FeedLine.Joined(name), 1_000L * i) }
+        listOf("Ana", "Ben", "Cy", "Di", "Eve", "Flo").forEachIndexed { i, name -> feed = feed.add(FeedLine.Joined(name), 1_000L * i) }
         assertThat(feed.lines.map { it.line }).containsExactly(
-            FeedLine.Joined("Ben"), FeedLine.Joined("Cy"), FeedLine.Joined("Di"), FeedLine.Joined("Eve"),
+            FeedLine.Joined("Ben"), FeedLine.Joined("Cy"), FeedLine.Joined("Di"), FeedLine.Joined("Eve"), FeedLine.Joined("Flo"),
         ).inOrder()
-        assertThat(feed.lines.map { it.id }.toSet()).hasSize(4)
+        assertThat(feed.lines.map { it.id }.toSet()).hasSize(5)
     }
 
     @Test fun `the same phrase within 10 s folds into one line, which moves to the end`() {
@@ -91,6 +91,65 @@ class SessionLifeTest {
         assertThat(feed.lines.map { it.line }).containsExactly(
             FeedLine.Said("Ben", "tune"), FeedLine.Said("Di", "chills"), FeedLine.Said("Eve", "tune"),
         ).inOrder()
+    }
+
+    @Test fun `a face is a line with who sent it, and the same face from them again within 10 s folds into it`() {
+        var feed = Feed().add(FeedLine.Reacted("Sam", "k:bear"), 0, who = "s")
+        val id = feed.lines.single().id
+        feed = feed.add(FeedLine.Joined("Cy"), 1_000, who = "c")
+        feed = feed.add(FeedLine.Reacted("Sam", "k:bear"), 4_000, who = "s")
+        feed = feed.add(FeedLine.Reacted("Sam", "k:bear"), 9_000, who = "s")
+        assertThat(feed.lines.map { it.line }).containsExactly(FeedLine.Joined("Cy"), FeedLine.Reacted("Sam", "k:bear", count = 3)).inOrder()
+        // The same line, moved to the end as the newest thing in the room, still Sam's.
+        assertThat(feed.lines.last()).isEqualTo(Feed.Entry(id, FeedLine.Reacted("Sam", "k:bear", count = 3), at = 9_000, who = "s"))
+    }
+
+    @Test fun `another face, another person's same face, or the same one 10 s later is its own line`() {
+        var feed = Feed().add(FeedLine.Reacted("Sam", "k:bear"), 0, who = "s")
+        feed = feed.add(FeedLine.Reacted("Sam", "k:love"), 1_000, who = "s")
+        // Two people called Sam are two people: the fold goes by who they are, never by the name.
+        feed = feed.add(FeedLine.Reacted("Sam", "k:bear"), 2_000, who = "other-sam")
+        feed = feed.add(FeedLine.Reacted("Sam", "k:bear"), 10_000, who = "s")
+        assertThat(feed.lines.map { it.line }).containsExactly(
+            FeedLine.Reacted("Sam", "k:bear"), FeedLine.Reacted("Sam", "k:love"), FeedLine.Reacted("Sam", "k:bear"), FeedLine.Reacted("Sam", "k:bear"),
+        ).inOrder()
+        assertThat(feed.lines.map { it.who }).containsExactly("s", "s", "other-sam", "s").inOrder()
+        // A face with nobody behind it never folds.
+        assertThat(Feed().add(FeedLine.Reacted(null, "k:bear"), 0).add(FeedLine.Reacted(null, "k:bear"), 1).lines).hasSize(2)
+    }
+
+    @Test fun `a face and a phrase fold apart, and a folded phrase keeps whose line it was`() {
+        var feed = Feed().add(FeedLine.Said("Ben", "tune"), 0, who = "b")
+        feed = feed.add(FeedLine.Reacted("Ben", "k:yay"), 1_000, who = "b")
+        feed = feed.add(FeedLine.Said("Di", "tune"), 2_000, who = "d")
+        assertThat(feed.lines).containsExactly(
+            Feed.Entry(2, FeedLine.Reacted("Ben", "k:yay"), at = 1_000, who = "b"),
+            Feed.Entry(1, FeedLine.Said("Ben", "tune", count = 2), at = 2_000, who = "b"),
+        ).inOrder()
+    }
+
+    @Test fun `the closed room shows the newest line while it is fresh, then who is here`() {
+        assertThat(peekLine(Feed(), now = 0)).isNull()
+        var feed = Feed().add(FeedLine.Joined("Jo"), 1_000, who = "j")
+        feed = feed.add(FeedLine.Reacted("Sam", "k:bear"), 5_000, who = "s")
+        assertThat(peekLine(feed, now = 6_000)?.line).isEqualTo(FeedLine.Reacted("Sam", "k:bear"))
+        // A line that folds is new again: it is the peek's line, with its count.
+        feed = feed.add(FeedLine.Joined("Di"), 6_000, who = "d").add(FeedLine.Reacted("Sam", "k:bear"), 8_000, who = "s")
+        assertThat(peekLine(feed, now = 8_500)?.line).isEqualTo(FeedLine.Reacted("Sam", "k:bear", count = 2))
+        assertThat(peekLine(feed, now = 8_000 + PEEK_FRESH_MS - 1)).isNotNull()
+        // A minute on, nothing new: the peek stops repeating it.
+        assertThat(peekLine(feed, now = 8_000 + PEEK_FRESH_MS)).isNull()
+    }
+
+    @Test fun `a line about a person carries their name for the face beside it, the room's own lines none`() {
+        assertThat(FeedLine.Joined("Jo").personName()).isEqualTo("Jo")
+        assertThat(FeedLine.Said("Ben", "tune").personName()).isEqualTo("Ben")
+        assertThat(FeedLine.Back("Ben").personName()).isEqualTo("Ben")
+        assertThat(FeedLine.OffDecks("Lee").personName()).isEqualTo("Lee")
+        assertThat(FeedLine.Reacted("Sam", "k:bear").personName()).isEqualTo("Sam")
+        assertThat(FeedLine.Reacted(null, "k:bear").personName()).isNull()
+        assertThat(FeedLine.Favourite("Redbone").personName()).isNull()
+        assertThat(FeedLine.LastSong.personName()).isNull()
     }
 
     // ── the view model ──────────────────────────────────────────────────
@@ -293,8 +352,77 @@ class SessionLifeTest {
             Triple(RoomActivity.Kind.FACE, "Ben", "k:cool"),
             Triple(RoomActivity.Kind.JOIN, "Jo", ""),
         ).inOrder()
-        // The feed under the crowd is as it was: it never shows faces.
-        assertThat(lines(vm)).containsExactly(FeedLine.Joined("Jo"), FeedLine.Said("Sam", "chills")).inOrder()
+        // The room's feed shows the face too (the pull-up room): who sent it, and nothing for what isn't a face.
+        assertThat(lines(vm)).containsExactly(
+            FeedLine.Joined("Jo"), FeedLine.Reacted("Ben", "k:cool"), FeedLine.Said("Sam", "chills"),
+        ).inOrder()
+        assertThat(vm.feed.value.lines.map { it.who }).containsExactly("x", "b", "gone").inOrder()
+    }
+
+    @Test fun `a face lands in the feed as a line, this phone's own too, and repeats fold`() = runTest(dispatcher) {
+        state.value = room()
+        val vm = SessionLifeViewModel(controller).also { it.clock = { testScheduler.currentTime } }; runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:bear")); runCurrent()
+        advanceTimeBy(1_100); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("me", "k:love")); runCurrent()
+        advanceTimeBy(1_100); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:bear")); runCurrent()
+        advanceTimeBy(1_100); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:bear")); runCurrent()
+        assertThat(lines(vm)).containsExactly(FeedLine.Reacted("Rawn", "k:love"), FeedLine.Reacted("Ben", "k:bear", count = 3)).inOrder()
+        // Ten seconds of quiet, and Ben's next one is a new line.
+        advanceTimeBy(10_000); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:bear")); runCurrent()
+        assertThat(lines(vm).last()).isEqualTo(FeedLine.Reacted("Ben", "k:bear"))
+        assertThat(lines(vm)).hasSize(3)
+    }
+
+    @Test fun `a full room's faces add at most four new lines a second, and a fold always counts`() = runTest(dispatcher) {
+        state.value = room()
+        val vm = SessionLifeViewModel(controller).also { it.clock = { testScheduler.currentTime } }; runCurrent()
+        // Eight people in the same instant: four lines, the rest only float (and still count for the song on the server).
+        ('a'..'h').forEach { reactions.tryEmit(ServerMessage.Reaction("m$it", "k:yay")); runCurrent() }
+        assertThat(lines(vm)).hasSize(4)
+        assertThat(vm.feed.value.lines.map { it.who }).containsExactly("ma", "mb", "mc", "md").inOrder()
+        // One of the four again, the gate still shut: it folds into their line.
+        reactions.tryEmit(ServerMessage.Reaction("mb", "k:yay")); runCurrent()
+        assertThat(lines(vm).last()).isEqualTo(FeedLine.Reacted(null, "k:yay", count = 2))
+        assertThat(lines(vm)).hasSize(4)
+        // A second later the gate is open again.
+        advanceTimeBy(1_000); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("mh", "k:yay")); runCurrent()
+        assertThat(vm.feed.value.lines.last().who).isEqualTo("mh")
+    }
+
+    @Test fun `every face the room sends back counts, however close together`() = runTest(dispatcher) {
+        // Three of this phone's own, a third of a second apart: the app drops none of them. (The room itself passes a
+        // socket one reaction a second, REACT_GAP_MS in infra/share-worker/src/listen-room.js, so taps that fast never
+        // all come back: the feed counts what the room saw, as the floaters over the cover do.)
+        state.value = room()
+        val vm = SessionLifeViewModel(controller).also { it.clock = { testScheduler.currentTime } }; runCurrent()
+        repeat(3) {
+            reactions.tryEmit(ServerMessage.Reaction("me", "k:love")); runCurrent()
+            advanceTimeBy(300); runCurrent()
+        }
+        assertThat(lines(vm)).containsExactly(FeedLine.Reacted("Rawn", "k:love", count = 3))
+        // And in one instant, after four other people's faces have shut the gate for new lines.
+        ('a'..'d').forEach { reactions.tryEmit(ServerMessage.Reaction("m$it", "k:yay")); runCurrent() }
+        repeat(3) { reactions.tryEmit(ServerMessage.Reaction("me", "k:love")); runCurrent() }
+        assertThat(lines(vm).last()).isEqualTo(FeedLine.Reacted("Rawn", "k:love", count = 6))
+    }
+
+    @Test fun `faces in a private room, and after the session, add nothing to the feed`() = runTest(dispatcher) {
+        state.value = room(session = null)
+        val vm = SessionLifeViewModel(controller); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:bear")); runCurrent()
+        assertThat(lines(vm)).isEmpty()
+        state.value = room(); runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:bear")); runCurrent()
+        assertThat(lines(vm)).hasSize(1)
+        state.value = ListenTogetherState.Idle; runCurrent()
+        reactions.tryEmit(ServerMessage.Reaction("b", "k:bear")); runCurrent()
+        state.value = room(code = "ANOTHER1"); runCurrent()
+        assertThat(lines(vm)).isEmpty()
     }
 
     @Test fun `a new session starts with no activity, and a private room keeps none`() = runTest(dispatcher) {

@@ -13,6 +13,8 @@ import com.stash.core.model.PlayerState
 import com.stash.core.model.RadioStartResult
 import com.stash.core.model.Track
 import com.stash.core.model.UpgradeResult
+import com.stash.core.model.shownArt
+import com.stash.core.model.shownTitle
 import com.stash.data.lyrics.LyricsRepository
 import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.model.ArtistSummary
@@ -203,6 +205,53 @@ class NowPlayingCodecOverlayTest {
         )
 
         assertEquals("opus", result?.fileFormat)
+    }
+
+    /**
+     * While a catalog's audio plays, Now Playing draws the catalog's words and cover, but the song stays the
+     * row: its id and YouTube id (what the like state, sharing, the menu and the queue key on) and its own
+     * title, artist and cover. Only [Track.playingAs] rides over it.
+     */
+    @Test fun `a catalog shown while it plays rides over the row, which keeps its identity`() {
+        val row = Track(
+            id = 7L, title = "Song (Official Video)", artist = "ArtistVEVO", album = "",
+            albumArtUrl = "https://i.ytimg.com/vi/abc/hqdefault.jpg", youtubeId = "abc", fileFormat = "opus",
+        )
+        val catalog = com.stash.core.model.CatalogDetails("Song (Live)", "Artist", "Live at Wembley", "https://tidal/cover.jpg")
+        val fromPlayer = streamTrack(id = 7L, fileFormat = "flac", origin = "tidal", bits = 16, youtubeId = "abc")
+            .copy(playingAs = catalog)
+
+        val result = overlayDisplayTrack(isHttpStreaming = true, streamFormat = fromPlayer, baseTrack = row)!!
+
+        assertEquals(7L, result.id)
+        assertEquals("abc", result.youtubeId)
+        assertEquals("Song (Official Video)", result.title)
+        assertEquals("ArtistVEVO", result.artist)
+        assertEquals("https://i.ytimg.com/vi/abc/hqdefault.jpg", result.albumArtUrl)
+        assertEquals(catalog, result.playingAs)
+        // What the screen draws: the catalog's own words for the audio heard, the live version named as such.
+        assertEquals("Song (Live)", result.shownTitle)
+        assertEquals("https://tidal/cover.jpg", result.shownArt)
+        assertEquals("flac", result.fileFormat)
+    }
+
+    @Test fun `a downloaded catalog file's words ride over its row too, with the row's own format`() {
+        // A marked FLAC (no stream origin): the format is the row's truth, the words the file's catalog.
+        val row = Track(id = 9L, title = "song", artist = "artist", fileFormat = "flac", isDownloaded = true)
+        val catalog = com.stash.core.model.CatalogDetails("Song", "Artist", "Album")
+        val fromPlayer = streamTrack(id = 9L, fileFormat = "opus", origin = null).copy(playingAs = catalog)
+
+        val result = overlayDisplayTrack(isHttpStreaming = false, streamFormat = fromPlayer, baseTrack = row)!!
+
+        assertEquals(row.copy(playingAs = catalog), result)
+    }
+
+    @Test fun `another song's shown words never ride over the row`() {
+        val row = Track(id = 9L, title = "mine", artist = "me")
+        val other = streamTrack(id = 10L, fileFormat = "flac", origin = "tidal")
+            .copy(playingAs = com.stash.core.model.CatalogDetails("Theirs", "Them"))
+
+        assertEquals(row, overlayDisplayTrack(isHttpStreaming = true, streamFormat = other, baseTrack = row))
     }
 
     @Test fun `null base track returns null`() {
@@ -564,6 +613,61 @@ class NowPlayingViewModelTrackTapTest {
         assertEquals("vid42", song.ytVideoId)
         // The sheet starts the station; the button itself starts nothing.
         coVerify(exactly = 0) { playerRepository.startRadio(any(), any()) }
+    }
+
+    @Test fun `Radio options opens the sheet on the playing song even when the button would skip it`() = runTest(dispatcher) {
+        every { musicRepository.observeTrackByYoutubeId(any()) } returns flowOf(null)
+        playerStateFlow.value = playerStateFlow.value.copy(
+            currentTrack = Track(id = 7L, title = "song", artist = "artist", youtubeId = "vid42"),
+        )
+        val vm = newViewModel(mockk(relaxed = true))
+        advanceUntilIdle()
+
+        vm.openRadioOptions()
+
+        val from = slot<com.stash.core.media.radio.RadioPick>()
+        io.mockk.verify { playerRepository.openRadioSheet(capture(from), keepCurrent = true) }
+        assertEquals(com.stash.core.media.radio.RadioPick.Song("song", "artist", "vid42"), from.captured)
+        io.mockk.verify(exactly = 0) { playerRepository.requestRadio(any(), any()) }
+    }
+
+    @Test fun `Radio options is offered only while Start radio right away is on`() = runTest(dispatcher) {
+        val saved = MutableStateFlow(false)
+        val vm = NowPlayingViewModel(
+            playerRepository = playerRepository,
+            musicRepository = musicRepository,
+            likeCoordinator = likeCoordinator,
+            losslessUpgrader = upgrader,
+            lyricsRepository = lyricsRepository,
+            lyricsPreference = mockk(relaxed = true),
+            nowPlayingPreference = mockk(relaxed = true),
+            lyricsSidecarWriter = mockk(relaxed = true),
+            appContext = appContext,
+            sleepTimerController = mockk(relaxed = true),
+            ytMusicApiClient = mockk(relaxed = true),
+            radioStartPreference = object : com.stash.core.data.prefs.RadioStartPreference {
+                override val atOnce = saved
+                override suspend fun setAtOnce(on: Boolean) { saved.value = on }
+            },
+        )
+        backgroundScope.launch { vm.radioStartsAtOnce.collect {} }
+        advanceUntilIdle()
+        assertEquals(false, vm.radioStartsAtOnce.value)
+
+        saved.value = true
+        advanceUntilIdle()
+
+        assertEquals(true, vm.radioStartsAtOnce.value)
+    }
+
+    @Test fun `the radar sweep follows a station the player is starting at once`() = runTest(dispatcher) {
+        val starting = MutableStateFlow(false)
+        every { playerRepository.radioStarting } returns starting
+        val vm = newViewModel(mockk(relaxed = true))
+
+        assertEquals(false, vm.radioStarting.value)
+        starting.value = true
+        assertEquals(true, vm.radioStarting.value)
     }
 
     @Test fun `stopRadio delegates to the player`() = runTest(dispatcher) {

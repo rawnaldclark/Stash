@@ -1,0 +1,9 @@
+Page URL:      https://github.com/frahz/mdrop/issues/6#issuecomment-3368960920
+Downloaded:    gh api repos/frahz/mdrop/issues/comments/3368960920 --jq .body
+               (= https://api.github.com/repos/frahz/mdrop/issues/comments/3368960920, field "body")
+Fetched:       2026-12-21
+Posted by:     GitHub user "frkami123", 2025-10-05T10:40:02Z (issue "Support for the Moondrop Dawn Pro 2?")
+Device name:   lsusb: "ID 35d8:011d MOONDROP DAWN PRO2" (USB-C dongle DAC)
+Command shown: whole-bus "lsusb -v" (no root: no Device Status block); this file is this device's part
+Cut:           lines 28-413 of the comment body (Bus line .. last endpoint); no line-ending change needed.
+Licence:       none stated for issue comments; repository licence MIT (GitHub ToS applies to issue content)

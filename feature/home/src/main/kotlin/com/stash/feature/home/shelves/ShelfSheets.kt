@@ -25,7 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -51,6 +51,9 @@ import com.stash.core.ui.components.PlaylistInfo
 import com.stash.core.ui.components.SaveToPlaylistSheet
 import com.stash.core.ui.components.SheetOptionRow
 import com.stash.core.ui.components.TrackOptionsSheet
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.viewAlbumOf
+import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.theme.StashTheme
 import com.stash.data.ytmusic.model.AlbumSummary
@@ -60,9 +63,10 @@ import com.stash.feature.home.R
 /**
  * The app's song sheet (core:ui `TrackOptionsSheet`) for a long-pressed "Because you like" card, wired the way a
  * Search result's actions are ([HomeShelvesViewModel] through `TrackActionsDelegate`): Play next, Add to queue, Start
- * radio, Save to playlist (then the playlist picker) and Download. Hosted as Your record's song menu is
+ * radio, Save to playlist (then the playlist picker), Download, and View Album / View Artist, which find the page by
+ * the card's album name and video id as every song menu does (`LocalMusicPages`). Hosted as Your record's song menu is
  * (`RecordSongMenu`). Not here: Post to Community (the song may have no row yet), Share (its links need ids a card
- * doesn't carry), View album (a card names its album but has no id for it), Like (Search's songs have none either).
+ * doesn't carry), Like (Search's songs have none either).
  *
  * Both shelf sheets open fully expanded ([sheetOpensFully]) and scroll when taller than the screen.
  */
@@ -70,9 +74,10 @@ import com.stash.feature.home.R
 @Composable
 internal fun ShelfSongSheet(song: TrackSummary?, viewModel: HomeShelvesViewModel, onDismiss: () -> Unit) {
     var saving by remember { mutableStateOf<TrackSummary?>(null) }
+    val musicPages = LocalMusicPages.current
     if (song != null) {
         val surface = StashTheme.extendedColors.elevatedSurface
-        ModalBottomSheet(
+        StashModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetOpensFully(),
             containerColor = surface,
@@ -87,6 +92,8 @@ internal fun ShelfSongSheet(song: TrackSummary?, viewModel: HomeShelvesViewModel
                         onStartRadio = { viewModel.startRadio(song); onDismiss() },
                         onSaveToPlaylist = { saving = song; onDismiss() },
                         onDownload = { viewModel.download(song); onDismiss() },
+                        onViewAlbum = musicPages.viewAlbumOf(onDismiss),
+                        onViewArtist = musicPages.viewArtistOf(onDismiss),
                         onDismiss = onDismiss,
                     )
                 }
@@ -132,7 +139,7 @@ internal fun ShelfAlbumSheet(
     if (album == null) return
     val surface = StashTheme.extendedColors.elevatedSurface
     val role = LocalListenTogetherRole.current
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetOpensFully(),
         containerColor = surface,

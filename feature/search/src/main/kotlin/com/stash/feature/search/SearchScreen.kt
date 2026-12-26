@@ -890,6 +890,7 @@ private fun TopResultCard(
                 onAddToQueue = onAddToQueue,
                 onAddToPlaylist = onAddToPlaylist,
                 onStartRadio = onStartRadio,
+                page = (item as? TopResultItem.TrackTop)?.track?.toSearchResultItem()?.toPageQuery(),
             )
         }
     }

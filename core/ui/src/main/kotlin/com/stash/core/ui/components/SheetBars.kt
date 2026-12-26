@@ -1,5 +1,18 @@
 package com.stash.core.ui.components
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.contentColorFor
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import android.os.Build
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -51,4 +64,40 @@ fun SheetNavigationBarUnscrimmed() {
         }
         onDispose { }
     }
+}
+
+/**
+ * Material's ModalBottomSheet, kept clear of the status bar.
+ *
+ * Material pads a sheet's content for the status bar only while the sheet overlaps it, by how much it overlaps. That makes
+ * the sheet's height depend on where it sits, and a sheet whose content is a little shorter than the screen (by less than the
+ * status bar) has no height it can rest at: dragged up it jumps between two places (#1034, a realme GT 6T; any phone at the
+ * wrong font or display size). Here the room for the status bar is outside the sheet, always, so its height is its content's.
+ * Every sheet in the app is this one ([SheetsAreStashSheetsTest]).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StashModalBottomSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    sheetState: SheetState = rememberModalBottomSheetState(),
+    shape: Shape = BottomSheetDefaults.ExpandedShape,
+    containerColor: Color = BottomSheetDefaults.ContainerColor,
+    contentColor: Color = contentColorFor(containerColor),
+    dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+        sheetState = sheetState,
+        shape = shape,
+        containerColor = containerColor,
+        contentColor = contentColor,
+        dragHandle = dragHandle,
+        contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
+        properties = properties,
+        content = content,
+    )
 }

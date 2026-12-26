@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.stash.core.data.db.entity.LyricsEntity
 import com.stash.core.data.db.entity.PlaylistEntity
 import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.TrackEntity
@@ -269,9 +270,9 @@ class DatabaseBackupExportScopeTest {
             assertEquals("this phone's own", config.readText())
             assertFalse("nor its leftover copy", leftover.exists())
 
-            // A phone with none gets none from the archive: it fetches its own.
+            // A phone with none gets none from the archive: it fetches its own. (The app has started again since the first one.)
             config.delete()
-            val fresh = manager.importDatabase(Uri.fromFile(zipFile), BackupImportScope.SETTINGS_REPLACE)
+            val fresh = DatabaseBackupManager(context, db).importDatabase(Uri.fromFile(zipFile), BackupImportScope.SETTINGS_REPLACE)
             assertTrue("restore failed: ${fresh.exceptionOrNull()}", fresh.isSuccess)
             assertFalse("the archive's config cache is not installed", config.exists())
             assertFalse(leftover.exists())
@@ -353,8 +354,8 @@ class DatabaseBackupExportScopeTest {
     }
 
     private val phoneOnlyStores = listOf(
-        "qbdlx_creds", "auth_tokens", "lastfm_session", "listenbrainz", "tidal_install_pass",
-        "owed_tag_lookups", "bluetooth_codec_preferences",
+        "qbdlx_creds", "auth_tokens", "lastfm_session", "listenbrainz", "tidal_install_pass", "owed_tag_lookups", "like_mirror",
+        "playback_state", "art_backfill_schedule", "bluetooth_codec_preferences",
     )
 
     @Test fun `a settings backup never carries sign-ins or phone-specific files like headset profiles`() = runTest {
@@ -566,6 +567,45 @@ class DatabaseBackupExportScopeTest {
             lossless.delete()
             zipFile.delete()
         }
+    }
+
+    /**
+     * Spicy Lyrics' terms (§5): what its API returned is never handed out as a file, and a backup is one. Its rows
+     * leave the archived copy only, the text is not left behind in the file's free pages, and the songs lose their
+     * fetch stamp so a restore looks their lyrics up again.
+     */
+    @Test fun `a backup carries no Spicy Lyrics lyrics, and their songs look lyrics up again after a restore`() = runTest {
+        seed()
+        val ids = db.trackDao().getAllForIntegrityScan().associate { it.title to it.id }
+        val spicy = ids.getValue("Marked")
+        val other = ids.getValue("In Liked Songs")
+        fun row(trackId: Long, source: String, words: String) = LyricsEntity(
+            trackId = trackId, plainText = words, syncedLrc = "[00:01.00]$words", instrumental = false,
+            language = null, source = source, sourceLyricsId = "1", fetchedAt = 5L,
+        )
+        db.lyricsDao().upsert(row(spicy, "spicy-lyrics", "zebraquagga from spicy"))
+        db.lyricsDao().upsert(row(other, "lrclib", "okapi from lrclib"))
+        db.trackDao().setLyricsFetchedAt(spicy, 5L)
+        db.trackDao().setLyricsFetchedAt(other, 5L)
+
+        manager.exportDatabase(Uri.fromFile(out), BackupExportScope.LIBRARY_ONLY).getOrThrow()
+
+        val (zip, exported) = openExported()
+        try {
+            assertEquals(null, exported.lyricsDao().get(spicy))
+            assertEquals("lrclib", exported.lyricsDao().get(other)?.source)
+            val stamps = exported.trackDao().getAllForIntegrityScan().associate { it.title to it.lyricsFetchedAt }
+            assertEquals("no stamp: the song is looked up again", null, stamps["Marked"])
+            assertEquals(5L, stamps["In Liked Songs"])
+            val raw = zip.getInputStream(zip.getEntry("stash.db")).readBytes().toString(Charsets.ISO_8859_1)
+            assertFalse("the deleted text must not linger in the file", "zebraquagga" in raw)
+            assertTrue("okapi" in raw)
+        } finally {
+            exported.close(); zip.close()
+        }
+        // The phone's own library is not touched.
+        assertEquals("spicy-lyrics", db.lyricsDao().get(spicy)?.source)
+        assertEquals(5L, db.trackDao().getAllForIntegrityScan().first { it.id == spicy }.lyricsFetchedAt)
     }
 
     @Test fun `the manifest records which scope produced the archive`() = runTest {

@@ -4,6 +4,7 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.library.duplicates.DuplicateCleanupState
 import com.stash.core.data.library.duplicates.DuplicateKind
 import com.stash.core.data.library.duplicates.DuplicatePair
+import com.stash.core.data.library.duplicates.MergeRefusal
 import com.stash.core.data.library.duplicates.PossibleDuplicates
 import com.stash.core.data.repository.MusicRepository
 import io.mockk.coEvery
@@ -109,7 +110,7 @@ class PossibleDuplicatesViewModelTest {
     @Test fun `a kept copy whose file is missing says to keep the other`() {
         val pair = DuplicatePair(row(1, "/m/a.flac"), row(2, "/m/b.opus"), DuplicateKind.TWO_FILES)
         coEvery { duplicates.find() } returns listOf(pair)
-        coEvery { duplicates.merge(any(), any(), any(), any()) } returns PossibleDuplicates.MergeResult.KeptFileMissing
+        coEvery { duplicates.merge(any(), any(), any(), any()) } returns PossibleDuplicates.MergeResult.Refused(MergeRefusal.KEPT_FILE_MISSING)
         val vm = vm()
 
         vm.merge(vm.state.value.pairs.single().key)
@@ -186,8 +187,87 @@ class PossibleDuplicatesViewModelTest {
         vm.mergeAll()
         vm.confirmMergeAll()
 
-        assertEquals(BulkResult(merged = 2, failed = 1, stopped = false), vm.state.value.bulkResult)
+        assertEquals(BulkResult(merged = 2, failed = 1, stopped = false, reasons = listOf(NotMerged.ERROR)), vm.state.value.bulkResult)
         coVerify(exactly = 1) { duplicates.merge(5L, 6L, any(), any()) }
+    }
+
+    @Test fun `a pair that can't merge for good leaves the merge all count, shows why, and isn't tried again`() {
+        val a = DuplicatePair(row(1), row(2), DuplicateKind.SAME_SONG)
+        val b = DuplicatePair(row(3, "/m/c.flac"), row(4, "/m/d.opus"), DuplicateKind.TWO_FILES)
+        coEvery { duplicates.find() } returnsMany listOf(listOf(a, b), listOf(b))
+        coEvery { duplicates.merge(1L, 2L, any(), any()) } returns PossibleDuplicates.MergeResult.Merged(1, 2, false)
+        coEvery { duplicates.merge(3L, 4L, any(), any()) } returns PossibleDuplicates.MergeResult.Refused(MergeRefusal.BOTH_BACKED_UP)
+        val vm = vm()
+        assertEquals(2, vm.state.value.mergeAllPairs.size)
+
+        vm.mergeAll()
+        vm.confirmMergeAll()
+
+        assertEquals(
+            "the closing message names the reason",
+            BulkResult(merged = 1, failed = 1, stopped = false, reasons = listOf(NotMerged.BACKED_UP_TWICE)),
+            vm.state.value.bulkResult,
+        )
+        val left = vm.state.value.pairs.single()
+        assertEquals("its card says why it is still here", NotMerged.BACKED_UP_TWICE, vm.state.value.whyNotMerged(left))
+        assertTrue("the button no longer counts it", vm.state.value.mergeAllPairs.isEmpty())
+
+        vm.mergeAll()
+        vm.confirmMergeAll()
+
+        assertEquals("nothing to ask about", false, vm.state.value.confirmingAll)
+        coVerify(exactly = 1) { duplicates.merge(3L, 4L, any(), any()) }
+    }
+
+    @Test fun `a pair the list says can't merge is shown with its reason and left out of merge all`() {
+        val backedUpTwice = DuplicatePair(
+            row(1, "/m/a.flac"), row(2, "/m/b.opus"), DuplicateKind.TWO_FILES,
+            refusal = MergeRefusal.BOTH_BACKED_UP, refusalKeepingOther = MergeRefusal.BOTH_BACKED_UP,
+        )
+        val fine = DuplicatePair(row(3), row(4), DuplicateKind.TWO_UPLOADS)
+        coEvery { duplicates.find() } returns listOf(backedUpTwice, fine)
+        coEvery { duplicates.merge(3L, 4L, any(), any()) } returns PossibleDuplicates.MergeResult.Merged(3, 4, false)
+        val vm = vm()
+
+        val shown = vm.state.value.pairs.first { it.first.id == 1L }
+        assertEquals(NotMerged.BACKED_UP_TWICE, vm.state.value.whyNotMerged(shown))
+        assertEquals(listOf(3L), vm.state.value.mergeAllPairs.map { it.keepId })
+
+        vm.mergeAll()
+        vm.confirmMergeAll()
+
+        coVerify(exactly = 0) { duplicates.merge(1L, 2L, any(), any()) }
+        assertEquals(BulkResult(merged = 1, failed = 0, stopped = false), vm.state.value.bulkResult)
+    }
+
+    @Test fun `a passing reason is tried again once the list is read afresh`() {
+        val pair = DuplicatePair(row(1, "/m/a.flac"), row(2), DuplicateKind.TWO_UPLOADS)
+        coEvery { duplicates.find() } returns listOf(pair)
+        coEvery { duplicates.merge(1L, 2L, any(), any()) } returns PossibleDuplicates.MergeResult.Refused(MergeRefusal.DOWNLOAD_RUNNING)
+        val vm = vm()
+
+        vm.mergeAll()
+        vm.confirmMergeAll()
+
+        assertEquals(listOf(NotMerged.DOWNLOADING), vm.state.value.bulkResult?.reasons)
+        assertEquals("the fresh read says nothing is in the way now", 1, vm.state.value.mergeAllPairs.size)
+    }
+
+    @Test fun `ticking the other row clears a missing kept file, and merge all counts the pair again`() {
+        val pair = DuplicatePair(row(1, "/m/a.flac"), row(2, "/m/b.opus"), DuplicateKind.TWO_FILES)
+        coEvery { duplicates.find() } returns listOf(pair)
+        coEvery { duplicates.merge(1L, 2L, any(), any()) } returns PossibleDuplicates.MergeResult.Refused(MergeRefusal.KEPT_FILE_MISSING)
+        val vm = vm()
+        vm.mergeAll()
+        vm.confirmMergeAll()
+        val key = vm.state.value.pairs.single().key
+        assertEquals(NotMerged.KEPT_FILE_MISSING, vm.state.value.whyNotMerged(vm.state.value.pairs.single()))
+        assertTrue(vm.state.value.mergeAllPairs.isEmpty())
+
+        vm.chooseKeeper(key, 2L)
+
+        assertNull(vm.state.value.whyNotMerged(vm.state.value.pairs.single()))
+        assertEquals(listOf(2L), vm.state.value.mergeAllPairs.map { it.keepId })
     }
 
     @Test fun `merge all does nothing when only version-word pairs are listed`() {

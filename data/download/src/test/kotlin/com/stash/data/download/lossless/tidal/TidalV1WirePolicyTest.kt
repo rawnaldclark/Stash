@@ -433,7 +433,7 @@ class TidalV1WirePolicyTest {
         val entries = MutableStateFlow(listOf(DefaultAddonEntry(v1Server.url("/v1/$TOKEN/manifest.json").toString(), enabled = true, firstParty = true)))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val pass = TidalInstallPass(store, OkHttpClient(), { null }, "Stash/test", { now }).also { it.bind(scope, entries) }
+            val pass = TidalInstallPass(store, OkHttpClient(), { null }, "Stash/test", com.stash.data.download.lossless.FakeKeystore().seal, { now }).also { it.bind(scope, entries) }
             withTimeout(3_000) { while (pass.held.value == null) delay(10) }
             rebuild(pass)
             val manifest = AddonValidator.anyManifest(Json.parseToJsonElement(V1FacePort.MANIFEST), AddonValidator.Options(allowLocalHttp = true))
@@ -456,7 +456,7 @@ class TidalV1WirePolicyTest {
         val entries = MutableStateFlow(listOf(DefaultAddonEntry(v1Server.url("/v1/$TOKEN/manifest.json").toString(), enabled = true, firstParty = true)))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val pass = TidalInstallPass(store, OkHttpClient(), { null }, "Stash/test", { now }).also { it.bind(scope, entries) }
+            val pass = TidalInstallPass(store, OkHttpClient(), { null }, "Stash/test", com.stash.data.download.lossless.FakeKeystore().seal, { now }).also { it.bind(scope, entries) }
             withTimeout(3_000) { while (pass.held.value == null) delay(10) }
             rebuild(pass)
             v1StreamInstead = { refused(401, "unauthorized") }

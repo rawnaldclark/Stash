@@ -10,9 +10,7 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,12 +22,13 @@ import javax.inject.Singleton
  * id, which Library doesn't have, the generator looks the artist up by name).
  *
  * Since recommendations v2 each call opens the Start a radio sheet on the song or the artist, and the
- * station starts from there: the calls return null (the sheet says itself why a station didn't start)
- * and [tuning] stays false. Both are kept so the screens that show them need no change.
+ * station starts from there: the calls return null (the sheet says itself why a station didn't start).
+ * With "Start radio right away" on, the station starts at once instead ([PlayerRepository.requestRadio]):
+ * [tuning] is true while it is built, and the player's toast says why one didn't start.
  */
 interface RadioStarter {
 
-    /** A Library start is in flight: the station is being built. Drives the tuning indicator. */
+    /** A station a radio button started at once is being built ([PlayerRepository.radioStarting]). Drives the tuning indicator. */
     val tuning: StateFlow<Boolean>
 
     /** A song radio seeded from [track]; nothing (null) while another start is [tuning]. */
@@ -57,12 +56,11 @@ class PlayerRadioStarter @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : RadioStarter {
 
-    private val _tuning = MutableStateFlow(false)
-    override val tuning: StateFlow<Boolean> = _tuning.asStateFlow()
+    override val tuning: StateFlow<Boolean> get() = playerRepository.radioStarting
 
     // Recommendations v2: a radio button opens the Start a radio sheet on what it was tapped on. The station starts
-    // from the sheet, which shows its own busy state and says itself why a station didn't start: nothing is tuning
-    // here and there is no line to return.
+    // from the sheet, which shows its own busy state and says itself why a station didn't start; with "Start radio
+    // right away" on, the player starts it and toasts a failure itself. Either way there is no line to return.
     override suspend fun fromSong(track: Track): String? {
         playerRepository.requestRadio(
             RadioPick.Song(track.title, track.artist, track.youtubeId, track.albumArtPath ?: track.albumArtUrl),

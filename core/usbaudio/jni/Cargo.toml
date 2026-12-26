@@ -1,0 +1,30 @@
+# The Android side of Stash's own USB audio output: a thin JNI layer over the driver core (`../rust`,
+# `stash-usbaudio`). Everything that can be tested without a phone is in the core or in this crate's `session`,
+# `trace`, `report` and `ring` modules, which build and test on any host; only `lib.rs` talks JNI.
+# Its own workspace root, so no parent workspace is ever picked up and the profile below applies.
+[workspace]
+
+[package]
+name = "stash-usbaudio-android"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "JNI library (libstash_usbaudio_jni.so) that runs Stash's USB audio driver on an Android UsbDeviceConnection."
+
+[lib]
+name = "stash_usbaudio_jni"
+crate-type = ["cdylib"]
+
+[dependencies]
+stash-usbaudio = { path = "../rust" }
+# The same version core/mornye/rust uses.
+jni = "0.21"
+
+# `panic = "unwind"` so `catch_unwind` at every JNI entry can turn a panic into a Java exception, never a crash.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"

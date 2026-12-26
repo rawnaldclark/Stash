@@ -6,10 +6,10 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 
-/** Binds core:media's [CastDevices] contract to the Google Cast SDK implementation. */
+/** The session sees one speaker regardless of how the phone talks to it. */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class CastModule {
     @Binds
-    abstract fun bindCastDevices(impl: GoogleCastDevices): CastDevices
+    abstract fun bindCastDevices(impl: SpeakerDevices): CastDevices
 }

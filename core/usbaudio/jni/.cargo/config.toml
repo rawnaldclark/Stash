@@ -1,0 +1,10 @@
+# 16 KB page sizes: every Android library must have LOAD segments aligned to 16384 (Android 15+ phones with 16 KB
+# pages refuse to load one that is not). The C++ tuning library uses the same flag.
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+[target.armv7-linux-androideabi]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

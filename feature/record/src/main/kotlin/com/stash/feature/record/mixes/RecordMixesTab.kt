@@ -496,7 +496,7 @@ class RecordMixesTabViewModel @Inject constructor(
     /** What a row's Like or menu came to. */
     val lines: SharedFlow<SongLine> = actions.lines
 
-    val state: StateFlow<State?> = combine(wordsIn.filterNotNull(), mixes.changes, mixes.libraryChanges, mixDays()) { w, _, _, _ -> w.second }
+    val state: StateFlow<State?> = combine(wordsIn.filterNotNull(), mixes.changes, mixes.settledLibraryChanges, mixDays()) { w, _, _, _ -> w.second }
         .flatMapLatest { w ->
             channelFlow {
                 val now = try {

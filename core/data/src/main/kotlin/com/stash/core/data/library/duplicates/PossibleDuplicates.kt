@@ -48,8 +48,12 @@ class PossibleDuplicates @Inject constructor(
         /** Merged; [removedFile] when the extra file was deleted from the phone. */
         data class Merged(val keptId: Long, val removedId: Long, val removedFile: Boolean) : MergeResult
 
-        /** Nothing changed: the pair is no longer mergeable (a row is gone, flagged, downloading, or would lose its only file). */
-        data object Refused : MergeResult
+        /**
+         * Nothing changed, for [reason] ([DuplicateRules.refusal]). [MergeRefusal.KEPT_FILE_MISSING]:
+         * the row to keep says it has a file, but that file isn't on the phone while the other row's
+         * is; keeping it would leave the song with no audio, so keep the other.
+         */
+        data class Refused(val reason: MergeRefusal) : MergeResult
 
         /**
          * Nothing changed: the merge would now delete a file the user wasn't asked about (a
@@ -57,31 +61,59 @@ class PossibleDuplicates @Inject constructor(
          * again with `confirmed`.
          */
         data object NeedsConfirmation : MergeResult
-
-        /**
-         * Nothing changed: the row to keep says it has a file, but that file isn't on the phone,
-         * while the other row's is. Keeping it would leave the song with no audio: keep the other.
-         */
-        data object KeptFileMissing : MergeResult
     }
 
     /**
-     * Every pair to offer now, in library order (artist, then title). Reads the rows that share
-     * canonical words once (index-backed, chunked); pairing is per key, so it stays cheap on a
-     * large library.
+     * Every pair to offer now, in library order (artist, then title), each with the merge rule's
+     * answer for both ways round ([DuplicatePair.refusal]), so the screen shows why a pair can't be
+     * merged instead of offering it. Reads the rows that share canonical words once (index-backed,
+     * chunked), then the backup links and running downloads of the paired rows in one go; pairing is
+     * per key, so it stays cheap on a large library. Files are looked at only for pairs where both
+     * rows hold one (whether the kept file is still on the phone).
      */
     suspend fun find(): List<DuplicatePair> {
         val dao = database.duplicateDao()
         val keys = dao.sharedCanonicalKeys()
         if (keys.isEmpty()) return emptyList()
         val dismissed = dao.allDismissals().mapTo(HashSet()) { it.trackA to it.trackB }
-        return dao.rowsWithCanonicalKeys(keys)
+        val pairs = dao.rowsWithCanonicalKeys(keys)
             .filter(DuplicateRules::mayMerge)
             .groupBy { it.canonicalTitle to it.canonicalArtist }
             .values
             .flatMap { pairsIn(it, dismissed) }
+        if (pairs.isEmpty()) return pairs
+        val ids = pairs.flatMap { listOf(it.keeper.id, it.other.id) }
+        val linked = dao.linkedAmong(ids).toHashSet()
+        val downloading = dao.downloadingAmong(ids).toHashSet()
+        fun facts(keeper: TrackEntity, loser: TrackEntity) = MergeFacts(
+            keeperLinked = keeper.id in linked,
+            loserLinked = loser.id in linked,
+            loserDownloading = loser.id in downloading,
+            keptFileMissing = keptFileMissing(keeper, loser),
+        )
+        return pairs
+            .map { p ->
+                p.copy(
+                    refusal = DuplicateRules.refusal(p.keeper, p.other, facts(p.keeper, p.other)),
+                    refusalKeepingOther = DuplicateRules.refusal(p.other, p.keeper, facts(p.other, p.keeper)),
+                )
+            }
             .sortedWith(compareBy({ it.keeper.artist.lowercase() }, { it.keeper.title.lowercase() }, { it.other.id }))
     }
+
+    /**
+     * Whether keeping [keeper] would leave the song with no audio: both rows hold a file, and
+     * [keeper]'s isn't on the phone while [other]'s (a different file) is.
+     */
+    private fun keptFileMissing(keeper: TrackEntity, other: TrackEntity): Boolean {
+        val otherFile = other.filePath?.takeIf { DuplicateRules.holdsFile(other) && it.isNotBlank() } ?: return false
+        if (!DuplicateRules.holdsFile(keeper)) return false
+        return otherOnPhone(keeper, otherFile) && !localFileOps.exists(keeper.filePath)
+    }
+
+    /** Whether [otherFile], the other row's file, is on the phone and isn't [keeper]'s own file. */
+    private fun otherOnPhone(keeper: TrackEntity, otherFile: String): Boolean =
+        !localFileOps.isSameFile(otherFile, keeper.filePath) && localFileOps.exists(otherFile)
 
     /** "Not a duplicate": [a] and [b] are never offered as a pair again. */
     suspend fun dismiss(a: Long, b: Long, now: Long = System.currentTimeMillis()) {
@@ -93,13 +125,14 @@ class PossibleDuplicates @Inject constructor(
      * Merges [otherId] into [keeperId] ([TrackMerger]) and, when both hold a different file and the
      * user said yes to "Remove the extra copy?" ([confirmed]), deletes the merged-away row's file.
      *
-     * The rows are read again here, not trusted from the list on screen: a download that finished
-     * since the list was read gives [MergeResult.NeedsConfirmation] instead of a silent delete, and
-     * a row to keep whose file isn't really on the phone (a stale "downloaded" mark) gives
-     * [MergeResult.KeptFileMissing] instead of a merge that leaves the song without audio. The file
-     * goes only after the rows are merged, only while the kept row's own file is on the phone, and
-     * only if no other row still plays from it: a failure leaves at worst a leftover file, never a
-     * row without audio.
+     * The rows are read again here, not trusted from the list on screen, and the merge rule
+     * ([DuplicateRules.refusal]) is asked first, so a pair that can't be merged is refused with its
+     * reason before any question: a row to keep whose file isn't really on the phone (a stale
+     * "downloaded" mark) gives [MergeRefusal.KEPT_FILE_MISSING] instead of a merge that leaves the
+     * song without audio. A download that finished since the list was read gives
+     * [MergeResult.NeedsConfirmation] instead of a silent delete. The file goes only after the rows
+     * are merged, only while the kept row's own file is on the phone, and only if no other row still
+     * plays from it: a failure leaves at worst a leftover file, never a row without audio.
      */
     suspend fun merge(
         keeperId: Long,
@@ -108,17 +141,18 @@ class PossibleDuplicates @Inject constructor(
         now: Long = System.currentTimeMillis(),
     ): MergeResult {
         val trackDao = database.trackDao()
-        val keeper = trackDao.getById(keeperId) ?: return MergeResult.Refused
-        val other = trackDao.getById(otherId) ?: return MergeResult.Refused
+        if (keeperId == otherId) return MergeResult.Refused(MergeRefusal.SAME_ROW)
+        val keeper = trackDao.getById(keeperId) ?: return MergeResult.Refused(MergeRefusal.MISSING_ROW)
+        val other = trackDao.getById(otherId) ?: return MergeResult.Refused(MergeRefusal.MISSING_ROW)
+        merger.refusal(keeper, other, keptFileMissing = keptFileMissing(keeper, other))?.let { return MergeResult.Refused(it) }
         val otherFile = other.filePath?.takeIf { DuplicateRules.holdsFile(other) && it.isNotBlank() }
-        if (otherFile != null && DuplicateRules.holdsFile(keeper)) {
-            val keptOnPhone = localFileOps.exists(keeper.filePath)
-            val otherOnPhone = !localFileOps.isSameFile(otherFile, keeper.filePath) && localFileOps.exists(otherFile)
-            if (otherOnPhone && !keptOnPhone) return MergeResult.KeptFileMissing
-            if (otherOnPhone && !confirmed) return MergeResult.NeedsConfirmation
+        if (otherFile != null && DuplicateRules.holdsFile(keeper) && otherOnPhone(keeper, otherFile) && !confirmed) {
+            return MergeResult.NeedsConfirmation
         }
-        val merged = merger.merge(keeperId, otherId, TrackMergeLogEntity.REASON_USER_MERGE, now)
-            ?: return MergeResult.Refused
+        val merged = when (val outcome = merger.merge(keeperId, otherId, TrackMergeLogEntity.REASON_USER_MERGE, now)) {
+            is TrackMerger.Refused -> return MergeResult.Refused(outcome.reason)
+            is TrackMerger.Merged -> outcome
+        }
         val path = merged.removed.filePath?.takeIf { DuplicateRules.holdsFile(merged.removed) && it.isNotBlank() }
         val removedFile = confirmed && path != null &&
             !localFileOps.isSameFile(path, merged.kept.filePath) &&
@@ -174,8 +208,21 @@ class PossibleDuplicates @Inject constructor(
 /** Why a pair is offered in Possible duplicates (see [PossibleDuplicates]). */
 enum class DuplicateKind { SAME_SONG, TWO_UPLOADS, TWO_FILES, VERSION_WORDS }
 
-/** One offered pair: [keeper] is the suggested row to keep, [other] the one that would go. */
-data class DuplicatePair(val keeper: TrackEntity, val other: TrackEntity, val kind: DuplicateKind) {
+/**
+ * One offered pair: [keeper] is the suggested row to keep, [other] the one that would go. [refusal]
+ * is why merging [other] into [keeper] can't happen, by what [PossibleDuplicates.find] read, and
+ * [refusalKeepingOther] the same the other way round; null when it can.
+ */
+data class DuplicatePair(
+    val keeper: TrackEntity,
+    val other: TrackEntity,
+    val kind: DuplicateKind,
+    val refusal: MergeRefusal? = null,
+    val refusalKeepingOther: MergeRefusal? = null,
+) {
+    /** Why keeping row [keepId] and merging the other into it can't happen, as read with the list; null when it can. */
+    fun refusal(keepId: Long): MergeRefusal? = if (keepId == other.id) refusalKeepingOther else refusal
+
     /** Both rows hold a different file: a merge removes one, after the one confirmation. */
     val removesAFile: Boolean
         get() = DuplicateRules.holdsFile(keeper) && DuplicateRules.holdsFile(other) && keeper.filePath != other.filePath

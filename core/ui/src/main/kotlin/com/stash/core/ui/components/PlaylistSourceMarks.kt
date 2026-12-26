@@ -35,26 +35,30 @@ fun playlistSourceMark(source: MusicSource, sourceId: String): MusicSource? = wh
  * The service dots a playlist's page shows under its name, in order, or none for a list Stash makes
  * ([playlistSourceMark]). A link import (`custom_link_…`) names the services its [tracks] really
  * come from (a SoundCloud song, a song from both, or the song's own source), since the playlist
- * itself is kept as the listener's own.
+ * itself is kept as the listener's own. A list that came as song names alone (a playlist file, a
+ * ListenBrainz playlist) names none: its songs are kept as BOTH, which says nothing about where the
+ * list is from.
  */
-fun playlistSourceMarks(source: MusicSource, sourceId: String, tracks: List<Track>): List<MusicSource> =
-    if (sourceId.startsWith(LINK_IMPORT_PREFIX)) {
-        tracks.flatMap { track ->
-            when {
-                track.soundCloudId != null -> listOf(MusicSource.SOUNDCLOUD)
-                track.source == MusicSource.BOTH -> listOf(MusicSource.SPOTIFY, MusicSource.YOUTUBE)
-                else -> listOf(track.source)
-            }
-        }.distinct()
-    } else {
-        listOfNotNull(playlistSourceMark(source, sourceId))
-    }
+fun playlistSourceMarks(source: MusicSource, sourceId: String, tracks: List<Track>): List<MusicSource> = when {
+    NAME_IMPORT_PREFIXES.any(sourceId::startsWith) -> emptyList()
+    sourceId.startsWith(LINK_IMPORT_PREFIX) -> tracks.flatMap { track ->
+        when {
+            track.soundCloudId != null -> listOf(MusicSource.SOUNDCLOUD)
+            track.source == MusicSource.BOTH -> listOf(MusicSource.SPOTIFY, MusicSource.YOUTUBE)
+            else -> listOf(track.source)
+        }
+    }.distinct()
+    else -> listOfNotNull(playlistSourceMark(source, sourceId))
+}
 
 // Copies of core:data's keys, which core:ui can't see. core:data's PlaylistKeyPrefixesTest pins the
 // originals to these strings and PlaylistSourceMarksTest pins these: change them together.
 
 /** A playlist from a pasted link or a playlist file (core:data's `LinkImporter.PLAYLIST_PREFIX`). */
 private const val LINK_IMPORT_PREFIX = "custom_link_"
+
+/** Imports of song names alone: a playlist file (core:data's `PlaylistFileImport.SOURCE_PREFIX`), ListenBrainz (`LinkImporter.listenBrainzSourceId`). */
+private val NAME_IMPORT_PREFIXES = listOf("custom_link_file_", "custom_link_lb_")
 
 /** The keys core:data's `SavedAlbums.sourceId` files a Spotify and a YouTube Music album under. */
 private const val SPOTIFY_ALBUM_PREFIX = "album:spotify:"

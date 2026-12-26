@@ -16,9 +16,11 @@ import com.stash.core.model.CloudProvider
 import com.stash.core.model.MusicSource
 import com.stash.data.cloud.CloudConfig
 import com.stash.data.cloud.auth.CloudTokenManager
+import com.stash.data.cloud.di.CloudModule
 import com.stash.data.cloud.net.CloudHttp
 import com.stash.data.cloud.net.RangeFetcher
 import com.stash.data.cloud.net.RequestGate
+import com.stash.data.cloud.noSignIns
 import com.stash.data.cloud.playback.CloudLinkResolver
 import com.stash.data.cloud.provider.gdrive.FakeAuthorizer
 import com.stash.data.cloud.provider.gdrive.GoogleDriveAuth
@@ -33,6 +35,7 @@ import com.stash.data.cloud.tags.Fixtures.ascii
 import com.stash.data.cloud.tags.Fixtures.flacBlock
 import com.stash.data.cloud.tags.Fixtures.streamInfo
 import com.stash.data.cloud.tags.Fixtures.vorbisComments
+import com.stash.data.cloud.unrestoredLibrary
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -57,7 +60,7 @@ class DriveUploadTest {
     private val phones = mutableListOf<Phone>()
 
     /** One phone: its database, files, uploader and scanner. */
-    inner class Phone(verifyFoldersEvery: Long = 60 * 60_000L) {
+    inner class Phone(verifyFoldersEvery: Long = 60 * 60_000L, restored: Boolean = false) {
         val db: StashDatabase = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), StashDatabase::class.java)
             .allowMainThreadQueries().build()
         val dao: CloudDao = db.cloudDao()
@@ -65,7 +68,7 @@ class DriveUploadTest {
         val folderCache = MemoryFolderCache()
         val store = MemoryTokenStore()
         private val auth = GoogleDriveAuth(FakeAuthorizer(), drive.client)
-        val tokens = CloudTokenManager(store, mapOf(CloudProvider.GOOGLE_DRIVE to auth)).apply { nowSeconds = { 1_000 } }
+        val tokens = CloudTokenManager(store, mapOf(CloudProvider.GOOGLE_DRIVE to auth), dao, unrestoredLibrary()).apply { nowSeconds = { 1_000 } }
         val accountId: Long
         val api = DriveUploadApi(CloudHttp(drive.client, gate), tokens)
         val picks = InMemoryGooglePickStore()
@@ -82,7 +85,7 @@ class DriveUploadTest {
                 dao, api, DriveFolders(api, folderCache, clock = { now }, verifyEvery = verifyFoldersEvery),
                 ResumableUpload(drive.client, gate, files, chunkSize = ResumableUpload.QUANTUM), files,
                 naming = { artist, album, title, ext -> UploadPlace(listOf(artist.lowercase(), album.ifBlank { "singles" }.lowercase()), "${title.lowercase()}.$ext") },
-                clock = { 7_000 },
+                clock = { 7_000 }, restored = { restored },
             )
         }
 
@@ -105,6 +108,12 @@ class DriveUploadTest {
         }
 
         suspend fun save(trackId: Long): UploadResult = uploader.upload(queued(trackId))
+
+        /** As [save], but sent by "Back up my downloads" rather than asked for by hand. */
+        suspend fun backUp(trackId: Long): UploadResult {
+            dao.queueUploads(listOf(trackId), accountId, CloudUploadOrigin.BACKUP.name, 1)
+            return uploader.upload(dao.getUpload(trackId)!!)
+        }
 
         fun scanner(localSongs: LocalSongKeys = LocalSongKeys { UploadKeys.downloadsByKey(dao) }): CloudScanner {
             val providers = mapOf(CloudProvider.GOOGLE_DRIVE to provider)
@@ -274,6 +283,54 @@ class DriveUploadTest {
         assertThat(drive.files()).hasSize(2)
     }
 
+    @Test fun `after a restore, backup doesn't send a song again that was backed up before it`() = runTest {
+        val before = Phone()
+        before.save(before.download("Alpha", flac("Alpha"), isrc = "USABC1234567"))
+        val saved = drive.files().single().id
+        // The restored library doesn't know Alpha. A sync downloaded it again, and the file came out a little different.
+        val phone = Phone(restored = true)
+        val alpha = phone.download("Alpha", flac("Alpha", size = 600_001), isrc = "USABC1234567")
+
+        val r = phone.backUp(alpha) as UploadResult.Saved
+
+        assertThat(r).isEqualTo(UploadResult.Saved(saved, reused = true))
+        assertThat(drive.files()).hasSize(1)
+        assertThat(phone.dao.getItemForTrack(alpha)!!.itemId).isEqualTo(saved)
+        // The same recording on another album is a song of its own, and that copy is Alpha's.
+        val other = phone.download("Alpha on a compilation", flac("Alpha", size = 600_002), isrc = "USABC1234567")
+        assertThat((phone.backUp(other) as UploadResult.Saved).reused).isFalse()
+        assertThat(drive.files()).hasSize(2)
+    }
+
+    @Test fun `a song saved by hand after a restore, or backed up without one, is sent as it is`() = runTest {
+        val before = Phone()
+        before.save(before.download("Alpha", flac("Alpha")))
+
+        val restored = Phone(restored = true)
+        assertThat((restored.save(restored.download("Alpha", flac("Alpha", size = 600_001))) as UploadResult.Saved).reused).isFalse()
+        val unrestored = Phone()
+        assertThat((unrestored.backUp(unrestored.download("Alpha", flac("Alpha", size = 600_002))) as UploadResult.Saved).reused).isFalse()
+
+        assertThat(drive.files()).hasSize(3)
+    }
+
+    @Test fun `the app's uploader hears of the restore, also when it was made before that was settled`() = runTest {
+        val before = Phone()
+        before.save(before.download("Alpha", flac("Alpha")))
+        val phone = Phone()
+        val alpha = phone.download("Alpha", flac("Alpha", size = 600_001))
+        phone.dao.queueUploads(listOf(alpha), phone.accountId, CloudUploadOrigin.BACKUP.name, 1)
+        val settings = CloudUploadsTest.MemorySettings()
+        val uploader = CloudModule.provideDriveUploader(
+            phone.dao, phone.api, settings, drive.client, gate, phone.files, { _, _, title, ext -> UploadPlace(emptyList(), "$title.$ext") },
+        )
+
+        settings.restoredAt.value = 1
+
+        assertThat((uploader.upload(phone.dao.getUpload(alpha)!!) as UploadResult.Saved).reused).isTrue()
+        assertThat(drive.files()).hasSize(1)
+    }
+
     @Test fun `folders are made once, then remembered`() = runTest {
         val phone = Phone()
         phone.save(phone.download("Alpha", flac("Alpha")))
@@ -432,8 +489,10 @@ class DriveUploadTest {
             .also { store.save(CloudTokenManager.keyFor(CloudProvider.GOOGLE_DRIVE, it), ServiceToken("tok2", "sam@example.com", 1_000 + 3_000)) }
     }
 
-    private fun Phone.uploads() =
-        CloudUploads(dao, CloudUploadsTest.MemorySettings(), CloudUploadsTest.FakeRunner(), CloudConfig("", "", "com.stash.app", googleDriveEnabled = true))
+    private fun Phone.uploads(settings: CloudUploadSettings = CloudUploadsTest.MemorySettings()) = CloudUploads(
+        dao, settings, CloudUploadsTest.FakeRunner(), CloudConfig("", "", "com.stash.app", googleDriveEnabled = true),
+        UploadsAfterRestore(dao, settings, unrestoredLibrary()), files, noSignIns(),
+    )
 
     @Test fun `a download one Drive's scan linked is never copied to another, and never comes back as a second song`() = runTest {
         val phone = Phone()

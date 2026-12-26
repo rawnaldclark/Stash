@@ -49,6 +49,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.stash.core.ui.theme.StashTheme
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.ui.res.stringResource
+import com.stash.core.model.MusicPageQuery
+import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.MusicPageLinks
 
 /** What a row says (and a screen reader announces) when it is the song a Tidal link named. */
 internal const val FROM_YOUR_LINK = "From your link"
@@ -107,6 +113,10 @@ fun SongRow(
     onAddToQueue: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
     onStartRadio: () -> Unit = {},
+    /** The row is on its album's page: its menu offers no View Album (see [SearchTrackMenu]). */
+    onAlbumPage: Boolean = false,
+    /** The row is on this artist's page: its menu offers View Artist only for another act's song. */
+    onArtistPage: String? = null,
     /** True when this row's track is the one currently playing — renders the
      *  accent tint + equalizer glyph. See [isRowPlaying]. */
     isPlaying: Boolean = false,
@@ -326,6 +336,9 @@ fun SongRow(
             onAddToQueue = onAddToQueue,
             onAddToPlaylist = onAddToPlaylist,
             onStartRadio = onStartRadio,
+            page = item.toPageQuery(),
+            onAlbumPage = onAlbumPage,
+            onArtistPage = onArtistPage,
         )
     }
 }
@@ -334,6 +347,9 @@ fun SongRow(
  * The per-track ⋮ overflow menu shared by [SongRow] and the Top-result card, so
  * every search track surface offers the same actions (the promise was broken
  * when the Top-result card had no menu at all).
+ *
+ * [page]: the song as View Album and View Artist look it up (the app's [LocalMusicPages]); null offers neither. Each
+ * shows only for a song that names one, and not on that album's page ([onAlbumPage]) or that artist's ([onArtistPage]).
  */
 @Composable
 fun SearchTrackMenu(
@@ -342,9 +358,13 @@ fun SearchTrackMenu(
     onAddToPlaylist: () -> Unit,
     onStartRadio: () -> Unit,
     modifier: Modifier = Modifier,
+    page: MusicPageQuery? = null,
+    onAlbumPage: Boolean = false,
+    onArtistPage: String? = null,
 ) {
     Box(modifier) {
         val role = com.stash.core.ui.components.LocalListenTogetherRole.current
+        val musicPages = LocalMusicPages.current
         var menuOpen by remember { mutableStateOf(false) }
         IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
             Icon(
@@ -376,6 +396,20 @@ fun SearchTrackMenu(
                     text = { Text("Start radio") },
                     leadingIcon = { Icon(com.stash.core.ui.icons.RadioSignal.Icon, contentDescription = null) },
                     onClick = { menuOpen = false; onStartRadio() },
+                )
+            }
+            if (musicPages != null && page != null && MusicPageLinks.showAlbum(page, onAlbumPage, looksUp = musicPages.looksUp)) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.search_track_view_album)) },
+                    leadingIcon = { Icon(Icons.Default.Album, contentDescription = null) },
+                    onClick = { menuOpen = false; musicPages.viewAlbum(page) },
+                )
+            }
+            if (musicPages != null && page != null && MusicPageLinks.showArtist(page, onArtistPage)) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.search_track_view_artist)) },
+                    leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                    onClick = { menuOpen = false; musicPages.viewArtist(page) },
                 )
             }
         }

@@ -68,6 +68,11 @@ internal fun LosslessRoutingStatus(
     checking: Boolean,
     onCheck: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Opens the play order (Settings › Add-ons), where these rows are dragged. Null: no Change
+     * order button. Shown only when [canChangeOrder]: one path set up has nothing to be put ahead of.
+     */
+    onChangeOrder: (() -> Unit)? = null,
 ) {
     if (rows.isEmpty()) return // pre-first-emission; the header alone would read as "no sources"
     val mono = FontFamily.Monospace
@@ -98,15 +103,32 @@ internal fun LosslessRoutingStatus(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton(onClick = onCheck, enabled = !checking) {
-            Text(
-                stringResource(
-                    if (checking) R.string.settings_sources_checking else R.string.settings_sources_check_again,
-                ),
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onCheck, enabled = !checking) {
+                Text(
+                    stringResource(
+                        if (checking) R.string.settings_sources_checking else R.string.settings_sources_check_again,
+                    ),
+                )
+            }
+            // The order these rows are asked in is the play order. It is dragged on Settings › Add-ons,
+            // and without this a listener reading the order here had no way to it (#1112).
+            if (onChangeOrder != null && canChangeOrder(rows)) {
+                TextButton(onClick = onChangeOrder) {
+                    Text(stringResource(R.string.settings_lossless_routing_change_order))
+                }
+            }
         }
     }
 }
+
+/**
+ * Whether the routing block offers Change order: two or more of its paths are set up, so one can be
+ * put ahead of another. A path that isn't set up (no Qobuz account, Tidal switched off) has no row
+ * to drag on Settings › Add-ons, so it doesn't count.
+ */
+internal fun canChangeOrder(rows: List<RoutingRow>): Boolean =
+    rows.count { it.state != RoutingState.NOT_CONFIGURED } >= 2
 
 @StringRes
 private fun ProbeState.labelRes(): Int = when (this) {

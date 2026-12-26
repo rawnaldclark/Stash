@@ -12,7 +12,7 @@ import javax.inject.Singleton
 private val Context.libraryPrefsDataStore by preferencesDataStore("library_prefs")
 
 /**
- * Persists the Library screen's sort order + source filter across app
+ * Persists the Library screen's sorts + source filter across app
  * restarts. Mirrors [com.stash.core.media.PlaybackStateStore]'s shape —
  * a tiny Preferences DataStore, read once at ViewModel init and written
  * on every user change.
@@ -26,9 +26,19 @@ class LibraryPreferencesStore @Inject constructor(
         val SOURCE_FILTER = stringPreferencesKey("source_filter")
     }
 
+    /**
+     * The one sort every Library list shared before each had its own (2026-12). Nothing writes it
+     * any more: it is each list's sort until one is picked for that list ([SortList.fromShared]).
+     */
     suspend fun getSortOrder(): SortOrder {
         val stored = context.libraryPrefsDataStore.data.first()[Keys.SORT_ORDER]
         return stored?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() } ?: SortOrder.RECENT
+    }
+
+    /** The sort picked for [list], or null when none has been (see [loadLibrarySorts]). */
+    suspend fun getSortOrder(list: SortList): SortOrder? {
+        val stored = context.libraryPrefsDataStore.data.first()[stringPreferencesKey(list.key)]
+        return stored?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() }
     }
 
     suspend fun getSourceFilter(): SourceFilter {
@@ -36,11 +46,30 @@ class LibraryPreferencesStore @Inject constructor(
         return stored?.let { runCatching { SourceFilter.valueOf(it) }.getOrNull() } ?: SourceFilter.ALL
     }
 
-    suspend fun setSortOrder(order: SortOrder) {
-        context.libraryPrefsDataStore.edit { it[Keys.SORT_ORDER] = order.name }
+    suspend fun setSortOrder(list: SortList, order: SortOrder) {
+        context.libraryPrefsDataStore.edit { it[stringPreferencesKey(list.key)] = order.name }
     }
 
     suspend fun setSourceFilter(filter: SourceFilter) {
         context.libraryPrefsDataStore.edit { it[Keys.SOURCE_FILTER] = filter.name }
     }
+}
+
+/**
+ * Every Library list's sort: the one picked for that list, or, while none has been, the order the
+ * list showed under the old shared sort ([SortList.fromShared]), so nobody's order changes when sorts
+ * become per list. Not a member: a test's mock store answers only the reads it stubs, and an
+ * unstubbed per-list read (null) means "none picked" here.
+ */
+internal suspend fun LibraryPreferencesStore.loadLibrarySorts(): LibrarySorts {
+    val shared = getSortOrder()
+    suspend fun sortOf(tab: LibraryTab): SortOrder = tab.sortList.resolve(getSortOrder(tab.sortList), shared)
+    return LibrarySorts(
+        songs = sortOf(LibraryTab.TRACKS),
+        liked = sortOf(LibraryTab.LIKED),
+        playlists = sortOf(LibraryTab.PLAYLISTS),
+        artists = sortOf(LibraryTab.ARTISTS),
+        albums = sortOf(LibraryTab.ALBUMS),
+        device = sortOf(LibraryTab.DEVICE),
+    )
 }

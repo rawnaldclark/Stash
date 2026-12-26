@@ -170,4 +170,185 @@ class TrackFinalizerTest {
         withOwed.finalizeFile(File.createTempFile("src", ".opus"), stubTrack().copy(id = 9), AudioFormat(codec = "opus", bitrateKbps = 0))
         assertEquals(1, store.entries().size)
     }
+
+    // ---- what the caller records: the tag pass's result, the cover kept on the phone ----
+
+    private fun keepingCovers(): Pair<TrackFinalizer, com.stash.data.download.files.DownloadedArtRecorder> {
+        val recorder = mockk<com.stash.data.download.files.DownloadedArtRecorder>()
+        coEvery { recorder.keep(any()) } answers { firstArg<File?>()?.let { "/files/downloaded_art/art_${it.name}" } }
+        return TrackFinalizer(metadataEmbedder, fileOrganizer, audioExtractor, albumArtCache, artRecorder = recorder) to recorder
+    }
+
+    private fun committing() {
+        coEvery {
+            fileOrganizer.commitDownload(any(), any(), any(), any(), any(), any())
+        } returns FileOrganizer.CommittedTrack("/library/Drake/x.opus", 100)
+        coEvery { audioExtractor.extract(any()) } returns null
+    }
+
+    @Test fun `the embedded cover is kept and handed back, with the tag pass marked done`() = runTest {
+        val (subject, recorder) = keepingCovers()
+        val art = File.createTempFile("art", ".jpg")
+        coEvery { albumArtCache.resolveArt(any()) } returns art
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } answers {
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
+        }
+        committing()
+
+        val result = subject.finalizeFile(File.createTempFile("src", ".opus"), stubTrack(), AudioFormat(codec = "opus", bitrateKbps = 0))
+
+        result as TrackFinalizer.FinalizeResult.Success
+        assertTrue(result.tagged)
+        assertEquals("/files/downloaded_art/art_${art.name}", result.keptArtPath)
+        coVerify(exactly = 1) { recorder.keep(art) }
+        art.delete()
+    }
+
+    @Test fun `a failed tag pass still saves the song and keeps its cover, marked not done`() = runTest {
+        val (subject, _) = keepingCovers()
+        val art = File.createTempFile("art", ".jpg")
+        coEvery { albumArtCache.resolveArt(any()) } returns art
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } throws java.io.IOException("ffmpeg exited 1")
+        committing()
+
+        val result = subject.finalizeFile(File.createTempFile("src", ".opus"), stubTrack(), AudioFormat(codec = "opus", bitrateKbps = 0))
+
+        result as TrackFinalizer.FinalizeResult.Success
+        assertEquals(false, result.tagged)
+        assertEquals("/files/downloaded_art/art_${art.name}", result.keptArtPath)
+        art.delete()
+    }
+
+    @Test fun `the cover address the caller hands in is the one fetched`() = runTest {
+        val (subject, _) = keepingCovers()
+        var asked: Track? = null
+        coEvery { albumArtCache.resolveArt(any()) } answers { asked = firstArg(); null }
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } answers {
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
+        }
+        committing()
+
+        val result = subject.finalizeFile(
+            File.createTempFile("src", ".opus"),
+            stubTrack().copy(albumArtUrl = "https://catalog/cover.jpg"),
+            AudioFormat(codec = "opus", bitrateKbps = 0),
+        )
+
+        assertEquals("https://catalog/cover.jpg", asked?.albumArtUrl)
+        assertNull("no cover: nothing kept", (result as TrackFinalizer.FinalizeResult.Success).keptArtPath)
+    }
+
+    // ---- a download from a trusted catalog: the catalog's tags and cover in the file, the row's words for the path ----
+
+    private val tidal = com.stash.data.download.files.CatalogFileTags(
+        "tidal",
+        com.stash.core.model.CatalogDetails("Song (Remastered 2011)", "Artist", "The Album", "https://catalog/cover.jpg"),
+    )
+
+    private val youTubeRow = Track(
+        id = 5L, title = "Artist - Song (Official Video)", artist = "ArtistVEVO", album = "",
+        albumArtUrl = "https://i.ytimg.com/vi/abc/maxresdefault.jpg",
+    )
+
+    @Test fun `a catalog download embeds and keeps the catalog's cover, not the row's video frame`() = runTest {
+        val (subject, _) = keepingCovers()
+        val frame = File.createTempFile("frame", ".jpg").apply { writeBytes(byteArrayOf(1)) }
+        val cover = File.createTempFile("cover", ".jpg").apply { writeBytes(byteArrayOf(2)) }
+        val asked = mutableListOf<String?>()
+        coEvery { albumArtCache.resolveArt(any()) } answers {
+            val url = firstArg<Track>().albumArtUrl
+            asked += url
+            if (url == "https://catalog/cover.jpg") cover else frame
+        }
+        var embeddedArt: File? = SENTINEL
+        var tags: com.stash.data.download.files.CatalogFileTags? = null
+        var tagged: Track? = null
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any(), any()) } answers {
+            tagged = secondArg()
+            embeddedArt = thirdArg()
+            tags = arg(4)
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
+        }
+        val filedAs = mutableListOf<String?>()
+        coEvery { fileOrganizer.commitDownload(any(), any(), any(), any(), any(), any()) } answers {
+            filedAs += listOf(secondArg<String>(), thirdArg<String?>(), arg<String>(3))
+            FileOrganizer.CommittedTrack("/library/ArtistVEVO/x.flac", 100)
+        }
+        coEvery { audioExtractor.extract(any()) } returns null
+
+        val result = subject.finalizeFile(
+            File.createTempFile("src", ".flac"), youTubeRow,
+            AudioFormat(codec = "flac", bitrateKbps = 0, bitsPerSample = 16, sampleRateHz = 44100),
+            catalog = tidal,
+        )
+
+        // Only the catalog's cover is fetched: the video frame never reaches the file or the kept copy.
+        assertEquals(listOf<String?>("https://catalog/cover.jpg"), asked)
+        assertSame(cover, embeddedArt)
+        assertEquals("/files/downloaded_art/art_${cover.name}", (result as TrackFinalizer.FinalizeResult.Success).keptArtPath)
+        // The embedder is given the catalog's tags to write, beside the row.
+        assertEquals(tidal, tags)
+        assertEquals(youTubeRow, tagged)
+        // The file is filed under the row's own words: its path does not move, and the row is not renamed.
+        assertEquals(listOf<String?>("ArtistVEVO", null, "Artist - Song (Official Video)"), filedAs)
+        frame.delete(); cover.delete()
+    }
+
+    @Test fun `a catalog cover that can't be fetched leaves the row's cover for the file`() = runTest {
+        val (subject, _) = keepingCovers()
+        val rowArt = File.createTempFile("row", ".jpg").apply { writeBytes(byteArrayOf(1)) }
+        val asked = mutableListOf<String?>()
+        coEvery { albumArtCache.resolveArt(any()) } answers {
+            val url = firstArg<Track>().albumArtUrl
+            asked += url
+            rowArt.takeIf { url == youTubeRow.albumArtUrl }
+        }
+        var embeddedArt: File? = SENTINEL
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any(), any()) } answers {
+            embeddedArt = thirdArg()
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
+        }
+        committing()
+
+        subject.finalizeFile(File.createTempFile("src", ".flac"), youTubeRow, AudioFormat(codec = "flac", bitrateKbps = 0), catalog = tidal)
+
+        assertEquals(listOf<String?>("https://catalog/cover.jpg", youTubeRow.albumArtUrl), asked)
+        assertSame(rowArt, embeddedArt)
+        rowArt.delete()
+    }
+
+    @Test fun `a catalog with no cover tags the file and keeps the row's cover`() = runTest {
+        val (subject, _) = keepingCovers()
+        val rowArt = File.createTempFile("row", ".jpg").apply { writeBytes(byteArrayOf(1)) }
+        val asked = mutableListOf<String?>()
+        coEvery { albumArtCache.resolveArt(any()) } answers { asked += firstArg<Track>().albumArtUrl; rowArt }
+        var tags: com.stash.data.download.files.CatalogFileTags? = null
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any(), any()) } answers {
+            tags = arg(4)
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
+        }
+        committing()
+        val noCover = tidal.copy(details = tidal.details.copy(coverArtUrl = null))
+
+        subject.finalizeFile(File.createTempFile("src", ".flac"), youTubeRow, AudioFormat(codec = "flac", bitrateKbps = 0), catalog = noCover)
+
+        assertEquals(listOf<String?>(youTubeRow.albumArtUrl), asked)
+        assertEquals(noCover, tags)
+        rowArt.delete()
+    }
+
+    @Test fun `a download with no catalog is tagged from its row, as before`() = runTest {
+        val (subject, _) = keepingCovers()
+        var tags: com.stash.data.download.files.CatalogFileTags? = tidal
+        coEvery { albumArtCache.resolveArt(any()) } returns null
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any(), any()) } answers {
+            tags = arg(4)
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
+        }
+        committing()
+
+        subject.finalizeFile(File.createTempFile("src", ".opus"), youTubeRow, AudioFormat(codec = "opus", bitrateKbps = 0))
+
+        assertNull(tags)
+    }
 }

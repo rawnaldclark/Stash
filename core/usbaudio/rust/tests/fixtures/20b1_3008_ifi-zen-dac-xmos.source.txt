@@ -1,0 +1,9 @@
+Page URL:      https://github.com/raspberrypi/linux/issues/6864#issuecomment-2901761235
+Downloaded:    gh api repos/raspberrypi/linux/issues/comments/2901761235 --jq .body
+               (= https://api.github.com/repos/raspberrypi/linux/issues/comments/2901761235, field "body")
+Fetched:       2026-12-21
+Posted by:     GitHub user "pelwell", 2025-05-22T15:55:31Z (reply "Yes. Mine says:" in an issue about USB audio crackle on a Raspberry Pi)
+Device name:   lsusb: "ID 20b1:3008 XMOS Ltd iFi (by AMR) HD USB Audio" (the iFi Zen DAC's USB id)
+Command shown: none shown (plain lsusb -v text in a code fence)
+Cut:           lines 4-688 of the comment body (Bus line .. Device Status); no line-ending change needed.
+Licence:       none stated for issue comments (repository licence reported by GitHub as NOASSERTION; GitHub ToS applies)

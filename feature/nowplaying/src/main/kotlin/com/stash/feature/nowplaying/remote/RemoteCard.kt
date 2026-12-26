@@ -36,7 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -205,7 +205,7 @@ private fun MiniRemote(card: RemoteCard, onOpen: () -> Unit, onPlayPause: () -> 
 @Composable
 private fun RemoteSheet(card: RemoteCard, viewModel: RemoteViewModel, onDismiss: () -> Unit) {
     val extended = StashTheme.extendedColors
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = extended.elevatedSurface,

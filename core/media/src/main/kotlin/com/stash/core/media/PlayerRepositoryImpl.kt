@@ -25,6 +25,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
 import com.stash.core.media.service.StashPlaybackService
 import com.stash.core.media.streaming.ConnectivityMonitor
+import com.stash.core.media.streaming.PlayingAs
 import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrl
 import com.stash.core.media.streaming.StreamUrlCache
@@ -146,6 +147,12 @@ class PlayerRepositoryImpl @Inject constructor(
     private val computer: com.stash.core.media.computer.ComputerRemote? = null,
     // The Start a radio sheet's request holder. Null in hand-built tests (a request goes nowhere).
     private val radioSheet: com.stash.core.media.radio.RadioSheet? = null,
+    // "Start radio right away" (Settings > Playback). Off in hand-built tests: a radio button opens the sheet.
+    private val radioStartPreference: com.stash.core.data.prefs.RadioStartPreference =
+        com.stash.core.data.prefs.RadioStartPreference.Off,
+    // The phone's Tidal app plays the songs that stream, when that is set up: this phone looks none of those up itself.
+    // Null in hand-built tests (never set up).
+    private val tidalApp: com.stash.core.media.tidal.TidalApp? = null,
 ) : PlayerRepository {
 
     /**
@@ -1335,6 +1342,7 @@ class PlayerRepositoryImpl @Inject constructor(
         }
         val nextLocalPath = next.filePath
         val hasRecordedDownload = next.isDownloaded && !nextLocalPath.isNullOrBlank()
+        if (!hasRecordedDownload && tidalApp?.wantsStream(nextId.toString(), next.source, next.soundCloudId) == true) return
         val knownTooSmall = next.fileSizeBytes in 1 until StashConstants.MIN_PLAYABLE_LOCAL_BYTES
         if (hasRecordedDownload && !knownTooSmall) {
             // Full-library startup intentionally validates only the selected
@@ -1678,9 +1686,10 @@ class PlayerRepositoryImpl @Inject constructor(
                 ?: stashResolveUri(
                     trackId = trackId,
                     youtubeId = extras?.getString(EXTRA_TRACK_YOUTUBE_ID),
-                    title = item.mediaMetadata.title?.toString(),
-                    artist = item.mediaMetadata.artist?.toString(),
-                    album = item.mediaMetadata.albumTitle?.toString(),
+                    // The row's own words, not a catalog's the slot may be showing: they are what the song is found by.
+                    title = PlayingAs.rowTitle(item.mediaMetadata)?.toString(),
+                    artist = PlayingAs.rowArtist(item.mediaMetadata)?.toString(),
+                    album = PlayingAs.rowAlbum(item.mediaMetadata)?.toString(),
                     durationMs = extras?.getLong(EXTRA_TRACK_DURATION_MS, 0L) ?: 0L,
                 )
         }
@@ -1790,8 +1799,8 @@ class PlayerRepositoryImpl @Inject constructor(
         val entity = (
             trackDao.getById(trackId) ?: TrackEntity(
                 id = trackId,
-                title = picked.mediaMetadata.title?.toString().orEmpty(),
-                artist = picked.mediaMetadata.artist?.toString().orEmpty(),
+                title = PlayingAs.rowTitle(picked.mediaMetadata)?.toString().orEmpty(),
+                artist = PlayingAs.rowArtist(picked.mediaMetadata)?.toString().orEmpty(),
                 durationMs = extras?.getLong(EXTRA_TRACK_DURATION_MS, 0L) ?: 0L,
             )
             ).copy(youtubeId = videoId)
@@ -1924,7 +1933,10 @@ class PlayerRepositoryImpl @Inject constructor(
             // must not stay with a file, which would then be read as a manifest (review-888 M1).
             item.playedFrom(Uri.parse(resolved.url), refreshedMeta.build(), mimeTypeOf(resolved))
         }
-        replaceMediaItemKeepingShuffle(controller, timelineIndex, refreshed)
+        // What the slot shows while this stream plays, by the rule the service keeps (PlayingAsKeeper): written with
+        // the URL, so the next song starts showing the catalog's own words and the service has nothing to correct.
+        val shown = PlayingAs.showing(refreshed, com.stash.core.media.streaming.Heard.of(resolved)) ?: refreshed
+        replaceMediaItemKeepingShuffle(controller, timelineIndex, shown)
         return true
     }
 
@@ -2110,7 +2122,25 @@ class PlayerRepositoryImpl @Inject constructor(
         return RadioStartResult.Started
     }
 
+    /**
+     * Every radio button's press ([requestRadio]): the sheet, or with "Start radio right away" on, the station at once.
+     * A station that didn't start says why in a toast, in the same words the sheet uses.
+     */
+    private val oneTapRadio = com.stash.core.media.radio.OneTapRadio(
+        scope = scope,
+        atOnce = { radioStartPreference.atOnce.first() },
+        openSheet = { from, keepCurrent -> radioSheet?.open(from, keepCurrent) },
+        start = { seed, keepCurrent -> startRadio(seed, keepCurrent) },
+        tell = { result -> RadioStarter.failureMessage(result)?.let { _userMessages.tryEmit(context.getString(it)) } },
+    )
+
+    override val radioStarting: StateFlow<Boolean> get() = oneTapRadio.starting
+
     override fun requestRadio(from: com.stash.core.media.radio.RadioPick, keepCurrent: Boolean) {
+        oneTapRadio.press(from, keepCurrent)
+    }
+
+    override fun openRadioSheet(from: com.stash.core.media.radio.RadioPick, keepCurrent: Boolean) {
         radioSheet?.open(from, keepCurrent)
     }
 
@@ -2220,7 +2250,12 @@ class PlayerRepositoryImpl @Inject constructor(
         }
         for (i in 0 until controller.mediaItemCount) {
             val item = controller.getMediaItemAt(i)
-            note(item.queueTrackId(), item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString().orEmpty())
+            // The row's words: a song showing its catalog's title is still the song its row names.
+            note(
+                item.queueTrackId(),
+                PlayingAs.rowTitle(item.mediaMetadata)?.toString().orEmpty(),
+                PlayingAs.rowArtist(item.mediaMetadata)?.toString().orEmpty(),
+            )
         }
         currentQueueTracks.forEach { note(it.id, it.title, it.artist) }
         queueWindow?.let { window -> for (p in 0 until window.total) ids += window.idAtPosition(p) }
@@ -3910,6 +3945,10 @@ class PlayerRepositoryImpl @Inject constructor(
         if (connectivity.isCellular() && !streamingPreference.streamOnCellular.first()) {
             return StreamRoutingResult.CellularRefused
         }
+        // The Tidal app plays it, found by its words: the placeholder resolves only if Tidal hasn't got the song.
+        if (tidalApp?.wantsStream(track.id.toString(), track.source, track.soundCloudId) == true) {
+            return StreamRoutingResult.Item(track.toDomain().toStreamPlaceholderMediaItem())
+        }
         // A cloud song plays from the user's own cloud through its stash-cloud:// address.
         if (track.source == com.stash.core.model.MusicSource.CLOUD) {
             return StreamRoutingResult.Item(track.toDomain().toStreamPlaceholderMediaItem())
@@ -3970,6 +4009,9 @@ class PlayerRepositoryImpl @Inject constructor(
         }
 
         return StreamRoutingResult.Item(
+            // Built showing what its stream is from the start (a catalog's own title, artist, album
+            // and cover: [PlayingAs]), so a tapped song never shows its row first. The playback
+            // service keeps every slot the same way; this is that rule, applied one step early.
             MediaItem.Builder()
                 .setMediaId(track.id.toString())
                 // A cloud copy plays through the placeholder, whose source falls back to the stream
@@ -4012,10 +4054,12 @@ class PlayerRepositoryImpl @Inject constructor(
                             if (stream.isDash) putBoolean(EXTRA_STREAM_DASH, true)
                             stream.songMs?.let { putLong(EXTRA_STREAM_SONG_MS, it) }
                             if (stream.origin == "soundcloud") putBoolean(EXTRA_SOUNDCLOUD_PREVIEW, stream.isPreview)
+                            PlayingAs.stampOnto(this, stream)
                         })
                         .build()
                 )
                 .build()
+                .let { built -> PlayingAs.showing(built, com.stash.core.media.streaming.Heard.of(stream)) ?: built }
         )
     }
 
@@ -4909,6 +4953,15 @@ class PlayerRepositoryImpl @Inject constructor(
         scheme == "http" || scheme == "https" || streamOrigin != null
 
     /**
+     * The song and stream last stamped (track id and the stream's URL). Guards the stamp against
+     * re-firing on every state refresh — see the note inside [maybeStampCurrentItemQuality] about
+     * the read-back never showing the write. Per stream, not per song: a song resolved again
+     * while it plays (a busy fallback that stalled, then the lossless answer) gets the second
+     * stream's cover and details too.
+     */
+    @Volatile private var lastStampedStream: String? = null
+
+    /**
      * Stamps the CURRENTLY-PLAYING item's metadata with the stream-quality
      * extras from [streamUrlCache] once a resolve has cached them. Full-
      * timeline placeholders enter the timeline WITHOUT codec/bit-depth/origin
@@ -4917,25 +4970,24 @@ class PlayerRepositoryImpl @Inject constructor(
      * without this, Now Playing shows the "opus" fallback and no streaming
      * indicator for the playing track. Metadata-only replace with the URI left
      * untouched, which Media3 applies in place without interrupting playback.
-     * Runs on every state refresh but is O(1) and self-disarming: once the
-     * codec extra is present (or there's nothing cached to stamp) it no-ops.
+     * Runs on every state refresh but is O(1): once per stream ([lastStampedStream]),
+     * and never for an item that is a stream's own URL (it carries that stream's stamp).
      * Internal as a test seam.
      */
-    /**
-     * Last track id whose media item was stamped. Guards the artwork upgrade
-     * against re-firing on every state refresh — see the note inside
-     * [maybeStampCurrentItemQuality] about the read-back never showing the
-     * write.
-     */
-    @Volatile private var lastStampedTrackId: Long = 0L
-
     internal fun maybeStampCurrentItemQuality(controller: MediaController) {
         val item = controller.currentMediaItem ?: return
         val extras = item.mediaMetadata.extras ?: run {
             Log.d(STAMP_TAG, "skip: current item has no extras")
             return
         }
-        if (extras.getString(EXTRA_STREAM_CODEC) != null) return // already stamped
+        // An item that IS a stream's URL carries that stream's own stamp ([com.stash.core.media.streaming.StreamStamp]);
+        // the cache may name a newer link than the one it plays. A placeholder plays what its source opened last, which
+        // the cache holds: it is stamped again for a second stream ([lastStampedStream]).
+        val isPlaceholder = item.localConfiguration?.uri?.scheme == com.stash.core.media.streaming.STASH_RESOLVE_SCHEME
+        if (extras.getString(EXTRA_STREAM_CODEC) != null && !isPlaceholder) return // already stamped
+        // A song playing from its file is not the stream a link in the cache may still name: its
+        // quality is the file's, and what it shows is its row's or its own tags'.
+        if (item.localConfiguration?.uri?.scheme in listOf("file", "content")) return
         // Sentinel 0 = absent. Radio/search-synthetic ids are videoId.hashCode(),
         // which is frequently NEGATIVE — the old `<= 0L` guard skipped the stamp
         // for those, so the badge stayed "opus" and the art stayed the low-res
@@ -4953,11 +5005,10 @@ class PlayerRepositoryImpl @Inject constructor(
         // track in 45 s**, each an IPC that fires onTimelineChanged and
         // re-enters updateState — a feedback loop, not a no-op.
         //
-        // Remember the id instead, so the artwork upgrade below (which DOES
-        // stick, because #336 persists it to Room) runs once per track rather
-        // than on every 250 ms position tick. The badge no longer depends on
+        // Remember the song and its stream instead, so the artwork upgrade below
+        // (which DOES stick, because #336 persists it to Room) runs once per stream
+        // rather than on every 250 ms position tick. The badge no longer depends on
         // this landing at all — see [withLiveStreamQuality].
-        if (trackId == lastStampedTrackId) return
         // Every exit here used to be silent, which is why "Now Playing shows the
         // Room default instead of what actually streamed" was undiagnosable from
         // a log: the badge looked plausible and nothing said the stamp had been
@@ -4967,9 +5018,13 @@ class PlayerRepositoryImpl @Inject constructor(
             // track this is the bug signature: the resolve populated the cache
             // (LazyResolvingDataSource line ~140) but no player event re-ran
             // updateState afterwards, so the badge keeps the Room default.
-            Log.d(STAMP_TAG, "skip: nothing cached for track $trackId (downloaded, or resolve hasn't landed yet)")
+            if (lastStampedStream?.startsWith("$trackId|") != true) {
+                Log.d(STAMP_TAG, "skip: nothing cached for track $trackId (downloaded, or resolve hasn't landed yet)")
+            }
             return
         }
+        val stampKey = "$trackId|${stream.url}"
+        if (stampKey == lastStampedStream) return
         if (stream.codec == null && stream.origin == null && stream.coverArtUrl == null) {
             Log.d(STAMP_TAG, "skip: cached stream for $trackId carries no codec/origin/art")
             return
@@ -4983,29 +5038,22 @@ class PlayerRepositoryImpl @Inject constructor(
             stream.origin?.let { putString(EXTRA_STREAM_ORIGIN, it) }
             if (stream.origin == "soundcloud") putBoolean(EXTRA_SOUNDCLOUD_PREVIEW, stream.isPreview)
         }
-        // Upgrade the artwork to the source's square cover (e.g. the high-res
-        // Qobuz cover) when the current art is a blank/low-res YouTube video
-        // thumbnail — those are letterboxed/soft; the resolved cover is square.
-        val currentArt = item.mediaMetadata.artworkUri?.toString()
-        val betterArt = stream.coverArtUrl?.takeIf {
-            it != currentArt &&
-                (currentArt.isNullOrBlank() ||
-                    com.stash.core.common.ArtUrlUpgrader.isYouTubeVideoThumbnail(currentArt))
-        }
-        val metaBuilder = item.mediaMetadata.buildUpon().setExtras(newExtras)
-        betterArt?.let { art ->
-            metaBuilder.setArtworkUri(Uri.parse(art))
-            // #336: persist the upgrade — this stamp used to die with the
-            // session, so Library/queue/playlist rows kept the video
-            // thumbnail forever on queue-driven playback (mixes resolve via
-            // prefetch/LazyResolvingDataSource, which never hit routeStream's
-            // on-stream art swap).
-            persistArtUpgradeAsync(trackId, art)
-        }
-        val stamped = item.buildUpon()
-            .setMediaMetadata(metaBuilder.build())
+        // #336: persist the source's square cover (e.g. the high-res Qobuz cover) to the
+        // row when the row's is blank or a YouTube video thumbnail (the write checks the row
+        // itself): Library, queue and playlist rows otherwise kept the video thumbnail forever
+        // on queue-driven playback (mixes resolve via prefetch/LazyResolvingDataSource, which
+        // never hit routeStream's on-stream art swap).
+        stream.coverArtUrl?.takeIf { it.isNotBlank() }?.let { persistArtUpgradeAsync(trackId, it) }
+        // What the item shows is the playback service's to keep
+        // ([com.stash.core.media.streaming.PlayingAsKeeper]: the catalog's own title, artist,
+        // album and cover while a catalog's audio plays, and the source's cover over a blank or
+        // video-frame one). The same rule is applied here, so this write and the service's agree
+        // and neither undoes the other.
+        val withExtras = item.buildUpon()
+            .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(newExtras).build())
             .build()
-        lastStampedTrackId = trackId
+        val stamped = PlayingAs.showing(withExtras, com.stash.core.media.streaming.Heard.of(stream)) ?: withExtras
+        lastStampedStream = stampKey
         controller.replaceMediaItem(controller.currentMediaItemIndex, stamped)
     }
 
@@ -5556,10 +5604,14 @@ class PlayerRepositoryImpl @Inject constructor(
 
         return Track(
             id = trackId,
-            title = meta.title?.toString() ?: "",
-            artist = meta.artist?.toString() ?: "",
-            album = meta.albumTitle?.toString() ?: "",
+            // The row's own words, whatever the item shows: they name the song for a like, a share,
+            // a scrobble, a radio seed, a search for another version. What it shows while a catalog's
+            // audio plays rides beside them ([Track.playingAs]) for the screens that draw the song.
+            title = PlayingAs.rowTitle(meta)?.toString() ?: "",
+            artist = PlayingAs.rowArtist(meta)?.toString() ?: "",
+            album = PlayingAs.rowAlbum(meta)?.toString() ?: "",
             albumArtUrl = meta.artworkUri?.toString(),
+            playingAs = PlayingAs.shownOver(meta),
             durationMs = extras?.getLong(EXTRA_TRACK_DURATION_MS, 0L) ?: 0L,
             // For non-library tracks (id=0L), the mediaId is the YouTube
             // videoId. For streaming-engine tracks (synthetic non-zero id),
@@ -5705,16 +5757,20 @@ private const val MAX_ORIGINAL_VERSIONS = 16
  * stamped with [stream]'s format; the stamps of the stream it replaces go.
  */
 internal fun otherVersionItem(current: MediaItem, original: MediaItem, stream: StreamUrl, videoId: String): MediaItem {
-    val extras = Bundle(current.mediaMetadata.extras ?: Bundle()).apply {
+    // Both as their row: a catalog's title and cover the slot was showing belong to the stream it
+    // played, not to the video picked instead (the service shows what the new stream is).
+    val slot = PlayingAs.showingRow(current)
+    val song = PlayingAs.showingRow(original)
+    val extras = Bundle(slot.mediaMetadata.extras ?: Bundle()).apply {
         com.stash.core.media.streaming.StreamStamp.KEYS.forEach(::remove)
         remove(EXTRA_SOUNDCLOUD_PREVIEW) // the replaced stream's word too: a YouTube version is never a preview
-        val songVideo = original.mediaMetadata.extras?.getString(EXTRA_TRACK_YOUTUBE_ID)
+        val songVideo = song.mediaMetadata.extras?.getString(EXTRA_TRACK_YOUTUBE_ID)
         if (songVideo != null) putString(EXTRA_TRACK_YOUTUBE_ID, songVideo) else remove(EXTRA_TRACK_YOUTUBE_ID)
         putString(EXTRA_OTHER_VERSION, videoId)
     }
-    return current.playedFrom(
+    return slot.playedFrom(
         Uri.parse(stream.url),
-        original.mediaMetadata.buildUpon()
+        song.mediaMetadata.buildUpon()
             .setExtras(com.stash.core.media.streaming.StreamStamp.onto(extras, stream))
             .build(),
         mimeTypeOf(stream),

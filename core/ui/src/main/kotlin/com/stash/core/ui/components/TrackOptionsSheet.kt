@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Public
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,6 +44,8 @@ import coil3.compose.AsyncImage
 import com.stash.core.model.Track
 import com.stash.core.model.isScannedSong
 import com.stash.core.model.community.PostTarget
+import com.stash.core.model.toPageQuery
+import com.stash.core.ui.R
 import com.stash.core.ui.theme.StashTheme
 
 /**
@@ -61,6 +65,10 @@ import com.stash.core.ui.theme.StashTheme
  * @param onAddToQueue        Appends the track to the end of the queue. Null hides.
  * @param onStartRadio        Starts a song radio seeded from this track. Null hides.
  * @param onShare             Opens the share-links sheet. Null hides.
+ * @param onViewAlbum         Opens the song's album page. Null hides, and so does a song with no album to find
+ *                            ([MusicPageLinks.showAlbum]); pass null on that album's own page.
+ * @param onViewArtist        Opens the song's artist page. Null hides, and so does a song with no artist
+ *                            ([MusicPageLinks.showArtist]); on an artist's page pass it only for another act's songs.
  * @param onDownload          Queue this streaming-only track for download. Null hides.
  * @param onRemoveDownload    Remove the on-disk file but keep the row (track
  *                            stays streamable). Null hides.
@@ -78,6 +86,7 @@ fun TrackOptionsSheet(
     onStartRadio: ((Track) -> Unit)? = null,
     onShare: ((Track) -> Unit)? = null,
     onViewAlbum: ((Track) -> Unit)? = null,
+    onViewArtist: ((Track) -> Unit)? = null,
     onDownload: ((Track) -> Unit)? = null,
     onRemoveDownload: ((Track) -> Unit)? = null,
     onDelete: ((Track) -> Unit)? = null,
@@ -231,12 +240,20 @@ fun TrackOptionsSheet(
         // -- Save to Google Drive (only while Drive is connected, only for downloads) --
         SaveToCloudOption(track, onDismiss)
 
-        // -- View Album option --
-        if (onViewAlbum != null) {
+        // -- View Album / View Artist: only when there is one to open (no row that can only say it can't) --
+        val page = track.toPageQuery()
+        if (onViewAlbum != null && MusicPageLinks.showAlbum(page, looksUp = LocalMusicPages.current?.looksUp == true)) {
             SheetOptionRow(
                 icon = Icons.Default.Album,
-                label = "View Album",
+                label = stringResource(R.string.track_options_view_album),
                 onClick = { onViewAlbum(track) },
+            )
+        }
+        if (onViewArtist != null && MusicPageLinks.showArtist(page)) {
+            SheetOptionRow(
+                icon = Icons.Default.Person,
+                label = stringResource(R.string.track_options_view_artist),
+                onClick = { onViewArtist(track) },
             )
         }
 

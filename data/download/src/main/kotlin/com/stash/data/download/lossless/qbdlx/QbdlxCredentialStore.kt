@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.stash.core.auth.crypto.LoginSeal
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -54,6 +55,8 @@ private val Context.qbdlxCredentialsDataStore: DataStore<Preferences> by prefere
  *    own (app_id, app_secret), because a Qobuz token signed with a mismatched
  *    secret silently downgrades to a 30-second preview.
  *
+ * The token, its secret and the email are sealed ([LoginSeal]).
+ *
  * Also carries the one-shot migration for a token pasted back when the pool
  * still shipped — see [migratePastedToken].
  */
@@ -61,6 +64,7 @@ private val Context.qbdlxCredentialsDataStore: DataStore<Preferences> by prefere
 class QbdlxCredentialStore @Inject constructor(
     @ApplicationContext private val context: Context,
     private val webCreds: QobuzWebCredentials,
+    private val seal: LoginSeal,
 ) : QbdlxSigningResolver {
 
     // ── User-connected account (bring-your-own Qobuz) ───────────────────────
@@ -96,7 +100,7 @@ class QbdlxCredentialStore @Inject constructor(
 
     /** The connected account's email, for a "Connected as …" label. Null when none. */
     suspend fun connectedEmail(): String? =
-        context.qbdlxCredentialsDataStore.data.first()[loginEmailKey]?.takeIf { it.isNotBlank() }
+        seal.open(context.qbdlxCredentialsDataStore.data.first()[loginEmailKey])?.takeIf { it.isNotBlank() }
 
     /**
      * The connected account's email, or null — including for a MIGRATED pasted
@@ -110,7 +114,7 @@ class QbdlxCredentialStore @Inject constructor(
      * credential is not.
      */
     val connectedEmailFlow: Flow<String?> =
-        context.qbdlxCredentialsDataStore.data.map { p -> p[loginEmailKey]?.takeIf { it.isNotBlank() } }
+        context.qbdlxCredentialsDataStore.data.map { p -> seal.openOrNull(p[loginEmailKey])?.takeIf { it.isNotBlank() } }
             // Same reasoning as hasLogin: dedupe DataStore's re-emit on every
             // unrelated write, and fail closed so one read error cannot terminate
             // the combine this feeds for the rest of the process.
@@ -124,17 +128,21 @@ class QbdlxCredentialStore @Inject constructor(
      */
     val hasLogin: Flow<Boolean> =
         context.qbdlxCredentialsDataStore.data.map { p ->
-            val t = p[loginTokenKey]
-            val a = p[loginAppIdKey]
-            val s = p[loginAppSecretKey]
-            (!t.isNullOrBlank() && !a.isNullOrBlank() && !s.isNullOrBlank()) ||
-                !p[pastedTokenKey].isNullOrBlank()
+            (holds(p[loginTokenKey]) && !p[loginAppIdKey].isNullOrBlank() && holds(p[loginAppSecretKey])) ||
+                holds(p[pastedTokenKey])
         }
             // DataStore re-emits the whole Preferences on every unrelated write,
             // and a read error must not terminate the combine this feeds for the
             // rest of the process — fail closed instead.
             .distinctUntilChanged()
             .catch { emit(false) }
+
+    /**
+     * Whether [stored] is a login. One the Keystore won't open right now still is: [loginCredential] tries it again, and a
+     * flow that said "not connected" would keep saying it until the next write. One that can never be opened is not.
+     */
+    private fun holds(stored: String?): Boolean =
+        try { !seal.open(stored).isNullOrBlank() } catch (_: Exception) { true }
 
     /** A connected account exists and is not inside a dead-cooldown. */
     suspend fun loginLive(): Boolean = loginCredential()?.let { !isDead(it.token) } ?: false
@@ -151,8 +159,14 @@ class QbdlxCredentialStore @Inject constructor(
             // paid account until restart — every download deferred while hasLogin still
             // showed it connected. Cancellation propagates; an error leaves the load
             // armed so the next call reads again.
+            val t: String?
+            val s: String?
             val p = try {
-                readCredentials()
+                readCredentials().also {
+                    // Throws too when the Keystore is not answering: the same "read again", never "no account".
+                    t = seal.open(it[loginTokenKey])
+                    s = seal.open(it[loginAppSecretKey])
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -163,9 +177,7 @@ class QbdlxCredentialStore @Inject constructor(
             // The pool left the app; its cached tokens must leave the device too.
             purgeRetiredPoolKeys(p)
 
-            val t = p[loginTokenKey]
             val a = p[loginAppIdKey]
-            val s = p[loginAppSecretKey]
             cachedLogin = if (!t.isNullOrBlank() && !a.isNullOrBlank() && !s.isNullOrBlank())
                 QbdlxLoginCredential(t, a, s) else null
             loginLoaded = true
@@ -234,7 +246,7 @@ class QbdlxCredentialStore @Inject constructor(
         setUserCredential(pasted, creds.appId, creds.appSecret, email = null)
         // Only drop the value we actually migrated — a token pasted concurrently
         // must not be swallowed by this cleanup.
-        context.qbdlxCredentialsDataStore.edit { if (it[pastedTokenKey] == pasted) it.remove(pastedTokenKey) }
+        context.qbdlxCredentialsDataStore.edit { if (seal.openOrNull(it[pastedTokenKey]) == pasted) it.remove(pastedTokenKey) }
     }
 
     /**
@@ -248,13 +260,20 @@ class QbdlxCredentialStore @Inject constructor(
      */
     suspend fun setUserCredential(token: String, appId: String, appSecret: String, email: String?) {
         recordAlive(token)
+        val sealedToken = seal.seal(token)
+        val sealedSecret = seal.seal(appSecret)
+        val sealedEmail = email?.takeIf { it.isNotBlank() }?.let(seal::seal)
         context.qbdlxCredentialsDataStore.edit {
-            it[loginTokenKey] = token; it[loginAppIdKey] = appId; it[loginAppSecretKey] = appSecret
-            if (email.isNullOrBlank()) it.remove(loginEmailKey) else it[loginEmailKey] = email
+            it[loginTokenKey] = sealedToken; it[loginAppIdKey] = appId; it[loginAppSecretKey] = sealedSecret
+            if (sealedEmail == null) it.remove(loginEmailKey) else it[loginEmailKey] = sealedEmail
         }
         cachedLogin = QbdlxLoginCredential(token, appId, appSecret)
         loginLoaded = true
     }
+
+    /** Seals a login an older version saved readable. Once per start (StashApplication). */
+    suspend fun sealSaved() =
+        seal.sealSaved(context.qbdlxCredentialsDataStore, loginTokenKey, loginAppSecretKey, loginEmailKey, pastedTokenKey)
 
     /** Disconnect the account. Also drops any pasted token, so a disconnect sticks. */
     suspend fun clearUserCredential() {
@@ -343,7 +362,7 @@ class QbdlxCredentialStore @Inject constructor(
     // ── Legacy pasted token (migration only) ────────────────────────────────
 
     private suspend fun pastedToken(): String? =
-        context.qbdlxCredentialsDataStore.data.first()[pastedTokenKey]?.takeIf { it.isNotBlank() }
+        seal.open(context.qbdlxCredentialsDataStore.data.first()[pastedTokenKey])?.takeIf { it.isNotBlank() }
 
     /**
      * Set (or clear, with null) the legacy user-pasted token. No production caller
@@ -354,7 +373,7 @@ class QbdlxCredentialStore @Inject constructor(
         val t = token?.trim()
         if (!t.isNullOrEmpty()) recordAlive(t)
         context.qbdlxCredentialsDataStore.edit { prefs ->
-            if (t.isNullOrEmpty()) prefs.remove(pastedTokenKey) else prefs[pastedTokenKey] = t
+            if (t.isNullOrEmpty()) prefs.remove(pastedTokenKey) else prefs[pastedTokenKey] = seal.seal(t)
         }
         // This store is a process-wide singleton whose lazy login load is cached by
         // the FIRST availability/resolve check — without re-arming, that cache holds

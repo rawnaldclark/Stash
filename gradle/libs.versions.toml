@@ -21,7 +21,9 @@ okhttp = "4.12.0"
 kotlinxSerialization = "1.7.3"
 tink = "1.12.0"
 youtubedlAndroid = "0.17.2"
-workManager = "2.10.1"
+# Not below 2.10.5: until then WorkManager could stop its notification service in the moment the next job had asked for it,
+# and Android kills the whole app for that (ForegroundServiceDidNotStartInTimeException, #1109).
+workManager = "2.10.5"
 coreKtx = "1.16.0"
 appcompat = "1.7.0"
 activityCompose = "1.10.1"

@@ -1,8 +1,10 @@
 package com.stash.core.media.equalizer.dsp
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.media.equalizer.EqPlan
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.tuning.SongShift
 import org.junit.Test
 
 /** Tuning's place in the chain: first, gated on the reference, with its delay owned by the caller. */
@@ -11,21 +13,33 @@ class FloatDspChainTuningTest {
     private var hz = 440f
     private val stages = mutableListOf<FixedDelayFakeStage>()
     private fun chain(factory: PitchStageFactory = PitchStageFactory { _, ch -> FixedDelayFakeStage(ch, 4).also { stages += it } }) =
-        FloatDspChain({ EqState() }, { LoudnessState(enabled = true, currentTrackGainDb = 0f) }, { hz }, factory, { songCents })
+        FloatDspChain({ EqPlan.OFF }, { LoudnessState(enabled = false) }, { hz }, factory, song)
 
-    /** The playing song's own offset from the 440 grid; 0 is a standard recording. */
+    /** What the hold would answer for the play the next frame belongs to: 0 is a standard recording. */
     private var songCents = 0f
+    private var songSerial = 0
+    private var centsAsked = 0
+    private val song = object : SongShift {
+        override fun serial() = songSerial
+        override fun cents(): Float {
+            centsAsked++
+            return songCents
+        }
+        override fun measure() = false
+    }
 
     @Test fun `the limiter runs on retuned audio, and 440 touches nothing`() {
         // A phase vocoder can overshoot: with Tuning in, the limiter at the end of the chain holds
-        // even a hot signal (no EQ, no normalization) under full scale.
+        // even a hot signal (no EQ, no normalization) under full scale. (The look-ahead limiter of every stream
+        // that plays: limitWhileTuned, as the output provider sets it.)
         hz = 432f
-        val tuned = chain()
+        val tuned = chain().apply { limitWhileTuned = true }
         tuned.configure(44_100, 2)
         tuned.engageTuning(tuned.tuningWanted())
-        val hot = FloatArray(2_048 * 2) { 1.2f }
-        tuned.process(hot, 2_048)
-        assertThat(hot.drop(4 * 2).all { it in 0.5f..SoftLimiter.CEILING }).isTrue() // past the stage's fill-up
+        val hot = FloatArray(4_096 * 2) { 1.2f }
+        tuned.process(hot, 4_096)
+        val filled = tuned.latencyFrames * 2 // past the stage's and the look-ahead's fill-up
+        assertThat(hot.drop(filled).all { it in 0.5f..LookAheadLimiter.CEILING }).isTrue()
 
         hz = 440f
         val standard = chain()
@@ -83,38 +97,100 @@ class FloatDspChainTuningTest {
         val c = chain()
         c.configure(48_000, 2)
         c.engageTuning(true)
+        c.process(FloatArray(4), 2) // the song's offset is asked at its first frame
         assertThat(stages.single().factor.toDouble()).isWithin(1e-5).of(432.0 / 442.0)
+        assertThat(c.appliedFactor.toDouble()).isWithin(1e-5).of(432.0 / 442.0)
     }
 
-    @Test fun `the next song on the same stream, or a reading that lands, moves the factor live`() {
+    @Test fun `the song's offset is asked once, at its first frame, and never again while it plays`() {
         hz = 432f
         val c = chain()
         c.configure(48_000, 2)
         c.engageTuning(true)
-        assertThat(stages.single().factor.toDouble()).isWithin(1e-7).of(432.0 / 440.0) // no reading: a standard recording
+        assertThat(centsAsked).isEqualTo(0) // not when the stream is built: its reading may still be on its way
+        repeat(200) { c.process(FloatArray(960), 480) }
+        assertThat(centsAsked).isEqualTo(1)
 
-        songCents = -31.7667f // a song already at 432
-        c.process(FloatArray(96_000), 48_000) // a second of audio: time for the correction to ease in
-        assertThat(stages.single().factor.toDouble()).isWithin(1e-6).of(1.0)
+        songCents = 30f // whatever is learnt meanwhile
+        repeat(200) { c.process(FloatArray(960), 480) }
+        assertThat(centsAsked).isEqualTo(1)
+        assertThat(stages.single().factor.toDouble()).isWithin(1e-7).of(432.0 / 440.0)
+    }
 
-        songCents = 21.7f
-        c.process(FloatArray(96_000), 48_000)
-        assertThat(stages.single().factor.toDouble()).isWithin(1e-5).of(432.0 / 445.55)
+    @Test fun `no ratio between two songs' is ever applied - nothing glides`() {
+        hz = 432f
+        val seen = HashSet<Float>()
+        val c = chain(PitchStageFactory { _, ch ->
+            object : PitchStage by FixedDelayFakeStage(ch, 4) {
+                override fun setFactor(factor: Float) {
+                    seen += factor
+                }
+            }
+        })
+        c.configure(48_000, 2)
+        c.engageTuning(true)
+        repeat(50) { c.process(FloatArray(960), 480) }
+        songSerial = 1 // the next song joins, half a semitone away
+        songCents = 50f
+        repeat(50) { c.process(FloatArray(960), 480) }
+
+        val first = (432.0 / 440.0).toFloat()
+        val second = com.stash.core.model.TuningMath.factor(432f, 50f)
+        assertThat(seen).containsExactly(first, second)
+    }
+
+    @Test fun `the next song on the same stream gets a stage of its own, already at its ratio`() {
+        hz = 432f
+        val c = chain()
+        c.configure(48_000, 2)
+        c.engageTuning(true)
+        c.process(FloatArray(96), 48)
         assertThat(stages).hasSize(1)
+
+        songSerial = 1
+        songCents = -31.7667f // a song already at 432
+        c.process(FloatArray(96), 48)
+
+        assertThat(stages).hasSize(2)
+        assertThat(stages[0].factor.toDouble()).isWithin(1e-7).of(432.0 / 440.0) // still the last song's, playing out
+        assertThat(stages[1].factor.toDouble()).isWithin(1e-6).of(1.0)
+        assertThat(c.latencyFrames).isEqualTo(4) // the delay is the same: the position doesn't jump
+        // The first stage was fed exactly its delay in silence, no more.
+        assertThat(stages[0].processedFrames).isEqualTo(48L + 4L)
+
+        songSerial = 2 // and the song after that reuses the first stage
+        songCents = 21.7f
+        c.process(FloatArray(96), 48)
+        assertThat(stages).hasSize(2)
+        assertThat(stages[0].factor.toDouble()).isWithin(1e-5).of(432.0 / 445.55)
     }
 
-    @Test fun `a song's correction arriving mid-stream is eased in, not jumped to`() {
+    @Test fun `without a second stage to be had the one there is takes the next song's ratio at the join`() {
         hz = 432f
+        var built = 0
+        val c = chain(PitchStageFactory { _, ch -> if (built++ == 0) FixedDelayFakeStage(ch, 4).also { stages += it } else null })
+        c.configure(48_000, 2)
+        c.engageTuning(true)
+        c.process(FloatArray(96), 48)
+        songSerial = 1
+        songCents = 30f
+        c.process(FloatArray(96), 48)
+        assertThat(stages.single().factor).isEqualTo(com.stash.core.model.TuningMath.factor(432f, 30f))
+        assertThat(c.tuningEngaged).isTrue()
+    }
+
+    @Test fun `a seek empties the stage and asks again - for the same play, the hold's answer is the same`() {
+        hz = 432f
+        songCents = 12f
         val c = chain()
         c.configure(48_000, 2)
         c.engageTuning(true)
-        songCents = 30f
-
-        c.process(FloatArray(9_600), 4_800) // a tenth of a second: 6 of the 30 cents
-        assertThat(stages.single().factor.toDouble()).isWithin(1e-5).of(432.0 / 440.0 / Math.pow(2.0, 6.0 / 1200.0))
-
-        repeat(5) { c.process(FloatArray(9_600), 4_800) } // half a second more: there
-        assertThat(stages.single().factor.toDouble()).isWithin(1e-5).of(432.0 / 440.0 / Math.pow(2.0, 30.0 / 1200.0))
+        c.process(FloatArray(96), 48)
+        c.reset()
+        c.process(FloatArray(96), 48)
+        assertThat(centsAsked).isEqualTo(2)
+        assertThat(stages).hasSize(1) // a seek is not a join: no second stage
+        assertThat(stages.single().factor).isEqualTo(com.stash.core.model.TuningMath.factor(432f, 12f))
     }
 
     @Test fun `a new reference is jumped to, and takes the song's offset with it`() {

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.stash.core.data.tipjar.SupportersJsonUrl
+import com.stash.core.auth.crypto.LoginSeal
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -105,7 +106,7 @@ private val Context.supporterDataStore: DataStore<Preferences> by preferencesDat
  * simply reads as the free allowance.
  *
  * Only the owner's relays ever see [token] (`X-Stash-Entitlement`); it carries no personal data.
- * Kept in its own DataStore ([DATASTORE_FILE], no Room migration). Settings backups leave it
+ * Kept sealed ([LoginSeal]) in its own DataStore ([DATASTORE_FILE], no Room migration). Settings backups leave it
  * out (a backup file travels further than the phone; a new phone claims again by email).
  */
 @Singleton
@@ -113,13 +114,15 @@ class SupporterRepository(
     private val store: DataStore<Preferences>?,
     sharedClient: OkHttpClient,
     tipJarUrl: String,
+    private val seal: LoginSeal,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     @Inject constructor(
         @ApplicationContext context: Context,
         sharedClient: OkHttpClient,
         @SupportersJsonUrl tipJarUrl: String,
-    ) : this(context.supporterDataStore, sharedClient, tipJarUrl)
+        seal: LoginSeal,
+    ) : this(context.supporterDataStore, sharedClient, tipJarUrl, seal)
 
     /** Short timeouts: a person is waiting on the sheet, and a hung tip jar must say so. */
     private val httpClient: OkHttpClient = sharedClient.newBuilder()
@@ -192,7 +195,7 @@ class SupporterRepository(
         loaded.await()
         _token.value = t
         pass = null
-        store?.let { s -> ioCatching("write") { s.edit { it[KEY_TOKEN] = t; it.remove(KEY_PASS); it.remove(KEY_PASS_EXP) } } }
+        store?.let { s -> ioCatching("write") { val sealed = seal.seal(t); s.edit { it[KEY_TOKEN] = sealed; it.remove(KEY_PASS); it.remove(KEY_PASS_EXP) } } }
     }
 
     /** The pass in hand and when it runs out (epoch seconds). */
@@ -219,7 +222,7 @@ class SupporterRepository(
                     when {
                         r.code == 200 && given != null && exp != null -> {
                             pass = given to exp
-                            store?.let { s -> ioCatching("write") { s.edit { it[KEY_PASS] = given; it[KEY_PASS_EXP] = exp.toString() } } }
+                            store?.let { s -> ioCatching("write") { val sealed = seal.seal(given); s.edit { it[KEY_PASS] = sealed; it[KEY_PASS_EXP] = exp.toString() } } }
                             OpusPass.Ok(given)
                         }
                         r.code == 403 && error == "lapsed" -> {
@@ -283,17 +286,20 @@ class SupporterRepository(
         try {
             val stored = ioCatching("read") { s.data.first() }
             stored?.get(KEY_TOKEN)
+                ?.let { ioCatching("read") { seal.open(it) } }
                 ?.takeIf { TOKEN_SHAPE.matches(it) }
                 // A claim that finished during the read wins over the disk copy.
                 ?.let { t ->
                     if (_token.compareAndSet(null, t)) {
                         val exp = stored[KEY_PASS_EXP]?.toLongOrNull()
-                        stored[KEY_PASS]?.takeIf { TOKEN_SHAPE.matches(it) && exp != null }?.let { pass = it to exp!! }
+                        seal.openOrNull(stored[KEY_PASS])?.takeIf { TOKEN_SHAPE.matches(it) && exp != null }?.let { pass = it to exp!! }
                     }
                 }
         } finally {
             loaded.complete(Unit)
         }
+        // What an older version saved readable.
+        seal.sealSaved(s, KEY_TOKEN, KEY_PASS)
     }
 
     private inline fun <T> ioCatching(label: String, block: () -> T): T? = try {

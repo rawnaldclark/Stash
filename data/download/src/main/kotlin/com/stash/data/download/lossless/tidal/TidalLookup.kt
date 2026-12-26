@@ -20,6 +20,12 @@ data class TidalStream(
     val trackId: String? = null,
     /** "flac", or "aac" (320 kbps) only when the caller allowed AAC. */
     val codec: String = "flac",
+    /**
+     * What Tidal says the matched recording is: the match's own title (Tidal's version in it),
+     * artist and cover, and its album when this session searched for it (the cached match keeps no
+     * album). Null when the match has no title (a row cached before titles were kept).
+     */
+    val catalog: com.stash.core.model.CatalogDetails? = null,
 )
 
 /** What [TidalClient.lookup] found, sorted by what the caller should do about it. */

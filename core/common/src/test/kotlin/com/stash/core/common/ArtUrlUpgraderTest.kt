@@ -206,4 +206,51 @@ class ArtUrlUpgraderTest {
         assertEquals(ArtUrlUpgrader.upgrade(spotify), ArtUrlUpgrader.banner(spotify))
         assertEquals(null, ArtUrlUpgrader.banner(null))
     }
+
+    // ── What a sync's cover may replace (syncMayReplace) ─────────────────────
+
+    private val frame = "https://i.ytimg.com/vi/abc123/maxresdefault.jpg"
+    private val otherFrame = "https://i.ytimg.com/vi/zzz999/sddefault.jpg"
+    private val catalogCovers = listOf(
+        "https://resources.tidal.com/images/aa/bb/cc/dd/1280x1280.jpg",
+        "https://static.qobuz.com/images/covers/ab/cd/0060254788359_600.jpg",
+        "https://addon-host.example/covers/1.jpg",
+        "https://i.scdn.co/image/ab67616d0000b273abc",
+        "https://lh3.googleusercontent.com/abc=w544-h544-l90-rj",
+        "https://i1.sndcdn.com/artworks-000-t500x500.jpg",
+    )
+
+    @Test
+    fun `a sync's video thumbnail never replaces an album cover a row has`() {
+        for (stored in catalogCovers) {
+            assertEquals(stored, false, ArtUrlUpgrader.syncMayReplace(stored, frame))
+            assertEquals(stored, false, ArtUrlUpgrader.syncMayReplace(stored, otherFrame))
+        }
+    }
+
+    @Test
+    fun `a row that never had an album cover still takes its thumbnail and its updates`() {
+        assertEquals(true, ArtUrlUpgrader.syncMayReplace(null, frame))
+        assertEquals(true, ArtUrlUpgrader.syncMayReplace("", frame))
+        assertEquals(true, ArtUrlUpgrader.syncMayReplace("  ", frame))
+        assertEquals("a re-uploaded video's thumbnail", true, ArtUrlUpgrader.syncMayReplace(otherFrame, frame))
+    }
+
+    @Test
+    fun `an album cover a sync brings replaces whatever is stored, as before`() {
+        for (incoming in catalogCovers) {
+            assertEquals(incoming, true, ArtUrlUpgrader.syncMayReplace(frame, incoming))
+            assertEquals(incoming, true, ArtUrlUpgrader.syncMayReplace(null, incoming))
+            assertEquals(incoming, true, ArtUrlUpgrader.syncMayReplace("https://cdn.example/old.jpg", incoming))
+        }
+    }
+
+    @Test
+    fun `nothing and the same cover replace nothing`() {
+        assertEquals(false, ArtUrlUpgrader.syncMayReplace(frame, null))
+        assertEquals(false, ArtUrlUpgrader.syncMayReplace(frame, ""))
+        assertEquals(false, ArtUrlUpgrader.syncMayReplace(null, " "))
+        assertEquals(false, ArtUrlUpgrader.syncMayReplace(frame, frame))
+        assertEquals(false, ArtUrlUpgrader.syncMayReplace(catalogCovers[0], catalogCovers[0]))
+    }
 }

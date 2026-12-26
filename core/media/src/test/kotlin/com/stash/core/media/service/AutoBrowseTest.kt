@@ -196,6 +196,19 @@ class AutoBrowseTest {
         assertThat(row(MusicSource.BOTH, "album:qobuz_playlist:123").isSavedAlbumForAuto()).isFalse()
     }
 
+    @Test
+    fun `mixes and radios get their own tab, Your Downloads and the likes stay in Playlists`() {
+        val album = row(MusicSource.SPOTIFY, "album:spotify:FakeAlb1xxxxxxxxxxxxxx")
+        val all = PlaylistType.entries.map { playlist(it) } + album
+
+        assertThat(playlistsForAuto(all).map { it.type }).containsExactly(
+            PlaylistType.LIKED_SONGS, PlaylistType.CUSTOM, PlaylistType.DOWNLOADS_MIX, PlaylistType.STASH_LIKED,
+        )
+        assertThat(playlistsForAuto(all)).doesNotContain(album)
+        assertThat(mixesForAuto(all).map { it.type })
+            .containsExactly(PlaylistType.DAILY_MIX, PlaylistType.STASH_MIX)
+    }
+
     private fun albumRow(id: Long, sourceId: String, tracks: Int, downloaded: Int, source: MusicSource = MusicSource.SPOTIFY) =
         com.stash.core.data.db.dao.SavedAlbumRow(
             id = id, name = "Album", source = source, sourceId = sourceId, artUrl = null, dateAdded = id,

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.stash.core.auth.crypto.LoginSeal
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -30,11 +31,12 @@ private val Context.lastFmDataStore: DataStore<Preferences> by preferencesDataSt
 /**
  * DataStore-backed storage for the user's Last.fm session. Session keys
  * do not expire per Last.fm — once stored, the user stays connected
- * until they explicitly disconnect (which calls [clear]).
+ * until they explicitly disconnect (which calls [clear]). The key is sealed ([LoginSeal]).
  */
 @Singleton
 class LastFmSessionPreference @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val seal: LoginSeal,
 ) {
     private val usernameKey = stringPreferencesKey("username")
     private val sessionKeyKey = stringPreferencesKey("session_key")
@@ -43,7 +45,7 @@ class LastFmSessionPreference @Inject constructor(
 
     val session: Flow<LastFmSession?> = context.lastFmDataStore.data.map { prefs ->
         val u = prefs[usernameKey]
-        val k = prefs[sessionKeyKey]
+        val k = seal.openOrNull(prefs[sessionKeyKey])
         if (u.isNullOrBlank() || k.isNullOrBlank()) null else LastFmSession(u, k)
     }
 
@@ -59,11 +61,18 @@ class LastFmSessionPreference @Inject constructor(
     }
 
     suspend fun save(session: LastFmSession) {
+        val sealed = seal.seal(session.sessionKey)
         context.lastFmDataStore.edit {
             it[usernameKey] = session.username
-            it[sessionKeyKey] = session.sessionKey
+            it[sessionKeyKey] = sealed
         }
     }
+
+    /** Seals a session key an older version saved readable. Once per start (StashApplication). */
+    suspend fun sealSaved() = seal.sealSaved(context.lastFmDataStore, sessionKeyKey)
+
+    /** Test-only: the backing store, to seed and read what is on disk. */
+    internal val dataStoreForTest: DataStore<Preferences> get() = context.lastFmDataStore
 
     suspend fun clear() {
         // The Last.fm recap's copy of this account's scrobbles goes with the session.

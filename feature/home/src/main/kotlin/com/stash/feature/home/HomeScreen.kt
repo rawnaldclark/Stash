@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -79,7 +80,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -98,6 +99,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -111,6 +113,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.layout.aspectRatio
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.ambient.LocalThemeAccent
+import com.stash.core.ui.ambient.PaletteKind
 import com.stash.core.ui.ambient.albumGlow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
@@ -128,6 +131,7 @@ import com.stash.feature.home.shelves.HomeShelvesViewModel
 import com.stash.feature.home.shelves.ShelfAlbumSheet
 import com.stash.feature.home.shelves.ShelfSongSheet
 import com.stash.data.ytmusic.model.TrackSummary
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import com.stash.core.data.mix.MixBuildState
@@ -203,6 +207,9 @@ fun HomeScreen(
     var actionSheetMixId by remember { mutableStateOf<Long?>(null) }
     // Long-pressed Daily Discover hero → its own two-row sheet (refresh / minimize).
     var heroActionSheet by remember { mutableStateOf(false) }
+    // "Reorder cards" from either of those sheets, and how often it moved one: the pager then shows its first card.
+    var reorderCards by remember { mutableStateOf(false) }
+    var cardMoves by remember { mutableIntStateOf(0) }
     // Long-pressed "Your playlists" card → Open / Play All / Remove from Home.
     var pinnedSheetPlaylistId by remember { mutableStateOf<Long?>(null) }
     // Long-pressed "Because you like" song → the app's song sheet; "New from your artists" album → its album sheet.
@@ -219,6 +226,7 @@ fun HomeScreen(
     // Android's startup stats and the startup benchmark). Only a launch's first report counts.
     androidx.activity.compose.ReportDrawnWhen { !uiState.isLoading }
     val heroMinimized by viewModel.heroMinimized.collectAsStateWithLifecycle()
+    val heroCards = uiState.heroCards(minimized = heroMinimized)
     // Home's own streaming shelves (New from your artists, Because you like): built once a day, empty in Offline mode.
     val shelves by shelvesViewModel.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(shelvesViewModel) {
@@ -537,7 +545,9 @@ fun HomeScreen(
                 }
             }
             // Playlists saved from Opus sit with the listener's own playlists, just above them (under Daily Discover by default).
-            if (section == HomeSection.YOUR_PLAYLISTS) item(key = "section_opus") { OpusRail(onNew = { onOpenOpus(null) }, onOpen = { onOpenOpus(it) }) }
+            if (section == HomeSection.YOUR_PLAYLISTS) item(key = "section_opus") {
+                OpusRail(onNew = { onOpenOpus(null) }, onOpen = { onOpenOpus(it) }, onPlay = viewModel::playMix, onShare = onShareMix)
+            }
             when (section) {
                 // ── Discover hero pager (Daily Discover + your Stash mixes) ──
                 // A mix created from the hero's ＋ ring lands right here as an
@@ -551,10 +561,8 @@ fun HomeScreen(
                     // for the session; the mix pages keep the pager alive. Distinct
                     // from hero == null (not connected), which shows PersonalizeCard.
                     val hero = if (heroMinimized) null else uiState.hero
-                    // Daily Discover still being built: its slot holds a "Building…"
-                    // card (first page of the pager) instead of sitting empty.
-                    val heroBuilding = uiState.heroBuilding && !heroMinimized
-                    val mixPages = uiState.yourMixes
+                    // Daily Discover still being built: its slot (its page of the pager) holds
+                    // a "Building…" card instead of sitting empty.
                     when {
                         uiState.isLoading -> DiscoverHeroCard(
                             label = stringResource(R.string.home_updated_daily),
@@ -570,22 +578,25 @@ fun HomeScreen(
                             onConnect = onNavigateToSettings,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
-                        hero == null && !heroBuilding && mixPages.isEmpty() -> Unit // minimized, nothing to page
+                        heroCards.isEmpty() -> Unit // minimized, nothing to page
                         else -> {
-                            val heroPages = if (hero != null || heroBuilding) 1 else 0
-                            val pageCount = heroPages + mixPages.size
+                            val pageCount = heroCards.size
                             val pagerState = androidx.compose.foundation.pager.rememberPagerState(
                                 pageCount = { pageCount },
                             )
+                            LaunchedEffect(pagerState) {
+                                snapshotFlow { cardMoves }.drop(1).collect { pagerState.scrollToPage(0) }
+                            }
                             Column {
                                 androidx.compose.foundation.pager.HorizontalPager(
                                     state = pagerState,
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     pageSpacing = 10.dp,
                                 ) { page ->
-                                    if (page < heroPages && hero == null) {
+                                    val card = heroCards.getOrNull(page)
+                                    if (card == HeroCard.Discover && hero == null) {
                                         DailyDiscoverBuildingCard()
-                                    } else if (page < heroPages && hero != null) {
+                                    } else if (card == HeroCard.Discover && hero != null) {
                                         DiscoverHeroCard(
                                             label = stringResource(R.string.home_updated_daily),
                                             title = hero.title,
@@ -600,8 +611,8 @@ fun HomeScreen(
                                             onCreateMix = { onNavigateToMixBuilder(null) },
                                             onLongPress = { heroActionSheet = true },
                                         )
-                                    } else {
-                                        val m = mixPages[page - heroPages]
+                                    } else if (card is HeroCard.Mix) {
+                                        val m = card.mix
                                         DiscoverHeroCard(
                                             label = stringResource(R.string.home_your_mix),
                                             title = m.title,
@@ -852,7 +863,7 @@ fun HomeScreen(
             val sheetState = rememberModalBottomSheetState()
             val isStashMix = uiState.yourMixes.any { it.id == id }
             val isCustom = id in uiState.customMixPlaylistIds
-            ModalBottomSheet(
+            StashModalBottomSheet(
                 onDismissRequest = { actionSheetMixId = null },
                 sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -893,6 +904,16 @@ fun HomeScreen(
                         onClick = {
                             viewModel.refreshMix(id)
                             actionSheetMixId = null
+                        },
+                    )
+                }
+                if (isStashMix && heroCards.size > 1) {
+                    MixActionRow(
+                        icon = Icons.Default.SwapVert,
+                        label = stringResource(R.string.home_reorder_cards),
+                        onClick = {
+                            actionSheetMixId = null
+                            reorderCards = true
                         },
                     )
                 }
@@ -951,7 +972,7 @@ fun HomeScreen(
         val pinned = uiState.yourPlaylists.firstOrNull { it.id == id }
         if (pinned != null) {
             val sheetState = rememberModalBottomSheetState()
-            ModalBottomSheet(
+            StashModalBottomSheet(
                 onDismissRequest = { pinnedSheetPlaylistId = null },
                 sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -1000,12 +1021,25 @@ fun HomeScreen(
         }
     }
 
+    // ── Reorder cards (from the hero's or a mix's action sheet) ──────────
+    if (reorderCards) {
+        ReorderCardsSheet(
+            cards = heroCards,
+            discoverTitle = uiState.hero?.title ?: stringResource(R.string.home_discover_title),
+            onReorder = { keys ->
+                viewModel.setCardOrder(keys)
+                cardMoves++
+            },
+            onDismiss = { reorderCards = false },
+        )
+    }
+
     // ── Daily Discover hero action sheet (long-press the hero page) ──────
     if (heroActionSheet) {
         val hero = uiState.hero
         if (hero != null) {
             val sheetState = rememberModalBottomSheetState()
-            ModalBottomSheet(
+            StashModalBottomSheet(
                 onDismissRequest = { heroActionSheet = false },
                 sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -1034,6 +1068,16 @@ fun HomeScreen(
                         heroActionSheet = false
                     },
                 )
+                if (heroCards.size > 1) {
+                    MixActionRow(
+                        icon = Icons.Default.SwapVert,
+                        label = stringResource(R.string.home_reorder_cards),
+                        onClick = {
+                            heroActionSheet = false
+                            reorderCards = true
+                        },
+                    )
+                }
                 MixActionRow(
                     icon = Icons.Default.VisibilityOff,
                     label = stringResource(R.string.home_action_minimize),
@@ -1050,9 +1094,9 @@ fun HomeScreen(
 
 // ── Mix action-sheet row ──────────────────────────────────────────────────
 
-/** A single action row inside the Stash-mix action sheet. */
+/** A single action row inside the Stash-mix action sheet, and the Stash Bot playlists' one ([OpusRail]). */
 @Composable
-private fun MixActionRow(
+internal fun MixActionRow(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
@@ -1290,6 +1334,17 @@ private fun SupporterTicker(
 
     val ink = MaterialTheme.colorScheme.onSurface
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    // The station's lines wear the song's mood colour (owner, 2026-12-14): the theme's primary, the
+    // song's text ink already held at 4.5:1 on the theme's surfaces, which changes once per album. Not
+    // the crossfading chrome ink: the tape is one styled string and would be rebuilt every frame of
+    // the fade. Nothing playing, Album colours on Neutral (both give the brand palette) or a cover
+    // with no colour (a near-white grey there, louder than today): the muted colour, as before.
+    val accent = LocalThemeAccent.current
+    val announcementInk = if (accent.followsSong && accent.palette.kind == PaletteKind.COVER) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        dim
+    }
 
     // Supporters woven with station announcements (mission line, a nudge
     // to buy music from artists) so the wire carries variety, not just gratitude.
@@ -1301,7 +1356,7 @@ private fun SupporterTicker(
         stringResource(R.string.home_ticker_announcement_1),
         stringResource(R.string.home_ticker_announcement_2),
     )
-    val line = remember(supporters, ink, dim, builtIn, remoteAnnouncements, remoteEvery) {
+    val line = remember(supporters, ink, dim, announcementInk, builtIn, remoteAnnouncements, remoteEvery) {
         val lines = resolveTickerLines(
             remote = remoteAnnouncements,
             remoteEvery = remoteEvery,
@@ -1327,9 +1382,9 @@ private fun SupporterTicker(
                         }
                     }
                     is TickerSegment.Announcement -> {
-                        // Station voice: quiet by design — muted ink, regular
-                        // weight (names are bold, quotes italic; this murmurs).
-                        withStyle(SpanStyle(color = dim)) {
+                        // Station voice: regular weight (names are bold, quotes
+                        // italic), in the song's mood colour (see announcementInk).
+                        withStyle(SpanStyle(color = announcementInk)) {
                             append(seg.text)
                         }
                     }
@@ -1357,7 +1412,10 @@ private fun SupporterTicker(
     LaunchedEffect(tapeActive) {
         if (!tapeActive) return@LaunchedEffect
         while (true) {
+            // A step on a frame, then the loop sleeps until just before the next one is due
+            // (TAPE_STEP_WAIT_MS): about 30 steps a second, not one every frame.
             withFrameMillis { nowMs = System.currentTimeMillis() }
+            kotlinx.coroutines.delay(TAPE_STEP_WAIT_MS)
         }
     }
     val velocityPxPerSec = with(LocalDensity.current) { TickerSpeedPerSec.toPx() }

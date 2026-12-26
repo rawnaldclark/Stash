@@ -1,48 +1,57 @@
 ---
 /**
- * Now Playing, lyrics and playback, from the README's "Features › Playback",
- * checked against the app: the 5-band equalizer and its presets (EqProcessor,
- * PresetCatalog), Bass Boost and Loudness Normalization (EqualizerScreen) and
- * Crossfade (Settings › Playback). There has been no virtualizer since v0.8.0.
+ * Now Playing, lyrics and sound, from the README's "Lyrics" and "Sound", checked against the app: the ten-band
+ * equalizer with Bass and Treble (EqState, EqLooks, since v0.9.128), Loudness Normalization and Crossfade
+ * (Settings › Playback). There has been no virtualizer since v0.8.0.
+ *
+ * The title does what it says (Lyric.astro). The section is the orange of Laura Misch's "Hide To Seek",
+ * as it plays in the web player's Home (WebPlayer.astro). The phones play the same song from the album Sample The Sky,
+ * whose blue cover stands out against it.
  */
-import FeatureRow from '../FeatureRow.astro';
-
-const playback = ['5-band equalizer with presets', 'Bass boost', 'Crossfade', 'Loudness normalization'];
+import Lyric from '../Lyric.astro';
+import PhonePair from '../PhonePair.astro';
+import Equalizer from './Equalizer.astro';
 ---
 
-{/* Dark phones, between the light Library and the light Lossless rows. */}
-<FeatureRow
-  id="now-playing"
-  icon="lyrics"
-  overline="Now Playing"
-  title="Lyrics that light up word by word"
-  screens={['now-playing', 'lyrics']}
-  theme="dark"
->
-  <p>
-    Now Playing's colour wash follows the album art. Synced lyrics scroll with the song, and where
-    word-synced lyrics exist, each word lights up as it's sung.
-  </p>
-  <ul role="list" class="chips" aria-label="Playback features">
-    {playback.map((item) => <li>{item}</li>)}
-  </ul>
-</FeatureRow>
+<section class="side listening" id="now-playing" aria-labelledby="now-playing-title">
+  <div class="container">
+    <Lyric id="now-playing-title" text="Lyrics that light up word by word." class="listening-title" />
+    <div class="layout">
+      <div>
+        <p class="section-intro">
+          Now Playing takes its colours from the album cover. Synced lyrics scroll with the song, and where word-synced
+          lyrics exist, each word lights up as it's sung.
+        </p>
+        <Equalizer />
+      </div>
+      <PhonePair screens={['lyrics', 'now-playing']} theme="dark" />
+    </div>
+  </div>
+</section>
 
 <style>
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 28px;
+  .listening {
+    --fill: var(--amber);
   }
 
-  .chips li {
-    padding: 8px 14px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--glass-border-bright);
-    background: var(--glass);
-    color: var(--text);
-    font-size: 0.9375rem;
-    font-weight: 500;
+  /* The biggest line on the page. */
+  .listening :global(.listening-title) {
+    max-width: none;
+    font-size: clamp(3rem, 0.6rem + 10.4vw, 10rem);
+    line-height: 0.92;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: clamp(32px, 6vw, 96px);
+    margin-top: clamp(32px, 4vw, 60px);
+  }
+
+  @media (max-width: 900px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

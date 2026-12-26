@@ -119,6 +119,26 @@ class WebLibraryReaderTest {
         assertEquals(3, plan.likesSkipped)
     }
 
+    @Test fun `liked_on is read as sync-v1 reads likedOn, and only a like named stash (or naming nothing) becomes a Stash like`() {
+        val c = read(
+            """{"kind":"stash-web-library","v":1,"likes":[
+                {"item":{"title":"Heart","artist":"A"},"likedAt":5,"liked_on":["stash"]},
+                {"item":{"title":"Both","artist":"A"},"likedAt":5,"liked_on":["spotify","stash","spotify"]},
+                {"item":{"title":"Spotify only","artist":"A"},"likedAt":5,"liked_on":["spotify"]},
+                {"item":{"title":"Unknown service","artist":"A"},"likedAt":5,"liked_on":["tidal","Stash"]},
+                {"item":{"title":"Not an array","artist":"A"},"likedAt":5,"liked_on":"youtube"},
+                {"item":{"title":"No field","artist":"A"},"likedAt":5}]}""",
+        )
+        assertEquals(
+            listOf(listOf("stash"), listOf("stash", "spotify"), listOf("spotify"), emptyList<String>(), null, null),
+            c.likes.map { it.likedOn },
+        )
+        val plan = WebLibraryMergePlanner.plan(c, ImportSelection.ALL, empty)
+        // A song liked only on a service where the file was made never becomes a heart here; unknown counts as a Stash like.
+        assertEquals(listOf("Heart", "Both", "Not an array", "No field"), plan.likes.map { it.song.title })
+        assertEquals(2, plan.likesSkipped)
+    }
+
     @Test fun `playlists - new, merged (only the songs it lacks, occurrence by occurrence), followed or left alone`() {
         val shared = ImportedPlaylist("w2", "Robin's mix", listOf(song("X")), 1, 1, WebLibraryFile.Follow("Fw12ab34", 3))
         val known = ImportedPlaylist("w3", "Known mix", listOf(song("Y")), 1, 1, WebLibraryFile.Follow("Ab12Cd34", 1))

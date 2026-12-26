@@ -5,6 +5,7 @@ import com.stash.core.data.audio.AudioDurationExtractor
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.model.Track
 import com.stash.data.download.files.FileOrganizer
+import com.stash.data.download.files.withArtFallback
 import com.stash.data.download.lossless.AudioFormat
 import com.stash.data.download.shared.TrackFinalizer
 import com.stash.data.soundcloud.SoundCloudClient
@@ -50,9 +51,17 @@ class SoundCloudDownloads @Inject constructor(
                 ?.takeIf { it > 0L } ?: audio.durationMs
             if (!fullLength(playsMs, metadata.durationMs) || temporary!!.length() <= 0)
                 return@withContext TrackDownloadResult.Failed("Incomplete SoundCloud audio was discarded")
-            when (val saved = finalizer.finalizeFile(temporary!!, track,
+            // A row with no cover address takes SoundCloud's artwork for the file.
+            when (val saved = finalizer.finalizeFile(temporary!!, track.withArtFallback(metadata.artworkUrl),
                 AudioFormat(audio.format, audio.bitrateKbps, fileExtension = temporary!!.extension))) {
-                is TrackFinalizer.FinalizeResult.Success -> TrackDownloadResult.Success(saved.committed.filePath)
+                is TrackFinalizer.FinalizeResult.Success -> {
+                    // The cover the file was given, kept on the phone: recorded with the file.
+                    saved.keptArtPath?.let { path ->
+                        runCatching { tracks.setAlbumArtPath(track.id, path) }
+                            .onFailure { if (it is CancellationException) throw it }
+                    }
+                    TrackDownloadResult.Success(saved.committed.filePath)
+                }
                 is TrackFinalizer.FinalizeResult.Failed -> TrackDownloadResult.Failed("Could not save SoundCloud audio")
             }
         } catch (e: CancellationException) {

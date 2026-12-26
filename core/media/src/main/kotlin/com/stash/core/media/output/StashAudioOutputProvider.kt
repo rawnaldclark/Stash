@@ -42,24 +42,42 @@ class StashAudioOutputProvider(
         val attributes = config.audioAttributes.platformAudioAttributes
         // The plan and the buffer both follow the player's speed right now.
         val tier = TrackBufferSizing.tierFor(session.speed)
-        var plan = controller.prepare(config.sampleRate, channels, session, attributes)
         // Shared mixer: open the track in the source's own format. Android converts it,
         // and no conversion runs in our stage.
-        if (plan.decision is MixerDecision.Shared && plan.trackFormat != inFormat) {
-            plan = plan.withTrackFormat(inFormat)
+        fun planNow(): OutputPlan {
+            val planned = controller.prepare(config.sampleRate, channels, session, attributes)
+            return if (planned.decision is MixerDecision.Shared && planned.trackFormat != inFormat) {
+                planned.withTrackFormat(inFormat)
+            } else {
+                planned
+            }
         }
-        val inner = try {
-            super.getAudioOutput(trackConfig(config, inFormat, plan.trackFormat, channels, tier))
-        } catch (e: AudioOutputProvider.InitializationException) {
-            if (plan.trackFormat == inFormat) throw e
-            // A device that lists a bit-perfect format but won't open an
-            // AudioTrack in it: play, on the shared mixer, rather than not at all.
-            // Remembered, or the next recheck would plan the same format again
-            // and rebuild the stream into the same refusal, over and over.
-            Log.w(TAG, "AudioTrack in ${plan.trackFormat} refused; falling back to float", e)
-            controller.onTrackRefused(plan)
-            plan = plan.rejected(inFormat)
-            super.getAudioOutput(trackConfig(config, inFormat, inFormat, channels, tier))
+        var plan = planNow()
+        var refusals = 0
+        var inner: AudioOutput? = null
+        (plan.decision as? MixerDecision.Exclusive)?.let {
+            // No AudioTrack: the DAC's stream takes its place, and takes nothing from Android before it plays.
+            inner = controller.exclusiveDac.stream(it, config.audioSessionId)
+        }
+        while (inner == null) {
+            try {
+                inner = super.getAudioOutput(trackConfig(config, inFormat, plan.trackFormat, channels, tier))
+            } catch (e: AudioOutputProvider.InitializationException) {
+                if (plan.trackFormat == inFormat) throw e
+                // A device that lists a format but won't open an AudioTrack in it. Remembered, or the
+                // next recheck would plan the same format again and rebuild the stream into the same
+                // refusal, over and over. Then the next format the phone offers at this rate is tried
+                // (a DAC that won't take 32-bit may take 24 or 16), and with none left the song plays
+                // on the shared mixer rather than not at all.
+                Log.w(TAG, "AudioTrack in ${plan.trackFormat} refused", e)
+                controller.onTrackRefused(plan)
+                val next = if (++refusals < MAX_FORMATS_TRIED) planNow() else null
+                plan = if (next != null && next.decision is MixerDecision.Configure && next.key != plan.key) {
+                    next
+                } else {
+                    plan.rejected(inFormat)
+                }
+            }
         }
         return StashAudioOutput(
             inner = inner,
@@ -68,7 +86,8 @@ class StashAudioOutputProvider(
             channelCount = channels,
             streamSampleRate = config.sampleRate,
             plan = plan,
-            dsp = newDspChain(),
+            // A stream that plays: with Tuning in its path it gets the limiter for what the shift does to peaks.
+            dsp = newDspChain().also { it.limitWhileTuned = true },
             controller = controller,
             session = session,
             platformAttributes = attributes,
@@ -78,6 +97,9 @@ class StashAudioOutputProvider(
 
     private companion object {
         const val TAG = "StashAudioOutput"
+
+        /** How many formats one stream asks an AudioTrack for before it settles for the shared mixer. */
+        const val MAX_FORMATS_TRIED = 4
     }
 }
 

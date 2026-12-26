@@ -55,6 +55,7 @@ data class SearchUiState(
  * @property artist          Uploader/channel name serving as the artist.
  * @property durationSeconds Duration of the track in seconds.
  * @property thumbnailUrl    Optional album-art thumbnail URL.
+ * @property album           The album the catalog names for it, when it names one: the menu's View Album opens it.
  */
 data class SearchResultItem(
     val videoId: String,
@@ -62,4 +63,9 @@ data class SearchResultItem(
     val artist: String,
     val durationSeconds: Double,
     val thumbnailUrl: String? = null,
+    val album: String? = null,
 )
+
+/** A result as a menu's View Artist and View Album look it up. */
+internal fun SearchResultItem.toPageQuery(): com.stash.core.model.MusicPageQuery =
+    com.stash.core.model.MusicPageQuery(title = title, artist = artist, album = album.orEmpty(), videoId = videoId.ifBlank { null })

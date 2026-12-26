@@ -23,14 +23,26 @@ interface Props {
   noindex?: boolean;
   /** The home page: the footer gets a Sign out button, which the Worker keeps for signed-in visitors only. */
   signedIn?: boolean;
+  /** The colour at the top of the page, for the browser's own bar: the hero's lilac on the home page, paper on the others. */
+  themeColor?: string;
+  /** The top of the page is a dark colour, so the header goes white (the early-access pages). */
+  darkTop?: boolean;
 }
 
-const { title, description, path, noindex = false, signedIn = false } = Astro.props;
+const {
+  title,
+  description,
+  path,
+  noindex = false,
+  signedIn = false,
+  themeColor = path === '/' ? '#b792f2' : '#fbf8ff',
+  darkTop = false,
+} = Astro.props;
 const isHome = path === '/';
 const fullTitle = isHome ? title : `${title} · ${SITE.name}`;
 const canonical = new URL(path, SITE.url).href;
-// The link-preview card: public/social-preview.jpg, 1200 × 630 (the usual size for link previews).
-// If you replace it, keep og:image:width and og:image:height below in step with the file.
+// The link-preview card (SITE.socialImage), 1200 × 630, the usual size for link previews.
+// If you replace it, give it a new name (site.ts says why) and keep og:image:width and og:image:height below in step with the file.
 const socialImage = new URL(SITE.socialImage, SITE.url).href;
 ---
 
@@ -44,9 +56,11 @@ const socialImage = new URL(SITE.socialImage, SITE.url).href;
     {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
     <!-- Google Search Console ownership of stashfm.app (needed by the Stash Drive OAuth app's brand verification). Keep it. -->
     <meta name="google-site-verification" content="yRySI1co1FIPa5CVyxr1Ifj55DwAZbWNqcpd5EWhCks" />
+    <!-- Google AdSense site verification (landing page only). A plain tag: it loads no script. -->
+    {isHome && <meta name="google-adsense-account" content="ca-pub-7108641582678488" />}
 
     <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#f6f3ff" />
+    <meta name="theme-color" content={themeColor} />
 
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
@@ -75,7 +89,7 @@ const socialImage = new URL(SITE.socialImage, SITE.url).href;
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
-    <SiteHeader />
+    <SiteHeader onDark={darkTop} />
     <main id="main" tabindex="-1">
       <slot />
     </main>

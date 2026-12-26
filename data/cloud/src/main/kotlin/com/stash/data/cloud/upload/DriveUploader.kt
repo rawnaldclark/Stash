@@ -4,6 +4,7 @@ import android.util.Log
 import com.stash.core.data.db.dao.CloudDao
 import com.stash.core.data.db.entity.CloudItemEntity
 import com.stash.core.data.db.entity.CloudUploadEntity
+import com.stash.core.data.db.entity.CloudUploadOrigin
 import com.stash.core.model.MusicSource
 import com.stash.data.cloud.provider.CloudApiException
 import com.stash.data.cloud.provider.gdrive.GoogleDriveJson.FileJson
@@ -27,7 +28,7 @@ sealed interface UploadResult {
  *  2. A session saved for the same bytes (size + md5) is resumed from what Drive committed.
  *  3. Otherwise Drive is searched for a copy Stash uploaded before (this phone before a
  *     reinstall, another phone): same [UploadKeys.trackKey] tag and the same md5 → that file is
- *     reused, nothing is sent.
+ *     reused, nothing is sent. After a restore, backup needs only the tag ([savedBefore]).
  *  4. Otherwise a new resumable session is opened in Stash/<artist>/<album> ([DriveFolders]),
  *     saved on the song's row before the first byte, and the file goes up ([ResumableUpload]).
  *  5. Drive's md5 of the result is checked against the phone's; a mismatch deletes that
@@ -46,6 +47,8 @@ class DriveUploader(
     private val files: LocalAudioFiles,
     private val naming: UploadNaming,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** True once a backup was restored over this phone's library ([CloudUploadSettings.restoredAt]). */
+    private val restored: () -> Boolean = { false },
 ) {
     /** [onProgress] hears (bytes committed, total bytes) for the notification. */
     suspend fun upload(row: CloudUploadEntity, onProgress: suspend (Long, Long) -> Unit = { _, _ -> }): UploadResult {
@@ -83,7 +86,7 @@ class DriveUploader(
             }
         }
         // 3. Already in Drive?
-        val found = if (created == null) api.findByTrackKey(account, key).firstOrNull { it.md5Checksum == md5 } else null
+        val found = if (created == null) savedBefore(row, key, md5) else null
         val file: FileJson = when {
             created != null -> created
             found != null -> found.also { reused = true }
@@ -117,6 +120,25 @@ class DriveUploader(
         )
         if (!linked) Log.i(TAG, "saved, but the Drive file already belongs to another song here")
         return UploadResult.Saved(file.id, reused)
+    }
+
+    /**
+     * The copy of [row]'s song that is in its Drive already, or null: one with the very bytes.
+     *
+     * A restored library has forgotten which songs were backed up since the backup was made. A sync
+     * downloads them again, and the new file often differs in a few bytes, so backup would send every
+     * one of them a second time. After a restore it therefore takes any copy Stash made of the song,
+     * as the Drive scan does, unless that is another download's here. A save the listener asks for
+     * still sends the file they have.
+     */
+    private suspend fun savedBefore(row: CloudUploadEntity, key: String, md5: String): FileJson? {
+        val copies = api.findByTrackKey(row.accountId, key)
+        copies.firstOrNull { it.md5Checksum == md5 }?.let { return it }
+        if (row.origin != CloudUploadOrigin.BACKUP.name || !restored()) return null
+        return copies.firstOrNull { copy ->
+            val linked = dao.getItem(row.accountId, copy.id)?.takeIf { it.trackId != row.trackId }?.let { dao.getTrack(it.trackId) }
+            linked == null || linked.source == MusicSource.CLOUD
+        }
     }
 
     companion object {

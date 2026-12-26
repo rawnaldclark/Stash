@@ -30,7 +30,9 @@ class ArtistCardsTest {
         row(8L, "Future", downloaded = false),
         row(9L, "Aarne, Toxi$", downloaded = false),
         row(10L, "Toxi$", downloaded = true),
-        row(11L, "drake", downloaded = false),
+        row(11L, "drake", downloaded = false, plays = 4, lastPlayed = 7_000),
+        row(12L, "Drake", downloaded = true, plays = 2, lastPlayed = 9_000),
+        row(13L, "Future, Drake", downloaded = false, plays = 5, lastPlayed = 8_000),
     )
 
     @Test
@@ -55,10 +57,10 @@ class ArtistCardsTest {
         val download = buildArtistCards(library.pairs(streamOnly = false)).single { it.name == "Drake" }
         val streamOnly = buildArtistCards(library.pairs(streamOnly = true)).single { it.name == "Drake" }
 
-        // Download: own (1), collab (3), feature (5), album-artist credit (6).
-        assertEquals(4, download.trackCount)
-        // Stream only adds the songs that aren't downloaded: 2, 4, and the "drake" spelling (11).
-        assertEquals(7, streamOnly.trackCount)
+        // Download: own (1, 12), collab (3), feature (5), album-artist credit (6).
+        assertEquals(5, download.trackCount)
+        // Stream only adds the songs that aren't downloaded: 2, 4, 13, and the "drake" spelling (11).
+        assertEquals(9, streamOnly.trackCount)
     }
 
     @Test
@@ -81,10 +83,10 @@ class ArtistCardsTest {
                 assertEquals("${card.name}, streamOnly=$streamOnly", deleted.size, card.downloadedCount)
             }
         }
-        // Drake's delete takes his own downloaded songs (1, 3): not Future's feature (5), not the
-        // compilation (6), not a song that isn't downloaded.
+        // Drake's delete takes his own downloaded songs (1, 3, 12): not Future's feature (5), not
+        // the compilation (6), not a song that isn't downloaded.
         val drake = buildArtistCards(library.pairs(streamOnly = true)).single { it.name == "Drake" }
-        assertEquals(2, drake.downloadedCount)
+        assertEquals(3, drake.downloadedCount)
         val aarne = buildArtistCards(library.pairs(streamOnly = true)).single { it.name == "Aarne" }
         assertEquals(0, aarne.downloadedCount)
     }
@@ -126,9 +128,51 @@ class ArtistCardsTest {
         }
     }
 
+    @Test
+    fun `a card's newest song, plays and latest play come from its page's songs`() {
+        for (streamOnly in listOf(false, true)) {
+            for (card in buildArtistCards(library.pairs(streamOnly))) {
+                val page = library.page(card.name, streamOnly)
+                val label = "${card.name}, streamOnly=$streamOnly"
+                assertEquals(label, page.maxOf { it.dateAdded }, card.latestDateAdded)
+                assertEquals(label, page.sumOf { it.playCount }, card.totalPlays)
+                assertEquals(label, page.mapNotNull { it.lastPlayed }.maxOrNull(), card.lastPlayed)
+            }
+        }
+        // Drake in Stream only: the "drake" spelling (11) and a feature (13) count, as his page lists them.
+        val drake = buildArtistCards(library.pairs(streamOnly = true)).single { it.name == "Drake" }
+        assertEquals(1_300L, drake.latestDateAdded)
+        assertEquals(11, drake.totalPlays)
+        assertEquals(9_000L, drake.lastPlayed)
+        // Never played: no latest play, no plays.
+        val toxi = buildArtistCards(library.pairs(streamOnly = true)).single { it.name == "Toxi$" }
+        assertEquals(0, toxi.totalPlays)
+        assertNull(toxi.lastPlayed)
+    }
+
+    @Test
+    fun `pairs that differ only in plays are the same cards apart from plays`() {
+        val before = library.pairs(streamOnly = true)
+        val afterListen = before.map { if (it.artist == "Drake") it.copy(totalPlays = it.totalPlays + 1, lastPlayed = 99_000) else it }
+        val newSong = before.map { if (it.artist == "Drake") it.copy(trackCount = it.trackCount + 1, latestDateAdded = 99_000) else it }
+
+        assertTrue(samePairsApartFromPlays(before, afterListen))
+        assertTrue(!samePairsApartFromPlays(before, newSong))
+        assertTrue(!samePairsApartFromPlays(before, before.drop(1)))
+        assertTrue(!samePairsApartFromPlays(before, before.reversed()))
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────
 
-    private fun row(id: Long, artist: String, albumArtist: String = "", downloaded: Boolean) =
+    /** Song [id] was added at id * 100; it was played [plays] times, last at [lastPlayed]. */
+    private fun row(
+        id: Long,
+        artist: String,
+        albumArtist: String = "",
+        downloaded: Boolean,
+        plays: Int = 0,
+        lastPlayed: Long? = null,
+    ) =
         Track(
             id = id,
             title = "Song $id",
@@ -137,6 +181,9 @@ class ArtistCardsTest {
             durationMs = id * 1_000,
             isDownloaded = downloaded,
             filePath = if (downloaded) "/music/$id.flac" else null,
+            dateAdded = id * 100,
+            playCount = plays,
+            lastPlayed = lastPlayed,
         )
 
     private class LibraryRows(vararg val rows: Track) {
@@ -152,6 +199,9 @@ class ArtistCardsTest {
                         artUrl = null,
                         albumArtist = key.second,
                         downloadedCount = group.count { it.isDownloaded },
+                        latestDateAdded = group.maxOf { it.dateAdded },
+                        totalPlays = group.sumOf { it.playCount },
+                        lastPlayed = group.mapNotNull { it.lastPlayed }.maxOrNull(),
                     )
                 }
 

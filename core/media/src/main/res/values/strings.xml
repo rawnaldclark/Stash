@@ -10,6 +10,8 @@
     <string name="shuffle_play">Shuffle Play</string>
     <string name="resuming_channel_name">Playback</string>
     <string name="resuming_notification_title">Resuming…</string>
+    <!-- The app's row on Android's notification access screen, which lets Stash control the phone's Tidal app. -->
+    <string name="tidal_access_label">Stash: play in your Tidal app</string>
     <string name="cast_no_wifi">Can\'t cast: connect your phone to the same Wi-Fi as the speaker</string>
     <!-- The media notification's line while a linked browser plays this phone's queue (Remote v2), before the artist.
          %1$s: the browser, as linked ("Chrome on Windows"). -->
@@ -124,4 +126,12 @@
     <string name="session_host_reconnecting_unnamed">The host is reconnecting. Try again in a moment.</string>
     <!-- To a listener: the station was removed, hidden by votes, or its phone blocked, so its session ended. -->
     <string name="session_off_air">This station is off the air</string>
+    <!-- How far a station goes from what it starts from: the Start a radio sheet's three tiles and Settings >
+         Playback > Radio reach. Each name has a short note under it. -->
+    <string name="radio_depth_close">Close</string>
+    <string name="radio_depth_close_note">Who you\'d expect</string>
+    <string name="radio_depth_mixed">Mixed</string>
+    <string name="radio_depth_mixed_note">Some known, most new</string>
+    <string name="radio_depth_far">Far out</string>
+    <string name="radio_depth_far_note">Deep cuts</string>
 </resources>

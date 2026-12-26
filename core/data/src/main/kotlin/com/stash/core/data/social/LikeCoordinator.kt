@@ -49,6 +49,8 @@ data class LikeDrainReport(val sent: Int, val retryable: Int)
  *     raises [mirrorFailures] once per service per session (only while someone is listening, so a background failure is
  *     announced the next time the app is open).
  *  5. Never removes a like Stash didn't make ([LikeDestinationDispatcher]: a song already liked on the service stays theirs).
+ *  6. Never sends a heart for another song: a restore that replaces the library drops what was waiting, and stops what is on
+ *     its way ([LikeOutbox.swapped]).
  *
  * Forward-only by design (no backfill of pre-existing likes: bulk writes are the most bot-shaped action).
  *
@@ -199,7 +201,8 @@ class LikeCoordinator internal constructor(
             if (pace) delay(minGapMs)
             val group = eligible.filter { it.trackId == head.trackId && it.liked == head.liked }
             tried += group.map { it.seq }
-            val fired = fire(head.trackId, head.liked, group.mapTo(LinkedHashSet()) { it.destination })
+            // Null: a restore has begun. The hearts stay on file under the library they were given in, which an undone restore keeps.
+            val fired = fire(head.trackId, head.liked, group.mapTo(LinkedHashSet()) { it.destination }) ?: break
             var offline = false
             for (op in group) {
                 val result = fired.results[op.destination]
@@ -242,10 +245,11 @@ class LikeCoordinator internal constructor(
         LikeDrainReport(sent = sent, retryable = outbox.current().count { !it.parked })
     }
 
-    /** What sending one song's op to [destinations] came to, by service; a service missing from it had nothing to send. */
+    /** What sending one song's op came to, by service; a service missing from it had nothing to send. */
     private class Fired(val results: Map<Destination, Result<Unit>>, val called: Boolean)
 
-    private suspend fun fire(trackId: Long, liked: Boolean, destinations: Set<Destination>): Fired {
+    /** Sends one song's op to [destinations]; null when the library is no longer the one it was given in, and nothing was sent. */
+    private suspend fun fire(trackId: Long, liked: Boolean, destinations: Set<Destination>): Fired? {
         // A like queued before its row was merged into another (a duplicate) mirrors that row.
         var track = trackDao.getByIdOrMerged(trackId)?.toDomain() ?: return Fired(emptyMap(), called = false)
 
@@ -271,6 +275,9 @@ class LikeCoordinator internal constructor(
             emptyMap()
         }
         if (sendable.isEmpty()) return Fired(unresolved, called = false)
+        // After a restore this row can be another song than the one that was hearted. Asked last, once the row is read: a restore
+        // counts itself before it puts the other library in place.
+        if (outbox.swapped()) return null
         val results = if (liked) dispatcher.like(track, sendable) else dispatcher.unlike(track, sendable)
         return Fired(results + unresolved, called = true)
     }

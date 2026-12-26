@@ -289,6 +289,9 @@ class AlbumDiscoveryViewModel @Inject constructor(
      */
     val isPlaylist: Boolean get() = albumSource == AlbumSource.YOUTUBE_PLAYLIST
 
+    /** The page shows a playlist (YouTube Music's or Qobuz's), not an album: its songs come from many albums. */
+    val isPlaylistPage: Boolean get() = isPlaylist || albumSource == AlbumSource.QOBUZ_PLAYLIST
+
     /** What the screen's messages call the page: a playlist, or an album. */
     private val pageNoun: String get() = if (isPlaylist) "playlist" else "album"
 

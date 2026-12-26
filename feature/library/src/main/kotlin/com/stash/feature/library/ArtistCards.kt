@@ -32,6 +32,9 @@ import com.stash.core.data.db.dao.ArtistSummary
  * doesn't name, like "Earth" from "Earth, Wind & Fire, Chicago") is left out: it led to an
  * empty page.
  *
+ * **Sort keys.** A card's newest song, plays and latest play are those of its page's songs too,
+ * gathered the same way (each pair filed once per act).
+ *
  * Pure. The caller runs it off Main, and only when the DAO rows change.
  */
 internal fun buildArtistCards(pairs: List<ArtistSummary>): List<ArtistInfo> {
@@ -78,8 +81,33 @@ internal fun buildArtistCards(pairs: List<ArtistSummary>): List<ArtistInfo> {
                 artUrl = group.firstOrNull { it.artist == primary }?.artUrl
                     ?: group.firstNotNullOfOrNull { it.artUrl },
                 downloadedCount = deletable[primary] ?: 0,
+                latestDateAdded = onPage.latestDateAdded,
+                totalPlays = onPage.totalPlays,
+                lastPlayed = onPage.lastPlayed,
             )
         }
+}
+
+/**
+ * [a] and [b] are the same credit pairs, in the same order, with the same counts, length, art and
+ * newest song: they may differ only in plays ([ArtistSummary.totalPlays], [ArtistSummary.lastPlayed]),
+ * which every listen changes. Under an Artists sort that doesn't read plays, two such emissions
+ * build the same cards in the same order, so the second is skipped.
+ */
+internal fun samePairsApartFromPlays(a: List<ArtistSummary>, b: List<ArtistSummary>): Boolean {
+    if (a === b) return true
+    if (a.size != b.size) return false
+    for (i in a.indices) {
+        val x = a[i]
+        val y = b[i]
+        if (x.artist != y.artist || x.albumArtist != y.albumArtist || x.trackCount != y.trackCount ||
+            x.downloadedCount != y.downloadedCount || x.totalDurationMs != y.totalDurationMs ||
+            x.artUrl != y.artUrl || x.latestDateAdded != y.latestDateAdded
+        ) {
+            return false
+        }
+    }
+    return true
 }
 
 /**
@@ -106,16 +134,25 @@ private fun creditKeys(pair: ArtistSummary): Set<String> {
  */
 internal fun foldCase(s: String): String = com.stash.core.common.foldCase(s)
 
-/** Song count and duration of an artist page, accumulated pair by pair. */
+/** Song count, duration, newest song and plays of an artist page, accumulated pair by pair. */
 private class PageTotals {
     var trackCount = 0
         private set
     var totalDurationMs = 0L
         private set
+    var latestDateAdded = 0L
+        private set
+    var totalPlays = 0
+        private set
+    var lastPlayed: Long? = null
+        private set
 
     fun add(pair: ArtistSummary) {
         trackCount += pair.trackCount
         totalDurationMs += pair.totalDurationMs
+        latestDateAdded = maxOf(latestDateAdded, pair.latestDateAdded)
+        totalPlays += pair.totalPlays
+        pair.lastPlayed?.let { played -> lastPlayed = maxOf(lastPlayed ?: played, played) }
     }
 }
 

@@ -41,7 +41,7 @@ import { dedupeId, KEYS, KOFI_TXN_TTL_S, recordKofiSupport, sameSecret } from ".
 import { handleClaimPass, handleClaimStart, handleClaimVerify } from "./claim.js";
 import { purgeExpired } from "./claim-store.js";
 import { announcementFields, todayUtc } from "./announcements.js";
-import { addSupporter, LIST_KEY, rebuildSupporters, storedSupporter } from "./supporters.js";
+import { addSupporter, LIST_KEY, publicMessage, publicName, rebuildSupporters, storedSupporter } from "./supporters.js";
 import { sendWelcome } from "./welcome.js";
 
 export default {
@@ -183,9 +183,11 @@ async function serveSupporters(env) {
     const data = existingRaw ? JSON.parse(existingRaw) : { supporters: [] };
     const stripped = {
         supporters: data.supporters.map((s) => ({
-            name: s.name,
+            // Cleaned here too: entries stored before the webhook did it still hold line breaks and email addresses,
+            // and this is what repairs the ticker in app versions already released.
+            name: publicName(s.name),
             amountUsd: s.amountUsd,
-            message: s.message,
+            message: publicMessage(s.message),
         })),
     };
     // The Home ticker announcements (src/announcements.js), only when the key exists: until then the apps keep

@@ -8,6 +8,7 @@ import com.stash.core.data.prefs.ThemePreference
 import com.stash.core.data.prefs.ThemeSnapshot
 import com.stash.core.media.PlayerRepository
 import com.stash.core.model.AlbumColourMode
+import com.stash.core.model.shownArt
 import com.stash.core.ui.ambient.AlbumColors
 import com.stash.core.ui.ambient.AmbientPalette
 import com.stash.core.ui.ambient.PaletteCache
@@ -72,7 +73,7 @@ class AlbumColorSource @Inject constructor(
      * is mirrored into the snapshot for the next cold start.
      */
     private val palette: Flow<AmbientPalette> = coverPalettes(
-        models = playerRepository.playerState.map { state -> state.currentTrack?.let { it.albumArtPath ?: it.albumArtUrl } },
+        models = playerRepository.playerState.map { state -> state.currentTrack?.shownArt },
         seed = seed,
         load = { model, fallback ->
             retryingLoad(

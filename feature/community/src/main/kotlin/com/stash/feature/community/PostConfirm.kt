@@ -16,7 +16,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
@@ -176,7 +176,7 @@ internal fun PostConfirmSheet(
     val sending by rememberUpdatedState((state as? PostComposerViewModel.UiState.Ready)?.posting == true)
     val sheetState = rememberModalBottomSheetState(confirmValueChange = { it != SheetValue.Hidden || !sending })
     // M3 1.4.0: back calls onDismissRequest even after confirmValueChange vetoed the hide.
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = { if (!sending) onDismiss() },
         sheetState = sheetState,
         containerColor = StashTheme.extendedColors.elevatedSurface,

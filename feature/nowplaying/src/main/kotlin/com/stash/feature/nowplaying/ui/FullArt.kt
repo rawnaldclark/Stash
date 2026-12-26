@@ -486,6 +486,8 @@ internal fun FullArtTheme(on: Boolean, content: @Composable () -> Unit) {
  * @param zoom How close the art shows the album: a square cover this many screen widths across.
  * @param panDpPerS How fast a page pans across what its crop hides; 0 holds it still, centred.
  * @param solidBlend The blend is a color from each page's bottom edge, not the page blurred.
+ * @param topText The top row carries small type, not only icons (a session's station name and LIVE
+ *   line): the shade under it is the deeper one ([topShade]).
  */
 @Composable
 internal fun FullArtLayer(
@@ -508,6 +510,7 @@ internal fun FullArtLayer(
     panDpPerS: Float,
     solidBlend: Boolean,
     modifier: Modifier = Modifier,
+    topText: Boolean = false,
 ) {
     // Growing out and the art's fade are one-shot transitions: they snap only with "Remove
     // animations". The cycle (the frame loop, pans and page fades) is a loop: it also stands still
@@ -712,13 +715,19 @@ internal fun FullArtLayer(
         )
 
         // Shade: at the top under the top row, and from the art's middle down under the controls,
-        // so white type reads on a white page.
+        // so white type reads on a white page. Deeper under a top row of small type ([topText]).
+        val shadeDensity = LocalDensity.current
+        val statusBarDp = with(shadeDensity) { WindowInsets.statusBars.getTop(this).toDp().value }
+        val shade = remember(statusBarDp, topText, shadeDensity.fontScale) { topShade(statusBarDp, topText, shadeDensity.fontScale) }
+        val topBrush = remember(shade) {
+            Brush.verticalGradient(*shade.stops.map { (at, dark) -> at to Color.Black.copy(alpha = dark) }.toTypedArray())
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(170.dp)
+                .height(shade.heightDp.dp)
                 .graphicsLayer { alpha = state.grow.value }
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.38f), Color.Transparent))),
+                .background(topBrush),
         )
         Box(
             modifier = Modifier
