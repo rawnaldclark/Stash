@@ -1,5 +1,6 @@
 package com.stash.feature.nowplaying.ui
 
+import com.stash.core.ui.components.tvSliderNavigation
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -124,6 +125,7 @@ internal fun LyricsPane(
     // forcing false, so we never clear a keep-screen-on set by something else.
     // Only while playing: paused with the phone set down, the screen never timed out (battery,
     // and static lyrics burning into an AMOLED panel).
+    val tv = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     val view = LocalView.current
     DisposableEffect(view, isPlaying) {
         if (!isPlaying) return@DisposableEffect onDispose { }
@@ -142,9 +144,9 @@ internal fun LyricsPane(
     androidx.activity.compose.BackHandler(enabled = selection?.active == true) { selection?.clear() }
 
     Box(modifier = modifier) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().lyricsEdgeFade()) {
+        BoxWithConstraints(modifier = if (tv) Modifier.fillMaxSize() else Modifier.fillMaxSize().lyricsEdgeFade()) {
             val density = LocalDensity.current
-            val fontSp = lyricFontSizeSp(maxWidth.value)
+            val fontSp = if (tv) (maxWidth.value / 20f).coerceIn(24f, 40f) else lyricFontSizeSp(maxWidth.value)
             val viewportHeight = maxHeight
             val look = remember(fontSp, viewportHeight, ink, light, density) {
                 with(density) {
@@ -656,6 +658,7 @@ private fun OffsetAdjustDialog(
                     onValueChangeFinished = { apply(sliderSeconds) },
                     valueRange = -OFFSET_SLIDER_RANGE_S..OFFSET_SLIDER_RANGE_S,
                     steps = OFFSET_SLIDER_STEPS,
+                    modifier = Modifier.tvSliderNavigation(),
                 )
                 // The other offset, when it shifts these lyrics too, so the total never surprises.
                 // (The device name is never a format string: it can hold a "%".)

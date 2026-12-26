@@ -1,5 +1,6 @@
 package com.stash.feature.nowplaying.radio
 
+import com.stash.core.ui.components.tvFocusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -497,6 +498,7 @@ private fun TabPill(
             .height(40.dp)
             .clip(CircleShape)
             .then(if (selected) Modifier.background(on) else Modifier.border(1.dp, on.copy(alpha = 0.2f), CircleShape))
+            .tvFocusRing(CircleShape, if (selected) StashTheme.extendedColors.elevatedSurface else null)
             .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .padding(horizontal = horizontalPadding),

@@ -1,5 +1,6 @@
 package com.stash.feature.search
 
+import com.stash.core.ui.components.tvFocusRing
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -264,7 +265,7 @@ fun ArtistHero(
                     shape = CircleShape,
                     color = coin,
                     shadowElevation = 6.dp,
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier.size(56.dp).tvFocusRing(CircleShape),
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         Icon(
@@ -281,7 +282,7 @@ fun ArtistHero(
                     shape = CircleShape,
                     color = background.copy(alpha = 0.35f),
                     border = BorderStroke(1.5.dp, ink.copy(alpha = 0.45f)),
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(44.dp).tvFocusRing(CircleShape),
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         // Stash's Signal glyph, still: this button starts this artist's station.

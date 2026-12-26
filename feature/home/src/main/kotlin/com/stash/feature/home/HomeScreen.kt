@@ -280,14 +280,15 @@ fun HomeScreen(
     // Read at draw time: a song change's crossfade redraws it without recomposing the feed. Off with
     // Album colours on Neutral, as the rest of the page's accents.
     val albumChrome = LocalAlbumChrome.current
-    val albumGlowOn = LocalThemeAccent.current.followsSong
+    val tv = toastContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val albumGlowOn = LocalThemeAccent.current.followsSong && !tv
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .albumGlow(albumChrome, enabled = albumGlowOn)
             .statusBarsPadding(),
         // Edge to edge under the glass mini player + tab bar: they blur the feed as it scrolls by.
-        contentPadding = PaddingValues(bottom = bottomChromePadding(120.dp)),
+        contentPadding = PaddingValues(start = if (tv) 16.dp else 0.dp, end = if (tv) 16.dp else 0.dp, bottom = bottomChromePadding(120.dp)),
     ) {
         // ── Supporter pill (full row) ─────────────────────────────────
         // v0.9.13: live data from TipJarRepository. Tap → ko-fi.

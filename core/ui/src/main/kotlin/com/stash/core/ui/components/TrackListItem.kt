@@ -147,6 +147,7 @@ private fun TrackListItemRow(
         modifier = modifier
             .fillMaxWidth()
             .background(rowBackground)
+            .tvFocusRing()
             .combinedClickable(
                 onClick = onClick,
                 onLongClickLabel = selectLongClickLabel(selectionActive, onLongPress),

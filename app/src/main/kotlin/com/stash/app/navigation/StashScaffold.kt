@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.stash.app.navigation
 
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -28,6 +31,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -115,6 +127,8 @@ fun StashScaffold(
     clipNotices: Flow<Int?> = emptyFlow(),
     onClipNoticeShown: suspend () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val isTv = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -144,8 +158,8 @@ fun StashScaffold(
     // never while a screen with a WebView holds it off (HoldChromeBlurOff: the blur's second draw of the
     // page crashed WebView on Vulkan).
     val chromeBlurHolds = remember { mutableIntStateOf(0) }
-    val chromeBlurEnabled: () -> Boolean = remember(playerSheet) {
-        { chromeBlurHolds.intValue == 0 && PlayerSheetMath.blurEnabled(playerSheet.progress) }
+    val chromeBlurEnabled: () -> Boolean = remember(playerSheet, isTv) {
+        { !isTv && chromeBlurHolds.intValue == 0 && PlayerSheetMath.blurEnabled(playerSheet.progress) }
     }
 
     // Anywhere the app navigates while the player is open (an artist from Now Playing, a link,
@@ -207,7 +221,6 @@ fun StashScaffold(
     // while the app is visible: one raised in the background waits in its buffer.
     val snackbarHostState = remember { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val context = LocalContext.current
 
     // Canonical bottom-nav tab switch (save/restore semantics + reselect-pop).
     // Local fun rather than inline in StashNavigationBar's onNavigate so screens
@@ -395,9 +408,52 @@ fun StashScaffold(
     // The bottom chrome's height (Scaffold's bottom padding), for the snackbar's place.
     var bottomChromeHeight by remember { mutableStateOf(0.dp) }
     Box(Modifier.fillMaxSize()) {
+    val pageFocus = remember { FocusRequester() }
+    val tvContentFocus = remember { FocusRequester() }
+    // A detail route can replace the content while the mini player or rail still owns focus.
+    // Enter the new page once it has composed, without resetting focus on ordinary recomposition.
+    var lastTvEntry by remember { mutableStateOf<String?>(null) }
+    val tvEntry = navBackStackEntry?.id
+    LaunchedEffect(isTv, tvEntry, playerClosed) {
+        if (!isTv || !playerClosed || tvEntry == null || lastTvEntry == tvEntry) return@LaunchedEffect
+        repeat(3) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) {
+                lastTvEntry = tvEntry
+                return@LaunchedEffect
+            }
+        }
+    }
+    val pageBoundary = if (isTv) {
+        var returning by remember { mutableStateOf(false) }
+        LaunchedEffect(playerClosed) {
+            if (!playerClosed) {
+                returning = true
+            } else if (returning) {
+                returning = false
+                androidx.compose.runtime.withFrameNanos { }
+                if (playerSheet.targetAnchor == PlayerSheetAnchor.MINI) {
+                    if (!pageFocus.restoreFocusedChild()) pageFocus.requestFocus()
+                }
+            }
+        }
+        Modifier.focusRequester(pageFocus)
+            .focusProperties {
+                onExit = { if (!playerClosed) pageFocus.saveFocusedChild() }
+                onEnter = { if (!playerClosed) cancelFocusChange() }
+            }
+            .onPreviewKeyEvent { event ->
+                // Block keys still aimed at the page during the opening animation.
+                !playerClosed && when (event.key) {
+                    Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight,
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> true
+                    else -> false
+                }
+            }.focusGroup()
+    } else Modifier
     Scaffold(
         // Under an open player the app is covered: hidden from TalkBack too.
-        modifier = if (playerCovering) Modifier.clearAndSetSemantics { } else Modifier,
+        modifier = if (playerCovering) pageBoundary.clearAndSetSemantics { } else pageBoundary,
         containerColor = MaterialTheme.colorScheme.background,
         // Use Scaffold's default safe-drawing insets so screens automatically
         // avoid the status bar (top) and gesture / 3-button nav (bottom).
@@ -422,7 +478,7 @@ fun StashScaffold(
                 // removing it, so the page's inset never changes as the player opens and closes.
                 val cardInsets = Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
                 // Under the player's full card none of it is drawn.
-                Column(Modifier.graphicsLayer { alpha = if (playerSheet.progress >= 1f) 0f else 1f }) {
+                Column(Modifier.padding(start = if (isTv && !immersive) TvRailWidth else 0.dp).graphicsLayer { alpha = if (playerSheet.progress >= 1f) 0f else 1f }) {
                     Box(cardInsets) {
                         com.stash.core.ui.components.QobuzDiscoveryBanner(status = qobuzStatus)
                     }
@@ -469,7 +525,7 @@ fun StashScaffold(
                     if (miniOverRecord) {
                         // No tab bar on the record: the mini player sits on the system bar's inset
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
-                    } else {
+                    } else if (!isTv) {
                         StashNavigationBar(
                             currentRoute = currentRoute,
                             onNavigate = ::navigateToTab,
@@ -495,7 +551,7 @@ fun StashScaffold(
         val bottomChrome = innerPadding.calculateBottomPadding()
         SideEffect { bottomChromeHeight = bottomChrome }
         val contentPadding = PaddingValues(
-            start = innerPadding.calculateStartPadding(layoutDirection),
+            start = innerPadding.calculateStartPadding(layoutDirection) + if (isTv && !immersive && !selectionActive) TvRailWidth else 0.dp,
             top = if (bleedTop) 0.dp else innerPadding.calculateTopPadding(),
             end = innerPadding.calculateEndPadding(layoutDirection),
             bottom = if (selectionActive) bottomChrome else 0.dp,
@@ -513,6 +569,7 @@ fun StashScaffold(
             Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
+                .then(if (isTv) Modifier.focusRequester(tvContentFocus).focusGroup() else Modifier)
                 // The bottom chrome owns the system bar inset, so screens' own Scaffolds don't
                 // pad it again.
                 // (Not on the full-screen Recap story: it pads the system bars itself.)
@@ -544,6 +601,14 @@ fun StashScaffold(
         )
         }
         }
+    }
+
+    if (isTv && !immersive && !selectionActive && playerClosed) {
+        StashTvRail(currentRoute = currentRoute, onNavigate = ::navigateToTab, onPlayer = playerSheet::expand, modifier = Modifier.align(Alignment.CenterStart).onPreviewKeyEvent { event ->
+            if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
+                runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)
+            } else false
+        })
     }
 
     // The player sheet over everything: scrim, the card growing into Now Playing, the travelling cover.

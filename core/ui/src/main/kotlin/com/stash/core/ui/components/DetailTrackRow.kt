@@ -91,6 +91,7 @@ fun DetailTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(rowBackground)
+            .tvFocusRing()
             .combinedClickable(
                 onClick = onClick,
                 onLongClickLabel = selectLongClickLabel(selectionActive, onLongPress),

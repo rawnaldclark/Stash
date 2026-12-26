@@ -1,0 +1,12 @@
+<resources>
+    <string name="tv_player_lyrics">View lyrics ♪</string>
+    <string name="tv_player_show">Open lyrics</string>
+    <string name="tv_player_shuffle">Shuffle</string>
+    <string name="tv_player_prev">Previous</string>
+    <string name="tv_player_next">Next</string>
+    <string name="tv_player_repeat">Repeat</string>
+    <string name="tv_player_play">Play</string>
+    <string name="tv_player_pause">Pause</string>
+    <string name="tv_player_cover">Album art</string>
+    <string name="tv_player_artist">Open artist</string>
+</resources>

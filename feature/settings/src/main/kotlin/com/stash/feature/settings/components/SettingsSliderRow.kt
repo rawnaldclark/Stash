@@ -1,5 +1,6 @@
 package com.stash.feature.settings.components
 
+import com.stash.core.ui.components.tvSliderNavigation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,7 +77,7 @@ fun SettingsSliderRow(
             onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
             steps = steps,
-            modifier = Modifier.semantics {
+            modifier = Modifier.tvSliderNavigation().semantics {
                 contentDescription = title
                 stateDescription = valueLabel
             },

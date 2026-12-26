@@ -9,15 +9,22 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Shape
 import android.os.Build
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
@@ -80,7 +87,9 @@ fun SheetNavigationBarUnscrimmed() {
 fun StashModalBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    sheetState: SheetState = rememberModalBottomSheetState(),
+    sheetState: SheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK),
+    ),
     shape: Shape = BottomSheetDefaults.ExpandedShape,
     containerColor: Color = BottomSheetDefaults.ContainerColor,
     contentColor: Color = contentColorFor(containerColor),
@@ -88,14 +97,28 @@ fun StashModalBottomSheet(
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val isTv = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    // When a caller supplies a partially-expanded state, open it fully once on TV.
+    // Do not re-expand on Back: callers still own dismissal and the SheetState.
+    var openedFully by remember(sheetState) { mutableStateOf(false) }
+    LaunchedEffect(isTv, sheetState.currentValue) {
+        if (isTv && !openedFully && sheetState.currentValue == SheetValue.PartiallyExpanded) {
+            openedFully = true
+            sheetState.expand()
+        } else if (sheetState.currentValue == SheetValue.Expanded) {
+            openedFully = true
+        }
+    }
     ModalBottomSheet(
+        sheetMaxWidth = if (isTv) 840.dp else 640.dp,
+        sheetGesturesEnabled = !isTv,
         onDismissRequest = onDismissRequest,
         modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
         sheetState = sheetState,
         shape = shape,
         containerColor = containerColor,
         contentColor = contentColor,
-        dragHandle = dragHandle,
+        dragHandle = if (isTv) null else dragHandle,
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
         properties = properties,
         content = content,

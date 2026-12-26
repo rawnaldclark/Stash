@@ -1,5 +1,6 @@
 package com.stash.feature.settings.components
 
+import com.stash.core.ui.components.tvFocusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ fun SettingsPickerRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusRing()
             .clickable { onClick() }
             .padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV),
         verticalAlignment = Alignment.CenterVertically,
