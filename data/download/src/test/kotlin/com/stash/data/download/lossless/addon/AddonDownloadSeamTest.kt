@@ -128,8 +128,28 @@ class AddonDownloadSeamTest {
         coVerify { client.resolve(any(), any(), true) }
     }
 
+    @Test fun `an add-on's file above the chosen rate is asked for again in CD, and kept when there is none`() = runTest {
+        val at48: LosslessSourcePreferences = mockk { coEvery { qualityTierNow() } returns LosslessQualityTier.HI_RES_48 }
+        val cd = flac.copy(url = "https://cdn.example/cd.flac", tier = Tier.LOSSLESS, bitDepth = 16, sampleRate = 44_100)
+        val refused = AddonResult.Failed(
+            com.stash.core.addons.AddonFailure.Refused(com.stash.addons.contract.ErrorCode.QUALITY_UNAVAILABLE, 404, null, null),
+        )
+        for ((answer, expected) in listOf<Pair<AddonResult<StreamInfo>, String>>(AddonResult.Ok(cd) to cd.url, refused to flac.url)) {
+            val client: HttpAddonClient = mockk {
+                coEvery { resolve(any(), any(), any()) } returns AddonResult.Ok(Track(id = "td:7", title = "B", artist = "A"))
+                coEvery { download(any(), "td:7", match { it.tier == Tier.HIRES }, any()) } returns AddonResult.Ok(flac)
+                coEvery { download(any(), "td:7", match { it.tier == Tier.LOSSLESS }, any()) } returns answer
+            }
+            val source = AddonDownloadSources(Registry(listOf(addon())), refs(client), AggregatorRateLimiter(), at48).sources().single()
+            assertThat(source.resolve(TrackQuery(artist = "A", title = "B"))!!.downloadUrl).isEqualTo(expected)
+            // The refusal of the CD version is not kept as "this add-on doesn't have the song".
+            assertThat(source.resolve(TrackQuery(artist = "A", title = "B"))!!.downloadUrl).isEqualTo(expected)
+        }
+    }
+
     @Test fun `CD quality asks for lossless only`() {
         assertThat(AddonLosslessSource.lossless(LosslessQualityTier.CD).tier).isEqualTo(Tier.LOSSLESS)
+        assertThat(AddonLosslessSource.lossless(LosslessQualityTier.HI_RES_48).tier).isEqualTo(Tier.HIRES)
         assertThat(AddonLosslessSource.lossless(LosslessQualityTier.MAX).tier).isEqualTo(Tier.HIRES)
     }
 

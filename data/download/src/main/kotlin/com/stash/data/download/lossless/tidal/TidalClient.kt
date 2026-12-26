@@ -69,6 +69,12 @@ class TidalClient @Inject constructor(
     suspend fun isConfigured(): Boolean = wires.route() != null
 
     /**
+     * The server a lookup would ask now has a CD lane: asked with `cdOnly`, it gives CD FLAC even of a
+     * song it has in Hi-Res. The v1 add-on has one; the legacy relay, and so a user's own server, has not.
+     */
+    suspend fun hasCdLane(): Boolean = wires.route() is TidalWires.Route.Addon
+
+    /**
      * Device-wide "pool busy" circuit, epoch-ms. A 503 (`no_account`: every pooled Tidal
      * account is capped or cooling) or a 429 opens it, and until it closes NO request goes to
      * Tidal from any path: streaming, downloads, sweeps. The user's own server giving no answer

@@ -123,14 +123,16 @@ class AddonLosslessSource internal constructor(
     }
 
     private suspend fun lookup(query: TrackQuery, paced: Boolean): SourceResult? {
-        val request = lossless(prefs.qualityTierNow())
-        if (addon.dialect == AddonDialect.MORNYE) return lookupMornye(query, request, paced)
-        // A download from an add-on the user added never matches by search: only its /resolve, or
-        // a ref a play already made (review-882 J3).
-        val streamed = refs.stream(
-            addon, query, AddonRefs.Pass.LOSSLESS, request,
-            paced = paced, download = true, bySearch = AddonRefs.matchesBySearch(addon, download = true),
-        ) as? AddonRefs.Streamed.Ok ?: return null
+        val tier = prefs.qualityTierNow()
+        if (addon.dialect == AddonDialect.MORNYE) {
+            // Its file is made after this, so there is no rate to look at: 48 kHz can only be had as CD.
+            val asked = if (tier == LosslessQualityTier.HI_RES_48) LosslessQualityTier.CD else tier
+            return lookupMornye(query, lossless(asked), paced)
+        }
+        val best = ask(query, tier, paced) ?: return null
+        // Above the chosen sample rate: its CD version, or this one where the add-on has none.
+        val above = !tier.holds(best.info.sampleRate ?: 0)
+        val streamed = if (above) ask(query, LosslessQualityTier.CD, paced, second = true) ?: best else best
         val info = streamed.info
         val ref = streamed.ref
         if (!info.headers.isNullOrEmpty()) {
@@ -151,6 +153,21 @@ class AddonLosslessSource internal constructor(
             catalog = ref.catalog,
         )
     }
+
+    /**
+     * The add-on's file for [query] at [tier]. A download from an add-on the user added never matches
+     * by search: only its /resolve, or a ref a play already made (review-882 J3).
+     *
+     * @param second the add-on has just given this song in another version, so a refusal of this one
+     *   says nothing about the song and is not kept as a miss.
+     */
+    private suspend fun ask(
+        query: TrackQuery, tier: LosslessQualityTier, paced: Boolean, second: Boolean = false,
+    ): AddonRefs.Streamed.Ok? = refs.stream(
+        addon, query, AddonRefs.Pass.LOSSLESS, lossless(tier),
+        paced = paced, download = true, bySearch = AddonRefs.matchesBySearch(addon, download = true),
+        keepsMiss = !second,
+    ) as? AddonRefs.Streamed.Ok
 
     /**
      * A Mornye extension's song: matched by search like any add-on without /resolve, but NOT streamed: the song is not

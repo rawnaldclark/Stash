@@ -30,27 +30,41 @@ import kotlinx.coroutines.sync.withLock
  * they get a rolling budget of [SWEEP_BUDGET_PER_HOUR] relay lookups. Cached answers are
  * free and do not count. When the budget is spent the track is marked paced: the worker
  * leaves it pending and retries later (WorkManager backoff) instead of filing it as a miss.
+ *
+ * **The download quality's sample rate** ([LosslessQualityTier.maxRateHz]). Tidal is asked for its
+ * best or for CD, nothing between, and only the answer says the best one's rate. A song above the
+ * chosen rate is therefore asked for once more, in CD ([withinRate]). That is a second answer for
+ * one song, so it takes a second unit of the day's allowance.
  */
 @Singleton
 class TidalLosslessSource internal constructor(
     private val client: TidalClient,
     private val rateLimiter: AggregatorRateLimiter,
     /**
-     * The download quality is CD: "CD means CD" (decision D15), so Stash's Tidal add-on is asked
-     * for CD FLAC and no higher. The legacy relay cannot be asked that ([TidalClient.lookup]).
+     * The download quality. At CD, "CD means CD" (decision D15): Stash's Tidal add-on is asked for
+     * CD FLAC and no higher. The legacy relay cannot be asked that ([TidalClient.lookup]).
      */
-    private val cdOnly: suspend () -> Boolean = { false },
+    private val tier: suspend () -> LosslessQualityTier = { LosslessQualityTier.MAX },
     private val nowMs: () -> Long,
 ) : LosslessSource {
 
     @Inject constructor(client: TidalClient, rateLimiter: AggregatorRateLimiter, prefs: LosslessSourcePreferences) :
-        this(client, rateLimiter, { prefs.qualityTierNow() == LosslessQualityTier.CD }, System::currentTimeMillis)
+        this(client, rateLimiter, prefs::qualityTierNow, System::currentTimeMillis)
 
     override val id: String = SOURCE_ID
     override val displayName: String = "Tidal"
 
     private val sweepMutex = Mutex()
     private val sweepSpends = ArrayDeque<Long>()
+
+    /**
+     * The rate of Tidal's best version of songs that came back above the chosen rate, by
+     * [TidalClient.cacheKey]: when the CD ask after it has to wait, the song's next try goes
+     * straight to CD instead of paying for the same answer twice. For this run of the app only.
+     */
+    private val tooHigh = object : LinkedHashMap<String, Int>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?): Boolean = size > TOO_HIGH_KEPT
+    }
 
     override suspend fun isEnabled(): Boolean =
         !rateLimiter.stateOf(id).isCircuitBroken && client.isConfigured()
@@ -79,13 +93,9 @@ class TidalLosslessSource internal constructor(
             }
         }
         if (!bypassRateLimit && !rateLimiter.acquire(id)) return null
-        val outcome = try {
-            client.lookup(query, cdOnly = cdOnly())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "resolve threw ${e.javaClass.simpleName}")
-            TidalLookup.Failed
+        val outcome = withinRate(query, tier(), bypassRateLimit, purpose) ?: run {
+            purpose?.searchIncomplete = true
+            return null
         }
         val stream = when (outcome) {
             is TidalLookup.Found -> outcome.stream
@@ -129,6 +139,48 @@ class TidalLosslessSource internal constructor(
         )
     }
 
+    /**
+     * What Tidal has for [query] at [tier]: its best, or its CD version where the best is above the
+     * tier's sample rate. The best one stands where there is no CD version to be had: the server has
+     * no lane for it, or says there is none, or fails. A CD ask that only has to wait (busy, the day's
+     * allowance) is the outcome, so the song waits for the version the listener chose. Null: this
+     * source was paused in between, by another song's answer, and the CD ask waits too.
+     */
+    private suspend fun withinRate(
+        query: TrackQuery,
+        tier: LosslessQualityTier,
+        bypassRateLimit: Boolean,
+        purpose: LosslessDownloadPurpose?,
+    ): TidalLookup? {
+        val key = TidalClient.cacheKey(query)
+        val known = synchronized(tooHigh) { tooHigh[key] }?.takeIf { !tier.holds(it) && client.hasCdLane() }
+        val first = ask(query, cdOnly = tier == LosslessQualityTier.CD || known != null)
+        if (known != null) {
+            // Not to be had in CD after all: the next try asks for the best one again, and keeps it.
+            if (first == TidalLookup.NoMatch || first == TidalLookup.Failed) synchronized(tooHigh) { tooHigh.remove(key) }
+            return first
+        }
+        val rate = (first as? TidalLookup.Found)?.stream?.sampleRateHz ?: return first
+        if (tier.holds(rate) || !client.hasCdLane()) return first
+        synchronized(tooHigh) { tooHigh[key] = rate }
+        if (purpose?.upgradeSweep == true) sweepMutex.withLock { sweepSpends.addLast(nowMs()) }
+        if (!bypassRateLimit && !rateLimiter.acquire(id)) return null
+        Log.i(TAG, "Tidal's best is $rate Hz, above ${tier.name}: asking for CD")
+        return when (val cd = ask(query, cdOnly = true)) {
+            is TidalLookup.Found, is TidalLookup.Busy, is TidalLookup.Spent -> cd
+            else -> first
+        }
+    }
+
+    private suspend fun ask(query: TrackQuery, cdOnly: Boolean): TidalLookup = try {
+        client.lookup(query, cdOnly = cdOnly)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "resolve threw ${e.javaClass.simpleName}")
+        TidalLookup.Failed
+    }
+
     /** Claims one sweep lookup; null when granted, else the seconds until a slot frees. */
     private suspend fun takeSweepSlot(): Long? = sweepMutex.withLock {
         val now = nowMs()
@@ -153,6 +205,9 @@ class TidalLosslessSource internal constructor(
          */
         const val SWEEP_BUDGET_PER_HOUR = 25
         private const val SWEEP_WINDOW_MS = 60 * 60_000L
+
+        /** How many songs [tooHigh] remembers: more than wait for Tidal at once. */
+        private const val TOO_HIGH_KEPT = 500
         private const val TAG = "TidalLosslessSource"
     }
 }
