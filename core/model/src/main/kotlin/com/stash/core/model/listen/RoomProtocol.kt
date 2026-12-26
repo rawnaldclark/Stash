@@ -6,19 +6,24 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * The Listen Together wire format (spec docs/superpowers/specs/2026-09-24-listen-together-design.md §3).
+ * The wire format of a session's room, private (Listen Together, until
+ * docs/superpowers/specs/2026-12-26-private-sessions-design.md) or public
+ * (spec docs/superpowers/specs/2026-09-24-listen-together-design.md §3).
  * Each message is a JSON object whose `t` field names its type. The room side is
  * infra/share-worker/src/room.js. Songs travel as [SharedTrack] descriptors.
  */
 object RoomProtocol {
-    /** The six reactions, in picker order. Keep in sync with EMOJI in infra/share-worker/src/room.js. */
+    /**
+     * The six reactions of a private room before it had [FACES]: what an older app sends there, and what this one offers
+     * where the room is on an older Worker. Keep in sync with EMOJI in infra/share-worker/src/room.js.
+     */
     val EMOJI: List<String> = listOf("❤️", "🔥", "😂", "😮", "👏", "🎶")
 
     /**
      * A session's 17 reactions: old-school text faces (owner 2026-11-27: "get rid of emoji reactions they look cheap…
      * an assortment of oldschool text/symbol emojies like /shrug"), sent in [ClientMessage.React] as their id, in the
-     * tray's order. A session takes only these; the six [EMOJI] are a private room's (the store app sends them). The
-     * last five are big ones that play over everyone's screen. Keep in sync with FACES in
+     * tray's order. A public session takes only these; a private one takes them from [FACES_VERSION] on, and the six
+     * [EMOJI] an older app sends. The last five are big ones that play over everyone's screen. Keep in sync with FACES in
      * infra/share-worker/src/room.js. An id this app doesn't know is shown as nothing.
      */
     val FACES: List<String> = listOf(
@@ -34,16 +39,20 @@ object RoomProtocol {
     val PHRASES: List<String> = listOf("hi", "who", "tune", "again", "louder", "more", "chills", "thanks", "morning", "night")
 
     /**
-     * What this app speaks, sent in [ClientMessage.Hello]: 3 = Sessions (a station's public room), which takes nothing
-     * older; 2 was guests adding songs ([ADDS_VERSION]). A room answers with [RoomState.v]: a session 3, a private room
-     * 2, an older Worker nothing (and the app suggests as before). Keep in sync with PUBLIC_V in room.js.
+     * What this app speaks, sent in [ClientMessage.Hello]: 4 = faces and phrases in a private session too
+     * ([FACES_VERSION]); 3 was public sessions, which take nothing older; 2 was guests adding songs ([ADDS_VERSION]).
+     * A room answers with [RoomState.v]: a public session 3, a private one 4 (2 on an older Worker, or nothing, and the
+     * app suggests as before). Keep in sync with PROTOCOL_V in room.js.
      */
-    const val VERSION = 3
+    const val VERSION = 4
+
+    /** The first version of a private room that takes [FACES] and [PHRASES]. A public session always does. */
+    const val FACES_VERSION = 4
 
     /**
      * The first version that knows guest adds: a room or member at this or above takes [ClientMessage.Add],
      * [ClientMessage.Unqueue], [ClientMessage.Settings] and `qv`. Every capability check compares a room's or a
-     * member's `v` with this, never with [VERSION]: a private room still answers 2 to an app that says more.
+     * member's `v` with this, never with [VERSION]: a room may answer less than the app says.
      */
     const val ADDS_VERSION = 2
 
@@ -145,7 +154,7 @@ sealed interface ClientMessage {
     @Serializable @SerialName("end")
     data object End : ClientMessage
 
-    // ── Sessions only (infra/share-worker/README.md "Sessions protocol"); a private room ignores them ──
+    // ── Public sessions (infra/share-worker/README.md "Sessions protocol"); a private room ignores all but [Say] ──
 
     /** A session listener asks for [track]: the host and co-hosts decide. Answered with [ServerMessage.RequestAnswer]. */
     @Serializable @SerialName("request")
@@ -200,7 +209,10 @@ sealed interface ClientMessage {
     @Serializable @SerialName("deckRemove")
     data class DeckRemove(val memberId: String) : ClientMessage
 
-    /** A quick phrase, by id ([RoomProtocol.PHRASES]): everyone gets [ServerMessage.Said]. One every 3 s. */
+    /**
+     * A quick phrase, by id ([RoomProtocol.PHRASES]): everyone gets [ServerMessage.Said]. One every 3 s. In a private
+     * session too, from [RoomProtocol.FACES_VERSION] on.
+     */
     @Serializable @SerialName("say")
     data class Say(val phrase: String) : ClientMessage
 

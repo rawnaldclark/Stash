@@ -60,6 +60,11 @@ sealed interface ListenTogetherState {
         val roomKnowsAdds: Boolean = false,
         /** A guest's Play next and Add to queue go straight into the queue now; otherwise a guest suggests. */
         val guestsAdd: Boolean = false,
+        /**
+         * The room takes the text faces and the quick phrases: every public session, and a private one unless its Worker is
+         * from before it had them. Without it, only the six emoji.
+         */
+        val livelyRoom: Boolean = false,
         /** This phone's own "Let guests add songs" (the host's switch shows it; it rules whenever this phone hosts). */
         val myGuestsAdd: Boolean = true,
         /** The host's app is older than guest adds: "Rawn's Stash needs an update to let you add songs." */
@@ -174,7 +179,7 @@ class ListenTogetherController @Inject constructor(@ApplicationContext private v
         /** Host only: takes [memberId] off the decks. */
         data class RemoveFromDecks(val memberId: String) : Command
 
-        /** A quick phrase, by its id ([com.stash.core.model.listen.RoomProtocol.PHRASES]); a session only. */
+        /** A quick phrase, by its id ([com.stash.core.model.listen.RoomProtocol.PHRASES]), where the room takes them. */
         data class Say(val phrase: String) : Command
 
         /** This phone saved the session's playing song to Liked Songs: the room counts it, once a person. */

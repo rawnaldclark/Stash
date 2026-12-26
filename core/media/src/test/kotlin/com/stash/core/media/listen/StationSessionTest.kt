@@ -127,9 +127,9 @@ class StationSessionTest {
         tuneIn()
         assertThat(connections.single().first).isEqualTo("K7QA2PXM")
         assertThat(controller.state.value).isEqualTo(ListenTogetherState.Connecting(hosting = false, station = STATION))
-        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", v = 3, communityKey = KEY))
+        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", v = 4, communityKey = KEY))
         receive(ServerMessage.Welcome("me", "tok", state()))
-        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", resumeToken = "tok", v = 3, communityKey = KEY))
+        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", resumeToken = "tok", v = 4, communityKey = KEY))
         val room = controller.state.value as ListenTogetherState.InRoom
         assertThat(room.url).isEqualTo("https://stashfm.app/s/$STATION")
         assertThat(room.isHost).isFalse()
@@ -177,14 +177,14 @@ class StationSessionTest {
         assertThat(player.calls.take(3)).containsExactly("save", "enter:host", "pause").inOrder()
         connection.incoming.trySend(RoomEvent.Connected); runCurrent()
         // The hello names the host as the session does, so the crowd and Live now's card agree.
-        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "DJ Rawn", hostKey = "HOSTKEY", v = 3))
+        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "DJ Rawn", hostKey = "HOSTKEY", v = 4))
         receive(ServerMessage.Welcome("me", "tok", state(host = "me", track = null, key = 0)))
         val load = connection.sent.filterIsInstance<ClientMessage.Load>().single()
         assertThat(load.track).isEqualTo(track)
         assertThat(load.positionMs).isEqualTo(30_000)
         assertThat(load.queue).containsExactly(next)
         // A session checks the host key on a resume too.
-        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "DJ Rawn", hostKey = "HOSTKEY", resumeToken = "tok", v = 3))
+        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "DJ Rawn", hostKey = "HOSTKEY", resumeToken = "tok", v = 4))
         val room = controller.state.value as ListenTogetherState.InRoom
         assertThat(room.isHost).isTrue()
         assertThat(room.url).isEqualTo("https://stashfm.app/s/$STATION") // built from the id, whichever host answered
@@ -545,7 +545,7 @@ class StationSessionTest {
         advanceTimeBy(6_001); runCurrent() // asks at once, at 3 s and at 6 s
         assertThat(liveRoomAsks).isEqualTo(3)
         assertThat(connections.map { it.first }).containsExactly("K7QA2PXM", "M8RB3QYN").inOrder()
-        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", v = 3, communityKey = KEY))
+        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", v = 4, communityKey = KEY))
         connection.incoming.trySend(RoomEvent.Connected); runCurrent()
         receive(ServerMessage.Welcome("me", "tok2", state()))
         assertThat(inRoom().code).isEqualTo("M8RB3QYN")
@@ -629,7 +629,7 @@ class StationSessionTest {
         receive(ServerMessage.Ended("max_age"))
         coVerify(exactly = 2) { api.createSession(STATION, "Rawn", KEY) }
         assertThat(connections.map { it.first }).containsExactly("K7QA2PXM", "M8RB3QYN").inOrder()
-        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", hostKey = "HOSTKEY", v = 3))
+        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", hostKey = "HOSTKEY", v = 4))
         connection.incoming.trySend(RoomEvent.Connected); runCurrent()
         receive(ServerMessage.Welcome("me", "tok2", state(host = "me", track = null, key = 0)))
         val load = connection.sent.filterIsInstance<ClientMessage.Load>().single()
@@ -926,15 +926,26 @@ class StationSessionTest {
         assertThat(sent<ClientMessage.Say>()).containsExactly(ClientMessage.Say("tune"))
     }
 
-    @Test fun `a private room says nothing`() = runTest {
+    @Test fun `a private session has the phrases too, but no save count`() = runTest {
         session()
         controller.send(Command.Join("K7QA2PXM")); runCurrent()
         connection.incoming.trySend(RoomEvent.Connected); runCurrent()
-        receive(ServerMessage.Welcome("me", "tok", state(session = null)))
+        receive(ServerMessage.Welcome("me", "tok", state(session = null).copy(v = 4)))
+        assertThat((controller.state.value as ListenTogetherState.InRoom).livelyRoom).isTrue()
         controller.send(Command.Say("tune")); runCurrent()
         controller.send(Command.SavedSong); runCurrent()
-        assertThat(sent<ClientMessage.Say>()).isEmpty()
+        assertThat(sent<ClientMessage.Say>()).containsExactly(ClientMessage.Say("tune"))
         assertThat(sent<ClientMessage.Saved>()).isEmpty()
+    }
+
+    @Test fun `a private room on an older server says nothing`() = runTest {
+        session()
+        controller.send(Command.Join("K7QA2PXM")); runCurrent()
+        connection.incoming.trySend(RoomEvent.Connected); runCurrent()
+        receive(ServerMessage.Welcome("me", "tok", state(session = null).copy(v = 2)))
+        assertThat((controller.state.value as ListenTogetherState.InRoom).livelyRoom).isFalse()
+        controller.send(Command.Say("tune")); runCurrent()
+        assertThat(sent<ClientMessage.Say>()).isEmpty()
     }
 
     @Test fun `phrases said in the room reach the feed`() = runTest {
