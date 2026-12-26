@@ -573,7 +573,7 @@
     <!-- The same sheet, under the choices, until the listener has picked one: Stash's own default is marked, but limits nothing. -->
     <string name="settings_flac_quality_not_picked">You haven\'t picked one yet, so songs can still come in higher than the marked choice. Tap a choice to make it the limit, the marked one too.</string>
     <!-- The same sheet, under the choices. -->
-    <string name="settings_flac_quality_note">Pick the most your DAC plays. A song above it is saved in CD quality, and from Stash\'s Tidal that can count as two of your daily songs. Songs you already have stay as they are.</string>
+    <string name="settings_flac_quality_note">Pick the most your DAC plays. A song above it is converted on your phone after it downloads. Songs you already have stay as they are.</string>
 
     <!-- Settings > Audio & Quality > HiResOutputSection -->
     <string name="settings_hires_verdict_idle">Play a song to see what it goes through on the way to your ears.</string>

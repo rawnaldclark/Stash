@@ -7,20 +7,14 @@ class LosslessQualityTierTest {
 
     private fun held(rateHz: Int) = LosslessQualityTier.entries.filter { it.holds(rateHz) }
 
-    @Test fun `each tier holds the rates up to its own`() {
+    @Test fun `each tier holds the rates up to its own, and Max every rate`() {
         val (cd, hiRes48, hiRes, max) = LosslessQualityTier.entries
         assertThat(held(44_100)).containsExactly(cd, hiRes48, hiRes, max)
-        assertThat(held(48_000)).containsExactly(cd, hiRes48, hiRes, max)
-        assertThat(held(88_200)).containsExactly(cd, hiRes, max)
-        assertThat(held(96_000)).containsExactly(cd, hiRes, max)
-        assertThat(held(176_400)).containsExactly(cd, max)
-        assertThat(held(192_000)).containsExactly(cd, max)
-    }
-
-    /** There is nothing lower than CD to ask for instead, so CD never asks a second time. */
-    @Test fun `nothing is above CD, and an unknown rate is above nothing`() {
-        assertThat(LosslessQualityTier.CD.holds(192_000)).isTrue()
-        assertThat(held(0)).containsExactlyElementsIn(LosslessQualityTier.entries)
+        assertThat(held(48_000)).containsExactly(hiRes48, hiRes, max)
+        assertThat(held(88_200)).containsExactly(hiRes, max)
+        assertThat(held(96_000)).containsExactly(hiRes, max)
+        assertThat(held(176_400)).containsExactly(max)
+        assertThat(held(384_000)).containsExactly(max)
     }
 
     @Test fun `a DAC's match is the best it plays in full`() {

@@ -169,8 +169,7 @@ class AddonRefs @Inject constructor(
     /**
      * [find], then `/download/{id}` (when [download] and the add-on lists it) or `/stream/{id}` at
      * [request], with the stamps and the held answer of the class doc. [bySearch]: as [find];
-     * [matchesBySearch] says what a caller passes. [keepsMiss] false: a refusal of this quality is
-     * not stamped as the song's miss, for a caller the add-on has just given it in another one.
+     * [matchesBySearch] says what a caller passes.
      */
     suspend fun stream(
         addon: InstalledAddon,
@@ -180,7 +179,6 @@ class AddonRefs @Inject constructor(
         paced: Boolean = false,
         download: Boolean = false,
         bySearch: Boolean = true,
-        keepsMiss: Boolean = true,
     ): Streamed {
         val key = TidalClient.cacheKey(query)
         val rid = rowId(addon.id)
@@ -238,7 +236,7 @@ class AddonRefs @Inject constructor(
                             f.held?.info?.let(AddonEclipse::tierIsDefault) == true
                         // A Mornye extension that has the song but not at this setting's quality (a CD play, a hi-res-only
                         // extension) does not lack the song: a miss means "doesn't have it", so none is stamped for it.
-                        if (keepsMiss && !unlabelled && addon.dialect != AddonDialect.MORNYE) stampMiss(rid, key, pass)
+                        if (!unlabelled && addon.dialect != AddonDialect.MORNYE) stampMiss(rid, key, pass)
                         if (pass == Pass.LOSSLESS) f.held?.let { held.put(rid, key, it.info, ref, nowMs()) }
                         Streamed.Miss
                     }

@@ -10,13 +10,11 @@ package com.stash.data.download.lossless
  * That's why the v0.9.11 design persists the *delivered* bit-depth/sample-rate
  * read from the file (via `AudioDurationExtractor`), not the requested tier.
  *
- * For a DOWNLOAD a tier the listener picked is also a ceiling on the sample rate ([maxRateHz]), so
- * that they can match it to what their DAC plays: a source that answers above it is asked for the
- * song's CD version, which every DAC takes ([holds]). The default tier, which nobody picked, is no
- * ceiling ([LosslessSourcePreferences.rateCeiling]). And it is a preference, not a condition: a song
- * that exists above it only is still downloaded, as a song at the wrong rate beats no song. Streaming
- * has no such second question (it would cost every hi-res song's start another round trip), and
- * its pickers leave [HI_RES_48] out.
+ * For a DOWNLOAD a tier the listener picked is also the most a file has ([maxRateHz]), so that they
+ * can match it to what their DAC plays: a source gives its best, and a file above the pick is brought
+ * down on the phone ([FlacRateLimit]). The default tier, which nobody picked, limits nothing
+ * ([LosslessSourcePreferences.rateCeiling]). Streaming has no such step, and its pickers leave
+ * [HI_RES_48] out.
  *
  * The names are what is saved, and the order is by quality (`tier > CD`): add, never rename.
  *
@@ -48,12 +46,8 @@ enum class LosslessQualityTier(
     HI_RES(qobuzCode = 7, displayLabel = "Hi-Res (24-bit/96 kHz)", sizeHint = "~70 MB / 4 min", maxRateHz = 96_000),
     MAX(qobuzCode = 27, displayLabel = "Max (24-bit/192 kHz)", sizeHint = "~140 MB / 4 min", maxRateHz = 192_000);
 
-    /**
-     * Whether a file at [rateHz] is within this tier. Unknown (0) is: there is nothing to go by.
-     * So is anything at CD, the lowest there is to ask for: a master that exists at 48 kHz only
-     * comes at 48 kHz whatever is asked.
-     */
-    fun holds(rateHz: Int): Boolean = this == CD || this == MAX || rateHz <= maxRateHz
+    /** Whether a file at [rateHz] is within this tier. [MAX] holds every rate. */
+    fun holds(rateHz: Int): Boolean = this == MAX || rateHz <= maxRateHz
 
     companion object {
         /** The best tier a DAC that stops at [dacMaxRateHz] plays without resampling. */

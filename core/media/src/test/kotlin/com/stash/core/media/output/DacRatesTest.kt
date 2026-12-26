@@ -18,4 +18,10 @@ class DacRatesTest {
         assertThat(DacRates.of(null, intArrayOf(96_000))).isEqualTo(DacRates("USB DAC", 96_000))
         assertThat(DacRates.of("  ", intArrayOf(96_000))!!.name).isEqualTo("USB DAC")
     }
+
+    @Test fun `Android's own words before the name are left out`() {
+        assertThat(DacRates.of("USB-Audio -  USB Audio", intArrayOf(48_000))!!.name).isEqualTo("USB Audio")
+        assertThat(DacRates.of("USB-Audio - KA13", intArrayOf(48_000))!!.name).isEqualTo("KA13")
+        assertThat(DacRates.of("USB-Audio -", intArrayOf(48_000))!!.name).isEqualTo("USB DAC")
+    }
 }
