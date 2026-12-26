@@ -284,7 +284,9 @@ class MadeForYou(
             }
         }
         if (sorted.picks.isEmpty()) return Answer.Failed
-        return Answer.Ok(Version(answer.name.ifBlank { DEFAULT_NAME }, answer.did, sorted.picks.take(wanted + 5), answer.allowance, answer.note))
+        val picks = sorted.picks.take(wanted + 5)
+        fun told(text: String) = recounted(text, said = first.songs.size, got = picks.size)
+        return Answer.Ok(Version(answer.name.ifBlank { DEFAULT_NAME }, told(answer.did), picks, answer.allowance, told(answer.note)))
     }
 
     /**
@@ -300,7 +302,7 @@ class MadeForYou(
             val shower = launch {
                 for ((song, outcome) in line) {
                     val pick = outcome.await().pick ?: continue
-                    if (shown.add(pick.key)) live(Live.Landed(pick, song.aside))
+                    if (shown.add(sameSong(pick))) live(Live.Landed(pick, song.aside))
                 }
             }
             val answer = try {
@@ -356,13 +358,19 @@ class MadeForYou(
     internal suspend fun sort(songs: List<WireSong>, checks: Checks, gone: Set<String>): Sorted = coroutineScope {
         val all = songs.distinctBy(::key).filter { key(it) !in gone }.map { song -> song to async { checks.of(song) } }.map { (song, outcome) -> song to outcome.await() }
         Sorted(
-            picks = all.mapNotNull { it.second.pick },
+            picks = all.mapNotNull { it.second.pick }.distinctBy(::sameSong),
             owned = all.filter { it.second.owned }.map { WireSong(it.first.title, it.first.artist) },
             missing = all.filter { it.second.missing }.map { WireSong(it.first.title, it.first.artist) },
         )
     }
 
     private fun key(song: WireSong) = "${song.title.lowercase()}|${song.artist.lowercase()}"
+
+    /**
+     * What makes two picks one song of a playlist: the library's row, when both have it ("Glue" and "Glue (Remastered)"
+     * can be the same one). The library keeps a row once in a playlist, so the page would count one song more than it.
+     */
+    private fun sameSong(pick: Pick): String = pick.trackId?.let { "#$it" } ?: pick.key
 
     /** The library ids of [picks], in order; a new song gets a stream-only row. A song that cannot be saved is left out. */
     suspend fun persist(picks: List<Pick>): List<Pair<Pick, Long>> = picks.mapNotNull { pick ->
@@ -416,6 +424,13 @@ class MadeForYou(
 
         /** Whether [pick] is the library's [track]. */
         fun isSame(pick: Pick, track: Track): Boolean = pick.trackId == track.id || sameWords(pick.title, pick.artist, track)
+
+        /**
+         * [text] with the playlist's own number of songs, where the answer named the one it wrote ([said]): a song that is
+         * not real, or is there twice, falls out after the words are written, and then [got] are in the playlist.
+         */
+        internal fun recounted(text: String, said: Int, got: Int): String =
+            if (said == got) text else text.replace(Regex("(?<![\\d.,])$said(?=[ -](?:songs?|tracks?)\\b)"), "$got")
 
         /** The saved playlist's cover: its first few different covers, as the mosaic reads them. */
         internal fun cover(picks: List<Pick>): String? =

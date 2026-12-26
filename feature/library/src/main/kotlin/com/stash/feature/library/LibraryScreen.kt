@@ -1280,7 +1280,7 @@ private fun LikedTab(
         var alsoBlacklist by remember(track.id) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { trackToDelete = null },
-            title = { Text("Delete \"${track.title}\"?") },
+            title = { Text("Delete “${track.title}”?") },
             text = {
                 Column {
                     Text(
@@ -1881,7 +1881,7 @@ private fun PlaylistsGrid(
         val allDevices = remember(playlist.id) { deleteGoesEverywhere(playlist.id) }
         AlertDialog(
             onDismissRequest = { playlistToRemove = null },
-            title = { Text("Remove \"${playlist.name}\"?") },
+            title = { Text("Remove “${playlist.name}”?") },
             text = {
                 Column {
                     Text(
@@ -1925,7 +1925,7 @@ private fun PlaylistsGrid(
         var everywhere by remember(playlist.id) { mutableStateOf(allDevices) }
         AlertDialog(
             onDismissRequest = { playlistToDelete = null },
-            title = { Text("Delete \"${playlist.name}\"?") },
+            title = { Text("Delete “${playlist.name}”?") },
             text = {
                 Column {
                     Text(
@@ -2226,7 +2226,7 @@ private fun TracksTab(
         var alsoBlacklist by remember(track.id) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { trackToDelete = null },
-            title = { Text("Delete \"${track.title}\"?") },
+            title = { Text("Delete “${track.title}”?") },
             text = {
                 Column {
                     Text(
@@ -2754,7 +2754,7 @@ private fun AlbumsGrid(
     albumToRemove?.let { album ->
         AlertDialog(
             onDismissRequest = { albumToRemove = null },
-            title = { Text("Remove \"${album.name}\"?") },
+            title = { Text("Remove “${album.name}”?") },
             text = { Text("The album leaves your library. Its songs stay, and downloaded ones stay on your phone.") },
             confirmButton = {
                 TextButton(

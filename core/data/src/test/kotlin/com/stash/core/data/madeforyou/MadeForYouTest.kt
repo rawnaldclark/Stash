@@ -189,6 +189,28 @@ class MadeForYouTest {
         assertThat(server.requestCount).isEqualTo(1)
     }
 
+    @Test fun `a song the library has under two names is in the playlist once`() = runBlocking {
+        library["glue (remastered)"] = 2L to true
+        server.enqueue(answer(song("Halah", true), song("Glue", true), song("Glue (Remastered)", true), song("Alison", false)))
+        val landed = mutableListOf<String>()
+
+        val v = (made.make("the summary of listening, long enough", brief.copy(balance = "mine")) { if (it is Live.Landed) landed += it.pick.title } as Answer.Ok).value
+
+        assertThat(v.picks.map { it.title }).containsExactly("Halah", "Glue", "Alison").inOrder()
+        assertThat(landed).containsNoDuplicates()
+    }
+
+    @Test fun `the words name the number of songs the playlist has, not the number written`() = runBlocking {
+        val current = Version("Low Lamps", "", (1..12).map { Pick("Old $it", "A", "", isNew = false, trackId = it.toLong()) }, null)
+        (1..13).forEach { library["old $it"] = it.toLong() to true }
+        server.enqueue(answer(*((1..13).map { song("Old $it", true) } + song("Nope", false)).toTypedArray(), did = "Now 14 songs, with 2 songs from 1914 and 114 songs left out"))
+
+        val v = (made.change("profile", brief, current, "longer", emptyList()) as Answer.Ok).value
+
+        assertThat(v.picks).hasSize(13)
+        assertThat(v.did).isEqualTo("Now 13 songs, with 2 songs from 1914 and 114 songs left out")
+    }
+
     @Test fun `upload-style names are left out of the summary`() {
         assertThat(ListeningSummary.clean("Fade Into You")).isTrue()
         assertThat(ListeningSummary.clean("Sigur Rós")).isTrue()
