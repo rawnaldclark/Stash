@@ -138,6 +138,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_qobuz_discovery_title), SettingsPage.LIBRARY, listOf("new releases", "qobuz playlists", "top albums"), key = SettingsKey.QOBUZ_DISCOVERY),
         SettingsSearchEntry(s(R.string.settings_library_health_title), SettingsPage.LIBRARY, listOf("duplicates", "missing", "flac upgrade"), key = SettingsKey.LIBRARY_HEALTH),
         SettingsSearchEntry(s(R.string.settings_lyrics_recheck_title), SettingsPage.PLAYBACK, listOf("lyrics", "synced"), key = SettingsKey.LYRICS_RECHECK),
+        SettingsSearchEntry(s(R.string.settings_lyrics_translate_title), SettingsPage.PLAYBACK, listOf("translation", "translator", "language", "firefox", "foreign"), key = SettingsKey.LYRICS_TRANSLATE),
         SettingsSearchEntry(s(R.string.settings_listening_history_title), SettingsPage.LIBRARY, listOf("plays", "stats", "import", "recap"), key = SettingsKey.LISTENING_HISTORY),
         // Library & Storage › Your record's switch (its row is feature:record's; this is its name for search). Also on Daily
         // Discover's page, which search can't open.
@@ -175,7 +176,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_share_diagnostics_bundle), SettingsPage.ABOUT, listOf("logs", "bug", "report", "problem"), key = SettingsKey.DIAGNOSTICS),
         SettingsSearchEntry(s(R.string.settings_share_latest_crash), SettingsPage.ABOUT, listOf("crash", "bug"), key = SettingsKey.LATEST_CRASH),
         SettingsSearchEntry(s(R.string.settings_license_label), SettingsPage.ABOUT, listOf("open source"), key = SettingsKey.LICENSE),
-        SettingsSearchEntry(s(R.string.settings_open_source_notices), SettingsPage.ABOUT, listOf("licenses", "licences", "third party", "signalsmith", "mit", "ffmpeg", "gpl", "jellyfin"), key = SettingsKey.OPEN_SOURCE_NOTICES),
+        SettingsSearchEntry(s(R.string.settings_open_source_notices), SettingsPage.ABOUT, listOf("licenses", "licences", "third party", "signalsmith", "mit", "ffmpeg", "gpl", "jellyfin", "mozilla", "bergamot", "mpl"), key = SettingsKey.OPEN_SOURCE_NOTICES),
         SettingsSearchEntry(s(R.string.settings_about_star), SettingsPage.ABOUT, listOf("star", "github", "source code", "repository"), key = SettingsKey.ABOUT_STAR),
     )
 }
