@@ -20,6 +20,6 @@ internal val Track.flacRate: Int get() = sampleRateHz?.takeIf { it > 0 } ?: UNKN
 internal fun flacRatesOf(flacs: List<Track>): List<Int> =
     flacs.mapTo(HashSet()) { it.flacRate }.sortedBy { if (it == UNKNOWN_FLAC_RATE) Int.MAX_VALUE else it }
 
-/** A known rate as people write it: "44.1 kHz", "48 kHz", "192 kHz". */
+/** A known rate as people write it, "44.1 kHz", and in full: the chips are told apart by their label. */
 internal fun flacRateLabel(rateHz: Int): String =
     BigDecimal(rateHz).movePointLeft(3).stripTrailingZeros().toPlainString() + " kHz"

@@ -43,7 +43,7 @@ enum class LosslessQualityTier(
      * 24-bit, but no higher than 48 kHz: for a DAC (or a phone's own output) that stops there.
      * Qobuz has no code of its own for it: 7 is "24-bit, up to 96 kHz".
      */
-    HI_RES_48(qobuzCode = 7, displayLabel = "Hi-Res (24-bit/48 kHz)", sizeHint = "~40 MB / 4 min", maxRateHz = 48_000),
+    HI_RES_48(qobuzCode = 7, displayLabel = "Hi-Res 48 (24-bit/48 kHz)", sizeHint = "~40 MB / 4 min", maxRateHz = 48_000),
     HI_RES(qobuzCode = 7, displayLabel = "Hi-Res (24-bit/96 kHz)", sizeHint = "~70 MB / 4 min", maxRateHz = 96_000),
     MAX(qobuzCode = 27, displayLabel = "Max (24-bit/192 kHz)", sizeHint = "~140 MB / 4 min", maxRateHz = 192_000);
 
@@ -53,4 +53,9 @@ enum class LosslessQualityTier(
      * comes at 48 kHz whatever is asked.
      */
     fun holds(rateHz: Int): Boolean = this == CD || this == MAX || rateHz <= maxRateHz
+
+    companion object {
+        /** The best tier a DAC that stops at [dacMaxRateHz] plays without resampling. */
+        fun forDac(dacMaxRateHz: Int): LosslessQualityTier = entries.lastOrNull { it.maxRateHz <= dacMaxRateHz } ?: CD
+    }
 }
