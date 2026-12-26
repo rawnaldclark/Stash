@@ -76,7 +76,7 @@ internal fun ReactionFloats(
         val gate = ReactionGate()
         var next = 0L
         reactions.collect { r ->
-            // One this app doesn't know (a newer app's face) shows as nothing.
+            // One this app doesn't know (a newer app's face) shows as nothing; a friend's older app sends an emoji.
             val frames = faceFrames(r.emoji) ?: return@collect
             if (!gate.allow(System.currentTimeMillis())) return@collect
             if (floaters.size >= MAX_FLOATERS) floaters.removeAt(0)

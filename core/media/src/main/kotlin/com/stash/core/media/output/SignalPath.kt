@@ -301,7 +301,7 @@ object SignalPathExplainer {
         ExclusiveMiss.NOT_ALLOWED -> "Stash may not use your DAC yet: tap OK when Android asks, or plug it in again"
         ExclusiveMiss.MICROPHONE_OFF -> "Android blocks this DAC while microphone access is off: turn it on in quick settings"
         ExclusiveMiss.SPEED -> "Stash's USB driver needs 1x speed"
-        ExclusiveMiss.LISTEN_TOGETHER -> "Stash's USB driver is off during Listen Together"
+        ExclusiveMiss.LISTEN_TOGETHER -> "Stash's USB driver is off during a session"
         ExclusiveMiss.RATE_NOT_ON_DAC -> "your DAC has no ${khz(rate)}"
         ExclusiveMiss.FAILED -> "your DAC didn't work with Stash's USB driver"
     }
@@ -312,7 +312,7 @@ object SignalPathExplainer {
         BitPerfectMiss.SPEED -> "bit-perfect needs 1x speed"
         BitPerfectMiss.TUNING -> "bit-perfect needs standard tuning"
         BitPerfectMiss.EQUALIZER -> "bit-perfect is off for the equalizer"
-        BitPerfectMiss.LISTEN_TOGETHER -> "bit-perfect is off during Listen Together"
+        BitPerfectMiss.LISTEN_TOGETHER -> "bit-perfect is off during a session"
     }
 
     /** "Retuned to A = 432 Hz". */

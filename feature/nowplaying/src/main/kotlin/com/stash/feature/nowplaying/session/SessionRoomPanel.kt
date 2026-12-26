@@ -366,6 +366,10 @@ internal fun RoomPeek(
     quick: Int,
     faces: Int,
     wordy: Boolean,
+    /** The faces the room takes, the quick ones first ([roomFaces]). */
+    send: List<String>,
+    /** A private session. */
+    private: Boolean,
     onReact: (String) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -374,7 +378,7 @@ internal fun RoomPeek(
     val action = stringResource(if (raised) R.string.room_lower else R.string.room_pull_up)
     val standing = stringResource(if (raised) R.string.room_state_up else R.string.room_state_down)
     val words = latest?.let { feedWords(it.line) }
-    val here = crowdLine(crowd, myId)
+    val here = crowdLine(crowd, myId, private)
     Column(
         Modifier
             .fillMaxWidth()
@@ -411,7 +415,7 @@ internal fun RoomPeek(
                     },
             )
             if (waiting > 0) {
-                val asked = pluralStringResource(R.plurals.dj_requests_line, waiting, waiting)
+                val asked = pluralStringResource(if (private) R.plurals.private_suggestions_line else R.plurals.dj_requests_line, waiting, waiting)
                 Text(
                     waiting.toString(),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -443,18 +447,18 @@ internal fun RoomPeek(
         }
     }
     Spacer(Modifier.height(RoomPanelMath.GAP_DP.dp))
-    if (!compact || raised) FaceStrip(raised = raised, quick = quick, named = raised && wordy, onReact = onReact, onMore = state::open)
+    if (!compact || raised) FaceStrip(send, raised = raised, quick = quick, named = raised && wordy, onReact = onReact, onMore = state::open)
     Spacer(Modifier.height(RoomPanelMath.FOOT_DP.dp))
 }
 
 /**
- * The faces to send. Closed: the [quick] ones, a tap each, and a button for the rest. With the room up the row
+ * The faces to send, [faces]. Closed: the [quick] first ones, a tap each, and a button for the rest. With the room up the row
  * scrolls sideways through all of them (the big ones last), each over its name ([named]; not with large text,
  * which the row has no height for), where the React tray used to cover the room: the feed stays in sight under
  * it while people react.
  */
 @Composable
-private fun FaceStrip(raised: Boolean, quick: Int, named: Boolean, onReact: (String) -> Unit, onMore: () -> Unit) {
+private fun FaceStrip(faces: List<String>, raised: Boolean, quick: Int, named: Boolean, onReact: (String) -> Unit, onMore: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val scroll = rememberScrollState()
     // Lowered again: back to the quick ones.
@@ -468,7 +472,7 @@ private fun FaceStrip(raised: Boolean, quick: Int, named: Boolean, onReact: (Str
     BoxWithConstraints(Modifier.fillMaxWidth().height(target)) {
         // The quick ones share the row with the button for the rest, and keep that width when the row scrolls.
         val pill = ((maxWidth - PanelSide * 2 - target - gap * quick) / quick).coerceAtLeast(target)
-        val first = QUICK_FACES.take(quick)
+        val first = faces.take(quick)
         Row(
             Modifier.fillMaxSize().horizontalScroll(scroll, enabled = raised),
             horizontalArrangement = Arrangement.spacedBy(gap),
@@ -489,7 +493,7 @@ private fun FaceStrip(raised: Boolean, quick: Int, named: Boolean, onReact: (Str
                     Icon(Icons.Rounded.AddReaction, contentDescription = more, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                 }
             } else {
-                val (big, small) = RoomProtocol.FACES.filter { it !in first }.partition(::isBigFace)
+                val (big, small) = faces.drop(quick).partition(::isBigFace)
                 small.forEach { id -> FacePill(id, named, Modifier.widthIn(min = pill), onClick = { send(id) }) }
                 if (big.isNotEmpty()) Box(Modifier.width(1.dp).height(24.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)))
                 big.forEach { id -> FacePill(id, named, Modifier.widthIn(min = pill), onClick = { send(id) }) }
@@ -507,7 +511,7 @@ private fun FaceStrip(raised: Boolean, quick: Int, named: Boolean, onReact: (Str
 private fun FacePill(id: String, named: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val face = faceText(id) ?: return
     val name = faceName(id)
-    val said = if (isBigFace(id)) stringResource(R.string.room_face_big, name.drop(1)) else name.drop(1)
+    val said = if (isBigFace(id)) stringResource(R.string.room_face_big, faceSpoken(id)) else faceSpoken(id)
     val style = MaterialTheme.typography.titleSmall
     Column(
         modifier
@@ -530,7 +534,7 @@ private fun FacePill(id: String, named: Boolean, modifier: Modifier = Modifier, 
             autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize),
             modifier = Modifier.clearAndSetSemantics { },
         )
-        if (named) {
+        if (named && name != null) {
             Text(
                 name,
                 style = MaterialTheme.typography.labelSmall,
@@ -562,7 +566,7 @@ internal class RoomBodyState(
 /**
  * The open room, from the top: what the listener should know right now, the feed (faces included), the phrases,
  * the playing song's crowd line, Up next, the booth's requests (or where the host is, for a listener), the decks,
- * the crowd, and the station. Everything the old room screen had is here or on the player above it.
+ * the crowd, and the station (a private session's invite in its place, or at the top while nobody else is here).
  */
 @Composable
 internal fun ColumnScope.RoomBody(
@@ -577,6 +581,7 @@ internal fun ColumnScope.RoomBody(
     val room = s.room
 
     noticeText(s.sections.notice, room)?.let { RoomNotice(it) }
+    if (s.sections.invite == InvitePlace.TOP) InviteCard(room.code, onClick = { ui.invite = true }, modifier = Modifier.padding(top = 10.dp))
 
     RoomLabel(stringResource(R.string.room_feed_label))
     if (s.feed.lines.isEmpty()) {
@@ -588,8 +593,10 @@ internal fun ColumnScope.RoomBody(
     // The host keeps everything the room did: a face floats for seconds and the feed keeps a few lines (owner 12-02).
     if (s.sections.seeAll) SeeAllActivity(s.activity, ink = ink, onClick = { ui.activity = true }, modifier = Modifier.heightIn(min = 48.dp))
 
-    RoomLabel(stringResource(R.string.room_say_label))
-    Phrases(greet = s.greet, onSay = onSay)
+    if (s.sections.phrases) {
+        RoomLabel(stringResource(R.string.room_say_label))
+        Phrases(greet = s.greet, onSay = onSay)
+    }
 
     if (s.sections.songCrowd) {
         SongCrowdLine(room.songStats, accent = LocalAlbumChrome.current.accent, muted = muted, modifier = Modifier.fillMaxWidth().padding(top = 14.dp))
@@ -612,13 +619,17 @@ internal fun ColumnScope.RoomBody(
             modifier = Modifier.padding(top = 6.dp, start = 2.dp),
         )
     }
+    s.sections.guestSongs?.let { note ->
+        Text(guestSongsText(note, hostName(room)), style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 6.dp, start = 2.dp))
+    }
     if (s.sections.requests) {
         RequestsLine(room, ink = ink, muted = muted, onClick = { ui.requests = true }, modifier = Modifier.padding(top = 4.dp).heightIn(min = 48.dp), energy = s.energy)
     }
 
     if (s.decks != null) DecksCard(s.decks, ink = ink, muted = muted, modifier = Modifier.padding(top = 10.dp))
 
-    CrowdBand(crowd = s.crowd, myId = room.myId, onShowEveryone = { ui.everyone = true }, modifier = Modifier.padding(top = 10.dp))
+    CrowdBand(crowd = s.crowd, myId = room.myId, onShowEveryone = { ui.everyone = true }, modifier = Modifier.padding(top = 10.dp), private = room.isPrivate)
+    if (s.sections.invite == InvitePlace.FOOT) InviteCard(room.code, onClick = { ui.invite = true }, modifier = Modifier.padding(top = 10.dp))
 
     if (s.station != null) StationRow(s.station, follow = s.sections.follow, onFollow = onFollow, onAbout = { ui.about = true }, modifier = Modifier.padding(top = 10.dp))
 }
@@ -640,14 +651,25 @@ private fun noticeText(notice: SessionNotice?, room: ListenTogetherState.InRoom)
     return when (notice) {
         null, SessionNotice.HOST_AWAY -> null
         SessionNotice.RECONNECTING -> stringResource(R.string.room_notice_reconnecting_long)
-        SessionNotice.HOST_PAUSED -> stringResource(R.string.room_host_paused)
+        SessionNotice.HOST_PAUSED -> stringResource(if (room.isPrivate) R.string.private_host_paused else R.string.room_host_paused)
         SessionNotice.NOTHING_PLAYING ->
             if (room.isHost) stringResource(R.string.room_notice_nothing_host) else stringResource(R.string.room_notice_nothing_long, host)
         SessionNotice.UNAVAILABLE -> room.track?.let { stringResource(R.string.room_notice_unavailable_long, "${it.title} · ${it.artist}") }
             ?: stringResource(R.string.room_notice_unavailable)
         SessionNotice.WAITING_FOR_HOST -> stringResource(R.string.room_notice_waiting_long, host)
         SessionNotice.LAST_SONG -> stringResource(R.string.room_notice_last_song_long)
+        SessionNotice.HOST_GONE -> stringResource(R.string.private_notice_host_gone_long)
+        SessionNotice.OTHER_VERSION -> stringResource(R.string.private_notice_version_long)
     }
+}
+
+/** What a private session's guest reads under Up next about the songs they add. [host]: the host's name, when known. */
+@Composable
+internal fun guestSongsText(note: GuestSongsNote, host: String?): String = when (note) {
+    GuestSongsNote.ADDS -> stringResource(R.string.private_songs_go_in)
+    GuestSongsNote.APPROVED -> stringResource(R.string.private_songs_approved, host ?: stringResource(R.string.dj_the_host))
+    GuestSongsNote.HOST_NEEDS_UPDATE ->
+        if (host != null) stringResource(R.string.listen_host_needs_update, host) else stringResource(R.string.listen_host_needs_update_unnamed)
 }
 
 @Composable

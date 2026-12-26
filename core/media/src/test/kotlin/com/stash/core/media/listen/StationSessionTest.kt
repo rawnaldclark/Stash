@@ -240,7 +240,7 @@ class StationSessionTest {
         connection.incoming.trySend(RoomEvent.Connected); runCurrent()
         receive(ServerMessage.Welcome("me", "tok", state()))
         controller.send(Command.GoLive(STATION)); runCurrent()
-        assertThat(notices).containsExactly("End Listen Together first", "Leave this session first").inOrder()
+        assertThat(notices).containsExactly("End your private session first", "Leave this session first").inOrder()
         coVerify(exactly = 0) { api.createSession(any(), any(), any()) }
         assertThat(connections).hasSize(2) // still in the session
     }

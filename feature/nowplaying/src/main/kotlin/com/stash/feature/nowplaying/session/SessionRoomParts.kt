@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,7 +56,8 @@ import com.stash.core.model.share.SharedTrack
 import com.stash.core.ui.components.personColor
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
-import com.stash.feature.nowplaying.listen.nameOf
+import com.stash.feature.nowplaying.listen.rememberUpNextState
+import com.stash.feature.nowplaying.listen.upNextItems
 
 /*
  * The pieces of a session's room that the pull-up room (SessionLayer, SessionRoomPanel) and its sheets share:
@@ -77,7 +80,7 @@ internal class SessionSong(
 /** "End the session for everyone?": now, or after the playing song (everyone sees "Last song" until it finishes). */
 @Composable
 internal fun EndSessionDialog(room: ListenTogetherState.InRoom, onEndNow: () -> Unit, onLastSong: (Boolean) -> Unit, onDismiss: () -> Unit) {
-    val listeners = room.session?.listeners ?: 0
+    val listeners = room.session?.listeners ?: (room.members.size - 1)
     val last = room.session?.lastSong == true
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -85,10 +88,14 @@ internal fun EndSessionDialog(room: ListenTogetherState.InRoom, onEndNow: () -> 
         text = {
             Column {
                 Text(
-                    if (listeners > 0) pluralStringResource(R.plurals.room_end_body, listeners, listeners) else stringResource(R.string.room_end_body_empty),
+                    when {
+                        listeners > 0 -> pluralStringResource(R.plurals.room_end_body, listeners, listeners)
+                        room.isPrivate -> stringResource(R.string.private_end_body_alone)
+                        else -> stringResource(R.string.room_end_body_empty)
+                    },
                 )
-                // After this song: everyone sees "Last song" and the session ends when it finishes.
-                if (room.track != null) {
+                // After this song: everyone sees "Last song" and the session ends when it finishes. A public one's.
+                if (room.track != null && !room.isPrivate) {
                     TextButton(
                         onClick = { onDismiss(); onLastSong(!last) },
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
@@ -100,6 +107,20 @@ internal fun EndSessionDialog(room: ListenTogetherState.InRoom, onEndNow: () -> 
         confirmButton = {
             TextButton(onClick = { onDismiss(); onEndNow() }) { Text(stringResource(R.string.room_end_now), color = MaterialTheme.colorScheme.error) }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.np_tuning_cancel)) } },
+    )
+}
+
+/** A private session's host leaving it to the others: who hosts next, and that the music plays on. */
+@Composable
+internal fun LeaveToOthersDialog(room: ListenTogetherState.InRoom, onLeave: () -> Unit, onDismiss: () -> Unit) {
+    // Whom the room picks: whoever has been here longest.
+    val next = room.members.filter { it.id != room.myId }.minByOrNull { it.joinedAt }?.name?.takeIf(String::isNotBlank) ?: stringResource(R.string.listen_someone)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.private_leave_title)) },
+        text = { Text(stringResource(R.string.private_leave_body, next)) },
+        confirmButton = { TextButton(onClick = { onDismiss(); onLeave() }) { Text(stringResource(R.string.room_leave)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.np_tuning_cancel)) } },
     )
 }
@@ -206,10 +227,16 @@ private fun SongArt(track: SharedTrack?, modifier: Modifier = Modifier) {
 /** Everyone in the room, by name: the booth first, then the floor in the order they joined. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EveryoneSheet(room: ListenTogetherState.InRoom, crowd: Crowd, dj: SessionDjViewModel, onDismiss: () -> Unit) {
+internal fun EveryoneSheet(
+    room: ListenTogetherState.InRoom,
+    crowd: Crowd,
+    dj: SessionDjViewModel,
+    onMakeHost: (memberId: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val ground = StashTheme.extendedColors.elevatedSurface
     val cohosts = room.session?.cohosts.orEmpty()
-    // The host taps someone for Co-host or Boot: one person's row open at a time.
+    // The host taps someone for Co-host or Boot (Make host in a private session): one person's row open at a time.
     var open by remember { mutableStateOf<String?>(null) }
     StashModalBottomSheet(onDismissRequest = onDismiss, containerColor = ground, properties = com.stash.core.ui.components.sheetBarsFollow(ground)) {
         Text(
@@ -238,6 +265,11 @@ internal fun EveryoneSheet(room: ListenTogetherState.InRoom, crowd: Crowd, dj: S
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    // Among friends, who isn't hearing the song and why. A public session says nothing of its listeners.
+                    val trouble = if (room.isPrivate) memberTrouble(member.status) else null
+                    if (trouble != null) {
+                        Text(stringResource(trouble), style = MaterialTheme.typography.labelMedium, color = StashTheme.extendedColors.warning, maxLines = 1)
+                    }
                     val part = when {
                         member.id == room.hostId -> R.string.room_host
                         member.id in cohosts -> R.string.room_cohost
@@ -257,7 +289,9 @@ internal fun EveryoneSheet(room: ListenTogetherState.InRoom, crowd: Crowd, dj: S
                         )
                     }
                 }
-                if (actions != null && open == member.id) {
+                if (actions?.canHost == true && open == member.id) {
+                    MakeHostRow(onClick = { onMakeHost(member.id); open = null })
+                } else if (actions != null && open == member.id) {
                     MemberActionsRow(member, actions, dj, onDone = { open = null }, onDecks = room.isHost && onDecksOrLine(room, member.id))
                 }
             }
@@ -265,65 +299,47 @@ internal fun EveryoneSheet(room: ListenTogetherState.InRoom, crowd: Crowd, dj: S
     }
 }
 
-/** The songs ahead, and whose pick each is. */
+/** What keeps a friend from hearing the song, from their phone's own report; null while they hear it. */
+private fun memberTrouble(status: String): Int? = when (status) {
+    "ok" -> null
+    "unavailable" -> R.string.private_member_cant_play
+    else -> R.string.private_member_catching_up // buffering or drifting
+}
+
+/**
+ * The songs ahead, each with who added it. The host drags them into another order and swipes any away; a guest swipes
+ * away their own, a co-host anyone's. The room's reply is what stays on the screen.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun UpNextSheet(room: ListenTogetherState.InRoom, onDismiss: () -> Unit) {
+internal fun UpNextSheet(
+    room: ListenTogetherState.InRoom,
+    onEditQueue: (queue: List<SharedTrack>, qv: Int?) -> Unit,
+    onUnqueue: (track: SharedTrack, at: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val ground = StashTheme.extendedColors.elevatedSurface
     StashModalBottomSheet(onDismissRequest = onDismiss, containerColor = ground, properties = com.stash.core.ui.components.sheetBarsFollow(ground)) {
-        Text(
-            stringResource(R.string.room_up_next),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() },
-        )
-        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 8.dp, bottom = 16.dp)) {
-            itemsIndexed(room.queue.take(UP_NEXT_SHOWN)) { _, track ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    SongArt(track, Modifier.size(44.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            track.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    // Whose pick: a listener's or a co-host's. The host's own songs say nothing.
-                    val by = track.addedBy?.takeIf { it != room.hostId }
-                    if (by != null) {
-                        val name = if (by == room.myId) stringResource(R.string.room_you) else room.nameOf(by) ?: stringResource(R.string.listen_someone)
-                        Text(
-                            name,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = personColor(by),
-                            maxLines = 1,
-                        )
-                    }
-                }
+        val listState = rememberLazyListState()
+        // The version this composition's queue is at, so an edit built from it can't read as removing a newer add.
+        val upNext = rememberUpNextState(listState, room.queue, { queue -> onEditQueue(queue, room.qv) }, onUnqueue)
+        LazyColumn(
+            Modifier.fillMaxWidth().navigationBarsPadding(),
+            state = listState,
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 16.dp),
+            userScrollEnabled = upNext.draggedIdx < 0,
+        ) {
+            item {
+                Text(
+                    stringResource(R.string.room_up_next),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
+                )
             }
-            val rest = room.queue.size - UP_NEXT_SHOWN
-            if (rest > 0) {
-                item {
-                    Text(
-                        pluralStringResource(R.plurals.room_up_next_more, rest, rest),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            upNextItems(room, upNext)
         }
     }
 }
-
-/** A room's Up next shows this many songs ahead; the rest are counted. */
-private const val UP_NEXT_SHOWN = 30
 
 /** About this station: who hosts it, its line, and how it stands. */
 @Composable

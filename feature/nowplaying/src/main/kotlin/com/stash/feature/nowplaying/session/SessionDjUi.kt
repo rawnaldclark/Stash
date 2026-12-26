@@ -48,40 +48,64 @@ internal data class MyRequest(
     val queueIndex: Int = -1,
     /** The room's id for it while it waits, for taking it back; null once it's in Up next. */
     val id: String? = null,
+    /** False for a song waiting in a private session: its host answers it, and it can't be taken back. */
+    val canTakeBack: Boolean = true,
 )
 
 /** This listener's songs: the ones in Up next first (in the order they'll play), then the ones still waiting. */
 internal fun myRequests(room: ListenTogetherState.InRoom): List<MyRequest> {
     val accepted = room.queue.mapIndexedNotNull { i, t -> if (t.addedBy == room.myId) MyRequest(t, accepted = true, queueIndex = i) else null }
-    val waiting = room.requests.filter { it.from == room.myId }.map { MyRequest(it.track, accepted = false, id = it.id) }
+    // A private session's are suggestions, which only its host answers.
+    val waiting = if (room.isPrivate) {
+        room.suggestions.filter { it.from == room.myId }.map { MyRequest(it.track, accepted = false, id = it.id, canTakeBack = false) }
+    } else {
+        room.requests.filter { it.from == room.myId }.map { MyRequest(it.track, accepted = false, id = it.id) }
+    }
     return accepted + waiting
 }
 
 /** How many of this listener's requests wait for an answer: against [MAX_WAITING]. */
-internal fun myWaiting(room: ListenTogetherState.InRoom): Int = room.requests.count { it.from == room.myId }
+internal fun myWaiting(room: ListenTogetherState.InRoom): Int =
+    if (room.isPrivate) room.suggestions.count { it.from == room.myId } else room.requests.count { it.from == room.myId }
+
+/** The most songs one guest of a private session can have in Up next at once: the room's rule (MAX_GUEST_WAITING). */
+internal const val MAX_ADDED = 20
+
+/** Whether this listener has to wait before asking for another song: the room would refuse it. */
+internal fun askFull(room: ListenTogetherState.InRoom): Boolean =
+    if (room.isPrivate && room.guestsAdd) room.queue.count { it.addedBy == room.myId } >= MAX_ADDED else myWaiting(room) >= MAX_WAITING
 
 /** A request as the booth lists it. */
 internal data class WaitingRequest(val id: String, val track: SharedTrack, val from: String?)
 
-/** The requests the host and co-hosts answer, oldest first, each with who asked (null when the room has no name). */
-internal fun waitingRequests(room: ListenTogetherState.InRoom): List<WaitingRequest> =
-    room.requests.map { r ->
-        val name = (room.members.firstOrNull { it.id == r.from }?.name ?: room.names[r.from])?.takeIf(String::isNotBlank)
-        WaitingRequest(r.id, r.track, name)
+/**
+ * The requests the host and co-hosts answer, oldest first, each with who asked (null when the room has no name). In a
+ * private session they are the guests' suggestions, and the host's alone.
+ */
+internal fun waitingRequests(room: ListenTogetherState.InRoom): List<WaitingRequest> {
+    fun nameOf(id: String) = (room.members.firstOrNull { it.id == id }?.name ?: room.names[id])?.takeIf(String::isNotBlank)
+    return if (room.isPrivate) {
+        room.suggestions.map { WaitingRequest(it.id, it.track, nameOf(it.from)) }
+    } else {
+        room.requests.map { WaitingRequest(it.id, it.track, nameOf(it.from)) }
     }
+}
 
-/** Whether this phone answers requests: the host and the co-hosts. */
+/** Whether this phone answers requests: the host and the co-hosts; a private session has no co-hosts. */
 internal fun answersRequests(room: ListenTogetherState.InRoom): Boolean =
-    room.role == SessionRole.HOST || room.role == SessionRole.COHOST
+    if (room.isPrivate) room.isHost else room.role == SessionRole.HOST || room.role == SessionRole.COHOST
 
-/** What the host can do to a member from the crowd's list. */
-internal data class MemberActions(val canCohost: Boolean, val isCohost: Boolean, val canBoot: Boolean)
+/** What the host can do to a member from the crowd's list. [canHost]: hand them the session, a private one only. */
+internal data class MemberActions(val canCohost: Boolean, val isCohost: Boolean, val canBoot: Boolean, val canHost: Boolean = false)
 
 /**
  * Only the host acts on people, never on themselves. Making a 4th co-host isn't offered ([MAX_COHOSTS]); taking the
- * part away always is.
+ * part away always is. A private session has neither co-hosts nor Boot; its host can make someone else the host.
  */
 internal fun memberActions(room: ListenTogetherState.InRoom, memberId: String): MemberActions? {
+    if (room.isPrivate) {
+        return if (room.isHost && memberId != room.myId) MemberActions(canCohost = false, isCohost = false, canBoot = false, canHost = true) else null
+    }
     if (room.role != SessionRole.HOST || memberId == room.myId || memberId == room.hostId) return null
     val cohosts = room.session?.cohosts.orEmpty()
     val isCohost = memberId in cohosts

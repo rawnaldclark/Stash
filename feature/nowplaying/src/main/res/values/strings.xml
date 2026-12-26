@@ -71,7 +71,7 @@
     <string name="np_hidden_download_mode">Nothing streams in Offline</string>
     <string name="np_hidden_preview">Previews cannot be downloaded</string>
     <string name="np_hidden_soundcloud">This plays the exact SoundCloud upload</string>
-    <string name="np_hidden_together">Hidden while listening together</string>
+    <string name="np_hidden_together">Hidden while you\'re in a session</string>
     <string name="np_hidden_scanned">Not for songs from your folders</string>
     <string name="np_hidden_cloud">Not for songs from your cloud storage</string>
     <string name="np_hidden_no_cast">Cast isn\'t available on this phone</string>
@@ -90,17 +90,17 @@
     <string name="lyrics_credit_made_by">Made by %1$s</string>
     <string name="lyrics_credit_submitted_by">Submitted by %1$s</string>
 
-    <!-- Listen Together, guests add songs (spec 2026-11-04). The host's switch in the Session sheet. -->
+    <!-- A private session, guests add songs (spec 2026-11-04). The host's switch behind the room's requests line. -->
     <string name="listen_guests_add_title">Let guests add songs</string>
     <string name="listen_guests_add_on">Their Play next and Add to queue go straight in</string>
     <string name="listen_guests_add_off">You approve each song first</string>
     <!-- Under that switch, for the host only, while their phone is in Offline mode: the room moves past a song the
          host can't play, whether a guest added it or the host approved it. -->
     <string name="listen_guests_add_offline_hint">You\'re Offline: songs you haven\'t downloaded will be skipped</string>
-    <!-- A guest's Session sheet when the host's app is older than guest adds. %1$s: the host's name. -->
+    <!-- A guest's line in the room when the host's app is older than guest adds. %1$s: the host's name. -->
     <string name="listen_host_needs_update">%1$s\'s Stash needs an update to let you add songs</string>
     <string name="listen_host_needs_update_unnamed">The host\'s Stash needs an update to let you add songs</string>
-    <!-- The chip on Now Playing for everyone but the adder. %1$s: who added; %2$s: the song. -->
+    <!-- The feed's line for a song someone added. %1$s: who added; %2$s: the song. -->
     <string name="listen_added_song">%1$s added %2$s</string>
     <!-- %1$s: who added; %2$d: how many songs. -->
     <plurals name="listen_added_songs">
@@ -146,13 +146,10 @@
     <string name="np_tuning_measuring">Measuring…</string>
 
     <!-- Sessions: going live. Your "station" is your own radio; going live plays it for anyone in Community who tunes in. -->
-    <!-- The action in Now Playing's menu, the sheet's title and its main button -->
+    <!-- The sheet's title and its main button, and the Start sheet's button for a public session -->
     <string name="go_live_title">Go live</string>
-    <!-- The action while your session is opening -->
+    <!-- Start a session, in Now Playing's menu, while a public one is opening -->
     <string name="go_live_going">Going live…</string>
-    <!-- The action while your station is on the air. %d: how many people are listening -->
-    <string name="go_live_on_air_count">On the air · %d</string>
-    <string name="go_live_on_air">On the air</string>
     <!-- The first-time sheet: what going live shares, in one sentence -->
     <string name="go_live_shares">Going live shares each song you play, your station\'s name and your name with anyone who tunes in.</string>
     <string name="go_live_name_label">Name your station</string>
@@ -183,7 +180,6 @@
     <string name="room_following">Following</string>
     <string name="room_leave">Leave</string>
     <string name="room_end">End session</string>
-    <string name="room_share">Share station</string>
     <!-- The message sent when you share the station you\'re listening to. %1$s: its name; %2$s: its link -->
     <string name="room_share_text">Tune in to %1$s on Stash: %2$s</string>
     <string name="room_about">About this station</string>
@@ -332,6 +328,105 @@
         <item quantity="one">%d saved this</item>
         <item quantity="other">%d saved this</item>
     </plurals>
+
+    <!-- Start a session: Now Playing\'s one action for it, and its sheet (private or public) -->
+    <string name="session_start">Start a session</string>
+    <string name="session_starting">Starting…</string>
+    <!-- The same, while this phone is joining someone else\'s -->
+    <string name="session_connecting">Connecting…</string>
+    <string name="start_body">Everyone in it hears the same song at the same moment.</string>
+    <string name="start_private">Private</string>
+    <string name="start_private_body">Friends with your invite, up to 10 people.</string>
+    <string name="start_public">Public</string>
+    <string name="start_public_body">Your station, on the air for anyone in Community.</string>
+    <!-- Under Public while Community is off. The names are Settings\' own. -->
+    <string name="start_public_community_off">Turn on Community first, in Settings › Appearance › Home layout.</string>
+    <string name="start_public_unavailable">Not available right now.</string>
+    <string name="start_name">Show my name as</string>
+    <string name="start_go">Start</string>
+    <string name="start_join">Join with a code</string>
+    <string name="start_code">Session code</string>
+    <string name="start_code_example" translatable="false">R2YH-WS55</string>
+    <string name="start_code_wrong">A code is 8 letters and numbers.</string>
+    <string name="start_join_go">Join</string>
+
+    <!-- Inviting someone to a session, private or public -->
+    <string name="invite_title">Invite</string>
+    <string name="invite_friends">Invite friends</string>
+    <string name="invite_body_private">Anyone with this can join, up to 10 people.</string>
+    <!-- %1$s: the station\'s name -->
+    <string name="invite_body_public">Anyone with this can tune in to %1$s.</string>
+    <string name="invite_code_hint">Scan it with a camera, or type the code in Stash.</string>
+    <string name="invite_copy">Copy link</string>
+    <string name="invite_share">Share</string>
+    <string name="invite_copied">Link copied</string>
+    <!-- What the clipboard calls the link -->
+    <string name="invite_clip">Stash invite</string>
+    <!-- The message sent with a private session\'s link. %1$s: the link -->
+    <string name="invite_share_text">Listen with me on Stash: %1$s</string>
+    <!-- For a screen reader. %1$s: the code, letter by letter -->
+    <string name="invite_card_spoken">Invite friends. The code is %1$s.</string>
+    <string name="invite_qr_spoken">QR code with the invite link</string>
+
+    <!-- A private session in the player\'s top bar: whose it is, over PRIVATE and how many are here. %1$s: the host\'s name -->
+    <string name="private_hosted">%1$s\'s session</string>
+    <string name="private_yours">Your session</string>
+    <string name="private_unnamed">Private session</string>
+    <string name="private_mark">PRIVATE</string>
+    <!-- %d: how many people are in it, this phone\'s own included -->
+    <string name="private_here">%d here</string>
+    <string name="private_just_you">just you</string>
+    <string name="private_waiting">Waiting for friends to join</string>
+    <string name="private_host_paused">Paused for everyone. Press play to carry on.</string>
+    <!-- The host\'s phone went away without ending it: short for the top bar, then in full in the room -->
+    <string name="private_notice_host_gone">Finding a new host…</string>
+    <string name="private_notice_host_gone_long">The host\'s phone dropped out. Someone else takes over in a moment.</string>
+    <!-- This phone plays another recording of the song than the host does -->
+    <string name="private_notice_version">Another version here</string>
+    <string name="private_notice_version_long">This phone plays another version of the song, so it may be a few seconds off.</string>
+    <!-- Under Up next, for a guest: what happens to the songs they add. %1$s: the host\'s name -->
+    <string name="private_songs_go_in">Your songs go straight in.</string>
+    <string name="private_songs_approved">%1$s approves each song first.</string>
+    <!-- A guest\'s wide button beside pause, and the title of the sheet it opens -->
+    <string name="private_add_song">Add a song</string>
+    <string name="private_suggest_song">Suggest a song</string>
+    <!-- The button beside each song in that sheet -->
+    <string name="private_add">Add</string>
+    <string name="private_suggest">Suggest</string>
+    <string name="private_your_songs">YOUR SONGS</string>
+    <string name="private_search_none">Nothing in your library matches. Search anywhere in Stash and choose Add to queue.</string>
+    <string name="private_add_foot">Play next and Add to queue, on any song in Stash, do the same.</string>
+    <!-- %1$d: how many can wait for the host\'s answer at a time -->
+    <string name="private_suggest_foot">Up to %1$d waiting at a time. Play next and Add to queue, on any song in Stash, do the same.</string>
+    <!-- %1$d: how many of this person\'s songs are in Up next, the most there can be -->
+    <string name="private_add_full">You have %1$d songs in Up next. You can add more when one has played.</string>
+    <string name="private_suggest_full">You have %1$d waiting. You can suggest more when one is answered.</string>
+    <!-- The host\'s line in the room about the songs guests add, and the sheet behind it -->
+    <string name="private_guest_songs">Guests\' songs</string>
+    <plurals name="private_suggestions_line">
+        <item quantity="one">%d song suggested</item>
+        <item quantity="other">%d songs suggested</item>
+    </plurals>
+    <string name="private_guests_add_line">Guests\' songs go straight in</string>
+    <string name="private_guests_ask_line">You approve guests\' songs first</string>
+    <string name="private_suggestions_none">Nobody has suggested a song yet.</string>
+    <string name="private_suggestions_none_open">Songs your guests add show up in Up next.</string>
+    <!-- Whose suggestion it is. %1$s: their name -->
+    <string name="private_from">from %1$s</string>
+    <string name="private_play_next">Play next</string>
+    <string name="private_dismiss">Dismiss</string>
+    <string name="private_make_host">Make host</string>
+    <!-- Everyone here: what someone\'s phone is doing when it isn\'t simply playing along -->
+    <string name="private_member_cant_play">can\'t play this song</string>
+    <string name="private_member_catching_up">catching up</string>
+    <!-- The activity list, after a person\'s name -->
+    <string name="private_activity_joined">joined</string>
+    <!-- Leaving a session you host: someone else takes it over. %1$s: who -->
+    <string name="private_leave_title">Leave the session?</string>
+    <string name="private_leave_body">It carries on without you, and %1$s hosts it next. Your own queue comes back as you left it.</string>
+    <!-- The menu, while others are in it (Leave hands it on instead) -->
+    <string name="private_end_all">End for everyone</string>
+    <string name="private_end_body_alone">Nobody else is here. Your own queue comes back as you left it.</string>
 
     <!-- Sessions: the recap after a session ends -->
     <!-- %1$s: the station -->

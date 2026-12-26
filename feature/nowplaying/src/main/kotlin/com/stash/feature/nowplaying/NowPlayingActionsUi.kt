@@ -53,7 +53,6 @@ import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.PushPin
@@ -92,7 +91,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.prefs.NowPlayingAction
 import com.stash.core.data.prefs.TitleButton
-import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.ui.components.SheetOptionRow
 import com.stash.core.ui.icons.RadioSignal
 import com.stash.core.ui.icons.RadioSignalGlyph
@@ -106,16 +104,13 @@ internal data class ActionVisualState(
     val radioActive: Boolean = false,
     val radioTuning: Boolean = false,
     val lyricsOpen: Boolean = false,
-    val together: ListenTogetherState = ListenTogetherState.Idle,
     val speed: Float = 1f,
     /** Tuning's reference (A4, Hz) as playback hears it; 440 is standard. */
     val tuningHz: Float = 440f,
     /** Tuning on the speed action ("A432", localized), or null at 440. */
     val tuningMark: String? = null,
-    /** Go live's words right now, from strings.xml: "Go live", "Going live…", "On the air · 12". */
-    val goLiveLabel: String = "",
-    /** This phone's station is on the air. */
-    val onAir: Boolean = false,
+    /** Start a session's words right now, from strings.xml: "Start a session", "Starting…", "Going live…"; empty only where no label shows. */
+    val sessionLabel: String = "",
     val isDownloaded: Boolean = false,
     /** The speaker being connected to, while connecting. */
     val castConnectingTo: String? = null,
@@ -159,16 +154,7 @@ internal fun actionVisual(action: NowPlayingAction, s: ActionVisualState, pinned
     )
     NowPlayingAction.LYRICS -> ActionVisual(Icons.Default.Lyrics, if (s.lyricsOpen) "Hide lyrics" else "Lyrics", active = s.lyricsOpen)
     NowPlayingAction.QUEUE -> ActionVisual(Icons.AutoMirrored.Filled.QueueMusic, "Queue")
-    NowPlayingAction.LISTEN_TOGETHER -> ActionVisual(
-        Icons.Default.Groups,
-        when (s.together) {
-            is ListenTogetherState.InRoom -> "Listening together"
-            is ListenTogetherState.Connecting -> "Connecting…"
-            ListenTogetherState.Idle -> "Listen together"
-        },
-        active = s.together is ListenTogetherState.InRoom,
-    )
-    NowPlayingAction.GO_LIVE -> ActionVisual(Icons.Default.Sensors, s.goLiveLabel, active = s.onAir)
+    NowPlayingAction.LISTEN_TOGETHER -> ActionVisual(Icons.Default.Groups, s.sessionLabel)
     NowPlayingAction.SAVE_TO_PLAYLIST -> ActionVisual(Icons.Default.BookmarkBorder, "Save to Playlist")
     NowPlayingAction.SHARE -> ActionVisual(Icons.Default.Share, "Share song")
     NowPlayingAction.POST_TO_COMMUNITY -> ActionVisual(Icons.Default.Public, "Post to Community")
@@ -197,8 +183,8 @@ internal fun actionVisual(action: NowPlayingAction, s: ActionVisualState, pinned
 
 /**
  * The pin editor's name for an action: what it is, not its current state ("Radio", not "Stop radio"). Play on's is
- * `R.string.play_on_title` and View Artist's `R.string.np_action_view_artist` (the editor row reads them), so they
- * have none here.
+ * `R.string.play_on_title`, View Artist's `R.string.np_action_view_artist` and Start a session's
+ * `R.string.session_start` (the editor row reads them), so they have none here.
  */
 internal fun editorLabel(action: NowPlayingAction): String = when (action) {
     NowPlayingAction.CAST -> ""
@@ -206,8 +192,7 @@ internal fun editorLabel(action: NowPlayingAction): String = when (action) {
     NowPlayingAction.RADIO -> "Radio"
     NowPlayingAction.LYRICS -> "Lyrics"
     NowPlayingAction.QUEUE -> "Queue"
-    NowPlayingAction.LISTEN_TOGETHER -> "Listen together"
-    NowPlayingAction.GO_LIVE -> "Go live"
+    NowPlayingAction.LISTEN_TOGETHER -> ""
     NowPlayingAction.SAVE_TO_PLAYLIST -> "Save to Playlist"
     NowPlayingAction.SHARE -> "Share song"
     NowPlayingAction.POST_TO_COMMUNITY -> "Post to Community"
@@ -693,10 +678,11 @@ private fun PinRow(
     modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
-    // Play on's and View Artist's names come from strings.xml; the others are still words here.
+    // Play on's, View Artist's and Start a session's names come from strings.xml; the others are still words here.
     val label = when (action) {
         NowPlayingAction.CAST -> stringResource(R.string.play_on_title)
         NowPlayingAction.VIEW_ARTIST -> stringResource(R.string.np_action_view_artist)
+        NowPlayingAction.LISTEN_TOGETHER -> stringResource(R.string.session_start)
         else -> editorLabel(action)
     }
     val onSurface = MaterialTheme.colorScheme.onSurface

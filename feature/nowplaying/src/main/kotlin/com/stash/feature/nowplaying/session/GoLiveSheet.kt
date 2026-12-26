@@ -59,12 +59,19 @@ import com.stash.feature.nowplaying.R
 import java.util.Locale
 
 /**
- * Go live, as any screen starts it: [begin] is the tap (Now Playing's action, the Sessions screen, Your station).
- * [available] while Community is on and the Worker says Sessions is; [busy] while a station is being read or a
- * session is opening.
+ * Go live, as any screen starts it: [begin] is the tap (Now Playing's Start a session, the Sessions screen, Your
+ * station). [available] while Community is on ([communityOn]) and the Worker says Sessions is; [busy] while a station is
+ * being read or a session is opening. [join] opens the Join page of the session with that code
+ * ([com.stash.core.model.share.ShareLinks.roomCode]), private or public.
  */
 @Stable
-class GoLive internal constructor(val available: Boolean, val busy: Boolean, val begin: () -> Unit)
+class GoLive internal constructor(
+    val available: Boolean,
+    val busy: Boolean,
+    val begin: () -> Unit,
+    val communityOn: Boolean = available,
+    val join: (code: String) -> Unit = {},
+)
 
 /** The app's one [GoLive], from [GoLiveHost]; null outside it (a preview, a test). */
 val LocalGoLive = compositionLocalOf<GoLive?> { null }
@@ -72,14 +79,21 @@ val LocalGoLive = compositionLocalOf<GoLive?> { null }
 /**
  * Provides [LocalGoLive] to [content] (the screens and the player) and hosts the first-time sheet over it, once for
  * the whole app, so the Sessions screen, Your station and Now Playing share one go-live. [onOpened] runs when this
- * phone is on the air: the app opens the player on the session.
+ * phone is on the air: the app opens the player on the session. [onJoin] opens the Join page for a code.
  */
 @Composable
-fun GoLiveHost(onOpened: () -> Unit, viewModel: GoLiveViewModel = hiltViewModel(), content: @Composable () -> Unit) {
+fun GoLiveHost(onOpened: () -> Unit, onJoin: (code: String) -> Unit, viewModel: GoLiveViewModel = hiltViewModel(), content: @Composable () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val opened by rememberUpdatedState(onOpened)
-    val handle = remember(state.available, state.step != GoLiveViewModel.Step.Idle) {
-        GoLive(available = state.available, busy = state.step != GoLiveViewModel.Step.Idle, begin = { viewModel.begin { opened() } })
+    val joined by rememberUpdatedState(onJoin)
+    val handle = remember(state.available, state.communityOn, state.step != GoLiveViewModel.Step.Idle) {
+        GoLive(
+            available = state.available,
+            busy = state.step != GoLiveViewModel.Step.Idle,
+            begin = { viewModel.begin { opened() } },
+            communityOn = state.communityOn,
+            join = { code -> joined(code) },
+        )
     }
     CompositionLocalProvider(LocalGoLive provides handle) { content() }
 
@@ -121,7 +135,7 @@ private fun GoLiveSheet(form: GoLiveViewModel.Step.Form, onSubmit: (name: String
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val chrome = LocalAlbumChrome.current
     val canGo = name.isNotBlank() && !form.sending
-    // The app's sheet ground (as the Listen Together sheet), and its bars follow it: no white strip in dark.
+    // The app's sheet ground (as every sheet of a session), and its bars follow it: no white strip in dark.
     val ground = com.stash.core.ui.theme.StashTheme.extendedColors.elevatedSurface
     StashModalBottomSheet(
         onDismissRequest = onDismiss,

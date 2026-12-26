@@ -144,4 +144,13 @@ class ShareLinksTest {
         assertThat(ShareLinks.parse("$base/l/K7QA2PX1")).isNull() // no 1 either
         assertThat(ShareLinks.parse("https://evil.example/l/K7QA2PXM")).isNull()
     }
+
+    @Test fun `a room code is read however people write it, and out of a whole invite link`() {
+        for (typed in listOf("R2YHWS55", "R2YH-WS55", "r2yh-ws55", " r2yh ws55 ", "R2YH – WS55", ShareLinks.roomUrl("R2YHWS55"), " $base/l/r2yhws55 ")) {
+            assertThat(ShareLinks.roomCode(typed)).isEqualTo("R2YHWS55")
+        }
+        for (typed in listOf("", "R2YH", "R2YHWS555", "R2YHWS5O", "$base/s/R2YHWS55", "https://evil.example/l/R2YHWS55")) {
+            assertThat(ShareLinks.roomCode(typed)).isNull()
+        }
+    }
 }

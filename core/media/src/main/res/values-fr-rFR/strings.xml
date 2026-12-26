@@ -19,7 +19,7 @@
     <string name="session_live_off">La diffusion en direct n’est pas disponible pour le moment</string>
     <string name="session_your_station_off_air">Votre diffusion est hors antenne</string>
     <string name="session_only_host_changes_song">Seul l’hôte peut changer de titre. Demandez-le.</string>
-    <string name="session_end_private_first">Terminez d’abord « Écouter ensemble »</string>
+    <string name="session_end_private_first">Terminez d’abord votre session privée</string>
     <string name="session_leave_first">Quitter d’abord cette session</string>
     <string name="session_not_your_station">Cette diffusion n’est pas la vôtre</string>
     <string name="session_live_blocked">Vous ne pouvez pas diffuser en direct dans Communauté</string>

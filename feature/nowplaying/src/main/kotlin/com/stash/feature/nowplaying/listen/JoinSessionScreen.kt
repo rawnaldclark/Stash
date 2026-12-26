@@ -83,7 +83,7 @@ fun JoinSessionScreen(onBack: () -> Unit, onJoined: () -> Unit, viewModel: JoinS
                 }
                 is JoinSessionViewModel.UiState.Ready -> Ready(s, viewModel, current, onJoined)
                 JoinSessionViewModel.UiState.Full -> Problem(
-                    Icons.Default.Groups, "This session is full", "Up to 10 people can listen together. Try again when someone leaves.",
+                    Icons.Default.Groups, "This session is full", "A private session holds 10 people. Try again when someone leaves.",
                     action = "Close", onAction = onBack,
                 )
                 JoinSessionViewModel.UiState.Ended -> Problem(

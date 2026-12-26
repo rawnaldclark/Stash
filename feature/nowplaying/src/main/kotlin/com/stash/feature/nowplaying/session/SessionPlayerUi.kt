@@ -3,6 +3,7 @@ package com.stash.feature.nowplaying.session
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.media.listen.SessionRole
 import com.stash.core.model.community.Station
+import com.stash.core.model.listen.RoomProtocol
 import com.stash.core.model.listen.SessionInfo
 import kotlin.math.abs
 import kotlin.math.floor
@@ -10,12 +11,19 @@ import kotlin.math.max
 import kotlin.math.min
 
 /*
- * A session on Now Playing (the pull-up room, the owner's pick of 2026-12-14): the session is a layer on the player,
- * not a screen in its place. These are its rules with no Android in them, so each is unit-tested
+ * A session on Now Playing (the pull-up room, the owner's pick of 2026-12-14; private ones too since 2026-12-26, spec
+ * docs/superpowers/specs/2026-12-26-private-sessions-design.md): the session is a layer on the player, not a screen in
+ * its place. These are its rules with no Android in them, so each is unit-tested
  * (SessionPlayerUiTest): what the pill between the times says, what the top bar says when the room isn't simply
  * live, what a listener has where the host has the transport, the session's menu, what the open room lists, and the
  * panel's sizes and gestures. The composables (SessionLayer, SessionRoomPanel) only draw these.
  */
+
+/**
+ * A private session: friends with the invite, no station and nobody in Community listening. Only the rules below ask,
+ * where the two kinds differ; everything else in the room is the same for both.
+ */
+internal val ListenTogetherState.InRoom.isPrivate: Boolean get() = session == null
 
 // ── The pill between the progress bar's two times ────────────────────────────
 
@@ -23,9 +31,8 @@ internal enum class LivePillUi { NONE, LIVE, BACK_TO_LIVE }
 
 /**
  * LIVE for whoever is with the room, BACK TO LIVE for a listener who paused on this phone (a tap rejoins the host's
- * position). A listener of a private Listen Together room has the same pill, as before. A session's host is the
- * air itself: LIVE while their music plays, nothing while they are paused (the top bar says why). A private room's
- * host, and a phone in no room, have no pill.
+ * position). A public session's host is the air itself: LIVE while their music plays, nothing while they are paused
+ * (the top bar says why). A private session's host isn't on the air, so they have no pill, nor has a phone in no room.
  */
 internal fun livePill(room: ListenTogetherState.InRoom?, playing: Boolean): LivePillUi = when {
     room == null -> LivePillUi.NONE
@@ -61,12 +68,19 @@ internal enum class SessionNotice(val offAir: Boolean) {
 
     /** The host's Stash isn't on their screen: requests wait (or play by themselves). */
     HOST_AWAY(offAir = false),
+
+    /** A private session's host dropped out: the music carries on, and after a minute someone else hosts. */
+    HOST_GONE(offAir = false),
+
+    /** This phone's copy of the song runs shorter or longer than the host's, so it may be seconds off. */
+    OTHER_VERSION(offAir = false),
 }
 
 /**
  * The most pressing [SessionNotice], or null when the room is simply live. What stops this phone from hearing the
  * room comes first (the connection, the host's pause, no song, a song it can't play, the wait for the host), then
- * what is about to change (the last song), then what is merely worth knowing (the host is away).
+ * what is about to change (the last song), then what is merely worth knowing (the host is away or gone, another
+ * version of the song). The last two are a private session's: a public one ends with its host.
  */
 internal fun sessionNotice(room: ListenTogetherState.InRoom, playing: Boolean): SessionNotice? = when {
     room.reconnecting -> SessionNotice.RECONNECTING
@@ -76,6 +90,8 @@ internal fun sessionNotice(room: ListenTogetherState.InRoom, playing: Boolean): 
     room.waitingForHost -> SessionNotice.WAITING_FOR_HOST
     room.session?.lastSong == true -> SessionNotice.LAST_SONG
     !room.isHost && room.session?.presence == SessionInfo.AWAY -> SessionNotice.HOST_AWAY
+    room.isPrivate && room.members.none { it.id == room.hostId } -> SessionNotice.HOST_GONE
+    room.isPrivate && room.versionMismatch -> SessionNotice.OTHER_VERSION
     else -> null
 }
 
@@ -94,6 +110,12 @@ internal enum class RoomAsk {
 
     /** On the decks or in their line: "Your pick". */
     DECK_PICK,
+
+    /** A private session whose host lets guests add: "Add a song", straight into Up next. */
+    ADD,
+
+    /** A private session where the host approves each song first: "Suggest a song". */
+    SUGGEST,
 }
 
 /** A listener's row: pause, the wide [ask] button, and for a co-host [skip]. */
@@ -102,10 +124,12 @@ internal data class GuestControls(val ask: RoomAsk, val skip: Boolean)
 /**
  * A listener's controls in a session, or null for the host, who keeps the player's own transport. The rules are the
  * old room's bar: a co-host answers requests and can skip the song; with the decks open, joining them takes
- * Request's place (any song menu in the app still requests).
+ * Request's place (any song menu in the app still requests). In a private session a guest adds songs, or suggests them
+ * while the host's "Let guests add songs" is off.
  */
 internal fun guestControls(room: ListenTogetherState.InRoom): GuestControls? {
-    if (room.session == null || room.isHost) return null
+    if (room.isHost) return null
+    if (room.isPrivate) return GuestControls(if (room.guestsAdd) RoomAsk.ADD else RoomAsk.SUGGEST, skip = false)
     val decks = decksUi(room)
     val ask = when {
         answersRequests(room) -> RoomAsk.REQUESTS
@@ -118,7 +142,7 @@ internal fun guestControls(room: ListenTogetherState.InRoom): GuestControls? {
 
 // ── The session's menu, in the top bar ───────────────────────────────────────
 
-internal enum class SessionMenuItem { FOLLOW, UNFOLLOW, LEAVE, END, SHARE, ABOUT, SONG_OPTIONS, FULL_ART, STANDARD_ART }
+internal enum class SessionMenuItem { FOLLOW, UNFOLLOW, INVITE, LEAVE, END, ABOUT, SONG_OPTIONS, FULL_ART, STANDARD_ART }
 
 /**
  * The top bar's menu: everything the old room's header and its menu offered (Follow was a pill beside the name),
@@ -126,21 +150,51 @@ internal enum class SessionMenuItem { FOLLOW, UNFOLLOW, LEAVE, END, SHARE, ABOUT
  * the switch between full art and the square cover. Follow only on someone else's station, once it is read; the
  * host ends where a listener leaves; the song's options only while this phone has a song. [fullArt]: full art is
  * out now, or null when the song has no cover to fill the screen with.
+ *
+ * A private session is about who's in it, so Invite comes first there; and its host can leave it to the others as well
+ * as end it, once there are others.
  */
 internal fun sessionMenu(room: ListenTogetherState.InRoom, station: Station?, hasSong: Boolean, fullArt: Boolean? = null): List<SessionMenuItem> = buildList {
-    if (station != null && !station.mine && !room.isHost) add(if (station.following) SessionMenuItem.UNFOLLOW else SessionMenuItem.FOLLOW)
-    add(if (room.isHost) SessionMenuItem.END else SessionMenuItem.LEAVE)
-    add(SessionMenuItem.SHARE)
-    if (station != null) add(SessionMenuItem.ABOUT)
+    if (room.isPrivate) {
+        add(SessionMenuItem.INVITE)
+        if (!room.isHost || room.members.size > 1) add(SessionMenuItem.LEAVE)
+        if (room.isHost) add(SessionMenuItem.END)
+    } else {
+        if (station != null && !station.mine && !room.isHost) add(if (station.following) SessionMenuItem.UNFOLLOW else SessionMenuItem.FOLLOW)
+        add(if (room.isHost) SessionMenuItem.END else SessionMenuItem.LEAVE)
+        add(SessionMenuItem.INVITE)
+        if (station != null) add(SessionMenuItem.ABOUT)
+    }
     if (hasSong) add(SessionMenuItem.SONG_OPTIONS)
     if (fullArt != null) add(if (fullArt) SessionMenuItem.STANDARD_ART else SessionMenuItem.FULL_ART)
 }
 
 // ── What the open room lists ─────────────────────────────────────────────────
 
+/** Where a private session keeps its invite in the open room. */
+internal enum class InvitePlace {
+    /** Nobody else is here: the first thing in the room. */
+    TOP,
+
+    /** Friends are here: the last. */
+    FOOT,
+}
+
+/** What a private session's guest is told under Up next about adding songs. */
+internal enum class GuestSongsNote {
+    /** "Your songs go straight in." */
+    ADDS,
+
+    /** "Rawn approves each song first." */
+    APPROVED,
+
+    /** "Rawn's Stash needs an update to let you add songs." */
+    HOST_NEEDS_UPDATE,
+}
+
 /**
  * The parts of the open room that come and go with the phone's part in the session and the room's state. The feed,
- * the phrases, Up next and the crowd are always there.
+ * Up next and the crowd are always there.
  */
 internal data class RoomSections(
     /** Said in full at the top of the room (the top bar has one line for it). */
@@ -151,7 +205,10 @@ internal data class RoomSections(
     val seeAll: Boolean,
     /** A listener's line under Up next: where the host is and what happens to requests. */
     val presence: HostPresence?,
-    /** The host's and co-hosts' requests line (Next, Queue, Pass, Auto-accept and the decks' switch behind it). */
+    /**
+     * The host's and co-hosts' requests line (Next, Queue, Pass, Auto-accept and the decks' switch behind it). A private
+     * session's host has theirs: the guests' suggestions, with "Let guests add songs" behind it.
+     */
     val requests: Boolean,
     /** The decks card, while they're open. */
     val decks: Boolean,
@@ -159,6 +216,12 @@ internal data class RoomSections(
     val follow: Boolean,
     /** The station's card (its line, the vote), once the station is read. */
     val station: Boolean,
+    /** The quick phrases: not in a private room on a server from before it had them. */
+    val phrases: Boolean = true,
+    /** A private session's guest: what happens to the songs they add. */
+    val guestSongs: GuestSongsNote? = null,
+    /** A private session's invite card. */
+    val invite: InvitePlace? = null,
 )
 
 internal fun roomSections(
@@ -178,6 +241,18 @@ internal fun roomSections(
         decks = room.decks != null,
         follow = station != null && !station.mine && !room.isHost,
         station = station != null,
+        phrases = !room.isPrivate || room.livelyRoom,
+        guestSongs = when {
+            !room.isPrivate || room.isHost -> null
+            room.hostAppOutdated -> GuestSongsNote.HOST_NEEDS_UPDATE
+            room.guestsAdd -> GuestSongsNote.ADDS
+            else -> GuestSongsNote.APPROVED
+        },
+        invite = when {
+            !room.isPrivate -> null
+            room.members.size <= 1 -> InvitePlace.TOP
+            else -> InvitePlace.FOOT
+        },
     )
 }
 
@@ -188,6 +263,10 @@ internal fun roomSections(
  * phone's width. All of [com.stash.core.model.listen.RoomProtocol.FACES], none of them a big one.
  */
 internal val QUICK_FACES: List<String> = listOf("k:love", "k:yay", "k:cool", "k:bear")
+
+/** The faces the room takes, the quick ones first: all of them, or the six emoji on a server from before private rooms had faces. */
+internal fun roomFaces(room: ListenTogetherState.InRoom): List<String> =
+    if (room.isPrivate && !room.livelyRoom) RoomProtocol.EMOJI else QUICK_FACES + RoomProtocol.FACES.filter { it !in QUICK_FACES }
 
 /**
  * Where across the cover floater [id] rises, 0 (the leading edge) to 1: the mockup's spread, which walks the width

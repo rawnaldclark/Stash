@@ -1,6 +1,5 @@
 package com.stash.feature.nowplaying.session
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -52,7 +52,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -72,6 +71,7 @@ import com.stash.core.model.listen.ServerMessage
 import com.stash.core.model.share.ShareConfig
 import com.stash.core.ui.ambient.rememberReducedMotion
 import com.stash.feature.nowplaying.R
+import com.stash.feature.nowplaying.listen.ListenTogetherViewModel
 import com.stash.feature.nowplaying.sheet.PlayerSheetAnchor
 import com.stash.feature.nowplaying.sheet.PlayerSheetState
 import com.stash.feature.nowplaying.ui.npInk
@@ -79,11 +79,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 
 /*
- * A station's session on Now Playing (the pull-up room, the owner's pick of 2026-12-14). The player stays the
+ * A session on Now Playing (the pull-up room, the owner's pick of 2026-12-14): a station's, or since 2026-12-26 a
+ * private one among friends, which used to be Listen Together with a bar and a sheet of its own. The player stays the
  * player: its cover, title, heart, progress and lyrics are its own. The session adds four things, each drawn here
  * and placed by NowPlayingScreen:
  *
- *  - SessionTopBar, in the top row's place: collapse, the station with LIVE and what the room is doing, the menu.
+ *  - SessionTopBar, in the top row's place: collapse, whose session it is and what the room is doing, the menu.
  *  - SessionGuestControls, in the transport's place for a listener: pause, and the wide button that asks.
  *  - SessionLayer, over the player: the reactions rising over the cover, and the room as a panel at the foot.
  *  - SessionSheets, beside the player's own sheets: everything the room opens.
@@ -106,11 +107,19 @@ internal class SessionUiState(val panel: RoomPanelState) {
     var about by mutableStateOf(false)
     var confirmEnd by mutableStateOf(false)
     var activity by mutableStateOf(false)
+    var invite by mutableStateOf(false)
+    var confirmLeave by mutableStateOf(false)
+
+    /** Start a session: private or public, or someone else's by its code. */
+    var start by mutableStateOf(false)
+
+    /** This phone is starting a private session: its invite opens with it, since friends are the next step. */
+    var inviteOnStart = false
 
     /** The wide button beside a listener's pause. */
     fun ask(ask: RoomAsk) {
         when (ask) {
-            RoomAsk.REQUEST -> request = true
+            RoomAsk.REQUEST, RoomAsk.ADD, RoomAsk.SUGGEST -> request = true
             RoomAsk.REQUESTS -> requests = true
             RoomAsk.JOIN_DECKS, RoomAsk.DECK_PICK -> deck = true
         }
@@ -120,7 +129,7 @@ internal class SessionUiState(val panel: RoomPanelState) {
     fun reset() {
         panel.reset()
         songCard = false; deck = false; request = false; requests = false; everyone = false
-        upNext = false; about = false; confirmEnd = false; activity = false
+        upNext = false; about = false; confirmEnd = false; activity = false; invite = false; confirmLeave = false; start = false
     }
 }
 
@@ -135,12 +144,21 @@ internal fun rememberSessionUiState(): SessionUiState {
  * the player comes back up from the mini player, and Back lowers a raised room before anything else (the player's
  * own Back, registered earlier, leaves lyrics and then collapses the player).
  *
- * [session]: the session's code, or null outside one. [sheet]: the player sheet, or null on the route screen.
+ * [room]: the session this phone is in, or null outside one. [sheet]: the player sheet, or null on the route screen.
  */
 @Composable
-internal fun SessionUiEffects(ui: SessionUiState, session: String?, sheet: PlayerSheetState?) {
+internal fun SessionUiEffects(ui: SessionUiState, room: ListenTogetherState.InRoom?, sheet: PlayerSheetState?) {
+    val session = room?.code
+    // Only the session this phone started: one it joined after a start that failed has its own host to invite people.
+    val started = room != null && room.isPrivate && room.isHost
     ui.panel.reducedMotion = rememberReducedMotion()
-    LaunchedEffect(session) { ui.reset() }
+    LaunchedEffect(session) {
+        ui.reset()
+        if (session != null && ui.inviteOnStart) {
+            ui.inviteOnStart = false
+            ui.invite = started
+        }
+    }
     if (session == null) return
     if (sheet != null) {
         LaunchedEffect(sheet, ui) {
@@ -177,7 +195,8 @@ internal fun rememberSessionSaved(life: SessionLifeViewModel = hiltViewModel(), 
  * Now Playing's top row in a session: collapse (in lyrics mode, back to the cover: [onDismiss] and
  * [dismissDescription] are the player's), the station's name over LIVE and what the room is doing
  * ([sessionNotice]; the listener count when it is simply live), and the session's menu ([sessionMenu]): Follow,
- * Leave or End session, Share station, About this station, the song's own options and Full art.
+ * Leave or End session, Invite, About this station, the song's own options and Full art. A private session has its
+ * host's name there, over a lock, PRIVATE and how many are here.
  *
  * The same height as the player's own row, so the cover doesn't move when a session starts.
  */
@@ -192,13 +211,13 @@ internal fun SessionTopBar(
     ui: SessionUiState,
     onSongOptions: () -> Unit,
     onToggleFullArt: () -> Unit,
+    onEnd: () -> Unit,
     modifier: Modifier = Modifier,
     dismissModifier: Modifier = Modifier,
     viewModel: SessionRoomViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val station = state.station
-    val context = LocalContext.current
     val ink = npInk()
     val muted = ink.copy(alpha = 0.66f)
     val notice = sessionNotice(room, playing)
@@ -209,32 +228,38 @@ internal fun SessionTopBar(
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                station?.name ?: stringResource(R.string.room_station),
+                if (room.isPrivate) privateSessionName(room) else station?.name ?: stringResource(R.string.room_station),
                 style = MaterialTheme.typography.titleMedium,
                 color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
-            // One line, read as one: "LIVE · 14 listening", "LIVE · Last song", "Reconnecting…".
+            // One line, read as one: "LIVE · 14 listening", "LIVE · Last song", "PRIVATE · 3 here", "Reconnecting…".
             Row(
                 Modifier.semantics(mergeDescendants = true) { },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val onAir = notice?.offAir != true
-                Box(Modifier.size(7.dp).background(if (onAir) LiveRed else muted, CircleShape))
+                if (room.isPrivate) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = muted, modifier = Modifier.size(11.dp))
+                } else {
+                    Box(Modifier.size(7.dp).background(if (onAir) LiveRed else muted, CircleShape))
+                }
                 if (onAir) {
                     Text(
-                        stringResource(R.string.room_live),
+                        stringResource(if (room.isPrivate) R.string.private_mark else R.string.room_live),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp),
-                        color = liveInk(),
+                        color = if (room.isPrivate) ink else liveInk(),
                         maxLines = 1,
                     )
                 }
-                val detail = when (notice) {
-                    null -> if (listeners > 0) pluralStringResource(R.plurals.room_listening, listeners, listeners) else stringResource(R.string.room_no_listeners)
-                    else -> noticeLine(notice, room)
+                val detail = when {
+                    notice != null -> noticeLine(notice, room)
+                    room.isPrivate -> privateCount(room)
+                    listeners > 0 -> pluralStringResource(R.plurals.room_listening, listeners, listeners)
+                    else -> stringResource(R.string.room_no_listeners)
                 }
                 Text(
                     if (onAir) "· $detail" else detail,
@@ -259,19 +284,17 @@ internal fun SessionTopBar(
                             onClick = { menu = false; viewModel.follow() },
                         )
                         SessionMenuItem.END -> DropdownMenuItem(
-                            text = { Text(stringResource(R.string.room_end), color = MaterialTheme.colorScheme.error) },
-                            onClick = { menu = false; ui.confirmEnd = true },
+                            // A private session with others in it can also be left to them, so this one says it's for all.
+                            text = { Text(stringResource(if (room.isPrivate && room.members.size > 1) R.string.private_end_all else R.string.room_end), color = MaterialTheme.colorScheme.error) },
+                            // Nobody else to ask about in a private session with only its host in it.
+                            onClick = { menu = false; if (room.isPrivate && room.members.size <= 1) onEnd() else ui.confirmEnd = true },
                         )
-                        SessionMenuItem.LEAVE -> DropdownMenuItem(text = { Text(stringResource(R.string.room_leave)) }, onClick = { menu = false; viewModel.leave() })
-                        SessionMenuItem.SHARE -> DropdownMenuItem(
-                            text = { Text(stringResource(R.string.room_share)) },
-                            onClick = {
-                                menu = false
-                                val text = context.getString(R.string.room_share_text, station?.name ?: context.getString(R.string.room_station), room.url)
-                                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                                runCatching { context.startActivity(Intent.createChooser(send, null)) }
-                            },
+                        SessionMenuItem.LEAVE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.room_leave)) },
+                            // Only a private session's host leaves one they host: someone else takes it over, so say who.
+                            onClick = { menu = false; if (room.isHost) ui.confirmLeave = true else viewModel.leave() },
                         )
+                        SessionMenuItem.INVITE -> DropdownMenuItem(text = { Text(stringResource(R.string.invite_title)) }, onClick = { menu = false; ui.invite = true })
                         SessionMenuItem.ABOUT -> DropdownMenuItem(text = { Text(stringResource(R.string.room_about)) }, onClick = { menu = false; ui.about = true })
                         SessionMenuItem.SONG_OPTIONS -> DropdownMenuItem(
                             text = { Text(stringResource(R.string.room_song_options)) },
@@ -300,8 +323,20 @@ private fun noticeLine(notice: SessionNotice, room: ListenTogetherState.InRoom):
         SessionNotice.WAITING_FOR_HOST -> stringResource(R.string.room_notice_waiting, host)
         SessionNotice.LAST_SONG -> stringResource(R.string.life_last_song)
         SessionNotice.HOST_AWAY -> stringResource(R.string.room_notice_away, host)
+        SessionNotice.HOST_GONE -> stringResource(R.string.private_notice_host_gone)
+        SessionNotice.OTHER_VERSION -> stringResource(R.string.private_notice_version)
     }
 }
+
+/** "Rawn's session", or "Your session" for whoever hosts it. */
+@Composable
+internal fun privateSessionName(room: ListenTogetherState.InRoom): String =
+    if (room.isHost) stringResource(R.string.private_yours) else hostName(room)?.let { stringResource(R.string.private_hosted, it) } ?: stringResource(R.string.private_unnamed)
+
+/** "3 here", or "just you" before anyone has joined. */
+@Composable
+internal fun privateCount(room: ListenTogetherState.InRoom): String =
+    if (room.members.size > 1) stringResource(R.string.private_here, room.members.size) else stringResource(R.string.private_just_you)
 
 /** "Lee's pick", under the song's title, while a listener's or a co-host's song plays. Nothing for the host's own. */
 @Composable
@@ -319,7 +354,8 @@ private val ControlSize = 52.dp
 /**
  * A listener's controls, where the host has the transport: pause (their own; the room plays on, and the pill
  * between the times becomes BACK TO LIVE), the wide button that asks ([GuestControls.ask]: Request a song,
- * a co-host's Requests, Join the decks or Your pick), and a co-host's Skip. Skipping and seeking are the host's.
+ * a co-host's Requests, Join the decks or Your pick; Add or Suggest a song in a private session), and a co-host's
+ * Skip. Skipping and seeking are the host's.
  */
 @Composable
 internal fun SessionGuestControls(
@@ -353,6 +389,8 @@ internal fun SessionGuestControls(
                 RoomAsk.REQUESTS -> R.string.dj_requests_title
                 RoomAsk.JOIN_DECKS -> R.string.decks_join
                 RoomAsk.DECK_PICK -> R.string.decks_your_pick
+                RoomAsk.ADD -> R.string.private_add_song
+                RoomAsk.SUGGEST -> R.string.private_suggest_song
             },
         )
         // The ink's own opposite: dark on the white pill over the ambient, light on the dark one in the light theme.
@@ -487,11 +525,13 @@ internal fun SessionLayer(
                     crowd = crowd,
                     myId = room.myId,
                     latest = peekLine(feed, now),
-                    waiting = if (sections.requests) room.requests.size else 0,
+                    waiting = if (sections.requests) waitingRequests(room).size else 0,
                     compact = compact,
                     quick = RoomPanelMath.quickFaces(this@BoxWithConstraints.maxWidth.value, fontScale),
                     faces = RoomPanelMath.peekFaces(this@BoxWithConstraints.maxWidth.value, fontScale),
                     wordy = !RoomPanelMath.largeText(fontScale),
+                    send = roomFaces(room),
+                    private = room.isPrivate,
                     onReact = onReact,
                 )
             },
@@ -514,9 +554,10 @@ internal fun SessionLayer(
 // ── The room's sheets ────────────────────────────────────────────────────────
 
 /**
- * Everything the room opens, each as it was in the old room screen: the song's card, everyone here (the host's
- * Co-host and Boot behind each name), the host's See all, Request a song, the booth's requests (Next, Queue, Pass,
- * Auto-accept, the decks' switch), the decks, Up next, About this station (its vote), and ending the session.
+ * Everything the room opens: the invite, the song's card, everyone here (the host's Co-host and Boot behind each name,
+ * or Make host in a private session), the host's See all, Request a song, the booth's requests (Next, Queue, Pass,
+ * Auto-accept, the decks' switch; a private session's host has the guests' suggestions and their switch), the decks,
+ * Up next, About this station (its vote), and leaving or ending the session.
  *
  * Composed beside Now Playing's own sheets, outside the player's full-art colours, so they wear the app's theme.
  */
@@ -527,7 +568,7 @@ internal fun SessionSheets(
     song: SessionSong,
     onLike: () -> Unit,
     onGoToArtist: () -> Unit,
-    onEnd: () -> Unit,
+    together: ListenTogetherViewModel,
     viewModel: SessionRoomViewModel = hiltViewModel(),
     dj: SessionDjViewModel = hiltViewModel(),
     life: SessionLifeViewModel = hiltViewModel(),
@@ -550,20 +591,34 @@ internal fun SessionSheets(
     }
     if (ui.everyone) {
         val crowd = remember(room.members, room.hostId, room.session?.cohosts) { crowdOf(room, FLOOR_FITS) }
-        EveryoneSheet(room, crowd, dj, onDismiss = { ui.everyone = false })
+        EveryoneSheet(room, crowd, dj, onMakeHost = together::makeHost, onDismiss = { ui.everyone = false })
+    }
+    if (ui.invite) {
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        InviteSheet(room, state.station?.name, onDismiss = { ui.invite = false })
     }
     if (ui.activity && room.isHost) {
         val activity by life.activity.collectAsStateWithLifecycle()
-        ActivitySheet(activity, onDismiss = { ui.activity = false })
+        ActivitySheet(activity, private = room.isPrivate, onDismiss = { ui.activity = false })
     }
     if (ui.request && !answers) RequestSheet(room, dj, onDismiss = { ui.request = false })
-    if (ui.requests && answers) RequestsSheet(room, dj, onDismiss = { ui.requests = false })
-    if (ui.upNext) UpNextSheet(room, onDismiss = { ui.upNext = false })
+    if (ui.requests && answers) {
+        if (room.isPrivate) {
+            val offline by together.offlineMode.collectAsStateWithLifecycle()
+            GuestSongsSheet(room, offline, onGuestsAddChange = together::setGuestsAdd, onAnswer = together::answerSuggestion, onDismiss = { ui.requests = false })
+        } else {
+            RequestsSheet(room, dj, onDismiss = { ui.requests = false })
+        }
+    }
+    if (ui.upNext) UpNextSheet(room, onEditQueue = together::editQueue, onUnqueue = together::unqueue, onDismiss = { ui.upNext = false })
     if (ui.about) {
         val state by viewModel.state.collectAsStateWithLifecycle()
         state.station?.let { AboutStation(it, viewModel, onDismiss = { ui.about = false }) }
     }
     if (ui.confirmEnd && room.isHost) {
-        EndSessionDialog(room, onEndNow = onEnd, onLastSong = dj::lastSong, onDismiss = { ui.confirmEnd = false })
+        EndSessionDialog(room, onEndNow = together::end, onLastSong = dj::lastSong, onDismiss = { ui.confirmEnd = false })
+    }
+    if (ui.confirmLeave && room.isPrivate && room.isHost) {
+        LeaveToOthersDialog(room, onLeave = viewModel::leave, onDismiss = { ui.confirmLeave = false })
     }
 }
