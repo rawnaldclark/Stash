@@ -55,7 +55,7 @@ class LosslessSourcePreferencesTest {
         assertThat(prefs.playOrderOff.first()).isEmpty()
     }
 
-    /** Stash's default tier is marked in Settings, but swaps no song for its CD version until the user picks one. */
+    /** Stash's default tier is marked in Settings, but brings no song down until the user picks one. */
     @Test fun `the download rate has no ceiling until a tier is picked, the default one included`() = runTest {
         assertThat(prefs.qualityTierNow()).isEqualTo(LosslessQualityTier.HI_RES)
         assertThat(prefs.rateCeilingNow()).isEqualTo(LosslessQualityTier.MAX)

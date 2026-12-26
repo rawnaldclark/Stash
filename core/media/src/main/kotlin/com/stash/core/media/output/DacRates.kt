@@ -11,7 +11,11 @@ data class DacRates(val name: String, val maxRateHz: Int) {
         /** Null when Android lists no rates: its way of saying "any", which says nothing. */
         fun of(productName: CharSequence?, sampleRates: IntArray): DacRates? {
             val top = sampleRates.maxOrNull()?.takeIf { it > 0 } ?: return null
-            return DacRates(productName?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "USB DAC", top)
+            // Android puts its own "USB-Audio - " before the name the DAC gives itself.
+            val name = productName?.toString()?.trim()?.removePrefix(ANDROID_PREFIX)?.trim()
+            return DacRates(name?.takeIf { it.isNotEmpty() } ?: "USB DAC", top)
         }
+
+        private const val ANDROID_PREFIX = "USB-Audio -"
     }
 }

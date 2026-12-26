@@ -308,7 +308,7 @@ class LosslessSourcePreferences @Inject constructor(
      * The tier whose sample rate a download is held to ([LosslessQualityTier.holds]): the one the
      * user picked, or [LosslessQualityTier.MAX], which holds everything, while they have picked
      * none. The default [qualityTier] is Stash's choice, not theirs, so it limits nothing: a song
-     * a source has at 192 kHz isn't swapped for its CD version unasked.
+     * a source has at 192 kHz isn't brought down unasked.
      */
     val rateCeiling: Flow<LosslessQualityTier> = context.losslessDataStore.data.map { prefs ->
         pickedTier(prefs) ?: LosslessQualityTier.MAX
