@@ -75,11 +75,12 @@ abstract class LyricsModule {
         /**
          * Ordered source chain consumed by `LyricsRepository`. The order
          * defines fallback priority: Apple TTML (word-synced), Spicy Lyrics
-         * (word- or line-synced), LRCLIB (synced LRC), KuGou, the add-ons that offer
+         * (word- or line-synced), Unison (word- or line-synced), AMLL TTML DB
+         * (word-synced), LRCLIB (synced LRC), KuGou, the add-ons that offer
          * lyrics ([AddonLyricsSource]: none in phase 1, so it answers null at once and
          * asks nothing), InnerTube (plain text), then lrc.red and Binimum.
          *
-         * Spicy Lyrics, lrc.red and Binimum are on-demand-only (see
+         * Spicy Lyrics, Unison, AMLL TTML DB, lrc.red and Binimum are on-demand-only (see
          * `LyricsSource.onDemandOnly`): asked only for a track being played or
          * just downloaded, and their failures count as misses. Spicy sits right
          * after Apple (owner's decision on #837); lrc.red and Binimum come LAST
