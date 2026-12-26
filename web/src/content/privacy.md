@@ -34,7 +34,7 @@
 # Google's OAuth verification links to /privacy#cloud-storage. Don't rename it.
 #
 # Shown as "Last updated" on the page. Change it whenever this file changes.
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 ## The short version
