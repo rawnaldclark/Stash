@@ -33,6 +33,10 @@ Set the reach to **Mixed** or **Far out**, or try another engine. A very little-
 
 Turn on **Settings › Playback › Start radio right away**. Hold the radio button when you want to choose after all.
 
+## Start a radio with a tap on a song
+
+Turn on **Settings › Playback › Start song radio on tap**. A song you tap in your library, on Home, in Search or in an artist's popular tracks then plays first, and similar songs follow it. Albums, playlists and Liked Songs keep their own order. When Stash can't stream, the list you tapped in plays on as before.
+
 ## Music keeps playing after my playlist ends
 
 That's **Autoplay radio**, and it's on by default. Turn it off in **Settings › Playback**.

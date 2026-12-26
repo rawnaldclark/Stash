@@ -21,21 +21,25 @@ The mix lands on Home and refreshes on its own. Hold it to refresh, edit, share 
 
 ## Where is Stash Bot?
 
-Tap the **+** on Daily Discover, then **Ask Stash Bot**. Once you've saved a playlist from it, it also has a row on Home.
+Tap the **+** on Daily Discover, then **Ask Stash Bot**. The first time, Stash tells you what it sends and asks whether to turn it on. Once you've saved a playlist from it, it also has a row on Home.
 
 ## How do I use Stash Bot?
 
-Tell it what you want, like "songs for a long night drive, nothing I've heard this week", or tap **Surprise me**. You can start from artists and playlists, choose 10 to 50 songs, and say how much should be new to you. Supporters can also ask for changes afterwards, like "slower at the end".
+Tell it what you want, like "songs for a long night drive, nothing I've heard this week", or tap **Surprise me**. You can start from artists and playlists, choose 10 to 50 songs, and say how much should be new to you. Afterwards you can ask for changes, like "slower at the end". If you can't, [update Stash](/wiki/install#update-stash): in versions up to 0.9.129, only supporters could.
 
 ## Does Stash Bot cost anything?
 
-No. Everyone can make 7 playlists a week. Until January 1, 2027, there's no limit at all. Supporters who gave $5 or more on Ko-fi get about 40 playlists a month, a stronger model, and changes.
+No. Everyone can make 7 playlists a week. Until January 1, 2027, there's no limit at all. Supporters who gave $5 or more on Ko-fi get about 40 playlists a month and a stronger model.
 
 ## What does Stash Bot send away?
 
-What you type, and a short summary of your listening: what you play most, when you listen, and what you liked, skipped and played lately. If you build around a playlist, its name and songs go too, and so do the last few playlists Stash Bot made for you. Songs from your own files and your cloud storage count as well, by title and artist.
+What you type, and a short summary of your listening: what you play most, when you listen, and what you liked, skipped and played lately. If you build around a playlist, its name and songs go too, and so do the last few playlists Stash Bot made for you. Songs from your cloud storage are left out.
 
-That goes through our server to an AI service, Anthropic's Claude, to make the playlist. Stash explains this before your first one, and sends Stash Bot nothing about your listening before that. Our server keeps none of it, only a count of playlists. Anthropic says it deletes such requests within 30 days, with a few exceptions. The [privacy page](/privacy) has the full list.
+That goes through our server to an AI service, Anthropic's Claude, to make the playlist. It's off until you turn it on, and sends nothing before that. Our server keeps none of it, only a count of playlists. Anthropic says it deletes such requests within 30 days, with a few exceptions. The [privacy page](/privacy) has the full list.
+
+## Turn Stash Bot off
+
+Turn off **Settings › Library & Storage › Stash Bot**. It then sends nothing, and the playlists it made still play. To delete one of those, hold it on Home.
 
 ## Stash Bot says there isn't enough listening yet
 

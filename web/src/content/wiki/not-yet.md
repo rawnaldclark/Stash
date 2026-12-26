@@ -22,7 +22,7 @@ This is where Stash 0.9.129 for Android stands. A thing on this list isn't a pro
 | Translate lyrics | None yet |
 | Watch videos, or see moving covers | None yet |
 | Connect Apple Music or Deezer | [Import a playlist file](/wiki/bring-music#import-a-playlist-from-another-app) |
-| Play on Sonos, Alexa, AirPlay or DLNA | [Bluetooth](/wiki/play-on#does-stash-work-with-sonos-alexa-airplay-or-dlna) |
+| Play on Alexa or AirPlay speakers | [Bluetooth](/wiki/play-on#does-stash-work-with-sonos-alexa-airplay-or-dlna) |
 | An app for TVs, watches or Xbox | [Cast to the TV](/wiki/play-on#play-on-a-speaker-or-tv) |
 | Dolby Atmos | None yet |
 | Themes and custom colors | [Dark, light, pure black and Album colours](/wiki/player#the-colors-keep-changing) |

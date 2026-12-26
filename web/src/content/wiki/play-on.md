@@ -13,21 +13,27 @@ related: [web-player, desktop, sound]
 1. Connect the phone and the speaker to the same Wi-Fi.
 2. In the player, tap **⋮ › Cast**, or the **Play on** button, and choose the speaker.
 
-This works with Google Cast devices, such as Chromecast, Nest speakers and many TVs. The phone sends the music, so leave it on and on the same Wi-Fi. The equalizer, crossfade and tuning don't apply while you cast.
+This works with Google Cast devices, such as Chromecast, Nest speakers and many TVs, and with speakers and soundbars that take DLNA. Those have **· DLNA** after their name. One that can do both is in the list twice, so if a song won't play one way, try the other.
+
+The phone sends the music, so leave it on and on the same Wi-Fi. The equalizer, crossfade and tuning don't apply while you cast.
 
 ## My speaker isn't in the list
 
 - Check that both are on the same Wi-Fi, not a guest network, and turn off any VPN on the phone.
 - Restart the speaker, then open the list again.
-- It has to support Google Cast.
+- It has to support Google Cast or DLNA. If you only see Google Cast speakers, [update Stash](/wiki/install#update-stash): DLNA came after version 0.9.129.
 
 ## Does Stash work with Sonos, Alexa, AirPlay or DLNA?
 
-Not directly. Most of those speakers also take Bluetooth: pair the phone with the speaker, and play as usual.
+- **DLNA:** yes. Pick the speaker [in the list](#play-on-a-speaker-or-tv). It gets each file as it is, so it has to know the format, such as FLAC, and there can be a short gap between songs.
+- **Sonos:** not tested. If yours shows up in the list, try it.
+- **Alexa and AirPlay:** not directly.
+
+Most of these speakers also take Bluetooth: pair the phone with the speaker, and play as usual.
 
 ## Use Stash in the car with Android Auto
 
-Stash shows your playlists, saved albums, **Liked Songs** and what you added lately, and finds downloaded songs by voice.
+Stash shows your playlists, saved albums, **Liked Songs** and what you added lately, and finds downloaded songs by voice. Your mixes and radios have a tab of their own, **Mixes**.
 
 Android Auto hides apps that don't come from the Play Store until you allow them once:
 
