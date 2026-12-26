@@ -71,6 +71,7 @@ import kotlinx.coroutines.guava.future
 import javax.inject.Inject
 import androidx.core.app.ServiceCompat
 import androidx.core.net.toUri
+import com.stash.core.data.db.entity.PlaylistEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.common.extensions.pluralize
 
@@ -356,6 +357,8 @@ class StashPlaybackService : MediaLibraryService() {
 
         private const val ROOT_ID = "ROOT"
         private const val PLAYLISTS_ID = "PLAYLISTS"
+        /** Radios and mixes: the car has no Home, so they get their own tab. */
+        private const val MIXES_ID = "MIXES"
         /** Saved albums (item 5, 2026-11-02): listed apart from the playlists, as Library lists them. */
         private const val ALBUMS_ID = "ALBUMS"
         private const val RECENTLY_ADDED_ID = "RECENTLY_ADDED"
@@ -3079,6 +3082,31 @@ class StashPlaybackService : MediaLibraryService() {
                 playlistDao.observeSavedAlbumSlots(playlistId).first(),
             )
 
+        private fun mixesRootItem(): MediaItem = MediaItem.Builder()
+            .setMediaId(MIXES_ID)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("Mixes")
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .build(),
+            )
+            .build()
+
+        /** A playlist's or a mix's row in its tab. */
+        private fun playlistItem(playlist: PlaylistEntity): MediaItem = MediaItem.Builder()
+            .setMediaId("$PLAYLIST_PREFIX${playlist.id}")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(playlist.name)
+                    .setSubtitle(pluralize(playlist.trackCount, "track"))
+                    .setArtworkUri(autoTileArtUri(playlist.artUrl))
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .build(),
+            )
+            .build()
+
         private fun albumsRootItem(): MediaItem = MediaItem.Builder()
             .setMediaId(ALBUMS_ID)
             .setMediaMetadata(
@@ -3164,6 +3192,7 @@ class StashPlaybackService : MediaLibraryService() {
                         .build()
                     Futures.immediateFuture(LibraryResult.ofItem(playlistsItem, null))
                 }
+                MIXES_ID -> Futures.immediateFuture(LibraryResult.ofItem(mixesRootItem(), null))
                 ALBUMS_ID -> Futures.immediateFuture(LibraryResult.ofItem(albumsRootItem(), null))
                 else -> {
                     // Try to resolve track or playlist
@@ -3278,6 +3307,7 @@ class StashPlaybackService : MediaLibraryService() {
                                         .build(),
                                 )
                                 .build(),
+                            mixesRootItem(),
                             albumsRootItem(),
                             MediaItem.Builder()
                                 .setMediaId(RECENTLY_ADDED_ID)
@@ -3297,9 +3327,7 @@ class StashPlaybackService : MediaLibraryService() {
                         // driving — worse UX than not seeing them at all. Revisit
                         // when streaming-aware Auto support lands.
                         val all = playlistDao.getAllVisible(includeStreamable = false).first()
-                        val visible = all
-                            // A saved album is listed under Albums, never among the playlists.
-                            .filterNot { it.isSavedAlbumForAuto() }
+                        val visible = playlistsForAuto(all)
                             // getAllVisible always shows the user's own playlists (Library); here one
                             // with downloads off still needs a downloaded track, as before. An
                             // EXISTS per playlist, not its whole track list (N+1 on every open).
@@ -3326,21 +3354,9 @@ class StashPlaybackService : MediaLibraryService() {
                                     .build(),
                             )
                             .build()
-                        listOfNotNull(likedItem) + visible.filterNot { it.isLikedPlaylist() }.map { playlist ->
-                            MediaItem.Builder()
-                                .setMediaId("$PLAYLIST_PREFIX${playlist.id}")
-                                .setMediaMetadata(
-                                    MediaMetadata.Builder()
-                                        .setTitle(playlist.name)
-                                        .setSubtitle(pluralize(playlist.trackCount, "track"))
-                                        .setArtworkUri(autoTileArtUri(playlist.artUrl))
-                                        .setIsBrowsable(true)
-                                        .setIsPlayable(false)
-                                        .build(),
-                                )
-                                .build()
-                        }
+                        listOfNotNull(likedItem) + visible.filterNot { it.isLikedPlaylist() }.map(::playlistItem)
                     }
+                    MIXES_ID -> mixesForAuto(playlistDao.getAllVisible(includeStreamable = false).first()).map(::playlistItem)
                     ALBUMS_ID -> {
                         // Library > Albums in Download mode: one entry per album, once every song
                         // is on the phone (the car plays what's downloaded, as its Playlists do).
