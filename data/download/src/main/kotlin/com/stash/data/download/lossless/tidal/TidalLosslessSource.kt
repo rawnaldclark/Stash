@@ -33,23 +33,25 @@ import kotlinx.coroutines.sync.withLock
  *
  * **The download quality's sample rate** ([LosslessQualityTier.maxRateHz]). Tidal is asked for its
  * best or for CD, nothing between, and only the answer says the best one's rate. A song above the
- * chosen rate is therefore asked for once more, in CD ([withinRate]). That is a second answer for
- * one song, so it takes a second unit of the day's allowance.
+ * rate the listener picked is therefore asked for once more, in CD ([withinRate]). That is a second
+ * answer for one song, so it takes a second unit of the day's allowance. While they have picked no
+ * rate, the best one stands ([LosslessSourcePreferences.rateCeiling]).
  */
 @Singleton
 class TidalLosslessSource internal constructor(
     private val client: TidalClient,
     private val rateLimiter: AggregatorRateLimiter,
     /**
-     * The download quality. At CD, "CD means CD" (decision D15): Stash's Tidal add-on is asked for
-     * CD FLAC and no higher. The legacy relay cannot be asked that ([TidalClient.lookup]).
+     * The download quality the listener picked. At CD, "CD means CD" (decision D15): Stash's Tidal
+     * add-on is asked for CD FLAC and no higher. The legacy relay cannot be asked that
+     * ([TidalClient.lookup]). MAX, which holds every rate, while they have picked none.
      */
     private val tier: suspend () -> LosslessQualityTier = { LosslessQualityTier.MAX },
     private val nowMs: () -> Long,
 ) : LosslessSource {
 
     @Inject constructor(client: TidalClient, rateLimiter: AggregatorRateLimiter, prefs: LosslessSourcePreferences) :
-        this(client, rateLimiter, prefs::qualityTierNow, System::currentTimeMillis)
+        this(client, rateLimiter, prefs::rateCeilingNow, System::currentTimeMillis)
 
     override val id: String = SOURCE_ID
     override val displayName: String = "Tidal"

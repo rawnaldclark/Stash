@@ -570,6 +570,8 @@
     <!-- Settings > Audio & Quality > Downloads > FLAC quality, above the choices while a USB DAC is plugged in.
          %1$s = the DAC's name, %2$s = a sample rate such as "96 kHz", %3$s = one of the choices below it, such as "Hi-Res (24-bit/96 kHz)". -->
     <string name="settings_flac_quality_dac">Android says %1$s takes up to %2$s. The match for it: %3$s.</string>
+    <!-- The same sheet, under the choices, until the listener has picked one: Stash's own default is marked, but limits nothing. -->
+    <string name="settings_flac_quality_not_picked">You haven\'t picked one yet, so songs can still come in higher than the marked choice. Tap a choice to make it the limit, the marked one too.</string>
     <!-- The same sheet, under the choices. -->
     <string name="settings_flac_quality_note">Pick the most your DAC plays. A song above it is saved in CD quality, and from Stash\'s Tidal that can count as two of your daily songs. Songs you already have stay as they are.</string>
 

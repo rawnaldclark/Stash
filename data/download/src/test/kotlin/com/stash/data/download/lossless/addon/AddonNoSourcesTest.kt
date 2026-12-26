@@ -47,7 +47,7 @@ class AddonNoSourcesTest {
     }
 
     private val prefs: LosslessSourcePreferences = mockk {
-        coEvery { qualityTierNow() } returns LosslessQualityTier.HI_RES
+        coEvery { rateCeilingNow() } returns LosslessQualityTier.HI_RES
         coEvery { minQualityNow() } returns LosslessSourcePreferences.MinQuality.ANY
     }
     private val healthGate: LosslessSourceHealthGate = mockk { coEvery { isDegraded(any()) } returns false }

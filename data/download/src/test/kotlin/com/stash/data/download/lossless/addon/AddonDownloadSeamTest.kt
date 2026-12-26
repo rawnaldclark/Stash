@@ -48,7 +48,7 @@ class AddonDownloadSeamTest {
         override val addons: StateFlow<List<InstalledAddon>> = MutableStateFlow(list)
     }
 
-    private val prefs: LosslessSourcePreferences = mockk { coEvery { qualityTierNow() } returns LosslessQualityTier.HI_RES }
+    private val prefs: LosslessSourcePreferences = mockk { coEvery { rateCeilingNow() } returns LosslessQualityTier.HI_RES }
 
     private fun addon(resources: List<String> = listOf("resolve", "download"), tiers: List<String>? = listOf("lossless", "hires")) = InstalledAddon(
         base = "https://addon.example/",
@@ -129,7 +129,7 @@ class AddonDownloadSeamTest {
     }
 
     @Test fun `an add-on's file above the chosen rate is asked for again in CD, and kept when there is none`() = runTest {
-        val at48: LosslessSourcePreferences = mockk { coEvery { qualityTierNow() } returns LosslessQualityTier.HI_RES_48 }
+        val at48: LosslessSourcePreferences = mockk { coEvery { rateCeilingNow() } returns LosslessQualityTier.HI_RES_48 }
         val cd = flac.copy(url = "https://cdn.example/cd.flac", tier = Tier.LOSSLESS, bitDepth = 16, sampleRate = 44_100)
         val refused = AddonResult.Failed(
             com.stash.core.addons.AddonFailure.Refused(com.stash.addons.contract.ErrorCode.QUALITY_UNAVAILABLE, 404, null, null),

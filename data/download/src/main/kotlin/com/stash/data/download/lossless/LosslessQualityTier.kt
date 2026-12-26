@@ -10,10 +10,11 @@ package com.stash.data.download.lossless
  * That's why the v0.9.11 design persists the *delivered* bit-depth/sample-rate
  * read from the file (via `AudioDurationExtractor`), not the requested tier.
  *
- * For a DOWNLOAD the tier is also a ceiling on the sample rate ([maxRateHz]), so that a listener
- * can match it to what their DAC plays: a source that answers above it is asked for the song's CD
- * version, which every DAC takes ([holds]). It is a preference, not a condition: a song that
- * exists above it only is still downloaded, as a song at the wrong rate beats no song. Streaming
+ * For a DOWNLOAD a tier the listener picked is also a ceiling on the sample rate ([maxRateHz]), so
+ * that they can match it to what their DAC plays: a source that answers above it is asked for the
+ * song's CD version, which every DAC takes ([holds]). The default tier, which nobody picked, is no
+ * ceiling ([LosslessSourcePreferences.rateCeiling]). And it is a preference, not a condition: a song
+ * that exists above it only is still downloaded, as a song at the wrong rate beats no song. Streaming
  * has no such second question (it would cost every hi-res song's start another round trip), and
  * its pickers leave [HI_RES_48] out.
  *

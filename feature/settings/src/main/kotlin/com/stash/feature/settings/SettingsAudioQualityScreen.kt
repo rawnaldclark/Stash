@@ -54,6 +54,7 @@ fun SettingsAudioQualityScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val qbdlxExpired by viewModel.qbdlxExpired.collectAsStateWithLifecycle()
     val tidalAacFallback by viewModel.tidalAacFallback.collectAsStateWithLifecycle()
+    val flacQualityPicked by viewModel.losslessQualityTierPicked.collectAsStateWithLifecycle()
     val preferTidalAacStreaming by viewModel.preferTidalAacStreaming.collectAsStateWithLifecycle()
     val preferCloudCopies by viewModel.preferCloudCopies.collectAsStateWithLifecycle()
     // Only offered once there's a cloud account to have copies in.
@@ -303,6 +304,7 @@ fun SettingsAudioQualityScreen(
         QualitySheet.FLAC_TIER -> FlacQualitySheet(
             choices = downloadTiers,
             selected = uiState.losslessQualityTier,
+            picked = flacQualityPicked,
             onSelect = viewModel::onLosslessQualityTierChanged,
             onDismiss = dismiss,
         )
@@ -327,11 +329,15 @@ fun SettingsAudioQualityScreen(
 /**
  * The downloads' FLAC quality: each choice is the highest sample rate a download may have, and a
  * plugged-in USB DAC says which one matches it.
+ *
+ * @param picked Whether the listener picked [selected]. The default one limits nothing until they
+ *   do, which the note says, as it is marked all the same.
  */
 @Composable
 private fun FlacQualitySheet(
     choices: List<SettingsChoice<LosslessQualityTier>>,
     selected: LosslessQualityTier,
+    picked: Boolean,
     onSelect: (LosslessQualityTier) -> Unit,
     onDismiss: () -> Unit,
     output: HiResOutputViewModel = hiltViewModel(),
@@ -360,7 +366,11 @@ private fun FlacQualitySheet(
         selected = selected,
         onSelect = onSelect,
         onDismiss = onDismiss,
-        footer = stringResource(R.string.settings_flac_quality_note),
+        footer = listOfNotNull(
+            // MAX holds every rate, picked or not.
+            if (picked || selected == LosslessQualityTier.MAX) null else stringResource(R.string.settings_flac_quality_not_picked),
+            stringResource(R.string.settings_flac_quality_note),
+        ).joinToString("\n\n"),
     )
 }
 

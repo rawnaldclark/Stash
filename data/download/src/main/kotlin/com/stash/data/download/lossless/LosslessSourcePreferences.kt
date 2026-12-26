@@ -299,12 +299,28 @@ class LosslessSourcePreferences @Inject constructor(
      * and this default logic is no longer consulted.
      */
     val qualityTier: Flow<LosslessQualityTier> = context.losslessDataStore.data.map { prefs ->
-        prefs[qualityTierKey]
-            ?.let { runCatching { LosslessQualityTier.valueOf(it) }.getOrNull() }
-            ?: defaultQualityTier(prefs)
+        pickedTier(prefs) ?: defaultQualityTier(prefs)
     }
 
     suspend fun qualityTierNow(): LosslessQualityTier = qualityTier.first()
+
+    /**
+     * The tier whose sample rate a download is held to ([LosslessQualityTier.holds]): the one the
+     * user picked, or [LosslessQualityTier.MAX], which holds everything, while they have picked
+     * none. The default [qualityTier] is Stash's choice, not theirs, so it limits nothing: a song
+     * a source has at 192 kHz isn't swapped for its CD version unasked.
+     */
+    val rateCeiling: Flow<LosslessQualityTier> = context.losslessDataStore.data.map { prefs ->
+        pickedTier(prefs) ?: LosslessQualityTier.MAX
+    }
+
+    suspend fun rateCeilingNow(): LosslessQualityTier = rateCeiling.first()
+
+    /** Whether the user has picked a tier, so that [qualityTier] is also the [rateCeiling]. */
+    val qualityTierPicked: Flow<Boolean> = context.losslessDataStore.data.map { prefs -> pickedTier(prefs) != null }
+
+    private fun pickedTier(prefs: Preferences): LosslessQualityTier? =
+        prefs[qualityTierKey]?.let { runCatching { LosslessQualityTier.valueOf(it) }.getOrNull() }
 
     suspend fun setQualityTier(tier: LosslessQualityTier) {
         context.losslessDataStore.edit { prefs -> prefs[qualityTierKey] = tier.name }

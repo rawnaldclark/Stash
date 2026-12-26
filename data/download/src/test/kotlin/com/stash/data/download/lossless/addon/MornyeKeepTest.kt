@@ -57,7 +57,7 @@ class MornyeKeepTest {
         override val addons: StateFlow<List<InstalledAddon>> = MutableStateFlow(list)
     }
 
-    private val prefs: LosslessSourcePreferences = mockk { coEvery { qualityTierNow() } returns LosslessQualityTier.HI_RES }
+    private val prefs: LosslessSourcePreferences = mockk { coEvery { rateCeilingNow() } returns LosslessQualityTier.HI_RES }
 
     private fun extension(tiers: List<String>, key: String = "qobuz") = InstalledAddon(
         base = "mornye://$key",

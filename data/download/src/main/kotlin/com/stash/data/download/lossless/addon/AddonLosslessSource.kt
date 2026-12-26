@@ -123,7 +123,8 @@ class AddonLosslessSource internal constructor(
     }
 
     private suspend fun lookup(query: TrackQuery, paced: Boolean): SourceResult? {
-        val tier = prefs.qualityTierNow()
+        // The one the listener picked; none picked is MAX, which asks for the same (hires) and holds every rate.
+        val tier = prefs.rateCeilingNow()
         if (addon.dialect == AddonDialect.MORNYE) {
             // Its file is made after this, so there is no rate to look at: 48 kHz can only be had as CD.
             val asked = if (tier == LosslessQualityTier.HI_RES_48) LosslessQualityTier.CD else tier
