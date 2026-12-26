@@ -100,7 +100,7 @@ test("Listen Together invite page keeps its wording and shows the current song's
     const { code } = await created.json();
     const before = await (await handle(new Request(`${BASE}/l/${code.toLowerCase()}`), e)).text();
     assert.equal(meta(before, "og:title"), "Join Rawn&#39;s session in Stash");
-    assert.equal(meta(before, "og:description"), "0 listening · Listen Together on Stash");
+    assert.equal(meta(before, "og:description"), "0 listening · A private session on Stash");
     assert.equal(meta(before, "og:url"), `${BASE}/l/${code}`);
     assert.equal(canonical(before), `${BASE}/l/${code}`);
     assert.equal(meta(before, "og:site_name"), "Stash");

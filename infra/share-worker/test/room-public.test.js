@@ -30,12 +30,12 @@ function session() {
 
 // ── Task 11: a public room, its size, protocol v3 ─────────────────────────────
 
-test("a private room is as it was: no session fields, 10 members, v 2", () => {
+test("a private room is as it was: no session fields, 10 members, and v 4 (its faces and phrases)", () => {
     let s = privateRoom();
     assert.ok(!("pub" in s), "nothing new is stored for a private room");
     const r = step(s, { type: "hello", msg: { t: "hello", name: "Rawn" }, hostKeyOk: true, listenerHash: kh("h"), newId: "h", newToken: "tok-h" }, T0);
     const state = sent(r, "welcome")[0].msg.state;
-    assert.equal(state.v, 2);
+    assert.equal(state.v, 4);
     assert.ok(!("session" in state));
     assert.ok(!("kh" in r.state.members[0]), "a private room never keeps a key hash");
     assert.deepEqual(sent(r, "requests"), []);

@@ -65,10 +65,14 @@ export const REACT_GAP_MS = 1_000;
 /** The six reactions. Keep in sync with RoomProtocol.EMOJI in core/model. */
 export const EMOJI = ["\u2764\uFE0F", "\u{1F525}", "\u{1F602}", "\u{1F62E}", "\u{1F44F}", "\u{1F3B6}"];
 /**
- * What this room speaks: 2 = guests can add songs (`add`, `unqueue`, `settings`, `qv`), and a host app on 2 gives up on a
- * song within HOST_PREPARE_MS, so the room waits for it (HOST_WAIT_V). Keep in sync with RoomProtocol.VERSION.
+ * What a private room speaks. 2 = guests can add songs (`add`, `unqueue`, `settings`, `qv`), and a host app on 2 gives up
+ * on a song within HOST_PREPARE_MS, so the room waits for it (HOST_WAIT_V). 4 = a private session has a session's text
+ * faces and quick phrases too (spec docs/superpowers/specs/2026-12-26-private-sessions-design.md); 3 is what a public
+ * session speaks (PUBLIC_V), which a private room never was. Keep in sync with RoomProtocol.VERSION.
  */
-export const PROTOCOL_V = 2;
+export const PROTOCOL_V = 4;
+/** The first app version that draws a session's text faces in a private room; an older one is sent an emoji (plainFace). */
+export const PRIVATE_FACES_V = 4;
 /** Songs one guest may have waiting in the queue at once (owner decision 7, 2026-11-04). The host's only cap is MAX_QUEUE. */
 export const MAX_GUEST_WAITING = 20;
 /** Removals a host's app may not have seen yet, kept so its next whole-queue message can't bring them back. */
@@ -85,7 +89,9 @@ export const MAX_QUEUE_CHARS = 170_000;
 /*
  * Sessions (spec docs/superpowers/specs/2026-11-20-sessions-design.md §4; build plan
  * docs/superpowers/plans/2026-11-20-sessions.md and its step 1): a room opened for a station is public. Everything a
- * session does differently is behind `s.pub`, so a private room behaves exactly as before.
+ * public session does differently is behind `s.pub`. A room without it is a private session (Listen Together, until
+ * docs/superpowers/specs/2026-12-26-private-sessions-design.md): friends with the invite, up to MAX_MEMBERS. It is never
+ * sent a `session` frame, which every app released before that reads as "this room is a public session".
  */
 export const MAX_LISTENERS = 50;
 export const MAX_COHOSTS = 3;
@@ -96,16 +102,26 @@ export const PUBLIC_V = 3;
 /**
  * A session's reactions and quick phrases (UX spec §4.3, design §5): ids only, never text. Reactions are old-school
  * text faces (owner 2026-11-27: "get rid of emoji reactions they look cheap"): `k:shrug` is ¯\_(ツ)_/¯, and each app
- * draws them from its own copy of the list, the last five big. A session takes only these, a private room only the six
- * EMOJI (the store app sends them). Keep in sync with RoomProtocol.FACES and RoomProtocol.PHRASES in core/model, the
- * web player's and the desktop's lists. An app that doesn't know an id shows nothing, so later sets can be added here
- * first.
+ * draws them from its own copy of the list, the last five big. A public session takes only these; a private one takes
+ * them too, and the six EMOJI an app from before private sessions sends. Keep in sync with RoomProtocol.FACES and
+ * RoomProtocol.PHRASES in core/model, the web player's and the desktop's lists. An app that doesn't know an id shows
+ * nothing, so later sets can be added here first.
  */
 export const FACES = [
     "k:shrug", "k:lenny", "k:yay", "k:love", "k:cool", "k:look", "k:wow", "k:cry", "k:wave", "k:notes", "k:heart",
     "k:bear", "k:tableflip", "k:unflip", "k:dance", "k:rockon", "k:sparkle",
 ];
 export const PHRASES = ["hi", "who", "tune", "again", "louder", "more", "chills", "thanks", "morning", "night"];
+/**
+ * The emoji nearest each face, for a friend in a private room whose app is from before faces there: it draws whatever
+ * text a reaction carries, so an id would show as "k:shrug". The order is EMOJI's: heart, fire, laughing, surprised,
+ * clapping, notes.
+ */
+const PLAIN = {
+    "k:shrug": 3, "k:lenny": 2, "k:yay": 4, "k:love": 0, "k:cool": 1, "k:look": 3, "k:wow": 3, "k:cry": 3, "k:wave": 4,
+    "k:notes": 5, "k:heart": 0, "k:bear": 0, "k:tableflip": 1, "k:unflip": 4, "k:dance": 5, "k:rockon": 1, "k:sparkle": 5,
+};
+export const plainFace = (id) => EMOJI[PLAIN[id]] ?? null;
 /** One phrase a person every this long: held by the shell, a socket at a time, as reactions are. */
 export const SAY_GAP_MS = 3_000;
 /** A song's counts go out when they change, at most this often. */
@@ -1243,8 +1259,8 @@ const MESSAGES = {
 
     react(ctx) {
         const { s, msg, event, now } = ctx;
-        // A session takes its text faces, by id; a private room the six emoji.
-        if (!(s.pub ? FACES : EMOJI).includes(msg.emoji)) return false;
+        // A public session takes the text faces, by id. A private one takes them too, and an older app's six emoji.
+        if (!FACES.includes(msg.emoji) && (s.pub || !EMOJI.includes(msg.emoji))) return false;
         // A session keeps no reaction clock: 53 listeners reacting once a second would store the whole room 53 times a
         // second (the load check). The shell holds each socket to REACT_GAP_MS instead (src/listen-room.js).
         if (s.pub) {
@@ -1262,7 +1278,11 @@ const MESSAGES = {
         const last = s.reactAt[event.from];
         if (last !== undefined && now - last < REACT_GAP_MS) return false;
         s.reactAt[event.from] = now;
-        ctx.out.push({ to: "all", msg: { t: "reaction", from: event.from, emoji: msg.emoji } });
+        const reaction = (to, emoji) => ctx.out.push({ to, msg: { t: "reaction", from: event.from, emoji } });
+        // An older app in the room gets the emoji nearest a face: it would show the face's id as text.
+        const older = FACES.includes(msg.emoji) ? connected(s).filter((m) => (m.v ?? 1) < PRIVATE_FACES_V) : [];
+        if (!older.length) { reaction("all", msg.emoji); return true; }
+        for (const m of connected(s)) reaction(m.id, older.includes(m) ? plainFace(msg.emoji) : msg.emoji);
         return true;
     },
 
@@ -1284,7 +1304,7 @@ const MESSAGES = {
         return endRoom(ctx, "host_ended");
     },
 
-    // ── Sessions only: each of these does nothing in a private room ──────────
+    // ── Public sessions only, but for `say`: each of these does nothing in a private room ──────────
 
     /**
      * The host's "End after this song": everyone hears it is the last song (`session` carries `lastSong`), and the
@@ -1360,10 +1380,13 @@ const MESSAGES = {
         return true;
     },
 
-    /** `{ phrase }`: one of PHRASES, passed on to everyone as `said`. Nothing is stored: the shell holds the pace. */
+    /**
+     * `{ phrase }`: one of PHRASES, passed on to everyone as `said`, in a private session too (an app from before that
+     * ignores the message). Nothing is stored: the shell holds the pace.
+     */
     say(ctx) {
         const { s, msg, event } = ctx;
-        if (!s.pub || !PHRASES.includes(msg.phrase)) return false;
+        if (!PHRASES.includes(msg.phrase)) return false;
         ctx.out.push({ to: "all", msg: { t: "said", from: event.from, phrase: msg.phrase } });
         return noteAct(s, event.from, ACT.say); // stored only the first time: a phrase otherwise changes nothing
     },
