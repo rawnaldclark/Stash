@@ -13,6 +13,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -89,6 +92,29 @@ class CommunityListenTracker internal constructor(
     /** The player's last state seen, read again by [begin]: the post's queue may be playing already (Play again). */
     private var last: PlayerState? = null
 
+    private val _listened = MutableStateFlow<Map<String, Listened>>(emptyMap())
+
+    /**
+     * How far each post being listened to is into its [HEARD_AFTER_MS], by post id: Front row draws it as the line
+     * filling under a post's votes. A post not started from Community yet isn't in it, nor one heard since.
+     */
+    val listened: StateFlow<Map<String, Listened>> = _listened.asStateFlow()
+
+    /**
+     * [bankedMs] of the post's songs have played so far; while they play now, [since] is when that began
+     * (SystemClock.elapsedRealtime), and the time since then counts too. Null while they don't.
+     */
+    data class Listened(val bankedMs: Long, val since: Long? = null)
+
+    /** Publishes [listened] as it stands: called whenever a stretch starts, ends or is banked. */
+    private fun publish() {
+        val stretch = counting
+        val now = stretch?.posts.orEmpty()
+        _listened.value = (playedMs.keys + now).associateWith { id ->
+            Listened(playedMs.getOrDefault(id, 0L), since = stretch?.since?.takeIf { id in now })
+        }
+    }
+
     /**
      * The post's [songs] (their track ids) are about to be queued under [PlaybackSource.Community] for [postId].
      * Call it before the queue is set, on the main thread. Not for your own post, nor one already heard.
@@ -162,6 +188,7 @@ class CommunityListenTracker internal constructor(
 
     private fun count(s: Session, posts: Set<String>) {
         counting = Stretch(nowMs(), posts)
+        publish()
         val left = posts.minOf { (HEARD_AFTER_MS - playedMs.getOrDefault(it, 0L)).coerceAtLeast(0L) }
         due = scope.launch {
             delay(left)
@@ -174,6 +201,7 @@ class CommunityListenTracker internal constructor(
                 s.songs.values.forEach { it.remove(id) }
             }
             // Every post heard: the session is over. Otherwise the song may count on for another post that holds it.
+            publish()
             if (s.songs.values.all { it.isEmpty() }) session = null else last?.let(::onState)
             heard.forEach { onHeard(it) }
         }
@@ -187,6 +215,7 @@ class CommunityListenTracker internal constructor(
         counting = null
         val ms = (nowMs() - stretch.since).coerceAtLeast(0L)
         stretch.posts.forEach { playedMs[it] = playedMs.getOrDefault(it, 0L) + ms }
+        publish()
     }
 
     companion object {

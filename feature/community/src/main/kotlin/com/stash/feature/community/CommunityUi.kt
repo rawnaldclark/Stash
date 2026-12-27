@@ -13,14 +13,25 @@ import com.stash.feature.community.CommunityViewModel.Tab
  */
 
 /**
- * See all's three lists. Top and New come from one Worker list (`/feed`, up to 100 posts), ordered here: the
- * Worker's own order is "hot" (votes plus age, 3.6 h a vote), which is neither a top nor a newest. So no API
- * change, and no second request when switching between the two. Your posts is `/mine`.
+ * The Community page's lists, one chip each. All but Your posts come from one Worker list (`/feed`, up to 100 posts),
+ * ordered here: the Worker's own order is "hot" (votes plus age, 3.6 h a vote), which is neither a top nor a newest. So
+ * switching between them asks for nothing. Your posts is `/mine`; Live is the Sessions lists' own.
  */
 internal enum class Segment(val tab: Tab, @param:StringRes val label: Int) {
-    TOP(Tab.ALL, R.string.community_segment_top),
+    /** The week's top, then everything older. */
+    TOP(Tab.ALL, R.string.community_segment_everything),
     NEW(Tab.ALL, R.string.community_segment_new),
-    MINE(Tab.MINE, R.string.community_segment_mine),
+    LIVE(Tab.ALL, R.string.community_segment_live),
+    PLAYLISTS(Tab.ALL, R.string.community_segment_playlists),
+    SONGS(Tab.ALL, R.string.community_segment_songs),
+    MINE(Tab.MINE, R.string.community_segment_mine);
+
+    /** Whether a post of [kind] belongs on this list. */
+    fun takes(kind: String): Boolean = when (this) {
+        PLAYLISTS -> kind != "song"
+        SONGS -> kind == "song"
+        else -> true
+    }
 }
 
 /** One post in a list: its [rank] on the chart, or null where ranks mean nothing (New, Your posts). */
@@ -38,7 +49,7 @@ internal sealed interface ListUi {
     data object Empty : ListUi
 
     /**
-     * [hero] is the #1 (Home and Top), shown as a card; [rows] are the rest. [thisWeek] is false when the chart had
+     * [hero] is the chart's #1 (Home, Top, Playlists and Songs) and [rows] are the rest. [thisWeek] is false when the chart had
      * to reach past the last 7 days (fewer than [TOP_WEEK_MIN] posts in them): it then says "Top" and "#1", not
      * "this week". [earlier] is Top's tail when the chart is this week's: every other live post (older than the
      * week), unranked, in the chart's order, under an "Earlier" label. It is empty everywhere else (Home, New, Your
@@ -58,8 +69,8 @@ internal const val WEEK_MS = 7 * 86_400_000L
 /** Fewer posts than this in the last week, and Top shows every live post instead (and stops saying "this week"). */
 internal const val TOP_WEEK_MIN = 5
 
-/** Home's rail: #2 to #5 after the hero. */
-internal const val HOME_RAIL = 4
+/** What Home takes of the chart after its #1: Front row's posts ([FRONT_POSTS]). */
+internal const val HOME_RAIL = FRONT_POSTS - 1
 
 /** The chart: [posts] by score (up − down), the newer first between equals; [thisWeek] when it's the last 7 days' only. */
 internal data class Chart(val posts: List<CommunityPost>, val thisWeek: Boolean)
@@ -86,19 +97,19 @@ internal fun topChart(posts: List<CommunityPost>, now: Long): Chart {
  */
 internal fun listUi(state: CommunityViewModel.UiState, segment: Segment?, now: Long): ListUi {
     val tab = segment?.tab ?: Tab.HOME
-    val posts = state.posts
+    val posts = state.posts?.filter { segment == null || segment.takes(it.kind) }
     return when {
         state.tab != tab -> ListUi.Loading
         posts == null -> if (state.failed) ListUi.Failed else ListUi.Loading
         posts.isEmpty() -> ListUi.Empty
         segment == Segment.NEW -> ListUi.Ready(hero = null, rows = posts.sortedByDescending { it.createdAt }.map { RankedPost(null, it) })
         segment == Segment.MINE -> ListUi.Ready(hero = null, rows = posts.map { RankedPost(null, it) })
-        // Home and Top: the chart. The #1 is the hero; the rest keep their places from 2 (Home: up to #5).
+        // Home, Top, Playlists and Songs: the chart. The #1 is the hero; the rest keep their places from 2 (Home: up to #5).
         else -> {
             val chart = topChart(posts, now)
             val rest = chart.posts.drop(1).let { if (segment == null) it.take(HOME_RAIL) else it }
-            // Top, this week's chart: the rest of the live posts follow, unranked. A chart of every post has none left.
-            val earlier = if (segment == Segment.TOP && chart.thisWeek) {
+            // A page's list, this week's chart: the rest of the live posts follow, unranked. A chart of every post has none left.
+            val earlier = if (segment != null && chart.thisWeek) {
                 val charted = chart.posts.mapTo(HashSet()) { it.id }
                 posts.filter { it.id !in charted }.sortedWith(byScore)
             } else {
@@ -119,18 +130,6 @@ internal fun showsChartPlay(segment: Segment, ui: ListUi): Boolean = segment == 
 
 /** The chart in its order, hero first: what Play all plays. Not the [ListUi.Ready.earlier] posts. */
 internal fun ListUi.Ready.chartPosts(): List<CommunityPost> = listOfNotNull(hero) + rows.map { it.post }
-
-/*
- * The hero's ink. Its backdrop is the cover blurred, so a white cover makes a white backdrop: an even black layer
- * over it keeps the white text at 4.5:1 or more over any cover (CommunityUiTest checks white and sampled covers).
- */
-
-/** The even black layer over the hero's blurred cover. */
-internal const val HERO_SCRIM_ALPHA = 0.7f
-
-/** The hero's quieter lines: what the post is, and who posted it and when (white at these alphas). */
-internal const val HERO_FACTS_ALPHA = 0.8f
-internal const val HERO_POSTER_ALPHA = 0.72f
 
 /**
  * A post's vote pill: it takes taps on anyone's post but your own, and until the post is heard (30 s played from it) the

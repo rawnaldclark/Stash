@@ -3,25 +3,17 @@ package com.stash.feature.community
 import android.content.res.Resources
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
@@ -30,24 +22,18 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.stash.core.model.community.CommunityPost
+import com.stash.core.model.community.LiveSession
 import com.stash.core.model.share.ShareConfig
 import com.stash.core.ui.components.LocalAppSnackbar
-import com.stash.core.ui.components.VotePill
 import com.stash.core.ui.theme.StashTheme
 
 /** Between the facts on one line: "Playlist · 42 songs". */
@@ -78,6 +64,37 @@ internal fun Resources.postFacts(post: CommunityPost): String {
     return listOf(getString(kindLabel(post.kind)), what).filter { it.isNotBlank() }.joinToString(SEP)
 }
 
+/** A post as a sentence: "Maya made Late night drive", "Sam posted Climb", and yours as "You made" and "You posted". */
+internal fun Resources.sentenceOf(post: CommunityPost): List<Piece> {
+    val song = post.kind == "song"
+    return if (post.mine) {
+        sentence(getString(if (song) R.string.community_you_posted else R.string.community_you_made), post.title)
+    } else {
+        sentence(getString(if (song) R.string.community_who_posted else R.string.community_who_made), post.name, post.title)
+    }
+}
+
+/** A station on the air as a sentence: "Jo is live, playing Let It Happen", or "Jo is live" between songs. */
+internal fun Resources.liveSentence(who: String, song: String?): List<Piece> =
+    if (!song.isNullOrBlank()) sentence(getString(R.string.community_live_playing), who, song) else sentence(getString(R.string.community_live), who)
+
+internal fun Resources.sentenceOf(session: LiveSession): List<Piece> = liveSentence(session.station.host(), session.track?.title)
+
+internal fun Resources.sentenceOf(item: FrontItem): List<Piece> = when (item) {
+    is FrontItem.Post -> sentenceOf(item.post)
+    is FrontItem.Live -> sentenceOf(item.session)
+}
+
+/** Under a sentence: "Playlist · 42 songs", a song's artist, or a session's "Tame Impala · 14 here". */
+internal fun Resources.factsOf(item: FrontItem): String = when (item) {
+    is FrontItem.Post -> if (item.post.kind == "song") item.post.artist.orEmpty() else postFacts(item.post)
+    is FrontItem.Live -> listOfNotNull(item.session.track?.artist?.takeIf { it.isNotBlank() }, hereText(item.session.listeners)).joinToString(SEP)
+}
+
+/** How many are there with the host: "14 here", or "Just the host". */
+internal fun Resources.hereText(listeners: Int): String =
+    if (listeners <= 0) getString(R.string.sessions_just_host) else getQuantityString(R.plurals.community_here, listeners, listeners)
+
 /** A playlist's length: "5 min", "1 h", "2 h 11 min"; null when no song says how long it is. */
 internal fun Resources.postLength(minutes: Long): String? = when {
     minutes <= 0 -> null
@@ -93,17 +110,16 @@ internal fun Resources.postHeadline(post: CommunityPost): String {
 }
 
 /**
- * Who posted it and when: "Maya · 3d". Your own post drops the name (it's tagged YOU, or it's on Your posts), and
- * on Your posts ([ownList]) adds how long it has left: "3d · Leaves in 26 days". [long] spells the age out (TalkBack).
+ * When it went up: "3d". On Yours ([ownList]) also how long it has left: "3d · Leaves in 26 days".
  */
-internal fun Resources.posterLine(post: CommunityPost, now: Long, ownList: Boolean = false, long: Boolean = false): String {
+internal fun Resources.whenLine(post: CommunityPost, now: Long, ownList: Boolean = false): String {
     val left = daysLeft(post.expiresAt, now)
     val leaves = when {
         !ownList || left == null -> null
         left == 0 -> getString(R.string.community_leaves_today)
         else -> getQuantityString(R.plurals.community_leaves_in, left, left)
     }
-    return listOfNotNull(post.name.takeUnless { post.mine }, ageText(ageOf(post.createdAt, now), long), leaves).joinToString(SEP)
+    return listOfNotNull(ageText(ageOf(post.createdAt, now)), leaves).joinToString(SEP)
 }
 
 /**
@@ -129,104 +145,8 @@ internal fun CoverArt(urls: List<String>, modifier: Modifier = Modifier, corner:
     }
 }
 
-/**
- * The rank column for a list whose ranks run up to [highest], one width for every row so the covers line up. A digit
- * is at most 0.65 em in Space Grotesk. It's in em of the rank's own style because Android scales large sp values less
- * than small ones, so a width in sp would stop growing before the 16sp numbers do.
- */
-@Composable
-internal fun rankWidthFor(highest: Int): Dp {
-    val em = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.fontSize.toDp() }
-    return maxOf(22.dp, em * 0.7f * highest.toString().length)
-}
-
-/** A list row's cover: big enough to tell posts apart at a glance (was 46 dp). */
-internal val RowCoverSize = 64.dp
-
-/**
- * One post in a list (See all, a post's "More from Community"): the rank when it has one, the cover, then three
- * quiet lines (the title, what it is, who posted it and when) and the vote pill. On Your posts ([ownList]) the
- * third line is its age and how long it has left, and a post hidden by votes says so. Ages are counted to [now].
- */
-@Composable
-internal fun PostListRow(
-    rank: Int?,
-    rankWidth: Dp,
-    post: CommunityPost,
-    now: Long,
-    onOpen: () -> Unit,
-    onVote: (Int) -> Unit,
-    ownList: Boolean = false,
-    /** False drops the pill (a list where voting happens elsewhere, e.g. a post's "More from Community"). */
-    showVotes: Boolean = true,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (rank != null) {
-            Text(
-                text = "$rank",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.width(rankWidth),
-            )
-        }
-        CoverArt(post.coverUrls(), Modifier.size(RowCoverSize), corner = 8.dp)
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = post.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (post.mine && !ownList) YouTag()
-            }
-            val res = words()
-            Text(
-                text = res.postFacts(post),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val spoken = res.posterLine(post, now, ownList, long = true)
-            Text(
-                text = res.posterLine(post, now, ownList),
-                style = MaterialTheme.typography.bodySmall,
-                color = StashTheme.extendedColors.textTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { contentDescription = spoken },
-            )
-            if (post.hidden) {
-                Text(stringResource(R.string.community_hidden), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-            }
-        }
-        if (showVotes) VotePill(post.votePill(), onVote, compact = true)
-    }
-}
-
-/** A small tag on your own post among everyone's: in the primary colour on the page, in [color] elsewhere (white on the hero). */
-@Composable
-internal fun YouTag(color: Color = MaterialTheme.colorScheme.primary) {
-    Text(
-        text = stringResource(R.string.community_you),
-        style = MaterialTheme.typography.labelSmall,
-        color = color,
-        maxLines = 1,
-        modifier = Modifier
-            .border(1.dp, color, RoundedCornerShape(4.dp))
-            .padding(horizontal = 4.dp, vertical = 1.dp),
-    )
-}
+/** A list row's cover: big enough to tell posts apart at a glance. */
+internal val RowCoverSize = 58.dp
 
 /** [note]'s line, for [CommunitySnackbar]. */
 @Composable

@@ -66,6 +66,22 @@ class CommunityListenTrackerTest {
         assertThat(heard).containsExactly(POST)
     }
 
+    @Test fun `how far a listen has come is there to show, and goes once the post is heard`() = runTest {
+        val tracker = tracker()
+        tracker.begin(POST, listOf(1L)); runCurrent()
+        assertThat(tracker.listened.value).isEmpty()
+        show(1)
+        val began = testScheduler.currentTime
+        assertThat(tracker.listened.value).containsExactly(POST, CommunityListenTracker.Listened(bankedMs = 0, since = began))
+        play(12_000)
+        show(1, playing = false)
+        assertThat(tracker.listened.value).containsExactly(POST, CommunityListenTracker.Listened(bankedMs = 12_000))
+        show(1)
+        play(18_000)
+        assertThat(heard).containsExactly(POST)
+        assertThat(tracker.listened.value).isEmpty()
+    }
+
     @Test fun `a seek to the end adds nothing, it's playing time that counts`() = runTest {
         tracker().begin(POST, listOf(1L)); runCurrent()
         show(1)
