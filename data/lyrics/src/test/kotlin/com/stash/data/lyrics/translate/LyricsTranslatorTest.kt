@@ -26,6 +26,7 @@ class LyricsTranslatorTest {
 
     private class MarkingEngine : TranslationEngine {
         val asked = mutableListOf<String>()
+        val given = mutableListOf<String>()
         var failure: Exception? = null
         override suspend fun supported() = true
         override suspend fun <T> with(
@@ -35,6 +36,7 @@ class LyricsTranslatorTest {
         ): T = block { lines ->
             failure?.let { throw it }
             asked += "${model.pair} ${lines.size}"
+            given += lines
             lines.map { if (it == "La la la") it else "${model.pair}($it)" }
         }
     }
@@ -70,6 +72,29 @@ class LyricsTranslatorTest {
         }
         assertThat(shown.map { (it as LyricsTranslation.Translated).lines.size }).containsAtLeast(0, 12, 24).inOrder()
         assertThat(engine.asked).containsExactly("es-en 12", "es-en 12", "es-en 6").inOrder()
+    }
+
+    @Test fun `opened mid-song it starts with the line being sung, then does what came before`() = runBlocking<Unit> {
+        has("es-en")
+        val many = List(30) { "Te espero junto al mar por vez número $it" }
+        var sung = 3
+        val shown = withTimeout(20_000) {
+            // Asked when the translating starts, not when the lyrics are opened.
+            translator.translate(many, "en", true) { sung }.also { sung = 20 }
+                .takeWhile { !(it is LyricsTranslation.Translated && it.complete) }.toList()
+        }
+        val first = (shown.first { (it as LyricsTranslation.Translated).lines.isNotEmpty() } as LyricsTranslation.Translated).lines.keys
+        assertThat(first).containsExactlyElementsIn(many.subList(20, 30) + many.subList(0, 2))
+        assertThat(engine.given).containsExactlyElementsIn(many.drop(20) + many.take(20)).inOrder()
+        assertThat(finished(many).lines).containsExactlyEntriesIn(many.associateWith { "es-en($it)" })
+    }
+
+    @Test fun `a chorus being sung comes first, though it was sung before`() {
+        val song = listOf("uno", "coro", "dos", "coro", "tres")
+        assertThat(linesToTranslate(startingAt(song, 3))).containsExactly("coro", "tres", "uno", "dos").inOrder()
+        assertThat(startingAt(song, 0)).isEqualTo(song)
+        // Lyrics that changed under a player ahead of them.
+        assertThat(startingAt(song, 9)).isEqualTo(song)
     }
 
     @Test fun `between two languages it goes by English`() = runBlocking<Unit> {

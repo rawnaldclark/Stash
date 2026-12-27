@@ -89,21 +89,29 @@ class LyricsTranslator @Inject internal constructor(
 
     /**
      * [lines] in [to], as far as that is. [keep] false keeps the translation in memory only: the lyrics' provider doesn't
-     * let them be stored outside Stash's own lyrics.
+     * let them be stored outside Stash's own lyrics. [sung] says which of [lines] is being sung: asked when the translating
+     * starts (after a download, say), it goes from there to the end, then does what came before.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun translate(lines: List<String>, to: String, keep: Boolean): Flow<LyricsTranslation> {
+    fun translate(lines: List<String>, to: String, keep: Boolean, sung: () -> Int = { 0 }): Flow<LyricsTranslation> {
         val wanted = linesToTranslate(lines)
         if (wanted.isEmpty()) return flowOf(LyricsTranslation.None)
         val song = songKey(wanted)
         return combine(chosen.map { it[song] }.distinctUntilChanged(), attempts) { said, _ -> said }
-            .flatMapLatest { said -> translate(song, wanted, said, to, keep) }
+            .flatMapLatest { said -> translate(song, wanted, said, to, keep) { linesToTranslate(startingAt(lines, sung())) } }
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun translate(song: String, wanted: List<String>, said: String?, to: String, keep: Boolean): Flow<LyricsTranslation> = flow {
+    private fun translate(
+        song: String,
+        wanted: List<String>,
+        said: String?,
+        to: String,
+        keep: Boolean,
+        inOrder: () -> List<String>,
+    ): Flow<LyricsTranslation> = flow {
         val before = kept(song, to)?.takeIf { said == null || it.from == said }
         if (before != null) {
             emit(LyricsTranslation.Translated(before.from, to, before.lines, complete = true))
@@ -132,7 +140,7 @@ class LyricsTranslator @Inject internal constructor(
         emitAll(
             state.distinctUntilChanged().flatMapLatest { waiting ->
                 if (waiting != null) flowOf(waiting)
-                else translated(route, wanted.filter { known.guess.couldBe(from, it) }, from, to) { keep(song, to, Kept(from, it), keep) }
+                else translated(route, inOrder().filter { known.guess.couldBe(from, it) }, from, to) { keep(song, to, Kept(from, it), keep) }
             },
         )
     }
@@ -278,6 +286,9 @@ private fun routeName(from: String, to: String) = "$from-$to"
 /** The lines worth translating, each once: a chorus is the same every time. */
 internal fun linesToTranslate(lines: List<String>): List<String> =
     lines.map { it.trim() }.filter { line -> line.any(Char::isLetter) }.distinct()
+
+/** [lines] from [row] to the end, then the ones before it. */
+internal fun startingAt(lines: List<String>, row: Int): List<String> = row.coerceIn(0, lines.size).let { lines.drop(it) + lines.take(it) }
 
 /** Whether two lines say the same but for capitals and punctuation. */
 internal fun sameWords(a: String, b: String): Boolean = letters(a) == letters(b)

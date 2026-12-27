@@ -574,7 +574,7 @@ fun NowPlayingScreen(
     val canTranslate by lyricsTranslator.available.collectAsStateWithLifecycle()
     val translateLyrics by lyricsTranslator.on.collectAsStateWithLifecycle()
     val translation by lyricsTranslator.translation.collectAsStateWithLifecycle()
-    LaunchedEffect(lyricsState, reading) { lyricsTranslator.show(lyricsState.takeIf { reading }) }
+    LaunchedEffect(lyricsState, reading) { lyricsTranslator.show(lyricsState.takeIf { reading }) { lyricsPosition.value } }
     if (sheet != null) {
         // Back while reading leaves lyrics first; the sheet's own handler then collapses the player.
         val currentReading by androidx.compose.runtime.rememberUpdatedState(reading)
