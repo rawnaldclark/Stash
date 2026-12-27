@@ -30,9 +30,11 @@ You need macOS 15 or newer and an M1 chip or newer.
 You need a 64-bit Intel or AMD computer.
 
 - **Ubuntu 24.04 or Linux Mint 22:** download the file that ends in `.deb` and open it.
-- **Debian 13, Fedora 40, Arch or anything as new:** download the `.AppImage`, allow it to run in its **Properties**, and open it.
+- **Debian 13, Fedora 43, Arch or anything as new:** download the `.AppImage`, allow it to run in its **Properties**, and open it.
 
 Ubuntu 22.04, Debian 12 and Linux Mint 21 are too old for it. Use the Linux version rather than running the Windows one through Wine.
+
+If the window stays white, start Stash from a terminal like this: `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Stash_0.2.0_amd64.AppImage`
 
 ## Bring your music over from your phone
 
