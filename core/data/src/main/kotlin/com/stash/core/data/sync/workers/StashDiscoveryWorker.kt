@@ -15,6 +15,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.stash.core.data.library.findSameSongByWords
 import com.stash.core.data.db.dao.DiscoveryQueueDao
 import com.stash.core.data.prefs.DataSaverSnapshot
@@ -115,9 +116,13 @@ class StashDiscoveryWorker @AssistedInject constructor(
         // PENDING behind an exhausted weekly window, so every refresh
         // rotated a frozen backlog. 40/rolling-24h (~280/wk of DB rows,
         // no files) keeps genuinely-new tracks arriving every day while
-        // still bounding Last.fm/resolver work. 45, so the longest mix a
-        // listener can make (50 songs, mostly new) is whole the same day.
-        private const val PER_RECIPE_DAILY_CAP = 45
+        // still bounding Last.fm/resolver work. 50, so the longest mix a
+        // listener can make is whole the same day, even with none of their
+        // own songs in it.
+        private const val PER_RECIPE_DAILY_CAP = 50
+
+        /** The mix someone is watching being made: its re-link leaves the finds it already has where they are. */
+        private const val KEY_MAKING = "making_recipe_id"
         private val DAY_CAP_WINDOW_MS = TimeUnit.DAYS.toMillis(1)
         /** Age-out cutoff for PENDING discovery rows — 30 days. */
         private const val PENDING_TTL_MS = 30L * 24 * 60 * 60 * 1000
@@ -159,8 +164,9 @@ class StashDiscoveryWorker @AssistedInject constructor(
          * rapid double-tap coalesces. [doWork] turns discovery_queue PENDING rows
          * into stream-only stubs; nothing downloads.
          */
-        fun enqueueOneTime(context: Context, mode: DownloadNetworkMode, expedited: Boolean = false) {
+        fun enqueueOneTime(context: Context, mode: DownloadNetworkMode, expedited: Boolean = false, making: Long? = null) {
             val builder = OneTimeWorkRequestBuilder<StashDiscoveryWorker>()
+            if (making != null) builder.setInputData(workDataOf(KEY_MAKING to making))
             if (expedited) {
                 // Jump the queue: when a mix is created/refreshed mid library-sync
                 // the drain would otherwise sit behind hundreds of sync-spawned
@@ -292,12 +298,14 @@ class StashDiscoveryWorker @AssistedInject constructor(
         // "Building…" indefinitely: device at 4%, stubs DONE, playlist empty).
         // Guarded, and only when we actually produced stubs so an idle run
         // doesn't spin the refresh⇄drain loop.
-        if (newlyMaterialized > 0) {
+        // A mix that is short of its length is put together again after a search that brought nothing, too: that is when the
+        // listener's own songs take the places left.
+        if (newlyMaterialized > 0 || recipeDao.anyShortOfItsLength()) {
             // Materialize-only: LINK the freshly-drained stubs into the mix
             // playlists, but do NOT re-queue discovery or re-kick this drain —
             // otherwise refresh⇄drain loops forever, continuously clearing +
             // reinserting every mix (the multi-genre "repopulate" churn).
-            runCatching { StashMixRefreshWorker.enqueueOneTime(applicationContext, materializeOnly = true) }
+            runCatching { StashMixRefreshWorker.enqueueOneTime(applicationContext, materializeOnly = true, making = inputData.getLong(KEY_MAKING, 0L).takeIf { it > 0 }) }
                 .onFailure { Log.w(TAG, "post-drain re-materialize enqueue failed; stubs surface on next refresh", it) }
         }
         return Result.success()

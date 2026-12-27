@@ -310,7 +310,9 @@ class MixGenerator @Inject constructor(
         // A sparser-but-honest mix is better than a deceptively library-filled
         // one. Library-only recipes (ratio == 0) and lightly-discovery recipes
         // (< 0.5) still get the original full-fill behavior.
-        if (recipe.discoveryRatio < 0.5f) {
+        // A mix that keeps its length gets the rest of its songs too, after the library's own places: the refresh worker takes
+        // them only once the search is over and found fewer songs than there were places for.
+        if (recipe.discoveryRatio < 0.5f || recipe.keepsItsLength) {
             val shortfall = recipe.targetLength - picked.size
             if (shortfall > 0 && picked.size < pool.size) {
                 val taken = picked.mapTo(HashSet(picked.size)) { it.id }

@@ -55,8 +55,6 @@ class MixMaking @Inject constructor(
     /** The songs as the library has them, in the order they came. */
     private var tracks: List<Track> = emptyList()
 
-    /** The listener's own songs in it: what its playlist started with, before anything was found. Null until it exists. */
-    private var own: Set<Long>? = null
     private var asked = false
 
     /** Something else was put on since: the queue is not this mix's any more, and nothing is added to it again. */
@@ -73,7 +71,6 @@ class MixMaking @Inject constructor(
     fun follow(mix: MadeMix, play: Boolean = true, since: Long? = null) {
         following?.cancel()
         tracks = emptyList()
-        own = null
         asked = !play
         letGo = false
         whole.value = false
@@ -107,18 +104,19 @@ class MixMaking @Inject constructor(
                 .filterNotNull().distinctUntilChanged()
                 .flatMapLatest { id -> music.getTracksByPlaylist(id).map { id to it } }
                 .catch { /* The library can't be followed: the mix is on Home and in the Library all the same. */ }
-                .collect { (id, all) -> came(id, all, mix.name) }
+                .collect { (id, all) -> came(mix.recipeId, id, all, mix.name) }
         }
     }
 
-    private suspend fun came(playlistId: Long, all: List<Track>, name: String) {
-        val mine = own ?: all.mapTo(HashSet()) { it.id }.also { own = it }
+    private suspend fun came(recipeId: Long, playlistId: Long, all: List<Track>, name: String) {
+        // The listener's own songs can come last too: they take the places nothing was found for.
+        val found = recipeDao.findsOf(recipeId).toHashSet()
         val now = all.associateBy { it.id }
         val before = tracks.mapTo(HashSet()) { it.id }
         val fresh = all.filter { it.id !in before }
         tracks = tracks.mapNotNull { now[it.id] } + fresh
         _made.update { m ->
-            m?.copy(playlistId = playlistId, songs = tracks.map { MadeSong(it.id, it.title, it.artist, it.cover(), isNew = it.id !in mine) })
+            m?.copy(playlistId = playlistId, songs = tracks.map { MadeSong(it.id, it.title, it.artist, it.cover(), isNew = it.id in found) })
         }
         if (tracks.isEmpty()) return
         try {

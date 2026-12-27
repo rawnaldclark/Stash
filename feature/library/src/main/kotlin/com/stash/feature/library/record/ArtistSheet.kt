@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -104,7 +106,7 @@ internal fun LeaveOutList(artists: List<ArtistRow>, out: List<String>, what: Str
 @Composable
 internal fun SearchBox(query: String, onQuery: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(27.dp)).background(paper(0.09f)).padding(horizontal = 18.dp),
+        modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(27.dp)).background(paper(0.09f)).padding(horizontal = 18.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.Search, contentDescription = null, tint = Soft, modifier = Modifier.size(20.dp))
@@ -115,7 +117,7 @@ internal fun SearchBox(query: String, onQuery: (String) -> Unit, hint: String, m
             modifier = Modifier.weight(1f).padding(start = 12.dp).semantics { contentDescription = hint },
             decorationBox = { inner ->
                 Box {
-                    if (query.isEmpty()) Text(hint, style = style, color = paper(0.5f))
+                    if (query.isEmpty()) Text(hint, style = style, color = paper(0.5f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
             },
@@ -127,12 +129,12 @@ internal fun SearchBox(query: String, onQuery: (String) -> Unit, hint: String, m
 @Composable
 internal fun TickRow(name: String, sub: String, image: String?, on: Boolean, square: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(66.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 66.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Portrait(name, image, 48.dp, shape = if (square) RoundedCornerShape(8.dp) else CircleShape)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(name, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp), color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp), color = Paper, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = paper(0.66f), maxLines = 1)
         }
         Box(Modifier.size(28.dp).clip(CircleShape).background(if (on) Paper else Color.Transparent).border(2.dp, if (on) Paper else paper(0.32f), CircleShape), contentAlignment = Alignment.Center) {
@@ -146,7 +148,7 @@ internal fun TickRow(name: String, sub: String, image: String?, on: Boolean, squ
 internal fun Portrait(name: String, image: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
     Box(modifier.size(size).clip(shape).background(paper(0.14f)), contentAlignment = Alignment.Center) {
         if (image != null) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        else Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.4f).sp), color = Paper)
+        else Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = with(LocalDensity.current) { (size * 0.4f).toSp() }, lineHeight = TextUnit.Unspecified), color = Paper)
     }
 }
 

@@ -232,7 +232,7 @@ class MixBuilderViewModelTest {
 
         verifyBlocking(recipeDao, times(1)) { insert(any()) } // no second mix
         val captor = argumentCaptor<StashMixRecipeEntity>()
-        verifyBlocking(recipeDao) { update(captor.capture()) }
+        verifyBlocking(recipeDao) { change(captor.capture()) }
         assertThat(captor.firstValue.id).isEqualTo(4L)
         assertThat(captor.firstValue.playlistId).isEqualTo(77L)
         assertThat(captor.firstValue.includeTagsCsv).isEqualTo("jazz")
@@ -386,7 +386,7 @@ class MixBuilderViewModelTest {
         vm.save()
         advanceUntilIdle()
         val captor = argumentCaptor<StashMixRecipeEntity>()
-        verifyBlocking(recipeDao) { update(captor.capture()) }
+        verifyBlocking(recipeDao) { change(captor.capture()) }
         assertThat(captor.firstValue.id).isEqualTo(9L)
         assertThat(captor.firstValue.name).isEqualTo("Renamed")
         assertThat(captor.firstValue.algo).isEqualTo(2)

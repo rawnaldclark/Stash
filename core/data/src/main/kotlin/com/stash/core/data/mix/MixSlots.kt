@@ -13,6 +13,12 @@ import kotlin.math.roundToInt
  * `StashMixRefreshWorker.materializeMix` (recommendation places) both read their number from here.
  */
 data class MixSlots(val discovery: Int, val library: Int) {
+    /**
+     * The places for finds beside [own] of the listener's songs, in a mix that keeps its length
+     * ([StashMixRecipeEntity.keepsItsLength]): the ones their library can't fill come on top. A mix of theirs alone has none.
+     */
+    fun findsBeside(own: Int): Int = if (discovery == 0) 0 else discovery + (library - own).coerceAtLeast(0)
+
     companion object {
         fun of(recipe: StashMixRecipeEntity): MixSlots {
             val target = recipe.targetLength.coerceAtLeast(0)

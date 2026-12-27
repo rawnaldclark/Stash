@@ -1,6 +1,7 @@
 package com.stash.core.data.sync.workers
 
 import android.content.Context
+import androidx.work.Data
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.stash.core.data.blocklist.BlocklistGuard
@@ -75,12 +76,10 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
     private val downloadNetworkPreference: DownloadNetworkPreference = mockk(relaxed = true)
     private val tagPoolBuilder = TagPoolBuilder(lastFmApiClient)
 
-    private fun newWorker(recipeId: Long, generator: MixGenerator = mixGenerator): StashMixRefreshWorker {
-        val params: WorkerParameters = mockk(relaxed = true) {
-            coEvery { inputData } returns workDataOf(
-                StashMixRefreshWorker.KEY_RECIPE_ID to recipeId,
-            )
-        }
+    private fun newWorker(recipeId: Long, generator: MixGenerator = mixGenerator) = worker(workDataOf(StashMixRefreshWorker.KEY_RECIPE_ID to recipeId), generator)
+
+    private fun worker(data: Data, generator: MixGenerator = mixGenerator): StashMixRefreshWorker {
+        val params: WorkerParameters = mockk(relaxed = true) { coEvery { inputData } returns data }
         return StashMixRefreshWorker(
             appContext, params,
             recipeDao, playlistDao, discoveryQueueDao, listeningEventDao,
@@ -169,6 +168,90 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
 
         assertEquals(20, ordered.captured.size)
         assertEquals((1L..17L) + listOf(101L, 102L, 103L), ordered.captured)
+    }
+
+    // ── A mix from New mix is as long as it was asked to be ───────────────
+    // On a phone: 15 songs asked for, half of them new, one artist left out. None of the listener's own songs fitted, the seven
+    // places kept for them stayed empty, and the mix stopped at 8 although 45 new songs had been found.
+
+    private fun newMix(length: Int = 15, ratio: Float = 0.5f) = recipe(id = 1L, name = "New mix", playlistId = 100L)
+        .copy(isBuiltin = false, algo = 2, discoveryRatio = ratio, targetLength = length, seedStrategy = "NONE")
+
+    /** What is linked for [recipe] with [own] of the listener's songs that fit, [finds] found, and [there] in it already. */
+    private suspend fun linked(
+        recipe: StashMixRecipeEntity, own: List<Long>, finds: List<Long>, there: List<Long> = emptyList(),
+        data: Data = workDataOf(StashMixRefreshWorker.KEY_RECIPE_ID to 1L), online: Boolean = false,
+    ): List<Long> {
+        coEvery { recipeDao.getById(1L) } returns recipe
+        coEvery { recipeDao.getActive() } returns listOf(recipe)
+        coEvery { playlistDao.getById(100L) } returns PlaylistEntity(
+            id = 100L, name = recipe.name, source = MusicSource.BOTH, sourceId = "stash_mix_1", type = PlaylistType.STASH_MIX, syncEnabled = true, isActive = true,
+        )
+        coEvery { mixGenerator.generate(any(), any()) } returns own.map { TrackEntity(id = it, title = "t$it", artist = "a$it", isDownloaded = true) }
+        coEvery { playlistDao.getStreamableOrDoneTrackIdsForRecipe(1L) } returns finds
+        coEvery { playlistDao.getOrderedTrackIdsForPlaylist(100L) } returns there
+        val ordered = slot<List<Long>>()
+        coEvery { playlistDao.replaceMixMembership(any(), capture(ordered), any(), any()) } returns Unit
+        if (online) coEvery { lastFmCredentials.isConfigured } returns true
+        worker(data).apply { networkAvailable = { online } }.doWork()
+        return ordered.captured
+    }
+
+    @Test fun `with none of their songs that fit, finds take their places - 15 asked is 15`() = runTest {
+        val finds = (100L until 145L).toList()
+        val linked = linked(newMix(), own = emptyList(), finds = finds)
+        assertEquals(15, linked.size)
+        assertEquals(15, linked.toSet().size)
+        assertTrue(finds.containsAll(linked))
+    }
+
+    @Test fun `with three of their songs that fit, twelve are finds`() = runTest {
+        val linked = linked(newMix(), own = listOf(1L, 2L, 3L), finds = (100L until 145L).toList())
+        assertEquals(15, linked.size)
+        assertEquals(listOf(1L, 2L, 3L), linked.takeLast(3))
+    }
+
+    @Test fun `when the search is over and found three, their own songs take the places left`() = runTest {
+        val linked = linked(newMix(), own = (1L..15L).toList(), finds = listOf(101L, 102L, 103L), data = workDataOf(StashMixRefreshWorker.KEY_MATERIALIZE_ONLY to true))
+        assertEquals(setOf(101L, 102L, 103L), linked.take(3).toSet())
+        assertEquals((1L..12L).toList(), linked.drop(3))
+    }
+
+    @Test fun `with enough of both it is split as it was asked`() = runTest {
+        val linked = linked(newMix(), own = (1L..15L).toList(), finds = (100L until 145L).toList())
+        assertEquals(8, linked.count { it >= 100L })
+        assertEquals((1L..7L).toList(), linked.drop(8))
+    }
+
+    @Test fun `while its songs are looked for, the places for finds wait`() = runTest {
+        // The page shows it being made: a song of theirs put there now would go again with the next find.
+        assertEquals((1L..7L).toList(), linked(newMix(), own = (1L..15L).toList(), finds = emptyList(), online = true))
+    }
+
+    @Test fun `with no connection nothing is waited for`() = runTest {
+        assertEquals((1L..15L).toList(), linked(newMix(), own = (1L..15L).toList(), finds = emptyList(), online = false))
+    }
+
+    @Test fun `while it is made, the finds it has stay where they are`() = runTest {
+        val there = listOf(130L, 101L, 117L, 1L, 2L)
+        val making = workDataOf(StashMixRefreshWorker.KEY_MATERIALIZE_ONLY to true, StashMixRefreshWorker.KEY_MAKING to 1L)
+        val linked = linked(newMix(), own = listOf(1L, 2L), finds = (100L until 145L).toList(), there = there, data = making)
+        assertEquals(15, linked.size)
+        assertEquals(15, linked.toSet().size)
+        assertEquals(listOf(130L, 101L, 117L), linked.take(3))
+        assertEquals(listOf(1L, 2L), linked.takeLast(2))
+    }
+
+    @Test fun `a find that is blocked leaves its place to the next one`() = runTest {
+        coEvery { blocklistGuard.isBlockedByTrackId(match { it in 100L..104L }) } returns true
+        val linked = linked(newMix(), own = emptyList(), finds = (100L until 120L).toList())
+        assertEquals((105L until 120L).toSet(), linked.toSet())
+        assertEquals(15, linked.size)
+    }
+
+    @Test fun `a built-in mix keeps its split, however few of their songs fit`() = runTest {
+        val linked = linked(newMix(length = 40).copy(isBuiltin = true), own = listOf(1L), finds = (100L until 160L).toList())
+        assertEquals(21, linked.size)
     }
 
     // ── v0.9.42 idempotency backstop ──────────────────────────────────────

@@ -270,6 +270,12 @@ class StashMixRefreshWorker @AssistedInject constructor(
         const val KEY_SAME_DAY = "stash_mix_refresh_same_day"
 
         /**
+         * The mix being made right now, 0 for none. Its songs are on a record and in a queue as they come, so putting it together
+         * again leaves the finds it has where they are and only fills the places still free.
+         */
+        internal const val KEY_MAKING = "stash_mix_refresh_making"
+
+        /**
          * The periodic refresh's constraints: battery not low and, while Data saver is on, Wi-Fi
          * ([backgroundNetworkType]). Otherwise no network constraint: the library-only path works
          * offline, and discovery is opportunistic and tolerates being skipped when offline.
@@ -316,11 +322,11 @@ class StashMixRefreshWorker @AssistedInject constructor(
          * mixes without waiting 24 hours for the periodic schedule, by the
          * Stash Mixes switch, and by the post-download chain.
          */
-        fun enqueueOneTime(context: Context, materializeOnly: Boolean = false) {
+        fun enqueueOneTime(context: Context, materializeOnly: Boolean = false, making: Long? = null) {
             val builder = OneTimeWorkRequestBuilder<StashMixRefreshWorker>()
                 .setConstraints(oneShotConstraints(materializeOnly, DataSaverSnapshot.isOn(context)))
             if (materializeOnly) {
-                builder.setInputData(androidx.work.workDataOf(KEY_MATERIALIZE_ONLY to true))
+                builder.setInputData(androidx.work.workDataOf(KEY_MATERIALIZE_ONLY to true, KEY_MAKING to (making ?: 0L)))
             }
             // REPLACE within each mode: a newer request supersedes a pending
             // one of the same kind (a re-link restarted by a fresh stub picks
@@ -352,13 +358,11 @@ class StashMixRefreshWorker @AssistedInject constructor(
          * per recipe id so refreshing mix A doesn't clobber a still-pending
          * refresh of mix B; REPLACE means a rapid double-tap on the same
          * mix coalesces into one job.
+         *
+         * [making]: the mix was just made or changed in New mix, and its page fills as its songs come in ([KEY_MAKING]).
          */
-        fun enqueueOneTime(context: Context, recipeId: Long, sameDay: Boolean = false) {
-            val data = if (sameDay) {
-                androidx.work.workDataOf(KEY_RECIPE_ID to recipeId, KEY_SAME_DAY to true)
-            } else {
-                androidx.work.workDataOf(KEY_RECIPE_ID to recipeId)
-            }
+        fun enqueueOneTime(context: Context, recipeId: Long, sameDay: Boolean = false, making: Boolean = false) {
+            val data = androidx.work.workDataOf(KEY_RECIPE_ID to recipeId, KEY_SAME_DAY to sameDay, KEY_MAKING to if (making) recipeId else 0L)
             val work = OneTimeWorkRequestBuilder<StashMixRefreshWorker>()
                 .setConstraints(
                     Constraints.Builder()
@@ -384,6 +388,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
 
         val materializeOnly = inputData.getBoolean(KEY_MATERIALIZE_ONLY, false)
         val targetId = inputData.getLong(KEY_RECIPE_ID, -1L)
+        val making = inputData.getLong(KEY_MAKING, 0L).takeIf { it > 0L }
         val active = if (targetId > 0L) {
             val one = recipeDao.getById(targetId)?.takeIf { it.isActive }
             if (one == null) {
@@ -426,10 +431,12 @@ class StashMixRefreshWorker @AssistedInject constructor(
         val early = active.singleOrNull()?.takeIf {
             targetId > 0L && !materializeOnly && lastFmConfigured && it.discoveryRatio > 0f && it.algo >= 2 &&
                 MixSeedStrategy.fromStored(it.seedStrategy) == MixSeedStrategy.TAG_GRAPH
-        }?.let { r -> CoroutineScope(currentCoroutineContext()).async { runCatching { queueFittingDiscovery(r, taste, linked) } } }
+        }?.let { r -> CoroutineScope(currentCoroutineContext()).async { runCatching { queueFittingDiscovery(r, taste, linked, making) } } }
 
         // Last.fm set up means this run has a network part (personas, discovery seeds): it must start online to count.
         networkPartWorked = !lastFmConfigured || networkAvailable()
+        // Whether anything can be found now. With nothing to look with, no place waits for a find.
+        val canSearch = lastFmConfigured && networkPartWorked
 
         val username = sessionPreference.session.first()?.username
         // The Last.fm profile reads (ten requests, seconds) only feed the queueing of new songs. A re-link queues
@@ -513,14 +520,19 @@ class StashMixRefreshWorker @AssistedInject constructor(
             // mix" tap shouldn't wait for them. `recipe` was read before the
             // lock, so materializeMix also finds the playlist by its source id.
             val result = materializeMutex.withLock {
-                materializeMix(recipe, tracks, now, excludeSnapshot, rotationSeed, taste)
+                materializeMix(
+                    recipe, tracks, now, excludeSnapshot, rotationSeed, taste,
+                    // Its own refresh queues what it looks for next; the re-link after that search has the last word.
+                    keepFinds = materializeOnly && recipe.id == making,
+                    searching = canSearch && recipe.keepsItsLength && ((recipe.id == targetId && !materializeOnly) || refreshRuns(recipe.id)),
+                )
             }
             recipeDao.setPlaylistId(recipe.id, result.playlistId)
             recipeDao.setLastRefreshedAt(recipe.id, now)
             linked.complete(Unit)
 
             // v0.9.20: accumulate so the next recipe in the ordering doesn't re-pick these.
-            excludeIds += tracks.map { it.id }
+            excludeIds += result.ownIds
             excludeIds += result.discoveryIds
 
             // Discovery — opportunistic. Don't block refresh success on it.
@@ -583,6 +595,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
                     applicationContext,
                     downloadNetworkPreference.current(),
                     expedited = true,
+                    making = making,
                 )
             }.onFailure { Log.w(TAG, "discovery drain enqueue failed; refresh still succeeded", it) }
         }
@@ -618,7 +631,18 @@ class StashMixRefreshWorker @AssistedInject constructor(
     private data class MaterializeResult(
         val playlistId: Long,
         val discoveryIds: List<Long>,
+        /** The listener's own songs in it. */
+        val ownIds: List<Long>,
     )
+
+    /** Whether [recipeId]'s own refresh is still on its way: its songs are being looked for. */
+    private suspend fun refreshRuns(recipeId: Long): Boolean = try {
+        WorkManager.getInstance(applicationContext).getWorkInfosForUniqueWorkFlow("${ONE_SHOT_WORK_NAME}_$recipeId").first().any { !it.state.isFinished }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false // no WorkManager (a unit test's JVM)
+    }
 
     /**
      * Cross-mix track-dedup priority. Most-restrictive recipes go first
@@ -653,6 +677,9 @@ class StashMixRefreshWorker @AssistedInject constructor(
      * [MaterializeResult] with the playlist_id and the discovery-survivor
      * track ids actually inserted, so the caller can fold those into the
      * cross-mix excludeIds accumulator for subsequent recipes.
+     *
+     * [keepFinds]: the mix is being made ([KEY_MAKING]). [searching]: more finds for it may come, so the listener's own songs don't
+     * take the places left for them yet.
      */
     private suspend fun materializeMix(
         recipe: StashMixRecipeEntity,
@@ -661,6 +688,8 @@ class StashMixRefreshWorker @AssistedInject constructor(
         excludeIds: Set<Long>,
         rotationSeed: Long,
         taste: MixTaste? = null,
+        keepFinds: Boolean = false,
+        searching: Boolean = false,
     ): MaterializeResult {
         // Existing playlist: verify it's still there (could have been
         // deleted by the user). If gone, fall through to re-create.
@@ -724,7 +753,10 @@ class StashMixRefreshWorker @AssistedInject constructor(
         // still come back with `discoveryCap` distinct ids. Bounded — the
         // DAO's ORDER BY completed_at DESC + LIMIT means we just slide the
         // window further down the survivor list.
-        val discoveryCap = MixSlots.of(recipe).discovery
+        // A mix that keeps its length has places for more when the listener's own songs don't fill theirs: a mix of 15 with
+        // none of theirs that fit is 15 finds, not 8.
+        val slots = MixSlots.of(recipe)
+        val discoveryCap = if (recipe.keepsItsLength) slots.findsBeside(tracks.size) else slots.discovery
         // Generous over-fetch: in pathological pool-overlap cases (e.g. Deep
         // Cuts' TRACK_SIMILAR pool ~95% overlapping First Listen's TAG_GRAPH
         // pool because a user's top-tracks naturally share tags with the
@@ -777,7 +809,14 @@ class StashMixRefreshWorker @AssistedInject constructor(
         // library-only when refreshed after their peers had already grabbed
         // the shared candidates. See conversation 2026-05-12: Deep Cuts had
         // 102 recipe-4 downloaded tracks but 0 discovery survivors.
-        val (preferredRaw, sharedIds) = nonLibraryCandidates
+        val candidates = nonLibraryCandidates.toHashSet()
+        val kept = if (keepFinds && existing != null) {
+            playlistDao.getOrderedTrackIdsForPlaylist(existing.id).filter { it in candidates }.take(discoveryCap)
+        } else {
+            emptyList()
+        }
+        val room = discoveryCap - kept.size
+        val (preferredRaw, sharedIds) = (if (kept.isEmpty()) nonLibraryCandidates else nonLibraryCandidates - kept.toSet())
             .partition { it !in excludeIds }
         // #287: unheard discoveries outrank repeats — rotation exists to
         // serve NEW music, so the pool orders unplayed-first (each half
@@ -790,21 +829,23 @@ class StashMixRefreshWorker @AssistedInject constructor(
         }
         val (unplayedPool, playedPool) = preferredRaw.partition { it !in playedIds }
         val preferredIds = unplayedPool + playedPool
-        val survivorCandidates = if (preferredIds.size >= discoveryCap) {
-            rotateSurvivorWindow(preferredIds, discoveryCap, rotationSeed)
+        val survivorCandidates = if (preferredIds.size >= room) {
+            rotateSurvivorWindow(preferredIds, room, rotationSeed)
         } else {
-            val backfill = sharedIds.take(discoveryCap - preferredIds.size)
+            val backfill = sharedIds.take(room - preferredIds.size)
             if (backfill.isNotEmpty()) {
                 Log.i(
                     TAG,
-                    "'${recipe.name}': dedup left ${preferredIds.size}/$discoveryCap unique survivors; " +
+                    "'${recipe.name}': dedup left ${preferredIds.size}/$room unique survivors; " +
                         "backfilled ${backfill.size} from cross-mix pool",
                 )
             }
             preferredIds + backfill
         }
         val discoveryTrackIds = buildList {
-            for (trackId in survivorCandidates) {
+            // The rest stands behind the window: a blocked song leaves its place to the next one.
+            for (trackId in LinkedHashSet(kept + survivorCandidates + preferredIds + sharedIds)) {
+                if (size >= discoveryCap) break
                 if (!blocklistGuard.isBlockedByTrackId(trackId)) add(trackId)
             }
         }
@@ -826,9 +867,11 @@ class StashMixRefreshWorker @AssistedInject constructor(
         val discoveryFirst = recipe.discoveryRatio >= 0.5f
         // distinct(): a song is one row in the playlist (a repeat insert is
         // dropped), so the list written, compared and counted holds it once.
-        // The mix is as long as it was asked to be. A library-led one is filled from the library while nothing has been found yet
-        // (MixGenerator Step 8); each find then takes the place of its last fill-in, instead of making the mix longer.
-        val own = tracks.map { it.id }.take((recipe.targetLength - discoveryTrackIds.size).coerceAtLeast(MixSlots.of(recipe).library))
+        // The mix is as long as it was asked to be: a place no find came for goes to another of the listener's songs ([tracks] runs
+        // past the library's places for that, MixGenerator Step 8), and the next find takes it over. While its songs are still
+        // being looked for those places wait, so it only grows on the page that shows it being made, and in the queue.
+        val ownPlaces = if (searching) slots.library else (recipe.targetLength - discoveryTrackIds.size).coerceAtLeast(slots.library)
+        val own = tracks.map { it.id }.take(ownPlaces)
         val finalOrderedIds = if (discoveryFirst) {
             discoveryTrackIds + own
         } else {
@@ -855,7 +898,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
                 // linked (ArtBackfillWorker), so a mix first built from art-less
                 // stubs would keep a blank cover until its membership changed.
                 playlistDao.refreshMixCover(existing.id)
-                return MaterializeResult(existing.id, discoveryTrackIds)
+                return MaterializeResult(existing.id, discoveryTrackIds, own)
             }
         }
 
@@ -902,7 +945,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
         // it after filling art). Cosmetic, so it deliberately stays OUTSIDE the
         // membership transaction, reading the committed rows.
         playlistDao.refreshMixCover(playlistId)
-        return MaterializeResult(playlistId, discoveryTrackIds)
+        return MaterializeResult(playlistId, discoveryTrackIds, own)
     }
 
     /**
@@ -1091,7 +1134,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
      * inside the years when the mix has them. Nothing is relaxed when few fit: the mix is shorter, never padded
      * with songs that don't fit.
      */
-    private suspend fun queueFittingDiscovery(recipe: StashMixRecipeEntity, taste: MixTaste? = null, after: Deferred<Unit>? = null) {
+    private suspend fun queueFittingDiscovery(recipe: StashMixRecipeEntity, taste: MixTaste? = null, after: Deferred<Unit>? = null, making: Long? = null) {
         val picks = com.stash.core.data.mix.v2.MixPicks.of(recipe)
         val libraryKeys = trackDao.getLibraryCanonicalKeys().toHashSet()
         val skipBannedKeys = trackSkipEventDao.getEarlySkipBannedCanonicalKeys(
@@ -1115,7 +1158,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
             queue(few, "first songs")
             after.await()
             runCatching {
-                StashDiscoveryWorker.enqueueOneTime(applicationContext, downloadNetworkPreference.current(), expedited = true)
+                StashDiscoveryWorker.enqueueOneTime(applicationContext, downloadNetworkPreference.current(), expedited = true, making = making)
             }
         }
         queue(mixPool.build(picks), "full build")

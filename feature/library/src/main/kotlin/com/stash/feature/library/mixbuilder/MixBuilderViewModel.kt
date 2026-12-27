@@ -323,7 +323,7 @@ class MixBuilderViewModel @Inject constructor(
                 // An edit keeps what the form doesn't know: the playlist the mix already has, above all.
                 before?.let { old -> r.copy(playlistId = old.playlistId, createdAt = old.createdAt, lastRefreshedAt = old.lastRefreshedAt) } ?: r
             }
-            val id = if (editing != null) { recipeDao.update(recipe); editing } else recipeDao.insert(recipe)
+            val id = if (editing != null) { recipeDao.change(recipe); editing } else recipeDao.insert(recipe)
             // Fire-and-forget materialization + discovery. The refresh worker
             // materializes the playlist and FILLS the discovery queue, but it
             // does NOT drain it — so we must also kick StashDiscoveryWorker
@@ -334,8 +334,8 @@ class MixBuilderViewModel @Inject constructor(
             // enqueue: a not-yet-initialized WorkManager (unit-test JVM) throws,
             // and that must never sink the save the user already committed.
             runCatching {
-                StashMixRefreshWorker.enqueueOneTime(context, id)
-                StashDiscoveryWorker.enqueueOneTime(context, downloadNetworkPreference.current())
+                StashMixRefreshWorker.enqueueOneTime(context, id, making = !_uiState.value.isEditing)
+                StashDiscoveryWorker.enqueueOneTime(context, downloadNetworkPreference.current(), making = id.takeIf { !_uiState.value.isEditing })
             }
             if (_uiState.value.isEditing) {
                 _saved.tryEmit(Unit)

@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -80,12 +81,14 @@ import androidx.compose.ui.unit.sp
 import com.stash.core.ui.ambient.rememberReducedMotion
 import com.stash.feature.library.record.Cta
 import com.stash.feature.library.record.Kick
+import com.stash.feature.library.record.LARGE_TEXT
 import com.stash.feature.library.record.Paper
 import com.stash.feature.library.record.Soft
 import com.stash.feature.library.record.SongLine
 import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.question
 import com.stash.feature.library.record.small
+import com.stash.feature.library.record.textScale
 // ── Making it ───────────────────────────────────────────────────────────────────────────────────
 
 /** The playlist under the story, and shorter once the button is there too. */
@@ -234,9 +237,9 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
                 }
                 if (!follow && docked) {
                     // Inside the faded zone at the bottom, so it never sits on readable text; the touch target is 48 dp.
-                    Box(Modifier.align(Alignment.BottomCenter).height(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Jump to the newest line") { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.align(Alignment.BottomCenter).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Jump to the newest line") { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
                         Row(
-                            Modifier.padding(bottom = 4.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF0161620)).border(1.dp, paper(0.16f), RoundedCornerShape(18.dp)).padding(start = 10.dp, end = 16.dp),
+                            Modifier.padding(bottom = 4.dp).heightIn(min = 36.dp).clip(CircleShape).background(Color(0xF0161620)).border(1.dp, paper(0.16f), CircleShape).padding(start = 10.dp, end = 16.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Icons.Filled.ArrowDownward, contentDescription = null, tint = Paper, modifier = Modifier.size(18.dp))
@@ -249,7 +252,7 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
             // Its own row under the story, so it never covers a line.
             if (pacer.showNowVisible(feed)) {
                 val waiting = pacer.waitingThoughts(feed)
-                Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         when {
                             waiting > 1 -> "$waiting more thoughts waiting"
@@ -259,20 +262,21 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Soft, modifier = Modifier.weight(1f),
                     )
                     Box(
-                        Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Show the waiting thoughts now") { pacer.showNow(feed); follow = true }.padding(horizontal = 14.dp),
+                        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Show the waiting thoughts now") { pacer.showNow(feed); follow = true }.padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
                     ) { Text("Show now", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper) }
                 }
             }
 
-            // The playlist, on its own clock.
-            val height by animateDpAsState(if (ready) PLAYLIST_HEIGHT_READY else if (docked || songs > 0) PLAYLIST_HEIGHT else 0.dp, tween(if (reduced) 0 else 400, easing = FastOutSlowInEasing), label = "list")
+            // The playlist, on its own clock. With large text it grows a little, and leaves the story its room.
+            val grown = textScale().coerceIn(1f, 1.25f)
+            val height by animateDpAsState(if (ready) PLAYLIST_HEIGHT_READY * grown else if (docked || songs > 0) PLAYLIST_HEIGHT * grown else 0.dp, tween(if (reduced) 0 else 400, easing = FastOutSlowInEasing), label = "list")
             Column(Modifier.fillMaxWidth().height(height).clipToBounds()) {
                 val got = pacer.slots.coerceAtMost(songs)
                 val fresh = making.landed.take(got).count { it.isNew }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(paper(0.1f)))
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Kick("The playlist")
+                    if (textScale() < LARGE_TEXT) Kick("The playlist") // the count says enough where there is no room for both
                     Text(making.tally(got), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Paper)
                     Spacer(Modifier.weight(1f))
                     if (fresh > 0) Text("$fresh new to you", style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp), color = Soft)

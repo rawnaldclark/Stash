@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -52,6 +51,7 @@ import com.stash.core.ui.components.record.shade
 import com.stash.feature.library.record.Chip
 import com.stash.feature.library.record.Cta
 import com.stash.feature.library.record.Ink
+import com.stash.feature.library.record.LARGE_TEXT
 import com.stash.feature.library.record.Paper
 import com.stash.feature.library.record.RecordPlace
 import com.stash.feature.library.record.Soft
@@ -60,6 +60,7 @@ import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.placeFor
 import com.stash.feature.library.record.question
 import com.stash.feature.library.record.small
+import com.stash.feature.library.record.textScale
 
 /** Where the record stands once the mix is made: whole, in the middle of the upper half. */
 internal fun madePlace(width: Dp, height: Dp, empty: Boolean = false): RecordPlace {
@@ -71,22 +72,23 @@ internal fun madePlace(width: Dp, height: Dp, empty: Boolean = false): RecordPla
 }
 
 /**
- * The made mix's grooves, null before there is one: the listener's own songs side by side by color, then each found song in the
- * order it came, then a dark one for each song still to be found.
+ * The made mix's grooves, null before there is one: the listener's own songs it started with side by side by color, then each song
+ * in the order it came, then a dark one for each still to be found.
  */
 @Composable
 internal fun rememberMadeGrooves(made: MadeMix?): List<Color?>? {
-    val own = made?.songs.orEmpty().filterNot { it.isNew }.map { it.cover }
-    val found = made?.songs.orEmpty().filter { it.isNew }.map { it.cover }
+    val songs = made?.songs.orEmpty()
+    val own = songs.takeWhile { !it.isNew }.map { it.cover }
+    val since = songs.drop(own.size).map { it.cover }
     val ownCovers = remember(own) { own.filterNotNull().distinct() }
     val tones = rememberCoverTones(ownCovers)
-    val foundTones = rememberSongTones(found)
+    val sinceTones = rememberSongTones(since)
     if (made == null) return null
     val read = ownCovers.isEmpty() || tones.isNotEmpty()
-    return remember(own, tones, foundTones, made.size) {
+    return remember(own, tones, sinceTones, made.size) {
         val mine: List<Color?> = if (read) grooveBands(own.map { it?.let(tones::get) ?: PlainGroove }, own.size) else List(own.size) { null }
-        val theirs = foundTones.mapIndexed { i, c -> c?.let { shade(it, i) } }
-        mine + theirs + List<Color?>((made.size - own.size - found.size).coerceAtLeast(0)) { null }
+        val later = sinceTones.mapIndexed { i, c -> c?.let { shade(it, i) } }
+        mine + later + List<Color?>((made.size - own.size - since.size).coerceAtLeast(0)) { null }
     }
 }
 
@@ -95,7 +97,11 @@ internal fun madeWords(made: MadeMix): String = when {
     made.songs.isEmpty() && made.done -> "Nothing fits all of that yet. Try fewer picks, or other years."
     made.songs.isEmpty() -> "Finding its first songs"
     !made.done -> (made.now?.let { "Playing $it · " }.orEmpty()) + "${made.songs.size} of ${made.size} songs in"
-    else -> listOfNotNull(if (made.size == 1) "1 song" else "${made.size} songs", "${made.fresh} new to you".takeIf { made.fresh > 0 }, "refreshes on its own").joinToString(" · ")
+    else -> listOfNotNull(
+        // Neither their library nor the search had more that fits: it says so, and the next refresh looks again.
+        if (made.size < made.length) "All ${made.size} that fit, of ${made.length}" else if (made.size == 1) "1 song" else "${made.size} songs",
+        "${made.fresh} new to you".takeIf { made.fresh > 0 }, "refreshes on its own",
+    ).joinToString(" · ")
 }
 
 /** The mix just made, under its record: it plays already, and the songs found for it land on top of the list as they come. */
@@ -108,13 +114,13 @@ internal fun MadeMixPage(made: MadeMix, words: Dp, list: LazyListState, actions:
                 Spacer(Modifier.height(words))
                 Text(made.name, style = question(32), color = Paper, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                 Text(
-                    madeWords(made), style = small(), color = Soft, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    madeWords(made), style = small(), color = Soft, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 6.dp).heightIn(min = 20.dp).semantics { if (made.songs.isEmpty() || made.done) liveRegion = LiveRegionMode.Polite },
                 )
                 if (made.songs.isEmpty()) {
                     if (made.done) Box(Modifier.padding(top = 22.dp).width(260.dp)) { Cta("Change the picks", onClick = actions::changeMade) }
                 } else {
-                    Row(Modifier.padding(top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Row(Modifier.padding(top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(pillGap())) {
                         Pill("Shuffle", onClick = actions::shuffleMade)
                         PlayButton(playing = made.playing, onClick = actions::playOrPause)
                         Pill("Share", enabled = id != null) { id?.let(onShare) }
@@ -134,11 +140,18 @@ internal fun MadeMixPage(made: MadeMix, words: Dp, list: LazyListState, actions:
     }
 }
 
+/** The room round the play button; the pills beside it need more of the row with large text. */
+@Composable
+internal fun pillGap(): Dp = if (textScale() < LARGE_TEXT) 18.dp else 8.dp
+
 /** A quiet pill beside the play button. */
 @Composable
 internal fun Pill(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(paper(.15f)).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
-        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper)
+    Box(
+        Modifier.heightIn(min = 48.dp).clip(CircleShape).background(paper(.15f)).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = if (textScale() < LARGE_TEXT) 20.dp else 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper, maxLines = 1)
     }
 }
 

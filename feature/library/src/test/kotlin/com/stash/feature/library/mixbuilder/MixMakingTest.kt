@@ -42,7 +42,10 @@ class MixMakingTest {
     @After fun tearDown() { Dispatchers.resetMain() }
 
     private fun making(): MixMaking {
-        val dao = mock<StashMixRecipeDao> { on { observeAll() } doReturn recipes }
+        val dao = mock<StashMixRecipeDao> {
+            on { observeAll() } doReturn recipes
+            onBlocking { findsOf(1) } doReturn listOf(3L, 4L)
+        }
         val music = mock<MusicRepository> { on { getTracksByPlaylist(9) } doReturn songs }
         val works = mock<MixWorks> { on { finished(1) } doReturn finished }
         return MixMaking(dao, music, player, works)
@@ -74,6 +77,26 @@ class MixMakingTest {
         assertThat(made.fresh).isEqualTo(1)
         assertThat(made.playing).isTrue()
         assertThat(made.now).isEqualTo("t1")
+    }
+
+    @Test fun `their own songs that come last, for places nothing was found for, are not called new`() = runTest {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        val making = making()
+        making.follow(mix)
+        advanceUntilIdle()
+        songs.value = listOf(song(3), song(1), song(2), song(8))
+        advanceUntilIdle()
+        val made = making.made.value!!
+        assertThat(made.songs.filter { it.isNew }.map { it.id }).containsExactly(3L)
+        assertThat(made.songs.map { it.id }).containsExactly(1L, 2L, 3L, 8L).inOrder()
+        assertThat(made.fresh).isEqualTo(1)
+    }
+
+    @Test fun `a whole mix says how long it is, and one that found too few says so`() {
+        val three = listOf(1L, 2L, 3L).map { MadeSong(it, "t$it", "a$it", null, isNew = it == 3L) }
+        assertThat(madeWords(mix.copy(songs = three, done = true, length = 3))).isEqualTo("3 songs · 1 new to you · refreshes on its own")
+        assertThat(madeWords(mix.copy(songs = three, done = true, length = 15))).isEqualTo("All 3 that fit, of 15 · 1 new to you · refreshes on its own")
+        assertThat(madeWords(mix.copy(songs = three, length = 15))).isEqualTo("3 of 15 songs in")
     }
 
     @Test fun `once something else was put on, nothing is added to that queue`() = runTest {
