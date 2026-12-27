@@ -152,22 +152,20 @@ internal enum class SessionMenuItem { FOLLOW, UNFOLLOW, INVITE, LEAVE, END, ABOU
  * host ends where a listener leaves; the song's options only while this phone has a song. [fullArt]: full art is
  * out now, or null when the song has no cover to fill the screen with.
  *
- * A private session is about who's in it, so Invite comes first there; and its host can leave it to the others as well
- * as end it, once there are others.
+ * One order for both kinds: Invite first, and leaving or ending last. A private session's host can leave it to the others
+ * as well as end it, once there are others.
  */
 internal fun sessionMenu(room: ListenTogetherState.InRoom, station: Station?, hasSong: Boolean, fullArt: Boolean? = null): List<SessionMenuItem> = buildList {
-    if (room.isPrivate) {
-        add(SessionMenuItem.INVITE)
-        if (!room.isHost || room.members.size > 1) add(SessionMenuItem.LEAVE)
-        if (room.isHost) add(SessionMenuItem.END)
-    } else {
-        if (station != null && !station.mine && !room.isHost) add(if (station.following) SessionMenuItem.UNFOLLOW else SessionMenuItem.FOLLOW)
-        add(if (room.isHost) SessionMenuItem.END else SessionMenuItem.LEAVE)
-        add(SessionMenuItem.INVITE)
-        if (station != null) add(SessionMenuItem.ABOUT)
+    add(SessionMenuItem.INVITE)
+    if (!room.isPrivate && station != null) {
+        if (!station.mine && !room.isHost) add(if (station.following) SessionMenuItem.UNFOLLOW else SessionMenuItem.FOLLOW)
+        add(SessionMenuItem.ABOUT)
     }
     if (hasSong) add(SessionMenuItem.SONG_OPTIONS)
     if (fullArt != null) add(if (fullArt) SessionMenuItem.STANDARD_ART else SessionMenuItem.FULL_ART)
+    // Last, where a slip of the thumb for Invite can't reach them.
+    if (!room.isHost || (room.isPrivate && room.members.size > 1)) add(SessionMenuItem.LEAVE)
+    if (room.isHost) add(SessionMenuItem.END)
 }
 
 // ── What the open room lists ─────────────────────────────────────────────────
