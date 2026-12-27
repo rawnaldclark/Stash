@@ -1,0 +1,121 @@
+package com.stash.feature.library.mixbuilder
+
+import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.db.dao.StashMixRecipeDao
+import com.stash.core.data.db.entity.StashMixRecipeEntity
+import com.stash.core.data.repository.MusicRepository
+import com.stash.core.media.PlayerRepository
+import com.stash.core.model.PlaybackSource
+import com.stash.core.model.PlayerState
+import com.stash.core.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verifyBlocking
+
+/** A mix just made: it plays with its first songs, and what is found joins the queue while the mix is what plays. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MixMakingTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private val recipes = MutableStateFlow(listOf(StashMixRecipeEntity(id = 1, name = "Jazz Mix")))
+    private val songs = MutableStateFlow(listOf(song(1), song(2)))
+    private val playing = MutableStateFlow(PlayerState())
+    private val finished = MutableStateFlow(false)
+    private val player = mock<PlayerRepository> { on { playerState } doReturn playing }
+
+    @Before fun setUp() { Dispatchers.setMain(dispatcher) }
+    @After fun tearDown() { Dispatchers.resetMain() }
+
+    private fun making(): MixMaking {
+        val dao = mock<StashMixRecipeDao> { on { observeAll() } doReturn recipes }
+        val music = mock<MusicRepository> { on { getTracksByPlaylist(9) } doReturn songs }
+        val works = mock<MixWorks> { on { finished(1) } doReturn finished }
+        return MixMaking(dao, music, player, works)
+    }
+
+    private val mix = MadeMix(recipeId = 1, name = "Jazz Mix", moods = emptyList(), length = 4)
+    private val ofTheMix = PlaybackSource.Playlist(9, "Jazz Mix")
+
+    @Test fun `it plays once its playlist has songs, and later finds join the queue`() = runTest {
+        val making = making()
+        making.follow(mix)
+        advanceUntilIdle()
+        assertThat(making.made.value!!.songs).isEmpty()
+        verifyBlocking(player, never()) { setQueue(any(), any(), any()) }
+
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        advanceUntilIdle()
+        verifyBlocking(player) { setQueue(listOf(song(1), song(2)), 0, ofTheMix) }
+        assertThat(making.made.value!!.songs.map { it.isNew }).containsExactly(false, false)
+
+        playing.value = PlayerState(currentTrack = song(1), playWhenReady = true, source = ofTheMix)
+        // A find comes in on top of the playlist; the record and the queue take it last.
+        songs.value = listOf(song(3), song(1), song(2))
+        advanceUntilIdle()
+        verifyBlocking(player) { addToQueue(listOf(song(3))) }
+        val made = making.made.value!!
+        assertThat(made.songs.map { it.id }).containsExactly(1L, 2L, 3L).inOrder()
+        assertThat(made.songs.last().isNew).isTrue()
+        assertThat(made.fresh).isEqualTo(1)
+        assertThat(made.playing).isTrue()
+        assertThat(made.now).isEqualTo("t1")
+    }
+
+    @Test fun `once something else was put on, nothing is added to that queue`() = runTest {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        val making = making()
+        making.follow(mix)
+        advanceUntilIdle()
+        playing.value = PlayerState(currentTrack = song(1), playWhenReady = true, source = ofTheMix)
+        advanceUntilIdle()
+        playing.value = PlayerState(currentTrack = song(50), playWhenReady = true, source = PlaybackSource.Playlist(77, "Other"))
+        advanceUntilIdle()
+
+        songs.value = songs.value + song(3)
+        advanceUntilIdle()
+        verifyBlocking(player, never()) { addToQueue(any<List<Track>>()) }
+        assertThat(making.made.value!!.songs).hasSize(3) // the page still shows it
+        assertThat(making.made.value!!.current).isFalse()
+        verifyBlocking(player, times(1)) { setQueue(any(), any(), any()) } // and nothing takes the music over again
+    }
+
+    @Test fun `it is whole a moment after the last work ends`() = runTest {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        val making = making()
+        making.follow(mix)
+        advanceUntilIdle()
+        assertThat(making.made.value!!.done).isFalse()
+        assertThat(making.made.value!!.size).isEqualTo(4) // dark grooves for the two still to come
+        finished.value = true
+        advanceUntilIdle()
+        assertThat(making.made.value!!.done).isTrue()
+        assertThat(making.made.value!!.size).isEqualTo(2)
+    }
+
+    @Test fun `a song tapped on its page plays the mix from there`() = runTest {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        val making = making()
+        making.follow(mix, play = false)
+        advanceUntilIdle()
+        verifyBlocking(player, never()) { setQueue(any(), any(), any()) }
+        making.playFrom(2)
+        verifyBlocking(player) { setQueue(any(), eq(1), eq(ofTheMix)) }
+    }
+
+    private fun song(id: Long) = Track(id = id, title = "t$id", artist = "a$id")
+}

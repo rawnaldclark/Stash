@@ -12,13 +12,15 @@ data class MixRecipeForm(
     val eraStartYear: Int? = null,
     val eraEndYear: Int? = null,
     val discoveryRatio: Float = 0.85f,
-    val targetLength: Int = 40,
+    val targetLength: Int = DEFAULT_LENGTH,
     /** Two genres: true = a blend that takes turns; false = songs that are both. */
     val blend: Boolean = false,
     /** True keeps the mix on the first engine (a mix made before v2 stays as it was until this is switched off). */
     val classic: Boolean = false,
     /** "Sounds like these songs": up to [MAX_SEEDS] of the listener's songs. */
     val seeds: List<Seed> = emptyList(),
+    /** Artists the mix never plays, up to [MAX_LEAVE_OUT]. */
+    val leaveOut: List<String> = emptyList(),
 ) {
     /**
      * A mix is saveable as soon as it has at least one genre or mood. The name
@@ -55,10 +57,18 @@ data class MixRecipeForm(
         algo = if (classic) 1 else 2,
         blend = blend && genreTags.size > 1,
         seedTracksJson = if (classic) "" else MixPicks.seedsJson(seeds.take(MAX_SEEDS)),
+        leaveOutJson = MixPicks.leaveOutJson(leaveOut.take(MAX_LEAVE_OUT)),
     )
 
     companion object {
         const val MAX_SEEDS = 5
+        const val MAX_LEAVE_OUT = 24
+
+        /** How long a mix may be, in songs: the same as a Stash Bot playlist. */
+        const val DEFAULT_LENGTH = 40
+        const val MIN_LENGTH = 10
+        const val MAX_LENGTH = 50
+        const val LENGTH_STEP = 5
 
         /** Rebuild form state from an existing recipe (for edit). */
         fun fromRecipe(r: StashMixRecipeEntity): MixRecipeForm = MixRecipeForm(
@@ -68,6 +78,7 @@ data class MixRecipeForm(
             eraStartYear = r.eraStartYear, eraEndYear = r.eraEndYear,
             discoveryRatio = r.discoveryRatio, targetLength = r.targetLength,
             blend = r.blend, classic = r.algo < 2, seeds = MixPicks.seedsOf(r.seedTracksJson),
+            leaveOut = MixPicks.leaveOutOf(r.leaveOutJson),
         )
     }
 }

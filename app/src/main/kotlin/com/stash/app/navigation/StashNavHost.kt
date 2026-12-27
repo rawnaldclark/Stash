@@ -321,7 +321,13 @@ private fun StashNavGraph(
         }
         composable<MixBuilderRoute> {
             AboveChrome {
-                MixBuilderScreen(onBack = { navController.popBackStack() }, onMadeForYou = { navController.navigate(MadeForYouRoute()) })
+                MixBuilderScreen(
+                    onBack = { navController.popBackStack() },
+                    // The whole line goes along, so nothing has to be typed twice; Stash Bot sends it once Make it is tapped.
+                    onMadeForYou = { ask -> navController.navigate(MadeForYouRoute(ask = ask)) },
+                    onOpenMix = { navController.navigate(PlaylistDetailRoute(it)) },
+                    onShareMix = { navController.navigate(PlaylistDetailRoute(it, openShare = true)) },
+                )
             }
         }
         composable<MadeForYouRoute> {

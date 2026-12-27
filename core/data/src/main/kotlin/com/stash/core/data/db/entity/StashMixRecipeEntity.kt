@@ -139,7 +139,11 @@ data class StashMixRecipeEntity(
     @ColumnInfo(name = "seed_tracks_json", defaultValue = "")
     val seedTracksJson: String = "",
 
-    /** v2: which sense each word was read as (word to sense), as JSON, so an edit keeps the reading; empty = none. */
+    /**
+     * The artists the listener wants left out of this mix, a JSON list of names; empty when none. Its column was added in DB 82
+     * for something that was never built, so nothing else was ever in it: with no new column, the database stays the one older
+     * builds can open, and those only ignore it.
+     */
     @ColumnInfo(name = "senses_json", defaultValue = "")
-    val sensesJson: String = "",
+    val leaveOutJson: String = "",
 )

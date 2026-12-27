@@ -81,4 +81,10 @@ class SayItTest {
     fun `nothing typed is nothing read`() {
         assertEquals(SayIt.Read(emptyList(), emptyList()), SayIt.read("   "))
     }
+
+    @Test fun `the newer feels are understood`() {
+        assertEquals(listOf(Chip.Mood("drive")), SayIt.read("drive").chips)
+        assertEquals(listOf(Chip.Mood("workout")), SayIt.read("workout").chips)
+        assertEquals(listOf(Chip.Mood("sleep")), SayIt.read("sleep").chips)
+    }
 }

@@ -30,7 +30,7 @@ object PaletteCache {
     private const val TAG = "PaletteCache"
 
     /** Palettes kept: the playing song, its neighbours and a few pages, at a few hundred bytes each. */
-    private const val MAX_ENTRIES = 64
+    private const val MAX_ENTRIES = 160
 
     /**
      * Decode size before the filtered scale to the web's 32x32: big enough that the scale averages

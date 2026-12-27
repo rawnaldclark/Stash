@@ -143,7 +143,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
          * happened. The two can safely overlap; [materializeMutex]
          * serializes the playlist writes.
          */
-        internal const val MATERIALIZE_WORK_NAME = "stash_mix_relink_oneshot"
+        const val MATERIALIZE_WORK_NAME = "stash_mix_relink_oneshot"
 
         /** The unique-work name [enqueueOneTime] uses for each mode. */
         internal fun oneShotWorkName(materializeOnly: Boolean): String =
@@ -752,7 +752,14 @@ class StashMixRefreshWorker @AssistedInject constructor(
             .getStreamableOrDoneTrackIdsForRecipe(recipe.id)
             .distinct()
             .take(SURVIVOR_POOL_LIMIT)
-        val notInLibrary = rawCandidateIds.filter { it !in librarySet }
+        // An artist left out of the mix later takes their finds out of it too.
+        val leftOut = com.stash.core.data.mix.LeftOut.of(recipe)
+        val theirs = if (leftOut.isEmpty || rawCandidateIds.isEmpty()) {
+            emptySet()
+        } else {
+            trackDao.getByIds(rawCandidateIds).filter { it.artist in leftOut }.mapTo(HashSet()) { it.id }
+        }
+        val notInLibrary = rawCandidateIds.filter { it !in librarySet && it !in theirs }
         // Your record's taste: a find it keeps out (hidden on Spotify, always skipped) leaves before the window is cut, so the mix
         // still fills its places (stash-player discover/mix.ts `discoveryWindow`)
         val nonLibraryCandidates = if (taste == null || taste.avoid.isEmpty() || notInLibrary.isEmpty()) {
@@ -819,10 +826,13 @@ class StashMixRefreshWorker @AssistedInject constructor(
         val discoveryFirst = recipe.discoveryRatio >= 0.5f
         // distinct(): a song is one row in the playlist (a repeat insert is
         // dropped), so the list written, compared and counted holds it once.
+        // The mix is as long as it was asked to be. A library-led one is filled from the library while nothing has been found yet
+        // (MixGenerator Step 8); each find then takes the place of its last fill-in, instead of making the mix longer.
+        val own = tracks.map { it.id }.take((recipe.targetLength - discoveryTrackIds.size).coerceAtLeast(MixSlots.of(recipe).library))
         val finalOrderedIds = if (discoveryFirst) {
-            discoveryTrackIds + tracks.map { it.id }
+            discoveryTrackIds + own
         } else {
-            tracks.map { it.id } + discoveryTrackIds
+            own + discoveryTrackIds
         }.distinct()
         val totalCount = finalOrderedIds.size
 
