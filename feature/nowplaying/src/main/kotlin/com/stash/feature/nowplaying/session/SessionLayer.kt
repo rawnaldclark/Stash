@@ -194,8 +194,8 @@ internal fun rememberSessionSaved(life: SessionLifeViewModel = hiltViewModel(), 
 /**
  * Now Playing's top row in a session: collapse (in lyrics mode, back to the cover: [onDismiss] and
  * [dismissDescription] are the player's), the station's name over LIVE and what the room is doing
- * ([sessionNotice]; the listener count when it is simply live), and the session's menu ([sessionMenu]): Follow,
- * Leave or End session, Invite, About this station, the song's own options and Full art. A private session has its
+ * ([sessionNotice]; the listener count when it is simply live), and the session's menu ([sessionMenu]): Invite,
+ * Follow, About this station, the song's own options, Full art, and Leave or End session. A private session has its
  * host's name there, over a lock, PRIVATE and how many are here.
  *
  * The same height as the player's own row, so the cover doesn't move when a session starts.

@@ -72,7 +72,7 @@ internal enum class SessionNotice(val offAir: Boolean) {
     /** A private session's host dropped out: the music carries on, and after a minute someone else hosts. */
     HOST_GONE(offAir = false),
 
-    /** This phone's copy of the song runs shorter or longer than the host's, so it may be seconds off. */
+    /** A guest's copy of the song runs shorter or longer than the room's, so it may be seconds off. */
     OTHER_VERSION(offAir = false),
 }
 
@@ -91,7 +91,8 @@ internal fun sessionNotice(room: ListenTogetherState.InRoom, playing: Boolean): 
     room.session?.lastSong == true -> SessionNotice.LAST_SONG
     !room.isHost && room.session?.presence == SessionInfo.AWAY -> SessionNotice.HOST_AWAY
     room.isPrivate && room.members.none { it.id == room.hostId } -> SessionNotice.HOST_GONE
-    room.isPrivate && room.versionMismatch -> SessionNotice.OTHER_VERSION
+    // The host's copy sets the time, so theirs is never the one that's off.
+    room.isPrivate && !room.isHost && room.versionMismatch -> SessionNotice.OTHER_VERSION
     else -> null
 }
 
@@ -151,22 +152,20 @@ internal enum class SessionMenuItem { FOLLOW, UNFOLLOW, INVITE, LEAVE, END, ABOU
  * host ends where a listener leaves; the song's options only while this phone has a song. [fullArt]: full art is
  * out now, or null when the song has no cover to fill the screen with.
  *
- * A private session is about who's in it, so Invite comes first there; and its host can leave it to the others as well
- * as end it, once there are others.
+ * One order for both kinds: Invite first, and leaving or ending last. A private session's host can leave it to the others
+ * as well as end it, once there are others.
  */
 internal fun sessionMenu(room: ListenTogetherState.InRoom, station: Station?, hasSong: Boolean, fullArt: Boolean? = null): List<SessionMenuItem> = buildList {
-    if (room.isPrivate) {
-        add(SessionMenuItem.INVITE)
-        if (!room.isHost || room.members.size > 1) add(SessionMenuItem.LEAVE)
-        if (room.isHost) add(SessionMenuItem.END)
-    } else {
-        if (station != null && !station.mine && !room.isHost) add(if (station.following) SessionMenuItem.UNFOLLOW else SessionMenuItem.FOLLOW)
-        add(if (room.isHost) SessionMenuItem.END else SessionMenuItem.LEAVE)
-        add(SessionMenuItem.INVITE)
-        if (station != null) add(SessionMenuItem.ABOUT)
+    add(SessionMenuItem.INVITE)
+    if (!room.isPrivate && station != null) {
+        if (!station.mine && !room.isHost) add(if (station.following) SessionMenuItem.UNFOLLOW else SessionMenuItem.FOLLOW)
+        add(SessionMenuItem.ABOUT)
     }
     if (hasSong) add(SessionMenuItem.SONG_OPTIONS)
     if (fullArt != null) add(if (fullArt) SessionMenuItem.STANDARD_ART else SessionMenuItem.FULL_ART)
+    // Last, where a slip of the thumb for Invite can't reach them.
+    if (!room.isHost || (room.isPrivate && room.members.size > 1)) add(SessionMenuItem.LEAVE)
+    if (room.isHost) add(SessionMenuItem.END)
 }
 
 // ── What the open room lists ─────────────────────────────────────────────────

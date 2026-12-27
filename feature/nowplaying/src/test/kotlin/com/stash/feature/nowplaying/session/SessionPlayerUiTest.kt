@@ -105,6 +105,8 @@ class SessionPlayerUiTest {
         assertThat(sessionNotice(gone, true)).isEqualTo(SessionNotice.HOST_GONE)
         assertThat(sessionNotice(friend.copy(versionMismatch = true), true)).isEqualTo(SessionNotice.OTHER_VERSION)
         assertThat(sessionNotice(gone.copy(versionMismatch = true), true)).isEqualTo(SessionNotice.HOST_GONE)
+        // The room keeps the host's time, so the host is never told theirs is the other version.
+        assertThat(sessionNotice(friendHost.copy(versionMismatch = true), true)).isNull()
         // This phone's own trouble still comes first.
         assertThat(sessionNotice(gone.copy(unavailable = true), true)).isEqualTo(SessionNotice.UNAVAILABLE)
         // A public session ends with its host, and its bar has the count to say.
@@ -140,22 +142,22 @@ class SessionPlayerUiTest {
 
     private val maya = Station(id = "MAYA0001", name = "Maya's Desk Radio", vibe = "late-night r&b")
 
-    @Test fun `a listener's menu follows, leaves, invites, tells about the station and opens the song's options`() {
+    @Test fun `a listener's menu invites, follows, tells about the station, opens the song's options and leaves`() {
         assertThat(sessionMenu(guest, maya, hasSong = true)).containsExactly(
-            SessionMenuItem.FOLLOW, SessionMenuItem.LEAVE, SessionMenuItem.INVITE, SessionMenuItem.ABOUT, SessionMenuItem.SONG_OPTIONS,
+            SessionMenuItem.INVITE, SessionMenuItem.FOLLOW, SessionMenuItem.ABOUT, SessionMenuItem.SONG_OPTIONS, SessionMenuItem.LEAVE,
         ).inOrder()
-        assertThat(sessionMenu(guest, maya.copy(following = true), hasSong = true).first()).isEqualTo(SessionMenuItem.UNFOLLOW)
+        assertThat(sessionMenu(guest, maya.copy(following = true), hasSong = true)[1]).isEqualTo(SessionMenuItem.UNFOLLOW)
     }
 
     @Test fun `the host ends instead of leaving and can't follow their own station`() {
         assertThat(sessionMenu(host, maya.copy(mine = true), hasSong = true)).containsExactly(
-            SessionMenuItem.END, SessionMenuItem.INVITE, SessionMenuItem.ABOUT, SessionMenuItem.SONG_OPTIONS,
+            SessionMenuItem.INVITE, SessionMenuItem.ABOUT, SessionMenuItem.SONG_OPTIONS, SessionMenuItem.END,
         ).inOrder()
     }
 
-    @Test fun `a private session's menu opens with Invite, and its host can leave it to the others or end it`() {
+    @Test fun `a private session's menu has the same order, and its host can leave it to the others or end it`() {
         assertThat(sessionMenu(friend, station = null, hasSong = true)).containsExactly(
-            SessionMenuItem.INVITE, SessionMenuItem.LEAVE, SessionMenuItem.SONG_OPTIONS,
+            SessionMenuItem.INVITE, SessionMenuItem.SONG_OPTIONS, SessionMenuItem.LEAVE,
         ).inOrder()
         assertThat(sessionMenu(friendHost, station = null, hasSong = false)).containsExactly(
             SessionMenuItem.INVITE, SessionMenuItem.LEAVE, SessionMenuItem.END,
@@ -166,12 +168,12 @@ class SessionPlayerUiTest {
     }
 
     @Test fun `until the station is read, and with no song on this phone, the menu still leaves and invites`() {
-        assertThat(sessionMenu(guest, station = null, hasSong = false)).containsExactly(SessionMenuItem.LEAVE, SessionMenuItem.INVITE).inOrder()
+        assertThat(sessionMenu(guest, station = null, hasSong = false)).containsExactly(SessionMenuItem.INVITE, SessionMenuItem.LEAVE).inOrder()
     }
 
     @Test fun `the menu switches full art, which has no button in a session's top row`() {
-        assertThat(sessionMenu(guest, maya, hasSong = true, fullArt = true).last()).isEqualTo(SessionMenuItem.STANDARD_ART)
-        assertThat(sessionMenu(host, maya, hasSong = true, fullArt = false).last()).isEqualTo(SessionMenuItem.FULL_ART)
+        assertThat(sessionMenu(guest, maya, hasSong = true, fullArt = true)).contains(SessionMenuItem.STANDARD_ART)
+        assertThat(sessionMenu(host, maya, hasSong = true, fullArt = false)).contains(SessionMenuItem.FULL_ART)
         // A song with no cover to fill the screen with: nothing to switch.
         val none = sessionMenu(guest, maya, hasSong = true, fullArt = null)
         assertThat(none).containsNoneOf(SessionMenuItem.FULL_ART, SessionMenuItem.STANDARD_ART)
