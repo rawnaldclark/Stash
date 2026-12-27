@@ -34,7 +34,7 @@ You need a 64-bit Intel or AMD computer.
 
 Ubuntu 22.04, Debian 12 and Linux Mint 21 are too old for it. Use the Linux version rather than running the Windows one through Wine.
 
-If the window stays white, start Stash from a terminal like this: `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Stash_0.2.0_amd64.AppImage`
+If the window stays white, start Stash from a terminal and put `WEBKIT_DISABLE_DMABUF_RENDERER=1` in front of the file's name.
 
 ## Bring your music over from your phone
 
