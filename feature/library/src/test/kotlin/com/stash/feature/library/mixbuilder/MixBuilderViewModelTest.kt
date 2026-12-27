@@ -28,6 +28,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
@@ -219,6 +220,8 @@ class MixBuilderViewModelTest {
         vm.save()
         advanceUntilIdle()
 
+        assertThat(followedSince).isNull()
+
         vm.changeMade()
         assertThat(vm.uiState.value.made).isNull()
         assertThat(vm.uiState.value.step).isEqualTo(MixStep.Genre)
@@ -234,6 +237,7 @@ class MixBuilderViewModelTest {
         assertThat(captor.firstValue.playlistId).isEqualTo(77L)
         assertThat(captor.firstValue.includeTagsCsv).isEqualTo("jazz")
         assertThat(vm.uiState.value.made!!.name).isEqualTo("Jazz · Chill Mix")
+        assertThat(followedSince).isEqualTo(5L) // so it waits for its new songs
     }
 
     @Test
@@ -566,12 +570,15 @@ class MixBuilderViewModelTest {
     // Helpers
     // ------------------------------------------------------------------
 
+    /** When the mix last followed had been refreshed before it was changed; null for a new one. */
+    private var followedSince: Long? = null
+
     /** Follows a mix as far as showing its page. */
     private fun making(): MixMaking {
         val made = MutableStateFlow<MadeMix?>(null)
         return mock {
             on { this.made } doReturn made
-            on { follow(any(), any()) } doAnswer { made.value = it.getArgument(0) }
+            on { follow(any(), any(), anyOrNull()) } doAnswer { made.value = it.getArgument(0); followedSince = it.getArgument(2) }
         }
     }
 
