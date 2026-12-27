@@ -1,9 +1,15 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import worker, { authorization, limitKey, lookup, signature } from "../src/index.js";
+import worker, { limitKey, lookup } from "../src/index.js";
+import { authorization, signature } from "../src/oauth.js";
 
-const SECRETS = { DISCOGS_KEY: "theConsumerKey", DISCOGS_SECRET: "theConsumerSecret" };
+const SECRETS = {
+    DISCOGS_KEY: "theConsumerKey",
+    DISCOGS_SECRET: "theConsumerSecret",
+    DISCOGS_TOKEN: "theToken",
+    DISCOGS_TOKEN_SECRET: "theTokenSecret",
+};
 
 let realFetch;
 beforeEach(() => {
@@ -31,7 +37,7 @@ test("a release is signed for its own address at Discogs", async () => {
     assert.equal(oauth.oauth_consumer_key, "theConsumerKey");
     assert.equal(oauth.oauth_signature_method, "HMAC-SHA1");
     assert.ok(Math.abs(Number(oauth.oauth_timestamp) - Date.now() / 1000) < 5);
-    assert.equal(oauth.oauth_token, undefined);
+    assert.equal(oauth.oauth_token, "theToken");
 });
 
 test("a master's versions are signed with their format and a hundred to a page", async () => {
@@ -49,24 +55,38 @@ test("the signature is the one OAuth's own example gives", async () => {
         oauth_nonce: "kllo9940pd9333jh",
         oauth_version: "1.0",
     };
-    const made = await signature("http://photos.example.net/photos?file=vacation.jpg&size=original", oauth, "kd94hf93k423kf44&pfkkdhi9sl3r4s00");
+    const made = await signature("GET", "http://photos.example.net/photos?file=vacation.jpg&size=original", oauth, "kd94hf93k423kf44&pfkkdhi9sl3r4s00");
     assert.equal(made, "tR3+Ty81lMeYAr/Fid0kMTYa/WM=");
 });
 
 test("the header's signature covers the address, its query, the time and the nonce", async () => {
     const url = "https://api.discogs.com/masters/38722/versions?format=CD&per_page=100";
-    const oauth = parts(await authorization(url, "K", "S", 1_798_400_000_999, "abc"));
+    const oauth = parts(await authorization({ url, key: "K", secret: "S", token: "T", tokenSecret: "TS" }, 1_798_400_000_999, "abc"));
     const params =
-        "format=CD&oauth_consumer_key=K&oauth_nonce=abc&oauth_signature_method=HMAC-SHA1&oauth_timestamp=1798400000&oauth_version=1.0&per_page=100";
+        "format=CD&oauth_consumer_key=K&oauth_nonce=abc&oauth_signature_method=HMAC-SHA1&oauth_timestamp=1798400000&oauth_token=T&oauth_version=1.0&per_page=100";
     const base = `GET&${encodeURIComponent("https://api.discogs.com/masters/38722/versions")}&${encodeURIComponent(params)}`;
+    assert.equal(oauth.oauth_signature, createHmac("sha1", "S&TS").update(base).digest("base64"));
+});
+
+test("the approval's first step is signed before there is a token", async () => {
+    const url = "https://api.discogs.com/oauth/request_token";
+    const extra = { oauth_callback: "http://127.0.0.1:8788/approved" };
+    const oauth = parts(await authorization({ url, key: "K", secret: "S", extra }, 1_798_400_000_999, "abc"));
+    assert.ok(!("oauth_token" in oauth));
+    const params =
+        "oauth_callback=http%3A%2F%2F127.0.0.1%3A8788%2Fapproved&oauth_consumer_key=K&oauth_nonce=abc&oauth_signature_method=HMAC-SHA1&oauth_timestamp=1798400000&oauth_version=1.0";
+    const base = `GET&${encodeURIComponent(url)}&${encodeURIComponent(params)}`;
     assert.equal(oauth.oauth_signature, createHmac("sha1", "S&").update(base).digest("base64"));
 });
 
-test("no two signatures are alike, and none holds the secret", async () => {
+test("no two signatures are alike, and none holds a secret", async () => {
     const one = await (await get("/discogs/sign/releases/249504")).text();
     const two = await (await get("/discogs/sign/releases/249504")).text();
     assert.notEqual(one, two);
-    for (const answer of [one, two]) assert.ok(!answer.includes(SECRETS.DISCOGS_SECRET));
+    for (const answer of [one, two]) {
+        assert.ok(!answer.includes(SECRETS.DISCOGS_SECRET));
+        assert.ok(!answer.includes(SECRETS.DISCOGS_TOKEN_SECRET));
+    }
 });
 
 test("nothing but the two lookups is signed", async () => {
@@ -92,10 +112,10 @@ test("nothing but the two lookups is signed", async () => {
     assert.equal(lookup(new URL("https://x/discogs/sign/releases/7?curr_abbr=USD")), "/releases/7");
 });
 
-test("without the key and secret nothing is signed", async () => {
-    for (const env of [{}, { DISCOGS_KEY: "K" }, { DISCOGS_SECRET: "S" }]) {
-        const res = await get("/discogs/sign/releases/1", env);
-        assert.equal(res.status, 401);
+test("without the key or an account's approval nothing is signed", async () => {
+    for (const missing of Object.keys(SECRETS)) {
+        const res = await get("/discogs/sign/releases/1", { ...SECRETS, [missing]: undefined });
+        assert.equal(res.status, 401, missing);
         assert.deepEqual(await res.json(), { error: "not_configured" });
     }
 });

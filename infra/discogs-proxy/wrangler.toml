@@ -7,7 +7,8 @@ compatibility_date = "2026-10-01"
 routes = [{ pattern = "covers.stashfm.app", custom_domain = true }]
 
 # Secrets: DISCOGS_KEY and DISCOGS_SECRET, the consumer key and secret of Stash's application on Discogs
-# (`npx wrangler secret put <NAME>`; README "Set up"). NOT committed. Without them every lookup answers 401.
+# (`npx wrangler secret put <NAME>`), and DISCOGS_TOKEN and DISCOGS_TOKEN_SECRET, from the one Discogs account that approved
+# it (`npm run approve`); README "Set up". NOT committed. Without all four every lookup answers 401.
 
 # Lookups signed a minute for one network (IPv4 as is, IPv6 by /48): what Discogs itself takes from one address.
 [[ratelimits]]

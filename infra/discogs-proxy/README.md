@@ -12,7 +12,7 @@ resource."). Stash's code and app are public, so a key's secret inside them coul
 The answer is `{ "url", "authorization" }`: the address at Discogs and the header to send with it. The app then asks
 Discogs itself. The pictures load straight from `i.discogs.com`, which needs no key.
 
-Errors: `401 not_configured` (the app leaves Discogs alone for six hours and shows the archive's art), `429 slow_down`
+Errors: `401 not_configured` (a secret is missing; the app leaves Discogs alone for six hours and shows the archive's art), `429 slow_down`
 (with `Retry-After`; the app tries that album again two minutes later), `404`.
 
 ## Why it only signs
@@ -23,12 +23,18 @@ the phone, each listener has their own 60 a minute.
 
 ## What a signature is good for
 
-OAuth 1.0a with HMAC-SHA1, made with the consumer key and secret alone. There is no Discogs account behind it, so it opens
-nothing that belongs to one. (Discogs suggests PLAINTEXT, which would send the secret itself. Never use that here.) The
-app sees the consumer key, which does nothing without the secret.
+OAuth 1.0a with HMAC-SHA1. (Discogs suggests PLAINTEXT, which would send the secrets themselves. Never use that here.)
+Discogs takes a signature only with an account behind it: signed with the consumer key alone, a lookup got a 401
+(2026-12-27). So one Discogs account has approved Stash, once, and every lookup is signed with the token that gave.
 
-A signature covers one address with its query, and the time it was made. Discogs' documentation refuses a time more than
-five minutes old. Only the two lookups above are signed, 60 a minute for one network.
+The app sees the consumer key and the token, which do nothing without their secrets. A signature covers one address with
+its query, and the time it was made; Discogs' documentation refuses a time more than five minutes old. Only the two
+lookups above are signed, 60 a minute for one network.
+
+Whoever held both secrets as well could act on Discogs as that account: its collection, wantlist, messages and listings.
+That is why it is best an account with nothing in it. The token doesn't run out. To withdraw it, take Stash's access away
+in that account's settings on Discogs, or delete `DISCOGS_TOKEN` and `DISCOGS_TOKEN_SECRET` here
+(`npx wrangler secret delete <NAME>`), which stops the lookups at once.
 
 ## Discogs' terms
 
@@ -48,23 +54,26 @@ Nothing. The server uses the IP address only to limit how much one network asks,
 For the privacy page, the day an app that uses this is out, in place of its Discogs line:
 
 > **Discogs** (`api.discogs.com`, `i.discogs.com`): back covers and inside pages the Cover Art Archive doesn't have. It's
-> asked by album number, and gets nothing else about you. Like any server, it sees your IP address. Discogs only answers
-> apps with a key, so each lookup is first signed by `covers.stashfm.app`, a Worker the project runs. That one gets the
-> same album number, uses your IP address only to limit requests, and keeps nothing. On by default; turn off "Discogs
+> asked by album number, with a signature that is the same Discogs account for everyone, never yours, and gets nothing else
+> about you. Like any server, it sees your IP address. The signature comes from `covers.stashfm.app`, a Worker the project
+> runs, because Discogs only answers apps with a key. That one gets the same album number, uses your IP address only to limit requests, and keeps nothing. On by default; turn off "Discogs
 > art" in Settings › Appearance to stop it.
 
 ## Set up (owner)
 
 1. On Discogs, signed in: Settings, Developers, **Create an application**. Name it Stash and give the GitHub page as its
    address; no callback. That page then shows a **Consumer Key** and a **Consumer Secret**. They are for the app as a
-   whole and give no access to your own collection; "Generate new token" further down does, so don't use that one.
+   whole; "Generate new token" further down is for your own account, so don't use that one.
 2. In this folder: `npm ci`, then `npx wrangler deploy`. It makes the address `covers.stashfm.app`.
 3. `npx wrangler secret put DISCOGS_KEY` and `npx wrangler secret put DISCOGS_SECRET`, pasting each when it asks. Never
    in a file, a chat or an issue.
-4. `npm run try` signs a few lookups and asks Discogs with them, from your computer.
-5. In `app/build.gradle.kts`, set `discogsServerDefault` to `https://covers.stashfm.app/discogs`, and release the app.
+4. `npm run approve`, with the same two values in the environment. It prints an address at Discogs: open it signed in with
+   the account that is to stand behind the lookups, and press Authorize. The token is tried on one lookup, and goes straight
+   into the Worker's secrets if that works. It is never shown.
+5. `npm run try` has a few lookups signed and asks Discogs with them, from your computer.
+6. In `app/build.gradle.kts`, set `discogsServerDefault` to `https://covers.stashfm.app/discogs`, and release the app.
 
-To turn it off again, delete the application on Discogs or the two secrets: apps get a 401 and go back to the archive
+To turn it off again, delete the application on Discogs or any of the four secrets: apps get a 401 and go back to the archive
 alone, with nothing to update.
 
 ## Test
