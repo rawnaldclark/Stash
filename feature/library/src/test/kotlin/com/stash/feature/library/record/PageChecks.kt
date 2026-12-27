@@ -57,8 +57,11 @@ private fun ComposeContentTestRule.texts(): List<TextLayoutResult> =
 /** Every text on the page, in words. */
 internal fun ComposeContentTestRule.words(): List<String> = texts().map { it.layoutInput.text.text }
 
-/** The texts that don't fit the room they have: cut off below, ended with "…", or with a word broken in two. */
-internal fun ComposeContentTestRule.cutOff(): List<String> = texts().filter { it.hasVisualOverflow || it.breaksAWord() }.map { it.layoutInput.text.text }
+/**
+ * The texts that don't fit the room they have: cut off below, ended with "…", or with a word broken in two. Not `hasVisualOverflow`:
+ * the layout read here is made anew over the whole width there is, so on Android every text shorter than that says it overflows.
+ */
+internal fun ComposeContentTestRule.cutOff(): List<String> = texts().filter { it.didOverflowHeight || it.breaksAWord() }.map { it.layoutInput.text.text }
 
 private fun TextLayoutResult.breaksAWord(): Boolean {
     val text = layoutInput.text.text
