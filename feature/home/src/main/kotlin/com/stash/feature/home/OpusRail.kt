@@ -210,13 +210,13 @@ private fun StashBotCard(covers: List<String>, onClick: () -> Unit) {
             .clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Bigger than the card, so it runs off its edges; the label and the face are whole.
-        Box(Modifier.width(116.dp).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.Center) {
-            MixRecord(grooves = grooves, feel = emptyList(), size = 158.dp, modifier = Modifier.offset(x = (-14).dp), label = BOT_LABEL, animate = false) {
+        // Bigger than the card, so it runs off its left, top and bottom; the label and the face are whole.
+        Box(Modifier.width(124.dp).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.Center) {
+            MixRecord(grooves = grooves, feel = emptyList(), size = 158.dp, modifier = Modifier.offset(x = (-18).dp), label = BOT_LABEL, animate = false) {
                 StashBotFace(BotMood.Idle, size = 54.dp)
             }
         }
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(stringResource(R.string.home_bot_title), style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 22.sp), color = ink, maxLines = 1)
             Text(
                 stringResource(R.string.home_bot_text), style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp), color = ink.copy(alpha = .72f),

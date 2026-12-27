@@ -3203,7 +3203,8 @@ private fun RecordCard(playlist: Playlist, bot: Boolean, onClick: () -> Unit, on
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         picture()
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)), startY = 120f)))
+        // Dark enough under the name for bright grooves.
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.7f), 1f to Color.Black.copy(alpha = 0.88f))))
         Column(modifier = Modifier.align(Alignment.BottomStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(text = playlist.name, style = MaterialTheme.typography.bodyMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {

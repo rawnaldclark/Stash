@@ -120,8 +120,11 @@ class BotSession(
     /** When it finished or failed with nobody looking; null when there is nothing they haven't seen. */
     internal var unseenSince: Long? = null
 
+    /** The answer is in and being saved; until that is told, the session is still at work. */
+    private var finishing = false
+
     /** A playlist is being made or changed right now. */
-    val working: Boolean get() = _state.value.stage == Stage.Building && !_state.value.making.ready
+    val working: Boolean get() = finishing || (_state.value.stage == Stage.Building && !_state.value.making.ready)
 
     /** The library's playlist that is shown, once there is one. */
     internal val playlist: Long? get() = playlistId
@@ -166,6 +169,7 @@ class BotSession(
     /** The answer is on the page and being saved: says so to someone who left, and gets songs ready to swap in. */
     private fun finish(change: Boolean) = scope.launch {
         keeping?.join()
+        finishing = false
         watch?.ended(this@BotSession)
         val v = _state.value.version ?: return@launch
         watch?.done(this@BotSession, v.name, v.picks.size, change, playlistId ?: 0)
@@ -436,6 +440,7 @@ class BotSession(
             val answer = made.make(read.text, brief, used, savedPlaylists.recentNotes(withoutCloud = read.hasCloudSongs), ::heard)
             when (answer) {
                 is Answer.Ok -> {
+                    finishing = true
                     // The screen stays: its own pacing decides what is shown, and the playlist opens when the listener
                     // does (or by itself once everything is read). The playlist is saved from here on.
                     _state.update {
@@ -480,6 +485,7 @@ class BotSession(
             watch?.started(this@BotSession, now())
             when (val answer = made.change(read.text, brief, current, ask, removed, ::heard)) {
                 is Answer.Ok -> {
+                    finishing = true
                     val before = current.picks.mapTo(HashSet()) { it.key }
                     // The playlist keeps the name it was given first; a change to its songs is not a new playlist.
                     val v = answer.value.let {

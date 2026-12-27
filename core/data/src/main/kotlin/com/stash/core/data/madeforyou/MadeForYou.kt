@@ -251,7 +251,7 @@ class MadeForYou(
         var request = asked
         var whole: PlaylistAnswer? = null
         if (listed) {
-            when (val plan = fetch(asked.copy(plan = true), checks, gone, shown, live)) {
+            when (val plan = fetch(asked.copy(plan = true), checks, gone, out, shown, live)) {
                 // A Worker from before plans answers with the playlist itself.
                 is Answer.Ok -> if (plan.value.artists.isEmpty()) whole = plan.value else {
                     live?.invoke(Live.Looking(plan.value.artists))
@@ -262,7 +262,7 @@ class MadeForYou(
                 else -> @Suppress("UNCHECKED_CAST") return plan as Answer<Version>
             }
         }
-        val first = whole ?: when (val a = fetch(request, checks, gone, shown, live)) {
+        val first = whole ?: when (val a = fetch(request, checks, gone, out, shown, live)) {
             is Answer.Ok -> a.value
             else -> @Suppress("UNCHECKED_CAST") return a as Answer<Version>
         }
@@ -278,7 +278,7 @@ class MadeForYou(
                     count = wanted, prior = sorted.picks.map(::wire), removed = removed.map(::wire),
                     owned = sorted.owned, missing = sorted.missing, used = request.used, said = request.said, idea = request.idea, candidates = request.candidates,
                 ),
-                checks, gone, shown, live,
+                checks, gone, out, shown, live,
             )
             if (again is Answer.Ok) {
                 // The checks remember the first answer: its picks keep their lines, and what was not real stays out.
@@ -304,7 +304,7 @@ class MadeForYou(
      * moment it arrives, and [live] hears of it, in the order written, once it holds up ([shown] keeps a song from
      * being told twice).
      */
-    private suspend fun fetch(asked: PlaylistRequest, checks: Checks, gone: Set<String>, shown: MutableSet<String>, live: ((Live) -> Unit)?): Answer<PlaylistAnswer> {
+    private suspend fun fetch(asked: PlaylistRequest, checks: Checks, gone: Set<String>, out: LeftOut, shown: MutableSet<String>, live: ((Live) -> Unit)?): Answer<PlaylistAnswer> {
         val request = withoutCloud(asked)
         if (live == null) return client.playlist(request)
         return coroutineScope {
@@ -319,7 +319,7 @@ class MadeForYou(
                 client.playlist(request) { wire ->
                     when (wire) {
                         is Wire.Thought -> live(Live.Thought(wire.text))
-                        is Wire.Song -> if (key(wire.song) !in gone) line.trySend(wire.song to async { checks.of(wire.song) })
+                        is Wire.Song -> if (key(wire.song) !in gone && wire.song.artist !in out) line.trySend(wire.song to async { checks.of(wire.song) })
                     }
                 }
             } finally {
