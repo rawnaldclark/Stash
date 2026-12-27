@@ -10,6 +10,7 @@ android {
             isReturnDefaultValues = true
             // CommunityTextTest reads the module's real strings and plurals under Robolectric.
             isIncludeAndroidResources = true
+            all { it.testLogging.showStandardStreams = true }
         }
     }
 }
