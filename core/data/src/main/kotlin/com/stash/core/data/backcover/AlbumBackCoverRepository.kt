@@ -80,8 +80,8 @@ interface AlbumBackCovers {
  * ready while the walk goes on; a walk cut short (a skip to another album) finishes the next time
  * the album plays. A full answer from the archive is kept; a partial one (no back, or nothing
  * inside) is looked up again after [MISS_TTL_MS], since scans are uploaded all the time. What came
- * from Discogs is forgotten after [DISCOGS_TTL_MS] (its API terms: no Discogs data older than six
- * hours), the album then looked up again when it next plays. A failure (offline, MusicBrainz or
+ * from Discogs is forgotten after [DISCOGS_TTL_MS] (its API terms: no Discogs data shown that is more
+ * than six hours old), the album then looked up again when it next plays. A failure (offline, MusicBrainz or
  * the archive down, a listing that may hold the missing back failing with no back from Discogs
  * either, a reply that can't be read) stores nothing new and holds the album back for
  * [FAILURE_BACKOFF_MS], so a flaky network doesn't repeat the walk on every song. Concurrent calls
@@ -89,8 +89,8 @@ interface AlbumBackCovers {
  *
  * Discogs failing alone costs only what Discogs would have added: what the archive gave is stored
  * and shown, and the next try goes on from there ([Unfinished]), without asking MusicBrainz and the
- * archive all over. Discogs turning Stash away ([DiscogsRefused]: since 2026-12-01 it answers a call
- * without a key with a 401) is no failure of the album's: Discogs is left alone for
+ * archive all over. Discogs turning Stash away ([DiscogsRefused]: since 2026-12-01 it answers only
+ * calls with a key) is no failure of the album's: Discogs is left alone for
  * [DISCOGS_REFUSED_MS], as if Discogs art were off, and the archive's answers stand meanwhile. The
  * first answer after that has the albums looked up without it asked again as they play.
  */
@@ -509,8 +509,11 @@ class AlbumBackCoverRepository @Inject constructor(
          */
         const val MATCHING_CHANGED_AT = 1_793_474_572_169L
 
-        /** What came from Discogs is kept this long at most: 6 hours, its API terms' limit. */
-        const val DISCOGS_TTL_MS = 6L * 60 * 60 * 1000
+        /**
+         * What came from Discogs is kept this long at most: 5 hours. Its API terms allow six, and
+         * Stash's server may have held the answer for one already (infra/discogs-proxy).
+         */
+        const val DISCOGS_TTL_MS = 5L * 60 * 60 * 1000
 
         /** After a failed lookup, the album waits this long before another: 2 minutes. */
         const val FAILURE_BACKOFF_MS = 2L * 60 * 1000

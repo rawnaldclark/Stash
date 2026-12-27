@@ -706,7 +706,7 @@ class AlbumBackCoverRepositoryTest {
         assertThat(art.discogsPage).isNotNull()
     }
 
-    @Test fun `what came from Discogs is forgotten after six hours, the archive's part kept, and looked up again`() = runTest {
+    @Test fun `what came from Discogs is forgotten within its six hours, the archive's part kept, and looked up again`() = runTest {
         val dao = FakeDao()
         val mb = FakeMusicBrainz(discogsMaster = 13814)
         val caa = FakeCoverArt(listings = mapOf("cd-1" to listing(front(), page("https://caa/p1.jpg"))))
@@ -923,7 +923,7 @@ class AlbumBackCoverRepositoryTest {
         assertThat(repo.resolve(NEVERMIND)).isEqualTo(AlbumCoverArt("https://caa/vinyl-back.jpg", listOf("https://caa/p1.jpg")))
     }
 
-    @Test fun `an answer with Discogs' art is looked up again after six hours`() = runTest {
+    @Test fun `an answer with Discogs' art is looked up again once it is forgotten`() = runTest {
         val mb = FakeMusicBrainz(discogsMaster = 1)
         val repo = repo(mb = mb, caa = FakeCoverArt(canonical = null), discogs = FakeDiscogs(vinyl()))
         repo.resolve(NEVERMIND)
