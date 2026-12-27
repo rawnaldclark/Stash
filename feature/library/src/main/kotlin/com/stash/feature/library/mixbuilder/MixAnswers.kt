@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,6 +81,7 @@ import com.stash.feature.library.R
 import com.stash.feature.library.record.Chip
 import com.stash.feature.library.record.Cta
 import com.stash.feature.library.record.Ink
+import com.stash.feature.library.record.LARGE_TEXT
 import com.stash.feature.library.record.Length
 import com.stash.feature.library.record.Paper
 import com.stash.feature.library.record.Portrait
@@ -91,6 +94,7 @@ import com.stash.feature.library.record.leaveOutLabel
 import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.question
 import com.stash.feature.library.record.small
+import com.stash.feature.library.record.textScale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -116,16 +120,16 @@ internal fun GenrePane(state: MixBuilderUiState, actions: MixBuilderActions, onA
     // On a narrow phone the cover gives way, so the longest single word still fits beside it.
     val narrow = LocalConfiguration.current.screenWidthDp < 380
     val pad = if (narrow) 8.dp else 9.dp
-    Grid(columns = 2, items = shown) { tag, modifier ->
+    Grid(columns = if (textScale() < 1.6f) 2 else 1, items = shown) { tag, modifier ->
         val tile = state.tiles.firstOrNull { it.tag == tag }
-        Answer(on = tag in picked, onClick = { actions.toggleGenre(tag) }, modifier = modifier.height(68.dp)) {
-            Row(Modifier.padding(horizontal = pad).align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 9.dp else 11.dp)) {
+        Answer(on = tag in picked, onClick = { actions.toggleGenre(tag) }, modifier = modifier.heightIn(min = 68.dp)) {
+            Row(Modifier.padding(horizontal = pad, vertical = 8.dp).align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 9.dp else 11.dp)) {
                 Portrait(genreLabel(tag), tile?.covers?.firstOrNull(), if (narrow) 38.dp else 46.dp, shape = RoundedCornerShape(9.dp))
                 Column {
                     Text(genreLabel(tag), style = answer().copy(lineHeight = 17.sp), color = Paper, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         when (val n = tile?.songs ?: 0) { 0 -> "None of yours"; 1 -> "1 of yours"; else -> "${"%,d".format(n)} of yours" },
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp), color = Soft, maxLines = 1,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp), color = Soft, maxLines = 2,
                     )
                 }
             }
@@ -143,11 +147,11 @@ internal fun GenrePane(state: MixBuilderUiState, actions: MixBuilderActions, onA
 /** Feel: each with four of its grooves, the way it bends the record. */
 @Composable
 internal fun FeelPane(state: MixBuilderUiState, actions: MixBuilderActions) {
-    Grid(columns = 3, items = state.moods) { key, modifier ->
+    Grid(columns = if (textScale() < LARGE_TEXT) 3 else 2, items = state.moods) { key, modifier ->
         Answer(on = key in state.form.moodKeys, onClick = { actions.toggleMood(key) }, modifier = modifier.heightIn(min = 88.dp)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 GrooveMark(key, Modifier.fillMaxWidth().height(40.dp))
-                Text(moodLabel(key), style = answer(), color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(moodLabel(key), style = answer(), color = Paper, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -161,11 +165,11 @@ internal fun WhenPane(form: MixRecipeForm, actions: MixBuilderActions, onHold: (
     val from = form.eraStartYear
     val lo = (from ?: FIRST_YEAR).coerceIn(FIRST_YEAR, LAST_YEAR)
     val hi = (form.eraEndYear ?: from ?: LAST_YEAR).coerceIn(lo, LAST_YEAR)
-    Grid(columns = 4, items = listOf<Decade?>(null) + DECADES) { decade, modifier ->
+    Grid(columns = if (textScale() < LARGE_TEXT) 4 else 2, items = listOf<Decade?>(null) + DECADES) { decade, modifier ->
         val on = if (decade == null) from == null else from != null && lo <= decade.start && hi >= decade.start + 9
-        Answer(on = on, onClick = { if (decade == null) actions.setEra(null, null) else actions.tapDecade(decade.start) }, modifier = modifier.height(84.dp)) {
+        Answer(on = on, onClick = { if (decade == null) actions.setEra(null, null) else actions.tapDecade(decade.start) }, modifier = modifier.heightIn(min = 84.dp)) {
             Text(
-                decade?.label ?: "Any time", color = Paper, modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 10.dp, end = 6.dp),
+                decade?.label ?: "Any time", color = Paper, modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
                 style = if (decade == null) answer() else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 24.sp),
             )
         }
@@ -257,7 +261,10 @@ internal fun SongsPane(state: MixBuilderUiState, actions: MixBuilderActions, onL
 /** Most played / Recent / Liked. */
 @Composable
 private fun SeedTabs(open: SeedTab, onTab: (SeedTab) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(top = 4.dp)) {
+    Row(
+        Modifier.padding(top = 4.dp).bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
         SeedTab.entries.forEach { tab ->
             val on = tab == open
             Column(
@@ -371,13 +378,13 @@ private fun Answer(on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifi
     )
 }
 
-/** [items] in rows of [columns] equal cells; the last row is padded so cells keep their width. */
+/** [items] in rows of [columns] equal cells, each row as tall as its tallest; the last row is padded so cells keep their width. */
 @Composable
 private fun <T> Grid(columns: Int, items: List<T>, cell: @Composable (T, Modifier) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { cell(it, Modifier.weight(1f)) }
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { cell(it, Modifier.weight(1f).fillMaxHeight()) }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }

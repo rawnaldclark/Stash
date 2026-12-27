@@ -291,7 +291,14 @@ class MadeForYou(
             }
         }
         if (sorted.picks.isEmpty()) return Answer.Failed
-        val picks = sorted.picks.take(wanted + 5)
+        var picks = sorted.picks.take(wanted + 5)
+        // A song or two short is not worth another ask: others it was choosing from, looked up as a swap's are, come in at the end.
+        if (asked.change.isBlank() && picks.size < wanted && request.candidates.isNotEmpty()) {
+            val more = spares(Version(answer.name, "", picks, null, pool = request.candidates), removed, brief.avoid)
+            val filled = (picks + more).distinctBy(::sameSong).take(wanted)
+            filled.drop(picks.size).forEach { live?.invoke(Live.Landed(it, "")) }
+            picks = filled
+        }
         fun told(text: String) = recounted(text, said = first.songs.size, got = picks.size)
         val inIt = picks.mapTo(HashSet(gone)) { it.key }
         return Answer.Ok(

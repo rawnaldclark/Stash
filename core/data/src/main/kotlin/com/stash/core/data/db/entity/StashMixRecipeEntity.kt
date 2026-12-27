@@ -146,4 +146,16 @@ data class StashMixRecipeEntity(
      */
     @ColumnInfo(name = "senses_json", defaultValue = "")
     val leaveOutJson: String = "",
-)
+) {
+    /**
+     * A mix made in New mix is as long as it was asked to be: a place none of the listener's own songs fits goes to a find, and one
+     * nothing new was found for to another of theirs. The built-in mixes and the ones from the classic builder keep their split.
+     */
+    val keepsItsLength: Boolean get() = !isBuiltin && algo >= 2
+
+    /** Whether [other] asks for the same songs, whatever its name, length, balance and left-out artists: what was found for it still fits. */
+    fun asksTheSameAs(other: StashMixRecipeEntity): Boolean =
+        includeTagsCsv == other.includeTagsCsv && excludeTagsCsv == other.excludeTagsCsv && moodKeysCsv == other.moodKeysCsv &&
+            eraStartYear == other.eraStartYear && eraEndYear == other.eraEndYear && algo == other.algo && blend == other.blend &&
+            seedTracksJson == other.seedTracksJson
+}

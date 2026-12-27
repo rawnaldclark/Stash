@@ -84,8 +84,9 @@ import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.question
 import com.stash.feature.library.record.small
 
-/** The height the ask needs for its words and buttons; its record gets the rest, and grows when the openings go. */
-internal fun askNeed(state: MadeForYouUiState): Dp = 348.dp + OPENING * openingsShown(state).size + if (state.read?.thin == true) 64.dp else 0.dp
+/** The height the ask needs for its words and buttons, larger with large [text]; its record gets the rest, and grows when the openings go. */
+internal fun askNeed(state: MadeForYouUiState, text: Float = 1f): Dp =
+    (348.dp + OPENING * openingsShown(state).size + if (state.read?.thin == true) 64.dp else 0.dp) * text.coerceAtLeast(1f)
 
 private val OPENING = 56.dp
 
@@ -136,7 +137,7 @@ private fun Line(value: String, onChange: (String) -> Unit) {
             modifier = Modifier.weight(1f).semantics { contentDescription = "Say what you want to hear" },
             decorationBox = { inner ->
                 Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text("Say it in your own words", style = style, color = paper(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (value.isEmpty()) Text("Say it in your own words", style = style, color = paper(0.55f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
             },
@@ -153,11 +154,11 @@ private fun Line(value: String, onChange: (String) -> Unit) {
 @Composable
 private fun OpeningRow(opening: Opening, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(OPENING).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(end = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = OPENING).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Sleeve(opening.cover, 44.dp, corner = 7.dp, flat = true)
-        Text(opening.words, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = 0.sp), color = Paper, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(opening.words, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = 0.sp), color = Paper, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -217,8 +218,8 @@ internal fun PickerList(state: MadeForYouUiState, actions: BotActions) {
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
             state.typed?.let { t -> item(key = "typed") { PickRow(t, on = state.around.any { it.key == t.key }) { actions.toggle(t) } } }
-            items(state.rows, key = { it.key }) { s -> PickRow(s, on = state.around.any { it.key == s.key }) { actions.toggle(s) } }
-            if (state.rows.isEmpty() && state.typed == null) {
+            items(state.offered, key = { it.key }) { s -> PickRow(s, on = state.around.any { it.key == s.key }) { actions.toggle(s) } }
+            if (state.offered.isEmpty() && state.typed == null) {
                 item { Text(if (state.tab == 0) "No artists here yet." else "No playlists by that name.", style = small(), color = Soft, modifier = Modifier.padding(16.dp)) }
             }
         }

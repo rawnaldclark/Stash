@@ -37,5 +37,6 @@ class BotWordsTest {
         val state = MadeForYouUiState(stage = Stage.Ask, read = read, openings = List(3) { Opening("One $it", null, emptyList()) })
         assertThat(askNeed(state) - askNeed(state.copy(ask = "rain"))).isEqualTo(168.dp)
         assertThat(askNeed(state.copy(openings = emptyList()))).isEqualTo(askNeed(state.copy(ask = "rain")))
+        assertThat(askNeed(state, text = 2f)).isEqualTo(askNeed(state) * 2) // large text takes its room from the record
     }
 }

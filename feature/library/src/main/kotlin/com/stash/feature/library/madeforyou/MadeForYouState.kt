@@ -140,6 +140,8 @@ data class MadeForYouUiState(
     val changing: Boolean = false,
     /** The key of the song another one is being found for. */
     val swapping: String? = null,
+    /** For a song that took another's place, the row it stands on: the key of the first one there. */
+    val rows: Map<String, String> = emptyMap(),
     val draft: String = "",
     /** The shown playlist, as it is on screen, is saved in the library. */
     val saved: Boolean = false,
@@ -167,8 +169,19 @@ data class MadeForYouUiState(
 ) {
     val version: Version? get() = versions.getOrNull(at)
 
+    /**
+     * A key for each row of the shown playlist. A song swapped in keeps the row of the one it took the place of, so the row stays, and
+     * whoever is on it (TalkBack, say) stays there too. No key comes twice, whatever was swapped back and forth.
+     */
+    val rowKeys: List<String>
+        get() {
+            val picks = version?.picks.orEmpty()
+            val taken = picks.mapTo(HashSet()) { it.key }
+            return picks.map { p -> rows[p.key]?.takeIf { it == p.key || taken.add(it) } ?: p.key }
+        }
+
     /** The picker's rows for its tab and what is typed. */
-    val rows: List<Source>
+    val offered: List<Source>
         get() = (if (tab == 0) artists else playlists).let { all ->
             val q = query.trim()
             if (q.isEmpty()) all.take(60) else all.filter { it.name.contains(q, ignoreCase = true) }.take(60)

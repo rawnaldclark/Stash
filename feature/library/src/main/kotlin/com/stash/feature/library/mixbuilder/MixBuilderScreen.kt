@@ -87,6 +87,7 @@ import com.stash.feature.library.record.Cta
 import com.stash.feature.library.record.Dusk
 import com.stash.feature.library.record.IconBtn
 import com.stash.feature.library.record.Ink
+import com.stash.feature.library.record.KeyboardMakesRoom
 import com.stash.feature.library.record.LeaveOutSheet
 import com.stash.feature.library.record.OnStage
 import com.stash.feature.library.record.Paper
@@ -100,6 +101,7 @@ import com.stash.feature.library.record.bleed
 import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.placeFor
 import com.stash.feature.library.record.question
+import com.stash.feature.library.record.textScale
 import kotlinx.coroutines.delay
 
 /** What the screen can ask of its view model. */
@@ -162,13 +164,13 @@ private fun questionOf(step: MixStep): String = when (step) {
     MixStep.Songs -> "Start from songs?"
 }
 
-/** The height each question needs for its words and answers with the button under them; the record gets the rest. */
-private fun needOf(step: MixStep): Dp = when (step) {
+/** The height each question needs for its words and answers with the button under them, larger with large [text]; the record gets the rest. */
+private fun needOf(step: MixStep, text: Float): Dp = when (step) {
     MixStep.Genre -> 470.dp
     MixStep.Feel -> 530.dp
     MixStep.When -> 460.dp
     MixStep.Songs -> 618.dp
-}
+} * text.coerceAtLeast(1f)
 
 @Composable
 internal fun MixBuilderPage(
@@ -179,6 +181,7 @@ internal fun MixBuilderPage(
     onOpenMix: (Long) -> Unit,
     onShareMix: (Long) -> Unit,
 ) {
+    KeyboardMakesRoom()
     val form = state.form
     val made = state.made
     val covers = state.recordCovers
@@ -196,7 +199,7 @@ internal fun MixBuilderPage(
         Wash(colors.take(2))
         Box(Modifier.fillMaxSize().imePadding()) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val asking = placeFor(maxWidth, maxHeight, needOf(state.step))
+                val asking = placeFor(maxWidth, maxHeight, needOf(state.step, textScale()))
                 val place = if (made != null) madePlace(maxWidth, whole, empty = made.songs.isEmpty()) else asking
                 val scroll = rememberScrollState()
                 val list = rememberLazyListState()
@@ -270,7 +273,7 @@ internal fun MixBuilderPage(
 @Composable
 private fun TopBar(state: MixBuilderUiState, actions: MixBuilderActions, onBack: () -> Unit, onMadeForYou: (String) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 16.dp, top = 6.dp).height(48.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 16.dp, top = 6.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         IconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back") { if (state.made != null || !actions.back()) onBack() }
@@ -299,7 +302,7 @@ private fun AskStashBot(wide: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.height(42.dp).clip(RoundedCornerShape(21.dp)).background(Smoke).padding(start = 6.dp, end = if (wide) 16.dp else 6.dp),
+            Modifier.heightIn(min = 42.dp).clip(CircleShape).background(Smoke).padding(start = 6.dp, end = if (wide) 16.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             StashBotFace(mood = BotMood.Idle, size = 31.dp)
@@ -378,7 +381,7 @@ internal fun LineField(value: String, onChange: (String) -> Unit, hint: String, 
         modifier = modifier.semantics { contentDescription = label },
         decorationBox = { inner ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(hint, style = style, color = paper(.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (value.isEmpty()) Text(hint, style = style, color = paper(.55f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 inner()
             }
         },

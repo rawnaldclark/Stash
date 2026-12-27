@@ -17,12 +17,16 @@ import com.stash.core.data.prefs.StashBotPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.supporter.OpusPass
 import com.stash.core.data.supporter.SupporterRepository
+import com.stash.core.model.MusicSource
+import com.stash.core.model.Playlist
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -66,6 +70,7 @@ class BotSessionTest {
         coEvery { spares(any(), any(), any()) } returns listOf(spareOne, spareTwo)
     }
     private val store = mutableListOf<SavedPlaylist>()
+    private val playlists = MutableStateFlow<List<Playlist>>(emptyList())
     private val swaps = mockk<SwapSongs> { coEvery { own(any(), any(), any(), any()) } returns mine("Fade Into You", 2) }
     private val midnight = Opening("What I play after midnight", null, listOf(WireSong("Roads", "Portishead", fromLibrary = true, trackId = 9)))
 
@@ -79,7 +84,7 @@ class BotSessionTest {
         supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns OpusPass.None },
         artistImages = mockk<ArtistImageDao> { every { observeAll() } returns flowOf(emptyList()) },
         music = mockk<MusicRepository> {
-            every { getAllPlaylists() } returns flowOf(emptyList())
+            every { getAllPlaylists() } returns playlists
             every { getTracksByPlaylist(any()) } returns flowOf(emptyList())
             coEvery { getPlaylistWithTracks(any()) } returns null
         },
@@ -153,6 +158,71 @@ class BotSessionTest {
         assertThat(taken.single().map { it.title }).containsExactly("Lullaby")
         assertThat(page.state.value.version!!.marks).containsExactly(spareTwo.key)
         assertThat(page.state.value.version!!.name).isEqualTo("Low Lamps")
+    }
+
+    @Test fun `a change that can't go out leaves its words on the line, to ask again`() = runBlocking<Unit> {
+        coEvery { made.change(any(), any(), any(), any(), any(), any()) } returns Answer.Unreachable
+        val page = page().madeOne()
+        page.setDraft("slower, and no drums")
+        page.change(page.state.value.draft)
+        page.until { it.message != null }
+        assertThat(page.state.value.stage).isEqualTo(Stage.Result)
+        assertThat(page.state.value.changing).isFalse()
+        assertThat(page.state.value.draft).isEqualTo("slower, and no drums")
+
+        // Back online, it is made, and the line is empty again.
+        coEvery { made.change(any(), any(), any(), any(), any(), any()) } returns Answer.Ok(Version("Other", "Done", listOf(halah, spareTwo), null))
+        page.change(page.state.value.draft)
+        page.until { it.at == 1 && it.saved }
+        assertThat(page.state.value.draft).isEmpty()
+    }
+
+    @Test fun `one of the four changes leaves what is typed on the line alone`() = runBlocking<Unit> {
+        coEvery { made.change(any(), any(), any(), any(), any(), any()) } returns Answer.Unreachable
+        val page = page().madeOne()
+        page.setDraft("more piano")
+        page.change("Longer")
+        page.until { it.message != null }
+        assertThat(page.state.value.draft).isEqualTo("more piano")
+    }
+
+    @Test fun `a change that is stopped gives its words back too`() = runBlocking<Unit> {
+        coEvery { made.change(any(), any(), any(), any(), any(), any()) } coAnswers { awaitCancellation() }
+        val page = page().madeOne()
+        page.setDraft("more piano")
+        page.change(page.state.value.draft)
+        page.until { it.stage == Stage.Building }
+        assertThat(page.state.value.draft).isEmpty()
+        page.backToAsk()
+        page.until { it.stage == Stage.Result }
+        assertThat(page.state.value.draft).isEqualTo("more piano")
+    }
+
+    @Test fun `renamed in the Library, a page that is already open has the new name, and a change keeps it`() = runBlocking<Unit> {
+        val page = page().madeOne()
+        assertThat(page.state.value.version!!.name).isEqualTo("Low Lamps")
+        playlists.value = listOf(Playlist(id = 1, name = "Rainy Sunday", source = MusicSource.BOTH), Playlist(id = 2, name = "Another", source = MusicSource.BOTH))
+        page.until { it.version?.name == "Rainy Sunday" }
+        page.change("dreamier")
+        page.until { it.at == 1 && it.saved }
+        assertThat(page.state.value.version!!.name).isEqualTo("Rainy Sunday")
+    }
+
+    @Test fun `a song swapped in stands on the row of the one it took the place of`() = runBlocking<Unit> {
+        val page = page().madeOne()
+        val rows = page.state.value.rowKeys
+        page.swap(lullaby)
+        page.until { it.at == 1 && it.saved }
+        assertThat(page.shown()).containsExactly("Halah", "Words").inOrder()
+        assertThat(page.state.value.rowKeys).isEqualTo(rows)
+        page.swap(spareOne)
+        page.until { it.at == 2 && it.saved }
+        assertThat(page.state.value.rowKeys).isEqualTo(rows)
+    }
+
+    @Test fun `no two rows have one key, also when the first song is back beside the one that took its place`() {
+        val state = MadeForYouUiState(versions = listOf(Version("Low Lamps", "", listOf(spareOne, lullaby, spareTwo), null)), rows = mapOf(spareOne.key to lullaby.key, spareTwo.key to lullaby.key))
+        assertThat(state.rowKeys.toSet()).hasSize(3)
     }
 
     @Test fun `artists left out go with the request, and are kept with the playlist and its spare songs`() = runBlocking<Unit> {

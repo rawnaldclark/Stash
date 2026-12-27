@@ -328,7 +328,7 @@ class MadeForYouTest {
 
         server.enqueue(plan)
         server.enqueue(answer(song("Song 1", false), song("Song 2", false)))
-        val v = (maker(MadeForYou.ENOUGH_CANDIDATES).make("the summary of listening, long enough", brief) { live += it } as Answer.Ok).value
+        val v = (maker(MadeForYou.ENOUGH_CANDIDATES).make("the summary of listening, long enough", brief.copy(count = 2)) { live += it } as Answer.Ok).value
 
         assertThat(v.picks.map { it.title }).containsExactly("Song 1", "Song 2").inOrder()
         assertThat(asked).containsExactly(listOf("Low", "Grouper"))
@@ -365,7 +365,7 @@ class MadeForYouTest {
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"idea":"The quiet end.","artists":["Low","Grouper"]}"""))
         server.enqueue(answer("""{"title":"Song 1","artist":"Low","from_library":false,"why":""}""", """{"title":"Song 2","artist":"Low","from_library":false,"why":""}"""))
         val maker = choosing(found)
-        val v = (maker.make("the summary of listening, long enough", brief) as Answer.Ok).value
+        val v = (maker.make("the summary of listening, long enough", brief.copy(count = 2)) as Answer.Ok).value
         assertThat(v.pool.map { it.title }).doesNotContain("Song 1")
         assertThat(v.pool).hasSize(found.size - 2)
 
@@ -376,6 +376,23 @@ class MadeForYouTest {
         assertThat(spares.map { it.artist }.take(2)).containsExactly("Grouper", "Low").inOrder() // none by Grouper is in it yet
         assertThat(spares.map { it.title }).containsNoneOf("Song 0", "Song 1", "Song 2", "Nope")
         assertThat(maker.spares(v, emptyList(), avoid = listOf("low")).map { it.artist }.toSet()).containsExactly("Grouper")
+    }
+
+    @Test fun `a song or two short, it is filled up from the songs it was chosen from, and nothing more is asked`() = runBlocking<Unit> {
+        val found = List(MadeForYou.ENOUGH_CANDIDATES) { WireSong("Song $it", if (it % 4 == 0) "Grouper" else "Low") }
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"idea":"The quiet end.","artists":["Low","Grouper"]}"""))
+        fun low(n: Int, artist: String = "Low") = """{"title":"Song $n","artist":"$artist","from_library":false,"why":""}"""
+        // Four were asked for. One of them is by the artist left out, so three are left.
+        server.enqueue(answer(low(1), low(2), low(3), low(90, artist = "Bicep")))
+        val live = java.util.Collections.synchronizedList(mutableListOf<Live>())
+        val v = (choosing(found).make("the summary of listening, long enough", brief) { live += it } as Answer.Ok).value
+        assertThat(v.picks).hasSize(4)
+        assertThat(v.picks.take(3).map { it.title }).containsExactly("Song 1", "Song 2", "Song 3").inOrder()
+        assertThat(v.picks.last().artist).isEqualTo("Grouper") // the artist it has least of
+        assertThat(v.picks.last().why).isNotEmpty()
+        assertThat(v.pool.map { it.title }).doesNotContain(v.picks.last().title)
+        assertThat(live.filterIsInstance<Live.Landed>().last().pick).isEqualTo(v.picks.last()) // its groove is cut too
+        assertThat(server.requestCount).isEqualTo(2) // the plan and the playlist
     }
 
     @Test fun `with no songs kept to swap in, those of its new songs' artists are looked up`() = runBlocking<Unit> {

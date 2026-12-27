@@ -16,12 +16,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -46,7 +47,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -82,6 +82,8 @@ import com.stash.feature.library.record.Chip
 import com.stash.feature.library.record.Dusk
 import com.stash.feature.library.record.IconBtn
 import com.stash.feature.library.record.Ink
+import com.stash.feature.library.record.KeyboardMakesRoom
+import com.stash.feature.library.record.LARGE_TEXT
 import com.stash.feature.library.record.LeaveOutSheet
 import com.stash.feature.library.record.OnStage
 import com.stash.feature.library.record.Paper
@@ -92,6 +94,7 @@ import com.stash.feature.library.record.Veil
 import com.stash.feature.library.record.Wash
 import com.stash.feature.library.record.placeFor
 import com.stash.feature.library.record.small
+import com.stash.feature.library.record.textScale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -138,6 +141,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
 /** The record and what is under it, for whichever stage it is. */
 @Composable
 internal fun BotPage(state: MadeForYouUiState, actions: BotActions, pacer: Pacer, onBack: () -> Unit, onOpenHome: () -> Unit) {
+    KeyboardMakesRoom()
     val stage = state.stage
     val story = remember(pacer) { MakingStage() }
     var leavingOut by rememberSaveable { mutableStateOf(false) }
@@ -169,11 +173,12 @@ internal fun BotPage(state: MadeForYouUiState, actions: BotActions, pacer: Pacer
         Box(Modifier.fillMaxSize().imePadding()) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val width = maxWidth
+                val text = textScale().coerceAtLeast(1f)
                 val place = when (stage) {
-                    Stage.Loading, Stage.Ask -> placeFor(width, maxHeight, askNeed(state))
-                    Stage.Offer -> placeFor(width, maxHeight, 500.dp)
+                    Stage.Loading, Stage.Ask -> placeFor(width, maxHeight, askNeed(state, text))
+                    Stage.Offer -> placeFor(width, maxHeight, 500.dp * text)
                     Stage.TurnOn -> placeFor(width, maxHeight, 640.dp, least = 142.dp)
-                    Stage.Building -> placeFor(width, maxHeight, if (story.docked) 500.dp else 330.dp)
+                    Stage.Building -> placeFor(width, maxHeight, (if (story.docked) 500.dp else 330.dp) * text)
                     Stage.Result -> sleevedPlace(width, maxHeight)
                 }
                 val scroll = rememberScrollState()
@@ -239,7 +244,7 @@ private val Balance.lit: Float get() = when (this) { Balance.Mine -> 1f; Balance
 @Composable
 private fun TopBar(state: MadeForYouUiState, actions: BotActions, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 12.dp, top = 6.dp).height(48.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 12.dp, top = 6.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         IconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
@@ -247,12 +252,12 @@ private fun TopBar(state: MadeForYouUiState, actions: BotActions, onBack: () -> 
         if (state.stage == Stage.Building && !state.making.ready) Chip("Stop", over = true, onClick = actions::backToAsk)
         // On the ask it stands on the button itself.
         state.allowance?.takeIf { state.stage == Stage.Result }?.let { a ->
-            Box(Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(Smoke).padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.heightIn(min = 36.dp).clip(CircleShape).background(Smoke).padding(horizontal = 13.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
                 Text(leftWords(a), style = small().copy(fontSize = 13.sp), color = Paper, maxLines = 1)
             }
         }
         // A supporter this phone doesn't know yet signs in here, in sight on every phone.
-        if (state.free && state.stage == Stage.Ask) Chip(if (LocalConfiguration.current.screenWidthDp < 390) "Sign in" else "Supporter sign-in", over = true, onClick = actions::signInAsSupporter)
+        if (state.free && state.stage == Stage.Ask) Chip(if (LocalConfiguration.current.screenWidthDp < 390 || textScale() >= LARGE_TEXT) "Sign in" else "Supporter sign-in", over = true, onClick = actions::signInAsSupporter)
         if (state.stage == Stage.Result && (state.saved || state.saving) && !state.changing) IconBtn(Icons.Filled.Delete, "Delete this playlist", onClick = actions::askDelete)
     }
 }

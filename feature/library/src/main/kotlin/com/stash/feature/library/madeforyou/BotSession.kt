@@ -219,6 +219,7 @@ class BotSession(
         }
         scope.launch { attempt { openings?.read() }?.let { all -> _state.update { it.copy(openings = all) } } }
         scope.launch { followPlaylist() }
+        scope.launch { followName() }
     }
 
     /**
@@ -282,8 +283,16 @@ class BotSession(
         val tracks = playlist?.tracks.orEmpty()
         val saved = savedPlaylists.get(id) ?: SavedPlaylist(playlistId = id, name = playlist?.name.orEmpty()).takeIf { tracks.isNotEmpty() } ?: return null
         inLibrary = playlist?.let { tracks.mapTo(HashSet()) { it.id } }
-        return saved.withSongsOf(tracks)
+        // Its name is the library's too: renamed there, or on another device, it is that here.
+        return saved.copy(name = playlist?.name?.takeIf { it.isNotBlank() } ?: saved.name).withSongsOf(tracks)
     }
+
+    /** The shown playlist goes by the library's name for it: renamed there, or on another device, it is that on an open page at once. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun followName() = shown
+        .flatMapLatest { id -> if (id == null) emptyFlow() else music.getAllPlaylists().map { all -> all.firstOrNull { it.id == id }?.name.orEmpty() }.distinctUntilChanged() }
+        .catch { /* The library can't be followed: the name is right the next time the page opens. */ }
+        .collect { name -> if (name.isNotBlank()) _state.update { s -> if (s.versions.all { it.name == name }) s else s.copy(versions = s.versions.map { it.copy(name = name) }) } }
 
     /** A song put into the shown playlist from elsewhere shows on this page at once; during a change, when that is done. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -470,6 +479,12 @@ class BotSession(
         return AroundList(name, songs).takeIf { songs.isNotEmpty() }
     }
 
+    /** The change being made, in the words typed for it; empty when it is one of the chips. */
+    private var typedAsk = ""
+
+    /** The state with those words back on the line, unless something else was typed there since. */
+    private fun MadeForYouUiState.wordsBack() = if (draft.isBlank() && typedAsk.isNotEmpty()) copy(draft = typedAsk) else this
+
     /**
      * Asks for [text] to be done to the shown version; later versions are dropped, as with an undo history. It is
      * made on the making screen, as a first playlist is: the thinking, and the playlist filling again.
@@ -480,7 +495,9 @@ class BotSession(
         val ask = text.trim()
         if (s.version == null || ask.isEmpty() || s.changing || work?.isActive == true || !free()) return
         pacer = null
-        _state.update { it.copy(changing = true, draft = "", message = null) }
+        // One typed on the line leaves it, and is back there if it can't be made; one of the four chips leaves the line as it is.
+        typedAsk = ask.takeIf { s.draft.trim() == ask }.orEmpty()
+        _state.update { it.copy(changing = true, draft = if (typedAsk.isEmpty()) it.draft else "", message = null) }
         work = scope.launch {
             keeping?.join()
             library.withLock { takeIn() }
@@ -494,7 +511,7 @@ class BotSession(
                     val before = current.picks.mapTo(HashSet()) { it.key }
                     // The playlist keeps the name it was given first; a change to its songs is not a new playlist.
                     val v = answer.value.let {
-                        it.copy(marks = it.picks.map { p -> p.key }.filterTo(HashSet()) { k -> k !in before }, name = current.name, note = it.note.ifBlank { current.note }, free = s.free, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase))
+                        it.copy(marks = it.picks.map { p -> p.key }.filterTo(HashSet()) { k -> k !in before }, name = _state.value.version?.name ?: current.name, note = it.note.ifBlank { current.note }, free = s.free, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase))
                     }
                     // As with a first playlist the screen stays, and the playlist opens when the listener does.
                     _state.update {
@@ -518,7 +535,7 @@ class BotSession(
     }
 
     private fun explain(answer: Answer<*>, back: Stage) = _state.update {
-        val base = it.copy(changing = false, stage = back)
+        val base = it.copy(changing = false, stage = back).let { s -> if (back == Stage.Result) s.wordsBack() else s }
         // What was asked for a playlist is offered or explained in front of that playlist, and back returns to it.
         val from = back.takeIf { b -> b == Stage.Result }
         when (answer) {
@@ -577,7 +594,7 @@ class BotSession(
             removed = removed + pick
             _state.update { st ->
                 val swapped = v.copy(picks = v.picks.toMutableList().also { it[at] = next }, did = "${next.title} took the place of ${pick.title}.", marks = setOf(next.key))
-                st.copy(swapping = null, versions = st.versions.take(st.at + 1) + swapped, at = st.at + 1, saved = false)
+                st.copy(swapping = null, versions = st.versions.take(st.at + 1) + swapped, at = st.at + 1, saved = false, rows = st.rows + (next.key to (st.rows[pick.key] ?: pick.key)))
             }
             keep()
         }
@@ -745,7 +762,7 @@ class BotSession(
             watch?.ended(this)
         }
         _state.update {
-            if (it.stage == Stage.Building && it.making.change && it.version != null) it.copy(stage = Stage.Result, changing = false)
+            if (it.stage == Stage.Building && it.making.change && it.version != null) it.copy(stage = Stage.Result, changing = false).wordsBack()
             else it.copy(stage = Stage.Ask, changing = false)
         }
     }

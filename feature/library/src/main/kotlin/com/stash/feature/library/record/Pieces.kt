@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -73,6 +74,13 @@ internal fun question(size: Int = 34): TextStyle =
 @Composable
 internal fun small(): TextStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp)
 
+/** How large the phone's text is set: 1 is the usual size, 2 the largest. */
+@Composable
+internal fun textScale(): Float = LocalDensity.current.fontScale
+
+/** From this size on, what stands side by side goes under each other, so that no word is cut off. */
+internal const val LARGE_TEXT = 1.3f
+
 /** The one white button at the bottom, with what it will do under its name. */
 @Composable
 internal fun Cta(label: String, enabled: Boolean = true, busy: Boolean = false, sub: String? = null, onClick: () -> Unit) {
@@ -83,8 +91,8 @@ internal fun Cta(label: String, enabled: Boolean = true, busy: Boolean = false, 
     ) {
         if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Ink, strokeWidth = 2.dp)
         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 22.sp), color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp), color = Ink.copy(alpha = .72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 22.sp), color = Ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp), color = Ink.copy(alpha = .72f), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -92,13 +100,13 @@ internal fun Cta(label: String, enabled: Boolean = true, busy: Boolean = false, 
 /** A line of its own weight over a question or a name: whose screen it is, or how far along. */
 @Composable
 internal fun Kick(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.sp), color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+    Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.sp), color = Soft, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
 @Composable
 internal fun TextLink(label: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, style = MaterialTheme.typography.titleSmall, color = paper(0.86f))
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.titleSmall, color = paper(0.86f), textAlign = TextAlign.Center)
     }
 }
 
@@ -115,7 +123,7 @@ internal fun Chip(text: String, modifier: Modifier = Modifier, open: Boolean = f
     // The touch area is 48 dp whatever the chip looks like.
     Box(modifier.heightIn(min = 48.dp).clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick).semantics { selected = open }, contentAlignment = Alignment.Center) {
         Box(
-            Modifier.height(height).clip(RoundedCornerShape(height / 2)).background(if (open) Paper else if (over) Smoke else if (quiet) paper(.10f) else paper(.14f)).padding(horizontal = 16.dp),
+            Modifier.heightIn(min = height).clip(CircleShape).background(if (open) Paper else if (over) Smoke else if (quiet) paper(.10f) else paper(.14f)).padding(horizontal = 16.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -136,16 +144,21 @@ internal fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints
 /** One of a few answers, the picked one white. */
 @Composable
 internal fun Segments(labels: List<String>, picked: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).background(paper(0.10f)).padding(3.dp)) {
-        labels.forEachIndexed { i, label ->
-            val on = i == picked
-            Box(
-                Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) Paper else Color.Transparent)
-                    .clickable(role = Role.RadioButton) { onPick(i) }.semantics { selected = on },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.sp), color = if (on) Ink else Soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+    val box = modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).background(paper(0.10f)).padding(3.dp)
+    if (textScale() < LARGE_TEXT) Row(box) { Segment(labels, picked, onPick, Modifier.weight(1f)) }
+    else Column(box) { Segment(labels, picked, onPick, Modifier.fillMaxWidth()) }
+}
+
+@Composable
+private fun Segment(labels: List<String>, picked: Int, onPick: (Int) -> Unit, modifier: Modifier) {
+    labels.forEachIndexed { i, label ->
+        val on = i == picked
+        Box(
+            modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) Paper else Color.Transparent)
+                .clickable(role = Role.RadioButton) { onPick(i) }.semantics { selected = on },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.sp), color = if (on) Ink else Soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -153,14 +166,20 @@ internal fun Segments(labels: List<String>, picked: Int, onPick: (Int) -> Unit, 
 /** How many songs: a round − and + with the number between them. */
 @Composable
 internal fun Length(songs: Int, onFewer: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Length", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = Soft, modifier = Modifier.weight(1f))
-        Stepper(Icons.Filled.Remove, "Fewer songs", onStep = onFewer)
-        Text(
-            "$songs songs", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp), color = Paper,
-            textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(104.dp),
-        )
-        Stepper(Icons.Filled.Add, "More songs", onStep = onMore)
+    @Composable fun Name(at: Modifier) = Text("Length", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = Soft, modifier = at)
+    val large = textScale() >= LARGE_TEXT
+    Column(modifier.fillMaxWidth()) {
+        if (large) Name(Modifier)
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!large) Name(Modifier.weight(1f))
+            Stepper(Icons.Filled.Remove, "Fewer songs", onStep = onFewer)
+            // As wide for 9 songs as for 100, so the buttons stay where they are.
+            Text(
+                "$songs songs", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp), color = Paper,
+                textAlign = TextAlign.Center, maxLines = 1, modifier = if (large) Modifier.weight(1f) else Modifier.width(104.dp * textScale()),
+            )
+            Stepper(Icons.Filled.Add, "More songs", onStep = onMore)
+        }
     }
 }
 
