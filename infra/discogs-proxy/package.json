@@ -1,0 +1,19 @@
+{
+  "name": "stash-discogs",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker that asks Discogs for back covers and inside pages with a key the app never sees, and shares each answer between listeners.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail",
+    "test": "node --no-warnings --test test/*.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.149.0"
+  }
+}

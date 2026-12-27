@@ -141,6 +141,15 @@ val playlistsDebugBaseUrl: String =
     (localProperties.getProperty("playlists.baseUrl") ?: System.getenv("STASH_PLAYLISTS_BASE_URL")).orEmpty().trim().trimEnd('/')
         .ifEmpty { playlistsReleaseBaseUrl }
 
+// Back covers from Discogs: the Worker in infra/discogs-proxy, which holds the key Discogs asks for since December 1, 2026.
+// "" until that server is live: the app then leaves Discogs alone and shows what the Cover Art Archive has. Once it is
+// deployed, this is "https://covers.stashfm.app/discogs". `discogs.serverUrl` in local.properties (or DISCOGS_SERVER_URL
+// in the environment) points a build at another one.
+val discogsServerDefault = ""
+val discogsServerUrl: String =
+    (localProperties.getProperty("discogs.serverUrl") ?: System.getenv("DISCOGS_SERVER_URL")).orEmpty().trim()
+        .ifEmpty { discogsServerDefault }
+
 /**
  * The debug build's network security config: the main one (no cleartext anywhere), plus cleartext for exactly the
  * host of `sync.baseUrl` when that is an http:// address (a Worker under `wrangler dev` on this PC).
@@ -205,6 +214,7 @@ android {
         buildConfigField("String", "LASTFM_API_SECRET", "\"$lastFmApiSecret\"")
         buildConfigField("String", "LASTFM_EXTRA_API_KEYS", "\"$lastFmExtraApiKeys\"")
         buildConfigField("String", "LASTFM_PROXY_URL", "\"$lastFmProxyUrl\"")
+        buildConfigField("String", "DISCOGS_SERVER_URL", "\"$discogsServerUrl\"")
         // v0.9.13: TipJarRepository fetches the public supporters JSON from
         // this URL on Home foreground (cache-aware, ~15 min refresh). Edit
         // the JSON and push to update the supporter list without an APK

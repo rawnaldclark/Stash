@@ -185,6 +185,23 @@ class NowPlayingPreference @Inject constructor(@ApplicationContext private val c
         }
     }
 
+    private val discogsRefusedAtKey = longPreferencesKey("discogs_refused_at")
+
+    /** When Discogs last turned Stash away (0: it answers). Not a setting: the back cover lookup's own note. */
+    val discogsRefusedAt = context.nowPlayingDataStore.data.map { it[discogsRefusedAtKey] ?: 0L }
+
+    suspend fun discogsRefused(at: Long) {
+        context.nowPlayingDataStore.edit { it[discogsRefusedAtKey] = at }
+    }
+
+    /** Discogs answers again: the albums looked up without it are asked again, as when it is turned on. */
+    suspend fun discogsAnswered(at: Long) {
+        context.nowPlayingDataStore.edit {
+            it.remove(discogsRefusedAtKey)
+            it[discogsArtOnSinceKey] = at
+        }
+    }
+
     private val fullArtZoomKey = floatPreferencesKey("full_art_zoom")
 
     /**
