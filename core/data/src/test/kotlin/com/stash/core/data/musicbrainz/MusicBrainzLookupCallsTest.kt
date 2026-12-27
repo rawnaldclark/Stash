@@ -62,6 +62,12 @@ class MusicBrainzLookupCallsTest {
         client.browseReleases("rg")
         // 2 + 4 + 6 + 8 s, and up to a second more each.
         assertThat(testScheduler.currentTime - began).isIn(com.google.common.collect.Range.closed(20_000L, 24_000L))
+
+        // A mix, which someone waits on, waits 2 + 2 s, as it always did.
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
+        val mix = testScheduler.currentTime
+        client.searchRecordings("tag:shoegaze")
+        assertThat(testScheduler.currentTime - mix).isEqualTo(4_000L)
     }
 
     @Test fun `a gateway with no server free is a busy server`() = runTest {

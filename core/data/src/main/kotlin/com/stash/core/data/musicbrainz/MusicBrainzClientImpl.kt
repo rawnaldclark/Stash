@@ -115,10 +115,10 @@ class MusicBrainzClientImpl @Inject constructor(
      *
      * - A busy server ([BUSY]: over its rate limit, for this address or for everyone's calls
      *   together) is asked again. MusicBrainz's own advice while its servers are overloaded (its
-     *   forum, 2026-12-07) is to ask again, at least a second apart, until the answer comes. The
-     *   wait grows ([busyWaitMs]). A [patient] call, for an album's back cover, looked up in the
-     *   background, has [PATIENT_TRIES] tries; one for a mix or an artist's family, which someone
-     *   waits on, [QUICK_TRIES].
+     *   forum, 2026-12-07) is to ask again, at least a second apart, until the answer comes. A
+     *   [patient] call, for an album's back cover, looked up in the background, has [PATIENT_TRIES]
+     *   tries, each wait longer ([busyWaitMs]); one for a mix or an artist's family, which someone
+     *   waits on, [QUICK_TRIES], [busyRetryMs] apart.
      * - A patient call that times out is made once more: a search that hangs often answers the next
      *   time (2026-11-30). Not more, since each costs [LOOKUP_TIMEOUT_SECONDS]. No connection at
      *   all (offline) fails at once.
@@ -147,13 +147,13 @@ class MusicBrainzClientImpl @Inject constructor(
             } catch (e: Exception) {
                 return null
             }
-            if (attempt < tries) delay(busyWaitMs(attempt))
+            if (attempt < tries) delay(if (patient) busyWaitMs(attempt) else busyRetryMs)
         }
         return null
     }
 
     /**
-     * The wait after the [attempt]th busy answer: [busyRetryMs] longer each time, plus up to half of
+     * A patient call's wait after the [attempt]th busy answer: [busyRetryMs] longer each time, plus up to half of
      * it at random, so the phones a spike turned away don't all come back at the same moment.
      */
     private fun busyWaitMs(attempt: Int): Long = busyRetryMs * attempt + Random.nextLong(busyRetryMs / 2 + 1)
@@ -185,13 +185,13 @@ class MusicBrainzClientImpl @Inject constructor(
         private const val CALL_TIMEOUT_SECONDS = 5L
         private const val LOOKUP_TIMEOUT_SECONDS = 15L
 
-        /** Tries at a busy server when someone waits: up to 8 s between them all. */
+        /** Tries at a busy server when someone waits: 4 s between them all. */
         const val QUICK_TRIES = 3
 
         /** And in the background: up to 24 s. */
         const val PATIENT_TRIES = 5
 
-        /** The wait before asking a busy server again, times the try: 2 s, 4 s, 6 s, 8 s. */
+        /** The wait before asking a busy server again; times the try for a patient call: 2 s, 4 s, 6 s, 8 s. */
         const val BUSY_RETRY_MS = 2_000L
 
         /** Times a patient call that timed out is made again. */
