@@ -386,7 +386,7 @@ fun StashScaffold(
     // them all. On the air, the player opens on the session. A code someone types opens the same Join page as its link.
     com.stash.feature.nowplaying.session.GoLiveHost(
         onOpened = { playerSheet.expand() },
-        onJoin = { code -> playerSheet.collapse(); navController.navigate(ListenJoinRoute(code)) },
+        onJoin = { code -> playerSheet.collapse(); navController.navigate(ListenJoinRoute(code, typed = true)) },
     ) {
     // The Sound sheet (the equalizer), once for the app: Now Playing and Settings open it, over whatever shows.
     com.stash.feature.settings.equalizer.SoundSheetHost {

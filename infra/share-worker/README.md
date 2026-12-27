@@ -26,6 +26,8 @@ npx wrangler deploy
 
 The first deploy after adding Listen Together applies the `v1` Durable Object migration (`new_sqlite_classes = ["ListenRoom"]`). Migrations are one-way: never rename or delete `ListenRoom` without a new migration tag. Guest adds (2026-11-04) need no migration: the class is the same and a room's state is one JSON value, which the new code reads with defaults for the fields it adds. Rolling back to the previous version is safe too: it ignores those fields, and rooms keep `accepted` in the form it reads.
 
+Private sessions (2026-12-26) need no migration either, and nothing new is stored. A deploy closes every open socket, public and private: the apps come back to the room by themselves in a moment, so pick a time when `GET /v1/community/live` is empty. `node scripts/check-rooms.mjs https://stashfm.app` then says what a private session does with a face, an emoji and a phrase: v4, `k:bear` in the new app and a heart in the released one. After a rollback it says v2, and the app offers the six emoji again.
+
 The first deploy with Community needs its database, schema and salt first. Commit the `database_id` you paste: like `SHARE_KV`'s id, it isn't a secret. The salt is generated, not typed, so nobody can guess it; changing it later resets the per-network caps. Check that a shared-mix link answers the same before and after the deploy.
 
 ```bash

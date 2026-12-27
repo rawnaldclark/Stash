@@ -40,6 +40,7 @@ import com.stash.core.model.listen.RoomMember
 import com.stash.core.ui.components.personColor
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
+import com.stash.feature.nowplaying.listen.asLetters
 import com.stash.feature.nowplaying.listen.initials
 
 /** Dark ink on a person's colour, as every face in a room. */
@@ -116,8 +117,8 @@ internal fun CrowdBand(
                             stringResource(R.string.room_more, crowd.more),
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            lineHeight = 13.sp,
+                            fontSize = 11.dp.asLetters(),
+                            lineHeight = 13.dp.asLetters(),
                             maxLines = 1,
                         )
                     }
@@ -167,13 +168,13 @@ internal fun Face(member: RoomMember, size: Dp, ring: Color, modifier: Modifier 
             Modifier.matchParentSize().border(2.dp, ring, CircleShape).padding(2.dp).clip(CircleShape).background(personColor(member.id)),
             contentAlignment = Alignment.Center,
         ) {
-            val letter = (size.value * 0.36f).sp
+            val letter = size * 0.36f
             Text(
                 initials(member.name),
                 color = FaceInk,
                 fontWeight = FontWeight.Bold,
-                fontSize = letter,
-                lineHeight = letter * 1.2f,
+                fontSize = letter.asLetters(),
+                lineHeight = (letter * 1.2f).asLetters(),
                 maxLines = 1,
                 modifier = Modifier.clearAndSetSemantics { },
             )

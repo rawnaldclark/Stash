@@ -29,8 +29,9 @@ Find them under **Home › Community**, then **All sessions**.
 
 ## Go live
 
-1. Play something and tap **⋮ › Go live**.
-2. Name your station, and add a line about tonight's music if you like.
+1. Play something and tap **⋮ › Start a session**.
+2. Choose **Public**, then **Go live**.
+3. Name your station, and add a line about tonight's music if you like.
 
 Going live shares each song you play, your station's name and your own chosen name with anyone who tunes in.
 
@@ -46,9 +47,9 @@ As the host you can:
 
 On your station's page, under **Go live on its own**, choose **On a schedule** or **Always**. Your station then goes on the air when you play music in those hours. A notification tells you so, with a button to end it.
 
-## I don't see "Go live"
+## I can't choose Public
 
-Turn on Community first, and switch to **Online**. In a private Listen Together session, end that first.
+Turn on Community first, and switch to **Online**. If you're in a private session, end that first.
 
 ## My station disappeared
 

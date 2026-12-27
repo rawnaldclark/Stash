@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stash.core.media.listen.ListenTogetherState
@@ -77,6 +79,10 @@ internal fun ListenTogetherState.InRoom.nameOf(id: String): String? = members.fi
 internal val HOST_RING = Color(0xFFFBBF24)
 private val FACE_INK = Color(0xFF0D0D18)
 
+/** This as a letter size, for letters in a circle of a fixed size: the phone's text size would push them out of it. */
+@Composable
+internal fun Dp.asLetters(): TextUnit = with(LocalDensity.current) { toSp() }
+
 @Composable
 fun PersonAvatar(memberId: String, name: String?, size: Dp, modifier: Modifier = Modifier, isHost: Boolean = false) {
     Box(
@@ -87,7 +93,15 @@ fun PersonAvatar(memberId: String, name: String?, size: Dp, modifier: Modifier =
             .border(2.dp, if (isHost) HOST_RING else StashTheme.extendedColors.elevatedSurface, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(initials(name), color = FACE_INK, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.4f).sp)
+        val letter = size * 0.4f
+        Text(
+            initials(name),
+            color = FACE_INK,
+            fontWeight = FontWeight.Bold,
+            fontSize = letter.asLetters(),
+            lineHeight = (letter * 1.2f).asLetters(),
+            maxLines = 1,
+        )
     }
 }
 

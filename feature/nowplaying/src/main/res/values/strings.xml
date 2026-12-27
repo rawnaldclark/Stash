@@ -349,6 +349,9 @@
     <string name="start_code_example" translatable="false">R2YH-WS55</string>
     <string name="start_code_wrong">A code is 8 letters and numbers.</string>
     <string name="start_join_go">Join</string>
+    <!-- A typed code that no open session has: a slip in it, or a session that ended (the server can\'t say which) -->
+    <string name="join_no_such_code">No session with that code</string>
+    <string name="join_no_such_code_body">Check the code with your friend. The session may also have ended.</string>
 
     <!-- Inviting someone to a session, private or public -->
     <string name="invite_title">Invite</string>

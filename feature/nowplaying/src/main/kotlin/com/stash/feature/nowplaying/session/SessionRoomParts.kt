@@ -56,6 +56,7 @@ import com.stash.core.model.share.SharedTrack
 import com.stash.core.ui.components.personColor
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
+import com.stash.feature.nowplaying.listen.asLetters
 import com.stash.feature.nowplaying.listen.rememberUpNextState
 import com.stash.feature.nowplaying.listen.upNextItems
 
@@ -169,8 +170,9 @@ internal fun PickChip(pick: Pick, modifier: Modifier = Modifier) {
                     com.stash.feature.nowplaying.listen.initials(pick.name).take(1),
                     color = FaceInk,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
+                    fontSize = 10.dp.asLetters(),
+                    lineHeight = 12.dp.asLetters(),
+                    maxLines = 1,
                 )
             }
             Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)

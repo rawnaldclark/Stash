@@ -10,6 +10,7 @@ import com.stash.core.model.community.CommunityPost
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -54,6 +55,22 @@ class CommunityChartPlayerTest {
         coVerify(exactly = 0) { repo.open("P10") }
         coVerify(exactly = 1) { player.setQueue(songs(0), 0, any()) }
         coVerify(exactly = 9) { player.addToQueue(any<List<Track>>()) }
+    }
+
+    @Test fun `the posts still to come stay out of whatever plays by then, a friend's session or another list`() = runTest {
+        val posts = (0 until 4).map(::post)
+        everyPostOpens(posts)
+        // One more post goes in; then this phone joins a session.
+        every { player.queueReplaced(CommunityListenTracker.CHART_SOURCE) } returnsMany listOf(false, true)
+
+        assertThat(chart.play(posts, shuffle = false) {}).isTrue()
+
+        coVerify(exactly = 1) { player.setQueue(songs(0), 0, any()) }
+        coVerify(exactly = 1) { player.addToQueue(any<List<Track>>()) }
+        coVerify(exactly = 1) { player.addToQueue(songs(1)) }
+        // Nor do they count toward a listen, or get looked up for nothing.
+        verify(exactly = 0) { tracker.chartPost("P2", any()) }
+        coVerify(exactly = 0) { repo.open("P3") }
     }
 
     @Test fun `a post that won't open or has no songs is skipped`() = runTest {
