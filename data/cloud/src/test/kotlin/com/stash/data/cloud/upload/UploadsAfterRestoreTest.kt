@@ -289,6 +289,8 @@ class UploadsAfterRestoreTest {
 
     @Test fun `the queue of the backup's day waits also when nothing was chosen on this phone`() = runTest {
         val before = start(library())
+        // Its own start is over before anyone restores, as on a phone: that is when it writes down which library it began with.
+        before.restore.settle()
         val backup = library()
         val theirs = backup.account("someone else")
         val queued = backup.download("queued").also { backup.upload(it, theirs, CloudUploadState.QUEUED, CloudUploadOrigin.MANUAL) }
