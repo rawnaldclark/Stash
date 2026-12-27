@@ -259,7 +259,9 @@ jobs:
       # Robolectric downloads its Android jars while the tests run, the second one after it has made Conscrypt the JVM's
       # security provider. When that is the JVM's first TLS connection it crashes ("unhandled field class ECFieldF2m")
       # and the module's tests fail. With the jars already in ~/.m2 it opens no connection. One jar per SDK level the
-      # tests use (26, 27, 33, 34), at the versions of Robolectric 4.13: change them together, the cache's key too.
+      # tests use (26, 27, 33, 34), at the versions of Robolectric 4.13 (`-i6`). :core:media runs on a newer Robolectric,
+      # which media3-test-utils-robolectric brings along, and that one asks for `-i7` (26 and 33). Change them together, the
+      # cache's key too; "Robolectric's jars that weren't kept", after the tests, names any that is missing here.
       # Kept from one run to the next: half a gigabyte for every run was more than Maven Central allows on a busy day (it
       # answered 429, Robolectric's own download as well, and a good change showed red).
       - name: Robolectric's Android jars, kept from an earlier run
@@ -267,7 +269,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
-          key: robolectric-4.13-i6-sdk-26-27-33-34
+          key: robolectric-i6-sdk-26-27-33-34-i7-sdk-26-33
+          # The set before :core:media's two: only those are left to download then.
+          restore-keys: robolectric-4.13-i6-sdk-26-27-33-34
 
       # A stalled download is dropped after 15 s and retried. If it can't be done in 5 minutes the tests run anyway and
       # Robolectric fetches the jars itself, as before.
@@ -278,9 +282,11 @@ jobs:
         continue-on-error: true
         run: |
           get() { curl -fsSL --connect-timeout 10 --speed-limit 100000 --speed-time 15 --retry 5 --retry-all-errors "$@"; }
-          for v in 8.0.0_r4-robolectric-r1-i6 8.1.0-robolectric-4611349-i6 13-robolectric-9030017-i6 14-robolectric-10818077-i6; do
+          for v in 8.0.0_r4-robolectric-r1-i6 8.1.0-robolectric-4611349-i6 13-robolectric-9030017-i6 14-robolectric-10818077-i6 \
+                   8.0.0_r4-robolectric-r1-i7 13-robolectric-9030017-i7; do
             dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$v"
             jar="android-all-instrumented-$v.jar"
+            [ -s "$dir/$jar" ] && continue
             url="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$jar"
             mkdir -p "$dir"
             get -o "$RUNNER_TEMP/$jar" "$url"
@@ -294,10 +300,19 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
-          key: robolectric-4.13-i6-sdk-26-27-33-34
+          key: robolectric-i6-sdk-26-27-33-34-i7-sdk-26-33
 
       - name: Run all unit tests
         run: ./gradlew testDebugUnitTest --continue --no-daemon
+
+      # A jar the tests still fetched for themselves is one Maven Central can refuse on the next run (429), and then every
+      # test of its module on Robolectric fails. Robolectric leaves the jar's .pom beside it, the step above doesn't.
+      - name: Robolectric's jars that weren't kept
+        if: always()
+        run: |
+          find "$HOME/.m2/repository/org/robolectric" -name '*.pom' -printf '%f\n' 2>/dev/null | while read -r pom; do
+            echo "::warning::Robolectric downloaded ${pom%.pom} during the tests. Add it to the kept jars in tests.yml."
+          done
 
       - name: Upload test reports
         if: always()

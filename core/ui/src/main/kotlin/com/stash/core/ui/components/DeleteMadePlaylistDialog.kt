@@ -15,18 +15,25 @@ import com.stash.core.ui.R
 
 /**
  * Asks before a playlist Stash Bot made is deleted, from its card on Home or its own page: it can't be brought back, and its
- * shared link goes with it.
+ * shared link goes with it. Home asks the same way before a mix is deleted.
  *
  * @param everywhere It is deleted on all the listener's devices (a Stash account's space), and the question says so.
+ * @param text What stays and what goes.
  */
 @Composable
-fun DeleteMadePlaylistDialog(name: String, everywhere: Boolean, onDelete: () -> Unit, onDismiss: () -> Unit) {
+fun DeleteMadePlaylistDialog(
+    name: String,
+    everywhere: Boolean,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+    text: String = stringResource(R.string.made_playlist_delete_text),
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.made_playlist_delete_title, name)) },
         text = {
             Column {
-                Text(stringResource(R.string.made_playlist_delete_text))
+                Text(text)
                 if (everywhere) {
                     Spacer(Modifier.height(12.dp))
                     Text(stringResource(R.string.made_playlist_delete_everywhere), style = MaterialTheme.typography.bodySmall)
