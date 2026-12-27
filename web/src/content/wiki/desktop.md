@@ -25,6 +25,8 @@ You need macOS 15 or newer and an M1 chip or newer.
 2. Open Stash. Your Mac says it can't check the app. Click **Done**.
 3. Go to **System Settings › Privacy & Security** and click **Open Anyway**.
 
+After an update, your Mac also asks for your login password before Stash opens. That lets the new version read the sign-ins the old one kept. Type it and click **Always Allow**.
+
 ## Install it on Linux
 
 You need a 64-bit Intel or AMD computer.
