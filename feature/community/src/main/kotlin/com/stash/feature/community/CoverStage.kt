@@ -72,12 +72,12 @@ import com.stash.core.ui.util.ArtSizeInterceptor
 /** The cover dissolving into the next. */
 internal const val COVER_DISSOLVE_MS = 1_800
 
-/** How tall a cover stands: about as tall as it's wide, but never past this. */
+/** How tall a cover stands: a little taller than it's wide, but never past this. */
 internal val STAGE_MAX = 440.dp
 
 /** A page of its own gives the cover the status bar's height too. */
 internal fun stageHeight(width: Dp, top: StageTop): Dp =
-    if (top == StageTop.HEADER) (width * 1.04f).coerceAtMost(STAGE_MAX) else (width * 1.14f).coerceAtMost(STAGE_MAX + 40.dp)
+    if (top == StageTop.HEADER) (width * 1.1f).coerceAtMost(STAGE_MAX) else (width * 1.14f).coerceAtMost(STAGE_MAX + 40.dp)
 
 /** A round button on a cover (Back, More): a disc in the page's own colour, so it reads on any cover. */
 @Composable

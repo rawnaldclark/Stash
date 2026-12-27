@@ -181,12 +181,8 @@ private fun StationPage(
             Spacer(Modifier.height(16.dp))
             StationGo(station, live, tuning, roles, onTuneIn, onFollow, onYourStation)
 
-            if (live != null && live.crowd.isNotEmpty()) {
-                Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Faces(live.crowd, size = 30.dp)
-                    Text(res.hereText(live.listeners), style = MaterialTheme.typography.bodyMedium, color = muted)
-                }
-            }
+            // How many are there is said over the sentence.
+            if (live != null && live.crowd.isNotEmpty()) Faces(live.crowd, size = 30.dp, modifier = Modifier.padding(top = 20.dp))
             station.vibe?.takeIf { it.isNotBlank() }?.let { vibe ->
                 Text(
                     stringResource(R.string.sessions_vibe, vibe),

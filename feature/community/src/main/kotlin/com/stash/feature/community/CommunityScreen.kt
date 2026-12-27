@@ -381,7 +381,7 @@ private fun PlayCover(post: CommunityPost, front: FrontRowViewModel.UiState, onP
 /** Play all and Shuffle, beside "This week": a taste of the chart (see [CommunityChartPlayer]). */
 @Composable
 private fun ChartPlay(starting: Boolean, onPlay: (shuffle: Boolean) -> Unit) {
-    val ink = LocalAlbumChrome.current.ink
+    val ink = MaterialTheme.colorScheme.onBackground
     Row(Modifier.padding(end = 10.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (starting) {
             Box(Modifier.size(MinTouch), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), color = ink, strokeWidth = 2.dp) }

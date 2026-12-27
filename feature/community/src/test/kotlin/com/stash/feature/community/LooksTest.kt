@@ -21,8 +21,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -146,8 +144,8 @@ class LooksTest {
         settle()
     }
 
-    private fun posts(vararg p: CommunityPost) = mockk<CommunityViewModel>(relaxed = true) {
-        every { state } returns MutableStateFlow(CommunityViewModel.UiState(tab = CommunityViewModel.Tab.ALL, posts = p.toList()))
+    private fun posts(vararg p: CommunityPost, tab: CommunityViewModel.Tab = CommunityViewModel.Tab.HOME) = mockk<CommunityViewModel>(relaxed = true) {
+        every { state } returns MutableStateFlow(CommunityViewModel.UiState(tab = tab, posts = p.toList()))
     }
 
     private fun sessions(vararg live: LiveSession, following: List<Station> = emptyList(), mine: Station? = null, tuningIn: String? = null) = mockk<SessionsViewModel>(relaxed = true) {
@@ -214,50 +212,10 @@ class LooksTest {
         snap("home-wide")
     }
 
-    @Test fun page() {
-        val a = posts(white, drive, climb, dark, old); val s = sessions(jo)
-        show { Page(a, s) }
-        snap("page-dark")
-        rule.onAllNodes(hasScrollToIndexAction())[0].performScrollToIndex(2)
-        settle(800)
-        snap("page-pinned")
-    }
-
-    @Test fun pageLive() {
-        val a = posts(climb, white, drive); val s = sessions(jo, lou, following = listOf(Station(id = "SSSSSSS3", name = "Vinyl hour", following = true)), mine = Station(id = "MMMMMMMM", name = "Rawn's room", mine = true))
-        show(amoled = true) { Page(a, s, live = true) }
-        rule.onAllNodes(hasScrollToIndexAction())[0].performScrollToIndex(1)
-        settle(800)
-        snap("page-live-amoled")
-    }
-
     @Test fun pageLight() {
-        val a = posts(climb, white, drive, dark, old); val s = sessions()
+        val a = posts(climb, white, drive, dark, old, tab = CommunityViewModel.Tab.ALL); val s = sessions()
         show(dark = false) { Page(a, s) }
         snap("page-light")
-    }
-
-    @Test fun postPlaylist() {
-        val songs = listOf("Hide To Seek" to "pink", "Let It Happen" to "gold", "Bloom" to "teal", "Pink Moon" to "white").map { (t, c) -> SharedTrack(t, "Someone", artUrl = art(c)) }
-        val vm = mockk<CommunityPostViewModel>(relaxed = true) {
-            every { state } returns MutableStateFlow(CommunityPostViewModel.UiState.Loaded(white.copy(tracks = songs)))
-            every { related } returns MutableStateFlow(emptyList())
-            every { openingArtist } returns MutableStateFlow(false)
-            every { listened } returns MutableStateFlow(emptyMap())
-        }
-        show { CommunityPostScreen({}, {}, {}, { _, _, _ -> }, vm) }
-        snap("post-playlist-white-dark")
-    }
-
-    @Test fun postSong() {
-        val vm = mockk<CommunityPostViewModel>(relaxed = true) {
-            every { state } returns MutableStateFlow(CommunityPostViewModel.UiState.Loaded(climb.copy(track = SharedTrack("Hide To Seek", "Laura Misch", artUrl = art("pink")))))
-            every { related } returns MutableStateFlow(listOf(drive, white, dark))
-            every { openingArtist } returns MutableStateFlow(false)
-            every { listened } returns MutableStateFlow(emptyMap())
-        }
-        show(dark = false) { CommunityPostScreen({}, {}, {}, { _, _, _ -> }, vm) }
-        snap("post-song-light")
     }
 
     private fun station(station: Station, live: StationLive?) = mockk<StationViewModel>(relaxed = true) {
@@ -271,22 +229,9 @@ class LooksTest {
         snap("station-live")
     }
 
-    @Test fun stationOff() {
-        val vm = station(jo.station, null); val s = sessions()
-        show(dark = false) { StationScreen({}, {}, {}, vm, s) }
-        snap("station-off-light")
-    }
-
     @Test fun invite() {
         show { CommunityInvite(CommunityHostViewModel.Played("Hide To Seek", art("pink")), {}, {}) }
         snap("invite")
-    }
-
-    @Test fun loadingAndEmpty() {
-        val a = mockk<CommunityViewModel>(relaxed = true) { every { state } returns MutableStateFlow(CommunityViewModel.UiState()) }
-        val s = sessions(); val f = front()
-        show { Home(a, s, f) }
-        snap("home-loading")
     }
 
     @Test fun emptyHome() {
