@@ -818,6 +818,8 @@
     <string name="settings_auto_backup_first_subtitle">The first one is on its way</string>
     <!-- %1$s is when, in the phone's own words: "3 hours ago, 3:12 AM", "Dec 26, 3:12 AM" -->
     <string name="settings_auto_backup_saved_subtitle">Last saved: %1$s</string>
+    <!-- Automatic backups' row in the first minute after one was saved. -->
+    <string name="settings_auto_backup_just_saved_subtitle">Last saved just now</string>
     <string name="settings_auto_backup_folder_gone_subtitle">Stash can\'t open the folder. Pick it again below.</string>
     <string name="settings_auto_backup_not_saved_subtitle">The last one didn\'t save. Check that there\'s space in the folder.</string>
     <string name="settings_auto_backup_folder_title">Backup folder</string>

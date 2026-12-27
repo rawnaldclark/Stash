@@ -60,11 +60,16 @@ internal sealed interface AutoBackupLine {
     data class Saved(val at: Long) : AutoBackupLine
 }
 
-internal fun autoBackupLine(state: AutoBackupState): AutoBackupLine = when {
+internal fun autoBackupLine(state: AutoBackupState, now: Long = System.currentTimeMillis()): AutoBackupLine = when {
     state.every == null -> AutoBackupLine.Words(R.string.settings_auto_backup_off_subtitle)
     state.problem == AutoBackupProblem.FOLDER -> AutoBackupLine.Words(R.string.settings_auto_backup_folder_gone_subtitle)
     state.problem == AutoBackupProblem.NOT_SAVED -> AutoBackupLine.Words(R.string.settings_auto_backup_not_saved_subtitle)
-    else -> state.lastSavedAt?.let { AutoBackupLine.Saved(it) } ?: AutoBackupLine.Words(R.string.settings_auto_backup_first_subtitle)
+    else -> when (val at = state.lastSavedAt) {
+        null -> AutoBackupLine.Words(R.string.settings_auto_backup_first_subtitle)
+        // Android's own words for it are "0 minutes ago".
+        in now - DateUtils.MINUTE_IN_MILLIS + 1..now -> AutoBackupLine.Words(R.string.settings_auto_backup_just_saved_subtitle)
+        else -> AutoBackupLine.Saved(at)
+    }
 }
 
 /**
