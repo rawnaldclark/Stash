@@ -95,7 +95,12 @@ internal fun rememberMadeGrooves(made: MadeMix?): List<Color?>? {
 /** What is said under the mix's name while it fills, and once it is whole. */
 internal fun madeWords(made: MadeMix): String = when {
     made.songs.isEmpty() && made.done -> "Nothing fits all of that yet. Try fewer picks, or other years."
+    made.songs.isEmpty() && made.waits -> "You're offline. Its songs come once you're back online."
     made.songs.isEmpty() -> "Finding its first songs"
+    made.waits -> listOfNotNull(
+        (if (made.songs.size == 1) "1 song" else "${made.songs.size} songs") + if (made.fresh == 0) " from your library" else "",
+        "${made.fresh} new to you".takeIf { made.fresh > 0 }, (if (made.songs.size < made.length) "the rest" else "new ones") + " once you're online",
+    ).joinToString(" · ")
     !made.done -> (made.now?.let { "Playing $it · " }.orEmpty()) + "${made.songs.size} of ${made.size} songs in"
     else -> listOfNotNull(
         // Neither their library nor the search had more that fits: it says so, and the next refresh looks again.
@@ -115,10 +120,10 @@ internal fun MadeMixPage(made: MadeMix, words: Dp, list: LazyListState, actions:
                 Text(made.name, style = question(32), color = Paper, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                 Text(
                     madeWords(made), style = small(), color = Soft, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp).heightIn(min = 20.dp).semantics { if (made.songs.isEmpty() || made.done) liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier.padding(top = 6.dp).heightIn(min = 20.dp).semantics { if (made.songs.isEmpty() || made.done || made.waits) liveRegion = LiveRegionMode.Polite },
                 )
                 if (made.songs.isEmpty()) {
-                    if (made.done) Box(Modifier.padding(top = 22.dp).width(260.dp)) { Cta("Change the picks", onClick = actions::changeMade) }
+                    if (made.done || made.waits) Box(Modifier.padding(top = 22.dp).width(260.dp)) { Cta("Change the picks", onClick = actions::changeMade) }
                 } else {
                     Row(Modifier.padding(top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(pillGap())) {
                         Pill("Shuffle", onClick = actions::shuffleMade)

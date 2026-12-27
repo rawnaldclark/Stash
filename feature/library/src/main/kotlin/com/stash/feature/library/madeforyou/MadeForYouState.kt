@@ -142,6 +142,8 @@ data class MadeForYouUiState(
     val swapping: String? = null,
     /** For a song that took another's place, the row it stands on: the key of the first one there. */
     val rows: Map<String, String> = emptyMap(),
+    /** The key of the song that moved onto the row of one just taken out, with TalkBack on that row's button: its name is said. */
+    val movedUp: String? = null,
     val draft: String = "",
     /** The shown playlist, as it is on screen, is saved in the library. */
     val saved: Boolean = false,
@@ -171,7 +173,8 @@ data class MadeForYouUiState(
 
     /**
      * A key for each row of the shown playlist. A song swapped in keeps the row of the one it took the place of, so the row stays, and
-     * whoever is on it (TalkBack, say) stays there too. No key comes twice, whatever was swapped back and forth.
+     * whoever is on it (TalkBack, say) stays there too; with TalkBack on, the song after one taken out does the same. No key comes
+     * twice, whatever was swapped back and forth.
      */
     val rowKeys: List<String>
         get() {

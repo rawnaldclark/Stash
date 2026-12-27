@@ -1,6 +1,7 @@
 package com.stash.feature.library.mixbuilder
 
 import android.content.Context
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.stash.core.data.db.dao.StashMixRecipeDao
 import com.stash.core.data.repository.MusicRepository
@@ -77,15 +78,13 @@ class MixMaking @Inject constructor(
         _made.value = mix
         following = scope.launch {
             launch {
-                works.finished(mix.recipeId).collectLatest { finished ->
+                works.filling(mix.recipeId).collectLatest { now ->
                     // The last songs are linked a moment after the last work ends; and a new work can start right behind it.
-                    if (finished) {
+                    if (now == Filling.Over) {
                         delay(SETTLED_MS)
                         whole.value = true
-                        _made.update { it?.copy(done = true) }
-                    } else {
-                        _made.update { it?.copy(done = false) }
                     }
+                    _made.update { it?.copy(done = now == Filling.Over, waits = now == Filling.Waiting) }
                 }
             }
             launch {
@@ -120,6 +119,9 @@ class MixMaking @Inject constructor(
         val now = all.associateBy { it.id }
         val before = tracks.mapTo(HashSet()) { it.id }
         val fresh = all.filter { it.id !in before }
+        // A mix made offline is as long as it was asked to be already: what is found for it later takes places in it, and doesn't
+        // make a queue that is playing any longer.
+        val full = before.size >= (_made.value?.length ?: Int.MAX_VALUE)
         tracks = tracks.mapNotNull { now[it.id] } + fresh
         _made.update { m ->
             m?.copy(playlistId = playlistId, songs = tracks.map { MadeSong(it.id, it.title, it.artist, it.cover(), isNew = it.id in found) })
@@ -129,7 +131,7 @@ class MixMaking @Inject constructor(
             if (!asked) {
                 asked = true
                 player.setQueue(tracks, 0, PlaybackSource.Playlist(playlistId, name))
-            } else if (fresh.isNotEmpty() && !letGo && !whole.value && (player.playerState.value.source as? PlaybackSource.Playlist)?.playlistId == playlistId) {
+            } else if (fresh.isNotEmpty() && !letGo && !whole.value && !full && (player.playerState.value.source as? PlaybackSource.Playlist)?.playlistId == playlistId) {
                 player.addToQueue(fresh)
             }
         } catch (e: CancellationException) {
@@ -170,22 +172,37 @@ class MixMaking @Inject constructor(
     }
 }
 
+/** How far Stash is with a mix's songs. */
+enum class Filling {
+    Looking,
+
+    /** It has the songs that could be found without a connection, and looks for the rest once there is one. */
+    Waiting,
+    Over,
+}
+
 /** Whether Stash is still looking for a mix's songs. */
 class MixWorks @Inject constructor(@ApplicationContext private val context: Context) {
 
-    /** True once the three works that fill a mix (its refresh, the search for new songs, their linking) have all ended. */
-    fun finished(recipeId: Long): Flow<Boolean> {
-        val manager = runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return flowOf(false)
-        fun over(name: String): Flow<Boolean?> = manager.getWorkInfosForUniqueWorkFlow(name).map { infos ->
-            if (infos.isEmpty()) null else infos.all { it.state.isFinished }
-        }
+    /** [Filling.Over] once the works that fill a mix (its refresh, the search for new songs, their linking) have all ended. */
+    fun filling(recipeId: Long): Flow<Filling> {
+        val manager = runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return flowOf(Filling.Looking)
+        fun states(name: String): Flow<List<WorkInfo.State>> = manager.getWorkInfosForUniqueWorkFlow(name).map { infos -> infos.map { it.state } }
         return combine(
-            over("${StashMixRefreshWorker.ONE_SHOT_WORK_NAME}_$recipeId"),
-            over(StashDiscoveryWorker.ONE_SHOT_WORK_NAME),
-            over(StashMixRefreshWorker.MATERIALIZE_WORK_NAME),
-        ) { refresh, find, link ->
-            // Its own refresh has to have run; the two others may have nothing to do.
-            refresh == true && find != false && link != false
-        }.distinctUntilChanged()
+            states("${StashMixRefreshWorker.ONE_SHOT_WORK_NAME}_$recipeId"),
+            states(StashMixRefreshWorker.laterWorkName(recipeId)),
+            states(StashDiscoveryWorker.ONE_SHOT_WORK_NAME),
+            states(StashMixRefreshWorker.MATERIALIZE_WORK_NAME),
+        ) { refresh, later, find, link -> fillingOf(refresh, later, find, link) }.distinctUntilChanged()
     }
+}
+
+/** Where a mix stands by its works: its own [refresh], what that left for [later], the search ([find]) and the linking ([link]). */
+internal fun fillingOf(refresh: List<WorkInfo.State>, later: List<WorkInfo.State>, find: List<WorkInfo.State>, link: List<WorkInfo.State>): Filling = when {
+    // Its own refresh has to have run; the others may have nothing to do.
+    refresh.isEmpty() || refresh.any { !it.isFinished } -> Filling.Looking
+    // Only a missing connection holds this one back. The search and the linking wait for the same.
+    WorkInfo.State.ENQUEUED in later -> Filling.Waiting
+    (later + find + link).all { it.isFinished } -> Filling.Over
+    else -> Filling.Looking
 }

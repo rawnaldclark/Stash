@@ -565,11 +565,17 @@ class BotSession(
     }
 
     /** Takes [pick] out of the shown version. No request is made; the next change is told it is gone. */
-    override fun drop(pick: Pick) {
+    override fun drop(pick: Pick, stay: Boolean) {
         removed = removed + pick
         _state.update { s ->
             val v = s.version ?: return@update s
-            s.copy(versions = s.versions.toMutableList().also { it[s.at] = v.copy(picks = v.picks.filter { p -> p.key != pick.key }) }, saved = false)
+            // Without its row TalkBack has nowhere to stand and starts again at the top. The last song leaves it to the one before.
+            val at = v.picks.indexOfFirst { it.key == pick.key }
+            val heir = if (stay && at >= 0) v.picks.getOrNull(at + 1) ?: v.picks.getOrNull(at - 1) else null
+            s.copy(
+                versions = s.versions.toMutableList().also { it[s.at] = v.copy(picks = v.picks.filter { p -> p.key != pick.key }) }, saved = false,
+                rows = if (heir == null) s.rows else s.rows + (heir.key to (s.rows[pick.key] ?: pick.key)), movedUp = heir?.key,
+            )
         }
         keep()
     }

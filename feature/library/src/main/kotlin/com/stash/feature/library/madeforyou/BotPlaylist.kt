@@ -82,6 +82,7 @@ import com.stash.feature.library.record.SongLine
 import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.placeFor
 import com.stash.feature.library.record.question
+import com.stash.feature.library.record.rememberTalkBack
 import com.stash.feature.library.record.small
 import com.stash.feature.library.record.textScale
 
@@ -105,13 +106,14 @@ internal fun sleevedPlace(width: Dp, height: Dp): RecordPlace {
 internal fun PlaylistPane(state: MadeForYouUiState, actions: BotActions, list: LazyListState, width: Dp, words: Dp, onOpenHome: () -> Unit) {
     val version = state.version ?: return
     val rows = state.rowKeys
+    val talkBack = rememberTalkBack()
     // The last song scrolls clear of the bar, however tall large text makes it.
     var bar by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {
         val under = with(LocalDensity.current) { bar.toDp() }.coerceAtLeast(190.dp)
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = under)) {
             item(key = "head") { Head(state, version, actions, width, words, onOpenHome) }
-            itemsIndexed(version.picks, key = { i, _ -> rows[i] }) { _, pick -> SongRow(pick, state, version, actions, Modifier.animateItem()) }
+            itemsIndexed(version.picks, key = { i, _ -> rows[i] }) { _, pick -> SongRow(pick, state, version, actions, talkBack, Modifier.animateItem()) }
         }
         ChangeBar(state, actions, Modifier.align(Alignment.BottomCenter).onSizeChanged { bar = it.height })
     }
@@ -180,7 +182,7 @@ internal fun markedWords(version: Version): String? {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongRow(pick: Pick, state: MadeForYouUiState, version: Version, actions: BotActions, modifier: Modifier) {
+private fun SongRow(pick: Pick, state: MadeForYouUiState, version: Version, actions: BotActions, talkBack: () -> Boolean, modifier: Modifier) {
     SongLine(
         title = pick.title, artist = if (pick.isNew) "${pick.artist} · new to you" else pick.artist, art = pick.art, why = pick.why, marked = pick.key in version.marks,
         modifier = modifier.combinedClickable(onClick = { actions.play(from = pick) }, onLongClickLabel = "More for ${pick.title}", onLongClick = { actions.openMenu(pick) }),
@@ -192,7 +194,8 @@ private fun SongRow(pick: Pick, state: MadeForYouUiState, version: Version, acti
                 Icons.Filled.Loop, if (swapping) "Finding another song for ${pick.title}" else "Swap ${pick.title} for another song",
                 enabled = state.swapping == null, busy = swapping, said = swapping || pick.key in version.marks,
             ) { actions.swap(pick) }
-            RowIcon(Icons.Filled.Close, "Take out ${pick.title}") { actions.drop(pick) }
+            // The same when the song goes: the next one comes to this button, and TalkBack hears which.
+            RowIcon(Icons.Filled.Close, "Take out ${pick.title}", said = state.movedUp == pick.key) { actions.drop(pick, stay = talkBack()) }
         }
     }
 }

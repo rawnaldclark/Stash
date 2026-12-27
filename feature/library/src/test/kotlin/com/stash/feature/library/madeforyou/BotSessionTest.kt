@@ -220,6 +220,25 @@ class BotSessionTest {
         assertThat(page.state.value.rowKeys).isEqualTo(rows)
     }
 
+    @Test fun `with TalkBack on, the song after one taken out moves onto its row, and after the last one the song before`() = runBlocking<Unit> {
+        val page = page().madeOne()
+        val (first, second) = page.state.value.rowKeys
+        page.drop(halah, stay = true)
+        assertThat(page.shown()).containsExactly("Lullaby")
+        assertThat(page.state.value.rowKeys).containsExactly(first)
+        assertThat(page.state.value.movedUp).isEqualTo(lullaby.key)
+
+        val other = page().madeOne()
+        other.drop(lullaby, stay = true)
+        assertThat(other.state.value.rowKeys).containsExactly(second)
+        assertThat(other.state.value.movedUp).isEqualTo(halah.key)
+        // Without TalkBack the row goes with its song, and the others close the gap.
+        val plain = page().madeOne()
+        plain.drop(halah)
+        assertThat(plain.state.value.rowKeys).containsExactly(second)
+        assertThat(plain.state.value.movedUp).isNull()
+    }
+
     @Test fun `no two rows have one key, also when the first song is back beside the one that took its place`() {
         val state = MadeForYouUiState(versions = listOf(Version("Low Lamps", "", listOf(spareOne, lullaby, spareTwo), null)), rows = mapOf(spareOne.key to lullaby.key, spareTwo.key to lullaby.key))
         assertThat(state.rowKeys.toSet()).hasSize(3)
