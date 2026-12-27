@@ -109,6 +109,30 @@ class FileOrganizerExistenceSessionTest {
         assertThat(hit).isSameInstanceAs(ourFile)
     }
 
+    @Test
+    fun `a song the listener renamed is still found by the name its first words gave its file`() = runTest {
+        val stored = "content://old-grant/miravevo/night/paper.opus"
+        val document: androidx.documentfile.provider.DocumentFile = mockk {
+            every { uri } returns mockk { every { this@mockk.toString() } returns "content://new-grant/miravevo/night/paper.opus" }
+        }
+        val prefs: StoragePreference = mockk {
+            every { externalTreeUri } returns flowOf(mockk())
+            every { libraryLayout } returns flowOf(com.stash.core.data.prefs.LibraryLayout.ARTIST_ALBUM)
+        }
+        val edits = com.stash.core.data.library.SongEdits(com.stash.data.download.lossless.tidal.MemoryPreferencesStore())
+        edits.put(7, com.stash.core.data.library.SongEdit("Paper", "MiraVEVO", "Night", ""))
+        val spied = spyk(FileOrganizer(context, prefs, trackDao, edits))
+        io.mockk.coEvery { spied.buildSafIndex() } returns FileOrganizer.SafIndex(
+            byDirKey = mapOf("miravevo/night" to FileOrganizer.AlbumIndex(mockk(), mapOf("paper.opus" to document))),
+            byFileName = emptyMap(),
+        )
+        val session = spied.existenceSession()
+
+        assertThat(session.exists(7L, "Mira Okafor", "Night Market", "Paper Lanterns", stored).resolvedFilePath)
+            .isEqualTo("content://new-grant/miravevo/night/paper.opus")
+        assertThat(session.exists(8L, "Mira Okafor", "Night Market", "Paper Lanterns", stored).exists).isFalse()
+    }
+
     /**
      * #531: a swap can give a track a distinct file name when another track
      * already uses the canonical one. The canonical-name lookup would then

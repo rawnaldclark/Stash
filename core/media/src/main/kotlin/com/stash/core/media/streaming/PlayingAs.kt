@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.stash.core.common.ArtUrlUpgrader
+import com.stash.core.media.queueTrackId
 import com.stash.core.model.CatalogDetails
 import com.stash.core.model.CatalogDisplay
 import com.stash.core.model.ShownDetails
@@ -68,6 +69,34 @@ internal object PlayingAs {
     )
 
     private val ROW_KEYS = listOf(EXTRA_ROW_TITLE, EXTRA_ROW_ARTIST, EXTRA_ROW_ALBUM, EXTRA_ROW_ART)
+
+    /** On a slot whose song was edited while it was queued: the row's words are the listener's own ([edited]). */
+    private const val EXTRA_OWN_WORDS = "stash_own_words"
+
+    /**
+     * Whether the listener gave a song (by its row's id) its title, artist, album or cover (Edit details): their words are
+     * shown whatever plays, a catalog's match included. The playback service keeps it from
+     * [com.stash.core.data.library.SongEdits].
+     */
+    @Volatile
+    var hasOwnWords: (trackId: Long) -> Boolean = { false }
+
+    /**
+     * [item] with its song's row as it is now: the words and cover the listener just gave it ([own]), or its first ones put
+     * back. The same media at the same URI, so a player takes it in place.
+     */
+    fun edited(item: MediaItem, title: String, artist: String, album: String, art: String?, own: Boolean): MediaItem {
+        val meta = item.mediaMetadata
+        val extras = Bundle(meta.extras ?: Bundle.EMPTY)
+        ROW_KEYS.forEach(extras::remove)
+        if (own) extras.putBoolean(EXTRA_OWN_WORDS, true) else extras.remove(EXTRA_OWN_WORDS)
+        return item.buildUpon().setMediaMetadata(
+            meta.buildUpon().setTitle(title).setArtist(artist).setAlbumTitle(album).setArtworkUri(art?.let(Uri::parse)).setExtras(extras).build(),
+        ).build()
+    }
+
+    private fun showsOwnWords(item: MediaItem): Boolean =
+        item.mediaMetadata.extras?.getBoolean(EXTRA_OWN_WORDS) == true || hasOwnWords(item.queueTrackId())
 
     /** [extras], changed in place, saying what [stream] says it is. An earlier stream's words never stay. */
     fun stampOnto(extras: Bundle, stream: StreamUrl) {
@@ -143,6 +172,7 @@ internal object PlayingAs {
      * What [item]'s song shows while [heard] is what plays: the catalog's details by the one rule
      * ([CatalogDisplay.shown]); with no catalog, the row, its cover swapped for the source's own
      * when the row has none or only a YouTube video frame (the cover rule streams always had).
+     * A song the listener edited shows its row.
      */
     fun shownFor(item: MediaItem, heard: Heard): ShownDetails {
         val meta = item.mediaMetadata
@@ -153,7 +183,7 @@ internal object PlayingAs {
             album = rowAlbum(meta)?.toString().orEmpty(),
             art = heard.cover?.takeIf { rowArt.isNullOrBlank() || ArtUrlUpgrader.isYouTubeVideoThumbnail(rowArt) } ?: rowArt,
         )
-        return CatalogDisplay.shown(row, heard.catalog, heard.origin)
+        return if (showsOwnWords(item)) row else CatalogDisplay.shown(row, heard.catalog, heard.origin)
     }
 
     /**

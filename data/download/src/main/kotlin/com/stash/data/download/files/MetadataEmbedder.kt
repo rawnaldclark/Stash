@@ -92,6 +92,8 @@ class MetadataEmbedder @Inject constructor(
      *   that says so. Null for every other tag pass; a FLAC that already carries the mark then
      *   keeps its catalog tags (they are read back and written again), so a later pass over the
      *   file (an owed catalogue lookup, the background re-tag) never puts the row's words over them.
+     * @param exact the listener's own words ([SongFileWriter]): the file gets [track]'s title, artist and album, an empty
+     *   album included, over a catalog's too, and nothing is looked up.
      */
     suspend fun embedMetadataReporting(
         audioFile: File,
@@ -99,8 +101,9 @@ class MetadataEmbedder @Inject constructor(
         albumArtFile: File? = null,
         patient: Boolean = false,
         catalog: CatalogFileTags? = null,
+        exact: Boolean = false,
     ): EmbedReport = withContext(Dispatchers.IO) {
-        val catalogTags = catalog ?: runCatching { readCatalogTags(audioFile) }.getOrNull()
+        val catalogTags = if (exact) null else catalog ?: runCatching { readCatalogTags(audioFile) }.getOrNull()
         // What the file is tagged with: the catalog's words over the row's, for a file from a catalog.
         val tagTrack = catalogTags?.over(track) ?: track
         val outputFile = File(
@@ -113,7 +116,7 @@ class MetadataEmbedder @Inject constructor(
 
         // The catalogue lookup is the one place before ffmpeg where a cancel can land (it suspends),
         // so it runs before anything is written to disk: a cancelled download leaves no sidecar.
-        val asked = extraTagsFor(audioFile, tagTrack, patient)
+        val asked = if (exact) Asked(null, false) else extraTagsFor(audioFile, tagTrack, patient)
         val extra = asked.tags
 
         // The background pass is only here for the lookup: when the catalogue still can't answer, the file is left as it is.
@@ -153,6 +156,7 @@ class MetadataEmbedder @Inject constructor(
                 opusPictureMetadataFile = opusPictureMetadataFile,
                 extraTags = extra,
                 catalogSource = catalogTags?.source,
+                clearsAlbum = exact,
             )
             val ffmpegPath = ffmpegBinary()
                 ?: throw IOException("ffmpeg binary not found")
@@ -460,6 +464,8 @@ class MetadataEmbedder @Inject constructor(
              * title, artist and album above as that catalog's own. No other container takes the mark.
              */
             catalogSource: String? = null,
+            /** A song with no album takes the file's away, rather than leaving it. */
+            clearsAlbum: Boolean = false,
         ): List<String> = buildList {
             add("-i"); add(audioFile.absolutePath)
 
@@ -523,6 +529,8 @@ class MetadataEmbedder @Inject constructor(
                 add(tagFlag); add("album=${sanitize(track.album)}")
             } else if (!extraTags?.album.isNullOrBlank()) {
                 add(tagFlag); add("album=${sanitize(extraTags!!.album)}")
+            } else if (clearsAlbum) {
+                add(tagFlag); add("album=")
             }
 
             // What a catalogue added for the file's blanks. ffmpeg writes
