@@ -1,6 +1,7 @@
 // Runs Mozilla's Bergamot translator (bergamot-translator-worker.js and .wasm beside this file, npm
-// @browsermt/bergamot-translator 0.4.9, MPL-2.0, unchanged) in a bare JavaScript engine: androidx.javascriptengine has
-// ECMAScript and WebAssembly, and no window, worker, network, timers or files. The app hands over every byte
+// @browsermt/bergamot-translator 0.4.9, MPL-2.0; one line of the .js is changed, in exportAsmFunctions, and says so) in a
+// bare JavaScript engine: androidx.javascriptengine has ECMAScript and WebAssembly, and no window, worker, network, timers
+// or files. It runs every script as strict code, 'use strict' or not. The app hands over every byte
 // (android.consumeNamedDataAsArrayBuffer) and reads every answer; nothing in here can reach anything else.
 //
 // The app evaluates this file, then bergamot-translator-worker.js, then calls, in order: stash.start(), stash.file() and
