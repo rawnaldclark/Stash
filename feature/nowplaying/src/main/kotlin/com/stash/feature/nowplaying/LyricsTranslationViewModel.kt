@@ -9,6 +9,7 @@ import com.stash.feature.nowplaying.ui.LyricsViewState
 import com.stash.feature.nowplaying.ui.lyricsBodyFor
 import com.stash.feature.nowplaying.ui.lyricsCopyBlocked
 import com.stash.feature.nowplaying.ui.lyricsHaveText
+import com.stash.feature.nowplaying.ui.lyricsRowAt
 import com.stash.feature.nowplaying.ui.lyricsRows
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,6 +41,9 @@ class LyricsTranslationViewModel @Inject constructor(
 
     private val page = MutableStateFlow<Page?>(null)
 
+    /** Which of the page's lines is being sung now: the translating starts there. */
+    @Volatile private var sung: () -> Int = { 0 }
+
     /** False on phones that can't translate: the menu then says nothing about it. */
     val available: StateFlow<Boolean> = translator.available.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
@@ -60,7 +64,7 @@ class LyricsTranslationViewModel @Inject constructor(
         .flatMapLatest { asked ->
             if (asked == null) flowOf(LyricsTranslation.None)
             // Another song starts with nothing under its lines.
-            else flow<LyricsTranslation> { emit(LyricsTranslation.None); translator.translate(asked.first.lines, asked.second, asked.first.keep).collect { emit(it) } }
+            else flow<LyricsTranslation> { emit(LyricsTranslation.None); translator.translate(asked.first.lines, asked.second, asked.first.keep) { sung() }.collect { emit(it) } }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(2_000), LyricsTranslation.None)
 
@@ -69,8 +73,16 @@ class LyricsTranslationViewModel @Inject constructor(
     /** The switch was turned on just now: what stands in the way (a download, an unknown language) is asked at once. */
     val justAsked: StateFlow<Boolean> = _justAsked
 
-    fun show(state: LyricsViewState?) {
-        page.value = state?.takeIf(::lyricsHaveText)?.let { Page(lyricsRows(lyricsBodyFor(it)), keep = !lyricsCopyBlocked(it)) }
+    /** [positionMs] is where the lyrics are, their offset included. */
+    fun show(state: LyricsViewState?, positionMs: () -> Long) {
+        if (state == null || !lyricsHaveText(state)) {
+            page.value = null
+            sung = { 0 }
+            return
+        }
+        val body = lyricsBodyFor(state)
+        sung = { lyricsRowAt(body, positionMs()) }
+        page.value = Page(lyricsRows(body), keep = !lyricsCopyBlocked(state))
     }
 
     fun turn(on: Boolean) {

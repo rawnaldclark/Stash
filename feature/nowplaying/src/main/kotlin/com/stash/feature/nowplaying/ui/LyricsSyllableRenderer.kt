@@ -201,6 +201,9 @@ internal fun ttmlRows(lyrics: TtmlLyrics): List<String> = buildItems(lyrics).map
     }
 }
 
+/** The row of [ttmlRows] the view keeps at its reading height at [pos]. */
+internal fun ttmlRowAt(lyrics: TtmlLyrics, pos: Long): Int = activeItemIndex(buildItems(lyrics), pos)
+
 /** A line as one text: what it says, or its adlib where that is all it has. */
 private fun TtmlLine.copyText(): String = lead.text.trim().ifBlank { background.firstOrNull()?.text.orEmpty().trim() }
 
