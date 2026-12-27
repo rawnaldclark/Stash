@@ -207,7 +207,7 @@ Your files, their names and your sign-in are never sent to Stash's servers or to
 Once a cloud song is in your library, Stash uses its title, artist and album the way it does for every other song, each time for something you see in the app. Your files and your account with the provider are never part of it.
 
 - **Without asking**: they go to the services under [Lyrics](#lyrics), to find its words, and to the ones that supply covers and artist photos. While Stash Mixes is on, they also go to Last.fm, through the project's proxy, to find similar music.
-- **Only if you use it**: scrobbling and Discord show what you play, and a mix, a post or a Listen Together session shows the songs you put in it. With a Stash account they're in your library on the sync Worker, end-to-end encrypted.
+- **Only if you use it**: scrobbling and Discord show what you play, and a mix, a post or a private session shows the songs you put in it. With a Stash account they're in your library on the sync Worker, end-to-end encrypted.
 - **Never**: a cloud song isn't part of what Stash Bot is sent (versions up to 0.9.129 could include it), isn't looked up at Qobuz or the project's Tidal relay, and is never swapped for a copy from somewhere else.
 
 ### Disconnecting and revoking access
