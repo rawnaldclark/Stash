@@ -45,7 +45,7 @@ class CommunityScreenTest {
     private val hour = 3_600_000L
     private val now = System.currentTimeMillis()
     private val posts = List(40) {
-        CommunityPost(id = "POST%04d".format(it), kind = if (it % 2 == 0) "playlist" else "song", title = "Pick $it", name = "Maya", count = 12, createdAt = now - (it + 1) * hour, up = 60 - it)
+        CommunityPost(id = "POST%04d".format(it), kind = if (it % 2 == 0) "playlist" else "song", title = "Pick $it", name = "Maya", count = 12, createdAt = now - (it + 1) * hour, up = 60 - it, down = 0)
     }
 
     private fun posts(shown: List<CommunityPost>) = mockk<CommunityViewModel>(relaxed = true) {

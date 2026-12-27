@@ -1,7 +1,9 @@
 package com.stash.feature.community
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -52,11 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -74,7 +71,6 @@ import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.model.community.CommunityPost
 import com.stash.core.model.listen.SessionRecap
 import com.stash.core.ui.ambient.LocalAlbumChrome
-import com.stash.core.ui.ambient.rememberReducedMotion
 import com.stash.core.ui.components.CrispChipRow
 import com.stash.core.ui.components.MinTouch
 import com.stash.core.ui.components.bottomChromePadding
@@ -169,15 +165,23 @@ fun CommunityScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current)
-    // Front row has gone: the chips are at the top, and stay there, with Back.
-    val pinned by remember { derivedStateOf { listState.firstVisibleItemIndex >= CHIPS_AT } }
+    // The chips have been scrolled up to the status bar: they stay there, with Back.
+    val pinned by remember(statusBar) {
+        derivedStateOf {
+            val chips = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == CHIPS_AT }
+            listState.firstVisibleItemIndex > CHIPS_AT || (chips != null && chips.offset <= statusBar)
+        }
+    }
     val pick = { label: String ->
         val picked = segments[labels.indexOf(label)]
         if (picked != segment) {
             segment = picked
             // A new list starts at its top (Back from a post keeps the place: this runs on a tap only).
-            if (pinned) scope.launch { listState.scrollToItem(CHIPS_AT) }
+            if (pinned) scope.launch { listState.scrollToItem(CHIPS_AT, -statusBar) }
         }
+    }
+    val chips = @Composable { modifier: Modifier, padding: PaddingValues ->
+        CrispChipRow(labels, stringResource(segment.label), pick, modifier, contentPadding = padding, scale = 1.18f)
     }
 
     val refreshing = when (segment) {
@@ -204,39 +208,23 @@ fun CommunityScreen(
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = refresh, modifier = Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomChromePadding(120.dp))) {
                 item(key = "front") {
-                    // The chips' row starts higher by the status bar it keeps clear once it's at the top, so it lies over
-                    // the end of this one (it's clear there).
-                    Box(Modifier.shorterBy(statusBar).padding(bottom = 12.dp)) {
-                        when {
-                            items.isNotEmpty() -> FrontRow(
-                                items = items,
-                                now = now,
-                                state = frontState,
-                                listened = listened,
-                                tuningIn = sessionsState.tuningIn,
-                                actions = actions,
-                                top = StageTop.TITLE,
-                                onPost = onPost,
-                                header = header,
-                            )
-                            chart == ListUi.Loading -> FrontSkeleton(StageTop.TITLE, header = header)
-                            else -> header()
-                        }
+                    when {
+                        items.isNotEmpty() -> FrontRow(
+                            items = items,
+                            now = now,
+                            state = frontState,
+                            listened = listened,
+                            tuningIn = sessionsState.tuningIn,
+                            actions = actions,
+                            top = StageTop.TITLE,
+                            onPost = onPost,
+                            header = header,
+                        )
+                        chart == ListUi.Loading -> FrontSkeleton(StageTop.TITLE, header = header)
+                        else -> header()
                     }
                 }
-                stickyHeader(key = "chips") {
-                    ChipsBar(
-                        pinned = pinned,
-                        above = {
-                            val at = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == CHIPS_AT }?.offset ?: 0
-                            if (statusBar > 0) at / statusBar.toFloat() else at.toFloat()
-                        },
-                        labels = labels,
-                        selected = stringResource(segment.label),
-                        onPick = pick,
-                        onBack = onBack,
-                    )
-                }
+                item(key = "chips") { chips(Modifier.padding(top = 16.dp, bottom = 2.dp), PaddingValues(horizontal = 20.dp)) }
                 when (segment) {
                     Segment.LIVE -> liveList(
                         state = sessionsState,
@@ -269,59 +257,21 @@ fun CommunityScreen(
                 }
             }
         }
-    }
-}
-
-/** As tall as it is less [px], drawn whole: the next item lies over its end. */
-private fun Modifier.shorterBy(px: Int): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints)
-    layout(placeable.width, (placeable.height - px).coerceAtLeast(0)) { placeable.place(0, 0) }
-}
-
-/** The chips' row makes room for Back in this long. */
-private const val BAR_MS = 260
-
-/**
- * The lists' chips. There is one row of them, in the page's list: it stays at the top once Front row has scrolled away
- * ([pinned]), under the status bar, and slides over to make room for Back. [above] is how far it still is from the top, in
- * status bars: its ground comes up over the last of them, so nothing shows behind the chips or the clock.
- */
-@Composable
-private fun ChipsBar(pinned: Boolean, above: () -> Float, labels: List<String>, selected: String, onPick: (String) -> Unit, onBack: () -> Unit) {
-    val still = rememberReducedMotion()
-    val room by animateFloatAsState(if (pinned) 1f else 0f, tween(if (still) 0 else BAR_MS), label = "chipsBack")
-    val ground = MaterialTheme.colorScheme.background
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .drawBehind { drawRect(ground, alpha = 0.97f * (1f - above()).coerceIn(0f, 1f)) }
-            // At the top, a tap beside a chip stops here: it isn't for the row hidden behind.
-            .then(if (pinned) Modifier.pointerInput(Unit) {} else Modifier)
-            .statusBarsPadding()
-            .padding(vertical = 4.dp)
-            // As tall without Back as with it, so the list below doesn't move when Back comes in.
-            .heightIn(min = MinTouch),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (room > 0f) {
-            Box(Modifier.width(MinTouch * room).graphicsLayer { alpha = room }) {
-                IconButton(onClick = onBack, modifier = Modifier.requiredSize(MinTouch)) {
+        AnimatedVisibility(pinned, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
+            Row(
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background.copy(alpha = 0.97f)).statusBarsPadding(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.community_back),
                         tint = MaterialTheme.colorScheme.onBackground,
                     )
                 }
+                chips(Modifier.weight(1f).padding(vertical = 8.dp), PaddingValues(end = 20.dp))
             }
         }
-        CrispChipRow(
-            labels,
-            selected,
-            onPick,
-            Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp * (1f - room), end = 20.dp),
-            scale = 1.18f,
-        )
     }
 }
 
