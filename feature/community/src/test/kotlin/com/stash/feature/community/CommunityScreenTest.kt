@@ -1,0 +1,152 @@
+package com.stash.feature.community
+
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
+import com.stash.core.media.listen.ListenTogetherState
+import com.stash.core.model.community.CommunityPost
+import com.stash.core.ui.theme.StashTheme
+import com.stash.feature.community.sessions.RecentRecapsViewModel
+import com.stash.feature.community.sessions.SessionsViewModel
+import com.stash.feature.community.sessions.UpcomingViewModel
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The Community page composed and scrolled: its chips are one row, wherever the page stands. At mdpi, a pixel is a dp. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w400dp-h900dp-mdpi")
+class CommunityScreenTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val hour = 3_600_000L
+    private val now = System.currentTimeMillis()
+    private val posts = List(40) {
+        CommunityPost(id = "POST%04d".format(it), kind = if (it % 2 == 0) "playlist" else "song", title = "Pick $it", name = "Maya", count = 12, createdAt = now - (it + 1) * hour, up = 60 - it, down = 0)
+    }
+
+    private fun posts(shown: List<CommunityPost>) = mockk<CommunityViewModel>(relaxed = true) {
+        every { state } returns MutableStateFlow(CommunityViewModel.UiState(tab = CommunityViewModel.Tab.ALL, posts = shown))
+    }
+
+    /** The page, under a status bar [STATUS_BAR] high. */
+    private fun show() {
+        val everyone = posts(posts)
+        val yours = posts(emptyList())
+        val sessions = mockk<SessionsViewModel>(relaxed = true) {
+            every { state } returns MutableStateFlow(SessionsViewModel.UiState(on = true))
+            every { room } returns MutableStateFlow(ListenTogetherState.Idle)
+        }
+        val front = mockk<FrontRowViewModel>(relaxed = true) {
+            every { state } returns MutableStateFlow(FrontRowViewModel.UiState())
+            every { listened } returns MutableStateFlow(emptyMap())
+        }
+        val recent = mockk<RecentRecapsViewModel>(relaxed = true) { every { recaps } returns MutableStateFlow(emptyList()) }
+        val upcoming = mockk<UpcomingViewModel>(relaxed = true) { every { this@mockk.upcoming } returns MutableStateFlow(emptyList()) }
+        rule.setContent {
+            StashTheme(darkTheme = true) {
+                CommunityScreen(
+                    mine = false, onBack = {}, onOpenPost = {}, onPost = {},
+                    viewModel = everyone, mineModel = yours, sessions = sessions, front = front, recent = recent, upcomingModel = upcoming,
+                )
+            }
+        }
+        rule.runOnUiThread {
+            val page = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            val bars = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, STATUS_BAR, 0, 0)).build()
+            ViewCompat.dispatchApplyWindowInsets(page, bars)
+        }
+        rule.waitForIdle()
+    }
+
+    /** Where the first chip is. Every row of chips has one, so more than one of them is two rows at once. */
+    private fun chip(at: String): Rect {
+        val found = rule.onAllNodesWithText("Everything").fetchSemanticsNodes().filter { it.boundsInRoot.height > 0f }
+        assertWithMessage("rows of chips $at").that(found).hasSize(1)
+        return found.single().boundsInRoot
+    }
+
+    /** Drags the page by [by] a frame, [frames] times, and says where the first chip was in each. */
+    private fun drag(by: Float, frames: Int): List<Rect> {
+        val list = rule.onNode(hasScrollToIndexAction())
+        rule.mainClock.autoAdvance = false
+        list.performTouchInput { down(center) }
+        val seen = List(frames) { frame ->
+            list.performTouchInput { moveBy(Offset(0f, by)) }
+            rule.mainClock.advanceTimeByFrame()
+            chip("after $frame moves of $by")
+        }
+        // Stopped before it's let go, so nothing is flung on.
+        rule.mainClock.advanceTimeBy(400)
+        list.performTouchInput { move(300); up() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        return seen
+    }
+
+    private fun moves(each: List<Float>) {
+        assertThat(each.min()).isAtLeast(0f)
+        assertThat(each.max()).isAtMost(13f)
+    }
+
+    @Test fun `there is one row of chips all the way up to the status bar, and back down`() {
+        show()
+        val home = chip("before the page moves")
+        val up = drag(by = -12f, frames = 90)
+
+        // They go up with the page, never further in one move than the page itself, and then stay under the status bar.
+        moves((listOf(home) + up).zipWithNext { a, b -> a.top - b.top })
+        val stuck = up.last()
+        assertThat(stuck.top).isAtLeast(STATUS_BAR.toFloat())
+        assertThat(stuck.top).isAtMost(STATUS_BAR + 20f)
+        assertThat(up.takeLast(10).map { it.top }.toSet()).hasSize(1)
+        // Back has come in beside them: they made room for it.
+        assertThat(chip("at the top").left).isGreaterThan(home.left + 20f)
+        rule.onAllNodesWithContentDescription("Back").assertCountEquals(1)
+
+        val down = drag(by = 12f, frames = 100)
+        moves(down.zipWithNext { a, b -> b.top - a.top })
+        val back = chip("back where it was")
+        assertThat(back.left).isWithin(0.5f).of(home.left)
+        assertThat(back.top).isWithin(0.5f).of(home.top)
+    }
+
+    @Test fun `a chip at the top still changes the list, and stays there`() {
+        show()
+        drag(by = -12f, frames = 90)
+        val before = chip("at the top")
+        rule.onNodeWithText("New").performClick()
+        rule.waitForIdle()
+        val new = rule.onAllNodesWithText("New").fetchSemanticsNodes().single { SemanticsProperties.Selected in it.config }
+        assertThat(new.config.getOrNull(SemanticsProperties.Selected)).isTrue()
+        assertThat(chip("on another list").top).isEqualTo(before.top)
+        rule.onNodeWithText("Everything").assertIsDisplayed()
+    }
+
+    private companion object {
+        const val STATUS_BAR = 24
+    }
+}

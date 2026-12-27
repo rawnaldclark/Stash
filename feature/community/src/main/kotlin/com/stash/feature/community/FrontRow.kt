@@ -552,9 +552,12 @@ private fun FrontNext(
         onSlid()
     }
     val rowHeight = nextRowHeight()
-    Column(modifier.fillMaxWidth().clipToBounds()) {
-        Column(Modifier.graphicsLayer { translationY = slide.value * rowHeight.toPx() }) {
-            for (item in next) NextRow(item, Modifier.height(rowHeight), onClick = { onFront(item) })
+    Column(modifier.fillMaxWidth()) {
+        // The new ones come up from under the edge, never across "Post something" below them.
+        Box(Modifier.clipToBounds()) {
+            Column(Modifier.graphicsLayer { translationY = slide.value * rowHeight.toPx() }) {
+                for (item in next) NextRow(item, Modifier.height(rowHeight), onClick = { onFront(item) })
+            }
         }
         if (onPost != null) PostSomethingRow(onPost, Modifier.height(rowHeight))
     }
