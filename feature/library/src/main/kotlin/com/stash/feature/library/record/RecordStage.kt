@@ -43,6 +43,8 @@ internal data class RecordPlace(
     val scale: Float,
     /** Where the words under it start. */
     val words: Dp,
+    /** How far its middle is right of the screen's. */
+    val shift: Dp = 0.dp,
 )
 
 /**
@@ -50,8 +52,8 @@ internal data class RecordPlace(
  * [LEAST] and [MOST], and runs off the top and the sides rather than shrink. The same on a small phone, over the keyboard and
  * on a tablet.
  */
-internal fun placeFor(width: Dp, height: Dp, need: Dp): RecordPlace {
-    val words = (height - need).coerceIn(LEAST, MOST)
+internal fun placeFor(width: Dp, height: Dp, need: Dp, least: Dp = LEAST): RecordPlace {
+    val words = (height - need).coerceIn(least, MOST)
     val size = minOf(width * WIDE, MOST * TALL)
     val scale = minOf(1f, words * TALL / size)
     return RecordPlace(size = size, center = words * MIDDLE, scale = scale, words = words)
@@ -72,9 +74,11 @@ internal const val STAGE_MS = 900
 internal fun BoxScope.OnStage(place: RecordPlace, scrolled: () -> Float = { 0f }, content: @Composable (Modifier) -> Unit) {
     val ms = if (rememberReducedMotion()) 0 else STAGE_MS
     val y by animateDpAsState(place.center, tween(ms, easing = StageEasing), label = "record")
+    val x by animateDpAsState(place.shift, tween(ms, easing = StageEasing), label = "recordAside")
     val scale by animateFloatAsState(place.scale, tween(ms, easing = StageEasing), label = "recordSize")
     content(
         Modifier.align(Alignment.TopCenter).graphicsLayer {
+            translationX = x.toPx()
             translationY = (y - place.size / 2).toPx() - scrolled()
             scaleX = scale
             scaleY = scale

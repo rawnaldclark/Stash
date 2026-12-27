@@ -89,6 +89,19 @@ internal fun Cta(label: String, enabled: Boolean = true, busy: Boolean = false, 
     }
 }
 
+/** A line of its own weight over a question or a name: whose screen it is, or how far along. */
+@Composable
+internal fun Kick(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.sp), color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+}
+
+@Composable
+internal fun TextLink(label: String, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.titleSmall, color = paper(0.86f))
+    }
+}
+
 @Composable
 internal fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {

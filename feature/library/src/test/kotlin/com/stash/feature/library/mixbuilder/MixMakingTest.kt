@@ -117,5 +117,5 @@ class MixMakingTest {
         verifyBlocking(player) { setQueue(any(), eq(1), eq(ofTheMix)) }
     }
 
-    private fun song(id: Long) = Track(id = id, title = "t$id", artist = "a$id")
+    private fun song(id: Long) = Track(id = id, title = "t$id", artist = "a$id", dateAdded = 0)
 }

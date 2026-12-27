@@ -1,0 +1,243 @@
+package com.stash.feature.library.madeforyou
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Loop
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.stash.core.data.madeforyou.Pick
+import com.stash.core.data.madeforyou.Version
+import com.stash.feature.library.mixbuilder.Pill
+import com.stash.feature.library.mixbuilder.PlayButton
+import com.stash.feature.library.record.Chip
+import com.stash.feature.library.record.Ink
+import com.stash.feature.library.record.Kick
+import com.stash.feature.library.record.Paper
+import com.stash.feature.library.record.RecordPlace
+import com.stash.feature.library.record.Sleeve
+import com.stash.feature.library.record.Soft
+import com.stash.feature.library.record.SongLine
+import com.stash.feature.library.record.paper
+import com.stash.feature.library.record.placeFor
+import com.stash.feature.library.record.question
+import com.stash.feature.library.record.small
+
+private val CHANGES = listOf("Longer", "More new songs", "Only songs I have", "Slower at the end")
+
+/** The sleeve on a playlist's page, for a screen this wide. */
+private fun sleeveSize(width: Dp): Dp = (width * .5f).coerceIn(150.dp, 220.dp)
+
+/** How far down the page the sleeve's middle is. */
+private fun sleeveMiddle(sleeve: Dp): Dp = sleeve / 2 + 88.dp
+
+/** A playlist's record: half out of its sleeve, with the face on the half that shows. The sleeve is on the page, in front of it. */
+internal fun sleevedPlace(width: Dp, height: Dp): RecordPlace {
+    val sleeve = sleeveSize(width)
+    val size = placeFor(width, height, 0.dp).size
+    return RecordPlace(size = size, center = sleeveMiddle(sleeve), scale = sleeve * 1.03f / size, words = sleeveMiddle(sleeve) + sleeve / 2 + 28.dp, shift = sleeve * .4f)
+}
+
+/** A playlist Stash Bot made: its name, what it says about it, every song with its reason, and what to change. */
+@Composable
+internal fun PlaylistPane(state: MadeForYouUiState, actions: BotActions, list: LazyListState, width: Dp, words: Dp, onOpenHome: () -> Unit) {
+    val version = state.version ?: return
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 190.dp)) {
+            item(key = "head") { Head(state, version, actions, width, words, onOpenHome) }
+            items(version.picks, key = { it.key }) { pick -> SongRow(pick, state, version, actions, Modifier.animateItem()) }
+        }
+        ChangeBar(state, actions)
+    }
+}
+
+@Composable
+private fun Head(state: MadeForYouUiState, version: Version, actions: BotActions, width: Dp, words: Dp, onOpenHome: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val sleeve = sleeveSize(width)
+        Box(Modifier.fillMaxWidth().height(words), contentAlignment = Alignment.TopCenter) {
+            Sleeve(version.picks.firstNotNullOfOrNull { it.art }, sleeve, Modifier.offset(x = -sleeve * .3f, y = sleeveMiddle(sleeve) - sleeve / 2))
+        }
+        Text(version.name, style = question(32), color = Paper, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+        val fresh = version.picks.count { it.isNew }
+        Text(
+            listOfNotNull(BotSession.songs(version.picks.size), span(version.picks.size), "$fresh new to you".takeIf { fresh > 0 }).joinToString(" · "),
+            style = small(), color = Soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
+        )
+        Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Pill(if (state.saving) "Saving" else if (state.saved) "Saved" else "Save", enabled = !state.saving && !state.saved, onClick = actions::keep)
+            PlayButton(playing = false) { actions.play() }
+            Pill("Shuffle") { actions.play(shuffled = true) }
+        }
+        Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (state.saved) {
+                Text("On Home and in your Library. ", style = small().copy(fontSize = 13.sp), color = Soft)
+                Text(
+                    "Show me", style = small().copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = Paper,
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onOpenHome).padding(vertical = 12.dp),
+                )
+            }
+        }
+        if (version.note.isNotBlank()) {
+            Text(version.note, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.sp), color = paper(0.9f), modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            if (!version.free) Kick("Claude Opus 5.5", Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+        if (version.did.isNotBlank()) WhatChanged(version, canUndo = state.at > 0, onUndo = actions::undo)
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** What the last change did, how many songs of the list below it put there, and the way back. */
+@Composable
+private fun WhatChanged(version: Version, canUndo: Boolean, onUndo: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(18.dp)).background(paper(.10f)).padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
+            markedWords(version)?.let { Text(it, style = small().copy(fontWeight = FontWeight.SemiBold), color = Paper) }
+            Text(version.did, style = small().copy(fontSize = 13.sp, lineHeight = 18.sp), color = paper(0.8f))
+        }
+        if (canUndo) {
+            Box(Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onUndo).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                Text("Undo", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper)
+            }
+        }
+    }
+}
+
+/** "4 songs came in, marked below", or null when the change put in none. */
+internal fun markedWords(version: Version): String? {
+    val n = version.picks.count { it.key in version.marks }
+    return when (n) { 0 -> null; 1 -> "1 song came in, marked below"; else -> "$n songs came in, marked below" }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SongRow(pick: Pick, state: MadeForYouUiState, version: Version, actions: BotActions, modifier: Modifier) {
+    SongLine(
+        title = pick.title, artist = if (pick.isNew) "${pick.artist} · new to you" else pick.artist, art = pick.art, why = pick.why, marked = pick.key in version.marks,
+        modifier = modifier.combinedClickable(onClick = { actions.play(from = pick) }, onLongClickLabel = "More for ${pick.title}", onLongClick = { actions.openMenu(pick) }),
+    ) {
+        Row {
+            if (state.swapping == pick.key) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp), color = Paper, strokeWidth = 2.dp) }
+            else RowIcon(Icons.Filled.Loop, "Swap ${pick.title} for another song", enabled = state.swapping == null) { actions.swap(pick) }
+            RowIcon(Icons.Filled.Close, "Take out ${pick.title}") { actions.drop(pick) }
+        }
+    }
+}
+
+@Composable
+private fun RowIcon(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(Modifier.size(width = 42.dp, height = 48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = paper(0.66f), modifier = Modifier.size(20.dp))
+    }
+}
+
+/** What to change about it: four things people ask for, and a line for anything else. */
+@Composable
+private fun BoxScope.ChangeBar(state: MadeForYouUiState, actions: BotActions) {
+    Column(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 0.26f to Ink.copy(alpha = 0.97f), 1f to Ink))
+            .navigationBarsPadding().padding(top = 42.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (state.off) {
+            // A saved playlist opens with Stash Bot off; one quiet row says what a change needs.
+            Row(
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(32.dp)).background(Bar).padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Want it longer, or slower?", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), color = Paper)
+                    Text("Turn on Stash Bot to ask for changes.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Soft)
+                }
+                Box(
+                    Modifier.padding(start = 12.dp).height(44.dp).clip(RoundedCornerShape(22.dp)).background(Paper).clickable(role = Role.Button, onClick = actions::askToTurnOn).padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Turn on", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Ink) }
+            }
+            return@Column
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CHANGES.forEach { c -> Chip(c) { if (!state.changing) actions.change(c) } }
+        }
+        Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp)).background(Bar).padding(start = 20.dp, end = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            val style = MaterialTheme.typography.bodyLarge
+            BasicTextField(
+                value = state.draft, onValueChange = actions::setDraft, singleLine = true, enabled = !state.changing, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { actions.change(state.draft) }),
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Ask Stash Bot for a change" },
+                decorationBox = { inner ->
+                    Box {
+                        if (state.draft.isEmpty()) Text(if (state.changing) "Changing it…" else "Ask Stash Bot for a change", style = style, color = paper(0.62f))
+                        inner()
+                    }
+                },
+            )
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(if (state.draft.isBlank()) paper(.3f) else Paper)
+                    .clickable(enabled = !state.changing && state.draft.isNotBlank(), role = Role.Button) { actions.change(state.draft) }.semantics { contentDescription = "Send" },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (state.changing) CircularProgressIndicator(Modifier.size(18.dp), color = Ink, strokeWidth = 2.dp)
+                else Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+private val Bar = Color(0xFF26262E)

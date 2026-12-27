@@ -74,7 +74,7 @@ data class MixRecipeForm(
         fun fromRecipe(r: StashMixRecipeEntity): MixRecipeForm = MixRecipeForm(
             name = r.name,
             genreTags = r.includeTagsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
-            moodKeys = r.moodKeysCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+            moodKeys = r.feels().toSet(),
             eraStartYear = r.eraStartYear, eraEndYear = r.eraEndYear,
             discoveryRatio = r.discoveryRatio, targetLength = r.targetLength,
             blend = r.blend, classic = r.algo < 2, seeds = MixPicks.seedsOf(r.seedTracksJson),
@@ -82,3 +82,6 @@ data class MixRecipeForm(
         )
     }
 }
+
+/** The feels this mix was made with ([MoodTagMap]'s keys), in the order they were picked. */
+fun StashMixRecipeEntity.feels(): List<String> = moodKeysCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }

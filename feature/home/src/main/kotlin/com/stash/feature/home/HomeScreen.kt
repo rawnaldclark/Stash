@@ -144,6 +144,8 @@ import com.stash.core.ui.components.CardRail
 import com.stash.core.ui.components.CrispChipRow
 import com.stash.core.data.prefs.HomeSection
 import com.stash.core.ui.components.DiscoverHeroCard
+import com.stash.core.ui.components.DiscoverHeroCoverSize
+import com.stash.core.ui.components.record.MixPicture
 import com.stash.core.ui.components.GlassCard
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.SectionHeader
@@ -629,6 +631,7 @@ fun HomeScreen(
                                             onPlay = { viewModel.playMix(m.id) },
                                             onOpen = { openMix(m.id) },
                                             onLongPress = { actionSheetMixId = m.id },
+                                            picture = m.feels?.let { feels -> { MixPicture(m.covers, feels, DiscoverHeroCoverSize) } },
                                         )
                                     }
                                 }

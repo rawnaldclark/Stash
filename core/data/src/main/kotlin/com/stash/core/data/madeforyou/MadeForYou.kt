@@ -7,6 +7,7 @@ import com.stash.core.data.lastfm.LastFmApiClient
 import com.stash.core.data.lastfm.LastFmApiException
 import com.stash.core.data.library.findSameSongByWords
 import com.stash.core.data.mapper.toDomain
+import com.stash.core.data.mix.LeftOut
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
@@ -50,6 +51,10 @@ data class Version(
     val note: String = "",
     /** Made for a listener who is not a supporter, by the smaller model. */
     val free: Boolean = false,
+    /** The keys of the songs the last change or swap put in. */
+    val marks: Set<String> = emptySet(),
+    /** The songs it was chosen from and that are not in it; [MadeForYou.spares] makes spares of a few. */
+    val pool: List<WireSong> = emptyList(),
 )
 
 /** What happens while a playlist is being made, for the making screen. May arrive on any thread. */
@@ -238,6 +243,8 @@ class MadeForYou(
         listed: Boolean = false,
     ): Answer<Version> {
         val gone = removed.mapTo(HashSet()) { it.key }
+        // The Worker is told who is left out, and it is made sure of here. Not for a change, whose own words may ask for one of them.
+        val out = LeftOut(if (asked.change.isBlank()) brief.avoid else emptyList())
         // One set of checks for the whole making: a song looked up as it arrived is not looked up again.
         val checks = Checks(known)
         val shown = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -248,7 +255,7 @@ class MadeForYou(
                 // A Worker from before plans answers with the playlist itself.
                 is Answer.Ok -> if (plan.value.artists.isEmpty()) whole = plan.value else {
                     live?.invoke(Live.Looking(plan.value.artists))
-                    val found = candidates.of(plan.value.artists)
+                    val found = out.keep(candidates.of(plan.value.artists)) { it.artist }
                     // Too few (the lookups failed): the playlist is made the old way, and checked song by song.
                     if (found.size >= ENOUGH_CANDIDATES) request = asked.copy(idea = plan.value.idea, candidates = found)
                 }
@@ -259,7 +266,7 @@ class MadeForYou(
             is Answer.Ok -> a.value
             else -> @Suppress("UNCHECKED_CAST") return a as Answer<Version>
         }
-        var sorted = sort(first.songs, checks, gone)
+        var sorted = sort(out.keep(first.songs) { it.artist }, checks, gone)
         var answer = first
         // A change may ask for another length, so after one the answer's own length is what was asked for.
         val wanted = if (request.change.isBlank()) brief.count else first.songs.size.coerceIn(Brief.MIN_COUNT, Brief.MAX_COUNT)
@@ -275,7 +282,7 @@ class MadeForYou(
             )
             if (again is Answer.Ok) {
                 // The checks remember the first answer: its picks keep their lines, and what was not real stays out.
-                val second = sort(again.value.songs, checks, gone)
+                val second = sort(out.keep(again.value.songs) { it.artist }, checks, gone)
                 if (second.picks.size >= sorted.picks.size) {
                     sorted = second
                     // The first answer's words describe what was asked; the top-up's only say it filled in.
@@ -286,7 +293,10 @@ class MadeForYou(
         if (sorted.picks.isEmpty()) return Answer.Failed
         val picks = sorted.picks.take(wanted + 5)
         fun told(text: String) = recounted(text, said = first.songs.size, got = picks.size)
-        return Answer.Ok(Version(answer.name.ifBlank { DEFAULT_NAME }, told(answer.did), picks, answer.allowance, told(answer.note)))
+        val inIt = picks.mapTo(HashSet(gone)) { it.key }
+        return Answer.Ok(
+            Version(answer.name.ifBlank { DEFAULT_NAME }, told(answer.did), picks, answer.allowance, told(answer.note), pool = request.candidates.filter { key(it) !in inIt }),
+        )
     }
 
     /**
@@ -372,6 +382,27 @@ class MadeForYou(
      */
     private fun sameSong(pick: Pick): String = pick.trackId?.let { "#$it" } ?: pick.key
 
+    /**
+     * A few songs to swap in for new ones of [version], from those it was chosen from: by the artists it has least of, each looked up
+     * once more for its cover. With no such songs kept (a playlist from before, or one whose spares are used up), its own new
+     * songs' artists' are looked up. [out] are songs that must not come back, or are spares already.
+     */
+    suspend fun spares(version: Version, out: List<Pick>, avoid: List<String> = emptyList()): List<Pick> {
+        val not = (version.picks + out).mapTo(HashSet()) { it.key }
+        val leftOut = LeftOut(avoid)
+        val pool = version.pool.ifEmpty { candidates.of(version.picks.filter { it.isNew }.map { it.artist }.distinct().take(SPARE_ARTISTS)) }
+            .filter { key(it) !in not && it.artist !in leftOut }.distinctBy(::key)
+        if (pool.isEmpty()) return emptyList()
+        val has = version.picks.groupingBy { it.artist.lowercase() }.eachCount()
+        // One song an artist first, the artists it has least of before the others.
+        val turns = pool.groupBy { it.artist.lowercase() }.entries.sortedBy { has[it.key] ?: 0 }.map { it.value }
+        val wanted = (0 until (turns.maxOf { it.size })).flatMap { i -> turns.mapNotNull { it.getOrNull(i) } }.take(SPARES_TRIED)
+        val checks = Checks(emptyMap())
+        return coroutineScope { wanted.map { song -> async { checks.of(song).pick } }.awaitAll() }
+            .filterNotNull().filter { it.isNew }.take(SPARES)
+            .map { it.copy(why = if ((has[it.artist.lowercase()] ?: 0) > 0) "Another by ${it.artist}." else "${it.artist} was on the list for this playlist too.") }
+    }
+
     /** The library ids of [picks], in order; a new song gets a stream-only row. A song that cannot be saved is left out. */
     suspend fun persist(picks: List<Pick>): List<Pair<Pick, Long>> = picks.mapNotNull { pick ->
         val id = pick.trackId ?: try {
@@ -415,6 +446,11 @@ class MadeForYou(
         internal const val SHORT_BY = 3
         private const val CHECKS_AT_ONCE = 4
         private const val DEFAULT_NAME = "Made for you"
+
+        /** Songs kept to swap in, out of so many looked at. */
+        internal const val SPARES = 10
+        private const val SPARES_TRIED = 14
+        private const val SPARE_ARTISTS = 8
 
         /** A playlist saved from here has a source id starting with this; Home finds them by it. */
         const val SOURCE_PREFIX = "opus_"

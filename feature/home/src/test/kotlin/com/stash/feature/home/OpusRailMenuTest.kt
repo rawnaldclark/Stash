@@ -13,10 +13,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import com.stash.core.data.madeforyou.BotNow
+import com.stash.core.data.madeforyou.BotRun
 import com.stash.core.data.madeforyou.MadeForYou
 import com.stash.core.data.madeforyou.MadePlaylistDeletes
 import com.stash.core.data.repository.MusicRepository
-import com.stash.core.data.supporter.SupporterRepository
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Playlist
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +48,8 @@ class OpusRailMenuTest {
     private val playlists = MutableStateFlow(
         listOf(Playlist(id = 7, name = "Low Lamps", source = MusicSource.BOTH, sourceId = MadeForYou.SOURCE_PREFIX + "a1", trackCount = 25)),
     )
+    private val making = MutableStateFlow<BotNow?>(null)
+    private var asked = 0
     private val everywhere = " on all your devices."
     private var goesEverywhere = false
     private val deletes: MadePlaylistDeletes by lazy {
@@ -61,11 +64,11 @@ class OpusRailMenuTest {
 
     private fun show() {
         val music = mock<MusicRepository> { on { getAllPlaylists() } doReturn playlists }
-        val supporter = mock<SupporterRepository> { on { token } doReturn MutableStateFlow<String?>(null) }
-        val model = OpusRailViewModel(music, supporter, deletes)
+        val run = mock<BotRun> { on { now } doReturn making }
+        val model = OpusRailViewModel(music, run, deletes)
         rule.setContent {
             MaterialTheme {
-                OpusRail(onNew = {}, onOpen = { opened += it }, onPlay = { played += it }, onShare = { shared += it }, viewModel = model)
+                OpusRail(onNew = { asked++ }, onOpen = { opened += it }, onPlay = { played += it }, onShare = { shared += it }, viewModel = model)
             }
         }
         rule.waitForIdle()
@@ -125,5 +128,27 @@ class OpusRailMenuTest {
         show()
         rule.onNode(hasText("New playlist") and hasClickAction()).assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
         assertNull(opened.firstOrNull())
+    }
+
+    @Test fun `before the first playlist it has a card of its own, that opens it`() {
+        playlists.value = emptyList()
+        show()
+        rule.onNodeWithText("New playlist").assertDoesNotExist()
+        rule.onNode(hasText("Stash Bot") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        assertEquals(1, asked)
+    }
+
+    @Test fun `what it is making stands in the rail, and a tap goes back to it`() {
+        making.value = BotNow("rainy Sunday", got = 7, of = 25)
+        show()
+        rule.onNodeWithText("Making it, 7 of 25").assertIsDisplayed()
+        rule.onNode(hasText("rainy Sunday") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        assertEquals(1, asked)
+        assertEquals(emptyList<Long>(), opened)
+        making.value = null
+        rule.waitForIdle()
+        rule.onNodeWithText("rainy Sunday").assertDoesNotExist()
     }
 }
