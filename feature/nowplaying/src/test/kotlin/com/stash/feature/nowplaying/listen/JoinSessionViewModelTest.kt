@@ -22,7 +22,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -75,7 +74,7 @@ class JoinSessionViewModelTest {
     /** Phones, 2026-12-27: a mistyped code said "This session has ended". The server can't tell the two apart. */
     @Test fun `a typed code that opens nothing isn't called an ended session`() {
         coEvery { api.preview(any()) } returns ShareResult.NotFound
-        assertNotEquals(JoinSessionViewModel.UiState.Ended, vm(typed = true).state.value)
+        assertEquals(JoinSessionViewModel.UiState.NoSuchCode, vm(typed = true).state.value)
     }
 
     @Test fun `a typed code whose session was there and closed says it ended`() {

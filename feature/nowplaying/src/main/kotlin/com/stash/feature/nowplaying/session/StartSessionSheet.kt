@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -38,6 +40,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -153,8 +157,9 @@ internal fun StartSessionContent(
     Column(
         Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            // Outside the scroll: the keyboard makes the visible part shorter, so what is brought into view lands above it.
             .imePadding()
+            .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
     ) {
@@ -279,12 +284,20 @@ private fun JoinWithCode(enabled: Boolean, onJoin: (String) -> Unit) {
     var wrong by rememberSaveable { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // Compose keeps only the field itself above the keyboard. The line that grows under it comes into view with it.
+    val inView = remember { BringIntoViewRequester() }
+    var rowHeight by remember { mutableIntStateOf(0) }
+    LaunchedEffect(rowHeight) { if (rowHeight > 0) inView.bringIntoView() }
     val go = {
         val code = ShareLinks.roomCode(typed)
         if (code == null) wrong = true else onJoin(code)
     }
     Spacer(Modifier.height(16.dp))
-    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+        Modifier.bringIntoViewRequester(inView).onSizeChanged { rowHeight = it.height },
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         OutlinedTextField(
             value = typed,
             onValueChange = { typed = it.replace('\n', ' ').take(CODE_MAX); wrong = false },
