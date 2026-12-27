@@ -580,7 +580,8 @@ function asmjsMangle(x) {
 }
 
 function exportAsmFunctions(asm) {
- var global_object = this;
+ // Changed for Stash: this read `this`, which is undefined where all code is strict, as in Android's engine.
+ var global_object = globalThis;
  for (var __exportedFunc in asm) {
   var jsname = asmjsMangle(__exportedFunc);
   global_object[jsname] = Module[jsname] = asm[__exportedFunc];

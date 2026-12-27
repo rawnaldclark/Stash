@@ -1,5 +1,5 @@
-// Runs the lyric translator the way the app does, in a bare engine (node's vm: ECMAScript and WebAssembly only), with the
-// app's own files. For trying a new model list or a new Bergamot build without a phone:
+// Runs the lyric translator the way the app does, in a bare engine (node's vm: ECMAScript and WebAssembly only) where all
+// code is strict, as in Android's, with the app's own files. For trying a new model list or a new Bergamot build without a phone:
 //
 //   node tools/lyrics-translation/try.cjs es-en "Te espero junto al mar" "No quiero volver a casa"
 //   node tools/lyrics-translation/try.cjs --all        every pair in models.txt, one line each
@@ -33,16 +33,22 @@ async function fetched(pair, f) {
   return bytes;
 }
 
-async function open(pair) {
+/** The engine as the app starts it, with no model yet: `run` evaluates code in it, `named` is what it can ask the app for. */
+async function engine() {
   const named = {};
-  const engine = vm.createContext({
+  const context = vm.createContext({
     android: { consumeNamedDataAsArrayBuffer: async (name) => { const b = named[name]; delete named[name]; return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); } },
   });
-  const run = (code) => vm.runInContext(code, engine);
+  const run = (code) => vm.runInContext(`'use strict';${code}`, context);
   named.wasm = fs.readFileSync(path.join(ASSETS, 'bergamot-translator-worker.wasm'));
   run(fs.readFileSync(path.join(ASSETS, 'engine.js'), 'utf8'));
   run(fs.readFileSync(path.join(ASSETS, 'bergamot-translator-worker.js'), 'utf8'));
   await run('stash.start()');
+  return { run, named };
+}
+
+async function open(pair) {
+  const { run, named } = await engine();
   let n = 0;
   for (const f of models()[pair]) {
     const bytes = await fetched(pair, f);
@@ -76,4 +82,5 @@ async function main() {
     console.log(`${pair}: opened in ${opened} ms, ${out.length} lines in ${Date.now() - t} ms, ${Math.round(process.memoryUsage().rss / 1e6)} MB\n  ${out.join('\n  ')}`);
   }
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
+module.exports = { engine };
