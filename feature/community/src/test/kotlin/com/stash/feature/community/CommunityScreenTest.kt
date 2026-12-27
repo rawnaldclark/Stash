@@ -1,5 +1,8 @@
 package com.stash.feature.community
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
@@ -34,10 +37,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The Community page composed and scrolled: its chips are one row, wherever the page stands. At mdpi, a pixel is a dp. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w400dp-h900dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CommunityScreenTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -52,8 +57,8 @@ class CommunityScreenTest {
         every { state } returns MutableStateFlow(CommunityViewModel.UiState(tab = CommunityViewModel.Tab.ALL, posts = shown))
     }
 
-    /** The page, under a status bar [STATUS_BAR] high. */
-    private fun show() {
+    /** The page, under a status bar [bar] high. */
+    private fun show(bar: Int = STATUS_BAR) {
         val everyone = posts(posts)
         val yours = posts(emptyList())
         val sessions = mockk<SessionsViewModel>(relaxed = true) {
@@ -76,7 +81,7 @@ class CommunityScreenTest {
         }
         rule.runOnUiThread {
             val page = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-            val bars = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, STATUS_BAR, 0, 0)).build()
+            val bars = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, bar, 0, 0)).build()
             ViewCompat.dispatchApplyWindowInsets(page, bars)
         }
         rule.waitForIdle()
@@ -132,6 +137,43 @@ class CommunityScreenTest {
         val back = chip("back where it was")
         assertThat(back.left).isWithin(0.5f).of(home.left)
         assertThat(back.top).isWithin(0.5f).of(home.top)
+    }
+
+    /** How bright the brightest of the page's pixels is in the rows [top] until [bottom], left of the middle. */
+    private fun brightest(top: Int, bottom: Int): Int {
+        lateinit var drawn: Bitmap
+        rule.runOnUiThread {
+            val view = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            drawn = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(drawn))
+        }
+        return (top until bottom).maxOf { y -> (0 until drawn.width / 2).maxOf { x -> Color.red(drawn.getPixel(x, y)) } }
+    }
+
+    @Test fun `the chips never cover the end of Front row while they come up`() {
+        // As high as a phone's with its camera in the screen.
+        val bar = 48
+        show(bar)
+        val line = "A song or one of your playlists"
+        val list = rule.onNode(hasScrollToIndexAction())
+        rule.mainClock.autoAdvance = false
+        list.performTouchInput { down(center) }
+        var bright = 0
+        var seen = 0
+        for (frame in 0 until 90) {
+            list.performTouchInput { moveBy(Offset(0f, -4f)) }
+            rule.mainClock.advanceTimeByFrame()
+            val at = rule.onAllNodesWithText(line).fetchSemanticsNodes().singleOrNull()?.boundsInRoot ?: break
+            // Gone under the clock from here on.
+            if (at.height == 0f || at.top < bar) break
+            if (at.bottom > 900f) continue
+            val now = brightest(at.top.toInt(), at.bottom.toInt())
+            if (seen++ == 0) bright = now
+            assertWithMessage("the line's ink, ${at.top.toInt()} from the top").that(now).isAtLeast(bright * 9 / 10)
+        }
+        list.performTouchInput { up() }
+        assertThat(seen).isGreaterThan(20)
+        assertThat(bright).isGreaterThan(90)
     }
 
     @Test fun `a chip at the top still changes the list, and stays there`() {
