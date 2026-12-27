@@ -1,6 +1,7 @@
 package com.stash.feature.library.edit
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.library.SongEdit
 import com.stash.core.media.PlayerRepository
 import com.stash.core.model.Track
 import com.stash.data.download.files.CoverChoice
@@ -40,6 +41,7 @@ class EditSongViewModelTest {
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
         coEvery { editor.details(song) } returns SongEditor.Details(song, edited = true, hasFile = true)
+        coEvery { editor.chosen(7) } returns SongEdit("Paper Lanterns (Official Video)", "MiraVEVO", "", "")
         viewModel = EditSongViewModel(editor, finder, player)
     }
 
@@ -79,7 +81,7 @@ class EditSongViewModelTest {
         viewModel.save()
 
         assertThat(viewModel.form.value).isNull()
-        coVerify { player.showEdited(7, own = true) }
+        coVerify { player.showEdited(7, words = true, cover = false) }
         assertThat(said).isEmpty()
         file.complete(Written.DONE)
         assertThat(said).containsExactly(EditSaid.IN_FILE)
@@ -119,7 +121,7 @@ class EditSongViewModelTest {
         viewModel.save()
         assertThat(viewModel.form.value!!.problem).isEqualTo(EditProblem.COVER)
         assertThat(viewModel.form.value!!.canSave).isTrue()
-        coVerify(exactly = 0) { player.showEdited(any(), any()) }
+        coVerify(exactly = 0) { player.showEdited(any(), any(), any()) }
     }
 
     @Test fun `no covers and no answer are told apart`() = runTest(dispatcher) {
@@ -135,14 +137,36 @@ class EditSongViewModelTest {
     @Test fun `putting the original back shows it at once`() = runTest(dispatcher) {
         opened()
         coEvery { editor.putBack(7) } returns EditResult.FILE_NEXT
+        coEvery { editor.chosen(7) } returns null
         coEvery { editor.writeFile(7) } returns Written.DONE
         viewModel.putBack()
         assertThat(viewModel.form.value).isNull()
         coVerifyOrder {
-            player.showEdited(7, own = false)
+            // The file that may be playing still has the edit in it.
+            player.showEdited(7, words = true, cover = true)
             editor.writeFile(7)
         }
         assertThat(said).containsExactly(EditSaid.ORIGINAL_BACK)
+    }
+
+    @Test fun `with nothing in a file, putting back shows whatever plays again`() = runTest(dispatcher) {
+        opened()
+        coEvery { editor.putBack(7) } returns EditResult.SAVED
+        coEvery { editor.chosen(7) } returns null
+        viewModel.putBack()
+        coVerify { player.showEdited(7, words = false, cover = false) }
+        assertThat(said).containsExactly(EditSaid.ORIGINAL_BACK)
+    }
+
+    @Test fun `a cover chosen alone leaves the names a catalog gave`() = runTest(dispatcher) {
+        opened()
+        val night = CoverChoice("https://covers/night.jpg", "Night Market")
+        coEvery { editor.chosen(7) } returns SongEdit(song.title, song.artist, "", "", cover = "/kept/night.jpg", named = false)
+        coEvery { editor.save(7, song.title, song.artist, "", NewCover.Found(night.url), true) } returns EditResult.FILE_NEXT
+        coEvery { editor.writeFile(7) } returns Written.DONE
+        viewModel.pick(night)
+        viewModel.save()
+        coVerify { player.showEdited(7, words = false, cover = true) }
     }
 
     @Test fun `a song that isn't in the library, or a save that breaks, says so`() = runTest(dispatcher) {

@@ -809,9 +809,12 @@ class StashPlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
 
-        // The songs the listener named show their words, not a catalog's.
+        // The songs the listener named show their words, not a catalog's, and the covers they chose.
         serviceScope.launch {
-            songEdits.ids.collect { ids -> com.stash.core.media.streaming.PlayingAs.hasOwnWords = ids::contains }
+            songEdits.all.collect { edits ->
+                com.stash.core.media.streaming.PlayingAs.hasOwnWords = { edits[it]?.named == true }
+                com.stash.core.media.streaming.PlayingAs.hasOwnCover = { edits[it]?.cover != null }
+            }
         }
 
         // Listen Together: "With Maya +2 · <artist>" while a session runs. Otherwise the stock provider.

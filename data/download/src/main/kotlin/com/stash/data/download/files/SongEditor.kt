@@ -53,7 +53,7 @@ enum class EditResult {
  * The song's row takes the new words, so every screen, search and list shows them, and [SongEdits] keeps the first ones. Who
  * could write over them asks there: a sync only ever writes a cover's address, which the row's cover file stands before; the
  * YouTube canonicalizer keeps the listener's words; a new download keeps the chosen cover ([DownloadedArtRecorder],
- * [AlbumArtCache]); and the player shows them in place of a catalog's.
+ * [AlbumArtCache]) and gets the words after it ([SongFileWriter]); and the player shows them in place of a catalog's.
  *
  * A chosen cover is kept as every song's is ([DownloadedArtStore]), and always square: a video frame's shape would have
  * [DownloadedArtKeeper] look for an album's cover to put in its place.
@@ -107,25 +107,37 @@ class SongEditor internal constructor(
         }
         val newTitle = title.trim()
         val newArtist = artist.trim()
-        val before = edits.of(trackId) ?: SongEdit(row.title, row.artist, row.album, row.albumArtist, row.albumArtPath)
-        val file = changeFile && row.isDownloaded && !row.filePath.isNullOrBlank()
+        val newAlbum = album.trim()
+        val hasFile = row.isDownloaded && !row.filePath.isNullOrBlank()
+        val file = changeFile && hasFile
+        // An earlier edit's cover that stayed out of the file goes in with this one.
+        var owesCover = chosen != null
         // Before the row: from here on nothing goes over the listener's words.
-        edits.put(trackId, before.copy(cover = chosen ?: before.cover, inFile = before.inFile || file))
+        edits.change(trackId) { earlier ->
+            val before = earlier ?: SongEdit(row.title, row.artist, row.album, row.albumArtist, row.albumArtPath)
+            owesCover = chosen != null || (before.cover != null && !before.coverInFile)
+            before.copy(
+                cover = chosen ?: before.cover,
+                // With no file yet there was nothing to ask: one downloaded later says what the song says.
+                inFile = before.inFile || file || !hasFile,
+                named = newTitle != before.title || newArtist != before.artist || newAlbum != before.album,
+            )
+        }
         trackDao.setSongDetails(
             trackId = trackId,
             title = newTitle,
             artist = newArtist,
-            album = album.trim(),
+            album = newAlbum,
             // An album by the song's own artist stays so; one by somebody else ("Various Artists") keeps its name.
             albumArtist = if (row.albumArtist.isNotBlank() && row.albumArtist == row.artist) newArtist else row.albumArtist,
             albumArtPath = chosen ?: row.albumArtPath,
         )
         if (!file) return@inOwnScope EditResult.SAVED
-        edits.oweFile(trackId, cover = chosen != null)
+        edits.oweFile(trackId, cover = owesCover)
         EditResult.FILE_NEXT
     }
 
-    /** The song's first title, artist, album and cover again, in its file too where an edit went into it. */
+    /** The song's first title, artist, album and cover again; its file gets back what an edit changed in it. */
     suspend fun putBack(trackId: Long): EditResult = inOwnScope {
         val row = trackDao.getById(trackId) ?: return@inOwnScope EditResult.GONE
         val first = edits.of(trackId) ?: return@inOwnScope EditResult.SAVED
@@ -138,12 +150,12 @@ class SongEditor internal constructor(
             // With no cover file of its own the song shows its cover's address again.
             albumArtPath = if (first.cover == null) row.albumArtPath else first.artPath?.takeIf { File(it).isFile },
         )
-        edits.remove(trackId)
-        val file = first.inFile && row.isDownloaded && !row.filePath.isNullOrBlank()
-        if (!file) return@inOwnScope EditResult.SAVED
-        edits.oweFile(trackId, cover = first.cover != null)
-        EditResult.FILE_NEXT
+        val owes = edits.putBack(trackId)
+        if (owes && row.isDownloaded && !row.filePath.isNullOrBlank()) EditResult.FILE_NEXT else EditResult.SAVED
     }
+
+    /** What the listener chose for song [trackId]; null when nothing, or once it is put back. */
+    suspend fun chosen(trackId: Long): SongEdit? = edits.of(trackId)
 
     /** After [EditResult.FILE_NEXT]: the song's file, which can take a few seconds. */
     suspend fun writeFile(trackId: Long): SongFileWriter.Written = inOwnScope { files.write(trackId) }

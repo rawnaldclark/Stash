@@ -3,6 +3,8 @@ package com.stash.core.data.library
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
@@ -46,12 +48,45 @@ class SongEditsTest {
 
         assertThat(edits.of(7)).isEqualTo(first)
         assertThat(edits.of(9)?.title).isEqualTo("\"Odd\" title, with {marks}")
-        assertThat(edits.ids.first()).containsExactly(7L, 9L)
+        assertThat(edits.all.first().keys).containsExactly(7L, 9L)
         assertThat(edits.firstCovers()).containsExactly("/kept/first.jpg")
 
-        edits.remove(7)
+        // It never went into a file, so the file has nothing to undo.
+        assertThat(edits.putBack(7)).isFalse()
         assertThat(edits.of(7)).isNull()
-        assertThat(edits.ids.first()).containsExactly(9L)
+        assertThat(edits.all.first().keys).containsExactly(9L)
+    }
+
+    @Test fun `what a file said before an edit is kept until the file says it again`() = runTest {
+        val own = FileWords("Paper Lanterns", "Mira", "Night", "Mira")
+        edits.put(7, first)
+        edits.oweFile(7, cover = true)
+        // Put back before the edit reached the file: nothing is owed any more.
+        assertThat(edits.putBack(7)).isFalse()
+        assertThat(edits.owedFiles()).isEmpty()
+
+        edits.put(7, first)
+        edits.change(7) { it?.copy(fileWords = own, written = own.copy(title = "Mine"), coverInFile = true) }
+        assertThat(edits.putBack(7)).isTrue()
+        assertThat(edits.of(7)).isNull()
+        assertThat(edits.all.first()).isEmpty()
+        assertThat(edits.owedFiles()).containsExactly(7L, true)
+        assertThat(edits.backOf(7)?.fileWords).isEqualTo(own)
+
+        // Edited and put back again while the file still waits: what it is owed stays.
+        edits.put(7, first)
+        assertThat(edits.putBack(7)).isTrue()
+        assertThat(edits.backOf(7)?.fileWords).isEqualTo(own)
+
+        edits.filePaid(7)
+        assertThat(edits.backOf(7)).isNull()
+        assertThat(edits.owedFiles()).isEmpty()
+    }
+
+    @Test fun `an edit kept by an earlier build is read`() = runTest {
+        store.edit { it[stringPreferencesKey("song_7")] = """{"title":"First","artist":"A","album":"","albumArtist":"","inFile":true}""" }
+        assertThat(edits.of(7)).isEqualTo(SongEdit("First", "A", "", "", inFile = true))
+        assertThat(edits.of(7)?.named).isTrue()
     }
 
     @Test fun `a file is owed until it is written, and a cover once owed stays owed`() = runTest {
@@ -60,7 +95,7 @@ class SongEditsTest {
         edits.oweFile(3, cover = false)
         assertThat(edits.owedFiles()).containsExactly(3L, false, 7L, true).inOrder()
         // Owing a file isn't an edit.
-        assertThat(edits.ids.first()).isEmpty()
+        assertThat(edits.all.first()).isEmpty()
         edits.filePaid(7)
         assertThat(edits.owedFiles()).containsExactly(3L, false)
     }
@@ -73,7 +108,7 @@ class SongEditsTest {
 
         edits.forgetGone(db.trackDao())
 
-        assertThat(edits.ids.first()).containsExactly(id)
+        assertThat(edits.all.first().keys).containsExactly(id)
         assertThat(edits.owedFiles()).isEmpty()
     }
 

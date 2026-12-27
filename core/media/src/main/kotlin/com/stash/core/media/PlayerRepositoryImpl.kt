@@ -2876,7 +2876,7 @@ class PlayerRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun showEdited(trackId: Long, own: Boolean) {
+    override suspend fun showEdited(trackId: Long, words: Boolean, cover: Boolean) {
         val row = trackDao.getById(trackId)?.toDomain() ?: return
         val art = row.albumArtPath ?: row.albumArtUrl
         withContext(Dispatchers.Main.immediate) {
@@ -2890,7 +2890,7 @@ class PlayerRepositoryImpl @Inject constructor(
                 val item = controller.getMediaItemAt(i)
                 // Metadata only, as in [learnArtwork]: the playing song goes on.
                 if (item.queueTrackId() == row.id) {
-                    replaceMediaItemKeepingShuffle(controller, i, PlayingAs.edited(item, row.title, row.artist, row.album, art, own))
+                    replaceMediaItemKeepingShuffle(controller, i, PlayingAs.edited(item, row.title, row.artist, row.album, art, words, cover))
                 }
             }
             timelineDirty = true
