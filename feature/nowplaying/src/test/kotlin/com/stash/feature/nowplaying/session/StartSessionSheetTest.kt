@@ -2,19 +2,26 @@ package com.stash.feature.nowplaying.session
 
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
@@ -40,13 +47,16 @@ class StartSessionSheetTest {
 
     private fun text(@StringRes id: Int) = rule.activity.getString(id)
 
-    private fun show() {
+    /** [height]: what the keyboard leaves of the screen. */
+    private fun show(height: Dp = 891.dp) {
         rule.setContent {
             StashTheme(darkTheme = true) {
-                StartSessionContent(
-                    connecting = connecting, name = "Rawn", onNameChange = {}, public = public,
-                    onStart = { starts++ }, onGoLive = { goLives++ }, onJoin = { joined += it },
-                )
+                Box(Modifier.height(height)) {
+                    StartSessionContent(
+                        connecting = connecting, name = "Rawn", onNameChange = {}, public = public,
+                        onStart = { starts++ }, onGoLive = { goLives++ }, onJoin = { joined += it },
+                    )
+                }
             }
         }
     }
@@ -108,5 +118,17 @@ class StartSessionSheetTest {
         field.performTextInput("5")
         tap(R.string.start_join_go)
         assertThat(joined).containsExactly("R2YHWS55")
+    }
+
+    /** Phones, 2026-12-27: the keyboard half covered the line. Only the field was kept above it. */
+    @Test fun `what's wrong with a code comes into view with its field`() {
+        show(height = 420.dp)
+        tap(R.string.start_join)
+        val field = rule.onNode(hasSetTextAction() and hasText(text(R.string.start_code)))
+        field.performScrollTo().performTextInput("r2yh")
+        field.performImeAction()
+        rule.waitForIdle()
+        val hint = rule.onNodeWithText(text(R.string.start_code_wrong), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertThat(hint.bottom.value).isAtMost(420f)
     }
 }

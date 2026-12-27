@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -39,7 +40,8 @@ class JoinSessionViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = JoinSessionViewModel(SavedStateHandle(mapOf("code" to "K7QA2PXM")), api, controller, sharePreference)
+    private fun vm(typed: Boolean = false) =
+        JoinSessionViewModel(SavedStateHandle(mapOf("code" to "K7QA2PXM", "typed" to typed)), api, controller, sharePreference)
 
     @Test fun `an open room shows the host, the count and the song`() {
         coEvery { api.preview("K7QA2PXM") } returns ShareResult.Ok(RoomApiClient.Preview("Rawn", 3, false, SharedTrack("Xtal", "Aphex Twin")))
@@ -68,6 +70,22 @@ class JoinSessionViewModelTest {
         assertEquals(JoinSessionViewModel.UiState.Failed, vm().state.value)
         coEvery { api.preview(any()) } returns ShareResult.Failed(ShareResult.Failed.RATE_LIMITED)
         assertEquals(JoinSessionViewModel.UiState.RateLimited, vm().state.value)
+    }
+
+    /** Phones, 2026-12-27: a mistyped code said "This session has ended". The server can't tell the two apart. */
+    @Test fun `a typed code that opens nothing isn't called an ended session`() {
+        coEvery { api.preview(any()) } returns ShareResult.NotFound
+        assertNotEquals(JoinSessionViewModel.UiState.Ended, vm(typed = true).state.value)
+    }
+
+    @Test fun `a typed code whose session was there and closed says it ended`() {
+        coEvery { api.preview(any()) } returns ShareResult.Ok(RoomApiClient.Preview("Rawn", 1, false))
+        val vm = vm(typed = true)
+        vm.join {}
+        roomState.value = ListenTogetherState.Connecting(hosting = false)
+        coEvery { api.preview(any()) } returns ShareResult.NotFound
+        roomState.value = ListenTogetherState.Idle
+        assertEquals(JoinSessionViewModel.UiState.Ended, vm.state.value)
     }
 
     @Test fun `a second Join tap does nothing while the first is under way`() {
