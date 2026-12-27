@@ -20,6 +20,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -36,6 +37,7 @@ class MixMakingTest {
     private val songs = MutableStateFlow(listOf(song(1), song(2)))
     private val playing = MutableStateFlow(PlayerState())
     private val finished = MutableStateFlow(false)
+    private var unreadable = false
     private val player = mock<PlayerRepository> { on { playerState } doReturn playing }
 
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
@@ -44,7 +46,7 @@ class MixMakingTest {
     private fun making(): MixMaking {
         val dao = mock<StashMixRecipeDao> {
             on { observeAll() } doReturn recipes
-            onBlocking { findsOf(1) } doReturn listOf(3L, 4L)
+            onBlocking { findsOf(1) } doAnswer { if (unreadable) error("the library can't be read") else listOf(3L, 4L) }
         }
         val music = mock<MusicRepository> { on { getTracksByPlaylist(9) } doReturn songs }
         val works = mock<MixWorks> { on { finished(1) } doReturn finished }
@@ -90,6 +92,16 @@ class MixMakingTest {
         assertThat(made.songs.filter { it.isNew }.map { it.id }).containsExactly(3L)
         assertThat(made.songs.map { it.id }).containsExactly(1L, 2L, 3L, 8L).inOrder()
         assertThat(made.fresh).isEqualTo(1)
+    }
+
+    @Test fun `when it can't be read which songs are new, the mix shows and plays all the same`() = runTest {
+        unreadable = true
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        val making = making()
+        making.follow(mix)
+        advanceUntilIdle()
+        assertThat(making.made.value!!.songs.map { it.id }).containsExactly(1L, 2L).inOrder()
+        verifyBlocking(player) { setQueue(listOf(song(1), song(2)), 0, ofTheMix) }
     }
 
     @Test fun `a whole mix says how long it is, and one that found too few says so`() {
