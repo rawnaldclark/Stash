@@ -260,7 +260,7 @@ Opening Home also loads the Qobuz rows, unless you've turned them off, and the s
 
 The site's own pages run no analytics and load their fonts and images from stashfm.app itself, nothing from anyone else. They set cookies only when you ask for a sign-in code or sign in (below). The site is hosted on Cloudflare. Cloudflare's security features can set a cookie of their own, but only if they're turned on for this domain. The Download button takes you to GitHub, where the app is published.
 
-Shared song pages, at `stashfm.app/t` and at the share Worker's first address, come from the share Worker described above. They set no cookies and run no analytics either, but they show the song's album art straight from where it's hosted (Spotify, YouTube, Last.fm, Qobuz, JioSaavn or Deezer). So your browser loads that image from there, and that service sees your IP address. To find the art, the Worker may look the song up on Spotify or Deezer by its Spotify id or ISRC; that request comes from the Worker, not your browser. Shared mix and Listen Together invite pages show no images.
+Shared song pages, at `stashfm.app/t` and at the share Worker's first address, come from the share Worker described above. They set no cookies and run no analytics either, but they show the song's album art straight from where it's hosted (Spotify, YouTube, Last.fm, Qobuz, JioSaavn or Deezer). So your browser loads that image from there, and that service sees your IP address. To find the art, the Worker may look the song up on Spotify or Deezer by its Spotify id or ISRC; that request comes from the Worker, not your browser. Shared mix and private session invite pages show no images.
 
 ### Early access and signing in
 
