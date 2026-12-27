@@ -57,7 +57,7 @@ class MusicRepositoryDeleteMixTest {
         play(download)
         play(streamed)
 
-        deleteMix(repo(), mix)
+        repo().deleteMix(mix)
 
         assertThat(db.playlistDao().getById(mix)).isNull()
         assertThat(db.stashMixRecipeDao().getByName("Night drive")).isNull()
@@ -79,7 +79,7 @@ class MusicRepositoryDeleteMixTest {
         )
         val repo = repo()
 
-        deleteMix(repo, mix)
+        repo.deleteMix(mix)
 
         assertThat(repo.cleanOrphanedMixTracks()).isEqualTo(0)
         assertThat(onPhone(inMix, swappedOut)).containsExactly(inMix, swappedOut)
@@ -98,13 +98,6 @@ class MusicRepositoryDeleteMixTest {
         assertThat(db.playlistDao().getById(mix)).isNull()
         assertThat(onPhone(left)).containsExactly(left)
         assertThat(repo.finishInterruptedPlaylistDeletes()).isEqualTo(0) // done once
-    }
-
-    /** What Home does on "Delete mix". */
-    private suspend fun deleteMix(repo: MusicRepositoryImpl, mix: Long) {
-        val recipe = db.stashMixRecipeDao().findByPlaylistId(mix)
-        repo.deletePlaylistWithCascade(mix, alsoBlacklist = false)
-        recipe?.let { db.stashMixRecipeDao().deleteCustom(it.id) }
     }
 
     // ── Fixtures ───────────────────────────────────────────────────────────

@@ -592,6 +592,14 @@ interface MusicRepository {
     ): CascadeRemovalSummary
 
     /**
+     * Deletes a mix, and only the mix: its songs, their downloads and their listening history stay. A mix is made of songs
+     * the listener already had as well as new ones, so it goes the way [removePlaylist] takes a playlist (a download left in
+     * no other playlist moves to Your Downloads), never with its songs ([deletePlaylistWithCascade]). The recipe behind it
+     * goes too, unless it is one of Stash's own.
+     */
+    suspend fun deleteMix(playlistId: Long)
+
+    /**
      * Is [trackId] in at least one protected playlist OTHER than
      * [excludePlaylistId]? Used by delete-confirmation UIs to preview how
      * many tracks would actually be destroyed by a playlist delete and
