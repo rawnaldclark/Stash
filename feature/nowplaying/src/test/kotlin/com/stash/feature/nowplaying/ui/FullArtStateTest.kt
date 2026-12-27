@@ -52,6 +52,45 @@ class FullArtStateTest {
     }
 
     @Test
+    fun `a new cover for the song on screen fades in at once, not at the page's next turn`() {
+        val state = FullArtState()
+        state.song = "a"
+        state.show(listOf(page("front:a")))
+        state.open(now = 1_000L, position = 0L, start = 0)
+        state.tick(1_016L, 0L, playing = true, failed = emptySet(), still = false)
+
+        state.show(listOf(page("front:mine")))
+        state.tick(2_016L, 1_000L, playing = true, failed = emptySet(), still = false)
+        assertEquals("front:mine", state.shown.last().page.key)
+        assertEquals(300L, state.shown.last().fadeMs)
+
+        // Paused, and with a page more: the same.
+        state.show(listOf(page("front:again"), page("back:a")))
+        state.tick(3_016L, 2_000L, playing = false, failed = emptySet(), still = true)
+        assertEquals("front:again", state.shown.last().page.key)
+        val before = state.shown.map { it.page.key }
+        state.tick(3_516L, 2_000L, playing = false, failed = emptySet(), still = true)
+        assertEquals("and once", before.last(), state.shown.last().page.key)
+    }
+
+    @Test
+    fun `the next song's pages, there before the song changes, don't count as a new cover`() {
+        val state = FullArtState()
+        state.song = "a"
+        state.show(listOf(page("front:a"), page("back:a")))
+        state.open(now = 1_000L, position = 0L, start = 0)
+        state.tick(1_016L, 0L, playing = true, failed = emptySet(), still = false)
+
+        state.song = "b"
+        state.show(listOf(page("front:b"), page("back:b")))
+        state.tick(1_032L, 16L, playing = true, failed = emptySet(), still = false)
+        assertEquals("front:a", state.shown.last().page.key)
+        state.newSong(1_048L)
+        state.tick(1_064L, 0L, playing = true, failed = emptySet(), still = false)
+        assertEquals("front:b", state.shown.last().page.key)
+    }
+
+    @Test
     fun `a new song with no pages yet doesn't crash, and its front fades in once they come`() {
         val state = FullArtState()
         state.show(listOf(page("front:a"), page("back:a")))
