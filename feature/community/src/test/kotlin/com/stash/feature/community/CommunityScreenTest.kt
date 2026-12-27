@@ -139,41 +139,47 @@ class CommunityScreenTest {
         assertThat(back.top).isWithin(0.5f).of(home.top)
     }
 
-    /** How bright the brightest of the page's pixels is in the rows [top] until [bottom], left of the middle. */
-    private fun brightest(top: Int, bottom: Int): Int {
+    /** How bright the brightest of the page's pixels is in [place]. */
+    private fun brightest(place: Rect): Int {
         lateinit var drawn: Bitmap
         rule.runOnUiThread {
             val view = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
             drawn = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(drawn))
         }
-        return (top until bottom).maxOf { y -> (0 until drawn.width / 2).maxOf { x -> Color.red(drawn.getPixel(x, y)) } }
+        return (place.top.toInt() until place.bottom.toInt()).maxOf { y ->
+            (place.left.toInt() until place.right.toInt()).maxOf { x -> Color.red(drawn.getPixel(x, y)) }
+        }
     }
 
     @Test fun `the chips never cover the end of Front row while they come up`() {
-        // As high as a phone's with its camera in the screen.
-        val bar = 48
+        // A tall one, as over a camera in the screen: the chips are nearly there while the last line is still under it.
+        val bar = 72
         show(bar)
-        val line = "A song or one of your playlists"
         val list = rule.onNode(hasScrollToIndexAction())
         rule.mainClock.autoAdvance = false
         list.performTouchInput { down(center) }
-        var bright = 0
-        var seen = 0
-        for (frame in 0 until 90) {
-            list.performTouchInput { moveBy(Offset(0f, -4f)) }
+        var ink = 0
+        var near = 0
+        var underTheClock = false
+        for (frame in 0 until 400) {
+            list.performTouchInput { moveBy(Offset(0f, -3f)) }
             rule.mainClock.advanceTimeByFrame()
-            val at = rule.onAllNodesWithText(line).fetchSemanticsNodes().singleOrNull()?.boundsInRoot ?: break
-            // Gone under the clock from here on.
-            if (at.height == 0f || at.top < bar) break
-            if (at.bottom > 900f) continue
-            val now = brightest(at.top.toInt(), at.bottom.toInt())
-            if (seen++ == 0) bright = now
-            assertWithMessage("the line's ink, ${at.top.toInt()} from the top").that(now).isAtLeast(bright * 9 / 10)
+            val line = rule.onAllNodesWithText("A song or one of your playlists", useUnmergedTree = true).fetchSemanticsNodes().single().boundsInRoot
+            underTheClock = line.top < bar
+            if (underTheClock) break
+            val close = line.top < bar + 45
+            // Drawn once where nothing is near it yet, and then all the way up.
+            if (line.bottom > 880f || (ink > 0 && !close)) continue
+            val now = brightest(line)
+            if (ink == 0) ink = now
+            if (close) near++
+            assertWithMessage("the line's ink, ${line.top.toInt()} from the top").that(now).isAtLeast(ink * 9 / 10)
         }
         list.performTouchInput { up() }
-        assertThat(seen).isGreaterThan(20)
-        assertThat(bright).isGreaterThan(90)
+        assertThat(underTheClock).isTrue()
+        assertThat(near).isGreaterThan(10)
+        assertThat(ink).isGreaterThan(90)
     }
 
     @Test fun `a chip at the top still changes the list, and stays there`() {
