@@ -116,8 +116,10 @@ jobs:
 
       # `--continue` for the same reason as the unit-tests job: a compile error
       # in one module otherwise hides every other module's.
+      # 3 GB for Kotlin here: several modules' tests compile at once in the one process, and the 2 GB
+      # of gradle.properties ran out on 2026-12-27 ("GC overhead limit exceeded" in data/download).
       - name: Compile every module's unit tests
-        run: ./gradlew compileDebugUnitTestKotlin --continue --no-daemon
+        run: ./gradlew compileDebugUnitTestKotlin --continue --no-daemon -Pkotlin.daemon.jvmargs=-Xmx3g
 
   # Tuning's engine core (core/media/src/main/cpp/stash_tuning_core.h, the code the app runs)
   # built for this runner and checked for pitch (55 to 1320 Hz at 44.1 and 96 kHz, within 0.5 Hz)
