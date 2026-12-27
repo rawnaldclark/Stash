@@ -94,6 +94,22 @@ class MixMakingTest {
         verifyBlocking(player, times(1)) { setQueue(any(), any(), any()) } // and nothing takes the music over again
     }
 
+    @Test fun `once it is whole, a later refresh of the mix leaves the queue alone`() = runTest {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        val making = making()
+        making.follow(mix)
+        advanceUntilIdle()
+        playing.value = PlayerState(currentTrack = song(1), playWhenReady = true, source = ofTheMix)
+        finished.value = true
+        advanceUntilIdle()
+        // The next day, while it plays: other songs, and the search for new ones runs again.
+        finished.value = false
+        songs.value = listOf(song(7), song(8))
+        advanceUntilIdle()
+        verifyBlocking(player, never()) { addToQueue(any<List<Track>>()) }
+        assertThat(making.made.value!!.songs.map { it.id }).containsExactly(7L, 8L).inOrder()
+    }
+
     @Test fun `it is whole a moment after the last work ends`() = runTest {
         recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
         val making = making()

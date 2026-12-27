@@ -62,6 +62,9 @@ class MixMaking @Inject constructor(
     /** Something else was put on since: the queue is not this mix's any more, and nothing is added to it again. */
     private var letGo = false
 
+    /** It has all its songs: what comes in later is a refresh of the mix, which is not for a queue that is playing. */
+    private var whole = false
+
     /** Follows the mix just saved. [play] puts it on with its first songs. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun follow(mix: MadeMix, play: Boolean = true) {
@@ -70,6 +73,7 @@ class MixMaking @Inject constructor(
         own = null
         asked = !play
         letGo = false
+        whole = false
         _made.value = mix
         following = scope.launch {
             launch {
@@ -77,6 +81,7 @@ class MixMaking @Inject constructor(
                     // The last songs are linked a moment after the last work ends; and a new work can start right behind it.
                     if (finished) {
                         delay(SETTLED_MS)
+                        whole = true
                         _made.update { it?.copy(done = true) }
                     } else {
                         _made.update { it?.copy(done = false) }
@@ -115,7 +120,7 @@ class MixMaking @Inject constructor(
             if (!asked) {
                 asked = true
                 player.setQueue(tracks, 0, PlaybackSource.Playlist(playlistId, name))
-            } else if (fresh.isNotEmpty() && !letGo && (player.playerState.value.source as? PlaybackSource.Playlist)?.playlistId == playlistId) {
+            } else if (fresh.isNotEmpty() && !letGo && !whole && (player.playerState.value.source as? PlaybackSource.Playlist)?.playlistId == playlistId) {
                 player.addToQueue(fresh)
             }
         } catch (e: CancellationException) {
