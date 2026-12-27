@@ -106,7 +106,7 @@ class StashDiscoveryWorker @AssistedInject constructor(
     companion object {
         private const val TAG = "StashDiscovery"
         private const val WORK_NAME = "stash_discovery"
-        private const val ONE_SHOT_WORK_NAME = "stash_discovery_oneshot"
+        const val ONE_SHOT_WORK_NAME = "stash_discovery_oneshot"
         private const val BATCH_SIZE = 60
         // #287: was 100/rolling-7-days — a download-era relic (its own
         // comment sanctioned raising it once storage cost was gone, which
@@ -115,8 +115,9 @@ class StashDiscoveryWorker @AssistedInject constructor(
         // PENDING behind an exhausted weekly window, so every refresh
         // rotated a frozen backlog. 40/rolling-24h (~280/wk of DB rows,
         // no files) keeps genuinely-new tracks arriving every day while
-        // still bounding Last.fm/resolver work.
-        private const val PER_RECIPE_DAILY_CAP = 40
+        // still bounding Last.fm/resolver work. 45, so the longest mix a
+        // listener can make (50 songs, mostly new) is whole the same day.
+        private const val PER_RECIPE_DAILY_CAP = 45
         private val DAY_CAP_WINDOW_MS = TimeUnit.DAYS.toMillis(1)
         /** Age-out cutoff for PENDING discovery rows — 30 days. */
         private const val PENDING_TTL_MS = 30L * 24 * 60 * 60 * 1000

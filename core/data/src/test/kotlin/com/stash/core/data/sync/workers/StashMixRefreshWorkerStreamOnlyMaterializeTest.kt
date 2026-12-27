@@ -151,6 +151,26 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
         }
     }
 
+    @Test fun `each find takes the place of a fill-in, so the mix stays as long as asked`() = runTest {
+        val recipe = recipe(id = 1L, name = "Mostly mine", playlistId = 100L).copy(isBuiltin = false, algo = 2, discoveryRatio = 0.25f, targetLength = 20)
+        coEvery { recipeDao.getById(1L) } returns recipe
+        coEvery { recipeDao.getActive() } returns listOf(recipe)
+        coEvery { playlistDao.getById(100L) } returns PlaylistEntity(
+            id = 100L, name = "Mostly mine", source = MusicSource.BOTH, sourceId = "stash_mix_1", type = PlaylistType.STASH_MIX, syncEnabled = true, isActive = true,
+        )
+        // The library filled the whole mix while nothing was found yet; since then three songs were.
+        coEvery { mixGenerator.generate(any(), any()) } returns
+            (1L..20L).map { com.stash.core.data.db.entity.TrackEntity(id = it, title = "t$it", artist = "a$it", isDownloaded = true) }
+        coEvery { playlistDao.getStreamableOrDoneTrackIdsForRecipe(1L) } returns listOf(101L, 102L, 103L)
+        val ordered = slot<List<Long>>()
+        coEvery { playlistDao.replaceMixMembership(any(), capture(ordered), any(), any()) } returns Unit
+
+        newWorker(recipeId = 1L).doWork()
+
+        assertEquals(20, ordered.captured.size)
+        assertEquals((1L..17L) + listOf(101L, 102L, 103L), ordered.captured)
+    }
+
     // ── v0.9.42 idempotency backstop ──────────────────────────────────────
     // materializeMix must skip the destructive clear + reinsert when the
     // playlist's CURRENT ordered membership already equals what it would

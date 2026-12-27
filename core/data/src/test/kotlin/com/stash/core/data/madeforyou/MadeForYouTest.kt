@@ -189,6 +189,28 @@ class MadeForYouTest {
         assertThat(server.requestCount).isEqualTo(1)
     }
 
+    @Test fun `a song the library has under two names is in the playlist once`() = runBlocking {
+        library["glue (remastered)"] = 2L to true
+        server.enqueue(answer(song("Halah", true), song("Glue", true), song("Glue (Remastered)", true), song("Alison", false)))
+        val landed = mutableListOf<String>()
+
+        val v = (made.make("the summary of listening, long enough", brief.copy(balance = "mine")) { if (it is Live.Landed) landed += it.pick.title } as Answer.Ok).value
+
+        assertThat(v.picks.map { it.title }).containsExactly("Halah", "Glue", "Alison").inOrder()
+        assertThat(landed).containsNoDuplicates()
+    }
+
+    @Test fun `the words name the number of songs the playlist has, not the number written`() = runBlocking {
+        val current = Version("Low Lamps", "", (1..12).map { Pick("Old $it", "A", "", isNew = false, trackId = it.toLong()) }, null)
+        (1..13).forEach { library["old $it"] = it.toLong() to true }
+        server.enqueue(answer(*((1..13).map { song("Old $it", true) } + song("Nope", false)).toTypedArray(), did = "Now 14 songs, with 2 songs from 1914 and 114 songs left out"))
+
+        val v = (made.change("profile", brief, current, "longer", emptyList()) as Answer.Ok).value
+
+        assertThat(v.picks).hasSize(13)
+        assertThat(v.did).isEqualTo("Now 13 songs, with 2 songs from 1914 and 114 songs left out")
+    }
+
     @Test fun `upload-style names are left out of the summary`() {
         assertThat(ListeningSummary.clean("Fade Into You")).isTrue()
         assertThat(ListeningSummary.clean("Sigur Rós")).isTrue()
@@ -329,6 +351,59 @@ class MadeForYouTest {
         made.make("the summary of listening, long enough", brief.copy(balance = "mine"))
         assertThat(server.takeRequest(2, TimeUnit.SECONDS)!!.body.readUtf8()).doesNotContain(""""plan":true""")
         Unit
+    }
+
+    /** One that chooses among [found], all of them real. */
+    private fun choosing(found: List<WireSong>, looked: MutableList<String> = mutableListOf()) = MadeForYou(
+        client = MadeForYouClient(OkHttpClient(), MadeForYouConfig(server.url("/").toString().trimEnd('/'))) { token },
+        library = { _, _ -> null }, catalog = { title, _ -> looked += title; if (title.lowercase() in unreal) PickCatalog.Found.No else PickCatalog.Found.Yes("https://art/$title") },
+        save = { 1L }, savePlaylist = { _, _, _, _ -> 1L }, candidates = { artists -> found.filter { it.artist in artists } },
+    )
+
+    @Test fun `the songs it was chosen from are kept to swap in, one an artist first, never one that was taken out`() = runBlocking<Unit> {
+        val found = List(MadeForYou.ENOUGH_CANDIDATES) { WireSong("Song $it", if (it % 4 == 0) "Grouper" else "Low") } + WireSong("Nope", "Grouper")
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"idea":"The quiet end.","artists":["Low","Grouper"]}"""))
+        server.enqueue(answer("""{"title":"Song 1","artist":"Low","from_library":false,"why":""}""", """{"title":"Song 2","artist":"Low","from_library":false,"why":""}"""))
+        val maker = choosing(found)
+        val v = (maker.make("the summary of listening, long enough", brief) as Answer.Ok).value
+        assertThat(v.pool.map { it.title }).doesNotContain("Song 1")
+        assertThat(v.pool).hasSize(found.size - 2)
+
+        val out = Pick("Song 0", "Grouper", "", isNew = true)
+        val spares = maker.spares(v, out = listOf(out))
+        assertThat(spares).hasSize(MadeForYou.SPARES)
+        assertThat(spares.all { it.isNew && it.art != null }).isTrue()
+        assertThat(spares.map { it.artist }.take(2)).containsExactly("Grouper", "Low").inOrder() // none by Grouper is in it yet
+        assertThat(spares.map { it.title }).containsNoneOf("Song 0", "Song 1", "Song 2", "Nope")
+        assertThat(maker.spares(v, emptyList(), avoid = listOf("low")).map { it.artist }.toSet()).containsExactly("Grouper")
+    }
+
+    @Test fun `with no songs kept to swap in, those of its new songs' artists are looked up`() = runBlocking<Unit> {
+        val v = Version("Low Lamps", "", listOf(Pick("Lullaby", "Low", "", isNew = true), Pick("Halah", "Mazzy Star", "", isNew = false, trackId = 1)), null)
+        val spares = choosing(listOf(WireSong("Lullaby", "Low"), WireSong("Words", "Low"), WireSong("Fade Into You", "Mazzy Star"))).spares(v, emptyList())
+        assertThat(spares.map { it.title }).containsExactly("Words")
+        assertThat(spares.single().why).isEqualTo("Another by Low.")
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test fun `an artist left out is not in the playlist, even when the answer has them`() = runBlocking<Unit> {
+        server.enqueue(answer(song("Halah", true), """{"title":"Glue","artist":"Bicep","from_library":true,"why":""}""", song("Alison", false)))
+        server.enqueue(answer(song("Myth", false)))
+        val v = (made.make("the summary of listening, long enough", brief.copy(balance = "mine")) as Answer.Ok).value
+        assertThat(v.picks.map { it.title }).contains("Halah")
+        assertThat(v.picks.map { it.artist }).doesNotContain("Bicep")
+    }
+
+    @Test fun `who is left out and the songs to swap in are kept with the playlist`() = runBlocking<Unit> {
+        val dir = java.nio.file.Files.createTempDirectory("mfy").toFile()
+        val store = SavedPlaylists(dir, flowOf(listOf(1L)))
+        val one = SavedPlaylist(1, "Low Lamps", picks = listOf(SavedPick("Halah", "Mazzy Star")), avoid = listOf("Drake"), spares = listOf(SavedPick("Words", "Low", isNew = true, art = "https://art/words")))
+        store.put(one)
+        assertThat(store.get(1)).isEqualTo(one)
+        // One kept before there were any.
+        java.io.File(dir, "1.json").writeText("""{"playlistId":1,"name":"Old","picks":[]}""")
+        assertThat(store.get(1)!!.spares).isEmpty()
+        dir.deleteRecursively()
     }
 
     @Test fun `without a supporter token the phone asks under its install id, and is told what is free`() = runBlocking {

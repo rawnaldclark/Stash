@@ -27,6 +27,9 @@ object PlaylistCoverFiles {
         return f.takeIf { it.parentFile?.name == DIR && it.name.endsWith(".jpg") }
     }
 
+    /** Whether [artUrl] is a picture someone chose for the playlist, not a cover of one of its songs. */
+    fun isPicked(artUrl: String?): Boolean = fileOf(artUrl) != null
+
     /**
      * Deletes the cover file the OLD `art_url` [old] names, unless it is the file [keep] (the new `art_url`) names. Anything that
      * isn't one of this phone's cover files is left.
