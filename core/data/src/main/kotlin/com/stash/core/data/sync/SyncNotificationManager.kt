@@ -80,9 +80,9 @@ class SyncNotificationManager @Inject constructor(
         /** "Downloads slowed down": YouTube asked us to wait. */
         const val NOTIFICATION_ID_RATE_LIMITED = 9011
 
-        /** Stash Bot at work ([com.stash.core.data.madeforyou.BotRunWorker]; before Android 12 only), and its playlist when it is done. */
-        const val NOTIFICATION_ID_BOT_MAKING = 9013
-        const val NOTIFICATION_ID_BOT_DONE = 9014
+        /** Stash Bot at work ([com.stash.core.data.madeforyou.BotRunWorker]; before Android 12 only), and its playlist when it is done. 9013 is automatic backups'. */
+        const val NOTIFICATION_ID_BOT_MAKING = 9014
+        const val NOTIFICATION_ID_BOT_DONE = 9015
 
         /** Channel ID for a playlist Stash Bot finished while the listener was elsewhere. */
         const val CHANNEL_STASH_BOT = "stash_bot"
