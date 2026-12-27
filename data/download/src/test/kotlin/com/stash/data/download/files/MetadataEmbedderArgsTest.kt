@@ -44,6 +44,20 @@ class MetadataEmbedderArgsTest {
         assertTrue("ALBUMARTIST=Drake" in args.zipMetadataValues())
     }
 
+    @Test fun `the listener's own words take an album away as well as give one`() {
+        fun args(album: String, clears: Boolean) = MetadataEmbedder.buildFfmpegArgs(
+            audioFile = File("/tmp/in.flac"),
+            outputFile = File("/tmp/out.flac"),
+            track = Track(id = 1, title = "T", artist = "A", album = album),
+            albumArtFile = null,
+            appVersion = versionProvider,
+            clearsAlbum = clears,
+        ).zipMetadataValues()
+        assertTrue("album=" in args("", clears = true))
+        assertTrue("album=" !in args("", clears = false))
+        assertTrue("album=Kid A" in args("Kid A", clears = true))
+    }
+
     @Test fun `writes ISRC when present`() {
         val args = MetadataEmbedder.buildFfmpegArgs(
             audioFile = File("/tmp/in.opus"),

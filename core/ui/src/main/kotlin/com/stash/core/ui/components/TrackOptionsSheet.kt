@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
@@ -216,6 +217,15 @@ fun TrackOptionsSheet(
                 icon = Icons.Default.Download,
                 label = "Download",
                 onClick = { onDownload(track) },
+            )
+        }
+
+        // -- Edit details (a song of the library) --
+        LocalEditSong.current?.takeIf { canEditSong(track) }?.let { edit ->
+            SheetOptionRow(
+                icon = Icons.Default.Edit,
+                label = stringResource(R.string.track_options_edit),
+                onClick = { onDismiss(); edit(track) },
             )
         }
 

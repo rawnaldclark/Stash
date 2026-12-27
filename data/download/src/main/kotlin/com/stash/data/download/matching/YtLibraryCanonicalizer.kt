@@ -2,6 +2,7 @@ package com.stash.data.download.matching
 
 import android.util.Log
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.sync.TrackMatcher
 import com.stash.core.data.sync.TrackIdentityEvents
 import com.stash.core.model.Track
@@ -40,6 +41,7 @@ class YtLibraryCanonicalizer @Inject constructor(
     private val trackDao: TrackDao,
     private val trackMatcher: TrackMatcher,
     private val trackIdentityEvents: TrackIdentityEvents,
+    private val songEdits: SongEdits? = null,
 ) {
     companion object {
         private const val TAG = "YtLibCanonicalizer"
@@ -157,12 +159,14 @@ class YtLibraryCanonicalizer @Inject constructor(
         val atvTitle = best.title.ifBlank { track.title }
         val atvArtist = best.uploader.ifBlank { track.artist }
         val atvDurationMs = if (best.durationSeconds > 0) best.durationSeconds * 1000L else 0L
+        // A song the listener named keeps their words; how a sync finds it follows the new video all the same.
+        val own = if (songEdits?.of(track.id) != null) trackDao.getById(track.id) else null
         trackDao.updateCanonicalMetadata(
             trackId = track.id,
-            title = atvTitle,
+            title = own?.title ?: atvTitle,
             canonicalTitle = trackMatcher.canonicalTitle(atvTitle),
             canonicalArtist = trackMatcher.canonicalArtist(atvArtist),
-            album = best.album,
+            album = if (own != null) null else best.album,
             // Null keeps the row's (the query's COALESCE): a video frame never goes over an album cover.
             albumArtUrl = best.thumbnailUrl?.takeIf { com.stash.core.common.ArtUrlUpgrader.syncMayReplace(track.albumArtUrl, it) },
             durationMs = atvDurationMs,

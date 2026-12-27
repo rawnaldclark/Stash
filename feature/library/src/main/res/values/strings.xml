@@ -123,4 +123,45 @@
     <string name="mix_seeds_picked_count">%1$d of %2$d</string>
     <!-- Screen reader: the X on a picked song's chip, which takes it out of the picks. %1$s = song title, %2$s = artist. -->
     <string name="mix_seeds_remove">Remove %1$s by %2$s</string>
+
+    <!-- Edit details: the sheet, opened from a song's menu, that changes a song's title, artist, album and cover. -->
+    <string name="edit_song_title">Edit details</string>
+    <string name="edit_song_save">Save</string>
+    <!-- Screen reader: the song's cover on that sheet. -->
+    <string name="edit_song_cover">Cover</string>
+    <!-- Button: picks the cover from the phone's photos. -->
+    <string name="edit_song_from_photos">Choose from photos</string>
+    <!-- Button: looks this song's covers up online and shows them to choose from. -->
+    <string name="edit_song_find_covers">Find other covers</string>
+    <!-- Button: undoes the choice of another cover, before saving. -->
+    <string name="edit_song_same_cover">Keep the first cover</string>
+    <!-- While other covers are looked up. -->
+    <string name="edit_song_looking">Looking for covers…</string>
+    <string name="edit_song_no_covers">No other covers found for this title and artist.</string>
+    <string name="edit_song_covers_failed">Couldn\'t look for covers. Check your connection and try again.</string>
+    <!-- Screen reader: a cover to choose. %1$s = the album it is on. -->
+    <string name="edit_song_cover_of">Cover of %1$s</string>
+    <!-- Screen reader: a cover to choose, its album not known. -->
+    <string name="edit_song_a_cover">Another cover</string>
+    <string name="edit_song_photo_failed">Couldn\'t read that picture. Try another.</string>
+    <string name="edit_song_cover_failed">Couldn\'t get that cover, so nothing was changed. Try again or choose another.</string>
+    <string name="edit_song_save_failed">Couldn\'t save. Try again.</string>
+    <string name="edit_song_field_title">Title</string>
+    <string name="edit_song_field_artist">Artist</string>
+    <string name="edit_song_field_album">Album</string>
+    <!-- Switch, on for a downloaded song: the change goes into its file as well. -->
+    <string name="edit_song_file">Change the downloaded file too</string>
+    <string name="edit_song_file_why">Other players then show the same names and cover.</string>
+    <!-- Button: undoes every edit of this song, saved ones too. -->
+    <string name="edit_song_put_back">Put the original back</string>
+    <!-- After saving, over the app. -->
+    <string name="edit_song_saved">Saved</string>
+    <string name="edit_song_saved_in_file">Saved, in the file too</string>
+    <!-- After saving a song that is playing or next up: its file can\'t be changed until it isn\'t. -->
+    <string name="edit_song_file_later">Saved. The file changes once this song isn\'t playing.</string>
+    <string name="edit_song_file_failed">Saved in Stash, but the file couldn\'t be changed.</string>
+    <string name="edit_song_not_in_library">This song isn\'t in your library, so there\'s nothing to edit.</string>
+    <string name="edit_song_original_is_back">The original is back</string>
+    <string name="edit_song_original_file_later">The original is back. The file follows once this song isn\'t playing.</string>
+    <string name="edit_song_original_file_failed">The original is back in Stash, but the file couldn\'t be changed.</string>
 </resources>
