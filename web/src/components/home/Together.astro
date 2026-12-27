@@ -3,12 +3,12 @@
  * The social features, checked against the code (2026-12-23, v0.9.128):
  * - Sessions (v0.9.126): live stations anyone in Community can tune in to, 50 listeners at most (MAX_LISTENERS,
  *   infra/share-worker/src/room.js). They're found in Community, so they need it turned on.
- * - Listen Together: a private room of up to 10 (MAX_MEMBERS, same file).
+ * - Private sessions (Listen Together until 0.9.130): a private room of up to 10 (MAX_MEMBERS, same file).
  * - Shared mixes: Follow, or Save a copy.
  * - Community: off until it's turned on in Home layout (HomeSectionsPreference.communityOn).
  *
  * Names are free text the user picks ("Show my name as", up to 40 characters,
- * SharePreference): optional for Listen Together and shared mixes (others see
+ * SharePreference): optional for private sessions and shared mixes (others see
  * "Someone"), required for a Community post, and never checked, so the intro
  * mustn't suggest a name identifies anyone.
  */
@@ -22,7 +22,7 @@ const features = [
     fact: 'Up to 50 listeners',
   },
   {
-    title: 'Listen Together',
+    title: 'Private sessions',
     text: 'Start one and friends anywhere hear the same song at the same moment. The host runs playback and can hand it over; everyone else can suggest songs and send reactions.',
     fact: 'Up to 10 people',
   },
