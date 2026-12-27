@@ -110,7 +110,13 @@ class MixMaking @Inject constructor(
 
     private suspend fun came(recipeId: Long, playlistId: Long, all: List<Track>, name: String) {
         // The listener's own songs can come last too: they take the places nothing was found for.
-        val found = recipeDao.findsOf(recipeId).toHashSet()
+        val found = try {
+            recipeDao.findsOf(recipeId).toHashSet()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptySet<Long>() // which ones are new can't be read: the songs show and play all the same
+        }
         val now = all.associateBy { it.id }
         val before = tracks.mapTo(HashSet()) { it.id }
         val fresh = all.filter { it.id !in before }
