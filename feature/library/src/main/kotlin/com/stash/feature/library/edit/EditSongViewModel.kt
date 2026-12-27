@@ -126,7 +126,7 @@ class EditSongViewModel @Inject constructor(
 
     fun save() {
         val form = _form.value?.takeIf { it.canSave } ?: return
-        finish(own = true, later = EditSaid.FILE_LATER, failed = EditSaid.FILE_FAILED, done = EditSaid.IN_FILE, saved = EditSaid.SAVED) {
+        finish(later = EditSaid.FILE_LATER, failed = EditSaid.FILE_FAILED, done = EditSaid.IN_FILE, saved = EditSaid.SAVED) {
             editor.save(form.song.track.id, form.title, form.artist, form.album, form.cover, changeFile = form.song.hasFile && form.changeFile)
         }
     }
@@ -134,13 +134,13 @@ class EditSongViewModel @Inject constructor(
     fun putBack() {
         val form = _form.value?.takeIf { it.song.edited && !it.saving } ?: return
         finish(
-            own = false, later = EditSaid.ORIGINAL_FILE_LATER, failed = EditSaid.ORIGINAL_FILE_FAILED,
+            later = EditSaid.ORIGINAL_FILE_LATER, failed = EditSaid.ORIGINAL_FILE_FAILED,
             done = EditSaid.ORIGINAL_BACK, saved = EditSaid.ORIGINAL_BACK,
         ) { editor.putBack(form.song.track.id) }
     }
 
     /** Closes the sheet once the library shows the change; the file, which takes longer, follows. */
-    private fun finish(own: Boolean, later: EditSaid, failed: EditSaid, done: EditSaid, saved: EditSaid, work: suspend () -> EditResult) {
+    private fun finish(later: EditSaid, failed: EditSaid, done: EditSaid, saved: EditSaid, work: suspend () -> EditResult) {
         val id = _form.value?.song?.track?.id ?: return
         change { it.copy(saving = true, problem = null) }
         viewModelScope.launch {
@@ -161,7 +161,10 @@ class EditSongViewModel @Inject constructor(
                 }
                 EditResult.SAVED, EditResult.FILE_NEXT -> close()
             }
-            player.showEdited(id, own)
+            val chosen = editor.chosen(id)
+            // Put back, but the file that may be playing says otherwise until it is written.
+            val fileBehind = chosen == null && result == EditResult.FILE_NEXT
+            player.showEdited(id, words = chosen?.named ?: fileBehind, cover = chosen?.cover != null || fileBehind)
             _said.send(
                 if (result == EditResult.SAVED) saved
                 else when (editor.writeFile(id)) {

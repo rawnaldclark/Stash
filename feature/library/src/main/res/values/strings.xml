@@ -141,10 +141,10 @@
     <string name="edit_song_saved">Saved</string>
     <string name="edit_song_saved_in_file">Saved, in the file too</string>
     <!-- After saving a song that is playing or next up: its file can\'t be changed until it isn\'t. -->
-    <string name="edit_song_file_later">Saved. The file changes once this song isn\'t playing.</string>
+    <string name="edit_song_file_later">Saved. The file changes once this song isn\'t playing or up next.</string>
     <string name="edit_song_file_failed">Saved in Stash, but the file couldn\'t be changed.</string>
     <string name="edit_song_not_in_library">This song isn\'t in your library, so there\'s nothing to edit.</string>
     <string name="edit_song_original_is_back">The original is back</string>
-    <string name="edit_song_original_file_later">The original is back. The file follows once this song isn\'t playing.</string>
+    <string name="edit_song_original_file_later">The original is back. The file follows once this song isn\'t playing or up next.</string>
     <string name="edit_song_original_file_failed">The original is back in Stash, but the file couldn\'t be changed.</string>
 </resources>

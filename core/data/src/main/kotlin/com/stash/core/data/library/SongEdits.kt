@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.stash.core.data.db.LibraryBoundStore
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.db.entity.TrackEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -29,6 +30,10 @@ private val Context.songEditsDataStore: DataStore<Preferences> by preferencesDat
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
+/** The names a song's file carries in its tags; blank where it has none. */
+@Serializable
+data class FileWords(val title: String = "", val artist: String = "", val album: String = "", val albumArtist: String = "")
+
 /** What a song the listener edited was before its first edit, and what else the edit changed. */
 @Serializable
 data class SongEdit(
@@ -40,9 +45,39 @@ data class SongEdit(
     val artPath: String? = null,
     /** The cover file the listener chose; null while the cover is the song's own. */
     val cover: String? = null,
-    /** An edit went into the song's file as well, so putting the original back writes the file again. */
+    /** The song's file is to say what the listener chose, too: the one it has, and one downloaded later. */
     val inFile: Boolean = false,
+    /** Its title, artist or album is another than the first; false when only the cover was chosen. */
+    val named: Boolean = true,
+    /** What the file itself said before an edit went into it: a catalog's names, or an album the library doesn't know. */
+    val fileWords: FileWords? = null,
+    /** What it said right after; null while no edit has gone into it. A file that says something else is another one by now. */
+    val written: FileWords? = null,
+    /** The chosen cover is in the file. */
+    val coverInFile: Boolean = false,
 )
+
+/**
+ * The names edited songs had at first, for the rules that tell songs apart by their names and get only a row
+ * ([SameSongRule], [com.stash.core.data.library.duplicates.DuplicateRules]). A row's canonical words are its first ones, so
+ * the title read beside them has to be the first one too: a sync that brings "Song (Live)" finds the row the listener
+ * renamed. The app keeps it from [SongEdits] ([SongEdits.keepFirstNames]).
+ */
+object FirstNames {
+    @Volatile
+    private var edits: Map<Long, SongEdit> = emptyMap()
+
+    /** What song [trackId] was called before the listener edited it; null when they didn't. */
+    fun of(trackId: Long): SongEdit? = edits[trackId]
+
+    /** [row]'s title as it came. */
+    fun titleOf(row: TrackEntity): String = edits[row.id]?.title ?: row.title
+
+    @VisibleForTesting
+    fun keep(edits: Map<Long, SongEdit>) {
+        this.edits = edits
+    }
+}
 
 /**
  * The songs whose title, artist, album or cover the listener changed (Edit details), by track id.
@@ -64,17 +99,48 @@ class SongEdits @VisibleForTesting constructor(private val store: DataStore<Pref
     private val prefs: Flow<Preferences> = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }
 
     /** Every edited song. */
-    val ids: Flow<Set<Long>> = prefs.map { p -> p.asMap().keys.mapNotNullTo(HashSet()) { it.name.idAfter(EDIT) } }.distinctUntilChanged()
+    val all: Flow<Map<Long, SongEdit>> = prefs.map { p ->
+        p.asMap().entries.mapNotNull { (key, value) -> key.name.idAfter(EDIT)?.let { id -> decoded(value as String)?.let { id to it } } }.toMap()
+    }.distinctUntilChanged()
+
+    /** Keeps [FirstNames], for as long as the app runs. */
+    suspend fun keepFirstNames() = all.collect(FirstNames::keep)
 
     suspend fun of(trackId: Long): SongEdit? = prefs.first()[editKey(trackId)]?.let(::decoded)
 
-    suspend fun put(trackId: Long, edit: SongEdit) {
-        store.edit { it[editKey(trackId)] = Json.encodeToString(edit) }
+    /** Song [trackId]'s edit becomes what [to] makes of it; the sheet and the file's writer each change their own part. */
+    suspend fun change(trackId: Long, to: (SongEdit?) -> SongEdit?) {
+        store.edit { p ->
+            val was = p[editKey(trackId)]?.let(::decoded)
+            val now = to(was)
+            if (now == null) p.remove(editKey(trackId)) else if (now != was) p[editKey(trackId)] = Json.encodeToString(now)
+        }
     }
 
-    suspend fun remove(trackId: Long) {
-        store.edit { it.remove(editKey(trackId)) }
+    suspend fun put(trackId: Long, edit: SongEdit) = change(trackId) { edit }
+
+    /**
+     * Song [trackId] isn't an edited one any more. True when its file has to follow: what an edit put into it is kept
+     * ([backOf]) until the file has its own names again ([filePaid]). An edit still waiting to go into the file never does.
+     */
+    suspend fun putBack(trackId: Long): Boolean {
+        var owes = false
+        store.edit { p ->
+            val edit = p[editKey(trackId)]?.let(::decoded)
+            p.remove(editKey(trackId))
+            if (edit?.written != null) {
+                p[backKey(trackId)] = Json.encodeToString(edit)
+                p[fileKey(trackId)] = if (edit.coverInFile) WITH_COVER else WORDS
+            } else if (p[backKey(trackId)] == null) {
+                p.remove(fileKey(trackId))
+            }
+            owes = p[fileKey(trackId)] != null
+        }
+        return owes
     }
+
+    /** The edit that was put back in the library while song [trackId]'s file still has it. */
+    suspend fun backOf(trackId: Long): SongEdit? = prefs.first()[backKey(trackId)]?.let(::decoded)
 
     /** The covers edited songs had before: kept on the phone though no row records them. */
     suspend fun firstCovers(): Set<String> = prefs.first().asMap().entries
@@ -82,22 +148,22 @@ class SongEdits @VisibleForTesting constructor(private val store: DataStore<Pref
 
     /** Forgets songs the library no longer has. */
     suspend fun forgetGone(trackDao: TrackDao) {
-        val known = prefs.first().asMap().keys.mapNotNullTo(HashSet()) { it.name.idAfter(EDIT) ?: it.name.idAfter(FILE) }
+        val known = prefs.first().asMap().keys.mapNotNullTo(HashSet()) { it.name.idAfter(EDIT) ?: it.name.idAfter(FILE) ?: it.name.idAfter(BACK) }
         if (known.isEmpty()) return
         val here = known.chunked(500).flatMapTo(HashSet()) { trackDao.idsAmong(it) }
         val gone = known - here
-        if (gone.isNotEmpty()) store.edit { p -> gone.forEach { p.remove(editKey(it)); p.remove(fileKey(it)) } }
+        if (gone.isNotEmpty()) store.edit { p -> gone.forEach { p.remove(editKey(it)); p.remove(fileKey(it)); p.remove(backKey(it)) } }
     }
 
     // ── Files still to be written ──
 
-    /** Song [trackId]'s file is to say what its row says; [cover]: and carry its cover. */
+    /** Song [trackId]'s file is to say what the listener chose; [cover]: and carry the song's cover. */
     suspend fun oweFile(trackId: Long, cover: Boolean) {
         store.edit { p -> if (cover || p[fileKey(trackId)] == null) p[fileKey(trackId)] = if (cover) WITH_COVER else WORDS }
     }
 
     suspend fun filePaid(trackId: Long) {
-        store.edit { it.remove(fileKey(trackId)) }
+        store.edit { it.remove(fileKey(trackId)); it.remove(backKey(trackId)) }
     }
 
     /** The songs whose files are still to be written, and whether their cover goes in too. */
@@ -110,12 +176,14 @@ class SongEdits @VisibleForTesting constructor(private val store: DataStore<Pref
         const val DATASTORE_NAME = "song_edits"
         private const val EDIT = "song_"
         private const val FILE = "file_"
+        private const val BACK = "back_"
         private const val WITH_COVER = "cover"
         private const val WORDS = "words"
         private val READ = Json { ignoreUnknownKeys = true }
 
         private fun editKey(trackId: Long) = stringPreferencesKey("$EDIT$trackId")
         private fun fileKey(trackId: Long) = stringPreferencesKey("$FILE$trackId")
+        private fun backKey(trackId: Long) = stringPreferencesKey("$BACK$trackId")
         private fun String.idAfter(prefix: String): Long? = if (startsWith(prefix)) removePrefix(prefix).toLongOrNull() else null
     }
 }

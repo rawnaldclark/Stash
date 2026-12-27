@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.FileWords
 import com.stash.core.data.library.SongEdits
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
@@ -95,12 +96,38 @@ class SongEditorTest {
         // The words alone, later: the chosen cover stays.
         editor.save(7, "Paper lanterns", "Mira Okafor", "", NewCover.Same, changeFile = false)
         assertThat(File(row!!.albumArtPath!!).readText()).isEqualTo("square photo")
-        edits.filePaid(7)
+        written()
 
         // It went into the file, so the file is written again on the way back.
         assertThat(editor.putBack(7)).isEqualTo(EditResult.FILE_NEXT)
         assertThat(row!!.albumArtPath).isEqualTo(firstCover)
         assertThat(edits.owedFiles()).containsExactly(7L, true)
+    }
+
+    /** What [SongFileWriter] notes once an edit is in the song's file. */
+    private suspend fun written(cover: Boolean = true) {
+        edits.change(7) { it?.copy(fileWords = FileWords("Its own"), written = FileWords("Theirs"), coverInFile = cover) }
+        edits.filePaid(7)
+    }
+
+    @Test fun `put back before the file was written, there is no file to write`() = runTest {
+        assertThat(editor.save(7, "Paper Lanterns", "Mira", "", NewCover.Same, changeFile = true)).isEqualTo(EditResult.FILE_NEXT)
+        assertThat(editor.putBack(7)).isEqualTo(EditResult.SAVED)
+        assertThat(edits.owedFiles()).isEmpty()
+        assertThat(editor.chosen(7)).isNull()
+    }
+
+    @Test fun `a cover that stayed out of the file goes in with the next edit that changes it`() = runTest {
+        editor.save(7, row!!.title, row!!.artist, "", NewCover.Photo(picture("photo")), changeFile = false)
+        assertThat(edits.owedFiles()).isEmpty()
+        // The cover alone: the song's names aren't the listener's.
+        assertThat(editor.chosen(7)?.named).isFalse()
+        editor.save(7, "Paper Lanterns", "Mira", "", NewCover.Same, changeFile = true)
+        assertThat(edits.owedFiles()).containsExactly(7L, true)
+        assertThat(editor.chosen(7)?.named).isTrue()
+        written()
+        editor.save(7, "Paper Lantern", "Mira", "", NewCover.Same, changeFile = true)
+        assertThat(edits.owedFiles()).containsExactly(7L, false)
     }
 
     @Test fun `with no cover file at first, the song goes back to its cover's address`() = runTest {
@@ -127,7 +154,8 @@ class SongEditorTest {
         assertThat(editor.details(Track(id = 7, title = "", artist = ""))?.hasFile).isFalse()
         assertThat(editor.save(7, "Paper Lanterns", "Mira", "", NewCover.Same, changeFile = true)).isEqualTo(EditResult.SAVED)
         assertThat(edits.owedFiles()).isEmpty()
-        assertThat(edits.of(7)?.inFile).isFalse()
+        // Nothing was asked about a file: one downloaded later says what the song says.
+        assertThat(edits.of(7)?.inFile).isTrue()
     }
 
     @Test fun `only the library's own songs are edited`() = runTest {

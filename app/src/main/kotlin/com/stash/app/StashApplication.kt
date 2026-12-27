@@ -891,6 +891,16 @@ class StashApplication : Application(), Configuration.Provider {
                 Log.w("StashStartup", "tag lookup pass not queued", e)
             }
         }
+        // Before a sync can ask: an edited song is recognised by the names it came with.
+        applicationScope.launch {
+            try {
+                songEdits.keepFirstNames()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("StashStartup", "edited songs' first names not kept", e)
+            }
+        }
         applicationScope.launch {
             try {
                 com.stash.data.download.files.SongFileWork.scheduleIfOwed(applicationContext, songEdits)

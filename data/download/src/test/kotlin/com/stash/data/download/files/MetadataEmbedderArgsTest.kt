@@ -44,18 +44,21 @@ class MetadataEmbedderArgsTest {
         assertTrue("ALBUMARTIST=Drake" in args.zipMetadataValues())
     }
 
-    @Test fun `the listener's own words take an album away as well as give one`() {
-        fun args(album: String, clears: Boolean) = MetadataEmbedder.buildFfmpegArgs(
+    @Test fun `an edited song's file gets the changed names alone, and an emptied one is taken out`() {
+        fun args(words: WordChange?) = MetadataEmbedder.buildFfmpegArgs(
             audioFile = File("/tmp/in.flac"),
             outputFile = File("/tmp/out.flac"),
-            track = Track(id = 1, title = "T", artist = "A", album = album),
+            track = Track(id = 1, title = "T", artist = "A", album = "", isrc = "USRC17607839"),
             albumArtFile = null,
             appVersion = versionProvider,
-            clearsAlbum = clears,
-        ).zipMetadataValues()
-        assertTrue("album=" in args("", clears = true))
-        assertTrue("album=" !in args("", clears = false))
-        assertTrue("album=Kid A" in args("Kid A", clears = true))
+            words = words,
+        ).zipMetadataValues().filterNot { it.startsWith("ENCODER") }
+        assertEquals(listOf("title=Porch song"), args(WordChange(title = "Porch song")))
+        assertEquals(listOf("album="), args(WordChange(album = "")))
+        assertEquals(listOf("artist=Mira", "ALBUMARTIST=Mira", "album_artist=Mira"), args(WordChange(artist = "Mira", albumArtist = "Mira")))
+        assertEquals("a cover alone", emptyList<String>(), args(WordChange.NONE))
+        // Any other pass over a song with no album leaves the file's.
+        assertTrue(args(null).none { it.startsWith("album=") })
     }
 
     @Test fun `writes ISRC when present`() {
