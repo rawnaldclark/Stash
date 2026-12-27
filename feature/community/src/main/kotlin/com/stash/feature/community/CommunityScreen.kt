@@ -294,7 +294,7 @@ private fun ChipsBar(pinned: Boolean, above: () -> Float, labels: List<String>, 
     Row(
         Modifier
             .fillMaxWidth()
-            .drawBehind { drawRect(ground, alpha = 0.97f * (1f - above()).coerceIn(0f, 1f)) }
+            .drawBehind { drawRect(ground, alpha = (1f - above()).coerceIn(0f, 1f)) }
             // At the top, a tap beside a chip stops here: it isn't for the row hidden behind.
             .then(if (pinned) Modifier.pointerInput(Unit) {} else Modifier)
             .statusBarsPadding()
