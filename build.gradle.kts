@@ -8,15 +8,3 @@ plugins {
     alias(libs.plugins.hilt) apply false
     alias(libs.plugins.ksp) apply false
 }
-
-// Temporary: only TempCutTest runs, and what it prints is in the log.
-subprojects {
-    tasks.withType<Test>().configureEach {
-        enabled = path == ":feature:library:testDebugUnitTest"
-        testLogging.showStandardStreams = true
-        filter {
-            includeTestsMatching("*TempCutTest")
-            isFailOnNoMatchingTests = false
-        }
-    }
-}
