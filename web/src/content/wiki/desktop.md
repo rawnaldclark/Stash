@@ -1,14 +1,14 @@
 ---
 title: Stash on your computer
 menu: Windows, Mac and Linux
-description: Install the desktop app on Windows, Mac or Linux, bring your phone's music over, and what the beta can't do yet.
+description: Install the desktop app on Windows, Mac or Linux, bring your phone's music over, and what it can't do yet.
 group: devices
 order: 3
 words: [pc, windows, mac, macos, linux, ubuntu, appimage, deb, dmg, exe, desktop, laptop, smartscreen, gatekeeper, usb, transfer, wine, update]
 related: [stash-account, web-player, storage]
 ---
 
-The desktop app plays your own music files, your Stash library and streams. It's free and in beta. The newest version is beta 4.
+The desktop app plays your own music files, your Stash library and streams. It's free.
 
 ## Install it on Windows
 
@@ -62,7 +62,7 @@ Download the new version and install it over the old one. Your library stays. Th
 | Mac | `~/Library/Application Support/Stash/library.db` |
 | Linux | `~/.local/share/Stash/library.db` |
 
-Uninstalling leaves it there. Keep a copy, because this is a beta.
+Uninstalling leaves it there. Keep a copy somewhere safe.
 
 ## Is there anything the phone app can do that this can't?
 
