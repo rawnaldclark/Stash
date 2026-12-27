@@ -67,7 +67,7 @@ class CommunityPostViewModelTest {
 
     @After fun tearDown() { Dispatchers.resetMain() }
 
-    private fun vm() = CommunityPostViewModel(SavedStateHandle(mapOf("postId" to "AAAAAAAA")), repo, sharedMix, music, player, likes, mockk(relaxed = true), tracker)
+    private fun vm() = CommunityPostViewModel(SavedStateHandle(mapOf("postId" to "AAAAAAAA")), repo, music, CommunityPostPlayer(sharedMix, music, player, likes, tracker), mockk(relaxed = true), tracker)
 
     @Test fun `a gone post says so, and a failed load can be retried`() = runTest(dispatcher) {
         coEvery { repo.open("AAAAAAAA") } returnsMany listOf(

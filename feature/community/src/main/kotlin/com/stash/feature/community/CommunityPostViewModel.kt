@@ -9,14 +9,7 @@ import com.stash.core.data.community.CommunityResult
 import com.stash.core.data.community.communityMessage
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.share.SharedMixDocument
-import com.stash.core.data.share.SharedMixRepository
-import com.stash.core.data.social.LikeCoordinator
-import com.stash.core.media.PlayerRepository
-import com.stash.core.model.PlaybackSource
-import com.stash.core.model.RadioStartResult
-import com.stash.core.model.Track
 import com.stash.core.model.community.CommunityPost
-import com.stash.core.model.share.toTrack
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -36,12 +29,10 @@ internal fun CommunityPost.toDocument() = SharedMixDocument(name = title, shared
 class CommunityPostViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: CommunityRepository,
-    private val sharedMixRepository: SharedMixRepository,
     private val musicRepository: MusicRepository,
-    private val playerRepository: PlayerRepository,
-    private val likeCoordinator: LikeCoordinator,
+    private val postPlayer: CommunityPostPlayer,
     private val ytMusicApiClient: com.stash.data.ytmusic.YTMusicApiClient,
-    private val listenTracker: CommunityListenTracker,
+    listenTracker: CommunityListenTracker,
 ) : ViewModel() {
     private val postId: String = checkNotNull(savedStateHandle.get<String>("postId"))
 
@@ -71,6 +62,10 @@ class CommunityPostViewModel @Inject constructor(
     /** True while the song's artist is being looked up for its artist page. */
     private val _openingArtist = MutableStateFlow(false)
     val openingArtist: StateFlow<Boolean> = _openingArtist.asStateFlow()
+
+    /** How far the post is into the 30 s that let you vote on it ([CommunityListenTracker.listened]). */
+    val listened: StateFlow<Map<String, CommunityListenTracker.Listened>> = listenTracker.listened
+
     /** The vote last asked for while a request is out, or null (main thread only). */
     private var pending: Int? = null
 
@@ -118,48 +113,18 @@ class CommunityPostViewModel @Inject constructor(
         }.also { historyCheck = it }
 
     /**
-     * Plays the frozen songs, as a shared mix's Play does: each is kept as a hidden stream-only row first.
-     * A song plays and then a radio grows from it (the song keeps playing while the station fills in).
-     * 30 s of the post's songs played from here lets you vote on it ([CommunityListenTracker]).
+     * Plays the frozen songs, as a shared mix's Play does; a song plays and then a radio grows from it
+     * ([CommunityPostPlayer]).
      */
     fun play() = withPost("play this") { post ->
-        if (post.kind == "song") {
-            songRow(post)?.let { row ->
-                // As SharedTrackViewModel.play: the row says whether the song is liked here.
-                update { it.copy(liked = row.stashLikedAt != null) }
-                queue(post, listOf(row))
-                // The radio about to grow around the song is the post's own: the song counts on there, and on no other
-                // radio (one started from Library on the same song is playback from elsewhere).
-                listenTracker.expectRadio(post.id)
-                var started = false
-                try {
-                    // Best effort: offline or with streaming off, the song still plays on its own.
-                    started = playerRepository.startRadio(
-                        com.stash.core.data.radio.RadioSeed.Song(title = row.title, artist = row.artist, ytVideoId = row.youtubeId),
-                        keepCurrent = true,
-                    ) == RadioStartResult.Started
-                } finally {
-                    if (!started) listenTracker.noRadio(post.id)
-                }
-            }
-        } else {
-            val tracks = sharedMixRepository.tracksFor(post.toDocument())
-            if (tracks.isNotEmpty()) queue(post, tracks)
-        }
+        // As SharedTrackViewModel.play: the row says whether the song is liked here.
+        postPlayer.play(post, shuffle = false, heard = { heardNow(post) }) { row -> update { it.copy(liked = row.stashLikedAt != null) } }
     }
 
     /** A playlist or mix post's songs in a random order. */
-    fun shuffle() = withPost("shuffle this") { post ->
-        val tracks = sharedMixRepository.tracksFor(post.toDocument()).shuffled()
-        if (tracks.isNotEmpty()) queue(post, tracks)
-    }
+    fun shuffle() = withPost("shuffle this") { post -> postPlayer.play(post, shuffle = true, heard = { heardNow(post) }) }
 
-    /** Plays [tracks] as the post's queue ("Playing from" its title), counting toward a listen unless it's yours or heard. */
-    private suspend fun queue(post: CommunityPost, tracks: List<Track>) {
-        val heard = (_state.value as? UiState.Loaded)?.post?.heard ?: post.heard
-        if (!post.mine && !heard) listenTracker.begin(post.id, tracks.map { it.id })
-        playerRepository.setQueue(tracks, 0, PlaybackSource.Community(post.id, post.title))
-    }
+    private fun heardNow(post: CommunityPost): Boolean = (_state.value as? UiState.Loaded)?.post?.heard ?: post.heard
 
     /**
      * The song's artist page. A post stores the artist's name only, so it's looked up first (as Now
@@ -197,12 +162,10 @@ class CommunityPostViewModel @Inject constructor(
         }
     }
 
-    fun saveCopy(onSaved: (Long) -> Unit) = withPost("save a copy") { post -> onSaved(sharedMixRepository.saveCopy(post.toDocument())) }
+    fun saveCopy(onSaved: (Long) -> Unit) = withPost("save a copy") { post -> onSaved(postPlayer.saveCopy(post)) }
 
     fun like() = withPost("like this song") { post ->
-        val song = post.track ?: return@withPost
-        likeCoordinator.setLiked(musicRepository.ensureTrackPersisted(song.toTrack()), true)
-        update { it.copy(liked = true) }
+        if (postPlayer.like(post)) update { it.copy(liked = true) }
     }
 
     /**
@@ -214,17 +177,7 @@ class CommunityPostViewModel @Inject constructor(
         val s = _state.value as? UiState.Loaded ?: return
         if (s.post.mine) return
         if (s.post.needsListen(tapped)) {
-            if (tapChecking) return
-            tapChecking = true
-            viewModelScope.launch {
-                val heard = try { heardInHistory(s.post).await() } finally { tapChecking = false }
-                if (!heard) {
-                    update { it.copy(voteNote = VoteNote.LISTEN_FIRST) }
-                    return@launch
-                }
-                update { it.copy(post = it.post.copy(heard = true)) }
-                vote(tapped)
-            }
+            listenFirst(s.post) { vote(tapped) }
             return
         }
         val value = s.post.nextVote(tapped)
@@ -261,6 +214,27 @@ class CommunityPostViewModel @Inject constructor(
         }
     }
 
+    /** The votes of a post not heard yet were tapped (they show no arrows): wakes the pill, or says to play it first. */
+    fun wake() {
+        val post = (_state.value as? UiState.Loaded)?.post ?: return
+        if (!post.mine && !post.heard) listenFirst(post) {}
+    }
+
+    /** Runs [then] once the post turns out to be heard; else the note says to play it first. One check at a time. */
+    private fun listenFirst(post: CommunityPost, then: () -> Unit) {
+        if (tapChecking) return
+        tapChecking = true
+        viewModelScope.launch {
+            val heard = try { heardInHistory(post).await() } finally { tapChecking = false }
+            if (!heard) {
+                update { it.copy(voteNote = VoteNote.LISTEN_FIRST) }
+                return@launch
+            }
+            update { it.copy(post = it.post.copy(heard = true)) }
+            then()
+        }
+    }
+
     fun takeDown(onDone: () -> Unit) = withPost("take this post down") { _ ->
         when (val r = repository.takeDown(postId)) {
             is CommunityResult.Ok -> onDone()
@@ -277,12 +251,6 @@ class CommunityPostViewModel @Inject constructor(
         val yt = post.track?.youtubeId ?: return false
         return try { musicRepository.observeTrackByYoutubeId(yt).first()?.stashLikedAt != null }
         catch (e: CancellationException) { throw e } catch (e: Exception) { false }
-    }
-
-    /** The song post's library row, for Play: saved like a song link's (SharedTrackViewModel), then read back. */
-    private suspend fun songRow(post: CommunityPost): Track? {
-        val song = post.track ?: return null
-        return musicRepository.observeTrackById(musicRepository.ensureTrackPersisted(song.toTrack())).first()
     }
 
     /** Runs one action on the loaded post; a failure (DB, IO) becomes "Couldn't [action]. Try again.", never a crash. */
