@@ -53,6 +53,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -227,10 +229,8 @@ fun CommunityScreen(
                 stickyHeader(key = "chips") {
                     ChipsBar(
                         pinned = pinned,
-                        above = {
-                            val at = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == CHIPS_AT }?.offset ?: 0
-                            if (statusBar > 0) at / statusBar.toFloat() else at.toFloat()
-                        },
+                        above = { listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == CHIPS_AT }?.offset ?: 0 },
+                        statusBar = statusBar,
                         labels = labels,
                         selected = stringResource(segment.label),
                         onPick = pick,
@@ -283,18 +283,27 @@ private const val BAR_MS = 260
 
 /**
  * The lists' chips. There is one row of them, in the page's list: it stays at the top once Front row has scrolled away
- * ([pinned]), under the status bar, and slides over to make room for Back. [above] is how far it still is from the top, in
- * status bars: its ground comes up over the last of them, so nothing shows behind the chips or the clock.
+ * ([pinned]), under the status bar, and slides over to make room for Back. [above] is how far it still is from the top: over
+ * the last [statusBar] of it a ground comes up behind the clock, and once it's there behind the chips too, so nothing shows
+ * through either. Until then the end of Front row stands between the clock and the chips, and nothing is drawn over that.
  */
 @Composable
-private fun ChipsBar(pinned: Boolean, above: () -> Float, labels: List<String>, selected: String, onPick: (String) -> Unit, onBack: () -> Unit) {
+private fun ChipsBar(pinned: Boolean, above: () -> Int, statusBar: Int, labels: List<String>, selected: String, onPick: (String) -> Unit, onBack: () -> Unit) {
     val still = rememberReducedMotion()
     val room by animateFloatAsState(if (pinned) 1f else 0f, tween(if (still) 0 else BAR_MS), label = "chipsBack")
     val ground = MaterialTheme.colorScheme.background
     Row(
         Modifier
             .fillMaxWidth()
-            .drawBehind { drawRect(ground, alpha = (1f - above()).coerceIn(0f, 1f)) }
+            .drawBehind {
+                val at = above()
+                if (at <= 0) {
+                    drawRect(ground)
+                } else if (at < statusBar) {
+                    // From this row's own top, the clock's place is higher up by as much as the row still is from it.
+                    drawRect(ground, topLeft = Offset(0f, -at.toFloat()), size = Size(size.width, statusBar.toFloat()), alpha = 1f - at / statusBar.toFloat())
+                }
+            }
             // At the top, a tap beside a chip stops here: it isn't for the row hidden behind.
             .then(if (pinned) Modifier.pointerInput(Unit) {} else Modifier)
             .statusBarsPadding()
