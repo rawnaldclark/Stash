@@ -119,7 +119,7 @@ internal fun GenrePane(state: MixBuilderUiState, actions: MixBuilderActions, onA
     Grid(columns = 2, items = shown) { tag, modifier ->
         val tile = state.tiles.firstOrNull { it.tag == tag }
         Answer(on = tag in picked, onClick = { actions.toggleGenre(tag) }, modifier = modifier.height(68.dp)) {
-            Row(Modifier.padding(pad).align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 9.dp else 11.dp)) {
+            Row(Modifier.padding(horizontal = pad).align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 9.dp else 11.dp)) {
                 Portrait(genreLabel(tag), tile?.covers?.firstOrNull(), if (narrow) 38.dp else 46.dp, shape = RoundedCornerShape(9.dp))
                 Column {
                     Text(genreLabel(tag), style = answer().copy(lineHeight = 17.sp), color = Paper, maxLines = 2, overflow = TextOverflow.Ellipsis)

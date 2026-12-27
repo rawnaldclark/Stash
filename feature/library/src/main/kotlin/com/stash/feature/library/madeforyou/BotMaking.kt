@@ -102,6 +102,7 @@ class BotMaking @Inject constructor(
         val before = latest
         latest = session
         session.unseenSince = null
+        session.unseenWhy = null
         if (before != null && before !== session) drop(before)
         run.started(what)
     }
@@ -119,6 +120,7 @@ class BotMaking @Inject constructor(
     override fun failed(session: BotSession, why: String, playlistId: Long) {
         if (session.visible) return
         session.unseenSince = SystemClock.elapsedRealtime()
+        session.unseenWhy = why
         run.tellFailed(why, playlistId)
     }
 

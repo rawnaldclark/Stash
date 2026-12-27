@@ -120,6 +120,9 @@ class BotSession(
     /** When it finished or failed with nobody looking; null when there is nothing they haven't seen. */
     internal var unseenSince: Long? = null
 
+    /** Why it failed with nobody looking: said again when they come back, since a message on the page goes by itself. */
+    internal var unseenWhy: String? = null
+
     /** The answer is in and being saved; until that is told, the session is still at work. */
     private var finishing = false
 
@@ -132,6 +135,8 @@ class BotSession(
     /** Its page is opened again: a playlist finished meanwhile is shown as itself, and [ask] waits on the line. */
     fun returned(ask: String) {
         openPlaylist()
+        unseenWhy?.let { why -> _state.update { it.copy(message = why) } }
+        unseenWhy = null
         if (ask.isNotBlank() && working) {
             _state.update { it.copy(ask = ask.take(MAX_ASK), message = "Stash Bot is still on this one. Your words wait on its line.") }
         }

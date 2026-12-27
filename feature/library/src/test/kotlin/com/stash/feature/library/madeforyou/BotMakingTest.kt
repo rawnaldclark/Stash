@@ -204,6 +204,17 @@ class BotMakingTest {
         assertThat(back.state.value.message).contains("connection")
     }
 
+    @Test fun `put away on its page when it fails, they still read why once they are back`() = runBlocking<Unit> {
+        val page = page()
+        page.make(surprise = true)
+        making.shown(page, visible = false)
+        answer.complete(Answer.Unreachable)
+        page.until { it.message != null }
+        page.dismissMessage() // the page takes its messages away by itself after a while
+        making.shown(page, visible = true)
+        assertThat(page.state.value.message).contains("connection")
+    }
+
     @Test fun `Stop ends it, and nothing is told`() = runBlocking<Unit> {
         val page = page()
         page.make(surprise = true)
