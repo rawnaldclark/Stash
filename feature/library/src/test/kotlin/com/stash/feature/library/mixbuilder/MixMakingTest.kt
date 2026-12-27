@@ -110,6 +110,21 @@ class MixMakingTest {
         assertThat(making.made.value!!.songs.map { it.id }).containsExactly(7L, 8L).inOrder()
     }
 
+    @Test fun `a mix that was changed plays its new songs, not the ones it had`() = runTest {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9, lastRefreshedAt = 5))
+        val making = making()
+        making.follow(mix, since = 5)
+        advanceUntilIdle()
+        verifyBlocking(player, never()) { setQueue(any(), any(), any()) }
+        assertThat(making.made.value!!.songs).isEmpty()
+
+        songs.value = listOf(song(7), song(8))
+        recipes.value = listOf(recipes.value.first().copy(lastRefreshedAt = 6))
+        advanceUntilIdle()
+        verifyBlocking(player) { setQueue(listOf(song(7), song(8)), 0, ofTheMix) }
+        verifyBlocking(player, never()) { addToQueue(any<List<Track>>()) }
+    }
+
     @Test fun `it is whole a moment after the last work ends`() = runTest {
         recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
         val making = making()

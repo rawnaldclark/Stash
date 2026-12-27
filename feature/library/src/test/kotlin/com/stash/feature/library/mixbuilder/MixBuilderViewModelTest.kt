@@ -197,6 +197,17 @@ class MixBuilderViewModelTest {
     }
 
     @Test
+    fun `two quick taps on Make it make one mix`() = runTest {
+        val recipeDao = mock<StashMixRecipeDao> { onBlocking { insert(any()) } doReturn 4L }
+        val vm = buildVm(recipeDao = recipeDao)
+        vm.toggleMood("chill")
+        vm.save()
+        vm.save()
+        advanceUntilIdle()
+        verifyBlocking(recipeDao, times(1)) { insert(any()) }
+    }
+
+    @Test
     fun `changing the mix just made changes that mix, and keeps its playlist`() = runTest {
         val inPlace = StashMixRecipeEntity(id = 4L, name = "Chill Mix", moodKeysCsv = "chill", playlistId = 77L, lastRefreshedAt = 5L)
         val recipeDao = mock<StashMixRecipeDao> {

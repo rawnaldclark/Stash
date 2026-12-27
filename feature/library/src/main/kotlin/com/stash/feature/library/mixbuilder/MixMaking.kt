@@ -63,17 +63,20 @@ class MixMaking @Inject constructor(
     private var letGo = false
 
     /** It has all its songs: what comes in later is a refresh of the mix, which is not for a queue that is playing. */
-    private var whole = false
+    private val whole = MutableStateFlow(false)
 
-    /** Follows the mix just saved. [play] puts it on with its first songs. */
+    /**
+     * Follows the mix just saved. [play] puts it on with its first songs. [since]: for a mix that was changed, when it was last
+     * refreshed, so the songs it had before are not taken for its new ones.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun follow(mix: MadeMix, play: Boolean = true) {
+    fun follow(mix: MadeMix, play: Boolean = true, since: Long? = null) {
         following?.cancel()
         tracks = emptyList()
         own = null
         asked = !play
         letGo = false
-        whole = false
+        whole.value = false
         _made.value = mix
         following = scope.launch {
             launch {
@@ -81,7 +84,7 @@ class MixMaking @Inject constructor(
                     // The last songs are linked a moment after the last work ends; and a new work can start right behind it.
                     if (finished) {
                         delay(SETTLED_MS)
-                        whole = true
+                        whole.value = true
                         _made.update { it?.copy(done = true) }
                     } else {
                         _made.update { it?.copy(done = false) }
@@ -99,7 +102,9 @@ class MixMaking @Inject constructor(
                         }
                     }
             }
-            recipeDao.observeAll().map { all -> all.firstOrNull { it.id == mix.recipeId }?.playlistId }.filterNotNull().distinctUntilChanged()
+            // Its playlist is written before the refresh is marked. If that never comes, it is what it was.
+            combine(recipeDao.observeAll(), whole) { all, over -> all.firstOrNull { it.id == mix.recipeId && (since == null || it.lastRefreshedAt != since || over) }?.playlistId }
+                .filterNotNull().distinctUntilChanged()
                 .flatMapLatest { id -> music.getTracksByPlaylist(id).map { id to it } }
                 .catch { /* The library can't be followed: the mix is on Home and in the Library all the same. */ }
                 .collect { (id, all) -> came(id, all, mix.name) }
@@ -120,7 +125,7 @@ class MixMaking @Inject constructor(
             if (!asked) {
                 asked = true
                 player.setQueue(tracks, 0, PlaybackSource.Playlist(playlistId, name))
-            } else if (fresh.isNotEmpty() && !letGo && !whole && (player.playerState.value.source as? PlaybackSource.Playlist)?.playlistId == playlistId) {
+            } else if (fresh.isNotEmpty() && !letGo && !whole.value && (player.playerState.value.source as? PlaybackSource.Playlist)?.playlistId == playlistId) {
                 player.addToQueue(fresh)
             }
         } catch (e: CancellationException) {

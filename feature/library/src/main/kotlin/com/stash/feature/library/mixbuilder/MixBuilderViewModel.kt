@@ -309,17 +309,19 @@ class MixBuilderViewModel @Inject constructor(
     }
 
     override fun save() {
-        if (!_uiState.value.form.isValid) return
-        viewModelScope.launch {
+        // A second tap while it is being saved doesn't make a second mix.
+        if (!_uiState.value.form.isValid || saving?.isActive == true) return
+        saving = viewModelScope.launch {
             // Settled here too, so a mix made before the count landed still gets the right way of mixing.
             var form = _uiState.value.form
             if (form.genreTags.size == 2 && !form.classic) {
                 fitAndMode(form)?.let { (_, mode) -> form = form.copy(blend = mode == FitMode.Turns) }
             }
             val editing = recipeId
+            val before = editing?.let { id -> recipeDao.getById(id) }
             val recipe = form.toRecipe(existingId = editing).let { r ->
                 // An edit keeps what the form doesn't know: the playlist the mix already has, above all.
-                editing?.let { id -> recipeDao.getById(id) }?.let { old -> r.copy(playlistId = old.playlistId, createdAt = old.createdAt, lastRefreshedAt = old.lastRefreshedAt) } ?: r
+                before?.let { old -> r.copy(playlistId = old.playlistId, createdAt = old.createdAt, lastRefreshedAt = old.lastRefreshedAt) } ?: r
             }
             val id = if (editing != null) { recipeDao.update(recipe); editing } else recipeDao.insert(recipe)
             // Fire-and-forget materialization + discovery. The refresh worker
@@ -340,12 +342,13 @@ class MixBuilderViewModel @Inject constructor(
             } else {
                 // A new mix stays on screen and starts to play; its record fills as its songs come in.
                 recipeId = id
-                making.follow(MadeMix(recipeId = id, name = recipe.name, moods = form.moodKeys.toList(), length = form.targetLength))
+                making.follow(MadeMix(recipeId = id, name = recipe.name, moods = form.moodKeys.toList(), length = form.targetLength), since = before?.lastRefreshedAt)
                 show(id)
             }
         }
     }
 
+    private var saving: Job? = null
     private var showing: Job? = null
 
     /** The page of the mix just made, for as long as it is that mix which is followed. */
