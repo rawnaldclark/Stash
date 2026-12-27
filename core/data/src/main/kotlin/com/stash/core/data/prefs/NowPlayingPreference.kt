@@ -181,7 +181,11 @@ class NowPlayingPreference @Inject constructor(@ApplicationContext private val c
     suspend fun setDiscogsArt(on: Boolean) {
         context.nowPlayingDataStore.edit {
             it[discogsArtKey] = on
-            if (on) it[discogsArtOnSinceKey] = System.currentTimeMillis()
+            if (on) {
+                it[discogsArtOnSinceKey] = System.currentTimeMillis()
+                // Asking for it again is reason enough to try Discogs now, even if it turned Stash away a while ago.
+                it.remove(discogsRefusedAtKey)
+            }
         }
     }
 

@@ -64,6 +64,14 @@ class NowPlayingPreferenceTest {
         assertTrue(preference.discogsArt.first())
     }
 
+    @Test fun `turning Discogs art on tries Discogs again at once, turning it off does not`() = runTest {
+        preference.discogsRefused(at = 1_000L)
+        preference.setDiscogsArt(false)
+        org.junit.Assert.assertEquals(1_000L, preference.discogsRefusedAt.first())
+        preference.setDiscogsArt(true)
+        org.junit.Assert.assertEquals(0L, preference.discogsRefusedAt.first())
+    }
+
     @Test fun ambientStyle_defaultsToSoftGlow() = runTest {
         org.junit.Assert.assertEquals(AmbientStyle.SOFT_GLOW, preference.ambientStyle.first())
     }

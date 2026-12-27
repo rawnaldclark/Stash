@@ -141,9 +141,9 @@ val playlistsDebugBaseUrl: String =
     (localProperties.getProperty("playlists.baseUrl") ?: System.getenv("STASH_PLAYLISTS_BASE_URL")).orEmpty().trim().trimEnd('/')
         .ifEmpty { playlistsReleaseBaseUrl }
 
-// Back covers from Discogs: the Worker in infra/discogs-proxy, which holds the key Discogs asks for since December 1, 2026.
-// "" until that server is live: the app then leaves Discogs alone and shows what the Cover Art Archive has. Once it is
-// deployed, this is "https://covers.stashfm.app/discogs". `discogs.serverUrl` in local.properties (or DISCOGS_SERVER_URL
+// Back covers from Discogs: the Worker in infra/discogs-proxy, which signs the app's lookups with the key Discogs asks for
+// since December 1, 2026. "" until that is proven: the app then leaves Discogs alone and shows what the Cover Art Archive
+// has. Once it is, this is "https://covers.stashfm.app/discogs". `discogs.serverUrl` in local.properties (or DISCOGS_SERVER_URL
 // in the environment) points a build at another one.
 val discogsServerDefault = ""
 val discogsServerUrl: String =

@@ -8,7 +8,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
-/** The address `core/data` asks Discogs through, from the build (app/build.gradle.kts, discogsServerUrl). */
+/** The address `core/data` has its Discogs lookups signed at, from the build (app/build.gradle.kts, discogsServerUrl). */
 @Module
 @InstallIn(SingletonComponent::class)
 object DiscogsServerModule {
