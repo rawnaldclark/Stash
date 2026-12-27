@@ -83,6 +83,7 @@ import com.stash.feature.library.record.leaveOutLabel
 import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.question
 import com.stash.feature.library.record.small
+import com.stash.feature.library.record.textScale
 
 /** The height the ask needs for its words and buttons, larger with large [text]; its record gets the rest, and grows when the openings go. */
 internal fun askNeed(state: MadeForYouUiState, text: Float = 1f): Dp =
@@ -169,8 +170,9 @@ private fun Settings(state: MadeForYouUiState, actions: BotActions, onLeaveOut: 
     Row(Modifier.padding(top = 4.dp).bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Chip("${state.count} songs", open = tray == Tray.Length) { open(Tray.Length) }
         Chip(state.balance.said, open = tray == Tray.Balance) { open(Tray.Balance) }
-        Chip(aroundLabel(state.around), Modifier.widthIn(max = 240.dp), onClick = actions::openPicker)
-        Chip(leaveOutLabel(state.leaveOut), Modifier.widthIn(max = 240.dp), onClick = onLeaveOut)
+        val widest = 240.dp * textScale().coerceAtLeast(1f)
+        Chip(aroundLabel(state.around), Modifier.widthIn(max = widest), onClick = actions::openPicker)
+        Chip(leaveOutLabel(state.leaveOut), Modifier.widthIn(max = widest), onClick = onLeaveOut)
     }
     AnimatedVisibility(tray == Tray.Length) { Length(state.count, onFewer = actions::fewer, onMore = actions::more, modifier = Modifier.padding(top = 4.dp)) }
     AnimatedVisibility(tray == Tray.Balance) {

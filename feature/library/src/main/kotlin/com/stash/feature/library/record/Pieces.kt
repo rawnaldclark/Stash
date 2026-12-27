@@ -145,7 +145,7 @@ internal fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints
 @Composable
 internal fun Segments(labels: List<String>, picked: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
     val box = modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).background(paper(0.10f)).padding(3.dp)
-    if (textScale() < LARGE_TEXT) Row(box) { Segment(labels, picked, onPick, Modifier.weight(1f)) }
+    if (textScale() < LARGE_TEXT) Row(box, verticalAlignment = Alignment.CenterVertically) { Segment(labels, picked, onPick, Modifier.weight(1f)) }
     else Column(box) { Segment(labels, picked, onPick, Modifier.fillMaxWidth()) }
 }
 
@@ -158,7 +158,7 @@ private fun Segment(labels: List<String>, picked: Int, onPick: (Int) -> Unit, mo
                 .clickable(role = Role.RadioButton) { onPick(i) }.semantics { selected = on },
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.sp), color = if (on) Ink else Soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.sp), color = if (on) Ink else Soft, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -222,9 +222,10 @@ internal fun SongLine(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Sleeve(art, 48.dp, corner = 7.dp, flat = true)
+        val lines = if (textScale() < LARGE_TEXT) 1 else 2
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(artist, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp), color = paper(.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), color = Paper, maxLines = lines, overflow = TextOverflow.Ellipsis)
+            Text(artist, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp), color = paper(.72f), maxLines = lines, overflow = TextOverflow.Ellipsis)
             if (why.isNotBlank()) Text(why, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp), color = paper(.62f))
         }
         if (isNew) {

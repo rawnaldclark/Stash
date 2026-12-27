@@ -3,6 +3,7 @@ package com.stash.feature.library.record
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.view.Window
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalView
@@ -19,12 +20,21 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 internal fun KeyboardMakesRoom() {
     val window = LocalView.current.context.activity()?.window ?: return
     LifecycleResumeEffect(window) {
-        val before = window.attributes.softInputMode
+        val before = window.keyboardAdjust
         @Suppress("DEPRECATION") // of a window that fits the system bars; here the insets are read, and this is what sends them
-        window.setSoftInputMode((before and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        onPauseOrDispose { window.setSoftInputMode(before) }
+        window.keyboardAdjust = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        onPauseOrDispose { window.keyboardAdjust = before }
     }
 }
+
+/** What the window does when the keyboard comes up. Written straight to its attributes: `setSoftInputMode` skips "unspecified", the usual one, so the pages after this one would not get it back. */
+private var Window.keyboardAdjust: Int
+    get() = attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+    set(adjust) {
+        val now = attributes
+        now.softInputMode = (now.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or adjust
+        attributes = now
+    }
 
 private tailrec fun Context.activity(): Activity? = when (this) {
     is Activity -> this

@@ -57,8 +57,13 @@ private fun ComposeContentTestRule.texts(): List<TextLayoutResult> =
 /** Every text on the page, in words. */
 internal fun ComposeContentTestRule.words(): List<String> = texts().map { it.layoutInput.text.text }
 
-/** The texts that don't fit the room they have: cut off below, or ended with "…". */
-internal fun ComposeContentTestRule.cutOff(): List<String> = texts().filter { it.hasVisualOverflow }.map { it.layoutInput.text.text }
+/** The texts that don't fit the room they have: cut off below, ended with "…", or with a word broken in two. */
+internal fun ComposeContentTestRule.cutOff(): List<String> = texts().filter { it.hasVisualOverflow || it.breaksAWord() }.map { it.layoutInput.text.text }
+
+private fun TextLayoutResult.breaksAWord(): Boolean {
+    val text = layoutInput.text.text
+    return (0 until lineCount - 1).map { getLineEnd(it) }.any { it in 1 until text.length && text[it - 1].isLetter() && text[it].isLetter() }
+}
 
 /** The node TalkBack stands on for [label]: the same number is the same node. */
 internal fun ComposeContentTestRule.nodeOf(label: String): Int = onNodeWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNode().id

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -49,6 +48,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -248,17 +248,19 @@ private fun TopBar(state: MadeForYouUiState, actions: BotActions, onBack: () -> 
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         IconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
-        Spacer(Modifier.weight(1f))
-        if (state.stage == Stage.Building && !state.making.ready) Chip("Stop", over = true, onClick = actions::backToAsk)
-        // On the ask it stands on the button itself.
-        state.allowance?.takeIf { state.stage == Stage.Result }?.let { a ->
-            Box(Modifier.heightIn(min = 36.dp).clip(CircleShape).background(Smoke).padding(horizontal = 13.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
-                Text(leftWords(a), style = small().copy(fontSize = 13.sp), color = Paper, maxLines = 1)
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            if (state.stage == Stage.Building && !state.making.ready) Chip("Stop", over = true, onClick = actions::backToAsk)
+            // On the ask it stands on the button itself.
+            state.allowance?.takeIf { state.stage == Stage.Result }?.let { a ->
+                // Whole on one line where there is room, and on two between Back and the bin with large text.
+                Box(Modifier.weight(1f, fill = false).heightIn(min = 36.dp).clip(RoundedCornerShape(18.dp)).background(Smoke).padding(horizontal = 13.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+                    Text(leftWords(a), style = small().copy(fontSize = 13.sp), color = Paper, textAlign = TextAlign.Center, maxLines = 2)
+                }
             }
+            // A supporter this phone doesn't know yet signs in here, in sight on every phone.
+            if (state.free && state.stage == Stage.Ask) Chip(if (LocalConfiguration.current.screenWidthDp < 390 || textScale() >= LARGE_TEXT) "Sign in" else "Supporter sign-in", over = true, onClick = actions::signInAsSupporter)
+            if (state.stage == Stage.Result && (state.saved || state.saving) && !state.changing) IconBtn(Icons.Filled.Delete, "Delete this playlist", onClick = actions::askDelete)
         }
-        // A supporter this phone doesn't know yet signs in here, in sight on every phone.
-        if (state.free && state.stage == Stage.Ask) Chip(if (LocalConfiguration.current.screenWidthDp < 390 || textScale() >= LARGE_TEXT) "Sign in" else "Supporter sign-in", over = true, onClick = actions::signInAsSupporter)
-        if (state.stage == Stage.Result && (state.saved || state.saving) && !state.changing) IconBtn(Icons.Filled.Delete, "Delete this playlist", onClick = actions::askDelete)
     }
 }
 
