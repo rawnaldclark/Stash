@@ -334,8 +334,11 @@ class MixBuilderViewModel @Inject constructor(
             // enqueue: a not-yet-initialized WorkManager (unit-test JVM) throws,
             // and that must never sink the save the user already committed.
             runCatching {
-                StashMixRefreshWorker.enqueueOneTime(context, id, making = !_uiState.value.isEditing)
-                StashDiscoveryWorker.enqueueOneTime(context, downloadNetworkPreference.current(), making = id.takeIf { !_uiState.value.isEditing })
+                StashMixRefreshWorker.enqueueOneTime(context, id, making = !_uiState.value.isEditing, atOnce = true)
+                // A mix of their own songs alone has nothing to look for, and without a connection its page would wait for this.
+                if (recipe.discoveryRatio > 0f) {
+                    StashDiscoveryWorker.enqueueOneTime(context, downloadNetworkPreference.current(), making = id.takeIf { !_uiState.value.isEditing })
+                }
             }
             if (_uiState.value.isEditing) {
                 _saved.tryEmit(Unit)

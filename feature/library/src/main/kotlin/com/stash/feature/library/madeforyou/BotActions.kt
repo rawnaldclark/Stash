@@ -24,7 +24,9 @@ interface BotActions {
     fun setDraft(text: String)
     fun change(text: String)
     fun undo()
-    fun drop(pick: Pick)
+
+    /** Takes [pick] out. With [stay], for TalkBack, whoever is on its button stays there: the song after it moves onto its row. */
+    fun drop(pick: Pick, stay: Boolean = false)
     fun swap(pick: Pick)
     fun play(from: Pick? = null, shuffled: Boolean = false)
     fun keep()

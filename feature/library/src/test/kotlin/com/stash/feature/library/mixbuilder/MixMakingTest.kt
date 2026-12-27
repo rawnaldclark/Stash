@@ -1,5 +1,6 @@
 package com.stash.feature.library.mixbuilder
 
+import androidx.work.WorkInfo.State
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.StashMixRecipeDao
 import com.stash.core.data.db.entity.StashMixRecipeEntity
@@ -36,7 +37,7 @@ class MixMakingTest {
     private val recipes = MutableStateFlow(listOf(StashMixRecipeEntity(id = 1, name = "Jazz Mix")))
     private val songs = MutableStateFlow(listOf(song(1), song(2)))
     private val playing = MutableStateFlow(PlayerState())
-    private val finished = MutableStateFlow(false)
+    private val filling = MutableStateFlow(Filling.Looking)
     private var unreadable = false
     private val player = mock<PlayerRepository> { on { playerState } doReturn playing }
 
@@ -49,7 +50,7 @@ class MixMakingTest {
             onBlocking { findsOf(1) } doAnswer { if (unreadable) error("the library can't be read") else listOf(3L, 4L) }
         }
         val music = mock<MusicRepository> { on { getTracksByPlaylist(9) } doReturn songs }
-        val works = mock<MixWorks> { on { finished(1) } doReturn finished }
+        val works = mock<MixWorks> { on { filling(1) } doReturn filling }
         return MixMaking(dao, music, player, works)
     }
 
@@ -135,10 +136,10 @@ class MixMakingTest {
         making.follow(mix)
         advanceUntilIdle()
         playing.value = PlayerState(currentTrack = song(1), playWhenReady = true, source = ofTheMix)
-        finished.value = true
+        filling.value = Filling.Over
         advanceUntilIdle()
         // The next day, while it plays: other songs, and the search for new ones runs again.
-        finished.value = false
+        filling.value = Filling.Looking
         songs.value = listOf(song(7), song(8))
         advanceUntilIdle()
         verifyBlocking(player, never()) { addToQueue(any<List<Track>>()) }
@@ -167,10 +168,81 @@ class MixMakingTest {
         advanceUntilIdle()
         assertThat(making.made.value!!.done).isFalse()
         assertThat(making.made.value!!.size).isEqualTo(4) // dark grooves for the two still to come
-        finished.value = true
+        filling.value = Filling.Over
         advanceUntilIdle()
         assertThat(making.made.value!!.done).isTrue()
         assertThat(making.made.value!!.size).isEqualTo(2)
+    }
+
+    // ── Made in airplane mode ─────────────────────────────────────────────
+
+    @Test fun `made offline it has its songs, and says that new ones come later`() = runTest {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        songs.value = listOf(song(1), song(2), song(11), song(12))
+        val making = making()
+        making.follow(mix)
+        filling.value = Filling.Waiting
+        advanceUntilIdle()
+        val made = making.made.value!!
+        assertThat(made.waits).isTrue()
+        assertThat(made.done).isFalse()
+        assertThat(madeWords(made)).isEqualTo("4 songs from your library · new ones once you're online")
+        verifyBlocking(player) { setQueue(songs.value, 0, ofTheMix) }
+    }
+
+    @Test fun `back online, what is found takes places in the mix and leaves the queue as long as it was`() = runTest {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        songs.value = listOf(song(1), song(2), song(11), song(12))
+        val making = making()
+        making.follow(mix)
+        filling.value = Filling.Waiting
+        advanceUntilIdle()
+        playing.value = PlayerState(currentTrack = song(1), playWhenReady = true, source = ofTheMix)
+
+        filling.value = Filling.Looking
+        songs.value = listOf(song(3), song(4), song(1), song(2))
+        advanceUntilIdle()
+        filling.value = Filling.Over
+        advanceUntilIdle()
+        val made = making.made.value!!
+        assertThat(made.songs.map { it.id }).containsExactly(1L, 2L, 3L, 4L).inOrder()
+        assertThat(made.waits).isFalse()
+        assertThat(madeWords(made)).isEqualTo("4 songs · 2 new to you · refreshes on its own")
+        verifyBlocking(player, never()) { addToQueue(any<List<Track>>()) }
+    }
+
+    @Test fun `a mix that was short offline gets what is found in its queue too`() = runTest {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        val making = making()
+        making.follow(mix)
+        filling.value = Filling.Waiting
+        advanceUntilIdle()
+        assertThat(madeWords(making.made.value!!)).isEqualTo("2 songs from your library · the rest once you're online")
+        playing.value = PlayerState(currentTrack = song(1), playWhenReady = true, source = ofTheMix)
+
+        filling.value = Filling.Looking
+        songs.value = listOf(song(3), song(4), song(1), song(2))
+        advanceUntilIdle()
+        verifyBlocking(player) { addToQueue(listOf(song(3), song(4))) }
+    }
+
+    @Test fun `with nothing of theirs that fits, it says what it waits for`() {
+        assertThat(madeWords(mix.copy(waits = true))).isEqualTo("You're offline. Its songs come once you're back online.")
+    }
+
+    @Test fun `it waits only for a connection, and is over when every work is`() {
+        val ok = listOf(State.SUCCEEDED)
+        val held = listOf(State.ENQUEUED)
+        assertThat(fillingOf(refresh = emptyList(), later = emptyList(), find = emptyList(), link = emptyList())).isEqualTo(Filling.Looking)
+        assertThat(fillingOf(refresh = listOf(State.RUNNING), later = held, find = held, link = emptyList())).isEqualTo(Filling.Looking)
+        // Offline: its own songs are in, and the search and the linking wait for the same connection.
+        assertThat(fillingOf(refresh = ok, later = held, find = held, link = emptyList())).isEqualTo(Filling.Waiting)
+        assertThat(fillingOf(refresh = ok, later = listOf(State.RUNNING), find = emptyList(), link = emptyList())).isEqualTo(Filling.Looking)
+        assertThat(fillingOf(refresh = ok, later = ok, find = listOf(State.RUNNING), link = ok)).isEqualTo(Filling.Looking)
+        assertThat(fillingOf(refresh = ok, later = ok, find = ok, link = ok)).isEqualTo(Filling.Over)
+        // Made online, nothing was left for later; and a refresh that took it over cancelled it.
+        assertThat(fillingOf(refresh = ok, later = emptyList(), find = ok, link = emptyList())).isEqualTo(Filling.Over)
+        assertThat(fillingOf(refresh = ok, later = listOf(State.CANCELLED), find = ok, link = ok)).isEqualTo(Filling.Over)
     }
 
     @Test fun `a song tapped on its page plays the mix from there`() = runTest {

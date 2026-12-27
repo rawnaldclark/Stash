@@ -171,11 +171,14 @@ class MixGenerator @Inject constructor(
      * [taste]: Your record's taste ([com.stash.core.data.record.RecordMixTaste], read once per run), or null. With one, the songs
      * it keeps out leave the pool, and a song's affinity is the larger of its own and its taste weight's (stash-player
      * `discover/mix.ts` `librarySlice`). Null: exactly as before.
+     *
+     * [offline]: made with no connection, so the songs that play without one come first.
      */
     suspend fun generate(
         recipe: StashMixRecipeEntity,
         excludeIds: Set<Long> = emptySet(),
         taste: MixTaste? = null,
+        offline: Boolean = false,
     ): List<TrackEntity> {
         // Library slots: what the recommendations leave of targetLength (MixSlots); see Step 7.
         val librarySlots = MixSlots.of(recipe).library
@@ -184,7 +187,7 @@ class MixGenerator @Inject constructor(
         // skip scoring the whole library ("Recommended by Last.fm" at 1.0, and
         // custom mixes at the "Discover" end of the slider).
         if (librarySlots == 0 && recipe.discoveryRatio >= 0.5f) return emptyList()
-        return poolGate.withLock { whole(pick(recipe, excludeIds, taste, librarySlots)) }
+        return poolGate.withLock { whole(pick(recipe, excludeIds, taste, librarySlots, offline)) }
     }
 
     /** [generate]'s choosing, on the pool's five columns ([MixPoolTrack]). Runs under [poolGate]. */
@@ -193,6 +196,7 @@ class MixGenerator @Inject constructor(
         excludeIds: Set<Long>,
         taste: MixTaste?,
         librarySlots: Int,
+        offline: Boolean,
     ): List<MixPoolTrack> {
 
         // Step 1: candidate pool — start from every downloaded,
@@ -295,7 +299,14 @@ class MixGenerator @Inject constructor(
         // (MixSlots), but if we ran out of library candidates we fill up to
         // targetLength.
         // Avoid back-to-back same-artist within the first stretch.
-        val ordered = scored.sortedByDescending { it.second }.map { it.first }
+        val best = scored.sortedByDescending { it.second }.map { it.first }
+        // In Stream only the library holds songs that can't play without a connection; in Download every one can.
+        val ordered = if (offline && streamingPreference.enabled.first()) {
+            val here = trackDao.getMixPoolDownloaded().mapTo(HashSet()) { it.id }
+            best.sortedByDescending { it.id in here }
+        } else {
+            best
+        }
 
         val picked = pickWithArtistSpread(
             candidates = ordered,

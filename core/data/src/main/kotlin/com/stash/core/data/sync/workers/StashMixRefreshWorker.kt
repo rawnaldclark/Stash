@@ -7,6 +7,7 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -275,6 +276,18 @@ class StashMixRefreshWorker @AssistedInject constructor(
          */
         internal const val KEY_MAKING = "stash_mix_refresh_making"
 
+        /** The mix is put together whatever the connection is; with none, from the listener's own songs ([KEY_LATER] does the rest). */
+        internal const val KEY_AT_ONCE = "stash_mix_refresh_at_once"
+
+        /**
+         * What a mix put together without a connection still misses: the search for new songs. The mix is as long as their library
+         * could make it, and it stays so: what is found takes places in it, and none is emptied to wait for a find.
+         */
+        internal const val KEY_LATER = "stash_mix_refresh_later"
+
+        /** The unique name of [recipeId]'s [KEY_LATER] run, waiting for a connection. */
+        fun laterWorkName(recipeId: Long): String = "${ONE_SHOT_WORK_NAME}_later_$recipeId"
+
         /**
          * The periodic refresh's constraints: battery not low and, while Data saver is on, Wi-Fi
          * ([backgroundNetworkType]). Otherwise no network constraint: the library-only path works
@@ -360,23 +373,38 @@ class StashMixRefreshWorker @AssistedInject constructor(
          * mix coalesces into one job.
          *
          * [making]: the mix was just made or changed in New mix, and its page fills as its songs come in ([KEY_MAKING]).
+         *
+         * [atOnce]: the mix was just saved in New mix, so it doesn't wait for a connection ([KEY_AT_ONCE]): on a phone in airplane
+         * mode it stayed empty until the phone was back online, although the library had all its songs.
          */
-        fun enqueueOneTime(context: Context, recipeId: Long, sameDay: Boolean = false, making: Boolean = false) {
-            val data = androidx.work.workDataOf(KEY_RECIPE_ID to recipeId, KEY_SAME_DAY to sameDay, KEY_MAKING to if (making) recipeId else 0L)
-            val work = OneTimeWorkRequestBuilder<StashMixRefreshWorker>()
-                .setConstraints(
-                    Constraints.Builder()
-                        .setRequiredNetworkType(NetworkType.CONNECTED)
-                        .build(),
-                )
-                .setInputData(data)
-                .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(
+        fun enqueueOneTime(context: Context, recipeId: Long, sameDay: Boolean = false, making: Boolean = false, atOnce: Boolean = false) {
+            val manager = WorkManager.getInstance(context)
+            // This run does what the one still waiting for a connection was going to.
+            manager.cancelUniqueWork(laterWorkName(recipeId))
+            manager.enqueueUniqueWork(
                 "${ONE_SHOT_WORK_NAME}_$recipeId",
                 androidx.work.ExistingWorkPolicy.REPLACE,
-                work,
+                forOne(
+                    if (atOnce) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED,
+                    KEY_RECIPE_ID to recipeId, KEY_SAME_DAY to sameDay, KEY_MAKING to if (making) recipeId else 0L, KEY_AT_ONCE to atOnce,
+                ),
             )
         }
+
+        /** The search [recipeId]'s mix couldn't do without a connection, as soon as there is one ([KEY_LATER]). */
+        private fun enqueueLater(context: Context, recipeId: Long, making: Long?) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                laterWorkName(recipeId),
+                androidx.work.ExistingWorkPolicy.REPLACE,
+                forOne(NetworkType.CONNECTED, KEY_RECIPE_ID to recipeId, KEY_MAKING to (making ?: 0L), KEY_LATER to true),
+            )
+        }
+
+        private fun forOne(network: NetworkType, vararg data: Pair<String, Any?>): OneTimeWorkRequest =
+            OneTimeWorkRequestBuilder<StashMixRefreshWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+                .setInputData(androidx.work.workDataOf(*data))
+                .build()
     }
 
     override suspend fun doWork(): Result {
@@ -389,6 +417,8 @@ class StashMixRefreshWorker @AssistedInject constructor(
         val materializeOnly = inputData.getBoolean(KEY_MATERIALIZE_ONLY, false)
         val targetId = inputData.getLong(KEY_RECIPE_ID, -1L)
         val making = inputData.getLong(KEY_MAKING, 0L).takeIf { it > 0L }
+        val atOnce = inputData.getBoolean(KEY_AT_ONCE, false)
+        val later = inputData.getBoolean(KEY_LATER, false)
         val active = if (targetId > 0L) {
             val one = recipeDao.getById(targetId)?.takeIf { it.isActive }
             if (one == null) {
@@ -423,13 +453,15 @@ class StashMixRefreshWorker @AssistedInject constructor(
         val now = System.currentTimeMillis()
         val lastFmConfigured = lastFmCredentials.isConfigured
         val taste = readTaste()
+        // Just saved with no connection: the listener's own songs now, and nothing that would only wait for the network to fail.
+        val offline = atOnce && !networkAvailable()
 
         // A mix the person just made or refreshed: its engine starts now, beside the Last.fm profile reads and the
         // library part below, because they are watching it. Its first songs are found once the mix's playlist
         // exists ([linked]).
         val linked = CompletableDeferred<Unit>()
         val early = active.singleOrNull()?.takeIf {
-            targetId > 0L && !materializeOnly && lastFmConfigured && it.discoveryRatio > 0f && it.algo >= 2 &&
+            targetId > 0L && !materializeOnly && !offline && lastFmConfigured && it.discoveryRatio > 0f && it.algo >= 2 &&
                 MixSeedStrategy.fromStored(it.seedStrategy) == MixSeedStrategy.TAG_GRAPH
         }?.let { r -> CoroutineScope(currentCoroutineContext()).async { runCatching { queueFittingDiscovery(r, taste, linked, making) } } }
 
@@ -441,7 +473,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
         val username = sessionPreference.session.first()?.username
         // The Last.fm profile reads (ten requests, seconds) only feed the queueing of new songs. A re-link queues
         // none, and a mix just made by hand queues from its own picks ([early]): neither waits for them.
-        val needsProfile = !materializeOnly && early == null
+        val needsProfile = !materializeOnly && !offline && early == null
         val personas = if (needsProfile && lastFmConfigured && !username.isNullOrBlank()) {
             // v0.9.16: Bound the persona fetch — 5 periods × 2 endpoints =
             // 10 sequential HTTP calls. With a slow connection or upstream
@@ -495,7 +527,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
             // tests / future tracing can see exactly what was excluded
             // at the moment of the call.
             val excludeSnapshot = excludeIds.toSet()
-            val tracks = mixGenerator.generate(recipe, excludeSnapshot, taste)
+            val tracks = mixGenerator.generate(recipe, excludeSnapshot, taste, offline = offline)
 
             // Empty-tracks skip is only safe for library-only recipes
             // (discoveryRatio == 0). Pure-discovery recipes like "Stash
@@ -524,7 +556,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
                     recipe, tracks, now, excludeSnapshot, rotationSeed, taste,
                     // Its own refresh queues what it looks for next; the re-link after that search has the last word.
                     keepFinds = materializeOnly && recipe.id == making,
-                    searching = canSearch && recipe.keepsItsLength && ((recipe.id == targetId && !materializeOnly) || refreshRuns(recipe.id)),
+                    searching = canSearch && !later && recipe.keepsItsLength && ((recipe.id == targetId && !materializeOnly) || refreshRuns(recipe.id)),
                 )
             }
             recipeDao.setPlaylistId(recipe.id, result.playlistId)
@@ -538,7 +570,9 @@ class StashMixRefreshWorker @AssistedInject constructor(
             // Discovery — opportunistic. Don't block refresh success on it.
             // Skipped in materialize-only mode: the post-drain re-link must not
             // queue MORE candidates (that's the loop's fuel).
-            if (recipe.discoveryRatio > 0f && lastFmConfigured && !materializeOnly) {
+            if (offline) {
+                Log.i(TAG, "'${recipe.name}': no connection, made from the library")
+            } else if (recipe.discoveryRatio > 0f && lastFmConfigured && !materializeOnly) {
                 runCatching { if (early != null) early.await().getOrThrow() else queueDiscoveryForRecipe(recipe, personas, taste) }
                     .onFailure {
                         networkPartWorked = false
@@ -589,7 +623,14 @@ class StashMixRefreshWorker @AssistedInject constructor(
         // formed a runaway refresh⇄drain cycle that continuously cleared +
         // reinserted every mix. The normal refresh path still kicks it so
         // freshly-queued candidates get drained once.
-        if (!materializeOnly) {
+        // Without a connection there is nothing to drain with: the search that follows once there is one ends in a drain of its own.
+        // The connection can also have gone while the search ran, and then it found less than there is.
+        val cutOff = atOnce && (offline || !networkAvailable())
+        if (cutOff && lastFmConfigured && active.single().discoveryRatio > 0f) {
+            runCatching { enqueueLater(applicationContext, targetId, making) }
+                .onFailure { Log.w(TAG, "couldn't queue the search for later; the daily refresh does it", it) }
+        }
+        if (!materializeOnly && !cutOff) {
             runCatching {
                 StashDiscoveryWorker.enqueueOneTime(
                     applicationContext,

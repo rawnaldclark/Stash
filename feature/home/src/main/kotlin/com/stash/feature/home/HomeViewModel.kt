@@ -704,6 +704,8 @@ class HomeViewModel @Inject constructor(
             val uniqueName = "${StashMixRefreshWorker.ONE_SHOT_WORK_NAME}_${recipe.id}"
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(uniqueName, ExistingWorkPolicy.REPLACE, request)
+            // A mix made offline still has its search waiting for a connection: this refresh does it.
+            WorkManager.getInstance(context).cancelUniqueWork(StashMixRefreshWorker.laterWorkName(recipe.id))
 
             // v0.9.20: fire the full discovery pipeline. queueDiscoveryForRecipe
             // inside the mix refresh worker enqueues new Last.fm candidates into

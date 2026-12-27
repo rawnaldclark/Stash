@@ -51,6 +51,8 @@ data class MadeMix(
     val playlistId: Long? = null,
     val songs: List<MadeSong> = emptyList(),
     val done: Boolean = false,
+    /** Made without a connection: it has the listener's own songs, and Stash looks for the new ones once there is one. */
+    val waits: Boolean = false,
     /** What plays now is this mix: what the page's button pauses. */
     val current: Boolean = false,
     val playing: Boolean = false,
