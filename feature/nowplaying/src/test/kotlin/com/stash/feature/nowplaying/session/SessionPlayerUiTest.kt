@@ -105,6 +105,8 @@ class SessionPlayerUiTest {
         assertThat(sessionNotice(gone, true)).isEqualTo(SessionNotice.HOST_GONE)
         assertThat(sessionNotice(friend.copy(versionMismatch = true), true)).isEqualTo(SessionNotice.OTHER_VERSION)
         assertThat(sessionNotice(gone.copy(versionMismatch = true), true)).isEqualTo(SessionNotice.HOST_GONE)
+        // The room keeps the host's time, so the host is never told theirs is the other version.
+        assertThat(sessionNotice(friendHost.copy(versionMismatch = true), true)).isNull()
         // This phone's own trouble still comes first.
         assertThat(sessionNotice(gone.copy(unavailable = true), true)).isEqualTo(SessionNotice.UNAVAILABLE)
         // A public session ends with its host, and its bar has the count to say.

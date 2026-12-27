@@ -72,7 +72,7 @@ internal enum class SessionNotice(val offAir: Boolean) {
     /** A private session's host dropped out: the music carries on, and after a minute someone else hosts. */
     HOST_GONE(offAir = false),
 
-    /** This phone's copy of the song runs shorter or longer than the host's, so it may be seconds off. */
+    /** A guest's copy of the song runs shorter or longer than the room's, so it may be seconds off. */
     OTHER_VERSION(offAir = false),
 }
 
@@ -91,7 +91,8 @@ internal fun sessionNotice(room: ListenTogetherState.InRoom, playing: Boolean): 
     room.session?.lastSong == true -> SessionNotice.LAST_SONG
     !room.isHost && room.session?.presence == SessionInfo.AWAY -> SessionNotice.HOST_AWAY
     room.isPrivate && room.members.none { it.id == room.hostId } -> SessionNotice.HOST_GONE
-    room.isPrivate && room.versionMismatch -> SessionNotice.OTHER_VERSION
+    // The host's copy sets the time, so theirs is never the one that's off.
+    room.isPrivate && !room.isHost && room.versionMismatch -> SessionNotice.OTHER_VERSION
     else -> null
 }
 
