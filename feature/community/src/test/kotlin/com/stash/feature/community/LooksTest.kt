@@ -208,6 +208,13 @@ class LooksTest {
         snap("chips-$name-5-stays")
     }
 
+    @Test fun slide() {
+        val a = posts(drive, climb, white, tab = CommunityViewModel.Tab.ALL); val s = sessions()
+        show { Page(a, s) }
+        rule.mainClock.advanceTimeBy(2_950)
+        repeat(8) { i -> settle(120); snap("slide-$i") }
+    }
+
     @Test fun chipsDark() = chips(true, "dark")
 
     @Test fun chipsLight() = chips(false, "light")
