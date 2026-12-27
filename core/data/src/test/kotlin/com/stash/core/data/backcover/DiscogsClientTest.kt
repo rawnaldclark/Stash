@@ -74,6 +74,15 @@ class DiscogsClientTest {
         assertThat(server.requestCount).isEqualTo(1)
     }
 
+    @Test fun `turned away for want of a key is told apart from a failure`() = runTest {
+        // Every call without a key since 2026-12-01: 401, "You must authenticate to access this resource."
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"message":"You must authenticate to access this resource."}"""))
+        server.enqueue(MockResponse().setResponseCode(403))
+        assertThat(runCatching { client.versions(1, "Vinyl") }.exceptionOrNull()).isInstanceOf(DiscogsRefused::class.java)
+        assertThat(runCatching { client.release(1) }.exceptionOrNull()).isInstanceOf(DiscogsRefused::class.java)
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
     @Test fun `a busy server or a body that isn't JSON is a failure`() = runTest {
         server.enqueue(MockResponse().setResponseCode(503))
         server.enqueue(MockResponse().setBody("<html>maintenance</html>"))

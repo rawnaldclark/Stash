@@ -55,10 +55,18 @@ data class DiscogsVersion(val id: Long, val formats: List<String>, val accepted:
 class Pixels(val width: Int, val height: Int, val argb: IntArray)
 
 /**
- * Discogs' database (api.discogs.com). A master's versions and a release's images need no key, nor
- * do the image URLs on i.discogs.com (measured 2026-10-24). Search does, so the lookup reaches
- * Discogs only through MusicBrainz's links: a release group's to its Discogs master, else a
- * release's to its Discogs release.
+ * Discogs turned the call away (a 401 or 403): no key, or one it doesn't take. Not a bad moment, so
+ * asking again soon is no use.
+ */
+class DiscogsRefused : Exception()
+
+/**
+ * Discogs' database (api.discogs.com). Until 2026-12-01 a master's versions and a release's images
+ * needed no key; since then every call without one is refused with a 401 ([DiscogsRefused]). The
+ * image URLs on i.discogs.com still need none. The lookup reaches Discogs only through MusicBrainz's
+ * links: a release group's to its Discogs master, else a release's to its Discogs release.
+ *
+ * [versions] and [release] throw [DiscogsRefused].
  */
 interface DiscogsClient {
     /** The first 100 versions of a master in [format] ("Vinyl", "CD"); empty when it has none, null on failure. */
@@ -97,21 +105,24 @@ class DiscogsClientImpl @Inject constructor(
 
     /**
      * GET [path] on the API and [read] its body (null on a 404). Null on any other failure: a 429
-     * (over the per-IP limit) or a 503 fails this lookup softly, to be tried again after the
-     * repository's backoff, rather than waiting out Discogs' minute here. The call cancels with its
-     * caller ([await]); a cancellation is rethrown.
+     * (over the limit) or a 503 fails this lookup softly, to be tried again after the
+     * repository's backoff, rather than waiting out Discogs' minute here. A 401 or 403 is thrown as
+     * [DiscogsRefused]. The call cancels with its caller ([await]); a cancellation is rethrown.
      */
     private suspend fun <T> api(path: String, read: (JsonObject?) -> T?): T? = try {
         throttle()
         val req = Request.Builder().url("$base$path").header("User-Agent", USER_AGENT).build()
         http.newCall(req).await { code, body ->
             when {
+                code == 401 || code == 403 -> throw DiscogsRefused()
                 code == 404 -> read(null)
                 code !in 200..299 -> null
                 else -> read(json.parseToJsonElement(body).jsonObject)
             }
         }
     } catch (e: CancellationException) {
+        throw e
+    } catch (e: DiscogsRefused) {
         throw e
     } catch (e: Exception) {
         null
@@ -156,7 +167,7 @@ class DiscogsClientImpl @Inject constructor(
         const val CALL_TIMEOUT_SECONDS = 10L
         const val USER_AGENT = "Stash/1.0 ( https://github.com/rawnaldclark/Stash )"
 
-        /** Unauthenticated, Discogs allows 25 calls a minute per IP (x-discogs-ratelimit, 2026-10-24). */
+        /** Discogs allows 60 calls a minute for a key (its docs, 2026-12-27); one phone stays far below. */
         const val MIN_INTERVAL_MS = 2_500L
     }
 }

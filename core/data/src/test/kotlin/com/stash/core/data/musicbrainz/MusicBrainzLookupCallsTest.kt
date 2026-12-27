@@ -39,9 +39,74 @@ class MusicBrainzLookupCallsTest {
     }
 
     @Test fun `a server busy past the retries is a failure`() = runTest {
-        repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
+        repeat(5) { server.enqueue(MockResponse().setResponseCode(503)) }
         assertThat(client.searchReleaseGroups("The Beatles", "Abbey Road")).isNull()
-        assertThat(server.requestCount).isEqualTo(3)
+        assertThat(server.requestCount).isEqualTo(5)
+    }
+
+    @Test fun `a back cover's lookup outlasts a busy spell that a mix's doesn't wait for`() = runTest {
+        repeat(4) { server.enqueue(MockResponse().setResponseCode(503)) }
+        server.enqueue(MockResponse().setBody(groups))
+        assertThat(client.searchReleaseGroups("The Beatles", "Abbey Road")).isNotNull()
+        assertThat(server.requestCount).isEqualTo(5)
+
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
+        assertThat(client.searchArtists("The Beatles")).isNull()
+        assertThat(server.requestCount).isEqualTo(8)
+    }
+
+    @Test fun `each wait at a busy server is longer, and at least two seconds`() = runTest {
+        client.busyRetryMs = 2_000L
+        repeat(5) { server.enqueue(MockResponse().setResponseCode(503)) }
+        val began = testScheduler.currentTime
+        client.browseReleases("rg")
+        // 2 + 4 + 6 + 8 s, and up to a second more each.
+        assertThat(testScheduler.currentTime - began).isIn(com.google.common.collect.Range.closed(20_000L, 24_000L))
+    }
+
+    @Test fun `a gateway with no server free is a busy server`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(502))
+        server.enqueue(MockResponse().setResponseCode(504))
+        server.enqueue(MockResponse().setBody(groups))
+        assertThat(client.searchReleaseGroups("The Beatles", "Abbey Road")).isNotNull()
+    }
+
+    @Test fun `a call that times out is made once more, not again and again`() = runTest {
+        client = MusicBrainzClientImpl(
+            OkHttpClient.Builder().readTimeout(200, java.util.concurrent.TimeUnit.MILLISECONDS).build(),
+        ).apply { base = server.url("/").toString(); minIntervalMs = 0L; busyRetryMs = 0L }
+        val hangs = MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE)
+        server.enqueue(hangs)
+        server.enqueue(MockResponse().setBody(groups))
+        assertThat(client.searchReleaseGroups("The Beatles", "Abbey Road")).isNotNull()
+
+        server.enqueue(hangs)
+        server.enqueue(hangs)
+        assertThat(client.searchReleaseGroups("The Beatles", "Abbey Road")).isNull()
+        assertThat(server.requestCount).isEqualTo(4)
+    }
+
+    @Test fun `with the search servers down, the ISRC's own page answers`() = runTest {
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
+        server.enqueue(
+            MockResponse().setBody(
+                """{"isrc":"USGF19942501","recordings":[{"id":"r","title":"Smells Like Teen Spirit","releases":[
+                {"id":"x","title":"Nevermind","release-group":{"id":"rg","title":"Nevermind","primary-type":"Album","secondary-types":[]}}]}]}""",
+            ),
+        )
+
+        val found = client.searchRecordingsByIsrc("USGF19942501")!!
+
+        assertThat(com.stash.core.data.backcover.releaseGroupFromIsrcSearch(found, "Nevermind")).isEqualTo("rg")
+        repeat(3) { assertThat(server.takeRequest().path).startsWith("/recording?query=") }
+        assertThat(server.takeRequest().path)
+            .isEqualTo("/isrc/USGF19942501?inc=releases+release-groups&type=album&status=official&fmt=json")
+    }
+
+    @Test fun `an ISRC whose page isn't there is an answer, no recordings`() = runTest {
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertThat(client.searchRecordingsByIsrc("XX0000000000").toString()).isEqualTo("""{"recordings":[]}""")
     }
 
     @Test fun `any other error fails at once`() = runTest {
@@ -51,7 +116,8 @@ class MusicBrainzLookupCallsTest {
     }
 
     @Test fun `a body that isn't JSON is a failure`() = runTest {
-        server.enqueue(MockResponse().setBody("<html>maintenance</html>"))
+        // The search's, then the ISRC's own page's.
+        repeat(2) { server.enqueue(MockResponse().setBody("<html>maintenance</html>")) }
         assertThat(client.searchRecordingsByIsrc("USGF19942501")).isNull()
     }
 

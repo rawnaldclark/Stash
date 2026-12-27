@@ -130,8 +130,12 @@ class AlbumBackCoverRepositoryTest {
         val asked = mutableListOf<String>()
         var failing = false
 
+        /** Turning calls away, as Discogs does one without a key since 2026-12-01. */
+        var refusing = false
+
         override suspend fun versions(masterId: Long, format: String): List<DiscogsVersion>? {
             asked += "versions:$masterId:$format"
+            if (refusing) throw DiscogsRefused()
             if (failing) return null
             val r = release ?: return emptyList()
             return if (format == "Vinyl") listOf(DiscogsVersion(r.id, listOf("Vinyl"), accepted = true, inCollection = 9)) else emptyList()
@@ -139,6 +143,7 @@ class AlbumBackCoverRepositoryTest {
 
         override suspend fun release(id: Long): DiscogsRelease? {
             asked += "release:$id"
+            if (refusing) throw DiscogsRefused()
             return if (failing) null else release?.takeIf { it.id == id }
         }
 
@@ -206,7 +211,11 @@ class AlbumBackCoverRepositoryTest {
     private class FakeSources(on: Boolean = true, var onSince: Long = 0L) : BackCoverSources {
         val on = MutableStateFlow(on)
         override val discogs: Flow<Boolean> = this.on
+        var refusedAt = 0L
         override suspend fun discogsOnSince() = onSince
+        override suspend fun discogsRefusedAt() = refusedAt
+        override suspend fun discogsRefused(at: Long) { refusedAt = at }
+        override suspend fun discogsAnswered(at: Long) { refusedAt = 0L; onSince = at }
     }
 
     private fun repo(
@@ -802,6 +811,116 @@ class AlbumBackCoverRepositoryTest {
         clock += AlbumBackCoverRepository.FAILURE_BACKOFF_MS + 1
         discogs.failing = false
         assertThat(repo.resolve(NEVERMIND)?.insideFromDiscogs).isTrue()
+    }
+
+    @Test fun `with Discogs failing, the archive's pages are shown and the next try asks only Discogs`() = runTest {
+        // Pages and no back on the archive: a Discogs failure used to throw the pages away, and ask
+        // MusicBrainz and the archive for it all again two minutes later, as long as the album played.
+        val dao = FakeDao()
+        val mb = FakeMusicBrainz(discogsMaster = 13814)
+        val caa = FakeCoverArt(listings = mapOf("cd-1" to listing(front(), page("https://caa/p1.jpg"))))
+        val discogs = FakeDiscogs(vinyl()).apply { failing = true }
+        val repo = repo(dao, mb, caa, discogs)
+
+        assertThat(repo.resolve(NEVERMIND)).isNull() // still to be finished
+        assertThat(repo.observe(NEVERMIND).first()).isEqualTo(AlbumCoverArt(null, listOf("https://caa/p1.jpg")))
+        val mbCalls = mb.calls
+        val archiveCalls = caa.asked.size
+
+        repeat(3) {
+            clock += AlbumBackCoverRepository.FAILURE_BACKOFF_MS + 1
+            assertThat(repo.resolve(NEVERMIND)).isNull()
+        }
+        discogs.failing = false
+        clock += AlbumBackCoverRepository.FAILURE_BACKOFF_MS + 1
+        val art = repo.resolve(NEVERMIND)!!
+
+        assertThat(art.back).isEqualTo("https://i.discogs.com/1.jpeg")
+        assertThat(art.inside).containsExactly("https://caa/p1.jpg")
+        assertThat(mb.calls).isEqualTo(mbCalls)
+        assertThat(caa.asked).hasSize(archiveCalls)
+        assertThat(dao.get(NEVERMIND.key)!!.attemptedAt).isEqualTo(clock)
+    }
+
+    @Test fun `MusicBrainz failing on the Discogs link alone keeps the archive's part too`() = runTest {
+        val dao = FakeDao()
+        var linkFails = true
+        val inner = FakeMusicBrainz(discogsMaster = 13814)
+        val mb = object : MusicBrainzClient by inner {
+            override suspend fun releaseGroupUrlRels(releaseGroupId: String) =
+                if (linkFails) null else inner.releaseGroupUrlRels(releaseGroupId)
+        }
+        val caa = FakeCoverArt(listings = mapOf("cd-1" to listing(front(), page("https://caa/p1.jpg"))))
+        val repo = AlbumBackCoverRepository(dao, mb, caa, FakeDiscogs(vinyl())).also { it.now = { clock } }
+
+        assertThat(repo.resolve(NEVERMIND)).isNull()
+        assertThat(repo.observe(NEVERMIND).first()!!.inside).containsExactly("https://caa/p1.jpg")
+        val archiveCalls = caa.asked.size
+
+        linkFails = false
+        clock += AlbumBackCoverRepository.FAILURE_BACKOFF_MS + 1
+        assertThat(repo.resolve(NEVERMIND)!!.back).isEqualTo("https://i.discogs.com/1.jpeg")
+        assertThat(caa.asked).hasSize(archiveCalls)
+    }
+
+    @Test fun `Discogs turning Stash away leaves the archive's answer standing, and Discogs alone for a while`() = runTest {
+        val dao = FakeDao()
+        val mb = FakeMusicBrainz(discogsMaster = 13814)
+        val caa = FakeCoverArt(listings = mapOf("cd-1" to listing(front(), page("https://caa/p1.jpg"))))
+        val discogs = FakeDiscogs(vinyl()).apply { refusing = true }
+        val sources = FakeSources()
+        val repo = repo(dao, mb, caa, discogs, sources)
+
+        assertThat(repo.resolve(NEVERMIND)).isEqualTo(AlbumCoverArt(null, listOf("https://caa/p1.jpg")))
+        assertThat(discogs.asked).hasSize(1)
+        val mbCalls = mb.calls
+
+        // The album plays on: its answer stands, nothing is asked again.
+        clock += AlbumBackCoverRepository.FAILURE_BACKOFF_MS + 1
+        assertThat(repo.resolve(NEVERMIND)!!.inside).hasSize(1)
+        assertThat(mb.calls).isEqualTo(mbCalls)
+
+        // Another album meanwhile: neither Discogs nor MusicBrainz's link to it is asked for.
+        repo.resolve(NEVERMIND.copy(artist = "Nirvana UK"))
+        assertThat(discogs.asked).hasSize(1)
+
+        // Later, Discogs answers again (a key): asked once more, and the album without it asked again.
+        clock += AlbumBackCoverRepository.DISCOGS_REFUSED_MS
+        discogs.refusing = false
+        val other = NEVERMIND.copy(artist = "Nirvana (US)")
+        assertThat(repo.resolve(other)!!.back).isEqualTo("https://i.discogs.com/1.jpeg")
+        clock += 1
+        assertThat(repo.resolve(NEVERMIND)!!.back).isEqualTo("https://i.discogs.com/1.jpeg")
+        assertThat(sources.refusedAt).isEqualTo(0L)
+    }
+
+    @Test fun `an album the archive has nothing of is a miss while Discogs turns Stash away`() = runTest {
+        val dao = FakeDao()
+        val discogs = FakeDiscogs(vinyl()).apply { refusing = true }
+        val repo = repo(dao, FakeMusicBrainz(discogsMaster = 1), FakeCoverArt(canonical = null), discogs, FakeSources())
+        assertThat(repo.resolve(NEVERMIND)).isEqualTo(AlbumCoverArt(null, emptyList()))
+        assertThat(dao.get(NEVERMIND.key)!!.attemptedAt).isEqualTo(clock)
+    }
+
+    @Test fun `with archive listings missing too, a Discogs failure starts the walk over`() = runTest {
+        val dao = FakeDao()
+        val mb = FakeMusicBrainz(discogsMaster = 13814)
+        val caa = object : CoverArtArchiveClient {
+            var down = true
+            override suspend fun release(mbid: String): CaaListing? = when {
+                mbid == "cd-1" -> listing(front(), page("https://caa/p1.jpg"))
+                down -> null
+                else -> listing(front(), back("https://caa/vinyl-back.jpg"))
+            }
+            override suspend fun releaseGroup(mbid: String): CaaListing? = CaaListing(listOf(front()), "cd-1")
+        }
+        val repo = AlbumBackCoverRepository(dao, mb, caa, FakeDiscogs(vinyl()).apply { failing = true })
+            .also { it.now = { clock } }
+        assertThat(repo.resolve(NEVERMIND)).isNull()
+
+        caa.down = false
+        clock += AlbumBackCoverRepository.FAILURE_BACKOFF_MS + 1
+        assertThat(repo.resolve(NEVERMIND)).isEqualTo(AlbumCoverArt("https://caa/vinyl-back.jpg", listOf("https://caa/p1.jpg")))
     }
 
     @Test fun `an answer with Discogs' art is looked up again after six hours`() = runTest {
