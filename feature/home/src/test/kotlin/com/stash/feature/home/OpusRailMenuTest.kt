@@ -17,10 +17,12 @@ import com.stash.core.data.madeforyou.BotNow
 import com.stash.core.data.madeforyou.BotRun
 import com.stash.core.data.madeforyou.MadeForYou
 import com.stash.core.data.madeforyou.MadePlaylistDeletes
+import com.stash.core.data.prefs.StashBotPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Playlist
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -49,6 +51,7 @@ class OpusRailMenuTest {
         listOf(Playlist(id = 7, name = "Low Lamps", source = MusicSource.BOTH, sourceId = MadeForYou.SOURCE_PREFIX + "a1", trackCount = 25)),
     )
     private val making = MutableStateFlow<BotNow?>(null)
+    private val bot = StashBotPreference.Fixed()
     private var asked = 0
     private val everywhere = " on all your devices."
     private var goesEverywhere = false
@@ -65,7 +68,7 @@ class OpusRailMenuTest {
     private fun show() {
         val music = mock<MusicRepository> { on { getAllPlaylists() } doReturn playlists }
         val run = mock<BotRun> { on { now } doReturn making }
-        val model = OpusRailViewModel(music, run, deletes)
+        val model = OpusRailViewModel(music, run, bot, deletes)
         rule.setContent {
             MaterialTheme {
                 OpusRail(onNew = { asked++ }, onOpen = { opened += it }, onPlay = { played += it }, onShare = { shared += it }, viewModel = model)
@@ -137,6 +140,17 @@ class OpusRailMenuTest {
         rule.onNode(hasText("Stash Bot") and hasClickAction()).performClick()
         rule.waitForIdle()
         assertEquals(1, asked)
+    }
+
+    @Test fun `turned off in Settings, it has no card, and its playlists stay`() {
+        runBlocking { bot.setEnabled(false) }
+        val had = playlists.value
+        playlists.value = emptyList()
+        show()
+        rule.onNodeWithText("Stash Bot").assertDoesNotExist()
+        playlists.value = had
+        rule.waitForIdle()
+        rule.onNodeWithText("Stash Bot").assertIsDisplayed()
     }
 
     @Test fun `what it is making stands in the rail, and a tap goes back to it`() {

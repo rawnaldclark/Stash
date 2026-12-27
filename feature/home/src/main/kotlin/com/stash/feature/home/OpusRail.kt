@@ -57,6 +57,7 @@ import com.stash.core.data.madeforyou.BotNow
 import com.stash.core.data.madeforyou.BotRun
 import com.stash.core.data.madeforyou.MadeForYou
 import com.stash.core.data.madeforyou.MadePlaylistDeletes
+import com.stash.core.data.prefs.StashBotPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.ui.components.MadePlaylistCover
 import com.stash.core.ui.components.CardRail
@@ -89,24 +90,26 @@ data class OpusTile(val id: Long, val name: String, val songs: Int, val covers: 
 
 /**
  * What Home shows of Stash Bot: a card that says what it does until there is a playlist of its, then a rail of them. [making]: it is
- * at work right now. Null [tiles] while the library is still being read, so the card never flashes before the rail.
+ * at work right now. Null [tiles] while the library is still being read, so the card never flashes before the rail. [unwanted]: turned
+ * off in Settings, so there is no card; playlists it made stay.
  */
-data class OpusRailState(val tiles: List<OpusTile>? = null, val making: BotNow? = null, val covers: List<String> = emptyList())
+data class OpusRailState(val tiles: List<OpusTile>? = null, val making: BotNow? = null, val covers: List<String> = emptyList(), val unwanted: Boolean = false)
 
 /** Stash Bot on Home: the playlists it made, newest first, after a tile that starts a new one. */
 @HiltViewModel
 class OpusRailViewModel @Inject constructor(
     music: MusicRepository,
     run: BotRun,
+    bot: StashBotPreference,
     private val deletes: MadePlaylistDeletes,
 ) : ViewModel() {
     val state: StateFlow<OpusRailState> =
-        combine(music.getAllPlaylists().catch { emit(emptyList()) }, run.now) { playlists, now ->
+        combine(music.getAllPlaylists().catch { emit(emptyList()) }, run.now, bot.turnedOff) { playlists, now, off ->
             val tiles = playlists.filter { it.isActive && it.sourceId.startsWith(MadeForYou.SOURCE_PREFIX) }.sortedByDescending { it.id }
                 .map { OpusTile(it.id, it.name, it.trackCount, it.artTileUrls) }
             // The card's record wears the colors of what the listener has.
             val covers = if (tiles.isNotEmpty()) emptyList() else playlists.asSequence().filter { it.isActive && it.trackCount > 0 }.flatMap { it.artTileUrls }.distinct().take(5).toList()
-            OpusRailState(tiles = tiles, making = now, covers = covers)
+            OpusRailState(tiles = tiles, making = now, covers = covers, unwanted = off)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OpusRailState())
 
     /** A playlist's menu is open: what its delete reaches is read now, so the question can say it. */
@@ -141,7 +144,7 @@ fun OpusRail(
     val tiles = state.tiles ?: return
     val making = state.making
     if (tiles.isEmpty() && making == null) {
-        StashBotCard(state.covers, onClick = onNew)
+        if (!state.unwanted) StashBotCard(state.covers, onClick = onNew)
         return
     }
     CardRail(title = "Stash Bot", leading = { StashBotFace(BotMood.Idle, size = 28.dp) }) {
