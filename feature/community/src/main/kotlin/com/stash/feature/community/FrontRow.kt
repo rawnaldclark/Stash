@@ -687,9 +687,9 @@ internal fun FrontHomeHeader(onPost: () -> Unit, onSeeAll: () -> Unit) {
 @Composable
 internal fun FrontSkeleton(top: StageTop, modifier: Modifier = Modifier, header: @Composable () -> Unit) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val height = stageHeight(maxWidth, top) - 4.dp
+        val height = if (maxWidth < WIDE) stageHeight(maxWidth, top) - 4.dp else 300.dp
         Column(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().heightIn(min = if (maxWidth < WIDE) height else 300.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.fillMaxWidth().heightIn(min = height), verticalArrangement = Arrangement.SpaceBetween) {
                 header()
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val line = MaterialTheme.shapes.extraSmall
