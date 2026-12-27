@@ -198,7 +198,7 @@ fun OpusRail(
 private fun MakingRecord(now: BotNow, size: Dp) {
     val tones = rememberSongTones(now.covers)
     val grooves = tones.mapIndexed { i, c -> c?.let { shade(it, i) } } + List<Color?>((now.of - tones.size).coerceAtLeast(0)) { null }
-    MixRecord(grooves = grooves, feel = emptyList(), size = size, animate = false)
+    MixRecord(grooves = grooves, feel = emptyList(), size = size, label = BOT_LABEL, animate = false) { StashBotFace(BotMood.Idle, size = size * BOT_LABEL * .9f) }
 }
 
 /** Stash Bot before its first playlist: its face on a record's label, and what it does, so nobody has to find it behind a plus. */

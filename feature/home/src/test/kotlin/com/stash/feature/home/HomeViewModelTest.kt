@@ -184,6 +184,26 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `a mix of the listener's own shows its record, bent by its feels, unless they chose a picture or it has no song`() = runTest {
+        fun own(id: Long, playlistId: Long, feels: String) = builtinRecipe(id = id, playlistId = playlistId).copy(name = "Mix $id", isBuiltin = false, moodKeysCsv = feels)
+        val covers = listOf("http://c/1.jpg", "http://c/2.jpg")
+        val chosen = "file:///data/files/playlist_covers/9.jpg"
+        val vm = buildVm(
+            playlists = listOf(
+                dailyDiscover(id = 8L, trackCount = 20).copy(artUrl = covers.first(), artTileUrls = covers),
+                dailyDiscover(id = 9L, trackCount = 20).copy(artUrl = chosen, artTileUrls = listOf(chosen)),
+                dailyDiscover(id = 10L, trackCount = 1).copy(artUrl = null, artTileUrls = emptyList()),
+            ),
+            recipes = flowOf(listOf(own(2L, 8L, "chill,sleep"), own(3L, 9L, "party"), own(4L, 10L, "focus"))),
+        )
+        val mixes = vm.uiState.first { !it.isLoading }.yourMixes.associateBy { it.id }
+        assertThat(mixes.getValue(8L).feels).containsExactly("chill", "sleep").inOrder()
+        assertThat(mixes.getValue(8L).covers).isEqualTo(covers)
+        assertThat(mixes.getValue(9L).feels).isNull()
+        assertThat(mixes[10L]?.feels).isNull()
+    }
+
+    @Test
     fun `no hero when builtin Daily Discover is empty`() = runTest {
         val daily = dailyDiscover(id = 7L, trackCount = 0)
         val vm = buildVm(playlists = listOf(daily), builtinIds = listOf(7L))

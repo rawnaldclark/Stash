@@ -350,8 +350,8 @@ class HomeViewModel @Inject constructor(
                         p.id in emptyMixIds -> MixBuildState.EMPTY
                         else -> MixBuildState.READY
                     }
-                    // A picture the listener chose for it stays its picture.
-                    yourMixes += p.toHomeMix(state).copy(feels = feels[p.id].takeUnless { PlaylistCoverFiles.isPicked(p.artUrl) }, covers = p.artTileUrls)
+                    // A picture the listener chose for it stays its picture, and one with no song yet has no record.
+                    yourMixes += p.toHomeMix(state).copy(feels = feels[p.id].takeUnless { p.artUrl == null || PlaylistCoverFiles.isPicked(p.artUrl) }, covers = p.artTileUrls)
                 }
                 null -> Unit
             }
