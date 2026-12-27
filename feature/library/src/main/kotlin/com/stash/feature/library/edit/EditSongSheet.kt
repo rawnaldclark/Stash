@@ -32,7 +32,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.stash.core.ui.components.LocalAppSnackbar
 import com.stash.core.ui.components.LocalEditSong
+import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.theme.StashTheme
 import com.stash.data.download.files.CoverChoice
@@ -101,7 +101,7 @@ private val EditSaid.words: Int
 @Composable
 private fun EditSongSheet(form: EditForm, viewModel: EditSongViewModel) {
     val surface = StashTheme.extendedColors.elevatedSurface
-    ModalBottomSheet(
+    StashModalBottomSheet(
         onDismissRequest = viewModel::close,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = surface,

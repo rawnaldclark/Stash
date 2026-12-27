@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HighQuality
@@ -457,6 +458,8 @@ internal fun NowPlayingOptionsSheet(
      * it; null hides it. Right after Start radio when that is in the menu, else last. Not an action to pin.
      */
     onRadioOptions: (() -> Unit)? = null,
+    /** "Edit details" of the playing song, the menu's last row; null hides it. Not an action to pin. */
+    onEditSong: (() -> Unit)? = null,
 ) {
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -506,6 +509,10 @@ internal fun NowPlayingOptionsSheet(
                         if (action == NowPlayingAction.RADIO) onRadioOptions?.let { RadioOptionsRow(it) }
                     }
                     if (NowPlayingAction.RADIO !in menu) onRadioOptions?.let { RadioOptionsRow(it, first = menu.isEmpty()) }
+                    onEditSong?.let { onClick ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        SheetOptionRow(icon = Icons.Default.Edit, label = stringResource(com.stash.core.ui.R.string.track_options_edit), onClick = onClick)
+                    }
                 }
             }
         }
