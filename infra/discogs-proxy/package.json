@@ -1,9 +1,9 @@
 {
   "name": "stash-discogs",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Cloudflare Worker that asks Discogs for back covers and inside pages with a key the app never sees, and shares each answer between listeners.",
+  "description": "Cloudflare Worker that signs the Android app's Discogs lookups, so the app can ask Discogs itself without holding the key's secret.",
   "engines": {
     "node": ">=22"
   },
@@ -11,7 +11,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "tail": "wrangler tail",
-    "test": "node --no-warnings --test test/*.test.js"
+    "test": "node --no-warnings --test test/*.test.js",
+    "try": "node try.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.149.0"

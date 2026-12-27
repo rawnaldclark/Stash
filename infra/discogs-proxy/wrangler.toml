@@ -9,17 +9,18 @@ routes = [{ pattern = "covers.stashfm.app", custom_domain = true }]
 # Secrets: DISCOGS_KEY and DISCOGS_SECRET, the consumer key and secret of Stash's application on Discogs
 # (`npx wrangler secret put <NAME>`; README "Set up"). NOT committed. Without them every lookup answers 401.
 
-# One Durable Object for everyone, because Discogs' limit is one for everyone (src/shelf.js).
-[[durable_objects.bindings]]
-name = "SHELF"
-class_name = "Shelf"
+# Lookups signed a minute for one network (IPv4 as is, IPv6 by /48): what Discogs itself takes from one address.
+[[ratelimits]]
+name = "SIGN_RL"
+namespace_id = "9001"
+simple = { limit = 60, period = 60 }
 
+# The first version asked Discogs itself, through one Durable Object that kept the answers. v2 deletes it with what it
+# still held. Both stay here: a class can't be taken away without saying so.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Shelf"]
 
-# Lookups a minute from one network (IPv4 as is, IPv6 by /48). A phone makes at most 24.
-[[ratelimits]]
-name = "LOOKUP_RL"
-namespace_id = "9001"
-simple = { limit = 120, period = 60 }
+[[migrations]]
+tag = "v2"
+deleted_classes = ["Shelf"]

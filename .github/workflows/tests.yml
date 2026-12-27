@@ -189,7 +189,7 @@ jobs:
         working-directory: infra/lossless-config
         run: node --no-warnings --test test/*.test.js
 
-      # The Discogs server (the two lookups, the shared limit, what is kept and for how long). Local imports only.
+      # The Discogs server (the two lookups it signs, the signature, the limit). Local imports only.
       - name: Run the Discogs server's tests
         working-directory: infra/discogs-proxy
         run: node --no-warnings --test test/*.test.js
