@@ -219,11 +219,7 @@ fun YouTubeLoginWebView(
                             }
                         }
 
-                        if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) {
-                            isFocusable = true
-                            isFocusableInTouchMode = true
-                            post { requestFocus(android.view.View.FOCUS_DOWN) }
-                        }
+                        takeRemoteFocusOnTv()
                         loadUrl(LOGIN_URL)
                     }.also { webViewRef = it }
                 },

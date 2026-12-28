@@ -85,6 +85,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.size.Precision
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.feature.nowplaying.R
 import java.util.Locale
@@ -125,7 +126,7 @@ internal fun LyricsPane(
     // forcing false, so we never clear a keep-screen-on set by something else.
     // Only while playing: paused with the phone set down, the screen never timed out (battery,
     // and static lyrics burning into an AMOLED panel).
-    val tv = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val tv = isTv()
     val view = LocalView.current
     DisposableEffect(view, isPlaying) {
         if (!isPlaying) return@DisposableEffect onDispose { }

@@ -88,6 +88,7 @@ import com.stash.core.model.community.Station
 import com.stash.core.model.listen.RoomProtocol
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.personColor
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import com.stash.feature.nowplaying.listen.PersonAvatar
@@ -378,6 +379,7 @@ internal fun RoomPeek(
     Column(
         Modifier
             .fillMaxWidth()
+            .tvFocusRing()
             .clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = action, onClick = state::toggle)
             .semantics { stateDescription = standing }
             .padding(horizontal = PanelSide),
@@ -734,6 +736,7 @@ private fun Phrases(greet: Boolean, onSay: (String) -> Unit) {
                 Box(
                     Modifier
                         .heightIn(min = 48.dp)
+                        .tvFocusRing(CircleShape)
                         .clickable(interactionSource = null, indication = null, role = Role.Button) {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             onSay(id)

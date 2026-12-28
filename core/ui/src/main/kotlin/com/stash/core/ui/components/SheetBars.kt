@@ -88,7 +88,7 @@ fun StashModalBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK),
+        skipPartiallyExpanded = isTv(),
     ),
     shape: Shape = BottomSheetDefaults.ExpandedShape,
     containerColor: Color = BottomSheetDefaults.ContainerColor,
@@ -97,7 +97,7 @@ fun StashModalBottomSheet(
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val isTv = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val isTv = isTv()
     // When a caller supplies a partially-expanded state, open it fully once on TV.
     // Do not re-expand on Back: callers still own dismissal and the SheetState.
     var openedFully by remember(sheetState) { mutableStateOf(false) }

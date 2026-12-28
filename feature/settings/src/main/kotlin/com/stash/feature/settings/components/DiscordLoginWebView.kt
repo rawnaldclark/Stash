@@ -275,6 +275,7 @@ fun DiscordLoginWebView(
                             ): Boolean = false
                         }
 
+                        takeRemoteFocusOnTv()
                         // Start from an empty discord.com localStorage, then the login page.
                         loadDataWithBaseURL(
                             "$DISCORD_ORIGIN/",

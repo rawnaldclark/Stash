@@ -2,7 +2,11 @@ package com.stash.core.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -16,6 +20,7 @@ import androidx.core.view.WindowCompat
 import com.stash.core.ui.ambient.Ground
 import com.stash.core.ui.ambient.brandRoles
 import com.stash.core.ui.ambient.withAlbumAccent
+import com.stash.core.ui.components.isTv
 
 // ── Color schemes ────────────────────────────────────────────────────────
 //
@@ -97,6 +102,12 @@ val LocalIsDarkTheme = staticCompositionLocalOf { true }
 //    Playing's AmbientBackground) instead of sniffing colorScheme values. ──
 val LocalIsAmoledTheme = staticCompositionLocalOf { false }
 
+/** Material's own ripple, with the focused state strong enough to see from a sofa. */
+@OptIn(ExperimentalMaterial3Api::class)
+internal val TvRippleConfiguration = RippleConfiguration(
+    rippleAlpha = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.3f, hoveredAlpha = 0.08f, pressedAlpha = 0.1f),
+)
+
 /**
  * Root theme for the Stash app.
  *
@@ -116,6 +127,7 @@ val LocalIsAmoledTheme = staticCompositionLocalOf { false }
  * The system status-bar and navigation-bar icon colors are updated via a
  * [SideEffect] so they flip in sync with the in-app theme.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StashTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -157,8 +169,14 @@ fun StashTheme(
             colorScheme = colorScheme,
             typography = StashTypography,
             shapes = StashShapes,
-            content = content,
-        )
+        ) {
+            // A remote needs to show where it is: Material tints a focused button by 10 %, lost from across a room.
+            if (isTv()) {
+                CompositionLocalProvider(LocalRippleConfiguration provides TvRippleConfiguration, content = content)
+            } else {
+                content()
+            }
+        }
     }
 }
 

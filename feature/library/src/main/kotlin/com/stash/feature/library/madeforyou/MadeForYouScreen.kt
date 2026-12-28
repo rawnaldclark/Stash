@@ -144,6 +144,7 @@ import com.stash.core.ui.components.SheetOptionRow
 import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.icons.BotMood
@@ -369,7 +370,7 @@ private fun Offer(state: MadeForYouUiState, vm: MadeForYouViewModel) {
         }
         Spacer(Modifier.height(28.dp))
         if (claim == null) {
-            Cta("Support Stash") { uri.openUri(KOFI) }
+            Cta("Support Stash") { runCatching { uri.openUri(KOFI) } }
             TextLink("I already support Stash", onClick = vm::openClaim)
         } else {
             Field(
@@ -625,7 +626,7 @@ private fun Picker(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             Row(Modifier.padding(start = 24.dp, top = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                 listOf("Artists", "Your playlists").forEachIndexed { i, name ->
                     val on = state.tab == i
-                    Column(Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { vm.setTab(i) }.semantics { selected = on }.heightIn(min = 44.dp), verticalArrangement = Arrangement.Center) {
+                    Column(Modifier.tvFocusRing(color = Paper).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { vm.setTab(i) }.semantics { selected = on }.heightIn(min = 44.dp), verticalArrangement = Arrangement.Center) {
                         Text(name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = if (on) Paper else paper(0.5f))
                         Box(Modifier.padding(top = 6.dp).height(2.dp).width(24.dp).background(if (on) Paper else Color.Transparent))
                     }

@@ -157,6 +157,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.common.extensions.pluralize
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.isTv
 
 /**
  * How many mixes a Home rail shows before "See all".
@@ -280,7 +281,7 @@ fun HomeScreen(
     // Read at draw time: a song change's crossfade redraws it without recomposing the feed. Off with
     // Album colours on Neutral, as the rest of the page's accents.
     val albumChrome = LocalAlbumChrome.current
-    val tv = toastContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val tv = isTv()
     val albumGlowOn = LocalThemeAccent.current.followsSong && !tv
     LazyColumn(
         modifier = modifier
@@ -354,7 +355,7 @@ fun HomeScreen(
 
                 val socialUriHandler = LocalUriHandler.current
                 androidx.compose.material3.IconButton(
-                    onClick = { socialUriHandler.openUri(STASH_DISCORD_URL) },
+                    onClick = { runCatching { socialUriHandler.openUri(STASH_DISCORD_URL) } },
                     modifier = Modifier.size(40.dp),
                 ) {
                     androidx.compose.material3.Icon(
@@ -1425,7 +1426,7 @@ private fun SupporterTicker(
     // Full-bleed strip: no card, no border, no leading icon — every pixel
     // of width belongs to the tape.
     Surface(
-        modifier = modifier.clickable { uriHandler.openUri("https://ko-fi.com/rawnald") },
+        modifier = modifier.clickable { runCatching { uriHandler.openUri("https://ko-fi.com/rawnald") } },
         // AMOLED: the glass tint would keep the strip's pixels lit — let the
         // pure-black ground show through instead.
         color = if (com.stash.core.ui.theme.LocalIsAmoledTheme.current) {

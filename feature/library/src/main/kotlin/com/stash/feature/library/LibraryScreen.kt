@@ -140,6 +140,7 @@ import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.model.MusicPageQuery
 import com.stash.core.ui.components.isMadeForYou
+import com.stash.core.ui.components.isTv
 import com.stash.core.model.Track
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.GlassCard
@@ -1546,7 +1547,7 @@ private fun PlaylistsGrid(
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
-            columns = if (androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
+            columns = if (isTv()) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = bottomChromePadding(8.dp)),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2358,7 +2359,7 @@ private fun ArtistsGrid(
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
-            columns = if (androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
+            columns = if (isTv()) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = bottomChromePadding(8.dp)),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2585,7 +2586,7 @@ private fun AlbumsGrid(
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
-            columns = if (androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
+            columns = if (isTv()) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = bottomChromePadding(8.dp)),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -9,8 +9,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.isTv
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.composed
@@ -18,7 +18,7 @@ import com.stash.core.ui.theme.StashMotion
 
 /** Scales content to StashMotion.PRESS_SCALE while pressed via [interactionSource]. */
 fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier = composed {
-    val tv = LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val tv = isTv()
     val focused by interactionSource.collectIsFocusedAsState()
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(

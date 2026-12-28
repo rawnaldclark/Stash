@@ -86,8 +86,11 @@ import com.stash.app.RequestNotificationPermissionOnce
 import com.stash.data.download.lossless.quota.LosslessQuotaNotice
 import com.stash.data.download.lossless.quota.LosslessQuotaText
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import com.stash.feature.nowplaying.MiniPlayer
+import com.stash.feature.nowplaying.NowPlayingViewModel
 import com.stash.feature.nowplaying.PlayerQueueSheet
 import com.stash.app.ambient.AlbumColorsViewModel
 import com.stash.core.ui.ambient.LocalAlbumChrome
@@ -97,6 +100,7 @@ import com.stash.core.ui.components.LocalAppSnackbar
 import com.stash.core.ui.components.rememberAppSnackbar
 import com.stash.core.ui.components.LocalChromeHazeState
 import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.isTv
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -128,7 +132,7 @@ fun StashScaffold(
     onClipNoticeShown: suspend () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val isTv = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val isTv = context.isTv()
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -604,7 +608,11 @@ fun StashScaffold(
     }
 
     if (isTv && !immersive && !selectionActive && playerClosed) {
-        StashTvRail(currentRoute = currentRoute, onNavigate = ::navigateToTab, onPlayer = playerSheet::expand, modifier = Modifier.align(Alignment.CenterStart).onPreviewKeyEvent { event ->
+        // The mini player's own view model (the activity's), read for whether a song is loaded.
+        val player: NowPlayingViewModel = hiltViewModel()
+        val hasSong by remember(player) { player.uiState.map { it.hasTrack }.distinctUntilChanged() }
+            .collectAsStateWithLifecycle(initialValue = false)
+        StashTvRail(currentRoute = currentRoute, onNavigate = ::navigateToTab, onPlayer = if (hasSong) ({ playerSheet.expand() }) else null, modifier = Modifier.align(Alignment.CenterStart).onPreviewKeyEvent { event ->
             if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
                 runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)
             } else false

@@ -82,6 +82,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.isTv
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.FilterChip
@@ -470,7 +471,7 @@ fun NowPlayingScreen(
     // starts at the top of the player rather than wherever it was on the page behind.
     val dismissFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val tvPlayFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    val lyricsTv = LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val lyricsTv = isTv()
     if (sheet != null) {
         val a11yContext = LocalContext.current
         LaunchedEffect(sheet) {
@@ -478,7 +479,7 @@ fun NowPlayingScreen(
                 val am = a11yContext.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE)
                     as? android.view.accessibility.AccessibilityManager
                 if (anchor == PlayerSheetAnchor.FULL) {
-                    val tvRemote = a11yContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+                    val tvRemote = a11yContext.isTv()
                     val talkBack = am?.isTouchExplorationEnabled == true
                     if (tvRemote || talkBack) {
                         androidx.compose.runtime.withFrameNanos { }
@@ -1909,7 +1910,7 @@ private fun NowPlayingBody(
     art: @Composable () -> Unit,
     stack: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    val tv = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val tv = isTv()
     val spacing = com.stash.feature.nowplaying.ui.LocalNpSpacing.current
     val gapTop = spacing.gapTop.dp
     val gapArt = spacing.gapArt.dp
@@ -2426,7 +2427,7 @@ private fun PlaybackControls(
     val chrome = LocalAlbumChrome.current
     // Read here, so a crossfade recomposes this row only. The play button's fill is read at draw.
     val accentColor = chrome.accent
-    val tvRemote = LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val tvRemote = isTv()
     @Composable
     fun remoteRing(): Modifier {
         if (!tvRemote) return Modifier

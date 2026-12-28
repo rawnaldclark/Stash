@@ -243,6 +243,7 @@ fun SpotifyLoginWebView(
                             }
                         }
 
+                        takeRemoteFocusOnTv()
                         loadUrl(LOGIN_URL)
                     }.also { webViewRef = it }
                 },

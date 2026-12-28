@@ -106,6 +106,7 @@ import com.stash.data.ytmusic.model.SearchResultSection
 import com.stash.data.ytmusic.model.TopResultItem
 import com.stash.data.ytmusic.model.TrackSummary
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.isTv
 
 /**
  * Top-level search screen composable.
@@ -152,7 +153,7 @@ fun SearchScreen(
         browseViewModel.onResume()
         onPauseOrDispose {}
     }
-    val tv = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    val tv = isTv()
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var fieldFocused by remember { mutableStateOf(false) }

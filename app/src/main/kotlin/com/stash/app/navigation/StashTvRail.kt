@@ -15,8 +15,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal val TvRailWidth = 224.dp
+
+/** The tabs down the left side of a TV. [onPlayer] opens Now Playing; null while no song is loaded, as the mini player hides then. */
 @Composable
-internal fun StashTvRail(currentRoute: String?, onNavigate: (TopLevelDestination) -> Unit, onPlayer: () -> Unit, modifier: Modifier = Modifier) {
+internal fun StashTvRail(currentRoute: String?, onNavigate: (TopLevelDestination) -> Unit, onPlayer: (() -> Unit)?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.width(TvRailWidth).fillMaxHeight().background(colors.surfaceContainer).padding(horizontal = 12.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("stash TV", color = colors.primary, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(12.dp))
@@ -26,7 +28,7 @@ internal fun StashTvRail(currentRoute: String?, onNavigate: (TopLevelDestination
             }
         }
         Spacer(Modifier.weight(1f))
-        TvRailItem(stringResource(com.stash.app.R.string.tv_now_playing), false, onPlayer) { Text("♫") }
+        if (onPlayer != null) TvRailItem(stringResource(com.stash.app.R.string.tv_now_playing), false, onPlayer) { Text("♫") }
     }
 }
 @Composable
