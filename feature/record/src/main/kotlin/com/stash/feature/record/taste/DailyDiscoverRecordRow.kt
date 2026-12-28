@@ -28,6 +28,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.db.dao.StashMixRecipeDao
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.feature.record.R
 import com.stash.feature.record.imports.RecordImportStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -98,6 +99,7 @@ internal fun RecordInMixesPageRow(on: Boolean, onChange: (Boolean) -> Unit, modi
         modifier = modifier
             .clip(shape)
             .border(ButtonDefaults.outlinedButtonBorder(), shape)
+            .tvFocusRing(shape)
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

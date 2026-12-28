@@ -86,6 +86,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.feature.record.R
 import com.stash.feature.record.card.RecordArtwork
 import com.stash.feature.record.card.RecordCard
@@ -304,6 +305,7 @@ private fun WayCard(icon: ImageVector, name: String, what: String, time: String,
             .clip(shape)
             .border(1.dp, if (open) MaterialTheme.colorScheme.primary else StashTheme.extendedColors.glassBorder, shape)
             .background(if (open) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent)
+            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClick = onClick)
             // aria-expanded: TalkBack says which way it opens
             .semantics(mergeDescendants = true) {
@@ -611,6 +613,7 @@ private fun LikesSwitch(detail: String, on: Boolean, onChange: (Boolean) -> Unit
             .fillMaxWidth()
             .clip(shape)
             .border(1.dp, StashTheme.extendedColors.glassBorder, shape)
+            .tvFocusRing(shape)
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

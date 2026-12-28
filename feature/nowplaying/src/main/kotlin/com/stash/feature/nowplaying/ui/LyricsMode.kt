@@ -2,6 +2,7 @@ package com.stash.feature.nowplaying.ui
 
 import androidx.compose.foundation.shape.CircleShape
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.components.tvOkKeys
 import com.stash.core.ui.components.tvSliderNavigation
 import androidx.compose.animation.Crossfade
@@ -647,6 +648,7 @@ private fun OffsetAdjustDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .tvFocusRingAround(above = 0.dp)
                                 .toggleable(value = applyToOutput, role = Role.Switch, onValueChange = { applyToOutput = it })
                                 .padding(vertical = 8.dp),
                         ) {

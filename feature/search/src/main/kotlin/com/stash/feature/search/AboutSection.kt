@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.stash.core.common.ArtUrlUpgrader
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.data.ytmusic.model.ArtistAbout
 
 /**
@@ -112,6 +113,7 @@ fun AboutSection(
                 onTextLayout = { if (!expanded) bioOverflows = it.hasVisualOverflow },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tvFocusRingAround()
                     .animateContentSize()
                     .clickable { expanded = !expanded },
             )
@@ -121,7 +123,7 @@ fun AboutSection(
                     text = if (expanded) "See less" else "See more",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clickable { expanded = !expanded },
+                    modifier = Modifier.tvFocusRingAround().clickable { expanded = !expanded },
                 )
             }
         }

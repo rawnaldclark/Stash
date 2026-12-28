@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.stash.core.data.backcover.BackCoverAlbum
 import com.stash.core.data.prefs.NowPlayingAction
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.nowplaying.ui.CompactCover
 import com.stash.feature.nowplaying.ui.LyricsMenuButton
 import com.stash.feature.nowplaying.ui.LyricsModeHeader
@@ -2047,7 +2048,7 @@ private fun TrackInfoBlock(
     sideCaption: Boolean = false,
 ) {
     val tapToArtist = if (track != null) {
-        Modifier.tvFocusRing(color = npInk()).clickable(enabled = !resolvingArtist) { onTrackInfoTapped() }
+        Modifier.tvFocusRingAround(color = npInk()).clickable(enabled = !resolvingArtist) { onTrackInfoTapped() }
     } else {
         Modifier
     }
@@ -2551,7 +2552,7 @@ private fun QualityLine(
     alignStart: Boolean = false,
 ) {
     val tap = if (onClick != null) {
-        Modifier.tvFocusRing(color = npInk()).clickable(onClickLabel = "Show signal path", onClick = onClick)
+        Modifier.tvFocusRingAround(color = npInk()).clickable(onClickLabel = "Show signal path", onClick = onClick)
     } else {
         Modifier
     }

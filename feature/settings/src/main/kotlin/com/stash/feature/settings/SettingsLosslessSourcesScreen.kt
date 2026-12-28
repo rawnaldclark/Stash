@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.animation.AnimatedVisibility
@@ -252,6 +253,7 @@ fun SettingsLosslessSourcesScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tvFocusRingAround(above = 0.dp)
                             .clickable { advancedExpanded = !advancedExpanded }
                             .semantics {
                                 role = Role.Button

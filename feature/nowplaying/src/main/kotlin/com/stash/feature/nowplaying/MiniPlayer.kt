@@ -77,6 +77,7 @@ import com.stash.core.ui.components.LocalListenTogetherRole
 import com.stash.core.ui.components.chromeGlass
 import com.stash.core.ui.components.motion.pressScale
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.components.tvInnerButtons
 import com.stash.feature.nowplaying.listen.ListenTogetherViewModel
 import com.stash.feature.nowplaying.listen.MiniSessionFaces
@@ -206,7 +207,7 @@ fun MiniPlayer(
                             .playerSheetDrag(sheet)
                     },
                 )
-                .pressScale(press)
+                .pressScale(press, ringOnIt = true)
                 .dropShadow(MiniShape, MiniShadow)
                 .chromeGlass(MiniShape)
                 .tvInnerButtons()
@@ -368,7 +369,7 @@ fun MiniPlayer(
                                 // "Chrome on Windows" in the accent, as Spotify's device line; a tap opens Play on.
                                 androidx.compose.foundation.layout.Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.clickable(onClick = { showPlayOn = true }),
+                                    modifier = Modifier.tvFocusRingAround().clickable(onClick = { showPlayOn = true }),
                                 ) {
                                     Icon(
                                         Icons.Default.CastConnected,
@@ -452,7 +453,7 @@ fun MiniPlayer(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .pressScale(playPress)
+                                .pressScale(playPress, ringOnIt = true)
                                 .clip(CircleShape)
                                 .drawBehind { drawRect(chrome.accent) }
                                 .indication(playPress, ripple(color = chrome.onAccent)),

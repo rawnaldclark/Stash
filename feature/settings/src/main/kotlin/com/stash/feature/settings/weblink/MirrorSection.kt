@@ -1,5 +1,6 @@
 package com.stash.feature.settings.weblink
 
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.clickable
@@ -299,7 +300,7 @@ private fun DirDialog(kind: Kind, current: Dir, onPick: (Dir) -> Unit, onDismiss
             Column {
                 for (d in Dir.entries) {
                     Row(
-                        Modifier.fillMaxWidth().clickable { onPick(d) }.padding(vertical = 4.dp),
+                        Modifier.fillMaxWidth().tvFocusRingAround(above = 0.dp).clickable { onPick(d) }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = d == current, onClick = { onPick(d) })
@@ -401,7 +402,7 @@ private fun FirstMergeDialog(q: LikesQuestion, onAnswer: (FirstMergeChoice) -> U
                 }
                 @Composable
                 fun option(c: FirstMergeChoice, title: String, detail: String, red: Boolean = false) {
-                    Row(Modifier.fillMaxWidth().clickable { choice = c; confirming = false }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.fillMaxWidth().tvFocusRingAround(above = 0.dp).clickable { choice = c; confirming = false }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
                         RadioButton(selected = choice == c, onClick = { choice = c; confirming = false })
                         Column(Modifier.padding(top = 10.dp)) {
                             Text(title, style = MaterialTheme.typography.bodyLarge)

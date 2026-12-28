@@ -54,6 +54,7 @@ import com.stash.core.mornye.MornyeCatalogueEntry
 import com.stash.core.mornye.MornyeExtension
 import com.stash.core.mornye.MornyeRepository
 import com.stash.core.ui.components.StashSwitch
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.R
 import com.stash.feature.settings.components.SettingsGroupCard
 import com.stash.feature.settings.components.SettingsRowPadH
@@ -679,7 +680,7 @@ private fun FieldView(field: MornyeField, panel: MornyeExtensionsViewModel.Panel
 @Composable
 private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).tvFocusRingAround(above = 0.dp).toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = checked, onCheckedChange = null)

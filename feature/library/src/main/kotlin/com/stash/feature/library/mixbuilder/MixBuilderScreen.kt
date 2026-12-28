@@ -96,6 +96,8 @@ import com.stash.core.data.mix.MixRecipeForm
 import com.stash.core.data.mix.v2.Seed
 import com.stash.core.ui.ambient.atmosphereBackground
 import com.stash.core.ui.components.StashSwitch
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.core.ui.icons.BotMood
@@ -201,6 +203,7 @@ fun MixBuilderScreen(
                         color = Color.White.copy(alpha = 0.14f),
                         modifier = Modifier
                             .clip(RoundedCornerShape(24.dp))
+                            .tvFocusRing(RoundedCornerShape(24.dp))
                             .clickable(role = Role.Button, onClick = viewModel::save),
                     ) {
                         Text(
@@ -420,6 +423,7 @@ private fun RecipeLine(state: MixBuilderUiState, onGo: (MixStep) -> Unit) {
                     border = if (here) BorderStroke(2.dp, Color.White) else null,
                     modifier = Modifier
                         .clip(RoundedCornerShape(24.dp))
+                        .tvFocusRing(RoundedCornerShape(24.dp))
                         .clickable(role = Role.Button) { onGo(step) },
                 ) {
                     Text(
@@ -460,6 +464,7 @@ private fun GenrePane(state: MixBuilderUiState, vm: MixBuilderViewModel, onAll: 
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
+                .tvFocusRingAround(above = 0.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button, onClick = onAll)
                 .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
@@ -531,6 +536,7 @@ private fun WhenPane(
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier
+                .tvFocusRingAround(above = 0.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button, onClick = onExact)
                 .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
@@ -712,6 +718,7 @@ private fun SeedTabs(
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
+                    .tvFocusRingAround(corner = 8.dp, above = 0.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .semantics { selected = on }
                     .clickable(role = Role.Tab) { onTab(tab) }
@@ -844,6 +851,7 @@ private fun Footer(state: MixBuilderUiState, onNext: () -> Unit, onMake: () -> U
                 color = Color.White.copy(alpha = 0.10f),
                 modifier = Modifier
                     .clip(RoundedCornerShape(30.dp))
+                    .tvFocusRing(RoundedCornerShape(30.dp))
                     .clickable(role = Role.Button, onClick = onNext),
             ) {
                 Text(
@@ -883,6 +891,7 @@ private fun Footer(state: MixBuilderUiState, onNext: () -> Unit, onMake: () -> U
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(36.dp))
+                        .tvFocusRing(RoundedCornerShape(36.dp))
                         .clickable(role = Role.Button, onClick = if (last) onMake else onNext),
                 ) {
                     Row(
@@ -1029,6 +1038,7 @@ private fun PictureTile(
                 shape = shape,
             )
             .semantics { this.selected = selected }
+            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         if (art.isNotEmpty()) {
@@ -1089,6 +1099,7 @@ private fun GenreTileCard(
                 shape = shape,
             )
             .semantics { this.selected = selected }
+            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Row(Modifier.fillMaxSize()) {
@@ -1152,6 +1163,7 @@ private fun SeedSongCard(
     // Not clipped: the round corner would cut the first letter of the artist's line.
     Column(
         modifier = modifier
+            .tvFocusRingAround()
             .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
     ) {
@@ -1219,6 +1231,7 @@ private fun Segments(
                     .clip(RoundedCornerShape(22.dp))
                     .background(if (on) TileWhite else Color.Transparent)
                     .semantics { this.selected = on }
+                    .tvFocusRing(RoundedCornerShape(22.dp))
                     .clickable(role = Role.Tab) { onSelect(i) },
             ) {
                 Text(
@@ -1309,6 +1322,7 @@ private fun MixChip(
         modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
             .semantics { this.selected = selected }
+            .tvFocusRing(RoundedCornerShape(20.dp))
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Row(

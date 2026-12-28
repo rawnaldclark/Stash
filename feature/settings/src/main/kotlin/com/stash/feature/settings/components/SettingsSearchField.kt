@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.settings.R
 
@@ -85,6 +86,7 @@ fun SettingsSearchField(
                 contentDescription = stringResource(R.string.settings_search_clear),
                 modifier = Modifier
                     .size(18.dp)
+                    .tvFocusRingAround(corner = 9.dp)
                     .clickable { onValueChange("") },
                 tint = extendedColors.textTertiary,
             )

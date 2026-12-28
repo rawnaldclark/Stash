@@ -27,7 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.R
 
@@ -110,7 +110,7 @@ fun SourcePreferencesCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .tvFocusRing()
+                        .tvFocusRingAround()
                         .clickable(onClick = onManage)
                         .padding(top = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,

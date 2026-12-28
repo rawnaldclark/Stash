@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.sync.MAX_EXTRA_SPOTIFY_ACCOUNTS
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.settings.R
 import com.stash.feature.settings.cloud.rememberCloudMessages
@@ -129,6 +130,7 @@ private fun OtherAccountCard(
         // Clipped first, so the press ripple keeps to the card's rounded corners.
         modifier = Modifier
             .clip(MaterialTheme.shapes.large)
+            .tvFocusRing(MaterialTheme.shapes.large)
             .clickable(
                 onClickLabel = stringResource(R.string.settings_spotify_others_open),
                 role = Role.Button,

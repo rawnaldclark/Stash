@@ -147,6 +147,7 @@ import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.components.tvOverPage
 import com.stash.core.ui.components.tvOverlay
 import com.stash.core.ui.components.tvPage
@@ -252,6 +253,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
                 Text(
                     "Supporter sign-in", style = MaterialTheme.typography.labelLarge, color = Paper, maxLines = 1,
                     modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(paper(0.14f))
+                        .tvFocusRing(RoundedCornerShape(18.dp))
                         .clickable(role = Role.Button, onClickLabel = "Sign in as a supporter", onClick = viewModel::signInAsSupporter)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
@@ -265,7 +267,7 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
             Text(
                 m, style = MaterialTheme.typography.bodyMedium, color = Ink,
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 62.dp, start = 20.dp, end = 20.dp)
-                    .clip(RoundedCornerShape(16.dp)).background(Paper).clickable(onClick = viewModel::dismissMessage).padding(horizontal = 16.dp, vertical = 12.dp),
+                    .clip(RoundedCornerShape(16.dp)).background(Paper).tvFocusRing(RoundedCornerShape(16.dp)).clickable(onClick = viewModel::dismissMessage).padding(horizontal = 16.dp, vertical = 12.dp),
             )
         }
         if (state.picking) Picker(state, viewModel)
@@ -494,7 +496,7 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
         ) {
             TrayRow("Build it around") {
                 Row(
-                    Modifier.clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Choose artists and playlists", onClick = vm::openPicker).padding(start = 8.dp),
+                    Modifier.clip(RoundedCornerShape(24.dp)).tvFocusRing(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Choose artists and playlists", onClick = vm::openPicker).padding(start = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
@@ -525,6 +527,7 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
                         val on = b == state.balance
                         Box(
                             Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) Paper else Color.Transparent)
+                                .tvFocusRing(RoundedCornerShape(22.dp))
                                 .clickable(role = Role.RadioButton) { vm.setBalance(b) }.semantics { selected = on }.padding(horizontal = 16.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -547,6 +550,7 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
 private fun Surprise(covers: List<String>, enabled: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(24.dp)).background(paper(0.10f)).border(1.dp, paper(0.16f), RoundedCornerShape(24.dp))
+            .tvFocusRing(RoundedCornerShape(24.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(start = 14.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -654,7 +658,7 @@ private fun Picker(state: MadeForYouUiState, vm: MadeForYouViewModel) {
 @Composable
 private fun PickRow(source: Source, on: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(16.dp)).tvFocusRing(RoundedCornerShape(16.dp)).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SourceImage(source, 50.dp)
@@ -817,7 +821,7 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
                 }
                 if (!follow && docked) {
                     // Inside the faded zone at the bottom, so it never sits on readable text; the touch target is 48 dp.
-                    Box(Modifier.align(Alignment.BottomCenter).height(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Jump to the newest line") { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.align(Alignment.BottomCenter).height(48.dp).clip(RoundedCornerShape(24.dp)).tvFocusRing(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Jump to the newest line") { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
                         Row(
                             Modifier.padding(bottom = 4.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF0161620)).border(1.dp, paper(0.16f), RoundedCornerShape(18.dp)).padding(start = 10.dp, end = 16.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -842,7 +846,7 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Soft, modifier = Modifier.weight(1f),
                     )
                     Box(
-                        Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Show the waiting thoughts now") { pacer.showNow(feed); follow = true }.padding(horizontal = 14.dp),
+                        Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).tvFocusRing(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Show the waiting thoughts now") { pacer.showNow(feed); follow = true }.padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
                     ) { Text("Show now", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper) }
                 }
@@ -993,7 +997,7 @@ private fun Playlist(state: MadeForYouUiState, vm: MadeForYouViewModel, onOpenHo
                         Text("Want it longer, or slower?", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), color = Paper)
                         Text("Turn on Stash Bot to ask for changes.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Soft)
                     }
-                    Box(Modifier.padding(start = 12.dp).height(44.dp).clip(RoundedCornerShape(22.dp)).background(Paper).clickable(role = Role.Button, onClick = vm::askToTurnOn).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.padding(start = 12.dp).height(44.dp).clip(RoundedCornerShape(22.dp)).background(Paper).tvFocusRing(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = vm::askToTurnOn).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
                         Text("Turn on", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Ink)
                     }
                 }
@@ -1001,7 +1005,7 @@ private fun Playlist(state: MadeForYouUiState, vm: MadeForYouViewModel, onOpenHo
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CHANGES.forEach { c ->
-                    Box(Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF26262E)).clickable(enabled = !state.changing, role = Role.Button) { vm.change(c) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF26262E)).tvFocusRing(RoundedCornerShape(22.dp)).clickable(enabled = !state.changing, role = Role.Button) { vm.change(c) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                         Text(c, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper, maxLines = 1)
                     }
                 }
@@ -1069,7 +1073,7 @@ private fun Head(state: MadeForYouUiState, version: Version, vm: MadeForYouViewM
                 Text("On Home and in your Library. ", style = MaterialTheme.typography.bodySmall, color = Soft)
                 Text(
                     "Show me", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = Paper,
-                    modifier = Modifier.clickable(role = Role.Button, onClick = onOpenHome).padding(vertical = 12.dp),
+                    modifier = Modifier.tvFocusRingAround(above = 0.dp).clickable(role = Role.Button, onClick = onOpenHome).padding(vertical = 12.dp),
                 )
             } else if (state.saving) {
                 Text("Saving to your Library", style = MaterialTheme.typography.bodySmall, color = Soft)
@@ -1081,7 +1085,7 @@ private fun Head(state: MadeForYouUiState, version: Version, vm: MadeForYouViewM
                 if (state.at > 0) {
                     Text(
                         "Undo", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper,
-                        modifier = Modifier.clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = vm::undo).padding(horizontal = 14.dp, vertical = 13.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(22.dp)).tvFocusRing(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = vm::undo).padding(horizontal = 14.dp, vertical = 13.dp),
                     )
                 }
             }
@@ -1093,7 +1097,7 @@ private fun Head(state: MadeForYouUiState, version: Version, vm: MadeForYouViewM
 @Composable
 private fun Ghost(icon: ImageVector, label: String, filled: Boolean, busy: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.size(width = 116.dp, height = 50.dp).clip(RoundedCornerShape(25.dp)).background(if (filled) Paper else paper(0.14f)).clickable(enabled = !busy, role = Role.Button, onClick = onClick),
+        Modifier.size(width = 116.dp, height = 50.dp).clip(RoundedCornerShape(25.dp)).background(if (filled) Paper else paper(0.14f)).tvFocusRing(RoundedCornerShape(25.dp)).clickable(enabled = !busy, role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
         val ink = if (filled) Ink else Paper
@@ -1156,7 +1160,7 @@ private fun BotKick(text: String, modifier: Modifier = Modifier, mood: BotMood =
 @Composable
 private fun Cta(label: String, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(30.dp)).background(if (enabled) Paper else paper(0.3f)).clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick),
+        Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(30.dp)).background(if (enabled) Paper else paper(0.3f)).tvFocusRing(RoundedCornerShape(30.dp)).clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Ink, strokeWidth = 2.dp)
@@ -1166,7 +1170,7 @@ private fun Cta(label: String, enabled: Boolean = true, busy: Boolean = false, o
 
 @Composable
 private fun TextLink(label: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).tvFocusRing(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
         Text(label, style = MaterialTheme.typography.titleSmall, color = paper(0.86f))
     }
 }

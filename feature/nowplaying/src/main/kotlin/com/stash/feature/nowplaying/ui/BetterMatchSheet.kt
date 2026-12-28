@@ -37,6 +37,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.theme.StashTheme
@@ -119,7 +122,15 @@ internal fun BetterMatchSheet(
         // Its bars follow the sheet, not Material's grey content colour: no white strip in dark.
         properties = com.stash.core.ui.components.sheetBarsFollow(surface),
     ) {
-        LazyColumn(modifier = Modifier.fillMaxWidth().imePadding()) {
+        // On a TV the first arrow goes to a version: on the search field, the keyboard would come up over them. The field is
+        // walked to from there, or is the first stop when nothing was found.
+        val tv = isTv()
+        var listFocused by remember { mutableStateOf(false) }
+        val nothingFound = rows.others.isEmpty() && search?.let { !it.searchingMusic && !it.searchingYouTube } == true
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().imePadding()
+                .then(if (tv) Modifier.onFocusChanged { listFocused = it.hasFocus } else Modifier),
+        ) {
             item(key = "head") {
                 Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp)) {
                     Text(
@@ -218,7 +229,8 @@ internal fun BetterMatchSheet(
                 SearchField(
                     resetKey = trackId,
                     onSearch = viewModel::searchFor,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                        .then(if (tv && !listFocused && !nothingFound) Modifier.focusProperties { canFocus = false } else Modifier),
                 )
             }
 

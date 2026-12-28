@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.layout.Box
@@ -426,6 +427,7 @@ private fun LanguageRow() {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .tvFocusRingAround(above = 0.dp)
                                 .clickable {
                                     selected = tag
                                     showDialog = false

@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.sync.DayOfWeekSet
 import com.stash.core.ui.components.GlassCard
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.sync.R
 
 @Composable
@@ -70,7 +71,7 @@ fun ScheduleCard(
                         text = stringResource(R.string.sync_schedule_not_scheduled),
                         style = MaterialTheme.typography.bodyMedium,
                         color = errorColor,
-                        modifier = Modifier.clickable { daysExpanded = true },
+                        modifier = Modifier.tvFocusRingAround().clickable { daysExpanded = true },
                     )
                 } else {
                     val presetText = when {

@@ -70,6 +70,7 @@ import com.stash.core.data.listening.ListeningStatsCalculator.Bucket
 import com.stash.core.data.listening.ListeningStatsCalculator.Granularity
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.listening.ListeningLabels
 import com.stash.feature.listening.R
@@ -480,8 +481,8 @@ private fun TopArtistsRow(artists: List<TopArtistUi>, onOpenArtist: (String) -> 
             Column(
                 modifier = Modifier
                     .width(size)
+                    .tvFocusRingAround()
                     .clip(RoundedCornerShape(12.dp))
-                    .tvFocusRing()
                     .clickable { onOpenArtist(artist.name) }
                     .semantics(mergeDescendants = true) {
                         contentDescription = "Number ${i + 1}, ${artist.name}, ${ListeningLabels.plays(artist.plays)}"
@@ -531,7 +532,7 @@ private fun TopSongsTitle(onPlay: () -> Unit, onSeeAll: () -> Unit) {
             text = "See all",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).tvFocusRing(RoundedCornerShape(8.dp)).clickable(onClick = onSeeAll).padding(4.dp),
+            modifier = Modifier.tvFocusRingAround(corner = 8.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onSeeAll).padding(4.dp),
         )
     }
 }
@@ -579,8 +580,8 @@ private fun TopAlbumsRow(albums: List<TopAlbumRow>, onOpenAlbum: (String, String
             Column(
                 modifier = Modifier
                     .width(AlbumSize)
+                    .tvFocusRingAround(corner = 10.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .tvFocusRing(RoundedCornerShape(10.dp))
                     .clickable { onOpenAlbum(album.album, album.artist) }
                     .semantics(mergeDescendants = true) {
                         contentDescription = "Number ${i + 1}, ${album.album} by ${album.artist}, ${ListeningLabels.plays(album.plays)}"

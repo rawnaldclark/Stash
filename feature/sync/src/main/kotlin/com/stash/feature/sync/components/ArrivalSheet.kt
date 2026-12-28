@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.R
@@ -149,6 +150,7 @@ private fun ArrivalOption(
             .clip(shape)
             .background(if (selected) primary.copy(alpha = 0.16f) else StashTheme.extendedColors.glassBackground)
             .then(if (selected) Modifier.border(2.dp, primary, shape) else Modifier)
+            .tvFocusRing(shape)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -1,5 +1,6 @@
 package com.stash.feature.settings.account
 
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvInnerButtons
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
@@ -629,6 +630,7 @@ private fun PageButton(text: String, onClick: () -> Unit, enabled: Boolean = tru
             .clip(shape)
             .background(StashTheme.extendedColors.glassBackgroundHover)
             .border(1.dp, StashTheme.extendedColors.glassBorderBright, shape)
+            .tvFocusRing(shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

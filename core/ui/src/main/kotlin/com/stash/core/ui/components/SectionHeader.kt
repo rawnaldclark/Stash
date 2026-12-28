@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, actionText: String? = null, onActionClick: (() -> Unit)? = null, leading: (@Composable () -> Unit)? = null) {
@@ -21,7 +20,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, actionText: Stri
             Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
         }
         if (actionText != null && onActionClick != null) {
-            Text(text = actionText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusRing(RoundedCornerShape(8.dp)).clickable(onClick = onActionClick).padding(4.dp))
+            Text(text = actionText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusRingAround(corner = 8.dp).clickable(onClick = onActionClick).padding(4.dp))
         }
     }
 }

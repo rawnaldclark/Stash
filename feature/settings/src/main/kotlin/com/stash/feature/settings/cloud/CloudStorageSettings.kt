@@ -1,5 +1,6 @@
 package com.stash.feature.settings.cloud
 
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import android.content.Context
@@ -618,7 +619,7 @@ private fun CloudFolderPicker(state: CloudBrowseState, viewModel: CloudStorageVi
                     else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(state.entries, key = { it.id }) { entry ->
                             Row(
-                                Modifier.fillMaxWidth().clickable { viewModel.enter(entry) }.padding(vertical = 10.dp, horizontal = 4.dp),
+                                Modifier.fillMaxWidth().tvFocusRingAround(above = 0.dp).clickable { viewModel.enter(entry) }.padding(vertical = 10.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(Icons.Rounded.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))

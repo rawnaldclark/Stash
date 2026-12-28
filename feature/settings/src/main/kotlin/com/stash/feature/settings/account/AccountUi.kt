@@ -583,6 +583,7 @@ internal fun QuietLink(text: String, onClick: () -> Unit, modifier: Modifier = M
         modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
+            .tvFocusRing(RoundedCornerShape(24.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
@@ -606,6 +607,7 @@ internal fun RowScope.GlassChip(text: String, icon: ImageVector, onClick: () -> 
             .clip(shape)
             .background(StashTheme.extendedColors.glassBackgroundHover)
             .border(1.dp, StashTheme.extendedColors.glassBorderBright, shape)
+            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,

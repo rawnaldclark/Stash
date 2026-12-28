@@ -67,6 +67,8 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.activity.ComponentDialog
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.stash.core.ui.theme.StashTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +79,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /** What a TV changes, and that a phone keeps what it had: the remote's highlight and the sliders' up and down. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTestApi::class)
@@ -512,5 +515,23 @@ class TvRemoteFocusTest {
         rule.waitForIdle()
         rule.onNodeWithTag("connect").assertIsFocused()
         assertFalse(back)
+    }
+
+    @Test fun `Back closes a tall menu on a TV at once, not to half its height`() {
+        onTv()
+        var closed = 0
+        rule.setContent {
+            StashTheme(darkTheme = true) {
+                StashModalBottomSheet(onDismissRequest = { closed++ }, sheetState = rememberModalBottomSheetState(), tvScrolls = true) {
+                    Column {
+                        repeat(30) { i -> Row(Modifier.fillMaxWidth().height(56.dp).clickable { }) { Text("Line $i") } }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(1, closed)
     }
 }

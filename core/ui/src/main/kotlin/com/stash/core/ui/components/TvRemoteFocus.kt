@@ -53,11 +53,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.Dp
 import com.stash.core.ui.R
 import kotlinx.coroutines.launch
 import com.stash.core.ui.theme.TvRingInnerWidth
+import com.stash.core.ui.theme.TvRingRoom
 import com.stash.core.ui.theme.TvRingWidth
 import com.stash.core.ui.theme.TvRinged
+import com.stash.core.ui.theme.drawTvRing
 import com.stash.core.ui.theme.tvRingInner
 
 /** The answer for this app's package manager; a test's next app has its own. */
@@ -89,6 +93,26 @@ fun Modifier.tvFocusRing(shape: Shape = RoundedCornerShape(12.dp), color: Color?
         .onFocusChanged { focused = it.isFocused }
         .then(TvRinged)
         .then(if (focused) Modifier.tvRing(shape, color ?: MaterialTheme.colorScheme.primary) else Modifier)
+}
+
+/**
+ * As [tvFocusRing], but round what's there and not on it: for words or a cover that reach the edge of their click, which the
+ * ring would run over. [corner] is what's there's own; [above] is 0 for a row that has room of its own over and under its
+ * words. Goes before a clip, which would cut it off.
+ */
+fun Modifier.tvFocusRingAround(corner: Dp = 12.dp, above: Dp = TvRingRoom, color: Color? = null): Modifier = composed {
+    if (!isTv()) return@composed this
+    var focused by remember { mutableStateOf(false) }
+    tvReturnsHere()
+        .onFocusChanged { focused = it.isFocused }
+        .then(TvRinged)
+        .then(if (focused) Modifier.tvRingAround(corner, color ?: MaterialTheme.colorScheme.primary, above) else Modifier)
+}
+
+/** The ring of [tvFocusRingAround]. */
+internal fun Modifier.tvRingAround(corner: Dp, color: Color, above: Dp = TvRingRoom): Modifier = drawWithContent {
+    drawContent()
+    drawTvRing(color, corner = (corner + TvRingRoom).toPx(), beside = TvRingRoom.toPx(), above = above.toPx())
 }
 
 /**
@@ -259,7 +283,8 @@ fun Modifier.tvPutBack(back: Boolean, onBack: () -> Unit): Modifier = composed {
         }
         done()
     }
-    focusRequester(inside).onFocusChanged { here = it.hasFocus }.focusGroup()
+    // No focusGroup: a group as wide as the page drew the arrows away from the narrow button above it.
+    focusRequester(inside).onFocusChanged { here = it.hasFocus }
 }
 
 /** A click that only catches touches (a panel's own ground): no stop for a TV's remote. Install before that click. */

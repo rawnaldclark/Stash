@@ -238,18 +238,16 @@ fun StashScaffold(
     // through the exact same logic via StashNavHost's onNavigateToTab.
     fun navigateToTab(dest: TopLevelDestination) {
         val destRoute = dest.route::class.qualifiedName
-        // The "current tab" is the top-most top-level route in
-        // the live back stack (the start tab, Home unless Open Stash
-        // on says otherwise, is always at the bottom; the active tab
-        // sits above it, with detail screens above that).
+        // In the live back stack the start tab (Home unless Open Stash
+        // on says otherwise) is always at the bottom; the active tab
+        // sits above it, with detail screens above that.
         val topLevelRoutes =
             TopLevelDestination.entries.map { it.route::class.qualifiedName }.toSet()
-        val currentTabRoute = navController.currentBackStack.value
-            .lastOrNull { it.destination.route in topLevelRoutes }
-            ?.destination?.route
+        val stack = navController.currentBackStack.value.map { it.destination.route }
 
-        if (currentTabRoute == destRoute && currentRoute != destRoute) {
-            // Reselecting the tab we're already deep inside. The
+        if (goesDownTo(destRoute, stack, topLevelRoutes, navController.graph.findStartDestination().route)) {
+            // Reselecting the tab we're already deep inside (or under
+            // another's page: Sync's Connect opens Accounts). The
             // save/restore path below would popUpTo(start) SAVE
             // this exact stack keyed by the tab, then restoreState
             // bring it right back — a byte-identical no-op that

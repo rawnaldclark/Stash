@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.mix.LastFmRecommendationState
 import com.stash.core.model.PlaylistType
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.components.CoverTile
@@ -465,7 +466,7 @@ private fun PlaylistSaveRow(
         )
         CoverTile(url = row.artUrl, modifier = Modifier.size(56.dp).alpha(if (inLibrary) 1f else 0.4f)
             .clickable(role = Role.Button, onClick = onOpen))
-        Column(Modifier.weight(1f).tvFocusRing().clickable(role = Role.Button, onClick = onOpen), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).tvFocusRingAround().clickable(role = Role.Button, onClick = onOpen), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = row.name,
                 style = MaterialTheme.typography.bodyLarge,
@@ -518,6 +519,7 @@ private fun StackPill(stacking: Boolean, playlistName: String, onToggle: (Boolea
                 if (stacking) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
                 else Modifier.border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), shape),
             )
+            .tvFocusRing(shape)
             .clickable(role = Role.Switch) { onToggle(!stacking) }
             .semantics {
                 contentDescription = "$label: $playlistName"
@@ -550,6 +552,7 @@ private fun OutOfLibraryHeader(count: Int, expanded: Boolean, onToggle: () -> Un
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 10.dp)
+            .tvFocusRingAround(corner = 10.dp, above = 0.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClick = onToggle)
             .semantics { stateDescription = expandedDesc }
@@ -583,6 +586,7 @@ private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(17.dp))
             .background(if (selected) MaterialTheme.colorScheme.onBackground else StashTheme.extendedColors.glassBackgroundHover)
+            .tvFocusRing(RoundedCornerShape(17.dp))
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
     )
@@ -642,6 +646,7 @@ private fun DiscoverMixesRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { onChange(!enabled) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -721,6 +726,7 @@ private fun OtherAccountMixesRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { onChange(!enabled) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -753,6 +759,7 @@ private fun SyncSavedAlbumsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { onChange(!enabled) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -826,6 +833,7 @@ private fun LastFmManageContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvFocusRingAround(above = 0.dp)
                 .clickable(enabled = state.connected) { onToggle(!state.enabled) }
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

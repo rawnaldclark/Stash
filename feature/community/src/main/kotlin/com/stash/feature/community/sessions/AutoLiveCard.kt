@@ -41,6 +41,7 @@ import com.stash.core.model.community.AutoLiveSchedule
 import com.stash.core.model.community.ScheduleWindow
 import com.stash.core.model.community.Station
 import com.stash.core.ui.components.MinTouch
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.community.R
 import java.time.DayOfWeek
@@ -91,6 +92,7 @@ internal fun AutoAcceptCard(on: Boolean, onChange: (Boolean) -> Unit) {
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)
+            .tvFocusRing(shape)
             .clickable(role = Role.Switch) { onChange(!on) }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

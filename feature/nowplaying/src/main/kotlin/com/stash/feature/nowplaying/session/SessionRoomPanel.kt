@@ -772,6 +772,7 @@ private fun StationRow(station: Station, follow: Boolean, onFollow: () -> Unit, 
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)
+            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClickLabel = stringResource(R.string.room_about), onClick = onAbout)
             .heightIn(min = 56.dp)
             .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),

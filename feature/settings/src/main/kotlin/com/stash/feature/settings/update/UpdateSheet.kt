@@ -73,6 +73,7 @@ import com.stash.core.data.update.UpdateState
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.SheetNavigationBarUnscrimmed
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.settings.R
 import kotlinx.coroutines.launch
@@ -290,6 +291,7 @@ private fun MoreLine(notes: ReleaseNotes, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .tvFocusRingAround(corner = 8.dp, above = 0.dp)
             .clip(MaterialTheme.shapes.small)
             .clickable(onClickLabel = all, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 4.dp),
@@ -335,6 +337,7 @@ private fun AllNotes(notes: ReleaseNotes, ink: Color, onOpenGitHub: () -> Unit) 
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .tvFocusRingAround(corner = 8.dp, above = 0.dp)
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onOpenGitHub)
             .padding(horizontal = 4.dp, vertical = 4.dp),

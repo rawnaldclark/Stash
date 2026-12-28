@@ -67,6 +67,8 @@ import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.MinTouch
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.components.personColor
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.community.CommunitySnackbar
 import com.stash.feature.community.ErrorCard
@@ -268,6 +270,7 @@ private fun StationBody(
                 .clip(shape)
                 .background(ext.glassBackground)
                 .border(1.dp, ext.glassBorder, shape)
+                .tvFocusRing(shape)
                 .clickable(enabled = !busy, role = Role.Button, onClick = onEditVibe)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -365,7 +368,7 @@ private fun GoLiveButton(onAir: Boolean, enabled: Boolean, onClick: () -> Unit) 
 @Composable
 private fun SmallButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = MinTouch).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        Modifier.heightIn(min = MinTouch).tvFocusRingAround(above = 0.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(

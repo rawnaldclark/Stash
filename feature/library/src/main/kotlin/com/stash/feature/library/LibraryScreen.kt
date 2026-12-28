@@ -1,6 +1,7 @@
 package com.stash.feature.library
 
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.components.tvInnerButtons
 import android.net.Uri
 import kotlin.math.absoluteValue
@@ -497,7 +498,7 @@ fun LibraryScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -1295,7 +1296,7 @@ private fun LikedTab(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -1956,7 +1957,7 @@ private fun PlaylistsGrid(
                         listOf(true to "Everywhere — on all your linked devices", false to "Only here — and stop mirroring it").forEach { (all, label) ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().clickable { everywhere = all },
+                                modifier = Modifier.fillMaxWidth().tvFocusRingAround(above = 0.dp).clickable { everywhere = all },
                             ) {
                                 androidx.compose.material3.RadioButton(selected = everywhere == all, onClick = { everywhere = all })
                                 Text(label, style = MaterialTheme.typography.bodyMedium)
@@ -1966,7 +1967,7 @@ private fun PlaylistsGrid(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -2245,7 +2246,7 @@ private fun TracksTab(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -2379,7 +2380,7 @@ private fun ArtistsGrid(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp)
-                        .tvFocusRing()
+                        .tvFocusRingAround()
                         .combinedClickable(
                             onClick = { onPlayArtist(artist.name) },
                             onLongClick = { selectedArtist = artist },
@@ -2414,6 +2415,7 @@ private fun ArtistsGrid(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
+                            .tvFocusRingAround()
                             .clickable { showSingleTrack = !showSingleTrack },
                         color = StashTheme.extendedColors.glassBackground,
                         shape = RoundedCornerShape(12.dp),
@@ -2608,7 +2610,7 @@ private fun AlbumsGrid(
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                         .tvInnerButtons()
-                        .tvFocusRing()
+                        .tvFocusRingAround()
                         .combinedClickable(
                             onClick = { onOpenAlbum(album) },
                             onLongClick = { selectedAlbum = album },

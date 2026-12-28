@@ -58,6 +58,7 @@ import com.stash.core.model.community.Station
 import com.stash.core.ui.ambient.rememberReducedMotion
 import com.stash.core.ui.components.motion.pressScale
 import com.stash.core.ui.components.personColor
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.LocalIsDarkTheme
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.community.CoverArt
@@ -164,7 +165,7 @@ private fun LiveNowHeader(count: Int?, anyLive: Boolean, onAll: () -> Unit) {
             stringResource(R.string.sessions_all),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable(role = Role.Button, onClick = onAll).padding(4.dp),
+            modifier = Modifier.tvFocusRingAround().clickable(role = Role.Button, onClick = onAll).padding(4.dp),
         )
     }
 }

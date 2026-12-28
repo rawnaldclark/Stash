@@ -78,6 +78,7 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.LocalIsDarkTheme
 import com.stash.core.ui.theme.LocalStashColors
 import com.stash.core.ui.theme.StashDarkColorScheme
@@ -757,6 +758,7 @@ internal fun FullArtLayer(
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(start = 24.dp, top = 60.dp)
                     .graphicsLayer { alpha = state.grow.value * artAlpha.value }
+                    .tvFocusRingAround()
                     .clickable(enabled = artShown) { runCatching { uriHandler.openUri(discogs) } },
             )
         }

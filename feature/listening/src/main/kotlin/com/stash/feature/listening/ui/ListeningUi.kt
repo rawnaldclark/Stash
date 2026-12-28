@@ -46,6 +46,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.data.listening.ListeningRange
 import com.stash.core.ui.components.CrispChipRow
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.listening.stats.ListeningInsights
 
@@ -145,7 +146,7 @@ internal fun StatsSectionTitle(
                 text = action,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAction).padding(4.dp),
+                modifier = Modifier.tvFocusRingAround(corner = 8.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onAction).padding(4.dp),
             )
         }
     }

@@ -71,6 +71,7 @@ import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.components.streaming.StreamingModeChip
 import com.stash.core.ui.components.streaming.StreamingModeSheet
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.R as UiR
@@ -763,8 +764,8 @@ private fun OnThisPhoneHero(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tvFocusRingAround(corner = 10.dp, above = 0.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .tvFocusRing(RoundedCornerShape(10.dp))
                         .clickable { onOpenPlaylist(row.id) }
                         .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1399,6 +1400,7 @@ internal fun LastFmRecommendationsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { onChange(!enabled) }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1434,6 +1436,7 @@ internal fun StudioOnlyToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { onChange(!enabled) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

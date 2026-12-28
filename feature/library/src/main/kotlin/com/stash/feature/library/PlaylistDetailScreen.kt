@@ -113,6 +113,7 @@ import com.stash.core.ui.components.SourceIndicator
 import com.stash.core.ui.components.playlistSourceMarks
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.components.tvReorderHandle
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
@@ -802,7 +803,7 @@ fun PlaylistDetailScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                            modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                         ) {
                             Checkbox(
                                 checked = alsoBlacklist,
@@ -873,7 +874,7 @@ fun PlaylistDetailScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                            modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                         ) {
                             Checkbox(
                                 checked = alsoBlacklist,

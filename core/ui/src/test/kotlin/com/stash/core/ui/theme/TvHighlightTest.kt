@@ -39,6 +39,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import com.stash.core.ui.components.tvFocusRingAround
 
 /** The ring a TV draws on anything clicked, read from its pixels: a plain click has none of its own. */
 @RunWith(RobolectricTestRunner::class)
@@ -51,7 +52,7 @@ class TvHighlightTest {
 
     private var primary by mutableStateOf(Color.Red)
 
-    private fun show(tv: Boolean) {
+    private fun show(tv: Boolean, ring: Modifier = Modifier) {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, tv)
         lateinit var input: InputModeManager
@@ -62,7 +63,7 @@ class TvHighlightTest {
                     TvHighlight {
                         Column(Modifier.padding(10.dp)) {
                             listOf("row", "other").forEach {
-                                Box(Modifier.testTag(it).size(200.dp, 90.dp).background(Color.Gray).clickable { })
+                                Box(Modifier.testTag(it).then(ring).size(200.dp, 90.dp).background(Color.Gray).clickable { })
                             }
                         }
                     }
@@ -73,8 +74,8 @@ class TvHighlightTest {
         rule.onNodeWithTag("row").performSemanticsAction(SemanticsActions.RequestFocus)
     }
 
-    /** The colour in the middle of [tag]'s left edge, where the ring runs. */
-    private fun edge(tag: String): Int {
+    /** The colour in the middle of [tag]'s left edge, [inside] it: where the ring runs. */
+    private fun edge(tag: String, inside: Float = 1.5f): Int {
         rule.waitForIdle()
         val b = rule.onNodeWithTag(tag).getBoundsInRoot()
         val d = rule.density.density
@@ -83,7 +84,7 @@ class TvHighlightTest {
             val view = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
             val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bmp))
-            pixel = bmp.getPixel(((b.left.value + 1.5f) * d).toInt(), ((b.top.value + b.bottom.value) / 2 * d).toInt())
+            pixel = bmp.getPixel(((b.left.value + inside) * d).toInt(), ((b.top.value + b.bottom.value) / 2 * d).toInt())
         }
         return pixel
     }
@@ -101,6 +102,13 @@ class TvHighlightTest {
         edge("row")
         primary = Color.Green
         assertEquals(Color.Green.toArgb(), edge("row"))
+    }
+
+    @Test
+    fun `a ring round something leaves its own edge alone`() {
+        show(tv = true, ring = Modifier.tvFocusRingAround())
+        assertEquals(Color.Red.toArgb(), edge("row", inside = 1.5f - TvRingRoom.value))
+        assertEquals(Color.Gray.toArgb(), edge("row"))
     }
 
     @Test

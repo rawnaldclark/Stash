@@ -82,6 +82,7 @@ import com.stash.core.media.radio.RadioPick
 import com.stash.core.model.RadioStartResult
 import com.stash.core.ui.components.SheetNavigationBarUnscrimmed
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import com.stash.core.media.R as MediaR
@@ -518,6 +519,7 @@ private fun PickerItem(pick: RadioPick, picked: Boolean, enabled: Boolean, onTog
     val shape = coverShape(pick, 10.dp)
     Column(
         modifier
+            .tvFocusRingAround(corner = 10.dp)
             .clip(RoundedCornerShape(10.dp))
             .toggleable(value = picked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
@@ -589,6 +591,7 @@ private fun DepthTile(
             .clip(shape)
             .background(on.copy(alpha = if (isOn) 0.08f else 0.04f))
             .border(if (isOn) 2.dp else 1.dp, if (isOn) on else on.copy(alpha = 0.12f), shape)
+            .tvFocusRing(shape)
             .selectable(selected = isOn, role = Role.RadioButton, onClick = { onDepth(depth) })
             .padding(horizontal = 6.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -33,6 +33,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * A ModalBottomSheet's window properties with its status and navigation bars following the sheet's
@@ -130,6 +133,14 @@ fun StashModalBottomSheet(
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
         properties = properties,
         content = {
+            // Material's Back only takes a tall open sheet down to half its height, where a remote has nothing to do.
+            val scope = rememberCoroutineScope()
+            BackHandler(
+                enabled = isTv && properties.shouldDismissOnBackPress &&
+                    sheetState.currentValue == SheetValue.Expanded && sheetState.hasPartiallyExpandedState,
+            ) {
+                scope.launch { sheetState.hide() }.invokeOnCompletion { onDismissRequest() }
+            }
             if (isTv && (tvScrolls || dragHandle != null)) {
                 Column(
                     (if (tvScrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)

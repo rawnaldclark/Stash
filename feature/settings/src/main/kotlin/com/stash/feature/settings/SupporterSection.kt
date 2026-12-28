@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.clickable
@@ -80,6 +81,7 @@ internal fun SupporterSection(viewModel: SupporterViewModel = hiltViewModel()) {
                 .settingsTarget(SettingsKey.SUPPORTER_OFFER)
                 .fillMaxWidth()
                 .heightIn(min = 40.dp)
+                .tvFocusRingAround(above = 0.dp)
                 .clickable(role = Role.Button) { open = true },
             verticalAlignment = Alignment.CenterVertically,
         ) {

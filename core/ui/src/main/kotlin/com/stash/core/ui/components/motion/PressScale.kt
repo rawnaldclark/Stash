@@ -15,10 +15,19 @@ import com.stash.core.ui.components.tvRing
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.composed
+import com.stash.core.ui.components.tvRingAround
 import com.stash.core.ui.theme.StashMotion
 
-/** Scales content to StashMotion.PRESS_SCALE while pressed via [interactionSource]. */
-fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier = composed {
+/**
+ * Scales content to StashMotion.PRESS_SCALE while pressed via [interactionSource]. On a TV it also has the remote's
+ * highlight: a ring round it (a card's title starts at its very edge), or with [ringOnIt] on its edge, for what has no room
+ * round it, or none at all with [ring] false, for what has one elsewhere.
+ */
+fun Modifier.pressScale(
+    interactionSource: MutableInteractionSource,
+    ringOnIt: Boolean = false,
+    ring: Boolean = true,
+): Modifier = composed {
     val tv = isTv()
     val focused by interactionSource.collectIsFocusedAsState()
     val pressed by interactionSource.collectIsPressedAsState()
@@ -30,5 +39,11 @@ fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier =
     if (!tv) return@composed this.scale(scale)
     this.tvReturnsHere()
         .scale(scale)
-        .then(if (focused) Modifier.tvRing(RoundedCornerShape(14.dp), MaterialTheme.colorScheme.primary) else Modifier)
+        .then(
+            when {
+                !focused || !ring -> Modifier
+                ringOnIt -> Modifier.tvRing(RoundedCornerShape(14.dp), MaterialTheme.colorScheme.primary)
+                else -> Modifier.tvRingAround(12.dp, MaterialTheme.colorScheme.primary)
+            },
+        )
 }

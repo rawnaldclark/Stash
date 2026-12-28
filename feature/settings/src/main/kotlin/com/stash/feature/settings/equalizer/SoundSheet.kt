@@ -990,6 +990,7 @@ private fun ButtonsRow(state: SoundUiState, enabled: Boolean, onReset: () -> Uni
                 .clip(shape)
                 .background(onSurface.copy(alpha = 0.04f))
                 .border(1.dp, onSurface.copy(alpha = 0.12f), shape)
+                .tvFocusRing(shape)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onReset),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -1005,6 +1006,7 @@ private fun ButtonsRow(state: SoundUiState, enabled: Boolean, onReset: () -> Uni
                 .clip(shape)
                 .background(if (saved != null) primary.copy(alpha = 0.35f) else primary)
                 .border(1.dp, primary, shape)
+                .tvFocusRing(shape)
                 .clickable(enabled = enabled && saved == null, role = Role.Button, onClick = onSave)
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,

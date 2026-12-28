@@ -55,6 +55,7 @@ import com.stash.core.media.cast.CastDevice
 import com.stash.core.media.cast.BrowserOutput
 import com.stash.core.media.cast.BrowserSession
 import com.stash.core.media.cast.WebCastRemote
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.feature.nowplaying.R
 import com.stash.core.ui.components.SheetOptionRow
@@ -443,6 +444,7 @@ internal fun PlayingOnLine(state: PlayOnState, accent: Color, onClick: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .padding(horizontal = 52.dp)
+            .tvFocusRingAround()
             .clickable(onClick = onClick),
     ) {
         Icon(Icons.Default.CastConnected, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))

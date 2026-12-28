@@ -480,6 +480,12 @@
     <!-- Sync Time Bottom Sheet -->
     <string name="sync_time_title">Sync time</string>
     <string name="sync_time_set">Set</string>
+    <!-- What the arrows over and under the time do, on a TV (spoken by a screen reader) -->
+    <string name="sync_time_hour_later">An hour later</string>
+    <string name="sync_time_hour_earlier">An hour earlier</string>
+    <string name="sync_time_minutes_later">Five minutes later</string>
+    <string name="sync_time_minutes_earlier">Five minutes earlier</string>
+    <string name="sync_time_am_pm">Switch between AM and PM</string>
 
     <!-- Source Preferences Card -->
     <string name="sync_source_connected">Connected</string>

@@ -62,7 +62,7 @@ import com.stash.core.ui.components.DeleteMadePlaylistDialog
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.HomeRailCoverShape
 import com.stash.core.ui.components.StashModalBottomSheet
-import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
 import com.stash.core.ui.theme.StashTheme
@@ -188,8 +188,7 @@ private fun TileMenu(tile: OpusTile, onOpen: () -> Unit, onPlay: () -> Unit, onS
 private fun Tile(title: String, sub: String, onClick: () -> Unit, onLongPress: (() -> Unit)? = null, art: @Composable () -> Unit) {
     val more = if (onLongPress != null) stringResource(R.string.home_card_more, title) else null
     Column(
-        Modifier.width(HomeRailCardSize).clip(RoundedCornerShape(12.dp))
-            .tvFocusRing()
+        Modifier.width(HomeRailCardSize).tvFocusRingAround().clip(RoundedCornerShape(12.dp))
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClickLabel = more, onLongClick = onLongPress),
     ) {
         Box(Modifier.size(HomeRailCardSize).clip(HomeRailCoverShape)) { art() }
