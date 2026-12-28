@@ -14,7 +14,7 @@
         android:shortcutLongLabel="@string/resume_playback_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.stash.app.debug"
+            android:targetPackage="com.stash.app.codec"
             android:targetClass="com.stash.app.ResumePlaybackActivity" />
     </shortcut>
 </shortcuts>
