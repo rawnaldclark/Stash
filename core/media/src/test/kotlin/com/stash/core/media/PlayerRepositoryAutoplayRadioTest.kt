@@ -14,6 +14,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.util.concurrent.Futures
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.RenamedSongs
 import com.stash.core.data.prefs.AutoplayRadioPreference
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.radio.RadioSeed
@@ -72,6 +73,7 @@ class PlayerRepositoryAutoplayRadioTest {
     }
 
     private lateinit var repo: PlayerRepositoryImpl
+    private val renamedSongs = mockk<RenamedSongs> { coEvery { all() } returns emptyList() }
     private val fake = FakePlayer()
 
     private fun track(id: Long) = Track(id = id, title = "T$id", artist = "A", isDownloaded = false, isStreamable = true)
@@ -208,7 +210,7 @@ class PlayerRepositoryAutoplayRadioTest {
             connectivity = connectivity,
             trackDao = trackDao,
             playbackResumer = PlaybackResumer(playbackStateStore, trackDao),
-            radioEngines = radioEngines(radioGenerator),
+            radioEngines = radioEngines(radioGenerator, renamedSongs),
             trackIdentityEvents = trackIdentityEvents,
             playbackSessionBus = PlaybackSessionBus().apply { onServiceCreated() },
             autoplayRadioPreference = autoplayOn,
@@ -254,6 +256,20 @@ class PlayerRepositoryAutoplayRadioTest {
             built++
             mockk<RadioSession>(relaxed = true) to songs
         }
+    }
+
+    /** Pixel 5, Dec 28: "Starlings" by Elbow, renamed, was followed by a station of the names the listener gave it. */
+    @Test
+    fun `after a renamed song the radio is that song's, asked for by the names it came with`() = runTest {
+        val row = TrackEntity(id = 3, title = "T3", artist = "A")
+        coEvery { renamedSongs.all() } returns listOf(RenamedSongs.Renamed(row, cameAs = row.copy(title = "Starlings", artist = "Elbow")))
+        repo.setQueue(listOf(track(1), track(3)), startIndex = 1)
+        stationBuilds(listOf(track(3).copy(id = 9_003, title = "Starlings", artist = "Elbow"), track(201)))
+        playerEvent()
+        coVerify(exactly = 1) { radioGenerator.start(RadioSeed.Song("Starlings", "Elbow", null)) }
+        // The song that plays doesn't come again under its first names, and the station is called what the listener calls it.
+        assertThat(fake.ids()).containsExactly(1L, 3L, 201L).inOrder()
+        assertThat(repo.radioSeedLabel.value).isEqualTo("T3")
     }
 
     @Test
