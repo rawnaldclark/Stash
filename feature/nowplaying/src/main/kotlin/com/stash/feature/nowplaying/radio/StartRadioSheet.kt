@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -371,8 +372,14 @@ private fun FullNote(state: StartRadioState) {
 
 /** The picker's online search: songs and artists from the same service the Search tab uses. */
 @Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit) {
+internal fun SearchField(
+    query: String,
+    onQuery: (String) -> Unit,
+    hint: Int = R.string.radio_sheet_search_hint,
+    fieldModifier: Modifier = Modifier,
+) {
     val on = MaterialTheme.colorScheme.onSurface
+    val prompt = stringResource(hint)
     val keyboard = LocalSoftwareKeyboardController.current
     Row(
         Modifier
@@ -388,7 +395,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
         Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
                 Text(
-                    stringResource(R.string.radio_sheet_search_hint),
+                    prompt,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -402,7 +409,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
                 cursorBrush = SolidColor(on),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = fieldModifier.fillMaxWidth().semantics { contentDescription = prompt },
             )
         }
         if (query.isNotEmpty()) {
@@ -483,7 +490,7 @@ private fun RadioEngineId.labelRes(): Int = when (this) {
 }
 
 @Composable
-private fun TabPill(
+internal fun TabPill(
     text: String,
     selected: Boolean,
     enabled: Boolean = true,

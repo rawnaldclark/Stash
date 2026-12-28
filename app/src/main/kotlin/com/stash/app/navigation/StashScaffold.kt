@@ -128,6 +128,7 @@ fun StashScaffold(
 
     // The player: mini player <-> Now Playing as one finger-driven sheet.
     val playerSheet = rememberPlayerSheetState()
+    val nowPlaying: com.stash.feature.nowplaying.NowPlayingViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     // At rest at MINI: the scaffold's own dialogs and cards may show. Recomposes only on the change.
     val playerClosed by remember(playerSheet) {
         derivedStateOf { playerSheet.settledAnchor == PlayerSheetAnchor.MINI && playerSheet.targetAnchor == PlayerSheetAnchor.MINI }
@@ -259,7 +260,8 @@ fun StashScaffold(
         when (pendingDeepLink) {
             // The media notification (A2): open the player over whatever screen is showing.
             PlayerSheetDeepLink.TARGET -> {
-                PlayerSheetDeepLink.handle(pendingDeepLink, playerSheet)
+                if (nowPlaying.uiState.value.broadcast != null) navigateToTab(TopLevelDestination.RADIO)
+                else PlayerSheetDeepLink.handle(pendingDeepLink, playerSheet)
                 onDeepLinkConsumed()
             }
             com.stash.app.MainActivity.DEEP_LINK_OPEN_UPDATE -> {
@@ -456,6 +458,7 @@ fun StashScaffold(
                         // dialog, shown once per send, never over the open player.
                         if (playerClosed) com.stash.feature.settings.weblink.InboxPrompt()
                         MiniPlayer(
+                            onOpenRadio = { navigateToTab(TopLevelDestination.RADIO) },
                             onOpenQueue = { showQueue = true },
                             onExpand = playerSheet::expand,
                             sheet = playerSheet,
