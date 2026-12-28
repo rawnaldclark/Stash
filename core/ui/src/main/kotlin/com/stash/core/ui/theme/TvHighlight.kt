@@ -61,6 +61,10 @@ internal val TvRingInnerWidth = 2.dp
 /** How far a ring round something reaches: its own thickness and a little air. */
 internal val TvRingRoom = 7.dp
 
+/** How far in from a row's edge its ring runs, and its corner: a card cuts the corners of its first and last row round. */
+internal val TvRowInset = 3.dp
+private val TvRowCorner = 14.dp
+
 /** The line inside the ring: it shows on a chosen button filled with the ring's own colour too. */
 internal fun tvRingInner(color: Color): Color =
     if (color.luminance() > 0.4f) Color.Black.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.8f)
@@ -103,14 +107,20 @@ private class TvIndicationNode(private val interactions: InteractionSource) :
         if (pressed > 0) drawRect(color.copy(alpha = 0.2f))
         // Its own ring is there already (tvFocusRing), in the control's shape.
         if (focused <= 0 || (findNearestAncestor(TvRingKey) as? TvRingedNode)?.focused == true) return
-        // The shape isn't known here, and a clip rounder than the ring would cut its corners off: as round as a button
-        // for what's low, and rounder than most cards for the rest.
+        // The shape isn't known here. What's low and short is a button or a chip and what's small and square is a round one;
+        // the rest is a row or a card.
         val low = size.minDimension
-        drawTvRing(color, corner = if (low <= 72.dp.toPx()) low / 2 else 20.dp.toPx())
+        val long = size.maxDimension
+        val round = (low <= 50.dp.toPx() && long <= low * 8) || (low <= 72.dp.toPx() && long <= low * 1.1f)
+        if (round) drawTvRing(color, corner = low / 2) else drawTvRowRing(color)
     }
 }
 
-/** The ring and the line inside it, on the edge of what's drawn or [beside] and [above] it (and below), out of its way. */
+/** The ring of a row, or of anything whose shape isn't known: a little in from its edge, clear of a card's round corners. */
+internal fun DrawScope.drawTvRowRing(color: Color) =
+    drawTvRing(color, corner = TvRowCorner.toPx(), beside = -TvRowInset.toPx(), above = -TvRowInset.toPx())
+
+/** The ring and the line inside it, on the edge of what's drawn or [beside] and [above] it (and below), out of its way; less than 0 is in from it. */
 internal fun DrawScope.drawTvRing(color: Color, corner: Float, beside: Float = 0f, above: Float = 0f) {
     fun line(color: Color, inset: Float, width: Float) {
         val edge = inset + width / 2

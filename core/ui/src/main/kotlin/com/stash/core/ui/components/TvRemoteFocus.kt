@@ -55,6 +55,9 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import com.stash.core.ui.R
 import kotlinx.coroutines.launch
 import com.stash.core.ui.theme.TvRingInnerWidth
@@ -62,6 +65,7 @@ import com.stash.core.ui.theme.TvRingRoom
 import com.stash.core.ui.theme.TvRingWidth
 import com.stash.core.ui.theme.TvRinged
 import com.stash.core.ui.theme.drawTvRing
+import com.stash.core.ui.theme.drawTvRowRing
 import com.stash.core.ui.theme.tvRingInner
 
 /** The answer for this app's package manager; a test's next app has its own. */
@@ -85,14 +89,43 @@ fun isTv(): Boolean = LocalContext.current.isTv()
  * Outline an existing clickable/selectable/focusable target on TV. Install immediately before
  * the target's interactive modifier; no extra focus target is introduced. The highlight also comes back
  * here when the listener returns to this page ([tvReturnsHere]).
+ *
+ * [shape] is the target's own, for a card or a button; without one it's a row, whose ring runs a little in from its edge.
  */
-fun Modifier.tvFocusRing(shape: Shape = RoundedCornerShape(12.dp), color: Color? = null): Modifier = composed {
+fun Modifier.tvFocusRing(shape: Shape? = null, color: Color? = null): Modifier = composed {
     if (!isTv()) return@composed this
     var focused by remember { mutableStateOf(false) }
     tvReturnsHere()
         .onFocusChanged { focused = it.isFocused }
         .then(TvRinged)
-        .then(if (focused) Modifier.tvRing(shape, color ?: MaterialTheme.colorScheme.primary) else Modifier)
+        .then(
+            when {
+                !focused -> Modifier
+                shape != null -> Modifier.tvRing(shape, color ?: MaterialTheme.colorScheme.primary)
+                else -> Modifier.tvRowRing(color ?: MaterialTheme.colorScheme.primary)
+            },
+        )
+}
+
+private fun Modifier.tvRowRing(color: Color): Modifier = drawWithContent {
+    drawContent()
+    drawTvRowRing(color)
+}
+
+/** As [tvFocusRing], for a Material chip: on the chip itself, not on the taller box round it that a finger may touch. */
+fun Modifier.tvChipRing(): Modifier = composed {
+    if (!isTv()) return@composed this
+    var focused by remember { mutableStateOf(false) }
+    val color = MaterialTheme.colorScheme.primary
+    // A chip is 32 dp high, or as high as its words when the text is large.
+    val chip = with(LocalDensity.current) { maxOf(32.dp, 20.sp.toDp()) }
+    tvReturnsHere()
+        .onFocusChanged { focused = it.isFocused }
+        .then(TvRinged)
+        .drawWithContent {
+            drawContent()
+            if (focused) drawTvRing(color, corner = 8.dp.toPx(), above = ((chip.toPx() - size.height) / 2).coerceAtMost(0f))
+        }
 }
 
 /**
@@ -106,6 +139,8 @@ fun Modifier.tvFocusRingAround(corner: Dp = 12.dp, above: Dp = TvRingRoom, color
     tvReturnsHere()
         .onFocusChanged { focused = it.isFocused }
         .then(TvRinged)
+        // Over what comes next to it, which is drawn later and would lie over the ring.
+        .zIndex(if (focused) 1f else 0f)
         .then(if (focused) Modifier.tvRingAround(corner, color ?: MaterialTheme.colorScheme.primary, above) else Modifier)
 }
 
@@ -440,7 +475,7 @@ fun Modifier.tvStepKeys(onStep: (Int) -> Unit, onDone: () -> Unit = {}): Modifie
 fun Modifier.tvSliderNavigation(): Modifier = composed {
     if (!isTv()) return@composed this
     val manager = LocalFocusManager.current
-    tvFocusRing().onPreviewKeyEvent { event ->
+    tvFocusRingAround(above = 0.dp).onPreviewKeyEvent { event ->
         val direction = when (event.key) {
             Key.DirectionUp -> FocusDirection.Up
             Key.DirectionDown -> FocusDirection.Down

@@ -269,7 +269,7 @@ private fun LiveCard(session: LiveSession, tuning: Boolean, onClick: () -> Unit)
         Modifier
             .width(LiveCardWidth)
             .alpha(if (session.full) 0.6f else 1f)
-            .pressScale(interaction)
+            .pressScale(interaction, corner = 20.dp)
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)

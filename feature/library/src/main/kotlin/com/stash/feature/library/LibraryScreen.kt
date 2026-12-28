@@ -2630,8 +2630,8 @@ private fun AlbumsGrid(
                                 .align(Alignment.BottomEnd)
                                 .padding(8.dp)
                                 .size(32.dp)
+                                .tvFocusRingAround(corner = 16.dp)
                                 .clip(CircleShape)
-                                .tvFocusRing(CircleShape)
                                 .clickable { onPlayAlbum(album) },
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                             shape = CircleShape,

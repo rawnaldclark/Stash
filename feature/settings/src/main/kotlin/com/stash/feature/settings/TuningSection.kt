@@ -1,7 +1,6 @@
 package com.stash.feature.settings
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvChipRing
 import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
@@ -172,7 +171,7 @@ private fun TuningSheet(current: Float, onSet: (Float) -> Unit, onDismiss: () ->
                         selected = draft == preset,
                         onClick = { commit(preset) },
                         label = { Text(presetLabel(preset), style = MaterialTheme.typography.labelMedium) },
-                        modifier = Modifier.tvFocusRing(RoundedCornerShape(8.dp)),
+                        modifier = Modifier.tvChipRing(),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,

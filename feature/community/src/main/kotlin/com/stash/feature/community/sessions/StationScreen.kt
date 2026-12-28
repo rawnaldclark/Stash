@@ -52,6 +52,7 @@ import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.MinTouch
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.components.personColor
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.community.CommunitySnackbar
 import com.stash.feature.community.CoverArt
@@ -227,6 +228,7 @@ private fun StationPage(
                     .height(52.dp)
                     .clip(CircleShape)
                     .background(chrome.accent.copy(alpha = if (live.full) 0.4f else 1f))
+                    .tvFocusRing(CircleShape)
                     .clickable(enabled = !live.full && !tuning, role = Role.Button, onClick = onTuneIn),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
@@ -245,6 +247,7 @@ private fun StationPage(
                 .heightIn(min = MinTouch)
                 .clip(CircleShape)
                 .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (station.following) 0.14f else 0.22f), CircleShape)
+                .tvFocusRing(CircleShape)
                 .clickable(role = Role.Button, onClick = if (station.mine) onYourStation else onFollow),
             contentAlignment = Alignment.Center,
         ) {

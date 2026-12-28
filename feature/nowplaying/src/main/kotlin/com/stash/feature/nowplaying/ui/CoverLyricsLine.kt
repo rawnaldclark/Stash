@@ -32,7 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.data.lyrics.parser.LrcLine
 import com.stash.data.lyrics.parser.TtmlLine
 
@@ -120,7 +120,7 @@ internal fun CoverLyricsLine(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = twoLines)
-            .tvFocusRing(color = Color.White)
+            .tvFocusRingAround(corner = 8.dp, color = Color.White)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

@@ -49,7 +49,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import kotlinx.coroutines.coroutineScope
@@ -123,7 +122,6 @@ internal fun Modifier.lyricRowTouch(
     val pressLabel = stringResource(R.string.np_lyrics_select_action)
     val canStart = selection != null && rowText.isNotBlank()
     return this
-        .tvFocusRing(color = npInk())
         .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,

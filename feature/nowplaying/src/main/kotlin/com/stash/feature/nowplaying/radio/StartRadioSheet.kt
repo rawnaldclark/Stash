@@ -725,6 +725,7 @@ private fun StartButton(text: String, busy: Boolean, onClick: () -> Unit, modifi
             .height(56.dp)
             .clip(CircleShape)
             .background(on)
+            .tvFocusRing(CircleShape)
             .clickable(enabled = !busy, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

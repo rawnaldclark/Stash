@@ -1156,7 +1156,7 @@ private fun LosslessConnectBanner(
             modifier = Modifier
                 .fillMaxWidth()
                 .tvInnerButtons()
-                .tvFocusRing()
+                .tvFocusRing(RoundedCornerShape(12.dp))
                 .clickable(onClick = onSetUp)
                 .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1235,7 +1235,7 @@ private fun LosslessOfflineBanner(
             modifier = Modifier
                 .fillMaxWidth()
                 .tvInnerButtons()
-                .tvFocusRing()
+                .tvFocusRing(RoundedCornerShape(12.dp))
                 .clickable(onClick = onConnect)
                 .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

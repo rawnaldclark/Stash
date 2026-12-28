@@ -67,6 +67,8 @@ import com.stash.core.data.mix.LastFmRecommendationState
 import com.stash.core.model.PlaylistType
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvInnerButtons
+import com.stash.core.ui.components.tvSkipped
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.components.CoverTile
@@ -464,9 +466,10 @@ private fun PlaylistSaveRow(
             offState = stringResource(R.string.sync_in_library_off),
             onToggle = onSetInLibrary,
         )
+        // The cover opens what its words do: one stop for a remote, not two. Right from the words goes to the Stack pill.
         CoverTile(url = row.artUrl, modifier = Modifier.size(56.dp).alpha(if (inLibrary) 1f else 0.4f)
-            .clickable(role = Role.Button, onClick = onOpen))
-        Column(Modifier.weight(1f).tvFocusRingAround().clickable(role = Role.Button, onClick = onOpen), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            .tvSkipped().clickable(role = Role.Button, onClick = onOpen))
+        Column(Modifier.weight(1f).tvInnerButtons().tvFocusRingAround().clickable(role = Role.Button, onClick = onOpen), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = row.name,
                 style = MaterialTheme.typography.bodyLarge,

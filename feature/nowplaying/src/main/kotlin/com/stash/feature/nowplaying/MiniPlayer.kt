@@ -207,7 +207,7 @@ fun MiniPlayer(
                             .playerSheetDrag(sheet)
                     },
                 )
-                .pressScale(press, ringOnIt = true)
+                .pressScale(press, ringOnIt = MiniShape)
                 .dropShadow(MiniShape, MiniShadow)
                 .chromeGlass(MiniShape)
                 .tvInnerButtons()
@@ -453,7 +453,8 @@ fun MiniPlayer(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .pressScale(playPress, ringOnIt = true)
+                                // The slot has the ring.
+                                .pressScale(playPress, ring = false)
                                 .clip(CircleShape)
                                 .drawBehind { drawRect(chrome.accent) }
                                 .indication(playPress, ripple(color = chrome.onAccent)),

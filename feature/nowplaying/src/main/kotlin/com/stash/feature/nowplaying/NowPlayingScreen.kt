@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import com.stash.core.data.backcover.BackCoverAlbum
 import com.stash.core.data.prefs.NowPlayingAction
+import com.stash.core.ui.components.tvChipRing
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.nowplaying.ui.CompactCover
@@ -2805,7 +2806,7 @@ private fun SpeedSheet(
                                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     ),
-                                    modifier = Modifier.weight(1f).tvFocusRing(RoundedCornerShape(8.dp)),
+                                    modifier = Modifier.weight(1f).tvChipRing(),
                                 )
                             }
                         }
@@ -2912,7 +2913,7 @@ private fun TuningChips(tuningHz: Float, onSelect: (Float) -> Unit, onCustom: ()
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             ),
-                            modifier = Modifier.weight(1f).tvFocusRing(RoundedCornerShape(8.dp)),
+                            modifier = Modifier.weight(1f).tvChipRing(),
                         )
                     }
                 }

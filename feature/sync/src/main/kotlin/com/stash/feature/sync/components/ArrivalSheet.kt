@@ -149,8 +149,8 @@ private fun ArrivalOption(
             .fillMaxWidth()
             .clip(shape)
             .background(if (selected) primary.copy(alpha = 0.16f) else StashTheme.extendedColors.glassBackground)
-            .then(if (selected) Modifier.border(2.dp, primary, shape) else Modifier)
             .tvFocusRing(shape)
+            .then(if (selected) Modifier.border(2.dp, primary, shape) else Modifier)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,

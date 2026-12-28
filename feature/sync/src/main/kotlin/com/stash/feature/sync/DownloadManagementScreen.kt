@@ -55,7 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.sync.QueueRunState
 import com.stash.core.ui.components.streaming.StreamingModeChip
 import com.stash.core.ui.components.streaming.StreamingModeSheet
-import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvChipRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.components.DownloadManagementRow
 
@@ -166,13 +166,13 @@ private fun DownloadsHeader(
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                modifier = Modifier.tvFocusRing(RoundedCornerShape(8.dp)),
+                modifier = Modifier.tvChipRing(),
                 selected = state.selectedTab == DownloadManagementTab.QUEUE,
                 onClick = { onSelectTab(DownloadManagementTab.QUEUE) },
                 label = { Text(stringResource(R.string.sync_downloads_tab_queue, state.active.size)) },
             )
             FilterChip(
-                modifier = Modifier.tvFocusRing(RoundedCornerShape(8.dp)),
+                modifier = Modifier.tvChipRing(),
                 selected = state.selectedTab == DownloadManagementTab.HISTORY,
                 onClick = { onSelectTab(DownloadManagementTab.HISTORY) },
                 label = { Text(stringResource(R.string.sync_downloads_tab_history, state.history.size)) },

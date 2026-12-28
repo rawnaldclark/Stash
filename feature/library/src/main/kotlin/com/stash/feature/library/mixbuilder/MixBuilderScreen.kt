@@ -49,6 +49,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.PaddingValues
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
@@ -96,6 +97,7 @@ import com.stash.core.data.mix.MixRecipeForm
 import com.stash.core.data.mix.v2.Seed
 import com.stash.core.ui.ambient.atmosphereBackground
 import com.stash.core.ui.components.StashSwitch
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.components.tvInnerButtons
@@ -711,7 +713,13 @@ private fun SeedTabs(
     picked: Set<String>,
     onToggle: (SeedSong) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+    // A TV's highlight goes round the words, so there the room between two tabs isn't part of the first one.
+    val between = if (isTv()) 20.dp else 0.dp
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(between),
+        modifier = Modifier.padding(top = 8.dp),
+    ) {
         SeedTab.entries.forEach { tab ->
             val on = tab == state.seedTab
             Column(
@@ -722,7 +730,7 @@ private fun SeedTabs(
                     .clip(RoundedCornerShape(8.dp))
                     .semantics { selected = on }
                     .clickable(role = Role.Tab) { onTab(tab) }
-                    .padding(end = 20.dp, top = 6.dp, bottom = 4.dp),
+                    .padding(end = 20.dp - between, top = 6.dp, bottom = 4.dp),
             ) {
                 Text(
                     text = tab.label,
@@ -760,6 +768,8 @@ private fun SeedTabs(
 private fun SeedSongRow(songs: List<SeedSong>, picked: Set<String>, full: Boolean, onToggle: (SeedSong) -> Unit) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
+        // The row cuts what's outside it, and a TV's highlight goes round the first card.
+        contentPadding = PaddingValues(horizontal = if (isTv()) 8.dp else 0.dp),
         modifier = Modifier
             .padding(top = 12.dp)
             .fillMaxWidth(),
@@ -1032,13 +1042,14 @@ private fun PictureTile(
                     else -> Modifier.atmosphereBackground(MaterialTheme.colorScheme.secondary)
                 },
             )
+            // Before the border: over a picked tile's white one, not under it.
+            .tvFocusRing(shape)
             .border(
                 width = if (selected) 3.dp else 1.dp,
                 color = if (selected) TileWhite else Color.White.copy(alpha = 0.08f),
                 shape = shape,
             )
             .semantics { this.selected = selected }
-            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         if (art.isNotEmpty()) {
@@ -1093,13 +1104,14 @@ private fun GenreTileCard(
             .clip(shape)
             // A genre with no cover of yours takes the playing album's colour, as other art-less tiles do.
             .atmosphereBackground(MaterialTheme.colorScheme.secondary)
+            // Before the border: over a picked tile's white one, not under it.
+            .tvFocusRing(shape)
             .border(
                 width = if (selected) 3.dp else 1.dp,
                 color = if (selected) TileWhite else Color.White.copy(alpha = 0.08f),
                 shape = shape,
             )
             .semantics { this.selected = selected }
-            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Row(Modifier.fillMaxSize()) {

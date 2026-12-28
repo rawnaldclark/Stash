@@ -71,6 +71,7 @@ import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.model.listen.ServerMessage
 import com.stash.core.model.share.ShareConfig
 import com.stash.core.ui.ambient.rememberReducedMotion
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.feature.nowplaying.R
 import com.stash.feature.nowplaying.sheet.PlayerSheetAnchor
 import com.stash.feature.nowplaying.sheet.PlayerSheetState
@@ -363,6 +364,7 @@ internal fun SessionGuestControls(
                 .height(ControlSize)
                 .clip(CircleShape)
                 .background(ink)
+                .tvFocusRing(CircleShape)
                 .clickable(role = Role.Button) { ui.ask(controls.ask) }
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,

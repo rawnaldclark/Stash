@@ -312,6 +312,7 @@ private fun StationBody(
                 .heightIn(min = MinTouch)
                 .clip(CircleShape)
                 .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f), CircleShape)
+                .tvFocusRing(CircleShape)
                 .clickable(enabled = !busy, role = Role.Button, onClick = onDelete),
             contentAlignment = Alignment.Center,
         ) {
@@ -351,6 +352,7 @@ private fun GoLiveButton(onAir: Boolean, enabled: Boolean, onClick: () -> Unit) 
             .height(52.dp)
             .clip(CircleShape)
             .background(chrome.accent.copy(alpha = if (enabled) 1f else 0.4f))
+            .tvFocusRing(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,

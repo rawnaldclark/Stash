@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.sync.DayOfWeekSet
 import com.stash.core.ui.components.GlassCard
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.sync.R
 
@@ -50,7 +51,8 @@ fun ScheduleCard(
     val errorColor = Color(0xFFEF4444)
 
     GlassCard(modifier = modifier) {
-        Column(modifier = Modifier.animateContentSize()) {
+        // It cuts what's outside it while it's there: on a TV, the highlight's ring round what starts at its edge.
+        Column(modifier = if (isTv()) Modifier else Modifier.animateContentSize()) {
             // Auto-sync row — never dimmed, so users can always re-enable
             Row(
                 modifier = Modifier.fillMaxWidth(),

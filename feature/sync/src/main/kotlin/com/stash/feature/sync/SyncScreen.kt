@@ -70,6 +70,7 @@ import com.stash.core.model.SyncMode
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.components.streaming.StreamingModeChip
 import com.stash.core.ui.components.streaming.StreamingModeSheet
+import com.stash.core.ui.components.tvChipRing
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.SpaceGrotesk
@@ -1361,13 +1362,13 @@ internal fun SyncModeChipRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FilterChip(
-            modifier = Modifier.tvFocusRing(RoundedCornerShape(8.dp)),
+            modifier = Modifier.tvChipRing(),
             selected = mode == SyncMode.REFRESH,
             onClick = { onRequestRefresh() },
             label = { Text(stringResource(R.string.sync_mode_refresh)) },
         )
         FilterChip(
-            modifier = Modifier.tvFocusRing(RoundedCornerShape(8.dp)),
+            modifier = Modifier.tvChipRing(),
             selected = mode == SyncMode.ACCUMULATE,
             onClick = { onChange(SyncMode.ACCUMULATE) },
             label = { Text(stringResource(R.string.sync_mode_accumulate)) },

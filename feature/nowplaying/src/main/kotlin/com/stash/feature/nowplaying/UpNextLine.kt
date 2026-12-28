@@ -60,7 +60,7 @@ internal fun UpNextLine(
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(12.dp))
-            .tvFocusRing(color = npInk())
+            .tvFocusRing(RoundedCornerShape(12.dp), npInk())
             .clickable(role = Role.Button, onClick = onOpen)
             .semantics { contentDescription = description }
             .padding(horizontal = spacing.upNextSidePadding.dp),

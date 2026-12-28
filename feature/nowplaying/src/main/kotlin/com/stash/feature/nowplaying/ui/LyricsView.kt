@@ -171,14 +171,16 @@ internal fun LyricsLineRenderer(
                 animationSpec = tween(LINE_STATE_MS),
                 label = "line-alpha",
             )
-            // While selecting nothing blurs: every line has to be readable to be picked.
+            // While selecting nothing blurs: every line has to be readable to be picked. Nor while a TV's remote is on one.
             val blur by animateFloatAsState(
-                if (selecting) 0f else lyricBlurDp(abs(index - currentIndex), look.fontSize.value),
+                if (selecting || remote?.inside == true) 0f else lyricBlurDp(abs(index - currentIndex), look.fontSize.value),
                 tween(BLUR_FADE_MS),
                 label = "line-blur",
             )
             val rowModifier = Modifier
                 .fillMaxWidth()
+                // Before the line's own dimming and blur, which would take the ring with them.
+                .tvFocusRing(color = npInk())
                 .graphicsLayer { this.alpha = alpha }
                 .then(if (blur > 0.25f) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
                 .lyricRowTouch(selection, index, line.text) { onLineTap(line.timestampMs) }

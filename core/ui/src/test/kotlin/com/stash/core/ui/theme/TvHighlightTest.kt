@@ -39,6 +39,17 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.height
+import com.stash.core.ui.components.tvChipRing
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
 
 /** The ring a TV draws on anything clicked, read from its pixels: a plain click has none of its own. */
@@ -53,6 +64,16 @@ class TvHighlightTest {
     private var primary by mutableStateOf(Color.Red)
 
     private fun show(tv: Boolean, ring: Modifier = Modifier) {
+        showOn(tv) {
+            Column(Modifier.padding(10.dp)) {
+                listOf("row", "other").forEach {
+                    Box(Modifier.testTag(it).then(ring).size(200.dp, 90.dp).background(Color.Gray).clickable { })
+                }
+            }
+        }
+    }
+
+    private fun showOn(tv: Boolean, content: @Composable () -> Unit) {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, tv)
         lateinit var input: InputModeManager
@@ -60,13 +81,7 @@ class TvHighlightTest {
             input = LocalInputModeManager.current
             StashTheme(darkTheme = true) {
                 MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = primary)) {
-                    TvHighlight {
-                        Column(Modifier.padding(10.dp)) {
-                            listOf("row", "other").forEach {
-                                Box(Modifier.testTag(it).then(ring).size(200.dp, 90.dp).background(Color.Gray).clickable { })
-                            }
-                        }
-                    }
+                    TvHighlight(content)
                 }
             }
         }
@@ -74,8 +89,11 @@ class TvHighlightTest {
         rule.onNodeWithTag("row").performSemanticsAction(SemanticsActions.RequestFocus)
     }
 
-    /** The colour in the middle of [tag]'s left edge, [inside] it: where the ring runs. */
-    private fun edge(tag: String, inside: Float = 1.5f): Int {
+    /** The colour in the middle of [tag]'s left edge, [inside] it: where a row's ring runs. */
+    private fun edge(tag: String, inside: Float = TvRowInset.value + 1.5f): Int = pixel(tag) { b -> inside to b.height.value / 2 }
+
+    /** The colour at a place in [tag], in dp from its top left corner. */
+    private fun pixel(tag: String, at: (DpRect) -> Pair<Float, Float>): Int {
         rule.waitForIdle()
         val b = rule.onNodeWithTag(tag).getBoundsInRoot()
         val d = rule.density.density
@@ -84,7 +102,8 @@ class TvHighlightTest {
             val view = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
             val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bmp))
-            pixel = bmp.getPixel(((b.left.value + inside) * d).toInt(), ((b.top.value + b.bottom.value) / 2 * d).toInt())
+            val (x, y) = at(b)
+            pixel = bmp.getPixel(((b.left.value + x) * d).toInt(), ((b.top.value + y) * d).toInt())
         }
         return pixel
     }
@@ -109,6 +128,39 @@ class TvHighlightTest {
         show(tv = true, ring = Modifier.tvFocusRingAround())
         assertEquals(Color.Red.toArgb(), edge("row", inside = 1.5f - TvRingRoom.value))
         assertEquals(Color.Gray.toArgb(), edge("row"))
+    }
+
+    @Test
+    fun `a card's round corner doesn't cut the ring of the row in it`() {
+        showOn(tv = true) {
+            Column(Modifier.padding(10.dp).clip(RoundedCornerShape(16.dp)).background(Color.Gray)) {
+                Box(Modifier.testTag("row").tvFocusRing().size(300.dp, 56.dp).clickable { })
+            }
+        }
+        // Where the ring turns the corner: its own is 14 dp round, 3 dp in, and 3 dp thick.
+        assertEquals(Color.Red.toArgb(), pixel("row") { 8.2f to 8.2f })
+        assertEquals(Color.Red.toArgb(), edge("row"))
+    }
+
+    @Test
+    fun `a chip's ring is on the chip, not round the taller box it's touched in`() {
+        showOn(tv = true) {
+            FilterChip(selected = false, onClick = { }, label = { Text("Songs") }, modifier = Modifier.testTag("row").tvChipRing())
+        }
+        val top = rule.onNodeWithTag("row").getBoundsInRoot().height.value / 2 - 16f
+        assertEquals(Color.Red.toArgb(), pixel("row") { b -> b.width.value / 2 to top + 1.5f })
+        if (top > 4f) assertNotEquals(Color.Red.toArgb(), pixel("row") { b -> b.width.value / 2 to 1.5f })
+    }
+
+    @Test
+    fun `a ring round a card isn't covered by the card beside it`() {
+        showOn(tv = true) {
+            Row(Modifier.padding(10.dp)) {
+                Box(Modifier.testTag("row").tvFocusRingAround().size(100.dp, 90.dp).background(Color.Gray).clickable { })
+                Box(Modifier.size(100.dp, 90.dp).background(Color.Blue))
+            }
+        }
+        assertEquals(Color.Red.toArgb(), pixel("row") { b -> b.width.value + TvRingRoom.value - 1.5f to b.height.value / 2 })
     }
 
     @Test

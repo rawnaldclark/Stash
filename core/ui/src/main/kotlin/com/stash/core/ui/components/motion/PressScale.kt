@@ -6,9 +6,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.zIndex
 import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.tvReturnsHere
 import com.stash.core.ui.components.tvRing
@@ -20,12 +22,13 @@ import com.stash.core.ui.theme.StashMotion
 
 /**
  * Scales content to StashMotion.PRESS_SCALE while pressed via [interactionSource]. On a TV it also has the remote's
- * highlight: a ring round it (a card's title starts at its very edge), or with [ringOnIt] on its edge, for what has no room
- * round it, or none at all with [ring] false, for what has one elsewhere.
+ * highlight: a ring round it (a card's title starts at its very edge), [corner] being its own; or with [ringOnIt], its
+ * shape, on its edge, for what has no room round it; or none at all with [ring] false, for what has one elsewhere.
  */
 fun Modifier.pressScale(
     interactionSource: MutableInteractionSource,
-    ringOnIt: Boolean = false,
+    corner: Dp = 10.dp,
+    ringOnIt: Shape? = null,
     ring: Boolean = true,
 ): Modifier = composed {
     val tv = isTv()
@@ -38,12 +41,14 @@ fun Modifier.pressScale(
     )
     if (!tv) return@composed this.scale(scale)
     this.tvReturnsHere()
+        // Over what comes next to it, which is drawn later and would lie over the ring.
+        .zIndex(if (focused && ring) 1f else 0f)
         .scale(scale)
         .then(
             when {
                 !focused || !ring -> Modifier
-                ringOnIt -> Modifier.tvRing(RoundedCornerShape(14.dp), MaterialTheme.colorScheme.primary)
-                else -> Modifier.tvRingAround(12.dp, MaterialTheme.colorScheme.primary)
+                ringOnIt != null -> Modifier.tvRing(ringOnIt, MaterialTheme.colorScheme.primary)
+                else -> Modifier.tvRingAround(corner, MaterialTheme.colorScheme.primary)
             },
         )
 }

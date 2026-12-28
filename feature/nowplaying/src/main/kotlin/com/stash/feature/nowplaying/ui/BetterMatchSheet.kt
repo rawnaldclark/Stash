@@ -39,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.lazy.LazyListScope
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -123,10 +124,20 @@ internal fun BetterMatchSheet(
         properties = com.stash.core.ui.components.sheetBarsFollow(surface),
     ) {
         // On a TV the first arrow goes to a version: on the search field, the keyboard would come up over them. The field is
-        // walked to from there, or is the first stop when nothing was found.
+        // over them there, clear of the keyboard, and up goes to it; it's the first stop when nothing was found.
         val tv = isTv()
         var listFocused by remember { mutableStateOf(false) }
         val nothingFound = rows.others.isEmpty() && search?.let { !it.searchingMusic && !it.searchingYouTube } == true
+        val searchItem: LazyListScope.() -> Unit = {
+            item(key = "search") {
+                SearchField(
+                    resetKey = trackId,
+                    onSearch = viewModel::searchFor,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                        .then(if (tv && !listFocused && !nothingFound) Modifier.focusProperties { canFocus = false } else Modifier),
+                )
+            }
+        }
         LazyColumn(
             modifier = Modifier.fillMaxWidth().imePadding()
                 .then(if (tv) Modifier.onFocusChanged { listFocused = it.hasFocus } else Modifier),
@@ -151,6 +162,8 @@ internal fun BetterMatchSheet(
                     )
                 }
             }
+
+            if (tv) searchItem()
 
             // A version picked here plays: the way back to what the song had, however many picks ago.
             if (canRestoreOriginal) {
@@ -225,14 +238,7 @@ internal fun BetterMatchSheet(
                 }
             }
 
-            item(key = "search") {
-                SearchField(
-                    resetKey = trackId,
-                    onSearch = viewModel::searchFor,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
-                        .then(if (tv && !listFocused && !nothingFound) Modifier.focusProperties { canFocus = false } else Modifier),
-                )
-            }
+            if (!tv) searchItem()
 
             item(key = "foot") {
                 Row(
