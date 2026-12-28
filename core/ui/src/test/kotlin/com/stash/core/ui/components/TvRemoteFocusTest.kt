@@ -157,6 +157,20 @@ class TvRemoteFocusTest {
         rule.onNodeWithTag("song").assertIsFocused()
     }
 
+    @Test fun `left from a song's button stops at the song before the side list`() {
+        onTv()
+        start(on = "song") {
+            Row {
+                Button(onClick = {}, modifier = Modifier.testTag("tab")) { Text("Tab") }
+                SongRow()
+            }
+        }
+        press(listOf(Key.DirectionRight, Key.DirectionLeft))
+        rule.onNodeWithTag("song").assertIsFocused()
+        press(listOf(Key.DirectionLeft))
+        rule.onNodeWithTag("tab").assertIsFocused()
+    }
+
     @Test fun `down from a song's button goes to the next song`() {
         onTv()
         start(on = "song") {

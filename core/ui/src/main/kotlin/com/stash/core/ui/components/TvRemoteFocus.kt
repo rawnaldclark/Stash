@@ -37,6 +37,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
@@ -106,7 +107,8 @@ internal fun Modifier.tvReturnsHere(): Modifier = composed {
         runCatching { requester.requestFocus() }
     }
     focusRequester(requester).onFocusChanged {
-        if (it.isFocused) here = true else if (page.currentState == Lifecycle.State.RESUMED) here = false
+        // A button inside a row counts as the row (its menu's View album); one with its own return gets it, as it asks last.
+        if (it.hasFocus) here = true else if (page.currentState == Lifecycle.State.RESUMED) here = false
     }
 }
 
@@ -119,17 +121,22 @@ fun Modifier.tvInnerButtons(): Modifier = composed {
     if (!isTv()) return@composed this
     val manager = LocalFocusManager.current
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val back = if (ltr) FocusDirection.Left else FocusDirection.Right
     val row = remember { FocusRequester() }
     var onRow by remember { mutableStateOf(false) }
     focusRequester(row)
-        .focusProperties {
-            onExit = { if (!onRow && requestedFocusDirection == (if (ltr) FocusDirection.Left else FocusDirection.Right)) row.requestFocus() }
-        }
+        .focusProperties { onExit = { if (!onRow && requestedFocusDirection == back) row.requestFocus() } }
         .onFocusChanged { onRow = it.isFocused }
         .onPreviewKeyEvent { event ->
             onRow && event.type == KeyEventType.KeyDown &&
                 event.key == (if (ltr) Key.DirectionRight else Key.DirectionLeft) &&
                 manager.moveFocus(FocusDirection.Enter)
+        }
+        .onKeyEvent { event ->
+            // With nothing further that way (a sheet has no side list) the highlight never leaves the row, so onExit isn't asked.
+            !onRow && event.type == KeyEventType.KeyDown &&
+                event.key == (if (ltr) Key.DirectionLeft else Key.DirectionRight) &&
+                (manager.moveFocus(back) || row.requestFocus())
         }
 }
 
