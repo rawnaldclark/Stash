@@ -100,6 +100,7 @@ class BroadcastSessionPlayerTest {
         session.rest(); idle()
         assertThat(session.mediaItemCount).isEqualTo(0)
         session.follow(Local(InternetStation("City FM", "https://city.example.org/live").mediaItem().mediaMetadata)); idle()
-        assertThat(session.mediaMetadata.title).isEqualTo("City FM")
+        assertThat(session.mediaItemCount).isEqualTo(1)
+        assertThat(session.mediaMetadata.station).isEqualTo("City FM") // its title over a real player: StashPlaybackServiceStationTest
     }
 }
