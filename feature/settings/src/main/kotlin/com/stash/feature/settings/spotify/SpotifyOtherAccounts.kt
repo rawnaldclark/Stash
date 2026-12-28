@@ -331,6 +331,7 @@ private fun OtherAccountSheet(
     val extended = StashTheme.extendedColors
     val (status, tone) = otherAccountStatus(account, mainName)
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = extended.elevatedSurface,

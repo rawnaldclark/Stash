@@ -57,6 +57,16 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.TextField
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import com.stash.core.ui.theme.StashTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -417,5 +427,90 @@ class TvRemoteFocusTest {
         rule.waitForIdle()
         rule.runOnIdle { page.to(Lifecycle.State.RESUMED) }
         rule.onNodeWithTag("second").assertIsFocused()
+    }
+
+    /** A list that scrolls under a bar lying over its top or its foot, as a page does under a pinned Back or the mini player. */
+    @Composable
+    private fun ListUnderBar(bar: Alignment, towards: FocusDirection, pageFirst: Boolean) {
+        val page = remember { FocusRequester() }
+        Box(Modifier.size(300.dp, 400.dp)) {
+            LazyColumn(Modifier.fillMaxSize().tvPage(page)) {
+                items(30) { i -> Button(onClick = {}, modifier = Modifier.height(48.dp)) { Text("Row $i") } }
+            }
+            Button(onClick = {}, modifier = Modifier.align(bar).testTag("bar").tvOverPage(page, towards, pageFirst)) { Text("Bar") }
+        }
+    }
+
+    @Test fun `down from a Back button over the page goes into the page`() {
+        onTv()
+        start(on = "bar") { ListUnderBar(Alignment.TopStart, FocusDirection.Down, pageFirst = true) }
+        press(listOf(Key.DirectionDown))
+        rule.onNode(isFocused()).assertTextContains("Row", substring = true)
+    }
+
+    @Test fun `up from the mini player goes into the page`() {
+        onTv()
+        start(on = "bar") { ListUnderBar(Alignment.BottomStart, FocusDirection.Up, pageFirst = false) }
+        press(listOf(Key.DirectionUp))
+        rule.onNode(isFocused()).assertTextContains("Row", substring = true)
+    }
+
+    @Test fun `a menu taller than the screen scrolls to its last line on a TV`() {
+        onTv()
+        rule.setContent {
+            StashTheme(darkTheme = true) {
+                StashModalBottomSheet(onDismissRequest = {}, tvScrolls = true) {
+                    Column {
+                        repeat(30) { i -> Row(Modifier.fillMaxWidth().height(56.dp).clickable { }) { Text("Line $i") } }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("Line 29").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun `OK on the X in a search field clears it and goes back to the field`() {
+        onTv()
+        var words by mutableStateOf("abba")
+        start(on = "field") {
+            TextField(
+                value = words,
+                onValueChange = { words = it },
+                modifier = Modifier.testTag("field").tvInnerButtons(onInnerOk = { words = "" }),
+                trailingIcon = { if (words.isNotEmpty()) IconButton(onClick = {}, modifier = Modifier.testTag("clear")) { Text("X") } },
+            )
+        }
+        press(listOf(Key.DirectionRight))
+        rule.onNodeWithTag("clear").assertIsFocused()
+        press(listOf(Key.DirectionCenter))
+        assertEquals("", words)
+        rule.onNodeWithTag("field").assertIsFocused()
+    }
+
+    @Test fun `a sign-in page closed puts the highlight back on its account`() {
+        onTv()
+        var signingIn by mutableStateOf(false)
+        var back by mutableStateOf(false)
+        start(on = "connect") {
+            if (signingIn) {
+                Button(onClick = {}, modifier = Modifier.testTag("page")) { Text("Sign in") }
+            } else {
+                Column {
+                    Button(onClick = {}, modifier = Modifier.testTag("first")) { Text("First") }
+                    Box(Modifier.tvPutBack(back) { back = false }) {
+                        Button(onClick = {}, modifier = Modifier.testTag("connect")) { Text("Connect") }
+                    }
+                }
+            }
+        }
+        rule.runOnIdle {
+            signingIn = true
+            back = true
+        }
+        rule.onNodeWithTag("page").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.runOnIdle { signingIn = false }
+        rule.waitForIdle()
+        rule.onNodeWithTag("connect").assertIsFocused()
+        assertFalse(back)
     }
 }

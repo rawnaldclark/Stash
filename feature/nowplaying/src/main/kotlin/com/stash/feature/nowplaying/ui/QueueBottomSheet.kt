@@ -646,6 +646,7 @@ fun QueueBottomSheet(
         val menuSheetState = rememberModalBottomSheetState()
         val row = menuRow
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = { menuTrack = null },
             sheetState = menuSheetState,
             containerColor = MaterialTheme.colorScheme.surface,

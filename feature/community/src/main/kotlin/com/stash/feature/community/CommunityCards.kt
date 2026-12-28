@@ -20,6 +20,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingOf
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.util.ArtSizeInterceptor
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -116,6 +119,8 @@ internal fun CommunityHero(
             .fillMaxWidth()
             .shadow(StashElevation.Hero, shape, clip = false)
             .clip(shape)
+            .tvInnerButtons()
+            .tvFocusRing(shape)
             .clickable(onClick = onOpen),
     ) {
         HeroBackdrop(art, Modifier.matchParentSize())
@@ -335,6 +340,7 @@ internal fun SegmentedTabs(selected: Segment, onSelect: (Segment) -> Unit, modif
                         .clip(CircleShape)
                         .background(fill)
                         .indication(interaction, ripple())
+                        .tvFocusRingOf(interaction, CircleShape)
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -371,6 +377,7 @@ internal fun PostPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 .background(ext.glassBackground)
                 .border(1.dp, ext.glassBorderBright, CircleShape)
                 .indication(interaction, ripple())
+                .tvFocusRingOf(interaction, CircleShape)
                 .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -434,6 +441,7 @@ internal fun StateCard(
                         .clip(CircleShape)
                         .background(chrome.accent)
                         .indication(interaction, ripple())
+                        .tvFocusRingOf(interaction, CircleShape)
                         .padding(horizontal = 22.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {

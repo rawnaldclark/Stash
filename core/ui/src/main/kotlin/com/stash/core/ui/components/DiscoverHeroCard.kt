@@ -209,7 +209,7 @@ fun DiscoverHeroFrame(
             .shadow(StashElevation.Hero, shape, clip = false)
             .clip(shape)
             .then(
-                if (onClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick) else Modifier,
+                if (onClick != null) Modifier.tvFocusRing(shape).combinedClickable(onClick = onClick, onLongClick = onLongClick) else Modifier,
             ),
     ) {
         BlurredCoverBackdrop(model = backdrop, modifier = Modifier.matchParentSize())

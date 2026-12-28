@@ -81,6 +81,7 @@ fun ShareTrackSheet(
     }
 
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,

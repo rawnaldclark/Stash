@@ -428,7 +428,7 @@ private fun SearchBar(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .focusRequester(focusRequester)
-            .tvInnerButtons()
+            .tvInnerButtons(onInnerOk = onClear)
             .onFocusChanged { onFocusChanged(it.isFocused) },
         placeholder = {
             Text(

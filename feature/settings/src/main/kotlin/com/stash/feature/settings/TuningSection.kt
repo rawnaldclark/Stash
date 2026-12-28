@@ -138,6 +138,7 @@ private fun TuningSheet(current: Float, onSet: (Float) -> Unit, onDismiss: () ->
     }
 
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = StashTheme.extendedColors.elevatedSurface,

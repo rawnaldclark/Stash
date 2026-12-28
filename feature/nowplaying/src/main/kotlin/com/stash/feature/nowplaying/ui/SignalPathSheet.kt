@@ -149,6 +149,7 @@ fun SignalPathSheet(
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = StashTheme.extendedColors.elevatedSurface,

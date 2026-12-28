@@ -110,6 +110,7 @@ fun <T> SettingsChoiceSheet(
     footer: String? = null,
 ) {
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = StashTheme.extendedColors.elevatedSurface,

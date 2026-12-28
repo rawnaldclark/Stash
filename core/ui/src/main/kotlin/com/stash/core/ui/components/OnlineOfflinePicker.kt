@@ -127,6 +127,7 @@ private fun ModeTile(
                 color = if (selected) ink else ink.copy(alpha = 0.07f),
                 shape = shape,
             )
+            .tvFocusRing(shape)
             .clickable(role = Role.RadioButton, onClick = onClick)
             .semantics { this.selected = selected },
     ) {

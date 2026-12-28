@@ -77,6 +77,7 @@ internal fun ListeningCalendarSheet(
     val colors = StashTheme.extendedColors
 
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.elevatedSurface,

@@ -16,6 +16,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import com.stash.core.ui.ambient.rememberReducedMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -145,7 +147,9 @@ import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvOverPage
 import com.stash.core.ui.components.tvOverlay
+import com.stash.core.ui.components.tvPage
 import com.stash.core.ui.components.tvSkipped
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
@@ -279,6 +283,7 @@ private fun SongMenus(menu: SongMenu?, vm: MadeForYouViewModel) {
     val pages = LocalMusicPages.current
     menu?.let { m ->
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = vm::closeMenu,
             sheetState = rememberModalBottomSheetState(),
             containerColor = StashTheme.extendedColors.elevatedSurface,
@@ -968,15 +973,16 @@ private fun PlaylistRow(pick: Pick, modifier: Modifier = Modifier) {
 @Composable
 private fun Playlist(state: MadeForYouUiState, vm: MadeForYouViewModel, onOpenHome: () -> Unit) {
     val version = state.version ?: return
+    val listFocus = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 190.dp)) {
+        LazyColumn(Modifier.fillMaxSize().tvPage(listFocus).statusBarsPadding(), contentPadding = PaddingValues(bottom = 190.dp)) {
             item(key = "head") { Head(state, version, vm, onOpenHome) }
             items(version.picks, key = { it.key }) { pick ->
                 SongRow(pick, onPlay = { vm.play(from = pick) }, onDrop = { vm.drop(pick) }, onMore = { vm.openMenu(pick) }, modifier = Modifier.animateItem())
             }
         }
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 0.38f to Ink.copy(alpha = 0.92f), 1f to Ink))
+            Modifier.align(Alignment.BottomCenter).tvOverPage(listFocus, FocusDirection.Up, pageFirst = false).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 0.38f to Ink.copy(alpha = 0.92f), 1f to Ink))
                 .imePadding().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 46.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

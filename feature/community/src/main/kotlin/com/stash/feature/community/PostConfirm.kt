@@ -177,6 +177,7 @@ internal fun PostConfirmSheet(
     val sheetState = rememberModalBottomSheetState(confirmValueChange = { it != SheetValue.Hidden || !sending })
     // M3 1.4.0: back calls onDismissRequest even after confirmValueChange vetoed the hide.
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = { if (!sending) onDismiss() },
         sheetState = sheetState,
         containerColor = StashTheme.extendedColors.elevatedSurface,

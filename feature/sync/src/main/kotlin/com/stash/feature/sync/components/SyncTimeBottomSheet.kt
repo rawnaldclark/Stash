@@ -39,6 +39,7 @@ fun SyncTimeBottomSheet(
         is24Hour = false,
     )
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {

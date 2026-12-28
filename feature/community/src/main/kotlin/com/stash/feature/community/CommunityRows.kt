@@ -48,6 +48,8 @@ import com.stash.core.model.community.CommunityPost
 import com.stash.core.model.share.ShareConfig
 import com.stash.core.ui.components.LocalAppSnackbar
 import com.stash.core.ui.components.VotePill
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.theme.StashTheme
 
 /** Between the facts on one line: "Playlist · 42 songs". */
@@ -161,7 +163,7 @@ internal fun PostListRow(
     showVotes: Boolean = true,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().tvInnerButtons().tvFocusRing().clickable(onClick = onOpen).padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

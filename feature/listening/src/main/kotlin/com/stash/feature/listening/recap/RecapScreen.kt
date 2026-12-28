@@ -125,6 +125,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.reflect.KProperty
+import com.stash.core.ui.theme.TvHighlight
 
 private const val TAG = "RecapScreen"
 
@@ -175,7 +176,7 @@ fun RecapScreen(
     LightStatusBarIcons()
 
     CompositionLocalProvider(LocalStashColors provides StashExtendedColorsDark) {
-        MaterialTheme(colorScheme = StashDarkColorScheme, typography = StashTypography) {
+        MaterialTheme(colorScheme = StashDarkColorScheme, typography = StashTypography) { TvHighlight {
             Box(Modifier.fillMaxSize().background(RecapBase)) {
                 when (val s = state) {
                     RecapUiState.Loading -> CircularProgressIndicator(
@@ -191,7 +192,7 @@ fun RecapScreen(
                     }
                 }
             }
-        }
+        } }
     }
 }
 

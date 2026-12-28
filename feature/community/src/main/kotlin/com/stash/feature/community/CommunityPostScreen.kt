@@ -1,5 +1,6 @@
 package com.stash.feature.community
 
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.model.community.CommunityPost
 import androidx.compose.ui.text.font.FontWeight
@@ -247,6 +248,7 @@ private fun PostBody(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
+                            .tvFocusRing(RoundedCornerShape(8.dp))
                             .clickable(enabled = !openingArtist) { viewModel.openArtist(onOpenArtist) }
                             .padding(vertical = 4.dp),
                     ) {

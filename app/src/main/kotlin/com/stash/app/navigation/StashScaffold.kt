@@ -52,6 +52,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import com.stash.core.ui.components.LocalChromeBlurEnabled
 import com.stash.core.ui.components.LocalChromeBlurHolds
 import com.stash.core.ui.components.tvOkKeys
+import com.stash.core.ui.components.tvOverPage
 import com.stash.feature.community.CommunityPostingHost
 import com.stash.feature.settings.cloud.CloudSaveHost
 import com.stash.feature.community.rememberCommunityPosting
@@ -507,7 +508,7 @@ fun StashScaffold(
                 // removing it, so the page's inset never changes as the player opens and closes.
                 val cardInsets = Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
                 // Under the player's full card none of it is drawn.
-                Column(Modifier.padding(start = if (isTv && !immersive) TvRailWidth else 0.dp).graphicsLayer { alpha = if (playerSheet.progress >= 1f) 0f else 1f }) {
+                Column(Modifier.padding(start = if (isTv && !immersive) TvRailWidth else 0.dp).tvOverPage(tvContentFocus, FocusDirection.Up, pageFirst = false).graphicsLayer { alpha = if (playerSheet.progress >= 1f) 0f else 1f }) {
                     Box(cardInsets) {
                         com.stash.core.ui.components.QobuzDiscoveryBanner(status = qobuzStatus)
                     }

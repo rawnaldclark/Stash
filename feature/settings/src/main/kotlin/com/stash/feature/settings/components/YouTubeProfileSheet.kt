@@ -129,6 +129,7 @@ fun YouTubeProfileSheet(
     var enteringId by rememberSaveable { mutableStateOf(false) }
     var idText by rememberSaveable { mutableStateOf("") }
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = StashTheme.extendedColors.elevatedSurface,

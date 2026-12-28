@@ -313,6 +313,7 @@ fun AlbumDetailScreen(
     val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = { selectedTrack = null },
             sheetState = sheetState,
             containerColor = extendedColors.elevatedSurface,

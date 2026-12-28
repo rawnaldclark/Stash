@@ -32,7 +32,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -52,8 +51,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import com.stash.core.ui.R
 import kotlinx.coroutines.launch
+import com.stash.core.ui.theme.TvRingInnerWidth
+import com.stash.core.ui.theme.TvRingWidth
+import com.stash.core.ui.theme.TvRinged
+import com.stash.core.ui.theme.tvRingInner
 
 /** The answer for this app's package manager; a test's next app has its own. */
 @Volatile private var tvAnswer: Pair<PackageManager, Boolean>? = null
@@ -82,13 +87,24 @@ fun Modifier.tvFocusRing(shape: Shape = RoundedCornerShape(12.dp), color: Color?
     var focused by remember { mutableStateOf(false) }
     tvReturnsHere()
         .onFocusChanged { focused = it.isFocused }
+        .then(TvRinged)
         .then(if (focused) Modifier.tvRing(shape, color ?: MaterialTheme.colorScheme.primary) else Modifier)
 }
 
-/** The ring itself, with a line of the opposite tone inside it: it shows on a chosen button filled with its own colour too. */
+/**
+ * The ring for a control whose click is on something else than what's seen (a bigger touch target, a Material surface): goes
+ * on what's seen, with the click's [source].
+ */
+fun Modifier.tvFocusRingOf(source: InteractionSource, shape: Shape, color: Color? = null): Modifier = composed {
+    if (!isTv()) return@composed this
+    val focused by source.collectIsFocusedAsState()
+    if (focused) tvRing(shape, color ?: MaterialTheme.colorScheme.primary) else this
+}
+
+/** The ring itself, with a line of the opposite tone inside it ([tvRingInner]). */
 internal fun Modifier.tvRing(shape: Shape, color: Color): Modifier = this
-    .border(3.dp, color, shape)
-    .border(5.dp, if (color.luminance() > 0.4f) Color.Black.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.8f), shape)
+    .border(TvRingWidth, color, shape)
+    .border(TvRingWidth + TvRingInnerWidth, tvRingInner(color), shape)
 
 /**
  * Back on a TV returns the highlight to what was opened, not to the top of the page. The page's saved state keeps which
@@ -116,18 +132,30 @@ internal fun Modifier.tvReturnsHere(): Modifier = composed {
  * A row that is one target with buttons inside it (a song and its Download and menu): on a TV, right goes from the row to
  * its first button, and left from there back to the row. The arrows look for targets beside the one they're on, never
  * inside it, so those buttons couldn't be reached. Install before the row's own click.
+ *
+ * [onInnerOk] is for a text field with one button in it (its X): the field takes every OK inside it to bring up the
+ * keyboard, so OK on that button is caught out here, and does this; the field then has the highlight, as the X goes.
  */
-fun Modifier.tvInnerButtons(): Modifier = composed {
+fun Modifier.tvInnerButtons(onInnerOk: (() -> Unit)? = null): Modifier = composed {
     if (!isTv()) return@composed this
     val manager = LocalFocusManager.current
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val back = if (ltr) FocusDirection.Left else FocusDirection.Right
     val row = remember { FocusRequester() }
     var onRow by remember { mutableStateOf(false) }
+    val innerOk by rememberUpdatedState(onInnerOk)
     focusRequester(row)
         .focusProperties { onExit = { if (!onRow && requestedFocusDirection == back) row.requestFocus() } }
         .onFocusChanged { onRow = it.isFocused }
         .onPreviewKeyEvent { event ->
+            val ok = innerOk
+            if (!onRow && ok != null && event.isOk) {
+                if (event.type == KeyEventType.KeyUp) {
+                    row.requestFocus()
+                    ok()
+                }
+                return@onPreviewKeyEvent true
+            }
             onRow && event.type == KeyEventType.KeyDown &&
                 event.key == (if (ltr) Key.DirectionRight else Key.DirectionLeft) &&
                 manager.moveFocus(FocusDirection.Enter)
@@ -173,6 +201,65 @@ fun Modifier.tvOverlay(): Modifier = composed {
         runCatching { inside.requestFocus(FocusDirection.Enter) }
     }
     focusRequester(inside).focusProperties { onExit = { cancelFocusChange() } }.focusGroup()
+}
+
+/**
+ * Something lying over a page that scrolls under it (a pinned Back button, the mini player): the arrow [towards] the page
+ * goes into it. The arrows look for a target that starts beyond the one they're on, and a page that reaches past both
+ * edges of the button over it never does, so the highlight was stuck there. With [pageFirst] the arrow always means the
+ * page; without, what lies over it can have more than one row, and its own next one comes first. [page] is on the page's
+ * scrolling part ([tvPage]).
+ */
+fun Modifier.tvOverPage(page: FocusRequester, towards: FocusDirection, pageFirst: Boolean = true): Modifier = composed {
+    if (!isTv()) return@composed this
+    val manager = LocalFocusManager.current
+    val arrow = if (towards == FocusDirection.Up) Key.DirectionUp else Key.DirectionDown
+    val go: (KeyEvent) -> Boolean = { event ->
+        event.type == KeyEventType.KeyDown && event.key == arrow &&
+            ((!pageFirst && manager.moveFocus(towards)) || runCatching { page.requestFocus(towards) }.getOrDefault(false))
+    }
+    if (pageFirst) onPreviewKeyEvent(go) else onKeyEvent(go)
+}
+
+/** The scrolling part of a page that something lies over, for [tvOverPage]. */
+fun Modifier.tvPage(page: FocusRequester): Modifier = composed { if (isTv()) focusRequester(page).focusGroup() else this }
+
+/**
+ * A row that can move by itself while it has the highlight (its switch puts it first in the list): on a TV the page goes
+ * along with it, as nothing else would bring it back on screen. [place] is where the row stands.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.tvFollow(place: Any): Modifier = composed {
+    if (!isTv()) return@composed this
+    val view = remember { BringIntoViewRequester() }
+    var here by remember { mutableStateOf(false) }
+    LaunchedEffect(place) {
+        // Moved once its new place is laid out.
+        repeat(2) { withFrameNanos { } }
+        if (here) view.bringIntoView()
+    }
+    bringIntoViewRequester(view).onFocusChanged { here = it.hasFocus }
+}
+
+/**
+ * Something that opens a page shown in this one's place (a sign-in page), not one of the NavHost's: on a TV, [back] true as
+ * this page shows again puts the highlight into it, and [onBack] says it's done.
+ */
+fun Modifier.tvPutBack(back: Boolean, onBack: () -> Unit): Modifier = composed {
+    if (!isTv()) return@composed this
+    val inside = remember { FocusRequester() }
+    var here by remember { mutableStateOf(false) }
+    val done by rememberUpdatedState(onBack)
+    LaunchedEffect(back) {
+        if (!back) return@LaunchedEffect
+        // Android puts the highlight somewhere of its own as the other page's web view goes, so more than once.
+        repeat(5) {
+            repeat(3) { withFrameNanos { } }
+            if (!here) runCatching { inside.requestFocus(FocusDirection.Enter) }
+        }
+        done()
+    }
+    focusRequester(inside).onFocusChanged { here = it.hasFocus }.focusGroup()
 }
 
 /** A click that only catches touches (a panel's own ground): no stop for a TV's remote. Install before that click. */

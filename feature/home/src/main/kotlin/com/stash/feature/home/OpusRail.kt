@@ -62,6 +62,7 @@ import com.stash.core.ui.components.DeleteMadePlaylistDialog
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.HomeRailCoverShape
 import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
 import com.stash.core.ui.theme.StashTheme
@@ -168,7 +169,7 @@ fun OpusRail(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TileMenu(tile: OpusTile, onOpen: () -> Unit, onPlay: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
-    StashModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+    StashModalBottomSheet(tvScrolls = true, onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
         Text(
             tile.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp),
@@ -188,6 +189,7 @@ private fun Tile(title: String, sub: String, onClick: () -> Unit, onLongPress: (
     val more = if (onLongPress != null) stringResource(R.string.home_card_more, title) else null
     Column(
         Modifier.width(HomeRailCardSize).clip(RoundedCornerShape(12.dp))
+            .tvFocusRing()
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClickLabel = more, onLongClick = onLongPress),
     ) {
         Box(Modifier.size(HomeRailCardSize).clip(HomeRailCoverShape)) { art() }

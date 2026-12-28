@@ -280,6 +280,7 @@ fun HistoryScreen(
         val sheetState = rememberModalBottomSheetState()
         val track = remember(row.track) { row.track.toDomain() }
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = { optionsFor = null },
             sheetState = sheetState,
             containerColor = StashTheme.extendedColors.elevatedSurface,

@@ -69,6 +69,7 @@ fun SessionLeaveHost(viewModel: SessionRoomViewModel = hiltViewModel()) {
 private fun LeaveSheet(station: Station, viewModel: SessionRoomViewModel) {
     val ground = StashTheme.extendedColors.elevatedSurface
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = viewModel::partingDone,
         containerColor = ground,
         properties = com.stash.core.ui.components.sheetBarsFollow(ground),

@@ -65,6 +65,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.mix.LastFmRecommendationState
 import com.stash.core.model.PlaylistType
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.components.CoverTile
@@ -464,7 +465,7 @@ private fun PlaylistSaveRow(
         )
         CoverTile(url = row.artUrl, modifier = Modifier.size(56.dp).alpha(if (inLibrary) 1f else 0.4f)
             .clickable(role = Role.Button, onClick = onOpen))
-        Column(Modifier.weight(1f).clickable(role = Role.Button, onClick = onOpen), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).tvFocusRing().clickable(role = Role.Button, onClick = onOpen), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = row.name,
                 style = MaterialTheme.typography.bodyLarge,

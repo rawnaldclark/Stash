@@ -36,6 +36,7 @@ import com.stash.core.common.constants.StashConstants
 import com.stash.core.ui.R
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.ambient.rememberLiveReducedMotion
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashMotion
 import com.stash.core.ui.theme.StashTheme
 
@@ -106,6 +107,7 @@ fun StreamingModeChip(
             .clip(CircleShape)
             .background(fillColor, CircleShape)
             .border(1.dp, hairline, CircleShape)
+            .tvFocusRing(CircleShape)
             .clickable(onClickLabel = change, role = Role.Button, onClick = onClick)
             // The mark is 24 dp: this padding makes Online a 40 dp circle (48 over a cover) and sets
             // Offline's start edge; the word brings its own gap and end padding.

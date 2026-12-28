@@ -952,9 +952,12 @@ private fun ToneRow(name: String, db: Double, enabled: Boolean, onChange: (Doubl
     }
 }
 
-/** A label's column, [dp] wide at the normal text size and wider with larger text, so the words in it don't break. */
+/**
+ * A label's column, [dp] wide at the normal text size and wider with larger text, so the words in it don't break. As much
+ * wider as a small text grows: Android lets large sizes grow less, and [dp] as a text size is a large one ("Trebl" at 1.3).
+ */
 @Composable
-private fun textWidth(dp: Int): Dp = with(LocalDensity.current) { dp.sp.toDp() }
+private fun textWidth(dp: Int): Dp = with(LocalDensity.current) { 12.sp.toDp() * (dp / 12f) }
 
 /** Bass's and Treble's track: grey, a tick at 0, filled from 0 to the value in the accent. */
 @Composable

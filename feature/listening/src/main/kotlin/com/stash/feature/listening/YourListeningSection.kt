@@ -79,6 +79,7 @@ import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.HomeRailCoverShape
 import com.stash.core.ui.components.motion.pressScale
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.listening.recap.RecapDoorCard
@@ -202,6 +203,7 @@ private fun SectionTitle(title: String, onClickLabel: String, onClick: () -> Uni
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRing()
             .clickable(onClickLabel = onClickLabel, onClick = onClick)
             .padding(horizontal = SidePadding, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

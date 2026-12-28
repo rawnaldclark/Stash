@@ -2608,6 +2608,7 @@ private fun SleepTimerSheet(
 ) {
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = extendedColors.elevatedSurface,

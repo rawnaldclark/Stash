@@ -38,7 +38,7 @@ fun ArtistAvatarCard(
     onClick: () -> Unit,
 ) {
     Column(
-        modifier = modifier.width(96.dp).clickable(onClick = onClick),
+        modifier = modifier.width(96.dp).tvFocusRing().clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         AsyncImage(

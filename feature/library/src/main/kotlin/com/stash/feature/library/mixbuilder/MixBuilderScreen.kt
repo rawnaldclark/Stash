@@ -96,6 +96,7 @@ import com.stash.core.data.mix.MixRecipeForm
 import com.stash.core.data.mix.v2.Seed
 import com.stash.core.ui.ambient.atmosphereBackground
 import com.stash.core.ui.components.StashSwitch
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
@@ -691,7 +692,7 @@ private fun SeedSearchBox(query: String, onQuery: (String) -> Unit, modifier: Mo
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
             colors = fieldColors(),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tvInnerButtons(onInnerOk = { onQuery("") }),
         )
     }
 }

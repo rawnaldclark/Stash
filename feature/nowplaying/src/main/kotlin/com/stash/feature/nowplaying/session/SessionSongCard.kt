@@ -66,6 +66,7 @@ internal fun SongCardSheet(
     val ground = StashTheme.extendedColors.elevatedSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = ground,

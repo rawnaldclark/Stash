@@ -64,6 +64,8 @@ import com.stash.core.model.community.Station
 import com.stash.core.ui.components.MinTouch
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.components.personColor
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingOf
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.community.CommunitySnackbar
 import com.stash.feature.community.CoverArt
@@ -204,6 +206,7 @@ private fun UpcomingRow(station: Station, onClick: () -> Unit) {
     androidx.compose.foundation.layout.Column(
         Modifier
             .fillMaxWidth()
+            .tvFocusRing()
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
@@ -231,6 +234,7 @@ private fun RecentRow(recap: SessionRecap, onClick: () -> Unit) {
     androidx.compose.foundation.layout.Column(
         Modifier
             .fillMaxWidth()
+            .tvFocusRing()
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
@@ -267,6 +271,7 @@ private fun GoLivePill(onAir: Boolean, onClick: () -> Unit) {
                 .background(ext.glassBackground)
                 .border(1.dp, ext.glassBorderBright, CircleShape)
                 .indication(interaction, ripple())
+                .tvFocusRingOf(interaction, CircleShape)
                 .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -287,7 +292,7 @@ private fun GoLivePill(onAir: Boolean, onClick: () -> Unit) {
 private fun YourStationFace(station: Station, onClick: () -> Unit) {
     val label = stringResource(R.string.sessions_your_station)
     Box(
-        Modifier.size(MinTouch).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        Modifier.size(MinTouch).clip(CircleShape).tvFocusRing(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(personColor(station.id)), contentAlignment = Alignment.Center) {
@@ -315,6 +320,7 @@ private fun SessionRow(session: LiveSession, rank: Int?, rankWidth: androidx.com
         Modifier
             .fillMaxWidth()
             .alpha(if (session.full) 0.6f else 1f)
+            .tvFocusRing()
             .clickable(enabled = !session.full, role = Role.Button, onClickLabel = stringResource(R.string.sessions_tune_in), onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -1241,6 +1241,7 @@ private fun LikedTab(
     selectedTrack?.let { track ->
         val sheetState = rememberModalBottomSheetState()
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = { selectedTrack = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -1392,7 +1393,7 @@ private fun GlassSearchBar(
                 focusedTextColor = MaterialTheme.colorScheme.onBackground,
                 unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tvInnerButtons(onInnerOk = { onQueryChange("") }),
         )
     }
 }
@@ -1578,6 +1579,7 @@ private fun PlaylistsGrid(
                             .fillMaxWidth()
                             .height(140.dp)
                             .clip(RoundedCornerShape(16.dp))
+                            .tvFocusRing(RoundedCornerShape(16.dp))
                             .combinedClickable(
                                 onClick = { onPlayPlaylist(playlist) },
                                 onLongClick = { selectedPlaylist = playlist },
@@ -1650,6 +1652,7 @@ private fun PlaylistsGrid(
                     GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tvFocusRing(RoundedCornerShape(16.dp))
                             .combinedClickable(
                                 onClick = { onPlayPlaylist(playlist) },
                                 onLongClick = { selectedPlaylist = playlist },
@@ -1710,6 +1713,7 @@ private fun PlaylistsGrid(
     selectedPlaylist?.let { playlist ->
         val sheetState = rememberModalBottomSheetState()
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = { selectedPlaylist = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -2184,6 +2188,7 @@ private fun TracksTab(
     selectedTrack?.let { track ->
         val sheetState = rememberModalBottomSheetState()
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = { selectedTrack = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -2374,6 +2379,7 @@ private fun ArtistsGrid(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp)
+                        .tvFocusRing()
                         .combinedClickable(
                             onClick = { onPlayArtist(artist.name) },
                             onLongClick = { selectedArtist = artist },
@@ -2453,6 +2459,7 @@ private fun ArtistsGrid(
     selectedArtist?.let { artist ->
         val sheetState = rememberModalBottomSheetState()
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = { selectedArtist = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -2675,6 +2682,7 @@ private fun AlbumsGrid(
     selectedAlbum?.let { album ->
         val sheetState = rememberModalBottomSheetState()
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = { selectedAlbum = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -3181,6 +3189,7 @@ private fun MadePlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClic
             .fillMaxWidth()
             .height(140.dp)
             .clip(RoundedCornerShape(16.dp))
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         MadePlaylistCover(playlist.artTileUrls, Modifier.fillMaxSize(), record = 72.dp, lift = 20.dp)

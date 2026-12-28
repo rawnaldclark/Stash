@@ -211,6 +211,7 @@ private fun MiniRemote(card: RemoteCard, onOpen: () -> Unit, onPlayPause: () -> 
 private fun RemoteSheet(card: RemoteCard, viewModel: RemoteViewModel, onDismiss: () -> Unit) {
     val extended = StashTheme.extendedColors
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = extended.elevatedSurface,

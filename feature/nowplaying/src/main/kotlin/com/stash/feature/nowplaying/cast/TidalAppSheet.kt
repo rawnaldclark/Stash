@@ -26,6 +26,7 @@ import com.stash.feature.nowplaying.R
 internal fun TidalAppSheet(onStop: () -> Unit, onDismiss: () -> Unit) {
     val ground = com.stash.core.ui.theme.StashTheme.extendedColors.elevatedSurface
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = ground,

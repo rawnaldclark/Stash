@@ -90,6 +90,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.stash.core.ui.theme.TvHighlight
 
 /** The crossfade from one page to the next. */
 private const val PAGE_FADE_MS = 2_200L
@@ -457,7 +458,7 @@ internal fun FullArtTheme(on: Boolean, content: @Composable () -> Unit) {
         LocalIsDarkTheme provides (on || LocalIsDarkTheme.current),
         LocalStashColors provides (if (on) StashExtendedColorsDark else LocalStashColors.current),
     ) {
-        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) { TvHighlight(content) }
     }
 }
 

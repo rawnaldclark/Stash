@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 /**
  * A ModalBottomSheet's window properties with its status and navigation bars following the sheet's
@@ -83,6 +85,9 @@ fun SheetNavigationBarUnscrimmed() {
  * status bar) has no height it can rest at: dragged up it jumps between two places (#1034, a realme GT 6T; any phone at the
  * wrong font or display size). Here the room for the status bar is outside the sheet, always, so its height is its content's.
  * Every sheet in the app is this one ([SheetsAreStashSheetsTest]).
+ *
+ * [tvScrolls]: a TV's screen is lower than a phone's (540 dp), and what a menu can't show there, a remote can't reach. True
+ * for a sheet with no scrolling of its own; one that has some would be measured without end inside this.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,6 +102,7 @@ fun StashModalBottomSheet(
     contentColor: Color = contentColorFor(containerColor),
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
+    tvScrolls: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val isTv = isTv()
@@ -124,8 +130,15 @@ fun StashModalBottomSheet(
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
         properties = properties,
         content = {
-            // No drag handle for a remote; the room it takes above the title stays.
-            if (isTv && dragHandle != null) Column(Modifier.padding(top = 20.dp)) { content() } else content()
+            if (isTv && (tvScrolls || dragHandle != null)) {
+                Column(
+                    (if (tvScrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                        // No drag handle for a remote; the room it takes above the title stays.
+                        .padding(top = if (dragHandle != null) 20.dp else 0.dp),
+                ) { content() }
+            } else {
+                content()
+            }
         },
     )
 }

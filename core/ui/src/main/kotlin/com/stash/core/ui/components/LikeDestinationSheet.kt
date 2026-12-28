@@ -45,6 +45,7 @@ fun LikeDestinationSheet(
     var ytChecked by remember { mutableStateOf(state.ytChecked) }
 
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {

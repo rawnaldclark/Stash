@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.ui.components.AlbumSquareCard
 import com.stash.core.ui.components.VerticalScrollbar
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.data.ytmusic.model.AlbumSource
 import com.stash.data.ytmusic.model.AlbumSummary
 import com.stash.data.ytmusic.model.PlaylistSummary
@@ -100,7 +101,8 @@ fun PlaylistBrowseScreen(
                 onValueChange = viewModel::onQueryChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .tvInnerButtons(onInnerOk = { viewModel.onQueryChange("") }),
                 placeholder = { Text(stringResource(R.string.home_search_qobuz_playlists_placeholder)) },
                 singleLine = true,
                 leadingIcon = {

@@ -253,6 +253,7 @@ private fun ArtistRow(rank: Int, a: RecordMixesTabViewModel.ArtistCard, onOpen: 
             .fillMaxWidth()
             // At least 56 dp, taller when a large font needs it: a fixed height cut the name and its hours
             .heightIn(min = 56.dp)
+            .tvFocusRing()
             .clickable(onClick = if (a.mixId != null) onOpen else onPlay)
             .semantics {
                 contentDescription = label

@@ -59,7 +59,8 @@ fun SearchFilterBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
-            .focusRequester(focusRequester),
+            .focusRequester(focusRequester)
+            .tvInnerButtons(onInnerOk = onClear),
         placeholder = {
             Text(
                 text = placeholder,

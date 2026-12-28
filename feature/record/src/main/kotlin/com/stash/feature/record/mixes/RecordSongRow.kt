@@ -261,6 +261,7 @@ internal fun RecordSongMenu(open: MenuSong?, actions: RecordSongActions, onDismi
     val musicPages = LocalMusicPages.current
     if (open != null) {
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = onDismiss,
             sheetState = rememberModalBottomSheetState(),
             containerColor = StashTheme.extendedColors.elevatedSurface,

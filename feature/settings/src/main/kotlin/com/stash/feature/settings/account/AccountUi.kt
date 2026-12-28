@@ -108,6 +108,7 @@ import com.stash.core.ui.ambient.roles
 import com.stash.core.ui.theme.StashShapes
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.theme.StashTypography
+import com.stash.core.ui.theme.TvHighlight
 import com.stash.core.ui.util.ArtSizeInterceptor
 import com.stash.feature.settings.R
 import kotlin.math.PI
@@ -152,7 +153,7 @@ internal fun AccountGround(content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(LocalStashColors provides StashExtendedColorsDark, LocalIsDarkTheme provides true) {
         MaterialTheme(colorScheme = StashDarkColorScheme, typography = StashTypography, shapes = StashShapes) {
-            Box(Modifier.fillMaxSize().background(StashBackground)) { content() }
+            Box(Modifier.fillMaxSize().background(StashBackground)) { TvHighlight(content) }
         }
     }
 }
@@ -162,7 +163,7 @@ internal fun AccountGround(content: @Composable () -> Unit) {
 internal fun AccountGroundInline(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalStashColors provides StashExtendedColorsDark, LocalIsDarkTheme provides true) {
         MaterialTheme(colorScheme = StashDarkColorScheme, typography = StashTypography, shapes = StashShapes) {
-            Box(Modifier.background(StashBackground)) { content() }
+            Box(Modifier.background(StashBackground)) { TvHighlight(content) }
         }
     }
 }

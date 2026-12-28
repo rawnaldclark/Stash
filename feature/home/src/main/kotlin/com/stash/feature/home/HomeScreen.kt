@@ -868,6 +868,7 @@ fun HomeScreen(
             val isStashMix = uiState.yourMixes.any { it.id == id }
             val isCustom = id in uiState.customMixPlaylistIds
             StashModalBottomSheet(
+                tvScrolls = true,
                 onDismissRequest = { actionSheetMixId = null },
                 sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -977,6 +978,7 @@ fun HomeScreen(
         if (pinned != null) {
             val sheetState = rememberModalBottomSheetState()
             StashModalBottomSheet(
+                tvScrolls = true,
                 onDismissRequest = { pinnedSheetPlaylistId = null },
                 sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -1044,6 +1046,7 @@ fun HomeScreen(
         if (hero != null) {
             val sheetState = rememberModalBottomSheetState()
             StashModalBottomSheet(
+                tvScrolls = true,
                 onDismissRequest = { heroActionSheet = false },
                 sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,

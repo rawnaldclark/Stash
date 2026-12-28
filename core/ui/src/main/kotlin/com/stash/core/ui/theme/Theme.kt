@@ -4,7 +4,6 @@ import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.darkColorScheme
@@ -20,7 +19,6 @@ import androidx.core.view.WindowCompat
 import com.stash.core.ui.ambient.Ground
 import com.stash.core.ui.ambient.brandRoles
 import com.stash.core.ui.ambient.withAlbumAccent
-import com.stash.core.ui.components.isTv
 
 // ── Color schemes ────────────────────────────────────────────────────────
 //
@@ -169,14 +167,7 @@ fun StashTheme(
             colorScheme = colorScheme,
             typography = StashTypography,
             shapes = StashShapes,
-        ) {
-            // A remote needs to show where it is: Material tints a focused button by 10 %, lost from across a room.
-            if (isTv()) {
-                CompositionLocalProvider(LocalRippleConfiguration provides TvRippleConfiguration, content = content)
-            } else {
-                content()
-            }
-        }
+        ) { TvHighlight(content) }
     }
 }
 

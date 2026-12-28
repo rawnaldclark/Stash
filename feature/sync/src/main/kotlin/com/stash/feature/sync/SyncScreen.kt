@@ -365,6 +365,7 @@ fun SyncScreen(
 
     if (showSchedule) {
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = { showSchedule = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = StashTheme.extendedColors.elevatedSurface,
@@ -592,6 +593,7 @@ private fun SyncCircleButton(onClick: () -> Unit) {
             .height(50.dp)
             .clip(RoundedCornerShape(25.dp))
             .background(StashTheme.extendedColors.glassBackgroundHover)
+            .tvFocusRing(RoundedCornerShape(25.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -707,6 +709,7 @@ private fun PlaySomethingNew(name: String, onClick: () -> Unit) {
             .height(50.dp)
             .clip(RoundedCornerShape(25.dp))
             .background(StashTheme.extendedColors.glassBackgroundHover)
+            .tvFocusRing(RoundedCornerShape(25.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -761,6 +764,7 @@ private fun OnThisPhoneHero(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
+                        .tvFocusRing(RoundedCornerShape(10.dp))
                         .clickable { onOpenPlaylist(row.id) }
                         .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -976,6 +980,7 @@ private fun AddAccountTile(missingSpotify: Boolean, onClick: () -> Unit, modifie
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .border(1.dp, StashTheme.extendedColors.glassBorder, RoundedCornerShape(18.dp))
+            .tvFocusRing(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -999,6 +1004,7 @@ internal fun DownloadManagementCard(onClick: () -> Unit) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = extendedColors.glassBackground,
@@ -1121,6 +1127,7 @@ internal fun LibraryMaintenanceCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvFocusRing(RoundedCornerShape(16.dp))
                 .clickable(onClick = onNavigateToBlockedSongs)
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,

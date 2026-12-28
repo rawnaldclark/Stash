@@ -160,6 +160,7 @@ private fun SupporterClaimSheet(
     LaunchedEffect(ui.step) { code = "" }
 
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
