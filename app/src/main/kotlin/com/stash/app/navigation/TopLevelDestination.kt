@@ -65,6 +65,8 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
 @Serializable data object SettingsAppearanceRoute
 @Serializable data object SettingsHomeLayoutRoute
 @Serializable data object SettingsAboutRoute
+/** Settings › Audio & Quality › Output › Bluetooth codec. */
+@Serializable data object SettingsBluetoothCodecRoute
 @Serializable data class MixBuilderRoute(val recipeId: Long? = null)
 /** Playlists from Opus. With [playlistId], a saved one is opened to be changed; 0 starts a new one. */
 @Serializable data class MadeForYouRoute(val playlistId: Long = 0)

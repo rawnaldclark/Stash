@@ -35,13 +35,14 @@ private enum class QualitySheet { WIFI, CELLULAR, DOWNLOAD_MODE, FLAC_TIER, YOUT
  *    Data saver, Prefer Tidal AAC.
  *  - Downloads: the format, and only the switches that format uses, and whether missing tags
  *    are filled in from Apple's catalogue.
- *  - Output: Hi-Res output, Tuning and the Equalizer.
+ *  - Output: Hi-Res output, Bluetooth codec, Tuning and the Equalizer.
  *
  * Every control calls the same [SettingsViewModel] method as before.
  */
 @Composable
 fun SettingsAudioQualityScreen(
     onBack: () -> Unit,
+    onNavigateToBluetoothCodec: () -> Unit = {},
     onNavigateToEqualizer: () -> Unit,
     onNavigateToLosslessSources: () -> Unit,
     onNavigateToTidalApp: () -> Unit,
@@ -254,6 +255,7 @@ fun SettingsAudioQualityScreen(
         SettingsGroupCard(
             rows = listOf(
                 { HiResOutputRow() },
+                { BluetoothCodecRow(onClick = onNavigateToBluetoothCodec) },
                 { TuningRow() },
                 {
                     // Opens the Sound sheet over this screen.
