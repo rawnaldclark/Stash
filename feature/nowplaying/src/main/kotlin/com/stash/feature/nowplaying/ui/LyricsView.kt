@@ -364,7 +364,6 @@ internal class LyricsRemote(
     var inside by mutableStateOf(false)
         private set
     var lastKeyAt by mutableLongStateOf(0L)
-        private set
 
     fun keyPressed() {
         lastKeyAt = System.currentTimeMillis()

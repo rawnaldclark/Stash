@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.view.KeyEvent
 import android.view.View
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -124,7 +125,7 @@ class TvRemoteFocusTest {
         rule.onNodeWithTag(on).assertIsFocused()
     }
 
-    private fun press(vararg keys: Key) = rule.onRoot().performKeyInput { keys.forEach { pressKey(it) } }
+    private fun press(keys: List<Key>) = rule.onRoot().performKeyInput { keys.forEach { pressKey(it) } }
 
     private var played = 0
     private var held = 0
@@ -146,13 +147,13 @@ class TvRemoteFocusTest {
     @Test fun `right goes into a song's buttons and left comes back out`() {
         onTv()
         start(on = "song") { SongRow() }
-        press(Key.DirectionRight)
+        press(listOf(Key.DirectionRight))
         rule.onNodeWithTag("download").assertIsFocused()
-        press(Key.DirectionRight)
+        press(listOf(Key.DirectionRight))
         rule.onNodeWithTag("menu").assertIsFocused()
-        press(Key.DirectionLeft)
+        press(listOf(Key.DirectionLeft))
         rule.onNodeWithTag("download").assertIsFocused()
-        press(Key.DirectionLeft)
+        press(listOf(Key.DirectionLeft))
         rule.onNodeWithTag("song").assertIsFocused()
     }
 
@@ -164,7 +165,7 @@ class TvRemoteFocusTest {
                 Button(onClick = {}, modifier = Modifier.testTag("next")) { Text("Next") }
             }
         }
-        press(Key.DirectionRight, Key.DirectionDown)
+        press(listOf(Key.DirectionRight, Key.DirectionDown))
         rule.onNodeWithTag("next").assertIsFocused()
     }
 
@@ -178,7 +179,7 @@ class TvRemoteFocusTest {
         }
         rule.onNodeWithTag("song").assertIsFocused()
         assertEquals(listOf(1, 0, 0), listOf(held, played, downloaded))
-        press(Key.DirectionCenter)
+        press(listOf(Key.DirectionCenter))
         assertEquals("a short press still plays", 1, played)
     }
 
@@ -198,7 +199,7 @@ class TvRemoteFocusTest {
         rule.runOnIdle { window.isWindowFocused = true }
         rule.onRoot().performKeyInput { keyUp(Key.DirectionCenter) }
         assertEquals(listOf(1, 0, 0), listOf(held, played, downloaded))
-        press(Key.DirectionCenter)
+        press(listOf(Key.DirectionCenter))
         rule.onNodeWithTag("song").assertIsFocused()
         assertEquals(1, played)
     }
@@ -247,10 +248,10 @@ class TvRemoteFocusTest {
                 Button(onClick = {}, modifier = Modifier.testTag("next")) { Text("Next") }
             }
         }
-        press(Key.DirectionCenter, Key.DirectionDown, Key.DirectionDown, Key.DirectionUp)
+        press(listOf(Key.DirectionCenter, Key.DirectionDown, Key.DirectionDown, Key.DirectionUp))
         rule.onNodeWithTag("handle").assertIsFocused()
         assertEquals(listOf(1, 1, -1), moves)
-        press(Key.DirectionCenter, Key.DirectionDown)
+        press(listOf(Key.DirectionCenter, Key.DirectionDown))
         rule.onNodeWithTag("next").assertIsFocused()
         assertEquals(3, moves.size)
     }
@@ -265,13 +266,39 @@ class TvRemoteFocusTest {
                 Button(onClick = {}, modifier = Modifier.testTag("next")) { Text("Next") }
             }
         }
-        press(Key.DirectionRight, Key.DirectionRight, Key.DirectionLeft)
+        press(listOf(Key.DirectionRight, Key.DirectionRight, Key.DirectionLeft))
         rule.onNodeWithTag("bar").assertIsFocused()
         assertEquals(listOf(1, 1, -1), steps)
         assertEquals(3, sent)
-        press(Key.DirectionDown)
+        press(listOf(Key.DirectionDown))
         rule.onNodeWithTag("next").assertIsFocused()
         assertEquals(3, sent)
+    }
+
+    @Test fun `a panel over the page takes the highlight and keeps it`() {
+        onTv()
+        var open by mutableStateOf(false)
+        start(on = "page") {
+            Column {
+                Button(onClick = {}, modifier = Modifier.testTag("page")) { Text("Page") }
+                if (open) {
+                    Box(Modifier.tvOverlay()) {
+                        // The panel's own ground catches touches; it's no stop for the remote.
+                        Column(Modifier.testTag("ground").tvSkipped().clickable { }) {
+                            Button(onClick = {}, modifier = Modifier.testTag("one")) { Text("One") }
+                            Button(onClick = {}, modifier = Modifier.testTag("two")) { Text("Two") }
+                        }
+                    }
+                }
+            }
+        }
+        rule.runOnIdle { open = true }
+        rule.waitForIdle()
+        rule.onNodeWithTag("one").assertIsFocused()
+        press(listOf(Key.DirectionUp))
+        rule.onNodeWithTag("one").assertIsFocused()
+        press(listOf(Key.DirectionDown, Key.DirectionDown))
+        rule.onNodeWithTag("two").assertIsFocused()
     }
 
     /** A page's lifecycle, moved by hand as the NavHost moves it. */
@@ -300,7 +327,7 @@ class TvRemoteFocusTest {
                 }
             }
         }
-        press(Key.DirectionDown)
+        press(listOf(Key.DirectionDown))
         rule.onNodeWithTag("second").assertIsFocused()
         rule.runOnIdle {
             page.to(Lifecycle.State.STARTED)

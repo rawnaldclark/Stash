@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -131,6 +132,23 @@ fun Modifier.tvInnerButtons(): Modifier = composed {
                 manager.moveFocus(FocusDirection.Enter)
         }
 }
+
+/**
+ * Something drawn over the page that isn't a window of its own: on a TV the highlight goes into it as it opens and stays in
+ * it, or the remote would walk the page underneath. Its own click catcher, if it has one, wants [tvSkipped].
+ */
+fun Modifier.tvOverlay(): Modifier = composed {
+    if (!isTv()) return@composed this
+    val inside = remember { FocusRequester() }
+    LaunchedEffect(inside) {
+        repeat(2) { withFrameNanos { } }
+        runCatching { inside.requestFocus(FocusDirection.Enter) }
+    }
+    focusRequester(inside).focusProperties { onExit = { cancelFocusChange() } }.focusGroup()
+}
+
+/** A click that only catches touches (a panel's own ground): no stop for a TV's remote. Install before that click. */
+fun Modifier.tvSkipped(): Modifier = composed { if (isTv()) focusProperties { canFocus = false } else this }
 
 private val KeyEvent.isOk: Boolean get() = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
 

@@ -1,5 +1,7 @@
 package com.stash.feature.library
 
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import android.net.Uri
 import kotlin.math.absoluteValue
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -2598,6 +2600,8 @@ private fun AlbumsGrid(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
+                        .tvInnerButtons()
+                        .tvFocusRing()
                         .combinedClickable(
                             onClick = { onOpenAlbum(album) },
                             onLongClick = { selectedAlbum = album },
@@ -2618,6 +2622,7 @@ private fun AlbumsGrid(
                                 .padding(8.dp)
                                 .size(32.dp)
                                 .clip(CircleShape)
+                                .tvFocusRing(CircleShape)
                                 .clickable { onPlayAlbum(album) },
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                             shape = CircleShape,

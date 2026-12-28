@@ -74,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -415,7 +416,8 @@ fun StashScaffold(
     ) {
     // The bottom chrome's height (Scaffold's bottom padding), for the snackbar's place.
     var bottomChromeHeight by remember { mutableStateOf(0.dp) }
-    Box(Modifier.fillMaxSize().tvOkKeys()) {
+    var anyFocus by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().tvOkKeys().then(if (isTv) Modifier.onFocusChanged { anyFocus = it.hasFocus } else Modifier)) {
     val pageFocus = remember { FocusRequester() }
     val tvContentFocus = remember { FocusRequester() }
     var pageHasFocus by remember { mutableStateOf(false) }
@@ -439,6 +441,17 @@ fun StashScaffold(
             delay(TV_ENTER_EVERY_MS)
         }
         lastTvEntry = tvEntry
+    }
+    // What had the highlight is gone (its row removed, an overlay closed): back into the page, or the next arrow would
+    // start from the top of the side list. A sign-in page's own web view holds it as a view, and keeps it.
+    val pageView = LocalView.current
+    val entered = tvEntry != null && lastTvEntry == tvEntry
+    LaunchedEffect(isTv, anyFocus, playerClosed, entered) {
+        if (!isTv || anyFocus || !playerClosed || !entered) return@LaunchedEffect
+        delay(TV_ENTER_EVERY_MS)
+        if (pageView.findFocus().let { it == null || it === pageView }) {
+            runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }
+        }
     }
     val pageBoundary = if (isTv) {
         var returning by remember { mutableStateOf(false) }

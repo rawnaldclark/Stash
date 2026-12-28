@@ -1,5 +1,7 @@
 package com.stash.feature.record.mixes
 
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -353,6 +355,8 @@ private fun MixCard(c: RecordMixesTabViewModel.Card, modifier: Modifier, onOpen:
         modifier
             .clip(shape)
             .background(hueBrush(c.card.hue))
+            .tvInnerButtons()
+            .tvFocusRing(shape)
             .clickable(onClick = onOpen)
             .semantics {
                 contentDescription = open

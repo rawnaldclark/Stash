@@ -145,6 +145,8 @@ import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvOverlay
+import com.stash.core.ui.components.tvSkipped
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.icons.BotMood
@@ -597,11 +599,11 @@ private fun Stepper(icon: ImageVector, label: String, onStep: () -> Unit) {
 
 @Composable
 private fun Picker(state: MadeForYouUiState, vm: MadeForYouViewModel) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close", onClick = vm::closePicker))
-    Box(Modifier.fillMaxSize().statusBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).tvSkipped().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close", onClick = vm::closePicker))
+    Box(Modifier.fillMaxSize().statusBarsPadding().imePadding().tvOverlay(), contentAlignment = Alignment.BottomCenter) {
         Column(
             Modifier.fillMaxWidth().fillMaxHeight(0.86f).clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(Sheet)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }.navigationBarsPadding(),
+                .tvSkipped().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }.navigationBarsPadding(),
         ) {
             Box(Modifier.padding(top = 10.dp, bottom = 14.dp).align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp).clip(CircleShape).background(paper(0.3f)))
             Row(
