@@ -40,7 +40,7 @@ sealed interface OtherCovers {
 enum class EditProblem { PHOTO, COVER, SAVE }
 
 /** What the app says once the sheet has closed. */
-enum class EditSaid { SAVED, IN_FILE, FILE_LATER, FILE_FAILED, NOT_IN_LIBRARY, ORIGINAL_BACK, ORIGINAL_FILE_LATER, ORIGINAL_FILE_FAILED }
+enum class EditSaid { SAVED, IN_FILE, FILE_LATER, FILE_FAILED, NOT_SAVED, NOT_IN_LIBRARY, ORIGINAL_BACK, ORIGINAL_FILE_LATER, ORIGINAL_FILE_FAILED }
 
 /** Edit details as it stands. */
 data class EditForm(
@@ -53,11 +53,15 @@ data class EditForm(
     val others: OtherCovers = OtherCovers.NotAsked,
     val problem: EditProblem? = null,
     val saving: Boolean = false,
+    /** The sheet was put away with [changed] things on it, or while it saves: see [EditSongViewModel.leave]. */
+    val away: Boolean = false,
 ) {
+    /** Something on the sheet differs from the song, so closing it would lose that. */
+    val changed: Boolean
+        get() = cover != NewCover.Same || title.differs(song.track.title) || artist.differs(song.track.artist) || album.differs(song.track.album)
+
     val canSave: Boolean
-        get() = !saving && title.isNotBlank() && artist.isNotBlank() && (
-            cover != NewCover.Same || title.trim() != song.track.title || artist.trim() != song.track.artist || album.trim() != song.track.album
-            )
+        get() = !saving && title.isNotBlank() && artist.isNotBlank() && changed
 
     /** The picture on the sheet, for Coil. */
     val picture: Any?
@@ -66,6 +70,9 @@ data class EditForm(
             is NewCover.Photo -> cover.file
             is NewCover.Found -> cover.url
         }
+
+    /** Spaces around it don't count: neither typed ones nor the ones a song's own title came with. */
+    private fun String.differs(from: String) = this != from && trim() != from
 }
 
 /** Edit details, one for the app: [open] from any song's menu ([com.stash.core.ui.components.LocalEditSong]). */
@@ -88,9 +95,24 @@ class EditSongViewModel @Inject constructor(
     fun open(track: Track) {
         viewModelScope.launch {
             val song = editor.details(track)
-            if (song == null) _said.send(EditSaid.NOT_IN_LIBRARY) else _form.value = EditForm(song)
+            if (song == null) return@launch _said.send(EditSaid.NOT_IN_LIBRARY)
+            looking?.cancel() // For the song before, whose sheet may still be saving out of sight.
+            _form.value = EditForm(song)
         }
     }
+
+    /**
+     * The sheet was dragged down, or left with Back or a tap beside it. What was typed isn't lost by that: with a change on it the
+     * sheet is only put away, for the listener to say whether to [stay] or [close]. While it saves it stays out of sight, and comes
+     * back only if that fails.
+     */
+    fun leave() {
+        val form = _form.value ?: return
+        if (form.changed || form.saving) change { it.copy(away = true) } else close()
+    }
+
+    /** Back to the sheet, as it was left. */
+    fun stay() = change { it.copy(away = false) }
 
     fun close() {
         looking?.cancel()
@@ -152,14 +174,14 @@ class EditSongViewModel @Inject constructor(
                 null
             }
             when (result) {
-                null -> return@launch change { it.copy(saving = false, problem = EditProblem.SAVE) }
-                EditResult.COVER_FAILED -> return@launch change { it.copy(saving = false, problem = EditProblem.COVER) }
+                null -> return@launch comeBack(id, EditProblem.SAVE)
+                EditResult.COVER_FAILED -> return@launch comeBack(id, EditProblem.COVER)
                 EditResult.GONE -> {
-                    close()
+                    if (saves(id)) close()
                     _said.send(EditSaid.NOT_IN_LIBRARY)
                     return@launch
                 }
-                EditResult.SAVED, EditResult.FILE_NEXT -> close()
+                EditResult.SAVED, EditResult.FILE_NEXT -> if (saves(id)) close()
             }
             val chosen = editor.chosen(id)
             // Put back, but the file that may be playing says otherwise until it is written.
@@ -176,6 +198,13 @@ class EditSongViewModel @Inject constructor(
             )
         }
     }
+
+    /** The sheet, in sight or put away, is still the one saving [id]: another song's can be opened meanwhile. */
+    private fun saves(id: Long) = _form.value?.let { it.saving && it.song.track.id == id } == true
+
+    /** Nothing was changed: the sheet comes back with the reason, or, with another song's open by now, the app says so. */
+    private suspend fun comeBack(id: Long, problem: EditProblem) =
+        if (saves(id)) change { it.copy(saving = false, away = false, problem = problem) } else _said.send(EditSaid.NOT_SAVED)
 
     private fun change(to: (EditForm) -> EditForm) = _form.update { it?.let(to) }
 }

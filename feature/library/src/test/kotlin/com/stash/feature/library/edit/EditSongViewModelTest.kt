@@ -72,6 +72,80 @@ class EditSongViewModelTest {
         assertThat(viewModel.form.value).isNull()
     }
 
+    @Test fun `a sheet with nothing changed just closes`() = runTest(dispatcher) {
+        opened()
+        viewModel.title("Paper Lanterns (Official Video) ")
+        viewModel.changeFile(false)
+        viewModel.leave()
+        assertThat(viewModel.form.value).isNull()
+        // Nor does a title that came with spaces around it count as changed.
+        val spaced = song.copy(id = 8, title = " Paper Lanterns")
+        coEvery { editor.details(spaced) } returns SongEditor.Details(spaced, edited = false, hasFile = true)
+        viewModel.open(spaced)
+        assertThat(viewModel.form.value!!.canSave).isFalse()
+        viewModel.leave()
+        assertThat(viewModel.form.value).isNull()
+        viewModel.leave() // Material can say it twice.
+    }
+
+    @Test fun `what was typed is kept until the listener says to discard it`() = runTest(dispatcher) {
+        opened()
+        // Changed, though it can't be saved like this.
+        viewModel.title("")
+        viewModel.leave()
+        assertThat(viewModel.form.value!!.away).isTrue()
+        viewModel.stay()
+        assertThat(viewModel.form.value!!.away).isFalse()
+        viewModel.title("Paper Lanterns")
+        viewModel.leave()
+        viewModel.stay()
+        assertThat(viewModel.form.value!!.title).isEqualTo("Paper Lanterns")
+        viewModel.leave()
+        viewModel.close()
+        assertThat(viewModel.form.value).isNull()
+        coVerify(exactly = 0) { editor.save(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test fun `a sheet left while it saves comes back only if that fails`() = runTest(dispatcher) {
+        opened()
+        var result = CompletableDeferred<EditResult>()
+        coEvery { editor.save(any(), any(), any(), any(), any(), any()) } coAnswers { result.await() }
+        viewModel.title("Paper Lanterns")
+        viewModel.save()
+        viewModel.leave()
+        assertThat(viewModel.form.value!!.away).isTrue()
+        result.complete(EditResult.COVER_FAILED)
+        assertThat(viewModel.form.value!!.away).isFalse()
+        assertThat(viewModel.form.value!!.problem).isEqualTo(EditProblem.COVER)
+        assertThat(viewModel.form.value!!.title).isEqualTo("Paper Lanterns")
+
+        result = CompletableDeferred()
+        viewModel.save()
+        viewModel.leave()
+        result.complete(EditResult.SAVED)
+        assertThat(viewModel.form.value).isNull()
+        assertThat(said).containsExactly(EditSaid.SAVED)
+    }
+
+    @Test fun `a save out of sight leaves the next song's sheet alone`() = runTest(dispatcher) {
+        opened()
+        val next = Track(id = 8, title = "Night Market", artist = "Mira Okafor", isDownloaded = true)
+        coEvery { editor.details(next) } returns SongEditor.Details(next, edited = false, hasFile = true)
+        for (end in listOf(EditResult.SAVED, EditResult.COVER_FAILED)) {
+            val result = CompletableDeferred<EditResult>()
+            coEvery { editor.save(7, any(), any(), any(), any(), any()) } coAnswers { result.await() }
+            viewModel.open(song)
+            viewModel.title("Paper Lanterns")
+            viewModel.save()
+            viewModel.leave()
+            viewModel.open(next)
+            viewModel.album("Lanterns")
+            result.complete(end)
+            assertThat(viewModel.form.value).isEqualTo(EditForm(SongEditor.Details(next, edited = false, hasFile = true), album = "Lanterns"))
+        }
+        assertThat(said).containsExactly(EditSaid.SAVED, EditSaid.NOT_SAVED).inOrder()
+    }
+
     @Test fun `the library shows the change and the sheet closes before the file is written`() = runTest(dispatcher) {
         opened()
         val file = CompletableDeferred<Written>()
