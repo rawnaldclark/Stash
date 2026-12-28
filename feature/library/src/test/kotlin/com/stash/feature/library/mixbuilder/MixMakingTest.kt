@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -112,6 +113,146 @@ class MixMakingTest {
         assertThat(madeWords(mix.copy(songs = three, length = 15))).isEqualTo("3 of 15 songs in")
     }
 
+    @Test fun `a mix as long as it was asked to be says so at once, although the search goes on for minutes`() = runTest {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        val making = making()
+        making.follow(mix)
+        advanceUntilIdle()
+        assertThat(madeWords(making.made.value!!)).isEqualTo("2 of 4 songs in")
+
+        songs.value = listOf(song(3), song(4), song(1), song(2))
+        advanceUntilIdle()
+        val made = making.made.value!!
+        assertThat(made.done).isFalse() // its search still runs
+        assertThat(madeWords(made)).isEqualTo("4 songs · 2 new to you · refreshes on its own")
+        // While it plays, too: no count beside the song's name.
+        assertThat(madeWords(made.copy(current = true, playing = true, now = "t1"))).isEqualTo("4 songs · 2 new to you · refreshes on its own")
+
+        filling.value = Filling.Over
+        advanceUntilIdle()
+        assertThat(madeWords(making.made.value!!)).isEqualTo("4 songs · 2 new to you · refreshes on its own")
+    }
+
+    // ── When it starts by itself ──────────────────────────────────────────
+
+    private val another = PlayerState(currentTrack = song(50), playWhenReady = true, source = PlaybackSource.Playlist(77, "Other"), queue = listOf(song(50)))
+
+    /** A mix with none of their songs, just made: its playlist is there and empty, and its songs have to be found. */
+    private fun TestScope.madeWithNone(since: Long? = null): MixMaking {
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9, lastRefreshedAt = 6))
+        songs.value = emptyList()
+        return making().also {
+            it.now = { clock }
+            it.follow(mix, since = since)
+            advanceUntilIdle()
+        }
+    }
+
+    private var clock = 1_000_000L
+
+    @Test fun `with its songs there at once it starts over what is on, for that is what was pressed`() = runTest {
+        playing.value = another
+        recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
+        making().also { it.now = { clock } }.follow(mix)
+        advanceUntilIdle()
+        verifyBlocking(player) { setQueue(listOf(song(1), song(2)), 0, ofTheMix) }
+    }
+
+    @Test fun `songs that had to be found never take over from the song that is playing`() = runTest {
+        playing.value = another
+        val making = madeWithNone()
+        clock += 5_000
+        songs.value = listOf(song(3), song(4))
+        advanceUntilIdle()
+        val made = making.made.value!!
+        assertThat(made.songs).hasSize(2)
+        assertThat(made.current).isFalse()
+
+        // Nor later: not when that song ends, and not with the next ones found.
+        playing.value = another.copy(playWhenReady = false)
+        songs.value = listOf(song(8), song(3), song(4))
+        advanceUntilIdle()
+        verifyBlocking(player, never()) { setQueue(any(), any(), any()) }
+        verifyBlocking(player, never()) { addToQueue(any<List<Track>>()) }
+
+        // Its page's Play puts it on, and from then on what is found joins it.
+        making.playOrPause()
+        verifyBlocking(player) { setQueue(listOf(song(3), song(4), song(8)), 0, ofTheMix) }
+        playing.value = PlayerState(currentTrack = song(3), playWhenReady = true, source = ofTheMix, queue = listOf(song(3), song(4), song(8)))
+        advanceUntilIdle()
+        assertThat(making.made.value!!.playing).isTrue()
+        songs.value = songs.value + song(9)
+        advanceUntilIdle()
+        verifyBlocking(player) { addToQueue(listOf(song(9))) }
+    }
+
+    @Test fun `a song just tapped, still loading, is one that is on`() = runTest {
+        playing.value = PlayerState(isBuffering = true)
+        madeWithNone()
+        songs.value = listOf(song(3), song(4))
+        advanceUntilIdle()
+        verifyBlocking(player, never()) { setQueue(any(), any(), any()) }
+    }
+
+    @Test fun `with nothing playing, songs found within a minute start by themselves`() = runTest {
+        playing.value = another.copy(playWhenReady = false) // paused
+        madeWithNone()
+        clock += 40_000
+        songs.value = listOf(song(3), song(4))
+        advanceUntilIdle()
+        verifyBlocking(player) { setQueue(listOf(song(3), song(4)), 0, ofTheMix) }
+    }
+
+    @Test fun `after a long wait it stays silent until someone presses Play`() = runTest {
+        val making = madeWithNone()
+        filling.value = Filling.Waiting // airplane mode
+        advanceUntilIdle()
+        clock += 2 * 60 * 60_000L
+        filling.value = Filling.Looking
+        songs.value = listOf(song(3), song(4))
+        advanceUntilIdle()
+        verifyBlocking(player, never()) { setQueue(any(), any(), any()) }
+        assertThat(making.made.value!!.songs).hasSize(2)
+        making.playOrPause()
+        verifyBlocking(player) { setQueue(listOf(song(3), song(4)), 0, ofTheMix) }
+    }
+
+    @Test fun `a changed mix leaves its old songs playing, and its page doesn't take them for the new ones`() = runTest {
+        val old = PlayerState(currentTrack = song(1), playWhenReady = true, source = ofTheMix, queue = listOf(song(1), song(3)))
+        playing.value = old
+        val making = madeWithNone(since = 5)
+        clock += 5_000
+        songs.value = listOf(song(3), song(4)) // one of them was in it before
+        advanceUntilIdle()
+        assertThat(making.made.value!!.current).isFalse()
+        playing.value = old.copy(currentTrack = song(3))
+        songs.value = listOf(song(8), song(3), song(4))
+        advanceUntilIdle()
+        assertThat(making.made.value!!.current).isFalse()
+        verifyBlocking(player, never()) { setQueue(any(), any(), any()) }
+        verifyBlocking(player, never()) { addToQueue(any<List<Track>>()) }
+
+        // Play is the new mix, not a pause of the old one.
+        making.playOrPause()
+        verifyBlocking(player) { setQueue(listOf(song(3), song(4), song(8)), 0, ofTheMix) }
+        verifyBlocking(player, never()) { pause() }
+        playing.value = PlayerState(currentTrack = song(3), playWhenReady = true, source = ofTheMix, queue = listOf(song(3), song(4), song(8)))
+        advanceUntilIdle()
+        assertThat(making.made.value!!.now).isEqualTo("t3")
+    }
+
+    @Test fun `a changed mix put on in the library is what its page shows as playing`() = runTest {
+        playing.value = PlayerState(currentTrack = song(1), playWhenReady = true, source = ofTheMix, queue = listOf(song(1), song(2)))
+        val making = madeWithNone(since = 5)
+        songs.value = listOf(song(3), song(4))
+        advanceUntilIdle()
+        assertThat(making.made.value!!.playing).isFalse()
+        playing.value = PlayerState(currentTrack = song(4), playWhenReady = true, source = ofTheMix, queue = listOf(song(3), song(4)))
+        advanceUntilIdle()
+        assertThat(making.made.value!!.playing).isTrue()
+        assertThat(making.made.value!!.now).isEqualTo("t4")
+    }
+
     @Test fun `once something else was put on, nothing is added to that queue`() = runTest {
         recipes.value = listOf(recipes.value.first().copy(playlistId = 9))
         val making = making()
@@ -200,6 +341,8 @@ class MixMakingTest {
         playing.value = PlayerState(currentTrack = song(1), playWhenReady = true, source = ofTheMix)
 
         filling.value = Filling.Looking
+        advanceUntilIdle()
+        assertThat(madeWords(making.made.value!!)).isEqualTo("4 songs · refreshes on its own") // it is as long as it gets
         songs.value = listOf(song(3), song(4), song(1), song(2))
         advanceUntilIdle()
         filling.value = Filling.Over

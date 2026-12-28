@@ -39,6 +39,9 @@ import kotlinx.coroutines.launch
  * The mix someone just made, followed until its songs are in: it starts playing with its first songs, and the ones found for it
  * join the queue as they come, for as long as the mix is what plays. It outlives the screen: made, then put in a pocket, the mix
  * keeps growing under what plays.
+ *
+ * It starts by itself only as the answer to "Make the mix" ([startsByItself]): when its songs are there at once, whatever is on;
+ * when they have to be found first, within a minute and only if nothing is playing. Later than that it waits for its page's Play.
  */
 @Singleton
 class MixMaking @Inject constructor(
@@ -56,7 +59,18 @@ class MixMaking @Inject constructor(
     /** The songs as the library has them, in the order they came. */
     private var tracks: List<Track> = emptyList()
 
+    /** Whether it starts by itself is settled: it did, it won't, or its page's Play came first. */
     private var asked = false
+
+    /** What plays is this mix as it was before it was changed: its old songs, which the page doesn't show and nothing joins. */
+    private val asItWas = MutableStateFlow(false)
+
+    private var madeAt = 0L
+
+    /** It had no songs at first: they have to be found, or wait for a connection. */
+    private var hadNone = false
+
+    internal var now: () -> Long = { System.currentTimeMillis() }
 
     /** Something else was put on since: the queue is not this mix's any more, and nothing is added to it again. */
     private var letGo = false
@@ -74,6 +88,9 @@ class MixMaking @Inject constructor(
         tracks = emptyList()
         asked = !play
         letGo = false
+        asItWas.value = false
+        madeAt = now()
+        hadNone = false
         whole.value = false
         _made.value = mix
         following = scope.launch {
@@ -88,11 +105,17 @@ class MixMaking @Inject constructor(
                 }
             }
             launch {
-                player.playerState.map { Triple((it.source as? PlaybackSource.Playlist)?.playlistId, it.playWhenReady, it.currentTrack?.title) }
+                val playing = player.playerState.map { OnNow((it.source as? PlaybackSource.Playlist)?.playlistId, it.playWhenReady, it.currentTrack?.id, it.currentTrack?.title) }
+                combine(playing, asItWas, ::Pair)
                     .distinctUntilChanged()
-                    .collect { (id, playing, title) ->
+                    .collect { (on, old) ->
+                        val (id, playing, _, title) = on
+                        if (old && (id != _made.value?.playlistId || holdsOnlyIts(player.playerState.value.queue))) {
+                            asItWas.value = false // something else is on, or the mix as it is now: put on in the library, say
+                            return@collect // and this comes round again
+                        }
                         _made.update { m ->
-                            val mine = m?.playlistId != null && id == m.playlistId
+                            val mine = !old && m?.playlistId != null && id == m.playlistId
                             if (asked && m?.current == true && !mine) letGo = true
                             m?.copy(current = mine, playing = mine && playing, now = title.takeIf { mine })
                         }
@@ -126,12 +149,15 @@ class MixMaking @Inject constructor(
         _made.update { m ->
             m?.copy(playlistId = playlistId, songs = tracks.map { MadeSong(it.id, it.title, it.artist, it.cover(), isNew = it.id in found) })
         }
-        if (tracks.isEmpty()) return
+        if (tracks.isEmpty()) {
+            hadNone = true
+            return
+        }
         try {
             if (!asked) {
                 asked = true
-                player.setQueue(tracks, 0, PlaybackSource.Playlist(playlistId, name))
-            } else if (fresh.isNotEmpty() && !letGo && !whole.value && !full && (player.playerState.value.source as? PlaybackSource.Playlist)?.playlistId == playlistId) {
+                if (startsByItself()) player.setQueue(tracks, 0, PlaybackSource.Playlist(playlistId, name)) else asItWas.value = plays(playlistId)
+            } else if (fresh.isNotEmpty() && !asItWas.value && !letGo && !whole.value && !full && plays(playlistId)) {
                 player.addToQueue(fresh)
             }
         } catch (e: CancellationException) {
@@ -139,6 +165,25 @@ class MixMaking @Inject constructor(
         } catch (_: Exception) {
             // It can't be played right now (offline, say); the page's Play tries again.
         }
+    }
+
+    private fun holdsOnlyIts(queue: List<Track>): Boolean {
+        val its = tracks.mapTo(HashSet()) { it.id }
+        return queue.isNotEmpty() && queue.all { it.id in its }
+    }
+
+    private fun plays(playlistId: Long) = (player.playerState.value.source as? PlaybackSource.Playlist)?.playlistId == playlistId
+
+    /**
+     * Whether the mix starts now that it has its first songs. Someone who presses "Make the mix" wants to hear it, so songs that are
+     * there at once play, over another song too. Songs that had to be found come when they come: they never take over from what is
+     * playing, and after [PATIENCE_MS] (a long search, a flight in airplane mode) a phone doesn't start to play out of nowhere.
+     */
+    private fun startsByItself(): Boolean {
+        val since = now() - madeAt
+        if (!hadNone && since < AT_ONCE_MS) return true
+        val on = player.playerState.value
+        return since < PATIENCE_MS && !on.playWhenReady && !on.isPlaying && !on.isBuffering
     }
 
     /** The page's Play: on with the mix, or a pause and on again. */
@@ -161,14 +206,19 @@ class MixMaking @Inject constructor(
         val id = m.playlistId ?: return
         if (songs.isEmpty()) return
         asked = true
+        asItWas.value = false
         player.setQueue(songs, start, PlaybackSource.Playlist(id, m.name))
         letGo = false
     }
 
     private fun Track.cover(): String? = albumArtPath?.takeIf { it.isNotBlank() } ?: albumArtUrl?.takeIf { it.isNotBlank() }
 
+    private data class OnNow(val playlistId: Long?, val playing: Boolean, val song: Long?, val title: String?)
+
     private companion object {
         const val SETTLED_MS = 4_000L
+        const val AT_ONCE_MS = 5_000L
+        const val PATIENCE_MS = 60_000L
     }
 }
 
