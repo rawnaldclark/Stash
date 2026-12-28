@@ -71,6 +71,12 @@ class MixBuilderPageTest {
         rule.pass()
         assertThat(rule.words()).containsAtLeast("Dream pop Mix", "Shuffle", "Share", "All 3 that fit, of 40 · 1 new to you · refreshes on its own")
         assertThat(rule.cutOff()).isEmpty()
+        // As long as it was asked to be: it says so, whether the search behind it is over or not.
+        state = start.copy(made = state.made!!.copy(length = 3, done = false))
+        rule.pass()
+        assertThat(rule.words()).contains("3 songs · 1 new to you · refreshes on its own")
+        assertThat(rule.cutOff()).isEmpty()
+        state = start.copy(made = state.made!!.copy(length = 40))
         // Made in airplane mode: with songs of theirs, and with none that fit.
         for ((has, says) in listOf(songs.take(2) to "2 songs from your library · the rest once you're online", emptyList<MadeSong>() to "Change the picks")) {
             state = start.copy(made = state.made!!.copy(songs = has, done = false, waits = true))

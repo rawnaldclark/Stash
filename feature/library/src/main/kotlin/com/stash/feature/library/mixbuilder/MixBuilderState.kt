@@ -50,6 +50,7 @@ data class MadeMix(
     val length: Int,
     val playlistId: Long? = null,
     val songs: List<MadeSong> = emptyList(),
+    /** Nothing looks for its songs any more. */
     val done: Boolean = false,
     /** Made without a connection: it has the listener's own songs, and Stash looks for the new ones once there is one. */
     val waits: Boolean = false,
@@ -59,6 +60,12 @@ data class MadeMix(
     /** The song playing, when it is this mix's. */
     val now: String? = null,
 ) {
+    /**
+     * It says what it is, and counts no longer: nothing looks for more, or it is as long as it was asked to be. The search goes on for
+     * minutes after that, for the songs of its later days; what it still finds takes places in the mix and makes it no longer.
+     */
+    val ready: Boolean get() = done || (!waits && songs.size >= length)
+
     /** Songs there will be, as far as is known. */
     val size: Int get() = if (done) songs.size else maxOf(length, songs.size)
     val fresh: Int get() = songs.count { it.isNew }

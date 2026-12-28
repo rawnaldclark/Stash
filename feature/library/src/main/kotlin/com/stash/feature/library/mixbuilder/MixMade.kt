@@ -101,7 +101,7 @@ internal fun madeWords(made: MadeMix): String = when {
         (if (made.songs.size == 1) "1 song" else "${made.songs.size} songs") + if (made.fresh == 0) " from your library" else "",
         "${made.fresh} new to you".takeIf { made.fresh > 0 }, (if (made.songs.size < made.length) "the rest" else "new ones") + " once you're online",
     ).joinToString(" · ")
-    !made.done -> (made.now?.let { "Playing $it · " }.orEmpty()) + "${made.songs.size} of ${made.size} songs in"
+    !made.ready -> (made.now?.let { "Playing $it · " }.orEmpty()) + "${made.songs.size} of ${made.size} songs in"
     else -> listOfNotNull(
         // Neither their library nor the search had more that fits: it says so, and the next refresh looks again.
         if (made.size < made.length) "All ${made.size} that fit, of ${made.length}" else if (made.size == 1) "1 song" else "${made.size} songs",
@@ -109,7 +109,7 @@ internal fun madeWords(made: MadeMix): String = when {
     ).joinToString(" · ")
 }
 
-/** The mix just made, under its record: it plays already, and the songs found for it land on top of the list as they come. */
+/** The mix just made, under its record: it plays already, unless something else does ([MixMaking]), and the songs found for it land on top of the list as they come. */
 @Composable
 internal fun MadeMixPage(made: MadeMix, words: Dp, list: LazyListState, actions: MixBuilderActions, onOpen: (Long) -> Unit, onShare: (Long) -> Unit) {
     val id = made.playlistId
@@ -120,7 +120,7 @@ internal fun MadeMixPage(made: MadeMix, words: Dp, list: LazyListState, actions:
                 Text(made.name, style = question(32), color = Paper, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                 Text(
                     madeWords(made), style = small(), color = Soft, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp).heightIn(min = 20.dp).semantics { if (made.songs.isEmpty() || made.done || made.waits) liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier.padding(top = 6.dp).heightIn(min = 20.dp).semantics { if (made.songs.isEmpty() || made.ready || made.waits) liveRegion = LiveRegionMode.Polite },
                 )
                 if (made.songs.isEmpty()) {
                     if (made.done || made.waits) Box(Modifier.padding(top = 22.dp).width(260.dp)) { Cta("Change the picks", onClick = actions::changeMade) }
