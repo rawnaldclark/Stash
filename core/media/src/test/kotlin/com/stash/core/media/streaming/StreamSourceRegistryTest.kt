@@ -2,6 +2,7 @@ package com.stash.core.media.streaming
 
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
 import com.stash.data.download.lossless.LosslessAvailability
@@ -76,6 +77,40 @@ class StreamSourceRegistryTest {
             coEvery { dataSaverApplies() } returns false
         },
     )
+
+    /**
+     * Pixel 5, 2026-12-28: "Paper Planes" renamed "Planes Test" by "Mia Test" (Edit details) played Tidal's FLAC until the app
+     * was restarted, and YouTube's AAC from then on.
+     */
+    @Test fun `a renamed song is asked for by the names it came with, everywhere`() = runTest {
+        val asked = mutableListOf<TrackEntity>()
+        coEvery { streamingPreference.isForceYouTubeFallback() } returns false
+        coEvery { qbdlx.resolve(capture(asked)) } returns null
+        coEvery { jiosaavn.resolve(capture(asked)) } returns null
+        coEvery { youtube.resolve(capture(asked), any()) } returns null
+        val tidal: TidalStreamResolver = mockk {
+            coEvery { resolve(capture(asked)) } returns null
+            coEvery { cachedCatalog(capture(asked)) } returns null
+        }
+        val edits = mockk<SongEdits> {
+            coEvery { asItCame(any<TrackEntity>()) } answers { firstArg<TrackEntity>().copy(title = "Paper Planes", artist = "M.I.A.") }
+        }
+        val registry = StreamSourceRegistry(
+            qbdlx, jiosaavn, youtube, streamingPreference,
+            LosslessSourceHealth(), losslessPrefs, StandardTestDispatcher(testScheduler), log, tidal, songEdits = edits,
+        )
+        val renamed = stubTrack().copy(title = "Planes Test", artist = "Mia Test")
+
+        registry.resolve(renamed)
+        registry.resolveYouTubeRefresh(renamed)
+        registry.cachedCatalog(renamed)
+
+        coVerify(exactly = 1) { qbdlx.resolve(any()) }
+        coVerify(exactly = 1) { tidal.resolve(any()) }
+        coVerify(exactly = 1) { tidal.cachedCatalog(any()) }
+        assertThat(asked.map { it.title to it.artist }.distinct()).containsExactly("Paper Planes" to "M.I.A.")
+        assertThat(asked.map { it.id }.distinct()).containsExactly(renamed.id)
+    }
 
     private fun aacStream() = StreamUrl(
         url = "https://example.test/tidal.mp4", expiresAtMs = Long.MAX_VALUE, codec = "aac", bitrateKbps = 320, origin = "tidal",

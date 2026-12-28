@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.stash.core.data.db.LibraryBoundStore
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -55,7 +56,14 @@ data class SongEdit(
     val written: FileWords? = null,
     /** The chosen cover is in the file. */
     val coverInFile: Boolean = false,
-)
+) {
+    /** [row] with the names it came with; as it is when only its cover was chosen. */
+    internal fun firstNamesOn(row: TrackEntity): TrackEntity =
+        if (named) row.copy(title = title, artist = artist, album = album, albumArtist = albumArtist) else row
+
+    internal fun firstNamesOn(track: Track): Track =
+        if (named) track.copy(title = title, artist = artist, album = album, albumArtist = albumArtist) else track
+}
 
 /**
  * The names edited songs had at first, for the rules that tell songs apart by their names and get only a row
@@ -69,6 +77,9 @@ object FirstNames {
 
     /** What song [trackId] was called before the listener edited it; null when they didn't. */
     fun of(trackId: Long): SongEdit? = edits[trackId]
+
+    /** [SongEdits.asItCame], for who can't wait for the store. */
+    fun asItCame(track: Track): Track = edits[track.id]?.firstNamesOn(track) ?: track
 
     /** [row]'s title as it came. */
     fun titleOf(row: TrackEntity): String = edits[row.id]?.title ?: row.title
@@ -85,7 +96,8 @@ object FirstNames {
  * The new words are in the song's row, where every screen reads them. What the row can't say is kept here: that they are the
  * listener's own (so nothing Stash finds goes over them: [com.stash.data.download.files.SongEditor] names who asks), and
  * what was there before (so it can be put back). `canonical_title` and `canonical_artist` stay the song's first ones: they are
- * how a sync, a search or a like finds it.
+ * how a sync, a search or a like finds it. Whoever looks the song itself up by its names, to play it, download it or like it
+ * somewhere else, asks with the first ones too ([asItCame]): an edit changes what a song is called, never which one it is.
  *
  * Its own small DataStore rather than a table: no schema change. It is about this library's row numbers, so it is bound to
  * it ([LibraryBoundStore]) and never part of a backup: after a restore the new names are there, the first ones aren't.
@@ -107,6 +119,11 @@ class SongEdits @VisibleForTesting constructor(private val store: DataStore<Pref
     suspend fun keepFirstNames() = all.collect(FirstNames::keep)
 
     suspend fun of(trackId: Long): SongEdit? = prefs.first()[editKey(trackId)]?.let(::decoded)
+
+    /** [row] with the names it had before the listener's: what a service knows the song by. */
+    suspend fun asItCame(row: TrackEntity): TrackEntity = of(row.id)?.firstNamesOn(row) ?: row
+
+    suspend fun asItCame(track: Track): Track = of(track.id)?.firstNamesOn(track) ?: track
 
     /** Song [trackId]'s edit becomes what [to] makes of it; the sheet and the file's writer each change their own part. */
     suspend fun change(trackId: Long, to: (SongEdit?) -> SongEdit?) {

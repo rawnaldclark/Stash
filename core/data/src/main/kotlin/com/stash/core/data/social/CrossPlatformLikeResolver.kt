@@ -2,6 +2,7 @@ package com.stash.core.data.social
 
 import android.util.Log
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.sync.TrackMatcher
 import com.stash.core.data.sync.TrackIdentityEvents
 import com.stash.core.model.Track
@@ -44,10 +45,13 @@ class CrossPlatformLikeResolver @Inject constructor(
     private val matcher: TrackMatcher,
     private val trackDao: TrackDao,
     private val trackIdentityEvents: TrackIdentityEvents,
+    private val songEdits: SongEdits? = null,
 ) {
     /** The track's Spotify URI, resolving + persisting it if missing. Null when no safe match. */
-    suspend fun ensureSpotifyUri(track: Track): String? {
-        track.spotifyUri?.let { return it }
+    suspend fun ensureSpotifyUri(row: Track): String? {
+        row.spotifyUri?.let { return it }
+        // By the names it came with: under the listener's own, another song could be liked and kept as this one.
+        val track = songEdits?.asItCame(row) ?: row
         if (track.title.isBlank() || track.artist.isBlank()) return null
 
         val candidates = try {
@@ -71,8 +75,9 @@ class CrossPlatformLikeResolver @Inject constructor(
     }
 
     /** The track's YouTube video id, resolving + persisting it if missing. Null when unresolved. */
-    suspend fun ensureYoutubeId(track: Track): String? {
-        track.youtubeId?.let { return it }
+    suspend fun ensureYoutubeId(row: Track): String? {
+        row.youtubeId?.let { return it }
+        val track = songEdits?.asItCame(row) ?: row
         if (track.title.isBlank() || track.artist.isBlank()) return null
 
         val videoId = try {
