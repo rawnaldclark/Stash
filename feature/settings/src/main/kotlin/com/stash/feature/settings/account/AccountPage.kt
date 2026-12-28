@@ -1,5 +1,6 @@
 package com.stash.feature.settings.account
 
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import android.app.KeyguardManager
@@ -483,6 +484,7 @@ internal fun AccountDevices(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 64.dp)
+                    .tvInnerButtons()
                     .clickable(enabled = !busy, role = Role.Button) { onRename(d) }
                     .padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV),
                 verticalAlignment = Alignment.CenterVertically,

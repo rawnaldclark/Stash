@@ -113,6 +113,7 @@ import com.stash.core.ui.components.SourceIndicator
 import com.stash.core.ui.components.playlistSourceMarks
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.tvReorderHandle
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
@@ -533,7 +534,8 @@ fun PlaylistDetailScreen(
                                                 onDragEnd = { commitOrderDrag() },
                                                 onDragCancel = { commitOrderDrag() },
                                             )
-                                        },
+                                        }
+                                        .tvReorderHandle { moveByAction(liveIdx, liveIdx + it) },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(

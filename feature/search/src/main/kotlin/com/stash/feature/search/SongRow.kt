@@ -1,8 +1,10 @@
 package com.stash.feature.search
 
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.tvFocusRing
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +52,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.stash.core.ui.components.tvInnerButtons
+import com.stash.core.ui.components.tvOkKeys
 import com.stash.core.ui.theme.StashTheme
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Person
@@ -82,6 +87,7 @@ fun isRowPlaying(rowVideoId: String, currentPlayingYoutubeId: String?): Boolean 
  *
  * The outer Row is tagged `"SongRow"` so a Compose UI test can lock the non-fork.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongRow(
     item: SearchResultItem,
@@ -140,6 +146,7 @@ fun SongRow(
     } else {
         extendedColors.glassBackground
     }
+    val menu = remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier
@@ -157,8 +164,12 @@ fun SongRow(
             // Whole row = play affordance. Tapping while a 30s preview plays stops it
             // (inherits the old ▶/⏹ button toggle) so a running preview is never
             // orphaned. The download button + ⋮ below consume their own taps.
+            .tvInnerButtons()
             .tvFocusRing(RoundedCornerShape(12.dp))
-            .clickable { if (isPreviewPlaying) onStopPreview() else onPlay() }
+            // Holding a row opens its menu on a TV, where nothing taps the dots at its end.
+            .combinedClickable(onLongClick = if (isTv()) ({ menu.value = true }) else null) {
+                if (isPreviewPlaying) onStopPreview() else onPlay()
+            }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -341,6 +352,7 @@ fun SongRow(
             page = item.toPageQuery(),
             onAlbumPage = onAlbumPage,
             onArtistPage = onArtistPage,
+            open = menu,
         )
     }
 }
@@ -363,11 +375,13 @@ fun SearchTrackMenu(
     page: MusicPageQuery? = null,
     onAlbumPage: Boolean = false,
     onArtistPage: String? = null,
+    /** Whether the menu shows: the row opens it too (held with a TV's remote). */
+    open: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
     Box(modifier) {
         val role = com.stash.core.ui.components.LocalListenTogetherRole.current
         val musicPages = LocalMusicPages.current
-        var menuOpen by remember { mutableStateOf(false) }
+        var menuOpen by open
         IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
             Icon(
                 imageVector = Icons.Default.MoreVert,
@@ -375,7 +389,7 @@ fun SearchTrackMenu(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, modifier = Modifier.tvOkKeys()) {
             DropdownMenuItem(
                 text = { Text(com.stash.core.ui.components.playNextLabel(role, "Play next")) },
                 leadingIcon = { Icon(Icons.Default.PlaylistPlay, contentDescription = null) },

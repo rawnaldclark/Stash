@@ -5,12 +5,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
 import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvReturnsHere
+import com.stash.core.ui.components.tvRing
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.composed
@@ -26,5 +27,8 @@ fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier =
         animationSpec = tween(StashMotion.DUR_SHORT_MS, easing = StashMotion.EaseEnter),
         label = "pressScale",
     )
-    this.scale(scale).then(if (tv && focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)) else Modifier)
+    if (!tv) return@composed this.scale(scale)
+    this.tvReturnsHere()
+        .scale(scale)
+        .then(if (focused) Modifier.tvRing(RoundedCornerShape(14.dp), MaterialTheme.colorScheme.primary) else Modifier)
 }

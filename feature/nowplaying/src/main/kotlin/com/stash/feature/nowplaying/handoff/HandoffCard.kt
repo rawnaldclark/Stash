@@ -56,6 +56,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.stash.core.media.handoff.HandoffOffer
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.theme.StashTheme
 import kotlinx.coroutines.delay
 
@@ -146,6 +148,8 @@ private fun OfferCard(offer: HandoffOffer, onContinue: () -> Unit, onDismiss: ()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvInnerButtons()
+                .tvFocusRing()
                 .clickable(onClick = onContinue)
                 .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
                 .semantics { contentDescription = "Continue ${offer.song.title} from ${offer.deviceName}" },

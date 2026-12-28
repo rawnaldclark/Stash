@@ -69,6 +69,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.stash.core.data.db.dao.UnmatchedTrackView
 import com.stash.core.media.preview.PreviewState
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.theme.StashTheme
 import com.stash.data.download.matching.ResyncCandidate
 import com.stash.feature.sync.components.ApprovedDownloadsBanner
@@ -727,6 +729,8 @@ private fun UnmatchedTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvInnerButtons()
+            .tvFocusRing()
             .clickable(
                 onClickLabel = stringResource(R.string.failed_matches_find_label),
                 onClick = onClick,
@@ -882,6 +886,8 @@ private fun FlaggedTrackListItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvInnerButtons()
+            .tvFocusRing()
             // A pick mid-swap would be dropped (one swap per track), so no finder then.
             .clickable(
                 enabled = !isSwapping,

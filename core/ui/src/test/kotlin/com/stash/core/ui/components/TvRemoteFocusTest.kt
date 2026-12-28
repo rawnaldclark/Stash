@@ -2,27 +2,53 @@ package com.stash.core.ui.components
 
 import android.app.Application
 import android.content.pm.PackageManager
+import android.view.KeyEvent
+import android.view.View
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import com.stash.core.ui.theme.StashTheme
 import org.junit.Assert.assertEquals
@@ -84,5 +110,206 @@ class TvRemoteFocusTest {
         rule.onNodeWithTag("slider").performKeyInput { pressKey(Key.DirectionDown) }
         rule.onNodeWithTag("next").assertIsFocused()
         assertEquals(0.5f, value)
+    }
+
+    /** The remote starts out on [on]: a TV has no touch, which is what lets a button hold the highlight. */
+    private fun start(on: String, content: @Composable () -> Unit) {
+        lateinit var input: InputModeManager
+        rule.setContent {
+            input = LocalInputModeManager.current
+            StashTheme(darkTheme = true) { content() }
+        }
+        rule.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        rule.onNodeWithTag(on).performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.onNodeWithTag(on).assertIsFocused()
+    }
+
+    private fun press(vararg keys: Key) = rule.onRoot().performKeyInput { keys.forEach { pressKey(it) } }
+
+    private var played = 0
+    private var held = 0
+    private var downloaded = 0
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun SongRow() {
+        Row(
+            Modifier.testTag("song").tvInnerButtons().tvFocusRing().combinedClickable(onLongClick = { held++ }) { played++ },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("A song", Modifier.width(200.dp))
+            IconButton(onClick = { downloaded++ }, modifier = Modifier.testTag("download")) { Text("D") }
+            IconButton(onClick = {}, modifier = Modifier.testTag("menu")) { Text("M") }
+        }
+    }
+
+    @Test fun `right goes into a song's buttons and left comes back out`() {
+        onTv()
+        start(on = "song") { SongRow() }
+        press(Key.DirectionRight)
+        rule.onNodeWithTag("download").assertIsFocused()
+        press(Key.DirectionRight)
+        rule.onNodeWithTag("menu").assertIsFocused()
+        press(Key.DirectionLeft)
+        rule.onNodeWithTag("download").assertIsFocused()
+        press(Key.DirectionLeft)
+        rule.onNodeWithTag("song").assertIsFocused()
+    }
+
+    @Test fun `down from a song's button goes to the next song`() {
+        onTv()
+        start(on = "song") {
+            Column {
+                SongRow()
+                Button(onClick = {}, modifier = Modifier.testTag("next")) { Text("Next") }
+            }
+        }
+        press(Key.DirectionRight, Key.DirectionDown)
+        rule.onNodeWithTag("next").assertIsFocused()
+    }
+
+    @Test fun `holding OK on a song never presses the button inside it`() {
+        onTv()
+        start(on = "song") { Box(Modifier.tvOkKeys()) { SongRow() } }
+        rule.onRoot().performKeyInput {
+            keyDown(Key.DirectionCenter)
+            advanceEventTime(2_000)
+            keyUp(Key.DirectionCenter)
+        }
+        rule.onNodeWithTag("song").assertIsFocused()
+        assertEquals(listOf(1, 0, 0), listOf(held, played, downloaded))
+        press(Key.DirectionCenter)
+        assertEquals("a short press still plays", 1, played)
+    }
+
+    @Test fun `a song whose menu took the key's release takes the next OK`() {
+        onTv()
+        val window = object : WindowInfo {
+            override var isWindowFocused by mutableStateOf(true)
+        }
+        start(on = "song") { CompositionLocalProvider(LocalWindowInfo provides window) { Box(Modifier.tvOkKeys()) { SongRow() } } }
+        rule.onRoot().performKeyInput {
+            keyDown(Key.DirectionCenter)
+            advanceEventTime(1_000)
+        }
+        // The menu is in front: the key comes up there, not here.
+        rule.runOnIdle { window.isWindowFocused = false }
+        rule.waitForIdle()
+        rule.runOnIdle { window.isWindowFocused = true }
+        rule.onRoot().performKeyInput { keyUp(Key.DirectionCenter) }
+        assertEquals(listOf(1, 0, 0), listOf(held, played, downloaded))
+        press(Key.DirectionCenter)
+        rule.onNodeWithTag("song").assertIsFocused()
+        assertEquals(1, played)
+    }
+
+    @Test fun `a key held since another window doesn't press anything here`() {
+        onTv()
+        var pressed = 0
+        lateinit var view: View
+        start(on = "first") {
+            view = LocalView.current
+            Box(Modifier.tvOkKeys()) { Button(onClick = { pressed++ }, modifier = Modifier.testTag("first")) { Text("Play next") } }
+        }
+        fun send(action: Int, repeat: Int) = rule.runOnIdle {
+            view.dispatchKeyEvent(KeyEvent(0L, 0L, action, KeyEvent.KEYCODE_DPAD_CENTER, repeat))
+        }
+        send(KeyEvent.ACTION_DOWN, repeat = 12)
+        send(KeyEvent.ACTION_UP, repeat = 0)
+        rule.runOnIdle { assertEquals(0, pressed) }
+        send(KeyEvent.ACTION_DOWN, repeat = 0)
+        send(KeyEvent.ACTION_UP, repeat = 0)
+        rule.runOnIdle { assertEquals(1, pressed) }
+    }
+
+    @Test fun `holding a song opens its menu on a TV`() {
+        onTv()
+        assertEquals("menu", holding())
+    }
+
+    @Test fun `holding a song picks it on a phone`() = assertEquals("pick", holding())
+
+    private fun holding(): String? {
+        var did: String? = null
+        lateinit var hold: () -> Unit
+        rule.setContent { hold = tvMenuOr(hold = { did = "pick" }, menu = { did = "menu" })!! }
+        rule.runOnIdle { hold() }
+        return did
+    }
+
+    @Test fun `OK picks a row up, up and down move it, OK puts it down`() {
+        onTv()
+        val moves = mutableListOf<Int>()
+        start(on = "handle") {
+            Column {
+                Button(onClick = {}, modifier = Modifier.testTag("above")) { Text("Above") }
+                Box(Modifier.testTag("handle").tvReorderHandle { moves += it }.size(48.dp))
+                Button(onClick = {}, modifier = Modifier.testTag("next")) { Text("Next") }
+            }
+        }
+        press(Key.DirectionCenter, Key.DirectionDown, Key.DirectionDown, Key.DirectionUp)
+        rule.onNodeWithTag("handle").assertIsFocused()
+        assertEquals(listOf(1, 1, -1), moves)
+        press(Key.DirectionCenter, Key.DirectionDown)
+        rule.onNodeWithTag("next").assertIsFocused()
+        assertEquals(3, moves.size)
+    }
+
+    @Test fun `left and right step a drawn slider, and down leaves it`() {
+        onTv()
+        val steps = mutableListOf<Int>()
+        var sent = 0
+        start(on = "bar") {
+            Column {
+                Box(Modifier.testTag("bar").tvStepKeys(onStep = { steps += it }, onDone = { sent++ }).size(200.dp, 24.dp))
+                Button(onClick = {}, modifier = Modifier.testTag("next")) { Text("Next") }
+            }
+        }
+        press(Key.DirectionRight, Key.DirectionRight, Key.DirectionLeft)
+        rule.onNodeWithTag("bar").assertIsFocused()
+        assertEquals(listOf(1, 1, -1), steps)
+        assertEquals(3, sent)
+        press(Key.DirectionDown)
+        rule.onNodeWithTag("next").assertIsFocused()
+        assertEquals(3, sent)
+    }
+
+    /** A page's lifecycle, moved by hand as the NavHost moves it. */
+    private class Page : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        fun to(state: Lifecycle.State) { lifecycle.currentState = state }
+    }
+
+    @Test fun `Back puts the highlight on what was opened`() {
+        onTv()
+        val page = Page().apply { to(Lifecycle.State.RESUMED) }
+        var opened by mutableStateOf(false)
+        start(on = "first") {
+            val saved = rememberSaveableStateHolder()
+            if (opened) {
+                Button(onClick = {}, modifier = Modifier.testTag("album")) { Text("Album") }
+            } else {
+                saved.SaveableStateProvider("home") {
+                    CompositionLocalProvider(LocalLifecycleOwner provides page) {
+                        Column {
+                            listOf("first", "second", "third").forEach { name ->
+                                Button(onClick = {}, modifier = Modifier.testTag(name).tvFocusRing()) { Text(name) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        press(Key.DirectionDown)
+        rule.onNodeWithTag("second").assertIsFocused()
+        rule.runOnIdle {
+            page.to(Lifecycle.State.STARTED)
+            opened = true
+        }
+        rule.onNodeWithTag("album").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.runOnIdle { opened = false }
+        rule.waitForIdle()
+        rule.runOnIdle { page.to(Lifecycle.State.RESUMED) }
+        rule.onNodeWithTag("second").assertIsFocused()
     }
 }

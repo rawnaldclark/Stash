@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -110,7 +111,13 @@ import com.stash.core.media.equalizer.Look
 import com.stash.core.ui.components.LocalOpenSound
 import com.stash.core.ui.components.SheetNavigationBarUnscrimmed
 import com.stash.core.ui.components.StashSwitch
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvHoldOk
+import com.stash.core.ui.components.tvHoldToStep
+import com.stash.core.ui.components.tvOkKeys
+import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.settings.R
 import kotlin.math.abs
@@ -463,7 +470,7 @@ private fun LookChips(state: SoundUiState, onPick: (String) -> Unit, onRename: (
                     onLongClick = { menu = true },
                     tag = "look_" + look.id,
                 )
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.tvOkKeys()) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.sound_rename)) }, onClick = { menu = false; onRename(look) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.sound_delete)) }, onClick = { menu = false; onDelete(look) })
                 }
@@ -495,6 +502,7 @@ private fun LookChip(name: String, selected: Boolean, onClick: () -> Unit, onLon
             .clip(shape)
             .background(if (selected) primary.copy(alpha = 0.2f) else onSurface.copy(alpha = 0.04f))
             .border(1.dp, if (selected) primary.copy(alpha = 0.75f) else onSurface.copy(alpha = 0.1f), shape)
+            .tvFocusRing(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, role = Role.Button)
             .semantics { this.selected = selected }
             .testTag(tag)
@@ -522,6 +530,9 @@ private object Plot {
     /** How many points the curve is drawn through, 20 Hz to 20 kHz. */
     const val POINTS = 140
 }
+
+/** A band's step, in dB: a TV remote's press, and TalkBack's. */
+private const val BAND_STEP = 0.5
 
 /** The band labels under the curve: 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k. */
 private val HZ_LABELS = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
@@ -738,7 +749,9 @@ private fun CurveCard(state: SoundUiState, enabled: Boolean, onBand: (Int, Doubl
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = MaterialTheme.typography.titleSmall.fontFamily, fontSize = 11.sp, lineHeight = 14.sp),
                 color = muted,
                 textAlign = TextAlign.End,
-                modifier = Modifier.width(20.dp).offset(y = yOf(db.toFloat()) - 7.dp),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(textWidth(20)).offset(y = yOf(db.toFloat()) - 7.dp),
             )
         }
 
@@ -755,6 +768,12 @@ private fun CurveCard(state: SoundUiState, enabled: Boolean, onBand: (Int, Doubl
                         progressBarRangeInfo = ProgressBarRangeInfo(v.toFloat(), -12f..12f, steps = 47)
                         if (enabled) setProgress { target -> latestOnBand(i, target.toDouble()); true } else disabled()
                     }
+                    // A TV's remote: OK takes hold of the band, up and down move it, OK lets go. The bubble shows which one.
+                    .then(
+                        if (!enabled || !isTv()) Modifier else Modifier
+                            .onFocusChanged { if (it.isFocused) active = i else if (active == i) active = null }
+                            .tvHoldToStep { latestOnBand(i, EqMath.toStep(latest.bands[i] - it * BAND_STEP).coerceIn(-12.0, 12.0)) },
+                    )
                     .testTag("sound_band_$i"),
             )
         }
@@ -874,6 +893,7 @@ private fun TruthRow(text: String, comparing: Boolean, enabled: Boolean, onCompa
                         }
                     })
                 }
+                .then(if (enabled) Modifier.tvHoldOk(CircleShape) { latest(it) } else Modifier)
                 .semantics {
                     role = Role.Button
                     if (comparing) stateDescription = comparingState
@@ -901,7 +921,7 @@ private fun ToneRow(name: String, db: Double, enabled: Boolean, onChange: (Doubl
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(name, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = onSurface, modifier = Modifier.width(52.dp))
+        Text(name, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = onSurface, maxLines = 1, modifier = Modifier.width(textWidth(52)))
         Slider(
             value = db.toFloat(),
             onValueChange = { onChange(EqMath.toStep(it.toDouble())) },
@@ -910,6 +930,7 @@ private fun ToneRow(name: String, db: Double, enabled: Boolean, onChange: (Doubl
             enabled = enabled,
             modifier = Modifier
                 .weight(1f)
+                .tvSliderNavigation()
                 .semantics {
                     contentDescription = name
                     stateDescription = valueText
@@ -925,10 +946,15 @@ private fun ToneRow(name: String, db: Double, enabled: Boolean, onChange: (Doubl
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MaterialTheme.typography.titleSmall.fontFamily, fontSize = 14.sp),
             color = if (db != 0.0) onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End,
-            modifier = Modifier.width(56.dp),
+            maxLines = 1,
+            modifier = Modifier.width(textWidth(56)),
         )
     }
 }
+
+/** A label's column, [dp] wide at the normal text size and wider with larger text, so the words in it don't break. */
+@Composable
+private fun textWidth(dp: Int): Dp = with(LocalDensity.current) { dp.sp.toDp() }
 
 /** Bass's and Treble's track: grey, a tick at 0, filled from 0 to the value in the accent. */
 @Composable

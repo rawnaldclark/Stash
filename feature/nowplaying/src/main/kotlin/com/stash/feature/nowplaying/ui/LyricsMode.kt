@@ -1,5 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
+import androidx.compose.foundation.shape.CircleShape
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvOkKeys
 import com.stash.core.ui.components.tvSliderNavigation
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -51,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,12 +125,16 @@ internal fun LyricsPane(
     accent: () -> Color,
     light: Boolean,
     modifier: Modifier = Modifier,
+    /** A TV: takes the highlight out of the lyrics, so they can follow the song again. */
+    onRemoteIdle: () -> Unit = {},
 ) {
     // Hold the screen on while lyrics are on screen. Restore the previous value rather than
     // forcing false, so we never clear a keep-screen-on set by something else.
     // Only while playing: paused with the phone set down, the screen never timed out (battery,
     // and static lyrics burning into an AMOLED panel).
     val tv = isTv()
+    val leaveLyrics by rememberUpdatedState(onRemoteIdle)
+    val remote = remember(tv) { if (tv) LyricsRemote { leaveLyrics() } else null }
     val view = LocalView.current
     DisposableEffect(view, isPlaying) {
         if (!isPlaying) return@DisposableEffect onDispose { }
@@ -144,7 +152,7 @@ internal fun LyricsPane(
     val selection = remember(body, canCopy) { if (canCopy) LyricsSelection(lyricsRows(body)) else null }
     androidx.activity.compose.BackHandler(enabled = selection?.active == true) { selection?.clear() }
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier.watchedBy(remote)) {
         BoxWithConstraints(modifier = if (tv) Modifier.fillMaxSize() else Modifier.fillMaxSize().lyricsEdgeFade()) {
             val density = LocalDensity.current
             val fontSp = if (tv) (maxWidth.value / 20f).coerceIn(24f, 40f) else lyricFontSizeSp(maxWidth.value)
@@ -176,12 +184,14 @@ internal fun LyricsPane(
                         isPlaying = isPlaying,
                         playbackSpeed = playbackSpeed,
                         selection = selection,
+                        remote = remote,
                     )
                     is LyricsBody.Lines -> LyricsLineRenderer(
                         b.lines, currentPositionMs(), onSeek, look,
                         isPlaying = isPlaying,
                         playbackSpeed = playbackSpeed,
                         selection = selection,
+                        remote = remote,
                     )
                     is LyricsBody.Plain -> LyricsPlainRenderer(b.text, look, selection = selection)
                     is LyricsBody.Message -> LyricsMessage(
@@ -451,6 +461,7 @@ internal fun CompactCover(
         modifier = modifier
             .size(CompactCoverSize)
             .clip(RoundedCornerShape(8.dp))
+            .tvFocusRing(RoundedCornerShape(8.dp), npInk())
             .clickable(onClick = onClick),
     )
 }
@@ -494,13 +505,14 @@ internal fun LyricsMenuButton(
     // What the lyrics actually run on: the song's offset plus the output's.
     val heardOffsetMs = effectiveLyricsOffsetMs(offsetMs, outputOffset?.offsetMs)
     Box {
-        IconButton(onClick = { open = true }) {
+        IconButton(onClick = { open = true }, modifier = Modifier.tvFocusRing(CircleShape, npInk())) {
             // Tune, not a second "more": this is the lyrics' own settings, beside the row's ⋮.
             Icon(Icons.Default.Tune, contentDescription = "Lyrics options", tint = ink, modifier = Modifier.size(24.dp))
         }
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
+            modifier = Modifier.tvOkKeys(),
             shape = RoundedCornerShape(14.dp),
             containerColor = com.stash.core.ui.theme.StashTheme.extendedColors.elevatedSurface,
         ) {

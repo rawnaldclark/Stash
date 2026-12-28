@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import com.stash.core.data.backcover.BackCoverAlbum
 import com.stash.core.data.prefs.NowPlayingAction
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.feature.nowplaying.ui.CompactCover
 import com.stash.feature.nowplaying.ui.LyricsMenuButton
 import com.stash.feature.nowplaying.ui.LyricsModeHeader
@@ -1783,6 +1784,7 @@ fun NowPlayingScreen(
                                         } else Modifier)
                                         .then(paneEnter)
                                         .then(controlsLayer),
+                                    onRemoteIdle = { runCatching { tvPlayFocus.requestFocus(FocusDirection.Enter) } },
                                 )
                                 foot(Modifier.then(controlsLayer).padding(horizontal = spacing.sidePadding.dp).then(footShared))
                                 Spacer(modifier = Modifier.height(LyricsFootBottom))
@@ -2045,7 +2047,7 @@ private fun TrackInfoBlock(
     sideCaption: Boolean = false,
 ) {
     val tapToArtist = if (track != null) {
-        Modifier.clickable(enabled = !resolvingArtist) { onTrackInfoTapped() }
+        Modifier.tvFocusRing(color = npInk()).clickable(enabled = !resolvingArtist) { onTrackInfoTapped() }
     } else {
         Modifier
     }
@@ -2215,7 +2217,7 @@ private fun TitleActionButton(
 ) {
     val visual = actionVisual(action, visualState, pinned = true)
     WithAlbumChrome { chrome ->
-        IconButton(onClick = { onAction(action) }, modifier = modifier.size(26.dp)) {
+        IconButton(onClick = { onAction(action) }, modifier = modifier.size(26.dp).tvFocusRing(CircleShape, npInk())) {
             val tint = if (visual.active) chrome.accent else npInk().copy(alpha = 0.7f)
             if (action == NowPlayingAction.RADIO) {
                 // The live Signal glyph: still, in the accent while a station is on air.
@@ -2549,7 +2551,7 @@ private fun QualityLine(
     alignStart: Boolean = false,
 ) {
     val tap = if (onClick != null) {
-        Modifier.clickable(onClickLabel = "Show signal path", onClick = onClick)
+        Modifier.tvFocusRing(color = npInk()).clickable(onClickLabel = "Show signal path", onClick = onClick)
     } else {
         Modifier
     }
@@ -2801,7 +2803,7 @@ private fun SpeedSheet(
                                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     ),
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).tvFocusRing(RoundedCornerShape(8.dp)),
                                 )
                             }
                         }
@@ -2908,7 +2910,7 @@ private fun TuningChips(tuningHz: Float, onSelect: (Float) -> Unit, onCustom: ()
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             ),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).tvFocusRing(RoundedCornerShape(8.dp)),
                         )
                     }
                 }

@@ -91,11 +91,12 @@ fun DetailTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(rowBackground)
+            .tvInnerButtons()
             .tvFocusRing()
             .combinedClickable(
                 onClick = onClick,
                 onLongClickLabel = selectLongClickLabel(selectionActive, onLongPress),
-                onLongClick = onLongPress,
+                onLongClick = tvMenuOr(onLongPress, onMoreClick.takeIf { !selectionActive && trailing == null }),
             )
             .selectionRowSemantics(selectionActive, selected)
             .padding(horizontal = 20.dp, vertical = 10.dp),

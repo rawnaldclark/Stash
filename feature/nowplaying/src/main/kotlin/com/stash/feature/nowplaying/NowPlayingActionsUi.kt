@@ -61,6 +61,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.CircleShape
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,6 +95,7 @@ import com.stash.core.data.prefs.NowPlayingAction
 import com.stash.core.data.prefs.TitleButton
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.ui.components.SheetOptionRow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.icons.RadioSignal
 import com.stash.core.ui.icons.RadioSignalGlyph
 
@@ -371,6 +373,7 @@ private fun TopBarIcon(
     Box(
         modifier = modifier
             .size(slot)
+            .tvFocusRing(CircleShape, tint.copy(alpha = 1f))
             .clickable(
                 interactionSource = null,
                 indication = ripple(bounded = false, radius = slot / 2),
@@ -396,6 +399,7 @@ private fun TopBarRadio(
     Box(
         modifier = Modifier
             .size(slot)
+            .tvFocusRing(CircleShape, tint.copy(alpha = 1f))
             .combinedClickable(
                 interactionSource = null,
                 indication = ripple(bounded = false, radius = slot / 2),

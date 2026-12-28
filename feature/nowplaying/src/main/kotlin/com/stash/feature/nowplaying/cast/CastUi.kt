@@ -55,6 +55,7 @@ import com.stash.core.media.cast.CastDevice
 import com.stash.core.media.cast.BrowserOutput
 import com.stash.core.media.cast.BrowserSession
 import com.stash.core.media.cast.WebCastRemote
+import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.feature.nowplaying.R
 import com.stash.core.ui.components.SheetOptionRow
 
@@ -367,6 +368,7 @@ private fun VolumeSlider(volume: Float, description: String, onVolume: (Float) -
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 8.dp)
+                .tvSliderNavigation()
                 .semantics { contentDescription = description },
         )
         Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(20.dp))

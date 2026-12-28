@@ -1,5 +1,8 @@
 package com.stash.feature.settings
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.layout.Arrangement
@@ -168,6 +171,7 @@ private fun TuningSheet(current: Float, onSet: (Float) -> Unit, onDismiss: () ->
                         selected = draft == preset,
                         onClick = { commit(preset) },
                         label = { Text(presetLabel(preset), style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.tvFocusRing(RoundedCornerShape(8.dp)),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -186,7 +190,7 @@ private fun TuningSheet(current: Float, onSet: (Float) -> Unit, onDismiss: () ->
                 },
                 onValueChangeFinished = { commit(draft) },
                 valueRange = TuningMath.MIN_HZ..TuningMath.MAX_HZ,
-                modifier = Modifier.semantics {
+                modifier = Modifier.tvSliderNavigation().semantics {
                     contentDescription = sliderName
                     stateDescription = sliderValue
                 },

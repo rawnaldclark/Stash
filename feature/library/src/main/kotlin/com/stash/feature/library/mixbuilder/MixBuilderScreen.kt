@@ -96,6 +96,7 @@ import com.stash.core.data.mix.MixRecipeForm
 import com.stash.core.data.mix.v2.Seed
 import com.stash.core.ui.ambient.atmosphereBackground
 import com.stash.core.ui.components.StashSwitch
+import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
 import com.stash.core.ui.theme.StashTheme
@@ -582,6 +583,7 @@ private fun WhenPane(
             // Watches the touch without taking it, so the slider still gets every move.
             modifier = Modifier
                 .padding(top = 16.dp)
+                .tvSliderNavigation()
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

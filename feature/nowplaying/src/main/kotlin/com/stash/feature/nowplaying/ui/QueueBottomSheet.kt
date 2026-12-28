@@ -1,11 +1,17 @@
 package com.stash.feature.nowplaying.ui
 
+import com.stash.core.ui.components.SheetOptionRow
+import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
+import com.stash.core.ui.components.tvReorderHandle
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.draggable
@@ -31,8 +37,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,7 +113,7 @@ import kotlin.math.sign
 /** A row only on this phone while a browser plays the queue (Remote v2 §6): readable, clearly not playing there. */
 private const val DIMMED_ALPHA = 0.45f
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun QueueBottomSheet(
     queue: List<Track>,
@@ -158,6 +167,9 @@ fun QueueBottomSheet(
     // The upcoming track whose ⋮ menu is open (null = closed). Opens a nested
     // TrackOptionsSheet over the queue sheet.
     var menuTrack by remember { mutableStateOf<Track?>(null) }
+    // On a TV the menu also moves and removes the row: a remote can't drag or swipe it.
+    var menuRow by remember { mutableStateOf<QueueRowMoves?>(null) }
+    val tv = isTv()
     val menuEnabled = onPlayNext != null
 
     // Local mutable copy of upcoming tracks for drag reordering.
@@ -367,6 +379,10 @@ fun QueueBottomSheet(
                         }
                         canMove
                     }
+                    val openMenu: () -> Unit = {
+                        menuTrack = track
+                        menuRow = if (tv) QueueRowMoves(moveEntry.takeIf { !isShuffleEnabled }, removeEntry) else null
+                    }
 
                     Box(
                         // The held row follows the finger through its offset, so it must not
@@ -413,7 +429,9 @@ fun QueueBottomSheet(
                                     if (isDragging) MaterialTheme.colorScheme.surfaceVariant
                                     else MaterialTheme.colorScheme.surface,
                                 )
-                                .clickable {
+                                .tvInnerButtons()
+                                .tvFocusRing()
+                                .combinedClickable(onLongClick = openMenu.takeIf { tv && menuEnabled }) {
                                     if (dimmed) {
                                         scope.launch {
                                             snackbarHostState.currentSnackbarData?.dismiss()
@@ -484,7 +502,7 @@ fun QueueBottomSheet(
                             // title at pick-up.
                             if (menuEnabled) {
                                 IconButton(
-                                    onClick = { menuTrack = track },
+                                    onClick = openMenu,
                                     enabled = !isDragging,
                                     modifier = Modifier.size(40.dp),
                                 ) {
@@ -560,7 +578,8 @@ fun QueueBottomSheet(
                                             // snapping the whole drag back.
                                             onDragCancel = { commitDrag() },
                                         )
-                                    },
+                                    }
+                                    .tvReorderHandle { moveEntry(it) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -625,6 +644,7 @@ fun QueueBottomSheet(
     val musicPages = com.stash.core.ui.components.LocalMusicPages.current
     menuTrack?.let { t ->
         val menuSheetState = rememberModalBottomSheetState()
+        val row = menuRow
         StashModalBottomSheet(
             onDismissRequest = { menuTrack = null },
             sheetState = menuSheetState,
@@ -642,12 +662,36 @@ fun QueueBottomSheet(
                 onViewArtist = musicPages.viewArtistOf { menuTrack = null; onDismiss() },
                 onDownload = onToggleDownload?.let { cb -> { track: Track -> cb(track); menuTrack = null } },
                 onRemoveDownload = onToggleDownload?.let { cb -> { track: Track -> cb(track); menuTrack = null } },
+                extraOptions = if (row == null) null else {
+                    { QueueRowOptions(row, onRemoved = { menuTrack = null }) }
+                },
             )
         }
     }
 }
 
 // ---------------------------------------------------------------------------
+
+/** What a TV's queue menu does to its row: [move] takes -1 (up) or 1 (down) and is null under shuffle (#468). */
+private class QueueRowMoves(val move: ((Int) -> Boolean)?, val remove: () -> Boolean)
+
+/** The rows [QueueRowMoves] adds to the song's menu. Move leaves the menu open, to move the song further. */
+@Composable
+private fun QueueRowOptions(row: QueueRowMoves, onRemoved: () -> Unit) {
+    val move = row.move
+    if (move != null) {
+        SheetOptionRow(Icons.Default.KeyboardArrowUp, stringResource(R.string.tv_queue_move_up), onClick = { move(-1) })
+        SheetOptionRow(Icons.Default.KeyboardArrowDown, stringResource(R.string.tv_queue_move_down), onClick = { move(1) })
+    }
+    SheetOptionRow(
+        Icons.Default.RemoveCircleOutline,
+        stringResource(R.string.tv_queue_remove),
+        onClick = {
+            onRemoved()
+            row.remove()
+        },
+    )
+}
 
 /**
  * A queue row with a stable identity: [uid] is the song plus which copy of it

@@ -1,9 +1,11 @@
 package com.stash.core.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.BottomSheetDefaults
@@ -113,7 +115,7 @@ fun StashModalBottomSheet(
         sheetMaxWidth = if (isTv) 840.dp else 640.dp,
         sheetGesturesEnabled = !isTv,
         onDismissRequest = onDismissRequest,
-        modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+        modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).tvOkKeys(),
         sheetState = sheetState,
         shape = shape,
         containerColor = containerColor,
@@ -121,6 +123,9 @@ fun StashModalBottomSheet(
         dragHandle = if (isTv) null else dragHandle,
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
         properties = properties,
-        content = content,
+        content = {
+            // No drag handle for a remote; the room it takes above the title stays.
+            if (isTv && dragHandle != null) Column(Modifier.padding(top = 20.dp)) { content() } else content()
+        },
     )
 }

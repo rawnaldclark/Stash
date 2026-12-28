@@ -67,6 +67,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.stash.core.data.weblink.remote.RemoteCard
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
+import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.core.ui.theme.StashTheme
 import kotlinx.coroutines.delay
 
@@ -150,6 +153,8 @@ private fun MiniRemote(card: RemoteCard, onOpen: () -> Unit, onPlayPause: () -> 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvInnerButtons()
+                .tvFocusRing()
                 .clickable(onClick = onOpen)
                 .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
                 .semantics { contentDescription = "${card.title} by ${card.artist}. ${card.status}. Open the remote" },
@@ -306,7 +311,7 @@ private fun SeekBar(card: RemoteCard, onSeek: (Long) -> Unit) {
             dragging = null
         },
         enabled = card.canSeek,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Position in ${card.title}" },
+        modifier = Modifier.fillMaxWidth().tvSliderNavigation().semantics { contentDescription = "Position in ${card.title}" },
     )
     Row(Modifier.fillMaxWidth()) {
         val shown = dragging?.let { (it * duration).toLong() } ?: position
@@ -340,6 +345,7 @@ private fun VolumeBar(volume: Float, deviceName: String, onVolume: (Float) -> Un
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 8.dp)
+                .tvSliderNavigation()
                 .semantics { contentDescription = "Volume on $deviceName" },
         )
         Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(20.dp))

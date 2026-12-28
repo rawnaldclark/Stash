@@ -66,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.util.formatDuration
 import com.stash.feature.nowplaying.BetterMatchViewModel
@@ -351,7 +353,7 @@ private fun VersionLine(
             .fillMaxWidth()
             .heightIn(min = 68.dp)
             .then(if (current) Modifier.background(accent.copy(alpha = 0.12f)) else Modifier)
-            .then(if (onPick != null) Modifier.clickable(role = Role.Button, onClick = onPick) else Modifier)
+            .then(if (onPick != null) Modifier.tvInnerButtons().tvFocusRing().clickable(role = Role.Button, onClick = onPick) else Modifier)
             .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

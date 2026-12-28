@@ -134,7 +134,10 @@ fun Modifier.chromeGlass(
     val ground = MaterialTheme.colorScheme.background
     val haze = LocalChromeHazeState.current
     val blurEnabled = LocalChromeBlurEnabled.current
-    val glass = if (haze != null) {
+    val glass = if (isTv()) {
+        // A TV has no blur (too slow on most), and through the tint alone the page's covers and words showed: solid.
+        Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    } else if (haze != null) {
         Modifier.hazeEffect(
             state = haze,
             style = HazeStyle(

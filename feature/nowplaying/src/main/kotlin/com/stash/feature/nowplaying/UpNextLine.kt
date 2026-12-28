@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.feature.nowplaying.ui.LocalNpSpacing
 import com.stash.feature.nowplaying.ui.npInk
 
@@ -59,6 +60,7 @@ internal fun UpNextLine(
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(12.dp))
+            .tvFocusRing(color = npInk())
             .clickable(role = Role.Button, onClick = onOpen)
             .semantics { contentDescription = description }
             .padding(horizontal = spacing.upNextSidePadding.dp),

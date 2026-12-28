@@ -76,6 +76,8 @@ import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.LocalListenTogetherRole
 import com.stash.core.ui.components.chromeGlass
 import com.stash.core.ui.components.motion.pressScale
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.feature.nowplaying.listen.ListenTogetherViewModel
 import com.stash.feature.nowplaying.listen.MiniSessionFaces
 import com.stash.feature.nowplaying.ui.hasNextInQueue
@@ -207,6 +209,7 @@ fun MiniPlayer(
                 .pressScale(press)
                 .dropShadow(MiniShape, MiniShadow)
                 .chromeGlass(MiniShape)
+                .tvInnerButtons()
                 .clickable(interactionSource = press, indication = ripple(), onClick = onExpand)
                 // The swipe's TalkBack equivalent. Next already has its button; Previous has none.
                 .semantics {
@@ -433,6 +436,7 @@ fun MiniPlayer(
                     Box(
                         modifier = Modifier
                             .size(MiniTouchTarget)
+                            .tvFocusRing(CircleShape)
                             .clickable(
                                 interactionSource = playPress,
                                 indication = null,
@@ -516,6 +520,7 @@ private fun MiniIconButton(onClick: () -> Unit, content: @Composable () -> Unit)
     Box(
         modifier = Modifier
             .size(MiniTouchTarget)
+            .tvFocusRing(CircleShape)
             .clickable(
                 interactionSource = null,
                 indication = ripple(bounded = false, radius = 18.dp),

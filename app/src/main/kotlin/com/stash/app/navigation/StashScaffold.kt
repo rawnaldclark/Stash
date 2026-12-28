@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
@@ -50,6 +51,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import com.stash.core.ui.components.LocalChromeBlurEnabled
 import com.stash.core.ui.components.LocalChromeBlurHolds
+import com.stash.core.ui.components.tvOkKeys
 import com.stash.feature.community.CommunityPostingHost
 import com.stash.feature.settings.cloud.CloudSaveHost
 import com.stash.feature.community.rememberCommunityPosting
@@ -85,9 +87,11 @@ import androidx.navigation.compose.rememberNavController
 import com.stash.app.RequestNotificationPermissionOnce
 import com.stash.data.download.lossless.quota.LosslessQuotaNotice
 import com.stash.data.download.lossless.quota.LosslessQuotaText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import com.stash.feature.nowplaying.MiniPlayer
 import com.stash.feature.nowplaying.NowPlayingViewModel
@@ -411,22 +415,30 @@ fun StashScaffold(
     ) {
     // The bottom chrome's height (Scaffold's bottom padding), for the snackbar's place.
     var bottomChromeHeight by remember { mutableStateOf(0.dp) }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().tvOkKeys()) {
     val pageFocus = remember { FocusRequester() }
     val tvContentFocus = remember { FocusRequester() }
+    var pageHasFocus by remember { mutableStateOf(false) }
     // A detail route can replace the content while the mini player or rail still owns focus.
-    // Enter the new page once it has composed, without resetting focus on ordinary recomposition.
+    // Enter the new page once it's alone, without resetting focus on ordinary recomposition: until the change of page
+    // ends, the page being left is still there, and a highlight put on it went away with it (and landed on Home's tab).
+    // A page come back to puts the highlight where it was by itself (tvReturnsHere), which this leaves be.
     var lastTvEntry by remember { mutableStateOf<String?>(null) }
     val tvEntry = navBackStackEntry?.id
     LaunchedEffect(isTv, tvEntry, playerClosed) {
         if (!isTv || !playerClosed || tvEntry == null || lastTvEntry == tvEntry) return@LaunchedEffect
-        repeat(3) {
-            androidx.compose.runtime.withFrameNanos { }
-            if (runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) {
+        // Resumed is how the NavHost says the change of page has ended.
+        navBackStackEntry?.lifecycle?.currentStateFlow?.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        // A page can take a moment to have anything to stand on (an album still loading).
+        repeat(TV_ENTER_TRIES) {
+            if (pageHasFocus || runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) {
                 lastTvEntry = tvEntry
                 return@LaunchedEffect
             }
+            delay(TV_ENTER_EVERY_MS)
         }
+        lastTvEntry = tvEntry
     }
     val pageBoundary = if (isTv) {
         var returning by remember { mutableStateOf(false) }
@@ -573,7 +585,13 @@ fun StashScaffold(
             Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
-                .then(if (isTv) Modifier.focusRequester(tvContentFocus).focusGroup() else Modifier)
+                .then(
+                    if (isTv) {
+                        Modifier.focusRequester(tvContentFocus).onFocusChanged { pageHasFocus = it.hasFocus }.focusGroup()
+                    } else {
+                        Modifier
+                    },
+                )
                 // The bottom chrome owns the system bar inset, so screens' own Scaffolds don't
                 // pad it again.
                 // (Not on the full-screen Recap story: it pads the system bars itself.)
@@ -612,7 +630,20 @@ fun StashScaffold(
         val player: NowPlayingViewModel = hiltViewModel()
         val hasSong by remember(player) { player.uiState.map { it.hasTrack }.distinctUntilChanged() }
             .collectAsStateWithLifecycle(initialValue = false)
-        StashTvRail(currentRoute = currentRoute, onNavigate = ::navigateToTab, onPlayer = if (hasSong) ({ playerSheet.expand() }) else null, modifier = Modifier.align(Alignment.CenterStart).onPreviewKeyEvent { event ->
+        // The tab this page belongs to: an album opened from Search stands on Search.
+        var tab by rememberSaveable { mutableStateOf<TopLevelDestination?>(null) }
+        LaunchedEffect(currentRoute) {
+            TopLevelDestination.entries.firstOrNull { it.route::class.qualifiedName == currentRoute }?.let { tab = it }
+        }
+        val onTab: (TopLevelDestination) -> Unit = { dest ->
+            // The tab already open: into its page, as right does.
+            if (currentRoute == dest.route::class.qualifiedName) {
+                runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }
+            } else {
+                navigateToTab(dest)
+            }
+        }
+        StashTvRail(currentRoute = currentRoute, tab = tab, onNavigate = onTab, onPlayer = if (hasSong) ({ playerSheet.expand() }) else null, modifier = Modifier.align(Alignment.CenterStart).onPreviewKeyEvent { event ->
             if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
                 runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)
             } else false
@@ -688,3 +719,6 @@ fun StashScaffold(
     }
 }
 
+/** A TV: how often, and for how long (2 s), the highlight tries to enter a page that has nothing to stand on yet. */
+private const val TV_ENTER_TRIES = 20
+private const val TV_ENTER_EVERY_MS = 100L

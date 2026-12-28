@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.annotation.StringRes
@@ -449,6 +450,7 @@ private fun CrossfadeDurationRow(
             onValueChange = { onSecondsChange(it.roundToInt()) },
             valueRange = 1f..12f,
             steps = 10,
+            modifier = Modifier.tvSliderNavigation(),
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,

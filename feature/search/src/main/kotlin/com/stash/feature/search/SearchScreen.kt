@@ -11,7 +11,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +59,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +70,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -87,9 +92,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.withTimeoutOrNull
 import com.stash.core.media.preview.LosslessUrlPrefetcher
 import com.stash.core.media.preview.PreviewState
 import com.stash.core.model.TrackItem
@@ -97,6 +104,8 @@ import com.stash.core.ui.components.AlbumSquareCard
 import com.stash.core.ui.components.ArtistAvatarCard
 import com.stash.core.ui.components.SectionHeader
 import com.stash.core.ui.components.ShimmerPlaceholder
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.theme.StashTheme
 import com.stash.data.ytmusic.model.AlbumSource
 import com.stash.data.ytmusic.model.AlbumSummary
@@ -157,6 +166,13 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var fieldFocused by remember { mutableStateOf(false) }
+    // A remote walks down from the field into the recents: they stay while the highlight is in either. With no recents
+    // it walks into the grid, which then stays under the field.
+    var recentsFocused by remember { mutableStateOf(false) }
+    val searching = recentsFocused || (fieldFocused && !(tv && recentSearches.isEmpty()))
+    // What shows under the field (the grid, the results), and whether the highlight is on its way there.
+    val belowFocus = remember { FocusRequester() }
+    var goBelow by remember { mutableStateOf(false) }
     // Here, not in the grid: the grid leaves while the field is tapped, and comes back where it was
     val browseListState = rememberLazyListState()
 
@@ -172,7 +188,19 @@ fun SearchScreen(
         autoFocused = true
     }
     // Recents (the field tapped) back to the grid, as Back leaves a search on Mochy, Spotify and YouTube Music
-    BackHandler(enabled = fieldFocused && state.query.isEmpty() && browse.hasTiles) { focusManager.clearFocus() }
+    BackHandler(enabled = searching && state.query.isEmpty() && browse.hasTiles) {
+        focusManager.clearFocus()
+        goBelow = tv
+    }
+    LaunchedEffect(goBelow) {
+        if (!goBelow) return@LaunchedEffect
+        // The recents the remote was on are gone: on to what takes their place, once it's there (a search takes a moment).
+        withTimeoutOrNull(4_000) {
+            while (!runCatching { belowFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) delay(100)
+        }
+        goBelow = false
+    }
+    val below = if (tv) Modifier.focusRequester(belowFocus).focusGroup() else Modifier
 
     LaunchedEffect(viewModel) {
         merge(
@@ -212,7 +240,7 @@ fun SearchScreen(
 
             // Before anything is typed, the field not tapped: the grid. While it isn't known yet whether there is
             // one, a blank for that moment rather than recents the grid would then replace.
-            val browsing = state.status == SearchStatus.Idle && state.query.isEmpty() && !fieldFocused
+            val browsing = state.status == SearchStatus.Idle && state.query.isEmpty() && !searching
             if (browsing && browse.hasTiles) {
                 MoodBrowseGrid(
                     moods = browse.moods,
@@ -220,6 +248,7 @@ fun SearchScreen(
                     covers = browse.covers,
                     onOpen = onOpenMood,
                     onTilesVisible = browseViewModel::onTilesVisible,
+                    modifier = below,
                     listState = browseListState,
                 )
                 return@Column
@@ -231,16 +260,26 @@ fun SearchScreen(
                     entries = recentSearches,
                     onTap = { entry ->
                         viewModel.onRecentSearchTapped(entry)
+                        // A song plays from here and an artist opens a page; words are searched for.
+                        goBelow = tv && entry.type == RecentSearch.Type.QUERY
                         // ARTIST recents navigate straight back to the profile.
                         if (entry.type == RecentSearch.Type.ARTIST && entry.artistId != null) {
                             onNavigateToArtist(entry.artistId, entry.text, entry.thumbnailUrl)
                         }
                     },
-                    onRemove = viewModel::removeRecentSearch,
-                    onClearAll = viewModel::clearRecentSearches,
+                    onRemove = {
+                        goBelow = tv && recentSearches.size == 1
+                        viewModel.removeRecentSearch(it)
+                    },
+                    onClearAll = {
+                        goBelow = tv
+                        viewModel.clearRecentSearches()
+                    },
+                    onFocusedChange = { recentsFocused = tv && it },
                 )
                 SearchStatus.Loading -> LoadingSkeletons()
                 is SearchStatus.Results -> SectionedResultsList(
+                    modifier = below,
                     sections = status.sections,
                     downloadingIds = downloadingIds,
                     downloadedIds = downloadedIds,
@@ -369,6 +408,7 @@ private fun SearchBar(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .focusRequester(focusRequester)
+            .tvInnerButtons()
             .onFocusChanged { onFocusChanged(it.isFocused) },
         placeholder = {
             Text(
@@ -431,13 +471,17 @@ private fun RecentSearches(
     onTap: (RecentSearch) -> Unit,
     onRemove: (RecentSearch) -> Unit,
     onClearAll: () -> Unit,
+    onFocusedChange: (Boolean) -> Unit,
 ) {
     if (entries.isEmpty()) {
         EmptySearchPrompt()
         return
     }
+    val tv = isTv()
+    val focusManager = LocalFocusManager.current
+    DisposableEffect(Unit) { onDispose { onFocusedChange(false) } }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().onFocusChanged { onFocusedChange(it.hasFocus) },
         contentPadding = PaddingValues(bottom = bottomChromePadding()),
     ) {
         item {
@@ -461,6 +505,8 @@ private fun RecentSearches(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tvInnerButtons()
+                    .tvFocusRing()
                     .clickable { onTap(entry) }
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -488,7 +534,13 @@ private fun RecentSearches(
                         )
                     }
                 }
-                IconButton(onClick = { onRemove(entry) }) {
+                IconButton(
+                    onClick = {
+                        // The highlight steps off the row before it goes, or it would be lost with it.
+                        if (tv && entries.size > 1) focusManager.moveFocus(if (entry == entries.last()) FocusDirection.Up else FocusDirection.Down)
+                        onRemove(entry)
+                    },
+                ) {
                     Icon(
                         imageVector = Icons.Default.Clear,
                         contentDescription = "Remove",
@@ -548,6 +600,7 @@ private fun RecentSearchThumb(entry: RecentSearch) {
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 @Composable
 private fun SectionedResultsList(
+    modifier: Modifier,
     sections: List<SearchResultSection>,
     downloadingIds: Set<String>,
     downloadedIds: Set<String>,
@@ -592,6 +645,7 @@ private fun SectionedResultsList(
     }
 
     LazyColumn(
+        modifier = modifier,
         state = listState,
         contentPadding = PaddingValues(bottom = bottomChromePadding(96.dp)),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -720,6 +774,7 @@ private fun SectionedResultsList(
  * track tops show the thumbnail + title + artist + "Song" chip and start
  * a preview when tapped. Polish + proper animations ship in Task 11.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TopResultCard(
     item: TopResultItem,
@@ -740,9 +795,12 @@ private fun TopResultCard(
     onStartRadio: () -> Unit = {},
 ) {
     val extendedColors = StashTheme.extendedColors
+    val menu = remember { mutableStateOf(false) }
     val clickMod = when (item) {
         is TopResultItem.ArtistTop -> Modifier.clickable { onArtistClick(item.artist) }
-        is TopResultItem.TrackTop -> Modifier.clickable { onTrackPlay(item.track) }
+        is TopResultItem.TrackTop -> Modifier.combinedClickable(
+            onLongClick = if (isTv()) ({ menu.value = true }) else null,
+        ) { onTrackPlay(item.track) }
     }
 
     Row(
@@ -752,6 +810,8 @@ private fun TopResultCard(
             .testTag("TopResultCard")
             .clip(RoundedCornerShape(16.dp))
             .background(extendedColors.glassBackground)
+            .tvInnerButtons()
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .then(clickMod)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -893,6 +953,7 @@ private fun TopResultCard(
                 onAddToPlaylist = onAddToPlaylist,
                 onStartRadio = onStartRadio,
                 page = (item as? TopResultItem.TrackTop)?.track?.toSearchResultItem()?.toPageQuery(),
+                open = menu,
             )
         }
     }

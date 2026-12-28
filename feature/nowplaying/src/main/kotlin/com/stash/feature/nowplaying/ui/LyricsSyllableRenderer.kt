@@ -106,12 +106,14 @@ internal fun LyricsSyllableRenderer(
     playbackSpeed: Float = 1f,
     /** Selecting lines to copy; null where copying isn't offered. */
     selection: LyricsSelection? = null,
+    /** A TV's remote in the lyrics; null on a phone. */
+    remote: LyricsRemote? = null,
 ) {
     val items = remember(lyrics) { buildItems(lyrics) }
     val clock = rememberSmoothPositionMs(currentPositionMs, isPlaying, playbackSpeed)
     val activeIndex = remember(items) { derivedStateOf { activeItemIndex(items, clock.value) } }
     val listState = rememberLazyListState()
-    FollowLiveLine(listState, activeIndex, items.size, paused = selection?.active == true)
+    FollowLiveLine(listState, activeIndex, items.size, paused = selection?.active == true, remote = remote)
 
     val measurer = rememberTextMeasurer(cacheSize = 256)
     val ctx = remember(measurer, clock, look) {

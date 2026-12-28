@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.data.lyrics.parser.LrcLine
 import com.stash.data.lyrics.parser.TtmlLyrics
 
@@ -119,6 +120,7 @@ fun LiveLyricsBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvFocusRing(color = npInk())
                 .clickable(onClickLabel = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_show), onClick = onTap)
                 .then(
                     if (transparent) {

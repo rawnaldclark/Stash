@@ -147,11 +147,12 @@ private fun TrackListItemRow(
         modifier = modifier
             .fillMaxWidth()
             .background(rowBackground)
+            .tvInnerButtons()
             .tvFocusRing()
             .combinedClickable(
                 onClick = onClick,
                 onLongClickLabel = selectLongClickLabel(selectionActive, onLongPress),
-                onLongClick = onLongPress,
+                onLongClick = tvMenuOr(onLongPress, onMoreClick.takeIf { !selectionActive }),
             )
             .selectionRowSemantics(selectionActive, selected)
             .padding(horizontal = RowHorizontalPadding, vertical = 8.dp),
