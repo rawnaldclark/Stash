@@ -15,7 +15,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [33])
 class BroadcastSessionPlayerTest {
     private class Local(var tags: MediaMetadata) : SimpleBasePlayer(Looper.getMainLooper()) {
         var playing = false

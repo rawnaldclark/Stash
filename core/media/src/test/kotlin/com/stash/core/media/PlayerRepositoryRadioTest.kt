@@ -90,7 +90,7 @@ class PlayerRepositoryRadioTest {
 
     private fun track(id: Long) = Track(id = id, title = "t$id", artist = "a", youtubeId = "v$id", isStreamable = true)
 
-    @org.robolectric.annotation.Config(sdk = [34])
+    @org.robolectric.annotation.Config(sdk = [33])
     @Test fun `a paused queue shown before the first Play survives live radio without loading music`() = runTest {
         every { connectivity.isConnected() } returns true
         every { controller.deviceInfo } returns androidx.media3.common.DeviceInfo.Builder(
@@ -116,7 +116,7 @@ class PlayerRepositoryRadioTest {
         verify(exactly = 0) { controller.setMediaItems(any<List<MediaItem>>(), any<Int>(), any<Long>()) }
     }
 
-    @org.robolectric.annotation.Config(sdk = [34])
+    @org.robolectric.annotation.Config(sdk = [33])
     @Test fun `retuning keeps the original timeline, exact copy and position and Stop restores paused`() = runTest {
         every { connectivity.isConnected() } returns true
         every { controller.deviceInfo } returns androidx.media3.common.DeviceInfo.Builder(
@@ -185,7 +185,7 @@ class PlayerRepositoryRadioTest {
         repo.controllerDeferred = controller
     }
 
-    @org.robolectric.annotation.Config(sdk = [34])
+    @org.robolectric.annotation.Config(sdk = [33])
     @Test fun `a station stops and says why when Stash goes Offline`() = runTest {
         val online = MutableStateFlow(true)
         every { streamingPreference.enabled } returns online
@@ -207,7 +207,7 @@ class PlayerRepositoryRadioTest {
         assertThat(said).containsExactly("Live radio stopped. It needs Online mode.")
     }
 
-    @org.robolectric.annotation.Config(sdk = [34])
+    @org.robolectric.annotation.Config(sdk = [33])
     @Test fun `a station stops on mobile data when streaming there is off, and only then`() = runTest {
         val metered = MutableStateFlow(false)
         val allowed = MutableStateFlow(true)
@@ -230,7 +230,7 @@ class PlayerRepositoryRadioTest {
         assertThat(said).containsExactly("Live radio stopped. Streaming on mobile data is off in Settings.")
     }
 
-    @org.robolectric.annotation.Config(sdk = [34])
+    @org.robolectric.annotation.Config(sdk = [33])
     @Test fun `a song added while a station plays is refused, not lost`() = runTest {
         val said = mutableListOf<String>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { repo.userMessages.collect { said += it } }
@@ -248,7 +248,7 @@ class PlayerRepositoryRadioTest {
         verify(exactly = 0) { controller.addMediaItems(any<Int>(), any<List<MediaItem>>()) }
     }
 
-    @org.robolectric.annotation.Config(sdk = [34])
+    @org.robolectric.annotation.Config(sdk = [33])
     @Test fun `a song deleted while a station plays doesn't come back with the rest of the music`() = runTest {
         started()
         val loaded = slot<List<MediaItem>>()
@@ -270,7 +270,7 @@ class PlayerRepositoryRadioTest {
         assertThat(repo.currentQueueTracks.map { it.id }).containsExactly(1L, 3L).inOrder()
     }
 
-    @org.robolectric.annotation.Config(sdk = [34])
+    @org.robolectric.annotation.Config(sdk = [33])
     @Test fun `when the player closes behind a paused station, the music it stood in front of shows again`() = runTest {
         coEvery { trackDao.getByIds(any()) } returns listOf(TrackEntity(id = 7L, title = "Song", artist = "Artist"))
         started(SavedPlaybackState(7L, 12_345L, 0, listOf(7L), false, RepeatMode.OFF, PlaybackSource.Playlist(4L, "Saved")))
@@ -284,7 +284,7 @@ class PlayerRepositoryRadioTest {
         assertThat(repo.currentStation.value).isNull()
     }
 
-    @org.robolectric.annotation.Config(sdk = [34])
+    @org.robolectric.annotation.Config(sdk = [33])
     @Test fun `live titles change in place and the station never becomes a library song`() = runTest {
         every { connectivity.isConnected() } returns true
         every { controller.deviceInfo } returns androidx.media3.common.DeviceInfo.Builder(
@@ -314,7 +314,7 @@ class PlayerRepositoryRadioTest {
         verify { controller.clearMediaItems() }
     }
 
-    @org.robolectric.annotation.Config(sdk = [34])
+    @org.robolectric.annotation.Config(sdk = [33])
     @Test fun `a live stream respects connectivity, mobile data and Download mode before changing the queue`() = runTest {
         val station = InternetStation("FM", "https://radio.example.org/live")
         every { connectivity.isConnected() } returns false

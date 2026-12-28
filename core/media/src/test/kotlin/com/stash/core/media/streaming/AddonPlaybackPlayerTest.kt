@@ -134,7 +134,6 @@ class AddonPlaybackPlayerTest {
 
     private fun Throwable.causes() = generateSequence(this) { it.cause }.toList()
 
-    @Config(sdk = [34])
     @Test fun `live radio requests ICY metadata and surfaces two titles through the guarded player`() {
         // 32 MPEG-1 Layer III frames at 128 kbps / 44.1 kHz between each pair of ICY blocks.
         val frame = ByteArray(417).apply { byteArrayOf(0xff.toByte(), 0xfb.toByte(), 0x90.toByte(), 0).copyInto(this) }

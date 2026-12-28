@@ -497,19 +497,19 @@ class HomeSectionOrderTest {
     @Test
     fun `hiding the card keeps the mixes, in the card's place`() {
         val order = effectiveHomeSectionOrder(listOf("discover", "radios", "your_record", "top_albums"), promoted = true)
-        // (the shelves added since this order was saved sit right above Top albums, the first catalog in it)
+        // (the shelves added since this order was saved sit right above Top albums, the first catalog in it; Live radio above Radios)
         val added = listOf(HomeSection.BECAUSE_YOU_LIKE, HomeSection.NEW_FROM_ARTISTS)
         assertEquals(
-            listOf(HomeSection.DISCOVER, HomeSection.RADIOS, HomeSection.RECORD_MIXES) + added + HomeSection.TOP_ALBUMS,
-            visibleHomeSections(order, setOf(HomeSection.YOUR_RECORD), communityOn = false).take(6),
+            listOf(HomeSection.DISCOVER, HomeSection.LIVE_RADIO, HomeSection.RADIOS, HomeSection.RECORD_MIXES) + added + HomeSection.TOP_ALBUMS,
+            visibleHomeSections(order, setOf(HomeSection.YOUR_RECORD), communityOn = false).take(7),
         )
         // the mixes hidden: the card alone; both hidden: neither, and both keep their place in the order
         assertEquals(
-            listOf(HomeSection.DISCOVER, HomeSection.RADIOS, HomeSection.YOUR_RECORD) + added + HomeSection.TOP_ALBUMS,
-            visibleHomeSections(order, setOf(HomeSection.RECORD_MIXES), communityOn = false).take(6),
+            listOf(HomeSection.DISCOVER, HomeSection.LIVE_RADIO, HomeSection.RADIOS, HomeSection.YOUR_RECORD) + added + HomeSection.TOP_ALBUMS,
+            visibleHomeSections(order, setOf(HomeSection.RECORD_MIXES), communityOn = false).take(7),
         )
         val neither = visibleHomeSections(order, setOf(HomeSection.YOUR_RECORD, HomeSection.RECORD_MIXES), communityOn = false)
-        assertEquals(listOf(HomeSection.DISCOVER, HomeSection.RADIOS) + added + HomeSection.TOP_ALBUMS, neither.take(5))
+        assertEquals(listOf(HomeSection.DISCOVER, HomeSection.LIVE_RADIO, HomeSection.RADIOS) + added + HomeSection.TOP_ALBUMS, neither.take(6))
         assertTrue(HomeSection.RECORD_MIXES in order)
     }
 

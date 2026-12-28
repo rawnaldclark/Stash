@@ -663,6 +663,8 @@
     <string name="live_radio_stop">Stop station</string>
     <string name="live_radio_connecting">Connecting to station…</string>
     <string name="live_radio_failed">This station isn\'t answering. Try again or pick another.</string>
+    <!-- The same in the mini player's one short line -->
+    <string name="live_radio_failed_short">Not answering right now</string>
     <string name="live_radio_no_song">No song title from this station yet.</string>
     <string name="live_radio_try_again">Try again</string>
     <!-- Find song: looks up the song a station says it is playing, to save it -->

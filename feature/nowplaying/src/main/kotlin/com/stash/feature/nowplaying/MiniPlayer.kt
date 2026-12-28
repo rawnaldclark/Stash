@@ -160,7 +160,7 @@ fun MiniPlayer(
                 Text(live.nowPlaying ?: live.station, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     when {
-                        live.failed -> stringResource(R.string.live_radio_failed)
+                        live.failed -> stringResource(R.string.live_radio_failed_short)
                         uiState.isBuffering -> stringResource(R.string.live_radio_connecting)
                         live.nowPlaying != null -> live.station
                         else -> stringResource(R.string.live_radio_title)
