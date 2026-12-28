@@ -11,6 +11,7 @@ import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.LibraryBoundStore
 import com.stash.core.data.db.StashDatabase
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.mapper.toDomain
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -55,6 +56,25 @@ class SongEditsTest {
         assertThat(edits.putBack(7)).isFalse()
         assertThat(edits.of(7)).isNull()
         assertThat(edits.all.first().keys).containsExactly(9L)
+    }
+
+    @Test fun `a renamed song still answers with the names it came with`() = runTest {
+        val row = TrackEntity(id = 7, title = "Planes Test", artist = "Mia Test", album = "Mine", isrc = "US1", durationMs = 200_000)
+        assertThat(edits.asItCame(row)).isEqualTo(row)
+        edits.put(7, first.copy(album = "Night Market", albumArtist = "Mira"))
+
+        val came = edits.asItCame(row)
+        assertThat(came).isEqualTo(row.copy(title = first.title, artist = "MiraVEVO", album = "Night Market", albumArtist = "Mira"))
+        assertThat(edits.asItCame(row.toDomain())).isEqualTo(came.toDomain())
+        assertThat(edits.asItCame(row.copy(id = 8)).title).isEqualTo("Planes Test")
+
+        FirstNames.keep(edits.all.first())
+        assertThat(FirstNames.asItCame(row.toDomain())).isEqualTo(came.toDomain())
+        FirstNames.keep(emptyMap())
+
+        // Only its cover is the listener's: its words are its own, also ones a source gave it since.
+        edits.change(7) { it?.copy(named = false) }
+        assertThat(edits.asItCame(row)).isEqualTo(row)
     }
 
     @Test fun `what a file said before an edit is kept until the file says it again`() = runTest {
