@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -172,13 +170,7 @@ fun CommunityScreen(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // The status bar's room, less what's around the page has taken of it already: in the app's frame (StashScaffold) the
-    // page starts below the clock and nothing is left, and that's all statusBarsPadding pads too. Read only while the page
-    // is laid out and drawn, since it can change then.
-    val bars = WindowInsets.statusBars
-    var taken by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
-    val density = LocalDensity.current
-    val statusBar = { bars.exclude(taken).getTop(density) }
+    val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current)
     // Front row has gone: the chips are at the top, and stay there, with Back.
     val pinned by remember { derivedStateOf { listState.firstVisibleItemIndex >= CHIPS_AT } }
     val pick = { label: String ->
@@ -210,7 +202,7 @@ fun CommunityScreen(
             onAir = onAir,
         )
     }
-    Box(Modifier.fillMaxSize().onConsumedWindowInsetsChanged { taken = it }) {
+    Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = refresh, modifier = Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomChromePadding(120.dp))) {
                 item(key = "front") {
@@ -281,9 +273,9 @@ fun CommunityScreen(
 }
 
 /** As tall as it is less [px], drawn whole: the next item lies over its end. */
-private fun Modifier.shorterBy(px: () -> Int): Modifier = layout { measurable, constraints ->
+private fun Modifier.shorterBy(px: Int): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
-    layout(placeable.width, (placeable.height - px()).coerceAtLeast(0)) { placeable.place(0, 0) }
+    layout(placeable.width, (placeable.height - px).coerceAtLeast(0)) { placeable.place(0, 0) }
 }
 
 /** The chips' row makes room for Back in this long. */
@@ -296,7 +288,7 @@ private const val BAR_MS = 260
  * through either. Until then the end of Front row stands between the clock and the chips, and nothing is drawn over that.
  */
 @Composable
-private fun ChipsBar(pinned: Boolean, above: () -> Int, statusBar: () -> Int, labels: List<String>, selected: String, onPick: (String) -> Unit, onBack: () -> Unit) {
+private fun ChipsBar(pinned: Boolean, above: () -> Int, statusBar: Int, labels: List<String>, selected: String, onPick: (String) -> Unit, onBack: () -> Unit) {
     val still = rememberReducedMotion()
     val room by animateFloatAsState(if (pinned) 1f else 0f, tween(if (still) 0 else BAR_MS), label = "chipsBack")
     val ground = MaterialTheme.colorScheme.background
@@ -305,12 +297,11 @@ private fun ChipsBar(pinned: Boolean, above: () -> Int, statusBar: () -> Int, la
             .fillMaxWidth()
             .drawBehind {
                 val at = above()
-                val bar = statusBar()
                 if (at <= 0) {
                     drawRect(ground)
-                } else if (at < bar) {
+                } else if (at < statusBar) {
                     // From this row's own top, the clock's place is higher up by as much as the row still is from it.
-                    drawRect(ground, topLeft = Offset(0f, -at.toFloat()), size = Size(size.width, bar.toFloat()), alpha = 1f - at / bar.toFloat())
+                    drawRect(ground, topLeft = Offset(0f, -at.toFloat()), size = Size(size.width, statusBar.toFloat()), alpha = 1f - at / statusBar.toFloat())
                 }
             }
             // At the top, a tap beside a chip stops here: it isn't for the row hidden behind.

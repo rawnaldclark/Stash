@@ -160,32 +160,31 @@ class CommunityScreenTest {
     private fun lastLine(): Rect =
         rule.onAllNodesWithText("A song or one of your playlists", useUnmergedTree = true).fetchSemanticsNodes().single().boundsInRoot
 
-    /** Scrolls the page up, and says how far under Front row's last line the chips were in each frame, until it's at [bar]. */
-    private fun gaps(bar: Int): List<Float> {
+    @Test fun `in the app's frame the chips are under Post something, not over it`() {
+        // A tall one, as over a camera in the screen: taller than the room there is between the two.
+        val bar = 72
+        show(bar, framed = true)
         val list = rule.onNode(hasScrollToIndexAction())
         rule.mainClock.autoAdvance = false
         list.performTouchInput { down(center) }
-        val seen = mutableListOf<Float>()
+        var seen = 0
+        var atTheClock = false
         for (frame in 0 until 400) {
             list.performTouchInput { moveBy(Offset(0f, -3f)) }
             rule.mainClock.advanceTimeByFrame()
             val line = lastLine()
             // Its bounds end where the page does, so only a line that's whole counts, with room for the chips below it.
-            if (line.top <= bar) break
-            if (line.bottom < 840f) seen += chip("after $frame moves").top - line.bottom
+            atTheClock = line.top <= bar
+            if (atTheClock) break
+            if (line.bottom >= 840f) continue
+            seen++
+            val room = chip("after $frame moves").top - line.bottom
+            assertWithMessage("room between the line and the chips, after $frame moves").that(room).isAtLeast(8f)
+            assertWithMessage("room between the line and the chips, after $frame moves").that(room).isAtMost(48f)
         }
         list.performTouchInput { up() }
-        return seen
-    }
-
-    @Test fun `in the app's frame the chips are under Post something, not over it`() {
-        // A tall one, as over a camera in the screen: taller than the room there is between the two.
-        val bar = 72
-        show(bar, framed = true)
-        val seen = gaps(bar)
-        assertThat(seen.size).isGreaterThan(50)
-        assertWithMessage("the least room under the line").that(seen.min()).isAtLeast(8f)
-        assertWithMessage("the most room under the line").that(seen.max()).isAtMost(48f)
+        assertThat(atTheClock).isTrue()
+        assertThat(seen).isGreaterThan(50)
     }
 
     @Test fun `in the app's frame there is one row of chips too, and it stays right below the clock`() {
