@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -81,7 +82,27 @@ fun EditSongHost(viewModel: EditSongViewModel = hiltViewModel(), content: @Compo
     LaunchedEffect(viewModel) { viewModel.said.collect { snackbar?.show(context.getString(it.words)) } }
 
     val form by viewModel.form.collectAsStateWithLifecycle()
-    form?.let { EditSongSheet(it, viewModel) }
+    form?.let {
+        when {
+            !it.away -> EditSongSheet(it, viewModel)
+            // Put away with a change on it, not saving: nothing is lost before this is answered.
+            !it.saving -> DiscardChangesDialog(onKeep = viewModel::stay, onDiscard = viewModel::close)
+        }
+    }
+}
+
+/** Asks before what was typed in Edit details is thrown away. Anything but Discard goes back to it. */
+@Composable
+internal fun DiscardChangesDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text(stringResource(R.string.edit_song_discard_title)) },
+        text = { Text(stringResource(R.string.edit_song_discard_text)) },
+        confirmButton = {
+            TextButton(onClick = onDiscard) { Text(stringResource(R.string.edit_song_discard), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.edit_song_keep_editing)) } },
+    )
 }
 
 @get:StringRes
@@ -91,18 +112,20 @@ private val EditSaid.words: Int
         EditSaid.IN_FILE -> R.string.edit_song_saved_in_file
         EditSaid.FILE_LATER -> R.string.edit_song_file_later
         EditSaid.FILE_FAILED -> R.string.edit_song_file_failed
+        EditSaid.NOT_SAVED -> R.string.edit_song_save_failed
         EditSaid.NOT_IN_LIBRARY -> R.string.edit_song_not_in_library
         EditSaid.ORIGINAL_BACK -> R.string.edit_song_original_is_back
         EditSaid.ORIGINAL_FILE_LATER -> R.string.edit_song_original_file_later
         EditSaid.ORIGINAL_FILE_FAILED -> R.string.edit_song_original_file_failed
     }
 
+/** Leaves the screen whichever way it is closed, and [EditSongViewModel.leave] says what that means: a new one opens to go back to it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditSongSheet(form: EditForm, viewModel: EditSongViewModel) {
     val surface = StashTheme.extendedColors.elevatedSurface
     StashModalBottomSheet(
-        onDismissRequest = viewModel::close,
+        onDismissRequest = viewModel::leave,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = surface,
         properties = sheetBarsFollow(surface),
@@ -138,7 +161,8 @@ internal fun EditSongContent(
     onPutBack: () -> Unit,
 ) {
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(onPhoto) }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 24.dp)) {
+    // Save stays above what scrolls: with the covers and the keyboard on screen, reaching it by dragging back down closed the sheet.
+    Column(Modifier.fillMaxWidth().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.edit_song_title), Modifier.weight(1f).semantics { heading() },
@@ -148,57 +172,59 @@ internal fun EditSongContent(
             else TextButton(onClick = onSave, enabled = form.canSave) { Text(stringResource(R.string.edit_song_save), fontWeight = FontWeight.SemiBold) }
         }
 
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Cover(form.picture, stringResource(R.string.edit_song_cover), Modifier.size(112.dp))
-            Column {
-                TextButton(
-                    onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    enabled = !form.saving,
-                ) { Text(stringResource(R.string.edit_song_from_photos)) }
-                TextButton(onClick = onFindCovers, enabled = !form.saving && form.others != OtherCovers.Looking) {
-                    Text(stringResource(R.string.edit_song_find_covers))
-                }
-                if (form.cover != NewCover.Same) {
-                    TextButton(onClick = onSameCover, enabled = !form.saving) { Text(stringResource(R.string.edit_song_same_cover)) }
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Cover(form.picture, stringResource(R.string.edit_song_cover), Modifier.size(112.dp))
+                Column {
+                    TextButton(
+                        onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        enabled = !form.saving,
+                    ) { Text(stringResource(R.string.edit_song_from_photos)) }
+                    TextButton(onClick = onFindCovers, enabled = !form.saving && form.others != OtherCovers.Looking) {
+                        Text(stringResource(R.string.edit_song_find_covers))
+                    }
+                    if (form.cover != NewCover.Same) {
+                        TextButton(onClick = onSameCover, enabled = !form.saving) { Text(stringResource(R.string.edit_song_same_cover)) }
+                    }
                 }
             }
-        }
 
-        CoversFound(form, onPick)
-        form.problem?.let {
-            Line(
-                when (it) {
-                    EditProblem.PHOTO -> R.string.edit_song_photo_failed
-                    EditProblem.COVER -> R.string.edit_song_cover_failed
-                    EditProblem.SAVE -> R.string.edit_song_save_failed
-                },
-                error = true,
-            )
-        }
-
-        Field(R.string.edit_song_field_title, form.title, onTitle)
-        Field(R.string.edit_song_field_artist, form.artist, onArtist)
-        Field(R.string.edit_song_field_album, form.album, onAlbum, last = true)
-
-        if (form.song.hasFile) {
-            Row(
-                Modifier.fillMaxWidth().toggleable(form.changeFile, enabled = !form.saving, role = Role.Switch, onValueChange = onChangeFile)
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.edit_song_file), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(R.string.edit_song_file_why), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = form.changeFile, onCheckedChange = null, enabled = !form.saving)
+            CoversFound(form, onPick)
+            form.problem?.let {
+                Line(
+                    when (it) {
+                        EditProblem.PHOTO -> R.string.edit_song_photo_failed
+                        EditProblem.COVER -> R.string.edit_song_cover_failed
+                        EditProblem.SAVE -> R.string.edit_song_save_failed
+                    },
+                    error = true,
+                )
             }
-        }
-        if (form.song.edited) {
-            TextButton(onClick = onPutBack, enabled = !form.saving, modifier = Modifier.padding(horizontal = 8.dp)) {
-                Text(stringResource(R.string.edit_song_put_back), color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            Field(R.string.edit_song_field_title, form.title, onTitle)
+            Field(R.string.edit_song_field_artist, form.artist, onArtist)
+            Field(R.string.edit_song_field_album, form.album, onAlbum, last = true)
+
+            if (form.song.hasFile) {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(form.changeFile, enabled = !form.saving, role = Role.Switch, onValueChange = onChangeFile)
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.edit_song_file), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.edit_song_file_why), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = form.changeFile, onCheckedChange = null, enabled = !form.saving)
+                }
+            }
+            if (form.song.edited) {
+                TextButton(onClick = onPutBack, enabled = !form.saving, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Text(stringResource(R.string.edit_song_put_back), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

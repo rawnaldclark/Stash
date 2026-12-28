@@ -137,6 +137,11 @@
     <string name="edit_song_file_why">Other players then show the same names and cover.</string>
     <!-- Button: undoes every edit of this song, saved ones too. -->
     <string name="edit_song_put_back">Put the original back</string>
+    <!-- Asked when the sheet is closed with unsaved changes on it: title, text and its two buttons. -->
+    <string name="edit_song_discard_title">Discard your changes?</string>
+    <string name="edit_song_discard_text">They aren\'t saved yet.</string>
+    <string name="edit_song_discard">Discard</string>
+    <string name="edit_song_keep_editing">Keep editing</string>
     <!-- After saving, over the app. -->
     <string name="edit_song_saved">Saved</string>
     <string name="edit_song_saved_in_file">Saved, in the file too</string>
