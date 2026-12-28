@@ -26,6 +26,12 @@ class SettingsSearchTargetsTest {
         assertThat(without).isEmpty()
     }
 
+    @Test fun `all songs radio search lands on the song tap toggle in playback`() {
+        val result = searchSettings("all songs radio", index) { it.name }.first()
+        assertThat(result.key).isEqualTo(SettingsKey.SONG_TAP_RADIO)
+        assertThat(result.page).isEqualTo(SettingsPage.PLAYBACK)
+    }
+
     @Test fun `no two entries share a key`() {
         val keys = index.mapNotNull { it.key }
         assertThat(keys.groupBy { it }.filterValues { it.size > 1 }.keys).isEmpty()

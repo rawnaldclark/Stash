@@ -16,6 +16,11 @@ interface AutoplayRadioPreference {
     /** Persists the toggle. */
     suspend fun setEnabled(value: Boolean)
 
+    /** Start radio on standalone song taps, independently of queue-end autoplay. */
+    val songTapRadio: Flow<Boolean> get() = flowOf(false)
+
+    suspend fun setSongTapRadio(value: Boolean) = Unit
+
     companion object {
         /** Always off; the player's default so tests and previews need no store. */
         val Off: AutoplayRadioPreference = object : AutoplayRadioPreference {

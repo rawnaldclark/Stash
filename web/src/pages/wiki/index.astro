@@ -1,0 +1,304 @@
+---
+/**
+ * /wiki: the wiki's first page. The search, what people ask most, and every page as the back of a record sleeve,
+ * one for each group. Pages and groups come from src/content/wiki/ and src/data/wiki.ts.
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Icon from '../../components/Icon.astro';
+import RecordDisc from '../../components/RecordDisc.astro';
+import WikiEnd from '../../components/wiki/WikiEnd.astro';
+import WikiSearch from '../../components/wiki/WikiSearch.astro';
+import { menuName, onlyIf, pageUrl, POPULAR, wikiMenu } from '../../data/wiki';
+
+const menu = await wikiMenu();
+---
+
+<BaseLayout
+  title="Wiki"
+  description="Answers to every question about Stash: installing it, syncing Spotify and YouTube Music, playlists, downloads, sound, sharing, moving to a new phone, and fixing what's off."
+  path="/wiki"
+  themeColor="#8fcdf0"
+>
+  <section class="top" aria-labelledby="wiki-title">
+    <div class="record" aria-hidden="true"><RecordDisc bare /></div>
+    <div class="container">
+      <h1 id="wiki-title">What do you want to know?</h1>
+      <p class="lead">This is the Stash wiki: how everything works, and what to do when it doesn't.</p>
+      <WikiSearch big class="ask" />
+      <h2 class="often" id="often">Asked most</h2>
+      <ul class="popular" role="list" aria-labelledby="often">
+        {POPULAR.map(({ href, label }) => <li><a href={href}>{label}</a></li>)}
+      </ul>
+    </div>
+  </section>
+
+  <section class="side shelf" aria-label="All pages">
+    <div class="container">
+      <ul class="sleeves" role="list">
+        {
+          menu.map((group) => (
+            <li class:list={['sleeve', { dark: group.dark, wide: group.pages.length > 6 }]} id={group.id} style={`--sleeve: ${group.colour}`}>
+              <h2>{group.title}</h2>
+              <p>{group.about}</p>
+              <ul role="list">
+                {group.pages.map((page) => (
+                  <li data-if={onlyIf(page)}>
+                    <a href={pageUrl(page)}>
+                      {menuName(page)}
+                      <Icon name="arrow-forward" size="18px" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))
+        }
+      </ul>
+
+      <div class="after">
+        <p class="every">
+          <a class="arrow-link" href="/wiki/all">Every question, on one page <Icon name="arrow-forward" size="20px" /></a>
+        </p>
+        <WikiEnd />
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .top {
+    --focus-ring: var(--ink);
+    position: relative;
+    isolation: isolate;
+    margin-top: calc(-1 * var(--header-height));
+    padding-block: calc(var(--header-height) + clamp(28px, 5vw, 76px)) calc(var(--rise) + clamp(48px, 6vw, 88px));
+    background: var(--sky);
+    overflow: clip;
+  }
+
+  .record {
+    position: absolute;
+    top: 50%;
+    left: min(66%, calc(50% + 260px));
+    z-index: -1;
+    width: clamp(560px, 62vw, 980px);
+    transform: translateY(-46%);
+  }
+
+  h1 {
+    max-width: 8.5ch;
+    font-size: clamp(3rem, 1.2rem + 6vw, 6.75rem);
+    letter-spacing: -0.055em;
+    line-height: 0.92;
+  }
+
+  .lead {
+    margin-top: clamp(18px, 2vw, 28px);
+    max-width: 30ch;
+    font-size: clamp(1.125rem, 1rem + 0.55vw, 1.4375rem);
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  .top :global(.ask) {
+    margin-top: clamp(24px, 2.6vw, 36px);
+    max-width: 580px;
+  }
+
+  .often {
+    margin-top: 28px;
+    font-size: 1.0625rem;
+    letter-spacing: -0.02em;
+  }
+
+  .popular {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+    max-width: 580px;
+  }
+
+  .popular a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: var(--radius-pill);
+    background: var(--ink);
+    color: #fff;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background-color 160ms ease;
+  }
+
+  .popular a:hover {
+    background: var(--violet);
+  }
+
+  .shelf {
+    --fill: var(--paper);
+    --text-2: #4b3a66;
+    --link: var(--violet);
+    padding-top: calc(0.5 * var(--rise) + clamp(32px, 4vw, 64px));
+    padding-bottom: clamp(56px, 8vw, 112px);
+  }
+
+  .sleeves {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: clamp(14px, 1.6vw, 24px);
+  }
+
+  /* The back of a record sleeve: the title on top, the tracks at the bottom. A long list takes two places, in two columns. */
+  .sleeve {
+    display: flex;
+    flex-direction: column;
+    grid-column: span 2;
+    padding: clamp(20px, 2.2vw, 32px);
+    border-radius: var(--radius-sm);
+    background: var(--sleeve);
+    color: var(--ink);
+    scroll-margin-top: 24px;
+  }
+
+  .dark {
+    --text: #fff;
+    --focus-ring: #fff;
+    color: #fff;
+  }
+
+  .sleeve h2 {
+    font-size: clamp(2rem, 1.2rem + 2vw, 3.125rem);
+    letter-spacing: -0.05em;
+    line-height: 0.95;
+  }
+
+  .sleeve p {
+    margin: 12px 0 36px;
+    max-width: 26ch;
+    line-height: 1.4;
+  }
+
+  .sleeve ul {
+    margin-top: auto;
+  }
+
+  .wide {
+    grid-column: span 4;
+  }
+
+  .wide ul {
+    columns: 2;
+    column-gap: clamp(20px, 2.2vw, 32px);
+  }
+
+  .wide li {
+    break-inside: avoid;
+  }
+
+  /* Two left for the last row. */
+  .sleeve:nth-last-child(-n + 2) {
+    grid-column: span 3;
+  }
+
+  .sleeve li {
+    border-top: 1.5px solid currentColor;
+  }
+
+  .sleeve a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    padding-block: 8px;
+    color: inherit;
+    font-weight: 600;
+    line-height: 1.25;
+    text-decoration: none;
+  }
+
+  .sleeve a :global(.icon) {
+    transition: transform 160ms ease;
+  }
+
+  .sleeve a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.2em;
+  }
+
+  .sleeve a:hover :global(.icon) {
+    transform: translateX(4px);
+  }
+
+  .after {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: center;
+    gap: 28px clamp(24px, 4vw, 64px);
+    margin-top: clamp(36px, 5vw, 64px);
+  }
+
+  .every {
+    font-size: 1.1875rem;
+  }
+
+  /* Two places across: the short ones pair up, the long ones take a row each. */
+  @media (max-width: 1000px) {
+    .sleeves {
+      grid-auto-flow: dense;
+    }
+
+    .sleeve {
+      grid-column: span 3;
+    }
+
+    .wide {
+      grid-column: span 6;
+    }
+  }
+
+  @media (max-width: 760px) {
+    /* The record behind the words would make them hard to read: it moves below them, half under the shelf. */
+    .top {
+      padding-bottom: calc(var(--rise) + 200px);
+    }
+
+    .record {
+      top: auto;
+      bottom: -310px;
+      left: 50%;
+      width: 520px;
+      transform: translateX(-50%);
+    }
+
+    h1 {
+      max-width: none;
+    }
+
+    .after {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 620px) {
+    .sleeves {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sleeves > .sleeve {
+      grid-column: auto;
+    }
+
+    .wide ul {
+      columns: 1;
+    }
+
+    .sleeve p {
+      margin-bottom: 22px;
+    }
+  }
+</style>

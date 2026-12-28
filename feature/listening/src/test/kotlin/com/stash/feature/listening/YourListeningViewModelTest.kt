@@ -222,11 +222,11 @@ class YourListeningViewModelTest {
         advanceUntilIdle()
         val queue = slot<List<Track>>()
         val start = slot<Int>()
-        coEvery { player.setQueue(capture(queue), capture(start), any()) } returns Unit
+        coEvery { player.playSongFromList(capture(queue), capture(start), any()) } returns Unit
         vm.playRecent(vm.state.value!!.recent[1]); advanceUntilIdle()
         assertThat(queue.captured.map { it.id }).containsExactly(3L, 2L, 1L).inOrder()
         assertThat(start.captured).isEqualTo(1)
-        coVerify { player.setQueue(any(), any(), PlaybackSource.Listening(YourListeningViewModel.RECENT_LABEL)) }
+        coVerify { player.playSongFromList(any(), any(), PlaybackSource.Listening(YourListeningViewModel.RECENT_LABEL)) }
     }
 
     @Test fun `offline, a recent song that isn't downloaded says so`() = runTest {
@@ -240,7 +240,7 @@ class YourListeningViewModelTest {
         runCurrent()
         vm.playRecent(vm.state.value!!.recent[0]); advanceUntilIdle()
         assertThat(messages).containsExactly(SONG_NEEDS_CONNECTION)
-        coVerify(exactly = 0) { player.setQueue(any(), any(), any()) }
+        coVerify(exactly = 0) { player.playSongFromList(any(), any(), any()) }
     }
 
     // ── The mixed rail (owner's option A, 2026-12-10): albums, playlists and songs in one row ──
@@ -273,12 +273,12 @@ class YourListeningViewModelTest {
         advanceUntilIdle()
         val queue = slot<List<Track>>()
         val start = slot<Int>()
-        coEvery { player.setQueue(capture(queue), capture(start), any()) } returns Unit
+        coEvery { player.playSongFromList(capture(queue), capture(start), any()) } returns Unit
         val song = vm.state.value!!.recent.single { it.track.id == 1L }
         vm.playRecent(song); advanceUntilIdle()
         assertThat(queue.captured.map { it.id }).containsExactly(3L, 1L).inOrder()
         assertThat(start.captured).isEqualTo(1)
-        coVerify { player.setQueue(any(), any(), PlaybackSource.Listening(YourListeningViewModel.RECENT_LABEL)) }
+        coVerify { player.playSongFromList(any(), any(), PlaybackSource.Listening(YourListeningViewModel.RECENT_LABEL)) }
     }
 
     @Test fun `tapping an album card plays the album from its start, under its own name`() = runTest {
@@ -334,12 +334,13 @@ class YourListeningViewModelTest {
         vm.tapRecent(playing) { opened++ }; advanceUntilIdle()
         assertThat(opened).isEqualTo(1)
         coVerify(exactly = 0) { player.setQueue(any(), any(), any()) }
+        coVerify(exactly = 0) { player.playSongFromList(any(), any(), any()) }
         coVerify(exactly = 0) { player.play() }
 
         // Any other card still plays.
         vm.tapRecent(vm.state.value!!.recent.single { !it.playing }) { opened++ }; advanceUntilIdle()
         assertThat(opened).isEqualTo(1)
-        coVerify(exactly = 1) { player.setQueue(any(), any(), any()) }
+        coVerify(exactly = 1) { player.playSongFromList(any(), any(), any()) }
     }
 
     @Test fun `a playlist only streamed from its page is one card that plays it again from its page`() = runTest {

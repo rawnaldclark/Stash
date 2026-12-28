@@ -41,8 +41,8 @@ const {
 const isHome = path === '/';
 const fullTitle = isHome ? title : `${title} · ${SITE.name}`;
 const canonical = new URL(path, SITE.url).href;
-// The link-preview card: public/social-preview.jpg, 1200 × 630 (the usual size for link previews).
-// If you replace it, keep og:image:width and og:image:height below in step with the file.
+// The link-preview card (SITE.socialImage), 1200 × 630, the usual size for link previews.
+// If you replace it, give it a new name (site.ts says why) and keep og:image:width and og:image:height below in step with the file.
 const socialImage = new URL(SITE.socialImage, SITE.url).href;
 ---
 

@@ -8,7 +8,9 @@ import com.stash.core.data.navigation.MusicPageLookups
 import com.stash.core.model.MusicPageQuery
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 /**
@@ -34,6 +36,9 @@ class MusicPagesViewModel @Inject constructor(
 
     /** What a slow lookup is for, while it runs; null otherwise. */
     val looking: StateFlow<MusicPage.Kind?> = lookups.looking
+
+    /** Whether pages are looked up online now ([MusicPageFinder.looksUp]). */
+    val looksUp: StateFlow<Boolean> = finder.looksUp.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun viewArtist(song: MusicPageQuery, ticket: MusicPageTicket) = lookups.ask(MusicPage.Kind.ARTIST, song, ticket)
 

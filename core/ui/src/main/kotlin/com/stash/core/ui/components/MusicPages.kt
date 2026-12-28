@@ -14,6 +14,9 @@ import com.stash.core.model.toPageQuery
  * a lookup is running is ignored.
  */
 interface MusicPages {
+    /** Whether a page is looked up online now, so a song that came without its album's name can still find it. */
+    val looksUp: Boolean get() = false
+
     fun viewArtist(song: MusicPageQuery)
     fun viewAlbum(song: MusicPageQuery)
 }
@@ -30,13 +33,17 @@ fun MusicPages?.viewArtistOf(andThen: () -> Unit = {}): ((Track) -> Unit)? =
     this?.let { pages -> { track -> pages.viewArtist(track.toPageQuery()); andThen() } }
 
 /**
- * Whether a menu shows "View Album" and "View Artist" for a song: only when the song names one to open, and not on
- * that album's or artist's own page.
+ * Whether a menu shows "View Album" and "View Artist" for a song: only when the song names one to open (an album can be
+ * looked up from the song instead), and not on that album's or artist's own page.
  */
 object MusicPageLinks {
-    /** [onAlbumPage]: the menu is on this song's album page, where View Album would open the page itself. */
-    fun showAlbum(song: MusicPageQuery, onAlbumPage: Boolean = false): Boolean =
-        !onAlbumPage && song.album.isNotBlank()
+    /**
+     * [onAlbumPage]: the menu is on this song's album page, where View Album would open the page itself. [looksUp]
+     * ([MusicPages.looksUp]): a song without its album's name (Daily Discover's finds, a YouTube video) still offers it,
+     * found from its title and artist; in Download mode nothing could find it, so the row stays away.
+     */
+    fun showAlbum(song: MusicPageQuery, onAlbumPage: Boolean = false, looksUp: Boolean = false): Boolean =
+        !onAlbumPage && (song.album.isNotBlank() || (looksUp && song.title.isNotBlank() && showArtist(song)))
 
     /**
      * [onArtistPage]: the artist whose page the menu is on, or null elsewhere. A song there by someone else (the

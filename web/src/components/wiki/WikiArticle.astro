@@ -1,0 +1,554 @@
+---
+/**
+ * One page of the wiki. The words are in src/content/wiki/<page>.md (web/README.md, "The wiki"); this lays them out: the
+ * group's colour on top, then the menu, the page and a list of its questions. Built at /wiki/<page>, or for a page only
+ * signed-in visitors get at /gate/wiki/<page>, which the Worker serves at the same address (worker/index.js).
+ */
+import { render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Device from '../Device.astro';
+import Icon from '../Icon.astro';
+import WikiEnd from './WikiEnd.astro';
+import WikiMenu from './WikiMenu.astro';
+import WikiSearch from './WikiSearch.astro';
+import { groupOf, menuName, onlyIf, pageUrl, type Neighbour, type WikiPage } from '../../data/wiki';
+
+interface Props {
+  page: WikiPage;
+  before: Neighbour[];
+  after: Neighbour[];
+  related: WikiPage[];
+}
+
+const { page, before, after, related } = Astro.props;
+const { title, description, shot, draft, signedIn } = page.data;
+const group = groupOf(page);
+const { Content, headings } = await render(page);
+const contents = headings.filter((heading) => heading.depth <= 3);
+---
+
+<BaseLayout title={title} description={description} path={pageUrl(page)} darkTop={group.dark} themeColor={group.colour} noindex={draft || signedIn}>
+  <header class:list={['band', { dark: group.dark }]} style={`--fill: ${group.colour}`}>
+    <div class="container head">
+      <div class="words">
+        <p class="where">
+          <a href="/wiki">Wiki</a>
+          <span aria-hidden="true">/</span>
+          <a href={`/wiki#${group.id}`}>{group.title}</a>
+          {draft && <strong class="note">Draft, not on the site</strong>}
+          {signedIn && <strong class="note">Only for signed-in visitors</strong>}
+        </p>
+        <h1>{title}</h1>
+        <p class="lead">{description}</p>
+      </div>
+      {
+        shot && (
+          <div class="phone">
+            <Device name={shot} theme={group.dark ? 'dark' : 'light'} sizes="230px" priority />
+          </div>
+        )
+      }
+    </div>
+  </header>
+
+  <div class="side sheet">
+    <div class="container layout">
+      <div class="menu">
+        <WikiSearch />
+        <nav class="menu-wide" aria-label="Wiki"><WikiMenu current={page.id} /></nav>
+        <details class="fold">
+          <summary>All pages <Icon name="chevron-down" size="22px" class="chevron" /></summary>
+          <nav aria-label="Wiki"><WikiMenu current={page.id} /></nav>
+        </details>
+        <details class="fold fold-contents">
+          <summary>On this page <Icon name="chevron-down" size="22px" class="chevron" /></summary>
+          <ol role="list">
+            {contents.map((heading) => <li><a href={`#${heading.slug}`}>{heading.text}</a></li>)}
+          </ol>
+        </details>
+      </div>
+
+      <div class="page">
+        <article class="prose"><Content /></article>
+
+        {
+          related.length > 0 && (
+            <nav class="related" aria-labelledby="related-title" data-if={related.every(onlyIf) ? 'signed-in' : undefined}>
+              <h2 id="related-title">Read next</h2>
+              <ul role="list">
+                {related.map((other) => (
+                  <li data-if={onlyIf(other)}>
+                    <a href={pageUrl(other)}>
+                      <span class="dot" style={`background: ${groupOf(other).colour}`} />
+                      <span>
+                        <strong>{menuName(other)}</strong>
+                        {other.data.description}
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )
+        }
+
+        <WikiEnd id={page.id} />
+
+        <nav class="turn" aria-label="Previous and next page">
+          {before.map(({ page: other, when }) => <a rel="prev" href={pageUrl(other)} data-if={when}><Icon name="arrow-forward" size="20px" class="back" />{menuName(other)}</a>)}
+          {after.map(({ page: other, when }) => <a rel="next" class="after" href={pageUrl(other)} data-if={when}>{menuName(other)}<Icon name="arrow-forward" size="20px" /></a>)}
+        </nav>
+      </div>
+
+      <nav class="contents" aria-labelledby="contents-title">
+        <h2 id="contents-title">On this page</h2>
+        <ol role="list">
+          {contents.map((heading) => <li><a href={`#${heading.slug}`}>{heading.text}</a></li>)}
+        </ol>
+      </nav>
+    </div>
+  </div>
+</BaseLayout>
+
+<style>
+  /* The group's colour, with the sheet rising over it: the home page's record edge, much flatter, so the text starts sooner. */
+  .band {
+    --text: var(--ink);
+    --focus-ring: var(--ink);
+    --rim: 300vw;
+    --rise: 4.2vw;
+    position: relative;
+    margin-top: calc(-1 * var(--header-height));
+    padding-top: var(--header-height);
+    background: var(--fill);
+    color: var(--ink);
+    overflow: clip;
+  }
+
+  .dark {
+    --text: #fff;
+    --focus-ring: #fff;
+    color: #fff;
+  }
+
+  .head {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 24px clamp(32px, 6vw, 96px);
+    padding-block: clamp(20px, 3.4vw, 48px) calc(var(--rise) + clamp(28px, 3.6vw, 52px));
+  }
+
+  .where {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+  }
+
+  .where a {
+    color: inherit;
+  }
+
+  .note {
+    margin-left: 8px;
+    padding: 2px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--ink);
+    color: #fff;
+    font-size: 0.875rem;
+  }
+
+  h1 {
+    margin-top: 14px;
+    max-width: 17ch;
+    font-size: clamp(2.5rem, 1.4rem + 4vw, 4.75rem);
+    letter-spacing: -0.045em;
+    line-height: 0.98;
+  }
+
+  .lead {
+    margin-top: 18px;
+    max-width: 48ch;
+    font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.3125rem);
+    line-height: 1.45;
+  }
+
+  /* On the pages that have one, a phone stands behind the sheet's edge, so only its top shows. */
+  .phone {
+    --device-width: clamp(150px, 17vw, 230px);
+    align-self: start;
+    height: 0;
+    margin-top: 6px;
+  }
+
+  .sheet {
+    --fill: var(--paper);
+    --text-2: #4b3a66;
+    --link: var(--violet);
+    --rim: 300vw;
+    --rise: 4.2vw;
+    padding-block: calc(0.7 * var(--rise) + clamp(24px, 3vw, 44px)) clamp(56px, 8vw, 112px);
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr) 210px;
+    align-items: start;
+    gap: clamp(32px, 4.4vw, 68px);
+  }
+
+  .menu,
+  .contents {
+    position: sticky;
+    top: 24px;
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  /* Room for the focus ring and the menu's pill, which a scrolling box would cut. */
+  .menu {
+    margin: -6px -10px;
+    padding: 6px 10px;
+  }
+
+  .menu-wide {
+    margin-top: 18px;
+  }
+
+  .fold {
+    display: none;
+  }
+
+  .contents h2 {
+    margin-bottom: 10px;
+    font-size: 1.0625rem;
+    letter-spacing: -0.02em;
+  }
+
+  .contents a,
+  .fold-contents a {
+    display: block;
+    padding: 6px 0;
+    color: var(--text-2);
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    text-decoration: none;
+  }
+
+  .contents a:hover,
+  .fold-contents a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+
+  .page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(40px, 5vw, 64px);
+    max-width: 720px;
+  }
+
+  /* ---------- The Markdown ---------- */
+
+  .prose {
+    font-size: 1.0625rem;
+    line-height: 1.65;
+  }
+
+  .prose :global(h2) {
+    margin: 52px 0 12px;
+    font-size: clamp(1.5rem, 1.3rem + 0.8vw, 1.875rem);
+    letter-spacing: -0.035em;
+    line-height: 1.15;
+  }
+
+  .prose :global(> :first-child) {
+    margin-top: 0;
+  }
+
+  /* The one a link or the search brought you to. */
+  .prose :global(h2:target) {
+    text-decoration: underline;
+    text-decoration-color: var(--lilac);
+    text-decoration-thickness: 0.35em;
+    text-decoration-skip-ink: none;
+    text-underline-offset: -0.08em;
+  }
+
+  .prose :global(h3) {
+    margin: 32px 0 8px;
+    font-size: 1.1875rem;
+    font-weight: 700;
+  }
+
+  .prose :global(p),
+  .prose :global(ul),
+  .prose :global(ol),
+  .prose :global(table) {
+    margin-top: 14px;
+  }
+
+  .prose :global(ul),
+  .prose :global(ol) {
+    display: grid;
+    gap: 9px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .prose :global(li) {
+    position: relative;
+    padding-left: 24px;
+  }
+
+  .prose :global(ul > li)::before {
+    content: '';
+    position: absolute;
+    top: 0.6em;
+    left: 2px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--violet);
+  }
+
+  /* Steps, each with its number on a record's label. */
+  .prose :global(ol) {
+    gap: 12px;
+    counter-reset: step;
+  }
+
+  .prose :global(ol > li) {
+    min-height: 30px;
+    padding-left: 44px;
+    counter-increment: step;
+  }
+
+  .prose :global(ol > li)::before {
+    content: counter(step);
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--lilac);
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .prose :global(li > ul) {
+    margin-top: 9px;
+  }
+
+  .prose :global(li > p) {
+    margin-top: 0;
+  }
+
+  .prose :global(table) {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9875rem;
+    line-height: 1.5;
+  }
+
+  .prose :global(th) {
+    padding: 0 16px 8px 0;
+    border-bottom: 2px solid var(--ink);
+    font-family: var(--font-display);
+    text-align: left;
+    vertical-align: bottom;
+  }
+
+  .prose :global(td) {
+    padding: 11px 16px 11px 0;
+    border-bottom: 1px solid var(--glass-border-bright);
+    vertical-align: top;
+    overflow-wrap: break-word;
+  }
+
+  .prose :global(td:first-child) {
+    min-width: 7.5em;
+  }
+
+  .prose :global(th:last-child),
+  .prose :global(td:last-child) {
+    padding-right: 0;
+  }
+
+  /* ---------- After it ---------- */
+
+  .related h2 {
+    margin-bottom: 14px;
+    font-size: 1.5rem;
+    letter-spacing: -0.03em;
+  }
+
+  .related li {
+    border-top: 2px solid var(--ink);
+  }
+
+  .related li:last-child {
+    border-bottom: 2px solid var(--ink);
+  }
+
+  .related a {
+    display: flex;
+    gap: 14px;
+    padding: 14px 0;
+    color: var(--text-2);
+    line-height: 1.45;
+    text-decoration: none;
+  }
+
+  .related a:hover strong {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.2em;
+  }
+
+  .related strong {
+    display: block;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .dot {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+  }
+
+  .turn {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+
+  .turn a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    color: var(--ink);
+    font-weight: 600;
+    text-underline-offset: 0.25em;
+  }
+
+  .turn .after {
+    margin-left: auto;
+  }
+
+  .turn :global(.back) {
+    transform: rotate(180deg);
+  }
+
+  /* Between: the list of questions folds away above the text. */
+  @media (max-width: 1180px) {
+    .layout {
+      grid-template-columns: 240px minmax(0, 1fr);
+    }
+
+    .contents {
+      display: none;
+    }
+  }
+
+  @media (max-width: 860px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 32px;
+    }
+
+    .menu {
+      position: static;
+      display: grid;
+      gap: 10px;
+      max-height: none;
+      overflow: visible;
+      margin: 0;
+      padding: 0;
+    }
+
+    .menu-wide {
+      display: none;
+    }
+
+    .fold {
+      display: block;
+      border: 2px solid var(--ink);
+      border-radius: 24px;
+      background: var(--surface);
+    }
+
+    .fold > summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 44px;
+      padding: 0 20px;
+      font-weight: 600;
+      cursor: pointer;
+      list-style: none;
+    }
+
+    .fold > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .fold > summary :global(.chevron) {
+      transition: transform 200ms ease;
+    }
+
+    .fold[open] > summary :global(.chevron) {
+      transform: rotate(180deg);
+    }
+
+    .fold > nav,
+    .fold > ol {
+      padding: 0 20px 16px;
+    }
+
+    .fold-contents a {
+      padding: 9px 0;
+    }
+  }
+
+  /* No room beside the heading. */
+  @media (max-width: 700px) {
+    .head {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .phone {
+      display: none;
+    }
+
+    .prose :global(table) {
+      font-size: 0.9375rem;
+    }
+
+    .prose :global(th),
+    .prose :global(td) {
+      padding-right: 12px;
+    }
+
+    .prose :global(td:first-child) {
+      min-width: 6em;
+    }
+  }
+</style>

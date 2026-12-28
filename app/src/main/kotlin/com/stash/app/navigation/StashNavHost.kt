@@ -599,6 +599,7 @@ private fun StashNavGraph(
                     com.stash.feature.settings.weblink.BackupShortcut.entries.firstOrNull { it.name == name }
                 },
                 onOpenRecord = { navController.openRecord() },
+                onOpenStashBot = { navController.navigate(MadeForYouRoute()) },
                 // Not connected: the app's own Last.fm sign-in, on Accounts & Sync
                 yourRecordLastfm = {
                     com.stash.feature.record.lastfm.recordLastfmSettingsRows(onConnect = { navController.navigate(SettingsAccountsRoute()) { launchSingleTop = true } })

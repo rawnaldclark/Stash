@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,6 +27,23 @@ private const val PAGE_HOLD_MS = 7_000L
 
 /** The crossfade from one page to the next. */
 private const val CYCLE_FADE_MS = 1_400
+
+/**
+ * The page the listener sees while the cycle is at [index]: until a crossfade is half through, that
+ * is still the page before, so a tap as the back fades in acts on the front and the other way round.
+ * A new album ([albumKey]) or a page shown at once ([snapKey]) counts from its first frame.
+ */
+@Composable
+internal fun rememberPageInView(index: Int, albumKey: Any?, snapKey: Any?): State<Int> {
+    val inView = remember(albumKey, snapKey) { mutableIntStateOf(index) }
+    LaunchedEffect(inView, index) {
+        if (inView.intValue != index) {
+            delay(CYCLE_FADE_MS / 2L)
+            inView.intValue = index
+        }
+    }
+    return inView
+}
 
 /**
  * Now Playing's art turning slowly through the album's own pages (Settings > Appearance > Cycle

@@ -79,6 +79,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_stream_on_cellular_title), SettingsPage.PLAYBACK, listOf("mobile data", "5g", "lte"), key = SettingsKey.STREAM_ON_CELLULAR),
         // The mode's names before 2026-11-01 stay findable: "stream only", "download mode".
         SettingsSearchEntry(s(R.string.settings_search_online_or_offline), SettingsPage.PLAYBACK, listOf("stream only", "download mode", "mode"), key = SettingsKey.ONLINE_OR_OFFLINE),
+        SettingsSearchEntry(s(R.string.settings_song_tap_radio_title), SettingsPage.PLAYBACK, listOf("song radio", "all songs", "home", "search", "popular tracks"), key = SettingsKey.SONG_TAP_RADIO),
         SettingsSearchEntry(s(R.string.settings_autoplay_radio_title), SettingsPage.PLAYBACK, listOf("endless", "keep playing", "continue"), key = SettingsKey.AUTOPLAY_RADIO),
         SettingsSearchEntry(s(R.string.settings_radio_start_at_once_title), SettingsPage.PLAYBACK, listOf("one tap", "skip", "radio sheet", "quick", "instant", "default radio"), key = SettingsKey.RADIO_START_AT_ONCE),
         SettingsSearchEntry(s(R.string.settings_radio_reach_title), SettingsPage.PLAYBACK, listOf("depth", "close", "mixed", "far out", "deep cuts", "discovery"), key = SettingsKey.RADIO_REACH),
@@ -133,6 +134,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_send_computer_title), SettingsPage.LIBRARY, listOf("transfer", "usb", "pc", "desktop", "copy", "file transfer", "stash for desktop"), key = SettingsKey.SEND_TO_COMPUTER),
         SettingsSearchEntry(s(R.string.settings_download_recommendations_title), SettingsPage.LIBRARY, listOf("run recommendations when", "wifi", "charging", "any network", "downloads"), key = SettingsKey.DOWNLOAD_RECOMMENDATIONS),
         SettingsSearchEntry(s(R.string.settings_stash_mixes_title), SettingsPage.LIBRARY, listOf("daily discover", "deep cuts", "first listen"), key = SettingsKey.STASH_MIXES),
+        SettingsSearchEntry(s(R.string.settings_stash_bot_title), SettingsPage.LIBRARY, listOf("ai", "claude", "anthropic", "made for you", "playlists", "privacy", "turn off"), key = SettingsKey.STASH_BOT),
         SettingsSearchEntry(s(R.string.settings_qobuz_discovery_title), SettingsPage.LIBRARY, listOf("new releases", "qobuz playlists", "top albums"), key = SettingsKey.QOBUZ_DISCOVERY),
         SettingsSearchEntry(s(R.string.settings_library_health_title), SettingsPage.LIBRARY, listOf("duplicates", "missing", "flac upgrade"), key = SettingsKey.LIBRARY_HEALTH),
         SettingsSearchEntry(s(R.string.settings_lyrics_recheck_title), SettingsPage.PLAYBACK, listOf("lyrics", "synced"), key = SettingsKey.LYRICS_RECHECK),

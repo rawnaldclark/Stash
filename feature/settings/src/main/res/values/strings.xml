@@ -473,6 +473,7 @@
     <string name="settings_home_show_liked_title">Show Liked Songs on Home</string>
     <string name="settings_home_show_liked_subtitle">Your Stash, Spotify and YouTube likes as one card in Your playlists</string>
     <string name="settings_home_section_discover">Daily Discover &amp; your mixes</string>
+    <string name="settings_home_section_discover_desc">Press and hold one of its cards on Home to put them in your order.</string>
     <string name="settings_home_section_your_playlists">Your playlists</string>
     <string name="settings_home_section_new_releases">New Releases</string>
     <string name="settings_home_section_qobuz_playlists">Qobuz Playlists</string>
@@ -662,6 +663,8 @@
     <string name="settings_streaming_unavailable">Streaming is unavailable in this build.</string>
     <string name="settings_autoplay_radio_title">Autoplay radio</string>
     <string name="settings_autoplay_radio_desc">A radio keeps playing when the queue ends</string>
+    <string name="settings_song_tap_radio_title">Start song radio on tap</string>
+    <string name="settings_song_tap_radio_desc">Tap a song in All Songs, Home, Search or an artist’s popular tracks to start radio. Albums, playlists and liked songs keep their usual queues.</string>
     <string name="settings_radio_engine_title">Radio engine</string>
     <string name="settings_radio_engine_desc">Where Start radio and autoplay find their songs</string>
     <string name="settings_radio_engine_youtube_music">YouTube Music</string>
@@ -752,6 +755,9 @@
     <string name="settings_stash_mixes_title">Stash Mixes (beta)</string>
     <string name="settings_stash_mixes_subtitle_enabled">Daily Discover, Deep Cuts and First Listen refresh on their own</string>
     <string name="settings_stash_mixes_subtitle_disabled">Mixes hidden; no background discovery</string>
+    <string name="settings_stash_bot_title">Stash Bot</string>
+    <string name="settings_stash_bot_subtitle_on">Makes playlists with AI, from a summary of your listening that it sends when you ask for one</string>
+    <string name="settings_stash_bot_subtitle_off">Off, and it sends nothing. The playlists it made still play</string>
     <string name="settings_qobuz_discovery_title">Qobuz discovery on Home</string>
     <string name="settings_qobuz_discovery_subtitle_enabled">New Releases, Qobuz Playlists and Top Albums on Home</string>
     <string name="settings_qobuz_discovery_subtitle_disabled">Home shows only your mixes and music</string>

@@ -6,6 +6,7 @@ import com.stash.core.model.MusicPageQuery
 import com.stash.core.model.SCANNED_UNKNOWN_ARTIST
 import com.stash.core.model.Track
 import com.stash.data.ytmusic.YTMusicApiClient
+import com.stash.data.ytmusic.YTSong
 import com.stash.data.ytmusic.model.AlbumSummary
 import com.stash.data.ytmusic.model.ArtistSummary
 import io.mockk.coEvery
@@ -186,9 +187,72 @@ class MusicPageFinderTest {
         verify { library.getTracksByAlbum("Her Loss", "Drake") }
     }
 
-    @Test fun `a song with no album opens nothing and asks nobody`() = runTest {
-        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(song.copy(album = "")))
+    // ── a song that came without its album's name ─────────────────────────────────────────────
+
+    private val unnamed = song.copy(album = "")
+    private val sometimes = YTSong(
+        videoId = "vid1", title = "Sometimes", artist = "My Bloody Valentine", album = "Loveless",
+        durationMs = 319_000L, thumbnailUrl = "http://c", albumId = "MPRE_l",
+    )
+    private val lovelessPage = MusicPage.OnlineAlbum("MPRE_l", "Loveless", "http://c", "My Bloody Valentine")
+
+    @Test fun `a song without its album's name opens the album its own video names`() = runTest {
+        coEvery { api.getSong("vid1") } returns sometimes
+
+        assertEquals(lovelessPage, finder.albumPage(unnamed))
+        coVerify(exactly = 0) { api.searchCanonicalVideoId(any(), any(), any()) }
         coVerify(exactly = 0) { api.resolveAlbum(any(), any()) }
+    }
+
+    @Test fun `one with no video kept opens the album of the catalogue's recording of it`() = runTest {
+        coEvery { api.searchCanonicalVideoId("My Bloody Valentine", "Sometimes", any()) } returns "vid2"
+        coEvery { api.getSong("vid2") } returns sometimes.copy(videoId = "vid2", title = "Sometimes (Remastered)")
+
+        assertEquals(lovelessPage, finder.albumPage(unnamed.copy(videoId = null)))
+    }
+
+    @Test fun `a plain upload, which names no album, opens the recording's album`() = runTest {
+        val upload = unnamed.copy(title = "My Bloody Valentine - Sometimes (Official Video)", videoId = "up1")
+        coEvery { api.getSong("up1") } returns sometimes.copy(videoId = "up1", title = upload.title, album = null, albumId = null)
+        coEvery { api.searchCanonicalVideoId("My Bloody Valentine", upload.title, any()) } returns "vid1"
+        coEvery { api.getSong("vid1") } returns sometimes
+
+        assertEquals(lovelessPage, finder.albumPage(upload))
+    }
+
+    @Test fun `another song, or another act's song of that name, opens nothing`() = runTest {
+        coEvery { api.searchCanonicalVideoId(any(), any(), any()) } returns "vid2"
+
+        coEvery { api.getSong("vid2") } returns sometimes.copy(videoId = "vid2", title = "Only Shallow")
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(unnamed.copy(videoId = null)))
+
+        coEvery { api.getSong("vid2") } returns sometimes.copy(videoId = "vid2", artist = "Erasure")
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(unnamed.copy(videoId = null)))
+    }
+
+    @Test fun `offline, or a song by nobody known, opens nothing`() = runTest {
+        coEvery { api.getSong(any()) } throws IOException("no network")
+        coEvery { api.searchCanonicalVideoId(any(), any(), any()) } throws IOException("no network")
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(unnamed))
+
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(unnamed.copy(title = "", videoId = "vid9")))
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(unnamed.copy(artist = SCANNED_UNKNOWN_ARTIST, videoId = "vid9")))
+        coVerify(exactly = 0) { api.getSong("vid9") }
+    }
+
+    @Test fun `Download mode asks nobody about a song without its album's name`() = runTest {
+        streamOnly = false
+
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(unnamed))
+        coVerify(exactly = 0) { api.getSong(any()) }
+        coVerify(exactly = 0) { api.searchCanonicalVideoId(any(), any(), any()) }
+    }
+
+    @Test fun `a lookup of the song that never answers opens nothing when its time is up`() = runTest {
+        coEvery { api.getSong(any()) } coAnswers { awaitCancellation() }
+
+        assertEquals(MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(unnamed))
+        assertEquals(MusicPageFinder.ONLINE_LOOKUP_MS, testScheduler.currentTime)
     }
 
     // ── a lookup that never answers (virtual time: nothing here waits) ─────────────────────────

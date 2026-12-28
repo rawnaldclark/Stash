@@ -13,7 +13,8 @@ import javax.inject.Singleton
 
 /**
  * The summary of one listener's listening that "Made for you" sends with a request: counts and short lists of
- * artists and songs, read from this phone's own tables. It holds no name, account, file path or place, only music.
+ * artists and songs, read from this phone's own tables. It holds no name, account, file path or place, only music, and
+ * nothing of the songs in the listener's own cloud storage ([ListeningSummaryDao.SENT]).
  *
  * [Read] also carries what the ask screen shows from the same reads (the tiles' counts and covers, the artists
  * lately), so the screen and the summary never disagree.
@@ -41,6 +42,10 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
         val artists: List<String> = emptyList(),
         /** A few covers of what is played most lately, for the screen's backdrop. */
         val covers: List<String> = emptyList(),
+        /** The library has songs from the listener's cloud storage, which nothing here counts. */
+        val hasCloudSongs: Boolean = false,
+        /** Playlists of cloud songs alone: none of it can be sent, so they are not offered to build around. */
+        val cloudOnlyPlaylists: Set<Long> = emptySet(),
     ) {
         /** Too little listening to make anything from (a new install). */
         val thin: Boolean get() = plays < MIN_PLAYS && liked < MIN_LIKED
@@ -66,6 +71,7 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
         val likedLately = dao.likedSince(now - 45 * DAY, 40).filter(::clean).take(25)
         val quiet = dao.artistsGoneQuiet(now - 90 * DAY, 8, 30).filter { clean(it.name) }.take(20)
         val hours = hoursLines(dao.playsByHour(now - 60 * DAY).filter { clean(it.name) })
+        val cloud = dao.hasCloudSongs()
         val since = totals.firstPlay?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()) }
 
         val lines = buildList {
@@ -98,6 +104,8 @@ class ListeningSummary @Inject constructor(private val dao: ListeningSummaryDao)
             artistsLately = lately.take(FACES).map { it.name },
             artists = (lately + allTime + likedBy).map { it.name }.distinctBy { it.lowercase() },
             covers = (covers(repeat) + covers(recent) + covers(forgotten)).distinct().take(6),
+            hasCloudSongs = cloud,
+            cloudOnlyPlaylists = if (cloud) dao.cloudOnlyPlaylists().toSet() else emptySet(),
         )
     }
 

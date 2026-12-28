@@ -192,6 +192,13 @@ interface PlayerRepository {
         source: com.stash.core.model.PlaybackSource = com.stash.core.model.PlaybackSource.Unknown,
     )
 
+    /** A standalone song tap, not an album, playlist, Play all or Shuffle action. */
+    suspend fun playSongFromList(
+        tracks: List<Track>,
+        startIndex: Int,
+        source: com.stash.core.model.PlaybackSource,
+    ) = setQueue(tracks, startIndex, source)
+
     /**
      * What the song [trackId] is played from, for its listen ("Your listening" shows an album or a playlist as one
      * card): the queue's source when the song came with it, [com.stash.core.model.PlaybackSource.Unknown] when it

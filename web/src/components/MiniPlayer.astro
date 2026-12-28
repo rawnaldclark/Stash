@@ -7,12 +7,15 @@
  * the screen, and its title shows for as long as the section crosses that line. A browser without scroll timelines
  * doesn't get the bar at all: the page has its own Download buttons.
  *
+ * Only the logo's S turns, over a record that stays put, so its light stays put too (docs/logo/render.py).
+ *
  * To add a section: give it an id, add it to TRACKS (a title up to about 18 letters, so it fits beside the button on a
  * phone), and add its timeline to the two lists in the styles.
  */
 import { Image } from 'astro:assets';
 import Icon from './Icon.astro';
-import vinyl from '../assets/brand/vinyl.png';
+import record from '../assets/brand/vinyl-small-record.png';
+import letter from '../assets/brand/vinyl-small-s.png';
 import { LINKS } from '../data/site';
 
 const TRACKS = [
@@ -30,7 +33,10 @@ const TRACKS = [
 
 <div class="mini">
   <span class="line" aria-hidden="true"></span>
-  <Image src={vinyl} alt="" width={46} height={46} densities={[1, 2]} class="art" />
+  <span class="art">
+    <Image src={record} alt="" width={46} height={46} densities={[1, 2]} />
+    <Image src={letter} alt="" width={46} height={46} densities={[1, 2]} class="turning" />
+  </span>
   <div class="track" aria-hidden="true">
     <div class="titles">
       {TRACKS.map(({ timeline, title }) => <span style={`animation-timeline: ${timeline}`}>{title}</span>)}
@@ -132,7 +138,7 @@ const TRACKS = [
      */
     .mini,
     .line,
-    .mini :global(.art),
+    .art :global(.turning),
     .titles span {
       animation-duration: 1s;
       animation-timing-function: linear;
@@ -149,10 +155,20 @@ const TRACKS = [
       animation-timeline: scroll(root);
     }
 
-    .mini :global(.art) {
+    .art {
+      display: grid;
       flex: none;
       width: 46px;
       height: 46px;
+    }
+
+    .art :global(img) {
+      grid-area: 1 / 1;
+      width: 46px;
+      height: 46px;
+    }
+
+    .art :global(.turning) {
       animation-name: spin;
       animation-timeline: scroll(root);
     }
@@ -233,7 +249,7 @@ const TRACKS = [
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .mini :global(.art) {
+    .art :global(.turning) {
       animation: none;
     }
   }

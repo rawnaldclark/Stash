@@ -65,7 +65,7 @@ import com.stash.core.ui.theme.StashTheme
  * @param onAddToQueue        Appends the track to the end of the queue. Null hides.
  * @param onStartRadio        Starts a song radio seeded from this track. Null hides.
  * @param onShare             Opens the share-links sheet. Null hides.
- * @param onViewAlbum         Opens the song's album page. Null hides, and so does a song with no album
+ * @param onViewAlbum         Opens the song's album page. Null hides, and so does a song with no album to find
  *                            ([MusicPageLinks.showAlbum]); pass null on that album's own page.
  * @param onViewArtist        Opens the song's artist page. Null hides, and so does a song with no artist
  *                            ([MusicPageLinks.showArtist]); on an artist's page pass it only for another act's songs.
@@ -240,9 +240,9 @@ fun TrackOptionsSheet(
         // -- Save to Google Drive (only while Drive is connected, only for downloads) --
         SaveToCloudOption(track, onDismiss)
 
-        // -- View Album / View Artist: only when the song names one (no row that can only say it can't) --
+        // -- View Album / View Artist: only when there is one to open (no row that can only say it can't) --
         val page = track.toPageQuery()
-        if (onViewAlbum != null && MusicPageLinks.showAlbum(page)) {
+        if (onViewAlbum != null && MusicPageLinks.showAlbum(page, looksUp = LocalMusicPages.current?.looksUp == true)) {
             SheetOptionRow(
                 icon = Icons.Default.Album,
                 label = stringResource(R.string.track_options_view_album),

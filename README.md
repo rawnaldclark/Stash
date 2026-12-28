@@ -4,7 +4,7 @@
 
 # Stash (stashfm.app)
 
-### your Spotify + YouTube Music library, on your phone or browser
+### your Spotify + YouTube Music library, on your phone, PC, or browser
 
 [![Latest release](https://img.shields.io/github/v/release/rawnaldclark/Stash?style=for-the-badge&labelColor=0d1117&color=8b5cf6&include_prereleases)](https://github.com/rawnaldclark/Stash/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/rawnaldclark/Stash/total?style=for-the-badge&labelColor=0d1117&color=8b5cf6)](https://github.com/rawnaldclark/Stash/releases)
@@ -52,7 +52,7 @@ No Stash account, no analytics, your logins stay encrypted on your phone. Free a
 ####  Sound
 - Real FLAC, up to Hi-Res
 - 5-band EQ, bass boost, crossfade, normalizer
-- Cast to Chromecast and Nest speakers
+- Cast to Chromecast, Nest speakers and DLNA speakers on your local network
 
 </td>
     <td width="50%" valign="top">
@@ -183,6 +183,15 @@ Disconnecting clears your status right away and deletes the token from your phon
 ---
 
 ## FAQ
+
+<details>
+<summary><b>Can I start a radio just by tapping a song?</b></summary>
+
+Turn on **Settings → Playback → Start song radio on tap**. Tap a song in your library, All Songs, Home recommendations, search results or an artist’s popular tracks. The song plays first. Stash looks for similar songs in the background and adds them after it. Offline, the original list still plays.
+
+Album, playlist and liked song taps keep their normal queues, as do Play all and Shuffle. Leave **Autoplay radio** on if you want radio to follow the last song in those queues.
+
+</details>
 
 <details>
 <summary><b>Download or stream, what's the difference?</b></summary>

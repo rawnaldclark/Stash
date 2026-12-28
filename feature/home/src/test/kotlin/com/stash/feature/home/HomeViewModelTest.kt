@@ -168,6 +168,22 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `the hero pager's cards follow the listener's order, and lead with Daily Discover until there is one`() = runTest {
+        val playlists = listOf(
+            dailyDiscover(id = 7L, trackCount = 30),
+            dailyDiscover(id = 8L, trackCount = 5).copy(name = "Calm"),
+            dailyDiscover(id = 9L, trackCount = 5).copy(name = "Run"),
+        )
+        val before = buildVm(playlists = playlists, builtinIds = listOf(7L)).uiState.first { !it.isLoading }
+        assertThat(before.heroCards(minimized = false).map { it.key }).containsExactly("discover", "8", "9").inOrder()
+
+        val after = buildVm(playlists = playlists, builtinIds = listOf(7L), cardOrder = listOf("9", "discover", "8")).uiState.first { !it.isLoading }
+        assertThat(after.heroCards(minimized = false).map { it.key }).containsExactly("9", "discover", "8").inOrder()
+        // Minimized for now, Daily Discover leaves the others' order as it is
+        assertThat(after.heroCards(minimized = true).map { it.key }).containsExactly("9", "8").inOrder()
+    }
+
+    @Test
     fun `no hero when builtin Daily Discover is empty`() = runTest {
         val daily = dailyDiscover(id = 7L, trackCount = 0)
         val vm = buildVm(playlists = listOf(daily), builtinIds = listOf(7L))
@@ -431,6 +447,7 @@ class HomeViewModelTest {
         // Named to avoid shadowing HomeSectionsPreference.showLikedOnHome
         // inside the `on { }` stubbing lambda (params outrank the receiver).
         likedCardEnabled: Boolean = false,
+        cardOrder: List<String> = emptyList(),
         likedPlaylists: List<Playlist> = emptyList(),
         streamingEnabled: Boolean = true,
         playerRepository: PlayerRepository = mock(),
@@ -531,6 +548,7 @@ class HomeViewModelTest {
                 // Feeds likedCardFlow — an unstubbed (null) flow NPEs the
                 // uiState pairing combine and every test hangs, not fails.
                 on { showLikedOnHome } doReturn flowOf(likedCardEnabled)
+                on { this.cardOrder } doReturn flowOf(cardOrder)
             },
             // Defaults: fresh health (starts healthy) + nothing user-owned, so
             // the lossless-offline banner stays out of existing tests.

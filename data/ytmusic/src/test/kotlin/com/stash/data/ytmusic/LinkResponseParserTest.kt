@@ -30,6 +30,7 @@ class LinkResponseParserTest {
         assertEquals("Never Gonna Give You Up", s.title)
         assertEquals("Rick Astley", s.artist)
         assertNull(s.album)
+        assertNull(s.albumId)
         assertEquals(214_000L, s.durationMs)
     }
 
@@ -46,6 +47,7 @@ class LinkResponseParserTest {
         val s = LinkResponseParser.song(next)!!
         assertEquals("Daft Punk", s.artist)
         assertEquals("Discovery", s.album)
+        assertEquals("MPREb_x", s.albumId)
         assertEquals(listOf("UCdp" to "Daft Punk"), s.artists)
         assertEquals(321_000L, s.durationMs)
     }

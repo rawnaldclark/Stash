@@ -153,7 +153,7 @@ class HomeShelvesViewModel @Inject constructor(
         val tracks = row.songs.map { it.toStreamTrack() }
         if (tracks.isEmpty()) return
         viewModelScope.launch {
-            playerRepository.setQueue(tracks, index.coerceIn(0, tracks.lastIndex), PlaybackSource.Listening(label))
+            playerRepository.playSongFromList(tracks, index.coerceIn(0, tracks.lastIndex), PlaybackSource.Listening(label))
         }
     }
 

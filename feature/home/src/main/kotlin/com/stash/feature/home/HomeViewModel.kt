@@ -195,6 +195,11 @@ class HomeViewModel @Inject constructor(
         _heroMinimized.value = minimized
     }
 
+    /** Saves the hero pager's cards in the order of [keys], the ones on Home now ([HeroCard.key]). */
+    fun setCardOrder(keys: List<String>) {
+        viewModelScope.launch { homeSectionsPreference.setCardOrder(keys) }
+    }
+
     init {
         publishDailyDiscoverSongs()
     }
@@ -233,6 +238,8 @@ class HomeViewModel @Inject constructor(
         val yourMixes: List<HomeMix>,
         val customMixPlaylistIds: Set<Long>,
         val yourPlaylists: List<HomeMix>,
+        /** Rides along to [uiState]: the listener's order for the hero pager's cards. */
+        val cardOrder: List<String> = emptyList(),
     )
 
     /** What the service rails' order depends on besides the playlists: see [rotated]. */
@@ -544,8 +551,8 @@ class HomeViewModel @Inject constructor(
 
     val uiState: StateFlow<HomeUiState> = combine(
         // Grouped so uiState stays within the 5-flow typed combine overload.
-        combine(homePlaylistFlow, likedCardFlow, streamingPreference.enabled) { home, liked, online ->
-            Triple(home, liked, online)
+        combine(homePlaylistFlow, likedCardFlow, streamingPreference.enabled, homeSectionsPreference.cardOrder) { home, liked, online, cardOrder ->
+            Triple(home.copy(cardOrder = cardOrder), liked, online)
         },
         losslessBannersFlow,
         tipJarRepository.state,
@@ -572,6 +579,7 @@ class HomeViewModel @Inject constructor(
             moodDecades = home.moodDecades,
             yourMixes = home.yourMixes,
             customMixPlaylistIds = home.customMixPlaylistIds,
+            cardOrder = home.cardOrder,
             yourPlaylists = home.yourPlaylists,
             likedCard = likedCard,
         )

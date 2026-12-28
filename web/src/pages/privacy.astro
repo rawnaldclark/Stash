@@ -20,7 +20,7 @@ const contents = getHeadings().filter((heading) => heading.depth <= 3);
 
 <BaseLayout
   title="Privacy"
-  description="What the Stash app sends, to which hosts, and why. No Stash account, no analytics, and each credential only ever goes back to the service it came from."
+  description="What the Stash app sends, to which hosts, and why. No account needed, no analytics, and each credential only ever goes back to the service it came from."
   path="/privacy"
 >
   <header class="page-head">
@@ -30,7 +30,7 @@ const contents = getHeadings().filter((heading) => heading.depth <= 3);
       {/* The no-break space keeps "talks to" together: the 16ch cap used to end a line on "talks". */}
       <h1>What Stash talks&nbsp;to, and why</h1>
       <p class="lead">
-        Stash has no account server, but it isn't a two-service app either. Here is every host the app can reach,
+        Stash works without an account, but it isn't a two-service app. Here is every host the app can reach,
         what each one is sent, and when.
       </p>
       <p class="updated">Last updated {updated}</p>

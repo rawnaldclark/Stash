@@ -18,6 +18,7 @@ const nav = [
   { href: '/#web-player', label: 'Web player' },
   { href: '/#features', label: 'Features' },
   { href: '/#faq', label: 'FAQ' },
+  { href: '/wiki', label: 'Wiki' },
   { href: '/privacy', label: 'Privacy' },
 ];
 ---
@@ -33,7 +34,7 @@ const nav = [
         {
           nav.map((item) => (
             <li>
-              <a href={item.href} aria-current={item.href === path ? 'page' : undefined}>
+              <a href={item.href} aria-current={path === item.href || path.startsWith(`${item.href}/`) ? 'page' : undefined}>
                 {item.label}
               </a>
             </li>
@@ -121,7 +122,7 @@ const nav = [
     color: var(--bar-ground);
   }
 
-  /* Narrow screens: the nav's four links don't fit beside the logo and the buttons. */
+  /* Narrow screens: the nav's links don't fit beside the logo and the buttons. */
   @media (max-width: 900px) {
     .bar {
       gap: 14px;

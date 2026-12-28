@@ -70,6 +70,8 @@
     // unless worker/index.js says otherwise, except what's public and needs no Worker:
     // Astro's hashed CSS, fonts and images, the icons, the social card, robots.txt, the
     // sitemap and the privacy page. Those Cloudflare serves directly, with public/_headers.
+    // The wiki does go through the Worker: some of its links and pages are for signed-in
+    // visitors only, and the Worker is what takes them out for everyone else.
     // This list has to include every Worker route: with not_found_handling set, a browser
     // navigation (a form post too) to a path with no file never reaches the Worker otherwise.
     // ("/*" covers "/" too; Wrangler refuses a separate "/" as redundant.)
@@ -79,7 +81,7 @@
       "!/favicon.ico",
       "!/icon-192.png",
       "!/apple-touch-icon.png",
-      "!/social-preview.jpg",
+      "!/social-preview*",
       "!/robots.txt",
       "!/ads.txt",
       "!/sitemap-*",

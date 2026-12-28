@@ -1,0 +1,12 @@
+---
+/** /wiki/<page>: the wiki's pages that are for everyone. How one looks is in WikiArticle. */
+import type { GetStaticPaths, InferGetStaticPropsType } from 'astro';
+import WikiArticle from '../../components/wiki/WikiArticle.astro';
+import { articlePaths } from '../../data/wiki';
+
+export const getStaticPaths = (() => articlePaths({ signedIn: false })) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+---
+
+<WikiArticle {...Astro.props} />

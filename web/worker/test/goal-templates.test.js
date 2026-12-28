@@ -1,5 +1,6 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { addManualEntry, currentGoal, forgetGoalCache, goalTarget, goalView, monthKey, parseDollars, readGoal, removeManualEntry, wholeDollars, exactDollars } from "../goal.js";
 import { env, fakeKV, freezeClock, goalEntry } from "./fakes.js";
@@ -121,6 +122,7 @@ test("the built gate pages have every blank the Worker fills, and no scripts", {
         "gate/slow-down.html": [],
         "gate/problem.html": ['data-fill="title"', 'data-fill="message"'],
         "gate/admin.html": ['data-fill="admin-email"', 'data-fill="flash"', 'data-if="hash-mismatch"', 'data-html="requests"', 'data-html="pager"', 'data-html="entries"', 'data-fill="goal-exact"', 'data-fill="month"', 'data-fill="request-count"', 'data-if="no-requests"', 'data-if="has-entries"', 'value="donation"', 'value="add"', 'value="remove"'],
+        "gate/wiki-search.html": ['action="/search"', 'name="q"', 'data-value="q"', 'data-fill="q"', 'data-fill="count"', 'data-if="found"', 'data-if="nothing"', 'data-if="empty"', 'data-html="results"'],
         "index.html": ['data-if="goal"', 'data-goal="raised"', 'action="/signout"', 'data-if="signed-in"', 'data-if="signed-out"', 'action="/access"', 'href="/request"', 'href="/player"', 'data-value="signin"'],
     };
     for (const [file, markers] of Object.entries(expect)) {
@@ -128,7 +130,8 @@ test("the built gate pages have every blank the Worker fills, and no scripts", {
         for (const m of markers) assert.ok(html.includes(m), `${file} is missing ${m}`);
         assert.doesNotMatch(html, /<script(?![^>]*type="application\/ld\+json")/i, `${file} has a script`);
     }
-    const gate = readdirSync(new URL("gate/", DIST)).sort();
+    // The wiki's pages for signed-in visitors, and the list their searches use, have tests of their own (wiki.test.js).
+    const gate = readdirSync(new URL("gate/", DIST)).filter((name) => !["wiki", "wiki-index.json"].includes(name)).sort();
     assert.deepEqual(gate, Object.keys(expect).filter((f) => f.startsWith("gate/")).map((f) => f.slice(5)).sort(), "a gate page with no test");
     for (const file of gate.filter((f) => f !== "front.html")) assert.match(page(`gate/${file}`), /<meta name="robots" content="noindex"/, file);
     assert.doesNotMatch(page("sitemap-0.xml"), /gate/);
@@ -154,14 +157,23 @@ test("the front page asks for access and signs in, with each form complete on it
     assert.equal(new Set(ids).size, ids.length, "an id twice");
 });
 
+const socialImage = () => /socialImage: '([^']+)'/.exec(readFileSync(new URL("../../src/data/site.ts", import.meta.url), "utf8"))[1];
+
+// Chat apps keep the picture they once fetched from an address, so a new picture under an old name never shows (README.md).
+test("the link preview picture is named after its own content", () => {
+    const [, hash] = /^\/social-preview-([0-9a-f]{8})\.jpg$/.exec(socialImage());
+    const file = readFileSync(new URL(`../../public${socialImage()}`, import.meta.url));
+    assert.equal(createHash("sha256").update(file).digest("hex").slice(0, 8), hash, "a new picture needs a new name: social-preview-<first 8 of its SHA-256>.jpg");
+});
+
 test("every Worker route is in run_worker_first, and the public files aren't", () => {
     const raw = readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8");
     const config = JSON.parse(stripJsonc(raw));
     const patterns = config.assets.run_worker_first;
     const glob = (p) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
     const runsWorker = (path) => patterns.some((p) => !p.startsWith("!") && glob(p).test(path)) && !patterns.some((p) => p.startsWith("!") && glob(p.slice(1)).test(path));
-    for (const path of ["/", "/access", "/access/verify", "/request", "/signout", "/admin", "/player", "/goal.json", "/gate/front", "/404", "/a-page-added-later"]) assert.ok(runsWorker(path), path);
-    for (const path of ["/_astro/x.css", "/favicon.ico", "/robots.txt", "/ads.txt", "/sitemap-index.xml", "/privacy", "/social-preview.jpg"]) assert.ok(!runsWorker(path), path);
+    for (const path of ["/", "/access", "/access/verify", "/request", "/signout", "/admin", "/player", "/goal.json", "/search", "/wiki", "/wiki/sync", "/wiki/search-index.json", "/gate/front", "/404", "/a-page-added-later"]) assert.ok(runsWorker(path), path);
+    for (const path of ["/_astro/x.css", "/favicon.ico", "/robots.txt", "/ads.txt", "/sitemap-index.xml", "/privacy", "/social-preview.jpg", socialImage()]) assert.ok(!runsWorker(path), path);
     assert.equal(config.main, "worker/index.js");
     assert.equal(config.assets.binding, "ASSETS");
     // Least privilege: the early-access namespace only, never the tip jar's STASH_KV (the app's supporters list, the relay config).
