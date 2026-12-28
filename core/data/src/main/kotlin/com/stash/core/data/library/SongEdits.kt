@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.stash.core.data.db.LibraryBoundStore
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.lastfm.LastFmLookupRules
 import com.stash.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -57,12 +58,18 @@ data class SongEdit(
     /** The chosen cover is in the file. */
     val coverInFile: Boolean = false,
 ) {
-    /** [row] with the names it came with; as it is when only its cover was chosen. */
+    /** Its first names say which song it is: not a file's name, and not "Unknown Artist". */
+    private val sayWhichSong: Boolean get() = named && !LastFmLookupRules.isUnlookable(artist, title)
+
+    /**
+     * [row] with the names it came with. As it is when only its cover was chosen, and when it came with none worth the name (a
+     * recording from the phone): the listener's are the only ones that say which song it is.
+     */
     internal fun firstNamesOn(row: TrackEntity): TrackEntity =
-        if (named) row.copy(title = title, artist = artist, album = album, albumArtist = albumArtist) else row
+        if (sayWhichSong) row.copy(title = title, artist = artist, album = album, albumArtist = albumArtist) else row
 
     internal fun firstNamesOn(track: Track): Track =
-        if (named) track.copy(title = title, artist = artist, album = album, albumArtist = albumArtist) else track
+        if (sayWhichSong) track.copy(title = title, artist = artist, album = album, albumArtist = albumArtist) else track
 }
 
 /**
@@ -97,7 +104,9 @@ object FirstNames {
  * listener's own (so nothing Stash finds goes over them: [com.stash.data.download.files.SongEditor] names who asks), and
  * what was there before (so it can be put back). `canonical_title` and `canonical_artist` stay the song's first ones: they are
  * how a sync, a search or a like finds it. Whoever looks the song itself up by its names, to play it, download it or like it
- * somewhere else, asks with the first ones too ([asItCame]): an edit changes what a song is called, never which one it is.
+ * somewhere else, asks with the first ones too ([asItCame]), and so does what asks what is like it (radio, mixes) or what it
+ * is (genres, a missing cover): an edit changes what a song is called, never which one it is. Who knows a song only by its
+ * names finds it in [RenamedSongs]. What Stash tells others about a play stays in the listener's words: scrobbles, shared links.
  *
  * Its own small DataStore rather than a table: no schema change. It is about this library's row numbers, so it is bound to
  * it ([LibraryBoundStore]) and never part of a backup: after a restore the new names are there, the first ones aren't.
@@ -124,6 +133,12 @@ class SongEdits @VisibleForTesting constructor(private val store: DataStore<Pref
     suspend fun asItCame(row: TrackEntity): TrackEntity = of(row.id)?.firstNamesOn(row) ?: row
 
     suspend fun asItCame(track: Track): Track = of(track.id)?.firstNamesOn(track) ?: track
+
+    /**
+     * What to call [row] when asking Last.fm or YouTube about it, the best first: the names it came with, then, for when those
+     * find nothing, the listener's ("Song (Official Video)" by a channel, put right). Only [row] for a song nobody renamed.
+     */
+    suspend fun lookUpAs(row: TrackEntity): List<TrackEntity> = listOf(asItCame(row), row).distinctBy { it.artist to it.title }
 
     /** Song [trackId]'s edit becomes what [to] makes of it; the sheet and the file's writer each change their own part. */
     suspend fun change(trackId: Long, to: (SongEdit?) -> SongEdit?) {
