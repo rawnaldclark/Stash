@@ -34,7 +34,7 @@
 # Google's OAuth verification links to /privacy#cloud-storage. Don't rename it.
 #
 # Shown as "Last updated" on the page. Change it whenever this file changes.
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 ## The short version
@@ -52,7 +52,6 @@ Stash isn't a two-service app. This is everything the official release APK can r
 
 ### Spotify and YouTube
 
-- **Live radio** — opening Live radio loads popular stations from Radio Browser (`de1.api.radio-browser.info`). Radio Browser receives directory searches and filters. Stash stores favourite stations and their stream URLs in private app storage on this device. Searches within Favourites stay on the device. A direct stream URL goes only to the streaming hosts. When you tune in, those hosts see your IP address. **Find song** sends the title supplied by the station and your edits to YouTube Music to look up recordings. No audio is sent for identification.
 - **Spotify** (`accounts.`, `open.`, `api-partner.`, `api.spotify.com`, `www.spotify.com`, `clienttoken.spotify.com`): sign-in and library sync. Two optional features, both off by default, also write to your account: mirroring your likes, and auto-saving songs you play often to your Liked Songs.
 - **YouTube and YouTube Music** (`music.youtube.com`, `www.youtube.com`, and Google's OAuth endpoints if you use the Google sign-in): library sync, search, artist and album pages, artist photos, and the audio itself via yt-dlp. Two optional features, both off by default, also write to your account: mirroring your likes, and sending your plays to your YouTube Music history. Each play is reported to the tracking address that comes back in YouTube's player response.
 - **`m.youtube.com`**: the YouTube sign-in window.
@@ -82,6 +81,11 @@ Qobuz catalog requests go straight from your phone to `www.qobuz.com`, with no a
 - **Qobuz's audio CDN** (today `streaming-qobuz-std.akamaized.net`): where the FLAC itself comes from when it comes from your Qobuz account. The address comes back with each link, so it can change. It sees your IP address and which file you're getting. Share diagnostics, when you use it, also checks that this CDN, the project's Tidal relay and its config host answer.
 - **`stash-tipjar.rawnaldclark.workers.dev/lossless.json`**: the signed config for the project's Tidal relay, and its `.sig`, fetched at every cold start and every 6 hours after by the official release build. This URL *is* in the APK; it is fetched with nothing of yours connected, like the tip jar list on the same host. A plain checkout has no config URL and skips it.
 - **JioSaavn** (`www.jiosaavn.com`, `aac.saavncdn.com`): the AAC 320 fallback when nothing lossless matched.
+
+### Live radio
+
+- **Radio Browser** (`*.api.radio-browser.info`): the directory Live radio's stations come from. Stash asks one of its servers for the popular stations when you open the Live radio page, for the genres, countries or languages when you pick one of those, and for what you type in the search there. A station's link you paste isn't sent to it, and neither are your favourite stations: they stay on your phone. Nothing about you is sent, and like any server it sees your IP address. Home's Live radio card asks it nothing, and nothing is asked in Offline mode.
+- **The live station you pick**: when you listen to one, the audio comes straight from the servers that station uses, and like any server they see your IP address and which app is asking. If you tap **Find song** there, the song title the station sent, with any change you make to it, goes to YouTube Music's search. No audio is recorded or sent.
 
 ### Lyrics
 

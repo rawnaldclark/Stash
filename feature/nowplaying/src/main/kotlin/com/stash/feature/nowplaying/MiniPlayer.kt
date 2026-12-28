@@ -160,10 +160,10 @@ fun MiniPlayer(
                 Text(live.nowPlaying ?: live.station, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     when {
-                        live.failed -> stringResource(R.string.radio_stream_failed)
-                        uiState.isBuffering -> stringResource(R.string.radio_tuning)
+                        live.failed -> stringResource(R.string.live_radio_failed)
+                        uiState.isBuffering -> stringResource(R.string.live_radio_connecting)
                         live.nowPlaying != null -> live.station
-                        else -> stringResource(R.string.radio_internet)
+                        else -> stringResource(R.string.live_radio_title)
                     },
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -171,11 +171,11 @@ fun MiniPlayer(
             if (!live.failed) MiniIconButton(onClick = viewModel::onPlayPauseClick) {
                 Icon(
                     if (uiState.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    stringResource(if (uiState.playWhenReady) R.string.radio_pause else R.string.radio_resume),
+                    stringResource(if (uiState.playWhenReady) R.string.live_radio_pause else R.string.live_radio_resume),
                 )
             }
             MiniIconButton(onClick = viewModel::stopBroadcast) {
-                Icon(Icons.Default.Close, stringResource(R.string.radio_stop))
+                Icon(Icons.Default.Close, stringResource(R.string.live_radio_stop))
             }
         }
         return

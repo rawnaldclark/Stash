@@ -1,20 +1,14 @@
 package com.stash.feature.nowplaying.radio
 
 import com.google.common.truth.Truth.assertThat
-import com.stash.core.data.db.dao.ArtistSummary
-import com.stash.core.data.db.dao.TrackDao
-import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.social.LikeCoordinator
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.radio.InternetStation
 import com.stash.core.media.radio.RadioFavourites
-import com.stash.core.media.radio.RadioPick
 import com.stash.core.media.radio.StationDirectory
 import com.stash.core.media.radio.StationFilter
-import com.stash.core.model.MusicSource
-import com.stash.core.model.Playlist
 import com.stash.core.model.Track
 import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.model.TrackSummary
@@ -36,9 +30,8 @@ import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class RadioViewModelTest {
+class LiveRadioViewModelTest {
     private val music = mockk<MusicRepository>(relaxed = true)
-    private val dao = mockk<TrackDao>()
     private val likes = mockk<LikeCoordinator>(relaxed = true)
     private val player = mockk<PlayerRepository>(relaxed = true)
     private val api = mockk<YTMusicApiClient>()
@@ -50,34 +43,11 @@ class RadioViewModelTest {
         every { enabled } returns flowOf(true)
         coEvery { current() } returns true
     }
-    private val vm = RadioViewModel(music, dao, player, likes, api, mockk(), directory, favourites, streaming)
+    private val vm = LiveRadioViewModel(music, player, likes, api, directory, favourites, streaming)
 
-    @Before fun setUp() {
-        Dispatchers.setMain(StandardTestDispatcher())
-        coEvery { dao.getRecentlyPlayed(any()) } returns listOf(TrackEntity(title = "Song", artist = "Artist"))
-        every { music.getAllArtists() } returns flowOf(listOf(ArtistSummary("Artist", 2, 0, null)))
-        every { music.getAllPlaylists() } returns flowOf(listOf(
-            Playlist(1, "Empty", MusicSource.LOCAL),
-            Playlist(2, "Hidden", MusicSource.LOCAL, userHidden = true, trackCount = 4),
-            Playlist(3, "Mix", MusicSource.LOCAL, trackCount = 2),
-        ))
-    }
+    @Before fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
 
     @After fun cleanup() = Dispatchers.resetMain()
-
-    @Test fun `songs artists and nonempty visible playlists directly open the shared station builder`() = runTest {
-        vm.refresh()
-        advanceUntilIdle()
-        val library = checkNotNull(vm.library.value)
-        val picks = library.recent + library.artists + library.playlists
-        assertThat(picks).containsExactly(
-            RadioPick.Song("Song", "Artist"), RadioPick.Artist("Artist"), RadioPick.Playlist(3, "Mix"),
-        )
-        picks.forEach {
-            vm.pick(it)
-            verify { player.requestRadio(it, false) }
-        }
-    }
 
     @Test fun `selecting a broadcast match keeps the exact version for an existing and new playlist`() = runTest {
         val song = TrackSummary("AAAAAAAAAAA", "Song", "Artist", "First", 121.0, null)

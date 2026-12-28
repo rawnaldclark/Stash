@@ -93,6 +93,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.guava.await
@@ -2064,15 +2065,15 @@ class PlayerRepositoryImpl @Inject constructor(
     // Capture the actual timeline, not the displayed shuffle walk or just persisted IDs.
     // A scanned file may have no library row, and a large queue includes an off-player window.
     private inner class MusicBeforeBroadcast(controller: MediaController) {
-        private val items = List(controller.mediaItemCount) { controller.getMediaItemAt(it) }
-        private val index = controller.currentMediaItemIndex
-        private val position = controller.currentPosition.coerceAtLeast(0L)
+        private var items = List(controller.mediaItemCount) { controller.getMediaItemAt(it) }
+        private var index = controller.currentMediaItemIndex
+        private var position = controller.currentPosition.coerceAtLeast(0L)
         private val shuffle = controller.shuffleModeEnabled
         private val repeat = controller.repeatMode
         private val window = queueWindow
         private val pinned = windowPinned
-        private val order = if (window == null) shuffleWalk(controller) else null
-        private val tracks = currentQueueTracks
+        private var order = if (window == null) shuffleWalk(controller) else null
+        private var tracks = currentQueueTracks
         private val source = currentSource
         private val sourceIds = sourceTrackIds
         private val history = playHistory
@@ -2081,6 +2082,19 @@ class PlayerRepositoryImpl @Inject constructor(
         private val station = radioStation
         private val seed = _radioSeedLabel.value
         private val ghost = _playerState.value.takeIf { items.isEmpty() }
+
+        /** Songs deleted while the station played ([evictFromQueue]) don't come back with the rest. */
+        fun evict(deleted: Set<Long>) {
+            window?.removeIds(deleted)
+            tracks = tracks.filterNot { it.id in deleted }
+            val kept = items.indices.filterNot { items[it].queueTrackId() in deleted }
+            if (kept.size == items.size) return
+            // The song it was on went too: the one after it is up, from its beginning.
+            if (index !in kept) position = 0L
+            index = kept.count { it < index }.coerceAtMost((kept.size - 1).coerceAtLeast(0))
+            order = order?.mapNotNull { was -> kept.indexOf(was).takeIf { it >= 0 } }
+            items = kept.map { items[it] }
+        }
 
         fun restore(controller: MediaController) {
             controller.shuffleModeEnabled = shuffle
@@ -2104,18 +2118,51 @@ class PlayerRepositoryImpl @Inject constructor(
                 controller.clearMediaItems()
                 return
             }
+            if (items.isEmpty()) return controller.clearMediaItems() // every song of it was deleted meanwhile
             if (window != null) setKeepTimelineOrder(controller, true)
             controller.setMediaItems(items, index.coerceIn(items.indices), position)
-            if (order != null) {
+            order?.let {
                 controller.sendCustomCommand(
                     SessionCommand(StashPlaybackService.COMMAND_SET_SHUFFLE_ORDER, Bundle.EMPTY),
-                    Bundle().apply { putIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER, order.toIntArray()) },
+                    Bundle().apply { putIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER, it.toIntArray()) },
                 )
             }
         }
     }
 
     private var musicBeforeBroadcast: MusicBeforeBroadcast? = null
+
+    /** Ends a station when what [tuneIn] checked stops being true ([watchStation]). */
+    private var stationWatch: Job? = null
+
+    /**
+     * Switched to Offline, or on mobile data with streaming there off: the station stops, as [tuneIn] would refuse it now,
+     * and the music is back. A song that already streams plays to its end, but a station has none.
+     */
+    private fun watchStation() {
+        stationWatch?.cancel()
+        stationWatch = scope.launch {
+            merge(streamingPreference.enabled, streamingPreference.streamOnCellular, connectivity.meteredChanges()).collect {
+                val why = when {
+                    !streamAllowed() -> R.string.live_radio_stopped_offline
+                    mobileDataBlocksStreams() -> R.string.live_radio_stopped_mobile_data
+                    else -> return@collect
+                }
+                _userMessages.tryEmit(context.getString(why))
+                stopBroadcast()
+            }
+        }
+    }
+
+    /**
+     * True while a live station plays, telling the listener why their song isn't added: a station has no queue, and one put
+     * after it would never be reached and be gone when the music comes back.
+     */
+    private fun refusedForStation(): Boolean {
+        if (_playerState.value.broadcast == null) return false
+        _userMessages.tryEmit(context.getString(R.string.live_radio_no_queue))
+        return true
+    }
 
     override suspend fun tuneIn(station: InternetStation): StreamRoutingResult {
         if (InternetStation.direct(station.url) == null) return StreamRoutingResult.NotAvailable
@@ -2133,6 +2180,7 @@ class PlayerRepositoryImpl @Inject constructor(
                 MusicBeforeBroadcast(controller)
             } else null
         }
+        setQueueGeneration.incrementAndGet() // a queue still being built mustn't land on the station
         stopRadio()
         libraryShuffleActive = false
         librarySnapshot = emptyList()
@@ -2142,17 +2190,28 @@ class PlayerRepositoryImpl @Inject constructor(
         cascadeGuard.onUserTransport()
         lastTuned = item.mediaId to station
         controller.setMediaItem(item)
+        // After the station is on, so the music isn't saved without its repeat. Repeating would offer Next on a station,
+        // and connect to one that went off the air again and again.
+        controller.repeatMode = Player.REPEAT_MODE_OFF
         controller.prepare()
         controller.play()
+        watchStation()
         return StreamRoutingResult.Item(item)
+    }
+
+    /** No station plays: nothing of it is kept, the music put away for it included (it's back, or something else plays). */
+    private fun endOfStation() {
+        musicBeforeBroadcast = null
+        lastTuned = null
+        stationWatch?.cancel()
+        stationWatch = null
     }
 
     override fun stopBroadcast() {
         val controller = controllerDeferred ?: return
         if (controller.currentMediaItem?.isBroadcast != true) return
         val music = musicBeforeBroadcast
-        musicBeforeBroadcast = null
-        lastTuned = null
+        endOfStation()
         _currentStation.value = null
         controller.playWhenReady = false
         controller.stop()
@@ -2222,7 +2281,7 @@ class PlayerRepositoryImpl @Inject constructor(
         val songSeed = seed as? com.stash.core.data.radio.RadioSeed.Song
             ?: (seed as? com.stash.core.data.radio.RadioSeed.Many)?.songs?.firstOrNull()
         if (keepCurrent && songSeed != null && controller.currentMediaItem != null &&
-            controller.mediaItemCount > 0
+            controller.mediaItemCount > 0 && _playerState.value.broadcast == null
         ) {
             val seedKey = trackIdentity(songSeed.title, songSeed.artist)
             val seedTrack = firstBatch.firstOrNull { trackIdentity(it.title, it.artist) == seedKey }
@@ -3017,6 +3076,7 @@ class PlayerRepositoryImpl @Inject constructor(
      */
     override suspend fun addNext(track: Track): Boolean {
         computer?.takeIf { it.current() != null }?.let { return it.add(listOf(track), next = true) }
+        if (refusedForStation()) return false
         val controller = ensureController() ?: return false
         val streamOk = streamAllowed()
         val playable = track.takeIf {
@@ -3145,6 +3205,7 @@ class PlayerRepositoryImpl @Inject constructor(
 
     override suspend fun addToQueue(track: Track): Boolean {
         computer?.takeIf { it.current() != null }?.let { return it.add(listOf(track), next = false) }
+        if (refusedForStation()) return false
         val controller = ensureController() ?: return false
         val streamOk = streamAllowed()
         val playable = track.takeIf {
@@ -3186,6 +3247,7 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun addToQueue(tracks: List<Track>): Boolean {
         if (tracks.isEmpty()) return false
         computer?.takeIf { it.current() != null }?.let { return it.add(tracks, next = false) }
+        if (refusedForStation()) return false
         val controller = ensureController() ?: return false
         val streamOk = streamAllowed()
         val playable = withContext(Dispatchers.IO) { tracks.filter { it.isPlayableForQueueAppend(streamOk) } }
@@ -3841,6 +3903,7 @@ class PlayerRepositoryImpl @Inject constructor(
         // that queue again.
         queueWindow?.removeIds(trackIds)
         currentQueueTracks = currentQueueTracks.filterNot { it.id in trackIds }
+        musicBeforeBroadcast?.evict(trackIds)
         val controller = controllerDeferred ?: return
         fun hit(i: Int): Boolean {
             val item = controller.getMediaItemAt(i)
@@ -4371,8 +4434,11 @@ class PlayerRepositoryImpl @Inject constructor(
             // #462: the kept snapshot becomes a paused ghost, or the reconnect's first
             // (empty) refresh wipes it and the app reopens to "Not Playing".
             if (_playerState.value.broadcast != null) {
+                // A paused station went with the service: the music it stood in front of shows again, paused, as after a cold start.
+                endOfStation()
                 _currentStation.value = null
                 _playerState.value = PlayerState()
+                seedGhostFromPersistedSession()
             } else if (_playerState.value.currentTrack != null) {
                 ghostSession = true
                 // No spinner either: a snapshot taken mid-load would keep play disabled.
@@ -5316,8 +5382,7 @@ class PlayerRepositoryImpl @Inject constructor(
             return
         }
         // Starting music directly (including from another controller) supersedes the saved queue.
-        musicBeforeBroadcast = null
-        lastTuned = null
+        endOfStation()
         confirmWindow(controller)
         // Artwork upgrade for the playing track: see [maybeStampCurrentItemQuality].
         // It is now id-guarded so it runs once per track — its extras write does

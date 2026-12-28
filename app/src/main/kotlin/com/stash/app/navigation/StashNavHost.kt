@@ -20,7 +20,6 @@ import com.stash.core.ui.components.LocalBottomChromeInset
 import com.stash.core.ui.theme.StashMotion
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavBackStackEntry
@@ -48,7 +47,6 @@ import com.stash.feature.record.mixes.RecordMixScreen
 import com.stash.feature.record.mixes.RecordMixesSection
 import com.stash.feature.home.MixBrowseScreen
 import com.stash.feature.home.MixRail
-import com.stash.feature.home.mixRail
 import com.stash.feature.home.PlaylistBrowseScreen
 import com.stash.feature.library.AlbumDetailScreen
 import com.stash.feature.library.ArtistDetailScreen
@@ -57,7 +55,8 @@ import com.stash.feature.library.LikedSongsDetailScreen
 import com.stash.feature.library.PlaylistDetailScreen
 import com.stash.feature.library.mixbuilder.MixBuilderScreen
 import com.stash.feature.nowplaying.NowPlayingViewModel
-import com.stash.feature.nowplaying.radio.RadioScreen
+import com.stash.feature.nowplaying.radio.LiveRadioScreen
+import com.stash.feature.nowplaying.radio.LiveRadioSection
 import com.stash.feature.nowplaying.sheet.LocalPlayerSheet
 import com.stash.feature.nowplaying.sheet.PlayerSheetAnchor
 import com.stash.feature.search.AlbumDiscoveryScreen
@@ -161,6 +160,7 @@ private fun StashNavGraph(
     startDestination: Any,
 ) {
     val playerSheet = LocalPlayerSheet.current
+    // The app's one player state (the mini player's), for the Live radio page.
     val nowPlaying: NowPlayingViewModel = hiltViewModel()
     // Sessions: the app's one Go live (GoLiveHost, in the scaffold).
     val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current
@@ -280,7 +280,14 @@ private fun StashNavGraph(
                         onShowAll = { navController.openRecord(mixes = true) },
                     )
                 },
+                liveRadioSection = {
+                    LiveRadioSection(onOpen = { navController.navigate(LiveRadioRoute) { launchSingleTop = true } })
+                },
             )
+        }
+        composable<LiveRadioRoute> {
+            val player by nowPlaying.uiState.collectAsStateWithLifecycle()
+            LiveRadioScreen(player = player, onBack = { navController.popBackStack() })
         }
         composable<PlaylistBrowseRoute> {
             PlaylistBrowseScreen(
@@ -361,25 +368,6 @@ private fun StashNavGraph(
                         launchSingleTop = true
                     }
                 },
-            )
-        }
-        composable<RadioRoute> {
-            val sessions: com.stash.feature.community.sessions.SessionsViewModel = hiltViewModel()
-            val stations by sessions.state.collectAsStateWithLifecycle()
-            // The Sessions view model checks both the Community preference and server availability.
-            LifecycleResumeEffect(Unit) {
-                sessions.onShown()
-                onPauseOrDispose {}
-            }
-            val player by nowPlaying.uiState.collectAsStateWithLifecycle()
-            RadioScreen(
-                player = player,
-                onStartCurrent = nowPlaying::openRadioSheet,
-                onOpenSessions = if (stations.on) ({
-                    navController.navigate(SessionsRoute) { launchSingleTop = true }
-                }) else null,
-                isSyncedRadio = { mixRail(it) == MixRail.RADIOS },
-                onOpenMix = { navController.navigate(PlaylistDetailRoute(it)) { launchSingleTop = true } },
             )
         }
         composable<SearchRoute> { searchEntry ->

@@ -200,6 +200,8 @@ fun HomeScreen(
     yourRecordSection: @Composable () -> Unit = {},
     /** "From your record", from feature/record: mixes only the record's years make, under its card; nothing without an import. */
     recordMixesSection: @Composable () -> Unit = {},
+    /** "Live radio", from feature/nowplaying: one card into the internet stations. Online mode only. */
+    liveRadioSection: @Composable () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
     shelvesViewModel: HomeShelvesViewModel = hiltViewModel(),
 ) {
@@ -776,6 +778,7 @@ fun HomeScreen(
                 HomeSection.YOUR_LISTENING -> item(key = "section_your_listening") { yourListeningSection() }
                 HomeSection.YOUR_RECORD -> item(key = "section_your_record") { yourRecordSection() }
                 HomeSection.RECORD_MIXES -> item(key = "section_record_mixes") { recordMixesSection() }
+                HomeSection.LIVE_RADIO -> if (streamingEnabled) item(key = "section_live_radio") { liveRadioSection() }
                 HomeSection.NEW_FROM_ARTISTS -> if (shelves.newFromArtists.isNotEmpty()) {
                     item(key = "section_new_from_artists") {
                         // YouTube Music releases: they open on the album page, and carry no FLAC mark (Qobuz's rows do)
