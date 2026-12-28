@@ -1,5 +1,8 @@
 package com.stash.feature.community
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
@@ -34,10 +37,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The Community page composed and scrolled: its chips are one row, wherever the page stands. At mdpi, a pixel is a dp. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w400dp-h900dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CommunityScreenTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -52,8 +57,8 @@ class CommunityScreenTest {
         every { state } returns MutableStateFlow(CommunityViewModel.UiState(tab = CommunityViewModel.Tab.ALL, posts = shown))
     }
 
-    /** The page, under a status bar [STATUS_BAR] high. */
-    private fun show() {
+    /** The page, under a status bar [bar] high. */
+    private fun show(bar: Int = STATUS_BAR) {
         val everyone = posts(posts)
         val yours = posts(emptyList())
         val sessions = mockk<SessionsViewModel>(relaxed = true) {
@@ -76,7 +81,7 @@ class CommunityScreenTest {
         }
         rule.runOnUiThread {
             val page = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-            val bars = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, STATUS_BAR, 0, 0)).build()
+            val bars = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, bar, 0, 0)).build()
             ViewCompat.dispatchApplyWindowInsets(page, bars)
         }
         rule.waitForIdle()
@@ -132,6 +137,49 @@ class CommunityScreenTest {
         val back = chip("back where it was")
         assertThat(back.left).isWithin(0.5f).of(home.left)
         assertThat(back.top).isWithin(0.5f).of(home.top)
+    }
+
+    /** How bright the brightest of the page's pixels is in [place]. */
+    private fun brightest(place: Rect): Int {
+        lateinit var drawn: Bitmap
+        rule.runOnUiThread {
+            val view = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            drawn = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(drawn))
+        }
+        return (place.top.toInt() until place.bottom.toInt()).maxOf { y ->
+            (place.left.toInt() until place.right.toInt()).maxOf { x -> Color.red(drawn.getPixel(x, y)) }
+        }
+    }
+
+    @Test fun `the chips never cover the end of Front row while they come up`() {
+        // A tall one, as over a camera in the screen: the chips are nearly there while the last line is still under it.
+        val bar = 72
+        show(bar)
+        val list = rule.onNode(hasScrollToIndexAction())
+        rule.mainClock.autoAdvance = false
+        list.performTouchInput { down(center) }
+        var ink = 0
+        var near = 0
+        var underTheClock = false
+        for (frame in 0 until 400) {
+            list.performTouchInput { moveBy(Offset(0f, -3f)) }
+            rule.mainClock.advanceTimeByFrame()
+            val line = rule.onAllNodesWithText("A song or one of your playlists", useUnmergedTree = true).fetchSemanticsNodes().single().boundsInRoot
+            underTheClock = line.top < bar
+            if (underTheClock) break
+            val close = line.top < bar + 45
+            // Drawn once where nothing is near it yet, and then all the way up.
+            if (line.bottom > 880f || (ink > 0 && !close)) continue
+            val now = brightest(line)
+            if (ink == 0) ink = now
+            if (close) near++
+            assertWithMessage("the line's ink, ${line.top.toInt()} from the top").that(now).isAtLeast(ink * 9 / 10)
+        }
+        list.performTouchInput { up() }
+        assertThat(underTheClock).isTrue()
+        assertThat(near).isGreaterThan(10)
+        assertThat(ink).isGreaterThan(90)
     }
 
     @Test fun `a chip at the top still changes the list, and stays there`() {
