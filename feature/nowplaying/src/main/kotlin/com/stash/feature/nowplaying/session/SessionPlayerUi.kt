@@ -273,6 +273,16 @@ internal fun roomFaces(room: ListenTogetherState.InRoom): List<String> =
  */
 internal fun floatLane(id: Long): Float = Math.floorMod(id * 67L, 210L) / 210f
 
+/** A small cover is climbed to six tenths. */
+private const val RISE_OF_COVER = 0.6f
+
+/**
+ * How far a face rises over a cover [coverHeight] tall, px: at most [max]. Never past the cover's own top edge, which is
+ * [above] over where the face starts: a room pulled up leaves only the cover's top showing, and over that is the top bar.
+ */
+internal fun floatRise(max: Float, coverHeight: Float, above: Float): Float =
+    min(min(max, coverHeight * RISE_OF_COVER), above).coerceAtLeast(0f)
+
 // ── The panel's sizes and gestures ───────────────────────────────────────────
 
 /** The pull-up room's numbers, in dp. The panel's header is laid out from the same constants. */

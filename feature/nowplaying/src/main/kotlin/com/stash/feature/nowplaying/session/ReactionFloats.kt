@@ -6,10 +6,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -19,12 +21,15 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stash.core.model.listen.ServerMessage
@@ -44,9 +49,8 @@ private const val FACE_STEPS = 6
 
 private const val MAX_FLOATERS = 10
 
-/** How far a face rises, at most (the mockup's 230 of a 390 cover); a small cover is climbed to six tenths. */
+/** How far a face rises, at most (the mockup's 230 of a 390 cover): [floatRise]. */
 private val RiseMax = 230.dp
-private const val RISE_OF_COVER = 0.6f
 
 /** A face starts this far above the cover's bottom edge, and keeps this far from its sides. */
 private val Lift = 20.dp
@@ -61,7 +65,12 @@ private val SideInset = 16.dp
  * Fills its parent, which must be the box [area] is measured in. [area]: the cover's bounds there; an empty one
  * (lyrics mode, or before the first layout) means the whole box. Each face moves in the draw phase: a frame of
  * the rise recomposes nothing, and allocates nothing. With animations off ([animate] false) a face shows in place
- * and fades without travelling. Decorative: a screen reader hears the feed's line instead.
+ * and fades without travelling.
+ *
+ * Decorative: a screen reader hears the feed's line instead. Nothing in here may have semantics, not even cleared ones
+ * (`clearAndSetSemantics { }`): a finger exploring the screen stops at the topmost thing that has any, so this box, which
+ * lies over the whole player, would keep every one of the player's buttons from it. The faces are drawn, not Texts, for
+ * the same reason: they rise over the buttons too.
  */
 @Composable
 internal fun ReactionFloats(
@@ -90,7 +99,9 @@ internal fun ReactionFloats(
     val inset = with(density) { SideInset.toPx() }
     // This box's own size, for when there is no cover to rise over. A plain holder: nothing recomposes from it.
     val box = remember { FloatArray(2) }
-    Box(modifier.onSizeChanged { box[0] = it.width.toFloat(); box[1] = it.height.toFloat() }.clearAndSetSemantics { }) {
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current.merge(TextStyle(color = Color(0xFFE8E8F0), fontSize = 13.sp, lineHeight = 16.sp))
+    Box(modifier.onSizeChanged { box[0] = it.width.toFloat(); box[1] = it.height.toFloat() }) {
         floaters.forEach { f ->
             key(f.id) {
                 val progress = remember { Animatable(0f) }
@@ -100,6 +111,7 @@ internal fun ReactionFloats(
                 }
                 // A big one steps between its frames; only a change of frame recomposes, not each frame of the rise.
                 val frame by remember { derivedStateOf { if (f.animated && animate) (progress.value * FACE_STEPS).toInt() % f.frames.size else f.frames.lastIndex } }
+                val face = remember(measurer, style, frame) { measurer.measure(f.frames[frame], style, softWrap = false, maxLines = 1) }
                 Box(
                     Modifier
                         // Read in the draw phase: a frame of the rise, or of the room being pulled up, recomposes nothing.
@@ -110,7 +122,7 @@ internal fun ReactionFloats(
                             val left = if (cover) a.left else 0f
                             val width = if (cover) a.width else box[0]
                             val bottom = minOf(if (cover) a.bottom else box[1], floor.px()) - lift
-                            val rise = if (cover) minOf(riseMax, a.height * RISE_OF_COVER) else riseMax
+                            val rise = if (cover) floatRise(riseMax, a.height, above = bottom - size.height - a.top) else riseMax
                             val room = (width - 2f * inset - size.width).coerceAtLeast(0f)
                             translationX = left + inset + f.lane * room
                             translationY = bottom - size.height - if (animate) rise * p else 0f
@@ -129,7 +141,7 @@ internal fun ReactionFloats(
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(f.frames[frame], color = Color(0xFFE8E8F0), fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false)
+                    Spacer(with(density) { Modifier.size(face.size.width.toDp(), face.size.height.toDp()) }.drawBehind { drawText(face) })
                 }
             }
         }

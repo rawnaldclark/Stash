@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -76,7 +77,8 @@ internal fun InviteCard(code: String, onClick: () -> Unit, modifier: Modifier = 
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = said }
+            // Said once: its own texts would be read after this, the code as one word.
+            .clearAndSetSemantics { contentDescription = said }
             .heightIn(min = 60.dp)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
