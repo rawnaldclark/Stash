@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.ripple
 import com.stash.core.ui.components.tvSideList
 
 internal val TvRailWidth = 224.dp
@@ -52,7 +53,7 @@ private fun TvRailItem(label: String, selected: Boolean, onClick: () -> Unit, mo
     val shape = RoundedCornerShape(28.dp)
     val fill = when { focused -> colors.primary; selected -> colors.secondaryContainer; else -> Color.Transparent }
     val ink = when { focused -> colors.onPrimary; selected -> colors.onSecondaryContainer; else -> colors.onSurfaceVariant }
-    Row(modifier.fillMaxWidth().height(52.dp).onFocusChanged { focused = it.isFocused }.background(fill, shape).border(2.dp, if (focused) colors.onSurface else Color.Transparent, shape).clickable(onClick = onClick).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(modifier.fillMaxWidth().height(52.dp).onFocusChanged { focused = it.isFocused }.background(fill, shape).border(2.dp, if (focused) colors.onSurface else Color.Transparent, shape).clickable(interactionSource = null, indication = ripple(), onClick = onClick).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         CompositionLocalProvider(LocalContentColor provides ink) { icon() }
         Text(label, color = ink, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
