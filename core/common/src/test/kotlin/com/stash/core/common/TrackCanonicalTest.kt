@@ -207,4 +207,14 @@ class TrackCanonicalTest {
             assertEquals(once, TrackCanonical.artist(once))
         }
     }
+
+    @Test fun `a language version is not the original`() {
+        for (other in listOf("Bubble (English Ver.)", "Bubble - Japanese Ver.", "Bubble [Korean Version]")) {
+            assertFalse(other, TrackCanonical.sameVersion("Bubble", other))
+            assertFalse(other, TrackCanonical.sameTake("Bubble", other))
+        }
+        assertTrue(TrackCanonical.sameVersion("Bubble (English Ver.)", "Bubble - English Version"))
+        assertTrue(TrackCanonical.sameTake("Bubble (English Ver.)", "Bubble - English Version"))
+        assertTrue(TrackCanonical.sameVersion("Bubble", "Bubble (Album Ver.)"))
+    }
 }

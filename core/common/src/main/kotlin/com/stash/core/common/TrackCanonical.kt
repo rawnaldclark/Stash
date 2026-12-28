@@ -18,7 +18,8 @@ package com.stash.core.common
  * Because the title rule drops brackets, two versions share one key: "Song (Live)" and "Song" are
  * both "song". A row found by its words alone may only stand for an incoming song when
  * [sameVersion] agrees too (the whole reuse rule is `SameSongRule` in core:data): a deny-list, so
- * only a performance word ([VersionWords]) one title names and the other doesn't keeps them apart.
+ * only a performance word or a language version ([VersionWords.forLibrary]) one title names and the
+ * other doesn't keeps them apart.
  *
  * This is `TrackMatcher`'s rule, moved here unchanged so code outside the sync can call it without
  * injecting the matcher. Do not change its output: the blocklist keys (`artist|title`) and every
@@ -116,7 +117,7 @@ object TrackCanonical {
      * @param words which words name a version: the library rule's [VersionWords.of] (the default), or the stricter
      *   [VersionWords.forCatalogMatch] for [sameTake].
      */
-    fun version(title: String, words: (String) -> Set<String> = VersionWords::of): Version {
+    fun version(title: String, words: (String) -> Set<String> = VersionWords::forLibrary): Version {
         val versionText = StringBuilder()
         val unbracketed = BRACKET_GROUP.replace(title) { group ->
             val bracketed = group.value.trim()
