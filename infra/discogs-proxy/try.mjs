@@ -1,7 +1,6 @@
 /**
- * Tries the server on the real Discogs from this computer, as the app does from a phone: `npm run try`, or
- * `npm run try -- --stale`, which also sends a signature again when it is six minutes old. Prints what Discogs answers,
- * never a signature. Ten calls at most, spaced as the app spaces them.
+ * Tries the server on the real Discogs from this computer, as the app does from a phone: `npm run try`. Prints what
+ * Discogs answers, never a signature. Seven calls, spaced as the app spaces them.
  */
 const SERVER = process.env.DISCOGS_SERVER_URL || "https://covers.stashfm.app/discogs";
 const HEADERS = { "User-Agent": "Stash/1.0 +https://github.com/rawnaldclark/Stash" };
@@ -39,7 +38,10 @@ const release = await ask("a release", first.url, first.authorization);
 if (release.status !== 200) process.exit(1);
 
 const versions = await sign("masters/96559/versions?format=Vinyl");
-await ask("a master's vinyl versions", versions.url, versions.authorization);
+const list = await ask("a master's vinyl versions", versions.url, versions.authorization);
+const own = (list.body.versions ?? []).filter((v) => v.stats?.user);
+const held = own.filter((v) => v.stats.user.in_collection || v.stats.user.in_wantlist).length;
+console.log(`of those, telling about the account that approved Stash: ${own.length}, and ${held} it has or wants`);
 
 const picture = release.body.images?.find((i) => i.uri)?.uri;
 if (picture) {
@@ -53,8 +55,3 @@ for (const id of [1, 2, 3, 4]) {
 }
 
 await ask("the first signature on another address (should be refused)", "https://api.discogs.com/releases/5", first.authorization);
-await ask("the first signature a second time", first.url, first.authorization);
-if (process.argv.includes("--stale")) {
-    await wait(6 * 60_000);
-    await ask("the first signature, six minutes old (should be refused)", first.url, first.authorization);
-}

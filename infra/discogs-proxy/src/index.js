@@ -7,7 +7,7 @@
  *   GET /discogs/sign/releases/{id}                           one release: its pictures' addresses, formats and page
  *
  * answer `{ "url": the address at Discogs, "authorization": the header to send with it }`. Those two lookups and nothing
- * else: a signature is good for its one address, and Discogs refuses it once it is five minutes old.
+ * else: a signature is good for its one address. It doesn't run out (README, "What a signature is good for").
  *
  * Discogs takes a signature only with an account behind it, so one account has approved Stash (approve.mjs) and every
  * lookup is signed with its token. The token's secret stays here too.

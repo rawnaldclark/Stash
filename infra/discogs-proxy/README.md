@@ -28,13 +28,20 @@ Discogs takes a signature only with an account behind it: signed with the consum
 (2026-12-27). So one Discogs account has approved Stash, once, and every lookup is signed with the token that gave.
 
 The app sees the consumer key and the token, which do nothing without their secrets. A signature covers one address with
-its query, and the time it was made; Discogs' documentation refuses a time more than five minutes old. Only the two
-lookups above are signed, 60 a minute for one network.
+its query, and only the two lookups above are signed, 60 a minute for one network: what Discogs takes from one address.
+
+It doesn't run out. Discogs still took one six minutes old, and one sent twice (2026-12-28); its documentation has a time
+limit only for the approval's own steps. Nothing here can add one, since Discogs checks the signature, not this server.
+It matters little: an old signature gets the same public page that anyone can have signed afresh, counted against the
+address it is sent from.
+
+What a list of versions may give away is the account behind it: Discogs' documentation shows it with `stats.user`, whether
+that account has or wants each version. So the account should have no collection or wantlist it wouldn't show to anyone.
 
 Whoever held both secrets as well could act on Discogs as that account: its collection, wantlist, messages and listings.
 That is why it is best an account with nothing in it. The token doesn't run out. To withdraw it, take Stash's access away
-in that account's settings on Discogs, or delete `DISCOGS_TOKEN` and `DISCOGS_TOKEN_SECRET` here
-(`npx wrangler secret delete <NAME>`), which stops the lookups at once.
+in that account's settings on Discogs, which ends every signature made with it. Deleting `DISCOGS_TOKEN` and
+`DISCOGS_TOKEN_SECRET` here (`npx wrangler secret delete <NAME>`) only stops new ones.
 
 ## Discogs' terms
 
