@@ -73,7 +73,7 @@ fun LibrarySortFilterSheet(
         }
     }
 
-    StashModalBottomSheet(tvScrolls = true, onDismissRequest = onDismiss, sheetState = sheetState) {
+    StashModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(modifier = Modifier.padding(bottom = 28.dp)) {
             Text(
                 text = title,
