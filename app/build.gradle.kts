@@ -283,7 +283,7 @@ android {
             buildConfigField("Boolean", "ACCOUNTS_ENABLED", "true")
             buildConfigField("Boolean", "MORNYE_ENABLED", "true")
             manifestPlaceholders["webLinkEnabled"] = "true"
-            applicationIdSuffix = ".codec"
+            applicationIdSuffix = ".debug"
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
             if (minifyDebug) {
