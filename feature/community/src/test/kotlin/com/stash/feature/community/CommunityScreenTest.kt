@@ -5,6 +5,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -57,8 +64,11 @@ class CommunityScreenTest {
         every { state } returns MutableStateFlow(CommunityViewModel.UiState(tab = CommunityViewModel.Tab.ALL, posts = shown))
     }
 
-    /** The page, under a status bar [bar] high. */
-    private fun show(bar: Int = STATUS_BAR) {
+    /**
+     * The page, with a status bar [bar] high: under it, or, [framed] as the app does it (StashScaffold), below it, with
+     * the bar's room already taken.
+     */
+    private fun show(bar: Int = STATUS_BAR, framed: Boolean = false) {
         val everyone = posts(posts)
         val yours = posts(emptyList())
         val sessions = mockk<SessionsViewModel>(relaxed = true) {
@@ -72,11 +82,18 @@ class CommunityScreenTest {
         val recent = mockk<RecentRecapsViewModel>(relaxed = true) { every { recaps } returns MutableStateFlow(emptyList()) }
         val upcoming = mockk<UpcomingViewModel>(relaxed = true) { every { this@mockk.upcoming } returns MutableStateFlow(emptyList()) }
         rule.setContent {
-            StashTheme(darkTheme = true) {
+            val page = @Composable {
                 CommunityScreen(
                     mine = false, onBack = {}, onOpenPost = {}, onPost = {},
                     viewModel = everyone, mineModel = yours, sessions = sessions, front = front, recent = recent, upcomingModel = upcoming,
                 )
+            }
+            StashTheme(darkTheme = true) {
+                if (framed) {
+                    Scaffold { inner -> Box(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) { page() } }
+                } else {
+                    page()
+                }
             }
         }
         rule.runOnUiThread {
@@ -139,6 +156,51 @@ class CommunityScreenTest {
         assertThat(back.top).isWithin(0.5f).of(home.top)
     }
 
+    /** Where the last line of Front row is: the second one of "Post something". */
+    private fun lastLine(): Rect =
+        rule.onAllNodesWithText("A song or one of your playlists", useUnmergedTree = true).fetchSemanticsNodes().single().boundsInRoot
+
+    /** Scrolls the page up, and says how far under Front row's last line the chips were in each frame, until it's at [bar]. */
+    private fun gaps(bar: Int): List<Float> {
+        val list = rule.onNode(hasScrollToIndexAction())
+        rule.mainClock.autoAdvance = false
+        list.performTouchInput { down(center) }
+        val seen = mutableListOf<Float>()
+        for (frame in 0 until 400) {
+            list.performTouchInput { moveBy(Offset(0f, -3f)) }
+            rule.mainClock.advanceTimeByFrame()
+            val line = lastLine()
+            // Its bounds end where the page does, so only a line that's whole counts, with room for the chips below it.
+            if (line.top <= bar) break
+            if (line.bottom < 840f) seen += chip("after $frame moves").top - line.bottom
+        }
+        list.performTouchInput { up() }
+        return seen
+    }
+
+    @Test fun `in the app's frame the chips are under Post something, not over it`() {
+        // A tall one, as over a camera in the screen: taller than the room there is between the two.
+        val bar = 72
+        show(bar, framed = true)
+        val seen = gaps(bar)
+        assertThat(seen.size).isGreaterThan(50)
+        assertWithMessage("the least room under the line").that(seen.min()).isAtLeast(8f)
+        assertWithMessage("the most room under the line").that(seen.max()).isAtMost(48f)
+    }
+
+    @Test fun `in the app's frame there is one row of chips too, and it stays right below the clock`() {
+        show(framed = true)
+        val home = chip("before the page moves")
+        val up = drag(by = -12f, frames = 90)
+        moves((listOf(home) + up).zipWithNext { a, b -> a.top - b.top })
+        assertThat(up.last().top).isAtLeast(STATUS_BAR.toFloat())
+        assertThat(up.last().top).isAtMost(STATUS_BAR + 20f)
+        assertThat(up.takeLast(10).map { it.top }.toSet()).hasSize(1)
+        val down = drag(by = 12f, frames = 100)
+        moves(down.zipWithNext { a, b -> b.top - a.top })
+        assertThat(chip("back where it was").top).isWithin(0.5f).of(home.top)
+    }
+
     /** How bright the brightest of the page's pixels is in [place]. */
     private fun brightest(place: Rect): Int {
         lateinit var drawn: Bitmap
@@ -165,7 +227,7 @@ class CommunityScreenTest {
         for (frame in 0 until 400) {
             list.performTouchInput { moveBy(Offset(0f, -3f)) }
             rule.mainClock.advanceTimeByFrame()
-            val line = rule.onAllNodesWithText("A song or one of your playlists", useUnmergedTree = true).fetchSemanticsNodes().single().boundsInRoot
+            val line = lastLine()
             underTheClock = line.top < bar
             if (underTheClock) break
             val close = line.top < bar + 45
