@@ -83,6 +83,7 @@ class BluetoothCodecControllerTest {
             settleMs = settleMs,
             statusPollMs = statusPollMs,
             sdk = sdk,
+            clock = { testScheduler.currentTime },
         )
     }
 
@@ -253,6 +254,134 @@ class BluetoothCodecControllerTest {
 
         advanceUntilIdle()
         assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
+    }
+
+    @Test
+    fun `a phone that takes seconds to switch codecs still counts as applied`() = runTest {
+        val controller = started()
+        headphonesOn(current = ldac330, saved = ldac990)
+        access.afterSet = statusOf(ldac990)
+        access.pollsBeforeApplied = 30 // three seconds, asked every 100 ms
+
+        controller.onBluetoothAudioDeviceConnected(address)
+        advanceUntilIdle()
+
+        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
+    }
+
+    @Test
+    fun `a change confirmed after the restore gave up is not shown as failed`() = runTest {
+        val controller = started()
+        headphonesOn(current = ldac330, saved = ldac990)
+        controller.onBluetoothAudioDeviceConnected(address)
+        advanceUntilIdle()
+        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.FAILED)
+
+        access.status = statusOf(ldac990)
+        controller.refreshDevices()
+        advanceUntilIdle()
+
+        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.ALREADY_SET)
+    }
+
+    @Test
+    fun `applied is no longer shown once the listener picks another codec`() = runTest {
+        val controller = started()
+        headphonesOn(current = ldac330, saved = ldac990)
+        access.afterSet = statusOf(ldac990)
+        controller.onBluetoothAudioDeviceConnected(address)
+        advanceUntilIdle()
+        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
+
+        access.status = statusOf(sbc)
+        controller.refreshDevices()
+        advanceUntilIdle()
+
+        assertThat(controller.state.value.lastResult).isNull()
+        assertThat(setCalls()).isEqualTo(1)
+    }
+
+    @Test
+    fun `another device connecting leaves the codec of the headphones in use alone`() = runTest {
+        val controller = started()
+        headphonesOn(current = sbc, saved = ldac990) // the listener chose SBC while connected
+
+        controller.onBluetoothAudioDeviceConnected("11:22:33:44:55:66")
+        advanceUntilIdle()
+
+        assertThat(setCalls()).isEqualTo(0)
+        assertThat(controller.state.value.device).isEqualTo(headphones)
+        assertThat(controller.state.value.status?.current).isEqualTo(sbc)
+    }
+
+    @Test
+    fun `another device coming and going doesn't end the restore of the headphones that just connected`() = runTest {
+        val controller = controller(settleMs = 1_500L)
+        controller.start()
+        advanceUntilIdle()
+        headphonesOn(current = sbc, saved = ldac990)
+        access.afterSet = statusOf(ldac990)
+
+        controller.onBluetoothAudioDeviceConnected(address)
+        advanceTimeBy(500)
+        controller.onBluetoothAudioDeviceConnected("11:22:33:44:55:66")
+        advanceTimeBy(500)
+        controller.onBluetoothAudioDeviceDisconnected("11:22:33:44:55:66")
+        advanceUntilIdle()
+
+        assertThat(setCalls()).isEqualTo(1)
+        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
+    }
+
+    // ---- headphones that can't take a codec change without disconnecting ----
+
+    /** One connection: the change is sent, and the headphones leave [afterMs] later. */
+    private fun TestScope.connectAndDrop(controller: BluetoothCodecController, afterMs: Long) {
+        controller.onBluetoothAudioDeviceConnected(address)
+        advanceTimeBy(afterMs)
+        runCurrent()
+        controller.onBluetoothAudioDeviceDisconnected(address)
+        advanceTimeBy(1_000)
+        runCurrent()
+    }
+
+    @Test
+    fun `headphones that drop right after a codec change twice are left alone until saved again`() = runTest {
+        val controller = started()
+        headphonesOn(current = sbc, saved = ldac990)
+
+        repeat(2) { connectAndDrop(controller, afterMs = 1_000) }
+        assertThat(setCalls()).isEqualTo(2)
+
+        // The third connection holds: nothing is sent, and the screen says the codec wasn't restored.
+        controller.onBluetoothAudioDeviceConnected(address)
+        advanceUntilIdle()
+        assertThat(setCalls()).isEqualTo(2)
+        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.FAILED)
+        assertThat(controller.state.value.busy).isFalse()
+
+        // An ordinary disconnect later doesn't start it over.
+        advanceTimeBy(600_000)
+        controller.onBluetoothAudioDeviceDisconnected(address)
+        controller.onBluetoothAudioDeviceConnected(address)
+        advanceUntilIdle()
+        assertThat(setCalls()).isEqualTo(2)
+
+        controller.saveCurrent(address)
+        preference.devicesFlow.value = mapOf(address to ldac990)
+        controller.onBluetoothAudioDeviceConnected(address)
+        advanceUntilIdle()
+        assertThat(setCalls()).isEqualTo(3)
+    }
+
+    @Test
+    fun `headphones taken off a while after a codec change are restored every time`() = runTest {
+        val controller = started()
+        headphonesOn(current = sbc, saved = ldac990)
+
+        repeat(4) { connectAndDrop(controller, afterMs = 60_000) }
+
+        assertThat(setCalls()).isEqualTo(4)
     }
 
     // ---- 4. refusals ----

@@ -84,28 +84,41 @@ class ReflectionBluetoothCodecAccess @Inject constructor(
 
     @Volatile private var proxy: BluetoothA2dp? = null
 
-    /** Whether [BluetoothAdapter.getProfileProxy] was asked for the proxy, so it is asked once at a time. */
-    private var requested = false
+    /** Whom [BluetoothAdapter.getProfileProxy] was asked for: the proxy is asked for once until [release]. */
+    private var listener: ProxyListener? = null
 
     /** When a wait for the proxy ran out: until then another call does not wait again (Bluetooth is off, or the stack is slow). */
     @Volatile private var proxyMissingUntilMs = 0L
     private val proxyLock = Object()
 
-    private val serviceListener = object : BluetoothProfile.ServiceListener {
+    /**
+     * One ask for the proxy. When Bluetooth goes off and comes back, Android takes the proxy and gives the same
+     * one again, so there is nothing to ask twice. An answer to an earlier ask changes nothing: Android 17
+     * reports a closed proxy as disconnected afterwards, when a new one may be in use already.
+     */
+    private inner class ProxyListener : BluetoothProfile.ServiceListener {
+        /** What Android gave, to be closed on [release] even while Bluetooth is off. */
+        var given: BluetoothA2dp? = null
+
         override fun onServiceConnected(profile: Int, connected: BluetoothProfile) {
-            if (profile != BluetoothProfile.A2DP) return
-            synchronized(proxyLock) {
-                proxy = connected as? BluetoothA2dp
-                (proxyLock as java.lang.Object).notifyAll()
+            val a2dp = connected as? BluetoothA2dp ?: return
+            val wanted = synchronized(proxyLock) {
+                given = a2dp
+                (listener === this).also { current ->
+                    if (current) {
+                        proxy = a2dp
+                        (proxyLock as java.lang.Object).notifyAll()
+                    }
+                }
             }
-            Log.i(TAG, "A2DP proxy acquired")
+            Log.i(TAG, if (wanted) "A2DP proxy acquired" else "A2DP proxy came after it was let go")
+            if (!wanted) close(a2dp)
         }
 
         override fun onServiceDisconnected(profile: Int) {
-            if (profile != BluetoothProfile.A2DP) return
             synchronized(proxyLock) {
+                if (listener !== this) return
                 proxy = null
-                requested = false
             }
             proxyMissingUntilMs = 0L
             state = CodecAccessState.NO_DEVICE
@@ -119,8 +132,8 @@ class ReflectionBluetoothCodecAccess @Inject constructor(
         val a2dp = proxy() ?: return null
         val connected = try {
             a2dp.connectedDevices
-        } catch (e: SecurityException) {
-            return refused(CodecAccessState.NO_PERMISSION)
+        } catch (e: RuntimeException) {
+            return refused(e)
         }
         if (connected.isEmpty()) return refused(CodecAccessState.NO_DEVICE)
         // getActiveDevice is hidden and unsupported on Android 12+: if unavailable, do not change the codec of an arbitrary headset.
@@ -199,14 +212,18 @@ class ReflectionBluetoothCodecAccess @Inject constructor(
     }
 
     override fun release() {
-        val a2dp = proxy
-        synchronized(proxyLock) {
+        val a2dp = synchronized(proxyLock) {
+            val given = listener?.given
+            listener = null
             proxy = null
-            requested = false
+            given
         }
         proxyMissingUntilMs = 0L
         state = CodecAccessState.NO_DEVICE
-        if (a2dp == null) return
+        if (a2dp != null) close(a2dp)
+    }
+
+    private fun close(a2dp: BluetoothA2dp) {
         try {
             adapter()?.closeProfileProxy(BluetoothProfile.A2DP, a2dp)
         } catch (t: Throwable) {
@@ -223,14 +240,19 @@ class ReflectionBluetoothCodecAccess @Inject constructor(
         val adapter = adapter() ?: return refused(CodecAccessState.UNSUPPORTED)
         if (SystemClock.uptimeMillis() < proxyMissingUntilMs) return null
         synchronized(proxyLock) {
-            if (proxy == null && !requested) {
+            if (proxy == null && listener == null) {
+                val asked = ProxyListener()
+                listener = asked // Before the ask: the answer can come within it.
                 val ok = try {
-                    adapter.getProfileProxy(context, serviceListener, BluetoothProfile.A2DP)
-                } catch (e: SecurityException) {
-                    return refused(CodecAccessState.NO_PERMISSION)
+                    adapter.getProfileProxy(context, asked, BluetoothProfile.A2DP)
+                } catch (e: RuntimeException) {
+                    listener = null
+                    return refused(e)
                 }
-                if (!ok) return refused(CodecAccessState.UNSUPPORTED)
-                requested = true
+                if (!ok) {
+                    listener = null
+                    return refused(CodecAccessState.UNSUPPORTED)
+                }
             }
             // The listener answers on a binder thread; wait for it rather than report no device.
             val deadline = SystemClock.uptimeMillis() + PROXY_WAIT_MS
@@ -239,7 +261,11 @@ class ReflectionBluetoothCodecAccess @Inject constructor(
                 if (left <= 0) break
                 (proxyLock as java.lang.Object).wait(left)
             }
-            if (proxy == null) proxyMissingUntilMs = SystemClock.uptimeMillis() + PROXY_RETRY_MS
+            // Bluetooth is off, or slow to answer: nothing is connected, whatever was in the way before.
+            if (proxy == null) {
+                proxyMissingUntilMs = SystemClock.uptimeMillis() + PROXY_RETRY_MS
+                return refused(CodecAccessState.NO_DEVICE)
+            }
             return proxy
         }
     }
@@ -251,7 +277,7 @@ class ReflectionBluetoothCodecAccess @Inject constructor(
 
     private fun connected(a2dp: BluetoothA2dp, address: String): BluetoothDevice? = try {
         a2dp.connectedDevices.firstOrNull { it.address.equals(address, ignoreCase = true) }
-    } catch (e: SecurityException) {
+    } catch (e: RuntimeException) {
         throw classify(e)
     }
 
@@ -265,6 +291,15 @@ class ReflectionBluetoothCodecAccess @Inject constructor(
     private fun refused(reason: CodecAccessState): Nothing? {
         state = reason
         return null
+    }
+
+    /** Looking for headphones was refused: for lack of the permission, or because this phone won't have it. */
+    private fun refused(e: RuntimeException): Nothing? {
+        Log.w(TAG, "looking for headphones was refused", e)
+        return refused(
+            if (e is SecurityException && !hasConnectPermission()) CodecAccessState.NO_PERMISSION
+            else CodecAccessState.UNSUPPORTED,
+        )
     }
 
     /** A call went through: access works, unless a write was refused for lack of an association, which still stands. */

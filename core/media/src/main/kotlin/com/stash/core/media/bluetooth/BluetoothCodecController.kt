@@ -2,15 +2,18 @@ package com.stash.core.media.bluetooth
 
 import android.app.Activity
 import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.stash.core.data.prefs.BluetoothCodecPreference
 import com.stash.core.model.bluetooth.BluetoothCodecProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -68,6 +71,8 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
     private val verifyPollMs: Long = VERIFY_POLL_MS,
     private val verifyTimeoutMs: Long = VERIFY_TIMEOUT_MS,
     private val sdk: Int = Build.VERSION.SDK_INT,
+    /** Monotonic milliseconds; a fake in tests. */
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
     @Inject
     constructor(
@@ -92,14 +97,15 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
 
     val state: StateFlow<BluetoothCodecUiState> =
         combine(preference.enabled, preference.devices, internal) { enabled, devices, current ->
+            val saved = current.device?.let { devices.savedFor(it.address) }
             BluetoothCodecUiState(
                 enabled = enabled,
                 access = current.access,
                 device = current.device,
                 status = current.status,
-                saved = current.device?.let { devices.savedFor(it.address) },
+                saved = saved,
                 busy = current.busy,
-                lastResult = current.lastResult,
+                lastResult = current.lastResult?.stillTrueFor(saved, current.status?.current),
             )
         }.stateIn(scope, SharingStarted.Eagerly, BluetoothCodecUiState())
 
@@ -111,8 +117,25 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
     /** The restore a reconnect started; a reconnect during a restore cancels and replaces it. */
     @Volatile private var reconnectJob: Job? = null
 
+    /**
+     * What [reconnectJob] is for: the uppercase addresses that connected since the last restore ended, or
+     * [WHATEVER_IS_IN_USE]. A second device connecting (a car, a speaker) is no reconnect of the headphones in
+     * use, whose codec may be the listener's own choice since; nor does it end a restore they are waiting for.
+     */
+    private val reconnected = mutableSetOf<String>()
+
     private var refreshJob: Job? = null
     private val restoreLock = Mutex()
+
+    /** The last codec change sent, until the headphones it went to disconnect: whose, and when ([clock] time). */
+    private var lastWrite: Pair<String, Long>? = null
+
+    /**
+     * How many times in a row each pair of headphones dropped the connection right after a codec change, by
+     * uppercase address. At [MAX_DROPS] Stash leaves their codec alone until the listener saves it again or
+     * Stash restarts: otherwise each reconnect would send the change that drops them, over and over.
+     */
+    private val dropsAfterWrite = mutableMapOf<String, Int>()
 
     private val connectionReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
@@ -121,12 +144,10 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
                 return
             }
             if (intent.action != BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) return
+            val address = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)?.address
             when (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)) {
-                BluetoothProfile.STATE_CONNECTED -> onBluetoothAudioDeviceConnected()
-                BluetoothProfile.STATE_DISCONNECTED -> {
-                    reconnectJob?.cancel()
-                    refreshDevices()
-                }
+                BluetoothProfile.STATE_CONNECTED -> onBluetoothAudioDeviceConnected(address)
+                BluetoothProfile.STATE_DISCONNECTED -> onBluetoothAudioDeviceDisconnected(address)
             }
         }
     }
@@ -153,12 +174,13 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
      */
     fun stop() {
         if (!releaseStart()) return
-        reconnectJob?.cancel()
-        reconnectJob = null
+        cancelRestore()
         refreshJob?.cancel()
         refreshJob = null
         unregisterConnectionReceiver()
         access.release()
+        lastWrite = null
+        dropsAfterWrite.clear()
         internal.update { Internal() }
     }
 
@@ -171,11 +193,41 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         }
     }
 
-    /** A2DP broadcasts are the sole reconnect trigger. */
-    fun onBluetoothAudioDeviceConnected() {
+    /**
+     * A2DP broadcasts are the sole reconnect trigger. [address] is what connected; null (the service starting)
+     * stands for whichever headphones are in use.
+     */
+    fun onBluetoothAudioDeviceConnected(address: String? = null) {
         if (startCount.get() == 0) return // nobody is running the feature (see [start])
+        reconnected += address?.uppercase() ?: WHATEVER_IS_IN_USE
         reconnectJob?.cancel()
-        reconnectJob = scope.launch { restoreAfterReconnect() }
+        reconnectJob = scope.launch {
+            restoreAfterReconnect()
+            reconnected.clear()
+        }
+    }
+
+    /** The headphones at [address] left; see [dropsAfterWrite] for what is counted. */
+    fun onBluetoothAudioDeviceDisconnected(address: String?) {
+        if (startCount.get() == 0) return
+        if (address != null) reconnected -= address.uppercase()
+        if (internal.value.device?.address.isAddress(address)) reconnected -= WHATEVER_IS_IN_USE
+        if (reconnected.isEmpty()) cancelRestore()
+        lastWrite?.let { (written, at) ->
+            if (written.isAddress(address)) {
+                val key = written.uppercase()
+                if (clock() - at <= DROP_AFTER_WRITE_MS) dropsAfterWrite[key] = (dropsAfterWrite[key] ?: 0) + 1
+                else dropsAfterWrite.remove(key)
+                lastWrite = null
+            }
+        }
+        refreshDevices()
+    }
+
+    private fun cancelRestore() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnected.clear()
     }
 
     suspend fun setEnabled(enabled: Boolean) {
@@ -185,7 +237,7 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
     /** Saves what the device is on right now as its settings. Nothing to save when the stack has no status yet. */
     suspend fun saveCurrent(address: String) {
         if (!preference.enabled.first()) return
-        reconnectJob?.cancel()
+        cancelRestore()
         val device = viaAccess { access.activeDevice() } ?: return
         if (!device.address.isAddress(address)) return
         publishDevice(device)
@@ -197,12 +249,13 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         }
         if (status == null) return
         preference.save(address, status.current.copy(deviceName = device.name))
+        dropsAfterWrite.remove(address.uppercase())
         internal.update { it.copy(status = status, access = access.state, lastResult = null) }
         checkAssociation(address)
     }
 
     suspend fun forget(address: String) {
-        if (internal.value.device?.address.isAddress(address)) reconnectJob?.cancel()
+        if (internal.value.device?.address.isAddress(address)) cancelRestore()
         preference.forget(address)
         viaAccess { association.forget(address) }
         internal.update {
@@ -258,7 +311,8 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         }
         val saved = preference.devices.first().savedFor(device.address)
         publishDevice(device)
-        if (saved == null) {
+        val justConnected = WHATEVER_IS_IN_USE in reconnected || device.address.uppercase() in reconnected
+        if (saved == null || !justConnected) {
             refresh()
             return null
         }
@@ -278,6 +332,11 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
                 if (saved.matches(status.current)) return@withLock finish(RestoreResult.ALREADY_SET)
                 if (!checkAssociation(address)) return@withLock RestoreResult.FAILED_NO_ASSOCIATION
                 if (!preference.enabled.first() || preference.devices.first().savedFor(address) != saved) return@withLock null
+                if ((dropsAfterWrite[address.uppercase()] ?: 0) >= MAX_DROPS) {
+                    Log.w(TAG, "these headphones disconnect when their codec changes: left as they are")
+                    return@withLock finish(RestoreResult.FAILED)
+                }
+                lastWrite = address to clock()
                 try {
                     viaAccess { access.setCodecPreference(address, saved) }
                     Log.i(TAG, "codec preference sent: ${saved.describe()}")
@@ -343,7 +402,7 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
     /** Reads the connected headphones and what they are on, so the screen shows it without waiting for a reconnect. */
     private suspend fun refresh() {
         val device = viaAccess { access.activeDevice() }
-        if (device != null && access.state == CodecAccessState.NEEDS_ASSOCIATION && association.hasAssociation(device.address)) {
+        if (device != null && access.state == CodecAccessState.NEEDS_ASSOCIATION && viaAccess { association.hasAssociation(device.address) }) {
             access.onAssociationGranted()
         }
         internal.update {
@@ -411,6 +470,9 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         private const val TAG = "BluetoothCodec"
         private const val ACTION_CODEC_CONFIG_CHANGED = "android.bluetooth.a2dp.profile.action.CODEC_CONFIG_CHANGED"
 
+        /** Stands for an address in [reconnected] when the service starts: the headphones in use, whichever they are. */
+        private const val WHATEVER_IS_IN_USE = ""
+
         /** How long a reconnect is left alone before its status is read: the stack is still negotiating. */
         internal const val SETTLE_MS = 1_500L
 
@@ -418,9 +480,30 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         internal const val STATUS_TIMEOUT_MS = 5_000L
         internal const val STATUS_POLL_MS = 250L
 
-        /** Applying is asynchronous: the status is read back this often, this long, before the apply counts as failed. */
+        /**
+         * Applying is asynchronous: the status is read back this often, this long, before the apply counts as
+         * failed. Nothing waits for it, so a phone that takes a few seconds to switch codecs gets them.
+         */
         internal const val VERIFY_POLL_MS = 100L
-        internal const val VERIFY_TIMEOUT_MS = 1_500L
+        internal const val VERIFY_TIMEOUT_MS = 5_000L
+
+        /** A disconnect this soon after a codec change is put down to it, and how many in a row are enough. */
+        internal const val DROP_AFTER_WRITE_MS = 5_000L
+        internal const val MAX_DROPS = 2
+
+        /**
+         * This outcome, held against what the headphones are on now: a change that was confirmed late did work,
+         * and "applied" is over once the listener picks another codec.
+         */
+        private fun RestoreResult.stillTrueFor(saved: BluetoothCodecProfile?, current: BluetoothCodecProfile?): RestoreResult? {
+            if (saved == null || current == null) return this
+            val matches = saved.matches(current)
+            return when (this) {
+                RestoreResult.FAILED -> if (matches) RestoreResult.ALREADY_SET else this
+                RestoreResult.APPLIED, RestoreResult.ALREADY_SET -> takeIf { matches }
+                RestoreResult.NOT_APPLICABLE, RestoreResult.FAILED_NO_ASSOCIATION -> this
+            }
+        }
 
         private fun String?.isAddress(address: String?): Boolean = this != null && address != null && equals(address, ignoreCase = true)
 

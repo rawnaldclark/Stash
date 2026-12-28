@@ -3,6 +3,9 @@ package com.stash.feature.settings
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -27,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,7 +57,9 @@ fun BluetoothCodecScreen(
     val permission = viewModel.requiredPermission
     // Registered whatever the Android version (a launcher is a composable call); launched only where the
     // permission is asked for at runtime.
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    var denied by rememberSaveable { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        denied = !granted
         // Granted or not, the controller looks again: its state says which it was.
         viewModel.refresh()
     }
@@ -107,11 +113,15 @@ fun BluetoothCodecScreen(
                         button = stringResource(R.string.settings_bluetooth_codec_allow_access),
                         enabled = !state.busy,
                         onClick = {
-                            // The permission already granted and still no access (Bluetooth off, no adapter): looking again is all there is to do.
-                            if (permission != null && !viewModel.hasBluetoothPermission(context)) {
-                                permissionLauncher.launch(permission)
-                            } else {
-                                viewModel.refresh()
+                            when {
+                                // Granted since the last look, in Android's settings say: look again.
+                                permission == null || viewModel.hasBluetoothPermission(context) -> viewModel.refresh()
+                                // Denied for good: Android answers without showing its dialog, so open the app's settings instead.
+                                denied && activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission) ->
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                                    )
+                                else -> permissionLauncher.launch(permission)
                             }
                         },
                     )
