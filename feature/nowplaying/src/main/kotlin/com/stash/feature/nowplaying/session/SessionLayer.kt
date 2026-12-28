@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -431,6 +432,10 @@ internal fun SessionGuestControls(
  * free at its foot. [coverArea]: the cover's bounds in this box, empty when the cover isn't showing (lyrics).
  * A reaction, a drag of the panel and a new feed line each redraw or recompose only their own part of this layer:
  * nothing here is read by the player's composables.
+ *
+ * [layer] moves and fades the whole of it with the player's controls. It isn't a Modifier on purpose: while the room is
+ * down, nothing that fills this layer may have semantics, a `graphicsLayer`'s included, or the player's buttons under it
+ * are silent for a finger exploring the screen ([quietLayer]).
  */
 @Composable
 internal fun SessionLayer(
@@ -443,7 +448,7 @@ internal fun SessionLayer(
     animate: Boolean,
     coverArea: () -> Rect,
     onReact: (String) -> Unit,
-    modifier: Modifier = Modifier,
+    layer: GraphicsLayerScope.() -> Unit = {},
     viewModel: SessionRoomViewModel = hiltViewModel(),
     life: SessionLifeViewModel = hiltViewModel(),
     recap: SessionRecapViewModel = hiltViewModel(),
@@ -472,7 +477,7 @@ internal fun SessionLayer(
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val lower = stringResource(R.string.room_lower)
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.quietLayer(layer).fillMaxSize()) {
         val density = LocalDensity.current
         val openHeight = RoomPanelMath.openDp(maxHeight.value, topInset.value, navInset.value, peek.value).dp
         val compact = peek.value < RoomPanelMath.PEEK_DP

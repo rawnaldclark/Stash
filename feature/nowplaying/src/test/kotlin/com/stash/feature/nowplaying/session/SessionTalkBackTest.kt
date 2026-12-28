@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -47,14 +47,16 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * A session with TalkBack on. A finger exploring the screen gets whatever has semantics on top where it touches, so
- * nothing of the session's may lie over the player's buttons with any, not even cleared ones (seen on a phone on
+ * nothing of the session's may lie over the player's buttons with any, not even ones that say nothing (seen on a phone on
  * 2026-12-27: in a session every one of the player's buttons was silent, though a swipe still reached them).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // the room's own shape, which a touch is measured against
 class SessionTalkBackTest {
 
     @get:Rule
@@ -108,6 +110,8 @@ class SessionTalkBackTest {
                     SessionLayer(
                         room = room, playing = true, ui = ui, peek = PEEK.dp, navInset = 0.dp, reactions = reactions, animate = true,
                         coverArea = { facePlaced = true; Rect(18f, 80f, 393f, 455f) }, onReact = {},
+                        // As the player gives it: its controls' fade and rise, at rest.
+                        layer = { alpha = 1f; translationY = 0f },
                         viewModel = station, life = life, recap = mockk(relaxed = true),
                     )
                     over()
@@ -204,11 +208,11 @@ class SessionTalkBackTest {
         var opened = 0
         rule.setContent { StashTheme(darkTheme = true) { InviteCard("R2YHWS55", onClick = { opened++ }) } }
         rule.onNodeWithContentDescription(rule.activity.getString(R.string.invite_card_spoken, spokenCode("R2YHWS55")))
+            // TalkBack reads a button's own texts after what the button says: with none, the code isn't read again as a word.
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
             .assertHasClickAction()
             .performClick()
         assertThat(opened).isEqualTo(1)
-        // TalkBack reads a button's own texts after what the button says: there are none, so the code isn't read again as a word.
-        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).assertCountEquals(0)
     }
 
     private companion object {

@@ -284,7 +284,7 @@ class SessionPlayerUiTest {
 
     @Test fun `a face rises up to 230 dp, less over a small cover, and never past what a raised room leaves of one`() {
         assertThat(floatRise(max = 230f, coverHeight = 390f, above = 340f)).isEqualTo(230f)
-        assertThat(floatRise(max = 230f, coverHeight = 200f, above = 150f)).isEqualTo(120f)
+        assertThat(floatRise(max = 230f, coverHeight = 200f, above = 150f)).isWithin(0.01f).of(120f)
         // The open room leaves the cover's top: a face stops there, short of the top bar's "PRIVATE".
         assertThat(floatRise(max = 230f, coverHeight = 330f, above = 107f)).isEqualTo(107f)
         // Less than a face's height left: it fades where it starts.

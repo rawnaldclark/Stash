@@ -92,6 +92,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
@@ -587,11 +588,14 @@ fun NowPlayingScreen(
     // What the sheet's progress moves, all read in layers: the controls fade in over the last
     // quarter while rising 24dp; the big cover shows only at FULL (the travelling cover carries it
     // in between) and reports where it sits.
-    val controlsLayer = if (sheet == null) Modifier else Modifier.graphicsLayer {
-        val p = sheet.progress
-        alpha = PlayerSheetMath.controlsAlpha(p)
-        translationY = PlayerSheetMath.controlsRiseDp(p) * density
+    val controlsMove: GraphicsLayerScope.() -> Unit = {
+        if (sheet != null) {
+            val p = sheet.progress
+            alpha = PlayerSheetMath.controlsAlpha(p)
+            translationY = PlayerSheetMath.controlsRiseDp(p) * density
+        }
     }
+    val controlsLayer = if (sheet == null) Modifier else Modifier.graphicsLayer(controlsMove)
     val screenDensity = LocalDensity.current.density
     fun heroLayer(isCurrentMode: Boolean, cornerDp: Float): Modifier = if (sheet == null) Modifier else Modifier
         .onGloballyPositioned { coords ->
@@ -1679,7 +1683,7 @@ fun NowPlayingScreen(
                     // Over the cover; in lyrics mode there is none, and they rise from the room's edge.
                     coverArea = { if (reading) androidx.compose.ui.geometry.Rect.Zero else artBounds ?: androidx.compose.ui.geometry.Rect.Zero },
                     onReact = together::react,
-                    modifier = controlsLayer,
+                    layer = controlsMove,
                 )
             }
             com.stash.feature.nowplaying.ui.PageZoomLayer(pageZoom)
