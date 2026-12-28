@@ -72,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
@@ -95,6 +96,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withTimeoutOrNull
 import com.stash.core.media.preview.LosslessUrlPrefetcher
@@ -169,10 +171,20 @@ fun SearchScreen(
     // A remote walks down from the field into the recents: they stay while the highlight is in either. With no recents
     // it walks into the grid, which then stays under the field.
     var recentsFocused by remember { mutableStateOf(false) }
-    val searching = recentsFocused || (fieldFocused && !(tv && recentSearches.isEmpty()))
-    // What shows under the field (the grid, the results), and whether the highlight is on its way there.
+    // What shows under the field (the grid, the results), and whether the highlight is on its way there: [leaving] the
+    // recents for the grid, or [goBelow] for whatever comes.
     val belowFocus = remember { FocusRequester() }
     var goBelow by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    val searching = !leaving && (recentsFocused || (fieldFocused && !(tv && recentSearches.isEmpty())))
+    // On a TV the page opens with the highlight under the field: on it, the keyboard would come up over the page. The
+    // field takes it when there's nothing else to stand on, and once the listener goes to it.
+    var pageFocused by remember { mutableStateOf(false) }
+    var fieldOpen by remember { mutableStateOf(!tv) }
+    LaunchedEffect(Unit) {
+        withTimeoutOrNull(1_500) { snapshotFlow { pageFocused }.first { it } }
+        fieldOpen = true
+    }
     // Here, not in the grid: the grid leaves while the field is tapped, and comes back where it was
     val browseListState = rememberLazyListState()
 
@@ -189,16 +201,21 @@ fun SearchScreen(
     }
     // Recents (the field tapped) back to the grid, as Back leaves a search on Mochy, Spotify and YouTube Music
     BackHandler(enabled = searching && state.query.isEmpty() && browse.hasTiles) {
-        focusManager.clearFocus()
-        goBelow = tv
+        if (tv) {
+            leaving = true
+            goBelow = true
+        } else {
+            focusManager.clearFocus()
+        }
     }
     LaunchedEffect(goBelow) {
         if (!goBelow) return@LaunchedEffect
         // The recents the remote was on are gone: on to what takes their place, once it's there (a search takes a moment).
         withTimeoutOrNull(4_000) {
-            while (!runCatching { belowFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) delay(100)
+            while (!runCatching { belowFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) delay(50)
         }
         goBelow = false
+        leaving = false
     }
     val below = if (tv) Modifier.focusRequester(belowFocus).focusGroup() else Modifier
 
@@ -210,6 +227,7 @@ fun SearchScreen(
     }
 
     Scaffold(
+        modifier = if (tv) Modifier.onFocusChanged { pageFocused = it.hasFocus } else Modifier,
         snackbarHost = { SnackbarHost(snackbarHostState, Modifier.padding(bottom = bottomChromePadding())) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { inner ->
@@ -228,6 +246,7 @@ fun SearchScreen(
                 onSearch = { tidalLinkToOpen(state.query)?.let(onOpenLink) ?: viewModel.onSearchCommitted() },
                 focusRequester = focusRequester,
                 onFocusChanged = { fieldFocused = it },
+                modifier = if (fieldOpen && !goBelow) Modifier else Modifier.focusProperties { canFocus = false },
             )
 
             // A pasted link isn't a search: offer what it points to instead of results for its words.
@@ -393,6 +412,7 @@ private fun SearchBar(
     onSearch: () -> Unit = {},
     focusRequester: FocusRequester = remember { FocusRequester() },
     onFocusChanged: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -404,7 +424,7 @@ private fun SearchBar(
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChanged,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .focusRequester(focusRequester)

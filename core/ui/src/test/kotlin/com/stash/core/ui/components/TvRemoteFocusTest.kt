@@ -7,6 +7,7 @@ import android.view.View
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,10 +25,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -313,6 +319,65 @@ class TvRemoteFocusTest {
         rule.onNodeWithTag("one").assertIsFocused()
         press(listOf(Key.DirectionDown, Key.DirectionDown))
         rule.onNodeWithTag("two").assertIsFocused()
+    }
+
+    @Test fun `a page is told when the button with the highlight goes away`() {
+        onTv()
+        var shown by mutableStateOf(true)
+        var pageHasIt = false
+        start(on = "gone") {
+            Box(Modifier.onFocusChanged { pageHasIt = it.hasFocus }) {
+                if (shown) Button(onClick = {}, modifier = Modifier.testTag("gone")) { Text("Gone") }
+            }
+        }
+        rule.runOnIdle { assertTrue(pageHasIt) }
+        rule.runOnIdle { shown = false }
+        rule.runOnIdle { assertFalse(pageHasIt) }
+    }
+
+    private var firstShown by mutableStateOf(true)
+
+    /** The app's shape on a TV: tabs on the left, longer than the page beside them. */
+    @Composable
+    private fun TabsAndPage() {
+        val landing = remember { FocusRequester() }
+        val page = remember { FocusRequester() }
+        var pageHasIt by remember { mutableStateOf(false) }
+        Row {
+            Column(Modifier.tvSideList(landing, { pageHasIt }) { page.requestFocus(FocusDirection.Enter) }) {
+                Button(onClick = {}, modifier = Modifier.testTag("home")) { Text("Home") }
+                Button(onClick = {}, modifier = Modifier.testTag("search").focusRequester(landing)) { Text("Search") }
+                Button(onClick = {}, modifier = Modifier.testTag("sync")) { Text("Sync") }
+            }
+            Column(Modifier.focusRequester(page).onFocusChanged { pageHasIt = it.hasFocus }.focusGroup()) {
+                if (firstShown) Button(onClick = {}, modifier = Modifier.testTag("first")) { Text("First") }
+                Button(onClick = {}, modifier = Modifier.testTag("second")) { Text("Second") }
+            }
+        }
+    }
+
+    @Test fun `left from the page lands on the page's own tab, and up and down stay in the list`() {
+        onTv()
+        start(on = "first") { TabsAndPage() }
+        press(listOf(Key.DirectionLeft))
+        rule.onNodeWithTag("search").assertIsFocused()
+        press(listOf(Key.DirectionUp))
+        rule.onNodeWithTag("home").assertIsFocused()
+    }
+
+    @Test fun `down at the end of the page doesn't slip into the tabs`() {
+        onTv()
+        start(on = "second") { TabsAndPage() }
+        press(listOf(Key.DirectionDown))
+        rule.onNodeWithTag("second").assertIsFocused()
+    }
+
+    @Test fun `a highlight whose button went away goes into the page, not to Home's tab`() {
+        onTv()
+        start(on = "first") { TabsAndPage() }
+        rule.runOnIdle { firstShown = false }
+        rule.waitForIdle()
+        rule.onNodeWithTag("second").assertIsFocused()
     }
 
     /** A page's lifecycle, moved by hand as the NavHost moves it. */

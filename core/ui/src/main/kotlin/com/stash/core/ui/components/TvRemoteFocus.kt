@@ -141,6 +141,27 @@ fun Modifier.tvInnerButtons(): Modifier = composed {
 }
 
 /**
+ * The list of tabs beside a TV's page. The arrow towards it lands on [landing]. Up and down at the page's edge ([pageHasIt])
+ * don't slip into it: the highlight stays where it is. And when what had the highlight goes away, Android puts it on the
+ * first thing of the window, which is this list's first tab: [intoPage] sends it into the page instead, and says whether
+ * it could.
+ */
+fun Modifier.tvSideList(landing: FocusRequester, pageHasIt: () -> Boolean, intoPage: () -> Boolean): Modifier = composed {
+    val towards = if (LocalLayoutDirection.current == LayoutDirection.Ltr) FocusDirection.Left else FocusDirection.Right
+    val inPage by rememberUpdatedState(pageHasIt)
+    val toPage by rememberUpdatedState(intoPage)
+    focusProperties {
+        onEnter = {
+            when {
+                requestedFocusDirection == towards -> landing.requestFocus()
+                inPage() -> cancelFocusChange()
+                !toPage() -> landing.requestFocus()
+            }
+        }
+    }.focusGroup()
+}
+
+/**
  * Something drawn over the page that isn't a window of its own: on a TV the highlight goes into it as it opens and stays in
  * it, or the remote would walk the page underneath. Its own click catcher, if it has one, wants [tvSkipped].
  */

@@ -448,7 +448,7 @@ fun StashScaffold(
     val entered = tvEntry != null && lastTvEntry == tvEntry
     LaunchedEffect(isTv, anyFocus, playerClosed, entered) {
         if (!isTv || anyFocus || !playerClosed || !entered) return@LaunchedEffect
-        delay(TV_ENTER_EVERY_MS)
+        delay(TV_LOST_MS)
         if (pageView.findFocus().let { it == null || it === pageView }) {
             runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }
         }
@@ -648,17 +648,18 @@ fun StashScaffold(
         LaunchedEffect(currentRoute) {
             TopLevelDestination.entries.firstOrNull { it.route::class.qualifiedName == currentRoute }?.let { tab = it }
         }
+        val intoPage = { runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false) }
         val onTab: (TopLevelDestination) -> Unit = { dest ->
             // The tab already open: into its page, as right does.
             if (currentRoute == dest.route::class.qualifiedName) {
-                runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }
+                intoPage()
             } else {
                 navigateToTab(dest)
             }
         }
-        StashTvRail(currentRoute = currentRoute, tab = tab, onNavigate = onTab, onPlayer = if (hasSong) ({ playerSheet.expand() }) else null, modifier = Modifier.align(Alignment.CenterStart).onPreviewKeyEvent { event ->
+        StashTvRail(currentRoute = currentRoute, tab = tab, onNavigate = onTab, onPlayer = if (hasSong) ({ playerSheet.expand() }) else null, pageHasIt = { pageHasFocus }, intoPage = intoPage, modifier = Modifier.align(Alignment.CenterStart).onPreviewKeyEvent { event ->
             if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
-                runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)
+                intoPage()
             } else false
         })
     }
@@ -735,3 +736,6 @@ fun StashScaffold(
 /** A TV: how often, and for how long (2 s), the highlight tries to enter a page that has nothing to stand on yet. */
 private const val TV_ENTER_TRIES = 20
 private const val TV_ENTER_EVERY_MS = 100L
+
+/** How long the highlight may be nowhere before the page takes it back. */
+private const val TV_LOST_MS = 300L
