@@ -12,10 +12,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.SemanticsMatcher
@@ -81,8 +83,8 @@ class SessionTalkBackTest {
     /** What the finger rests on: the semantics id Compose gave, null for nothing. */
     private var found: Int? = null
 
-    /** The session's layer over a player that is one big button, with a screen reader on. */
-    private fun show(room: ListenTogetherState.InRoom) {
+    /** The session's layer over a player that is one big button, with a screen reader on. [over]: something on top of both. */
+    private fun show(room: ListenTogetherState.InRoom, over: @Composable () -> Unit = {}) {
         // Before the content: Compose reads which screen readers are on as its view comes up.
         val manager = shadowOf(rule.activity.getSystemService(AccessibilityManager::class.java))
         manager.setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
@@ -108,6 +110,7 @@ class SessionTalkBackTest {
                         coverArea = { facePlaced = true; Rect(18f, 80f, 393f, 455f) }, onReact = {},
                         viewModel = station, life = life, recap = mockk(relaxed = true),
                     )
+                    over()
                 }
             }
         }
@@ -163,6 +166,14 @@ class SessionTalkBackTest {
     @Test fun `in a public session a touch still finds the player's buttons`() {
         show(publicRoom)
         assertPlayerAnswers()
+    }
+
+    @Test fun `a layer with cleared semantics over the player would silence it, which is what these tests look for`() {
+        show(privateRoom) { Box(Modifier.fillMaxSize().clearAndSetSemantics { }) }
+        val player = idOf(PLAYER)
+        var middle: Int? = null
+        rule.runOnUiThread { middle = touch(screen.width / 2f, screen.height / 2f) }
+        assertThat(middle).isNotEqualTo(player)
     }
 
     @Test fun `a face on its way up keeps no button from a touch`() {
