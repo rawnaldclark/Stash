@@ -29,6 +29,7 @@ import com.stash.core.media.streaming.isPutBack
 import com.stash.core.media.streaming.stashResolveUri
 import com.stash.core.model.Track
 import com.stash.data.download.lossless.LosslessSourceHealthGate
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -411,6 +412,45 @@ class PlayerRepositoryAddonLinksTest {
         refusalOfPlaying(AddonStreamRefusedException(AddonStreamCheck.Why.LOSSY), slot = manifestSlot(1L, origin = "addon:liar"))
         assertResolvedAgainNotRetried()
         assertThat(swaps.single().second.localConfiguration?.uri?.isPutBack()).isTrue()
+    }
+
+    /** What the player says when an extension's kept song can't be opened, as the session sends it on. */
+    private val lostSongs = listOf(
+        com.stash.core.media.streaming.MornyeSongLostException(com.stash.core.mornye.MornyeTrouble.Verify(null, "Tidal needs verification")),
+        com.stash.core.media.streaming.MornyeSongLostException(com.stash.core.mornye.MornyeTrouble.Failed("Verification required")),
+        android.os.RemoteException(
+            com.stash.core.media.streaming.MornyeSongLostException(
+                com.stash.core.mornye.MornyeTrouble.Failed("Signed-session bootstrap returned HTTP 429"),
+            ).message,
+        ),
+    )
+
+    @Test
+    fun `an extension's kept song that can't be opened is resolved again from where it was, not opened again and skipped`() {
+        for (lost in lostSongs) {
+            swaps.clear()
+            slots.clear()
+            clearMocks(controller, answers = false)
+            repo = repoOver(cache)
+            // The slot holds the kept link itself: opening it again could only fail again (Pixel 5, 12-29: 30 s of silence).
+            cache.put(1L, link("addon:mornye.amazon", url = "stash-mornye://play/abc"))
+            refusalOfPlaying(lost, refused = false, slot = urlSlot(1L, "addon:mornye.amazon"))
+            assertResolvedAgainNotRetried()
+            assertThat(cache.get(1L)).isNull()
+        }
+    }
+
+    @Test
+    fun `a song that no source can play after that is skipped, as any other`() {
+        every { controller.hasNextMediaItem() } returns true
+        refusalOfPlaying(lostSongs[1], refused = false, slot = urlSlot(1L, "addon:mornye.amazon"))
+        verify(exactly = 0) { controller.seekToNextMediaItem() }
+
+        repo.playerListener.onPlayerError(PlaybackException("Source error", lostSongs[1], PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
+        idleMain()
+
+        verify(exactly = 1) { controller.seekToNextMediaItem() }
+        assertThat(swaps).hasSize(1)
     }
 
     @Test

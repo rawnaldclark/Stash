@@ -146,7 +146,7 @@ class EngineMornyeTransport @Inject constructor(
                 check = { done -> checkKept(done, request, limits) },
             )
         } catch (e: MornyeException) {
-            refreshWhenVerifying(e)
+            readAgain(e)
             throw e
         }
         return KeptSong(kept.file, kept.codec, kept.bitDepth, kept.sampleRate, kept.quality, kept.durationMs)
@@ -188,7 +188,7 @@ class EngineMornyeTransport @Inject constructor(
         val found = try {
             withTimeoutOrNull(limitMs) { call.await() }
         } catch (e: MornyeException) {
-            refreshWhenVerifying(e)
+            readAgain(e)
             throw e
         } catch (e: CancellationException) {
             call.cancel()
@@ -214,15 +214,26 @@ class EngineMornyeTransport @Inject constructor(
         val prepared = try {
             plays.prepare(key, id, quality, waitMs)
         } catch (e: MornyeException) {
-            refreshWhenVerifying(e)
+            readAgain(e)
             throw e
         }
         return streamInfoOf(prepared.uri, prepared.download, declared = addon.manifest.stream?.knownTiers.orEmpty())
     }
 
-    /** An extension that now needs its verification page is not ready any more: the list is read again so it leaves the sources. */
-    private suspend fun refreshWhenVerifying(e: MornyeException) {
-        if (e.trouble is MornyeTrouble.Verify) runCatching { engine.refreshState() }
+    /**
+     * An extension that now needs its verification page is not ready any more: the list is read again (no network) so it leaves
+     * the sources. After any failure but one about the song itself: Amazon Music's says "Verification required" in words the
+     * engine passes on as a plain failure, and a gateway that is asked too often fails before it says so at all.
+     */
+    private suspend fun readAgain(e: MornyeException) {
+        when (e.trouble) {
+            is MornyeTrouble.Unavailable, is MornyeTrouble.Missing -> Unit
+            is MornyeTrouble.Verify, is MornyeTrouble.Failed, is MornyeTrouble.RateLimited -> try {
+                engine.refreshState()
+            } catch (notRead: MornyeException) {
+                // It is read again at the next change.
+            }
+        }
     }
 
     private fun keyOf(addon: InstalledAddon): String =
