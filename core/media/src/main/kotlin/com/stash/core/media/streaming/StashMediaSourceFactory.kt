@@ -131,7 +131,7 @@ class StashMediaSourceFactory(
     private val jioSaavnFactory = DefaultMediaSourceFactory(jioSaavnDataSourceFactory)
 
     private val addonSourceFactory: DataSource.Factory? = addonDataSourceFactory?.let { DownloadModeGate.gate(it, streamAllowed) }
-    private val addonFactory: DefaultMediaSourceFactory? = addonSourceFactory?.let { DefaultMediaSourceFactory(it) }
+    private val addonFactory: DefaultMediaSourceFactory? = addonSourceFactory?.let { DefaultMediaSourceFactory(it, MornyeExtractors()) }
 
     // Full-timeline placeholders: stash-resolve://track/<id> items resolve
     // their URL inside LazyResolvingDataSource.open() on the loader thread.
@@ -188,7 +188,7 @@ class StashMediaSourceFactory(
             check?.opened(trackId, stream.origin)
         }
     }
-    private val lazyFactory = DefaultMediaSourceFactory(lazyDataSourceFactory)
+    private val lazyFactory = DefaultMediaSourceFactory(lazyDataSourceFactory, MornyeExtractors())
 
     /**
      * A placeholder's lazy source, its periods judged by [addonCheck] once their data source has
@@ -396,10 +396,14 @@ class StashMediaSourceFactory(
         }
     }
 
-    /** Whether placeholder [uri] is looked up before its source is picked, as things are now. */
+    /**
+     * Whether placeholder [uri] is looked up before its source is picked, as things are now. A stand-in an earlier play kept
+     * only for itself ([forThisPlayOnly]) always is: the lazy source opens whatever link [urlCache] holds, and it cannot tell
+     * that play's own open from a later play's, so a song that YouTube once filled in for stayed on YouTube.
+     */
     private fun resolvesFirst(trackId: Long, uri: android.net.Uri): Boolean = streamAllowed() &&
         (resolveBeforeSourcePick() || uri.getQueryParameter("sc") == "1" ||
-            (!isRowOverride(uri) && urlCache.get(trackId)?.origin == "soundcloud"))
+            (!isRowOverride(uri) && urlCache.get(trackId)?.let { it.origin == "soundcloud" || it.forThisPlayOnly } == true))
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         // Placeholder items (full-timeline queue) resolve in the DataSource

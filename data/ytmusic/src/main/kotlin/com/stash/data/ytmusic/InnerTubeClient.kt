@@ -243,6 +243,8 @@ class InnerTubeClient @Inject constructor(
     private val tokenManager: TokenManager,
     private val cookieHelper: YouTubeCookieHelper,
     private val poTokenMinter: PoTokenMinter = PoTokenMinter.None,
+    /** Told how each search went; read by whoever shouldn't ask while YouTube refuses them. */
+    val searchGate: YouTubeSearchGate = YouTubeSearchGate(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val jsonMediaType = "application/json".toMediaType()
@@ -533,7 +535,9 @@ class InnerTubeClient @Inject constructor(
                 put("query", query)
                 if (params != null) put("params", params)
             }
-            executeRequestWithStatus(musicApi("search"), body, cookie = null, variant = variant, sendLogin = false)
+            executeRequestWithStatus(
+                musicApi("search"), body, cookie = null, variant = variant, sendLogin = false, onAnswer = searchGate::note,
+            )
         }
 
     /**
@@ -1109,6 +1113,11 @@ class InnerTubeClient @Inject constructor(
         asProfile: Boolean = true,
         /** False sends no login at all (see the function doc). */
         sendLogin: Boolean = true,
+        /**
+         * Told the HTTP status as it comes, before anything is returned: a caller that stopped waiting (the player gives a
+         * search 3 seconds, a refusal takes longer) gets no result, but what YouTube said still counts.
+         */
+        onAnswer: (statusCode: Int) -> Unit = {},
     ): RequestOutcome = withContext(Dispatchers.IO) {
         val (effectiveCookie, sapiSid, authHeader) =
             if (sendLogin) resolveAuth(cookie, variant) else Triple(null, null, null)
@@ -1155,6 +1164,7 @@ class InnerTubeClient @Inject constructor(
 
         try {
             okHttpClient.newCall(requestBuilder.build()).execute().use { resp ->
+                onAnswer(resp.code)
                 // A 401 to a signed-out request says nothing about the stored login.
                 if (resp.code == 401 && sendLogin) invalidateAuthCache()
                 if (!resp.isSuccessful) {
