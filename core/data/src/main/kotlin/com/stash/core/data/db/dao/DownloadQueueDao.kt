@@ -106,22 +106,26 @@ private const val WANTED_BY_A_SYNC = """
 
 /**
  * The track `t` may download for a sync with these connected `:sources`: its own service is
- * connected, it is a SoundCloud upload with SoundCloud connected, or it is a YouTube song in a
- * switched-on, active Stash playlist (source BOTH, such as Liked Songs). A YouTube download needs no
- * login, and without that last arm a YouTube stream someone liked was never downloaded for a user
- * with only Spotify connected: its row sat PENDING and the requeue never filed one.
+ * connected, it is a SoundCloud upload with SoundCloud connected, or a switched-on, active playlist
+ * that holds it is a connected service's or Stash's own (`:sources` always has BOTH).
+ *
+ * A song's own service only says where Stash first saw it. One known from Spotify that joins a YouTube
+ * playlist keeps its Spotify row, and with Spotify not connected it sat in the playlist without a file and
+ * never showed in Downloads (ParaliyzedEvo/Stash#481); a YouTube stream added to a Spotify playlist, or
+ * liked, did the same with only Spotify connected. Neither kind needs its service's login to download.
  */
 private const val FROM_A_CONNECTED_SOURCE = """
     ((t.source IN (:sources) AND t.soundcloud_id IS NULL)
      OR (t.soundcloud_id IS NOT NULL AND 'SOUNDCLOUD' IN (:sources))
-     OR (t.source = 'YOUTUBE' AND t.soundcloud_id IS NULL AND EXISTS (
+     OR (t.source IN ('SPOTIFY', 'YOUTUBE') AND t.soundcloud_id IS NULL AND EXISTS (
          SELECT 1 FROM playlist_tracks own_pt
          INNER JOIN playlists own_p ON own_p.id = own_pt.playlist_id
          WHERE own_pt.track_id = t.id
            AND own_pt.removed_at IS NULL
-           AND own_p.source = 'BOTH'
+           AND own_p.source IN (:sources)
            AND own_p.sync_enabled = 1
            AND own_p.is_active = 1
+           AND own_p.type != 'STASH_MIX'
      )))
 """
 
