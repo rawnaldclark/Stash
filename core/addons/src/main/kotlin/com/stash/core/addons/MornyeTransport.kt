@@ -37,6 +37,13 @@ interface MornyeTransport {
     suspend fun search(addon: InstalledAddon, query: String, limit: Int): SearchResponse
 
     /**
+     * The song [id] as the extension describes it when asked for it alone, waiting at most [limitMs]: what its search row left
+     * out, above all its length. Null when it says nothing of the song. Out of time is [SteppedAsideException]: nothing is
+     * known then of the song or of the extension.
+     */
+    suspend fun details(addon: InstalledAddon, id: String, limitMs: Long): Track? = null
+
+    /**
      * The song [id] ready to play at the quality [request] asks for: the extension's option that fits it is chosen
      * ([MornyeQuality.pick]), the song is downloaded until it can be read (a FLAC or a fast-start MP4 plays as it comes
      * in), and the answer's URL is `stash-mornye://play/<handle>` ([MornyePlays]). How long that may take is the play's
@@ -56,11 +63,22 @@ interface MornyeTransport {
 /** What the caller allows a keep: how long the download may take (from when it starts) and how big the file may be. */
 class KeepLimits(val timeLimitMs: Long? = null, val maxBytes: Long? = null)
 
-/** A song kept from an extension: the file, and what the engine says it is (null when not known). */
-class KeptSong(val file: java.io.File, val codec: String?, val bitDepth: Int? = null, val sampleRate: Int? = null, val quality: String? = null)
+/**
+ * A song kept from an extension: the file, and what the engine says it is (null when not known). [codec] is `flac` or `alac`
+ * ([MornyeKeepRefused] otherwise); either may come inside an MP4 file, which the caller makes into a FLAC file.
+ */
+class KeptSong(
+    val file: java.io.File,
+    val codec: String?,
+    val bitDepth: Int? = null,
+    val sampleRate: Int? = null,
+    val quality: String? = null,
+    /** The file's own length, as the engine measured it. */
+    val durationMs: Long? = null,
+)
 
 /**
- * The extension cannot give this song as the file that was asked for (no option in range, ALAC or lossy, a file outside
+ * The extension cannot give this song as the file that was asked for (no option in range, a lossy file, a file outside
  * the range or bigger than the song can be): a refusal about the song, filed as [ErrorCode.QUALITY_UNAVAILABLE]. Nothing
  * is downloaded for the up-front ones, and a file that arrived is never moved.
  */
@@ -116,7 +134,7 @@ class EngineMornyeTransport @Inject constructor(
     ): KeptSong {
         val key = keyOf(addon)
         // Lossless extensions only (lossy ones come later): nothing is downloaded for a range that is not lossless, nor for
-        // an extension with no FLAC option in it. Both are refusals about the song's quality, not about the song.
+        // an extension with no lossless option in it. Both are refusals about the song's quality, not about the song.
         if (!request.minTier.isLossless) throw MornyeKeepRefused("only lossless songs are kept")
         val options = engine.installed.value.firstOrNull { it.key == key }?.qualityOptions
         val quality = options?.let { MornyeQuality.pick(it, request, forKeeping = true) }
@@ -124,18 +142,20 @@ class EngineMornyeTransport @Inject constructor(
         val kept = try {
             keeper.keep(
                 key, id, quality, destination, limits.timeLimitMs, onProgress,
-                // The engine says what the file is before it is moved: a FLAC, in the range asked for, no bigger than the song can be.
+                // The engine says what the file is before it is moved: lossless, in the range asked for, no bigger than the song can be.
                 check = { done -> checkKept(done, request, limits) },
             )
         } catch (e: MornyeException) {
             refreshWhenVerifying(e)
             throw e
         }
-        return KeptSong(kept.file, kept.codec, kept.bitDepth, kept.sampleRate, kept.quality)
+        return KeptSong(kept.file, kept.codec, kept.bitDepth, kept.sampleRate, kept.quality, kept.durationMs)
     }
 
     private fun checkKept(done: com.stash.core.mornye.MornyeDownload, request: StreamRequest, limits: KeepLimits) {
-        if (done.codec != "flac") throw MornyeKeepRefused("the file is not a FLAC")
+        // Lossless by the engine's own look at the file, whatever the option was called: an extension that falls back to AAC
+        // (Apple Music without a supporter's key) is refused.
+        if (done.codec != "flac" && done.codec != "alac") throw MornyeKeepRefused("the file is not a FLAC or ALAC")
         if (!request.allows(streamInfoOf("", done, emptyList()))) throw MornyeKeepRefused("the file is outside the quality asked for")
         val size = done.total?.takeIf { it > 0 } ?: done.written
         if (limits.maxBytes != null && size > limits.maxBytes) throw MornyeKeepRefused("the file is bigger than the song can be")
@@ -143,15 +163,30 @@ class EngineMornyeTransport @Inject constructor(
 
     override suspend fun search(addon: InstalledAddon, query: String, limit: Int): SearchResponse {
         val key = keyOf(addon)
-        // A search of this extension that was abandoned is still running in the engine: another now would only queue behind
-        // it. It steps aside (no failure of the extension, so no breaker count) until the stuck call is over.
+        // Finding and matching the song has the budget any add-on has; the preparation comes after, with its own.
+        val found = abandonable(key, searchLimitMs) { engine.search(key, query, limit) }
+            ?: throw MornyeException(MornyeTrouble.Failed("the search took too long"))
+        return SearchResponse(tracks = found.mapNotNull(::trackOf))
+    }
+
+    override suspend fun details(addon: InstalledAddon, id: String, limitMs: Long): Track? {
+        val key = keyOf(addon)
+        val answer = abandonable(key, limitMs) { listOfNotNull(engine.details(key, id)) } ?: throw SteppedAsideException()
+        return answer.firstOrNull()?.let(::trackOf)
+    }
+
+    /**
+     * What [ask] of the extension [key] answers within [limitMs], or null when it did not in time. The native call cannot be
+     * interrupted (its own limit is 30 s), so it runs in a call this waiter ABANDONS at the limit: the play moves on at once,
+     * and the stuck call goes on holding one engine thread until the native side gives it up.
+     */
+    private suspend fun <T : Any> abandonable(key: String, limitMs: Long, ask: suspend () -> T): T? {
+        // One of this extension's that was abandoned is still running in the engine: another now would only queue behind it.
+        // It steps aside (no failure of the extension, so no breaker count) until the stuck call is over.
         if (abandoned[key]?.isCompleted == false) throw SteppedAsideException()
-        // Finding and matching the song has the budget any add-on has; the preparation comes after, with its own. The native
-        // call cannot be interrupted (its own limit is 30 s), so it runs in a call this waiter ABANDONS at the limit: the
-        // play moves on at once, and the stuck call goes on holding one engine thread until the native side gives it up.
-        val call = searchScope.async { engine.search(key, query, limit) }
+        val call = searchScope.async { ask() }
         val found = try {
-            withTimeoutOrNull(searchLimitMs) { call.await() }
+            withTimeoutOrNull(limitMs) { call.await() }
         } catch (e: MornyeException) {
             refreshWhenVerifying(e)
             throw e
@@ -164,9 +199,8 @@ class EngineMornyeTransport @Inject constructor(
             abandoned[key] = call
             call.invokeOnCompletion { abandoned.remove(key, call) }
             call.cancel()
-            throw MornyeException(MornyeTrouble.Failed("the search took too long"))
         }
-        return SearchResponse(tracks = found.mapNotNull(::trackOf))
+        return found
     }
 
     override suspend fun stream(addon: InstalledAddon, id: String, request: StreamRequest): StreamInfo {

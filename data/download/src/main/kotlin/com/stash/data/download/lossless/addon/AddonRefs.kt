@@ -20,6 +20,7 @@ import com.stash.core.addons.Trust
 import com.stash.core.data.db.dao.AddonRefDao
 import com.stash.core.data.db.entity.AddonRefEntity
 import com.stash.data.download.lossless.TrackQuery
+import com.stash.data.download.lossless.noteLosslessBusy
 import com.stash.data.download.lossless.qobuz.QobuzCandidateMatcher
 import com.stash.data.download.lossless.tidal.TidalClient
 import kotlinx.coroutines.CancellationException
@@ -240,6 +241,13 @@ class AddonRefs @Inject constructor(
                         if (pass == Pass.LOSSLESS) f.held?.let { held.put(rid, key, it.info, ref, nowMs()) }
                         Streamed.Miss
                     }
+                    f == AddonFailure.NotReadyYet -> {
+                        // Still coming in, for whoever asks next: a look-ahead asks once more while the song before it plays,
+                        // and what plays instead of a lossless one is for this play only, as while a relay is busy.
+                        Log.i(TAG, "not ready yet ${addon.id}: the song goes on coming in")
+                        if (pass == Pass.LOSSLESS) noteLosslessBusy(System.currentTimeMillis() + NOT_READY_AGAIN_MS)
+                        Streamed.Unavailable
+                    }
                     f is AddonFailure.InvalidResponse && f.reason == AddonEclipse.PRIVATE_ADDRESS -> {
                         Log.i(TAG, "addon:${addon.id} stream refused (private address)")
                         Streamed.Unavailable
@@ -407,11 +415,14 @@ class AddonRefs @Inject constructor(
         val sameRecording = query.isrc?.takeIf { it.isNotBlank() }
             ?.let { isrc -> rows.filter { it.isrc.equals(isrc, ignoreCase = true) } }
             .orEmpty()
-        val best = QobuzCandidateMatcher.pickBest(
-            query,
-            sameRecording.ifEmpty { rows }.map { it to confidence(query, it) },
-            explicit = { it.explicit },
-        ) { t -> t.durationMs?.let { ((it + 500) / 1000).toInt() } ?: 0 }
+        var best = pickBest(query, sameRecording.ifEmpty { rows }.map { it to confidence(query, it) })
+        if (best == null && addon.dialect == AddonDialect.MORNYE) {
+            when (val looked = lookUp(addon, "$rid|$key", query, listed.filterNot { statesLength(query, it) }, paced)) {
+                is LookedUp.Match -> best = looked.song to looked.confidence
+                LookedUp.Unanswered -> return Found.Unavailable
+                LookedUp.None -> Unit
+            }
+        }
         if (best == null) {
             Log.i(TAG, "no confident match among ${listed.size} on ${addon.id}")
             return noMatch(rid, key)
@@ -419,6 +430,73 @@ class AddonRefs @Inject constructor(
         val (item, conf) = best
         Log.i(TAG, "matched by search ${addon.id} conf=$conf")
         return Found.Hit(keep(addon, rid, key, item, conf, otherPassOf = row, pass = pass), fresh = true)
+    }
+
+    private fun pickBest(query: TrackQuery, rows: List<Pair<Track, Float>>): Pair<Track, Float>? =
+        QobuzCandidateMatcher.pickBest(query, rows, explicit = { it.explicit }) { t -> t.durationMs?.let { ((it + 500) / 1000).toInt() } ?: 0 }
+
+    /** What [lookUp] came to. */
+    private sealed interface LookedUp {
+        data class Match(val song: Track, val confidence: Float) : LookedUp
+
+        /** The songs with the right words were read, and none has the right length. */
+        data object None : LookedUp
+
+        /** One that may be the song could not be read, or says no length either: nothing is known, so nothing is stamped. */
+        data object Unanswered : LookedUp
+    }
+
+    /** Songs an extension was asked about one by one in vain, by add-on and song: when. Memory only ([lookUp]). */
+    private val unmeasured = ConcurrentHashMap<String, Long>()
+
+    /**
+     * The song among [rows] that state no length of their own (Amazon Music's extension leaves it out of every row): the few
+     * whose words fit best are asked for one by one ([HttpAddonClient.mornyeDetails]), and each is judged by what it then says
+     * of itself, its length above all ([statesLength] holds as for any row: words alone are never a match). The first whose
+     * length fits as well as its words is taken; past that the best of those that fit at all.
+     */
+    private suspend fun lookUp(addon: InstalledAddon, song: String, query: TrackQuery, rows: List<Track>, paced: Boolean): LookedUp {
+        val fitting = rows.map { it to confidence(query, it) }
+            .filter { (_, words) -> words >= QobuzCandidateMatcher.MIN_CONFIDENCE }
+            .sortedByDescending { (_, words) -> words }
+            .take(DETAILS_MOST)
+        if (fitting.isEmpty()) return LookedUp.None
+        if (unmeasured[song]?.let { nowMs() - it < UNMEASURED_TTL_MS } == true) return LookedUp.Unanswered
+        val limitMs = if (paced) DETAILS_PACED_MS else DETAILS_MS
+        val startedNs = System.nanoTime()
+        val judged = mutableListOf<Pair<Track, Float>>()
+        var read = 0
+        var silent = 0
+        for ((row, words) in fitting) {
+            val leftMs = limitMs - (System.nanoTime() - startedNs) / 1_000_000
+            if (leftMs < DETAILS_LEAST_MS) break
+            val said = when (val r = client.mornyeDetails(addon, row.id, leftMs, paced)) {
+                is AddonResult.Ok -> r.value
+                is AddonResult.Failed -> break
+            }
+            read++
+            // The search's id stays: it is the one the extension takes. What the details leave out, the row may say.
+            val item = said?.copy(id = row.id, album = said.album ?: row.album, isrc = said.isrc ?: row.isrc, artwork = said.artwork ?: row.artwork)
+            if (item == null || !statesLength(query, item)) {
+                silent++
+                continue
+            }
+            val score = confidence(query, item)
+            judged += item to score
+            if (score >= words) break
+        }
+        pickBest(query, judged)?.let { (item, score) ->
+            unmeasured.remove(song)
+            return LookedUp.Match(item, score)
+        }
+        if (read == fitting.size && silent == 0) return LookedUp.None
+        if (read == fitting.size) {
+            // It was read in full and says no length: not asked again on every play, for a while.
+            if (unmeasured.size >= MAX_UNMEASURED) unmeasured.clear()
+            unmeasured[song] = nowMs()
+        }
+        Log.i(TAG, "no length learnt from ${addon.id}: $read of ${fitting.size} read, $silent without one")
+        return LookedUp.Unanswered
     }
 
     private suspend fun noMatch(addonId: String, key: String): Found {
@@ -621,6 +699,23 @@ class AddonRefs @Inject constructor(
 
         /** Rows a search asks for: enough for a song's versions, small enough for a phone. */
         const val SEARCH_LIMIT = 20
+
+        /** How many songs of one search are asked for one by one when none of its rows says its length ([lookUp]). */
+        const val DETAILS_MOST = 3
+
+        /** How long that may take in all while a play waits; and for a download, which nobody waits for. */
+        const val DETAILS_MS = 7_000L
+        const val DETAILS_PACED_MS = 30_000L
+
+        /** With less than this left, another is not asked for. */
+        private const val DETAILS_LEAST_MS = 500L
+
+        /** How long an extension that says no length even then is not asked again for the same song, and for how many songs. */
+        private const val UNMEASURED_TTL_MS = 60 * 60_000L
+        private const val MAX_UNMEASURED = 1_024
+
+        /** When a song that was not ready for its play may be asked for again ([noteLosslessBusy]). */
+        const val NOT_READY_AGAIN_MS = 10_000L
 
         /** How many download misses of ISRC-only resolvers are remembered ([find]); past it the memory starts over. */
         private const val MAX_ISRC_MISSES = 4_096
