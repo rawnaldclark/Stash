@@ -295,6 +295,20 @@ class MornyeEngine(
     }
 
     /**
+     * The song [id] as the extension [key] describes it when asked for it alone: what a search's row can leave out (Amazon
+     * Music's rows have no length). Null when the extension cannot look one song up or says nothing of this one. The answer
+     * keeps [id], and a download of the song then knows its length too. As a [search], it may take the network's time and
+     * cannot be interrupted.
+     */
+    suspend fun details(key: String, id: String): MornyeSong? {
+        open()
+        val reply = withContext(searchDispatcher) {
+            parse(backend.call("details", buildJsonObject { put("key", key); put("id", id) }.toString()))
+        }.orFail()
+        return shaped { (reply["track"] as? JsonObject)?.toSong() }
+    }
+
+    /**
      * Starts downloading the song [id] of the extension [key]. [forPlayback]: to be played (its file joins the cache for
      * the next play); else to be kept (the caller owns the file until [release]). Returns at once: ask with
      * [awaitPlayable]. Songs wait their turn (`queued`): only a few download at once.
@@ -357,9 +371,10 @@ class MornyeEngine(
 
     /**
      * Waits (at most [timeoutMs]) until the download can be read ([MornyeDownload.playable]) or has ended, and says how it
-     * stands. A failure of the download throws, like any other. Cancelling the caller cancels the download.
+     * stands. A failure of the download throws, like any other. Cancelling the caller cancels the download, unless
+     * [stopsWithCaller] is false (a download that goes on for whoever asks next).
      */
-    suspend fun awaitPlayable(token: String, timeoutMs: Long): MornyeDownload {
+    suspend fun awaitPlayable(token: String, timeoutMs: Long, stopsWithCaller: Boolean = true): MornyeDownload {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000
         try {
             var now = status(token)
@@ -372,6 +387,7 @@ class MornyeEngine(
             now.failure?.let { throw MornyeException(it) }
             return now
         } catch (e: CancellationException) {
+            if (!stopsWithCaller) throw e
             // Straight to the library: not through open() (an engine that was closed meanwhile stays closed), and
             // whatever it answers, the cancellation is what goes on.
             withContext(NonCancellable + controlDispatcher) {

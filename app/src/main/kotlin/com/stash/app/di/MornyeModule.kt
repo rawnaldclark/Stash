@@ -2,6 +2,7 @@ package com.stash.app.di
 
 import android.content.Context
 import com.stash.app.BuildConfig
+import com.stash.core.common.isActiveNetworkMetered
 import com.stash.core.mornye.MornyeEngine
 import com.stash.core.mornye.MornyeEngines
 import com.stash.core.mornye.MornyePlays
@@ -28,8 +29,13 @@ object MornyeModule {
     /** What each stream URL of an extension's song names, and the engine jobs behind them (see [MornyePlays]). */
     @Provides
     @Singleton
-    fun provideMornyePlays(engine: MornyeEngine): MornyePlays =
-        MornyePlays(engine, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    fun provideMornyePlays(engine: MornyeEngine, @ApplicationContext context: Context): MornyePlays =
+        MornyePlays(
+            engine,
+            CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            // A song that was not ready in time goes on for the next ask of it, but never on mobile data.
+            mayFinish = { !isActiveNetworkMetered(context) },
+        )
 
     /** Keeps songs from extensions in the library: two at a time (one while a play is going on), so a play never waits behind them. */
     @Provides
