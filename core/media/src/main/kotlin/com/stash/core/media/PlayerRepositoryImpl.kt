@@ -1141,6 +1141,9 @@ class PlayerRepositoryImpl @Inject constructor(
         // ends, so ordinary queues send nothing.
         if (window != null || hadWindow) setKeepTimelineOrder(controller, window != null)
         tapRadioSeedId = if (seed != null) items.single().queueTrackId() else null
+        // A song tapped in a list, or Play All, is a deliberate pick like Play: songs that failed before it don't count
+        // against it. After a stop its first failure stopped the music again, though the next song could play.
+        if (play) cascadeGuard.onUserTransport()
         controller.setMediaItems(items, built.startSlot, startPositionMs)
         // After Listen Together the user's queue comes back paused and unprepared, like the cold-start
         // ghost: nothing resolves until they press play (Media3 prepares an idle player on play).
@@ -2137,6 +2140,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // replace the queue and start from the top.
             currentQueueTracks = firstBatch
             resetPlayHistory()
+            cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
             controller.setMediaItems(firstBatch.map { it.toQueueMediaItem() }, 0, 0L)
             controller.prepare()
             controller.play()
@@ -3432,6 +3436,7 @@ class PlayerRepositoryImpl @Inject constructor(
             playGhostQueueFrom(index)
             return
         }
+        cascadeGuard.onUserTransport() // a deliberate pick, like Play
         val controller = ensureController() ?: return
         // A big queue: the rows are the window's slots. The window then slides around the new song.
         activeWindow(controller)?.let { window ->
@@ -4144,6 +4149,7 @@ class PlayerRepositoryImpl @Inject constructor(
         dropWindow("a single song replaced the queue")
         resetPlayHistory()
         tapRadioSeedId = if (tapRadio) mediaItem.queueTrackId() else null
+        cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
         controller.setMediaItem(mediaItem)
         controller.prepare()
         controller.play()
@@ -4385,6 +4391,8 @@ class PlayerRepositoryImpl @Inject constructor(
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             val controller = controllerDeferred ?: return
+            // Play after a stop, pressed outside the app (the notification, a headset, a car): it never comes through [play].
+            if (playWhenReady) cascadeGuard.onPlayAgain()
             updateState(controller)
             // Play on a paused song whose audio can't be decoded: it would only "play" in silence.
             if (playWhenReady && undecodableAudioFormat(controller.currentTracks) != null) checkUndecodableSoon()
