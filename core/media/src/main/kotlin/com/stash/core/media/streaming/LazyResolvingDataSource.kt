@@ -250,7 +250,9 @@ class LazyResolvingDataSource(
             // so a FLAC link saved on Wi-Fi resolves again here on mobile data.
             val next = (if (overridesRow(uri)) answered?.invoke(uri) else urlCache.get(trackId))
                 ?: resolveBlocking(trackId, uri)
-                ?: throw IOException("stream resolve failed for track $trackId")
+                // Final on a first open only: a song that played already keeps its tries.
+                ?: throw if (pin == null && resolver.searchRefusedFor(trackId)) YouTubeSearchRefusedException(trackId)
+                else IOException("stream resolve failed for track $trackId")
             // A DASH MPD (Tidal Hi-Res, an add-on's) cannot be byte-piped into the
             // progressive extractor this source feeds. ResolveFirstMediaSource routes
             // those to a DASH source up front; reaching here means Tidal or a
@@ -287,7 +289,8 @@ class LazyResolvingDataSource(
             active = null
             urlCache.invalidate(trackId)
             val fallback = resolveBlocking(trackId, uri)?.takeIf { it.origin != CloudCopyFinder.ORIGIN && it.url != stream.url }
-                ?: throw IOException("stream resolve failed for track $trackId after its ${if (cloud) "cloud copy" else "extension's song"} failed", e)
+                ?: throw if (resolver.searchRefusedFor(trackId)) YouTubeSearchRefusedException(trackId)
+                else IOException("stream resolve failed for track $trackId after its ${if (cloud) "cloud copy" else "extension's song"} failed", e)
             if (fallback.isDash || fallback.isHls) {
                 throw IOException("track $trackId resolved to a DASH manifest; needs a DASH media source", e)
             }

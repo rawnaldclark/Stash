@@ -72,6 +72,15 @@ internal object UnplayableMessages {
         }
     }
 
+    /** A song skipped because only YouTube could have it, and YouTube refuses this phone's searches just now. */
+    fun searchRefused(title: String?): String {
+        val song = title?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: "a song"
+        return "YouTube isn't answering searches right now, so Stash skipped $song."
+    }
+
+    /** Playback stopped for that reason: several songs in a row, or the last one of the queue. */
+    const val SEARCH_REFUSED_STOPPED = "YouTube isn't answering searches right now, so the music stopped. Try again in a few minutes."
+
     /**
      * Playback paused after [run] songs in a row couldn't play: the whole queue ([queueSize]), or a
      * run long enough that skipping on would only race through the queue. [codec] names the last

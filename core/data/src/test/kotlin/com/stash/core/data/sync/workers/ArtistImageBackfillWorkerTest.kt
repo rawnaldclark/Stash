@@ -10,6 +10,7 @@ import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.model.ArtistPhotoResolution
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertTrue
@@ -167,6 +168,32 @@ class ArtistImageBackfillWorkerTest {
                 match { list -> list.any { it.artistName == "Down Act" } },
             )
         }
+    }
+
+    @Test fun `a pass stops at the first refused search, keeps what it found, and asks for no more`() = runTest {
+        coEvery { artistImageDao.distinctArtistNames(any(), any()) } returns listOf("Aarne", "Down Act", "Kozak System", "Third Act")
+        var refused = false
+        every { ytMusicApiClient.searchRefused } answers { refused }
+        coEvery { ytMusicApiClient.resolveArtistPhoto("Aarne") } returns
+            ArtistPhotoResolution.Resolved("https://photo/aarne.jpg")
+        coEvery { ytMusicApiClient.resolveArtistPhoto("Down Act") } coAnswers { refused = true; ArtistPhotoResolution.Failed }
+
+        val result = newWorker().doWork()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        coVerify(exactly = 2) { ytMusicApiClient.resolveArtistPhoto(any()) }
+        coVerify(exactly = 1) { artistImageDao.upsertAll(match { list -> list.single().artistName == "Aarne" }) }
+    }
+
+    @Test fun `while YouTube refuses searches a pass asks nothing and is tried again later`() = runTest {
+        coEvery { artistImageDao.distinctArtistNames(any(), any()) } returns listOf("Aarne", "Kozak System")
+        every { ytMusicApiClient.searchRefused } returns true
+
+        val result = newWorker().doWork()
+
+        assertTrue(result is ListenableWorker.Result.Retry)
+        coVerify(exactly = 0) { ytMusicApiClient.resolveArtistPhoto(any()) }
+        coVerify(exactly = 0) { artistImageDao.upsertAll(any()) }
     }
 
     @Test fun `skips names already attempted so they are never re-polled`() = runTest {
