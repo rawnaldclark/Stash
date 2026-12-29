@@ -2,6 +2,7 @@ package com.stash.feature.library
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,6 +25,7 @@ class LibraryPreferencesStore @Inject constructor(
     private object Keys {
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val SOURCE_FILTER = stringPreferencesKey("source_filter")
+        val FLAC_RATE = intPreferencesKey("flac_rate_hz")
     }
 
     /**
@@ -41,17 +43,40 @@ class LibraryPreferencesStore @Inject constructor(
         return stored?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() }
     }
 
+    /** The sort picked for one playlist's page, or null for the playlist's own order. */
+    suspend fun getPlaylistSort(sourceId: String): SortOrder? {
+        val stored = context.libraryPrefsDataStore.data.first()[playlistSortKey(sourceId)]
+        return stored?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() }
+    }
+
+    /** The playlist's own order is the absence of a choice, so picking it keeps nothing. */
+    suspend fun setPlaylistSort(sourceId: String, order: SortOrder) {
+        context.libraryPrefsDataStore.edit {
+            if (order == SortOrder.PLAYLIST_ORDER) it.remove(playlistSortKey(sourceId)) else it[playlistSortKey(sourceId)] = order.name
+        }
+    }
+
+    /** By the playlist's source id, not its row's number: a restored backup can give that number to another playlist. */
+    private fun playlistSortKey(sourceId: String) = stringPreferencesKey("${SortList.PLAYLIST_PAGE.key}:$sourceId")
+
     suspend fun getSourceFilter(): SourceFilter {
         val stored = context.libraryPrefsDataStore.data.first()[Keys.SOURCE_FILTER]
         return stored?.let { runCatching { SourceFilter.valueOf(it) }.getOrNull() } ?: SourceFilter.ALL
     }
 
+    /** The sample rate the FLAC filter is narrowed to, in Hz (see FlacRates.kt); null = any. */
+    suspend fun getFlacRate(): Int? = context.libraryPrefsDataStore.data.first()[Keys.FLAC_RATE]
+
     suspend fun setSortOrder(list: SortList, order: SortOrder) {
         context.libraryPrefsDataStore.edit { it[stringPreferencesKey(list.key)] = order.name }
     }
 
-    suspend fun setSourceFilter(filter: SourceFilter) {
-        context.libraryPrefsDataStore.edit { it[Keys.SOURCE_FILTER] = filter.name }
+    /** Saves [filter], and [flacRate] with it: the rate means nothing without the FLAC filter. */
+    suspend fun setSourceFilter(filter: SourceFilter, flacRate: Int? = null) {
+        context.libraryPrefsDataStore.edit {
+            it[Keys.SOURCE_FILTER] = filter.name
+            if (flacRate == null) it.remove(Keys.FLAC_RATE) else it[Keys.FLAC_RATE] = flacRate
+        }
     }
 }
 

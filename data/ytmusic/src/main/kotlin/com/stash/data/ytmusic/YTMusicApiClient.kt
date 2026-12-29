@@ -71,6 +71,8 @@ class YTMusicApiClient @Inject constructor(
          */
         private const val BROWSE_LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
 
+        private const val HTTP_UNAUTHORIZED = 401
+
         /**
          * Library Albums tab — albums the user saved (heart/"Add to library"
          * on an album page). Same `gridRenderer` shape as
@@ -198,6 +200,25 @@ class YTMusicApiClient @Inject constructor(
         } else {
             SyncResult.Success(mixes)
         }
+    }
+
+    /**
+     * Whether the stored sign-in no longer works, asked of the page a sync reads the account's playlists from.
+     *
+     * YouTube answers a dead sign-in as it would a visitor: no error, an empty library. Every sync then "worked"
+     * and found nothing new, for weeks (ParaliyzedEvo/Stash#481). Its own mark on the answer ([signedInMark]) is
+     * what tells that from an account with no playlists. A dead sign-in with a Brand Account profile picked (#664)
+     * is refused instead (401).
+     *
+     * True only when YouTube says so: refused, or marked signed out with no playlist on the page. No answer, any
+     * other refusal or an answer without the mark is false: a wrong "expired" would stop the sync of a library that
+     * is fine.
+     */
+    suspend fun isSignInExpired(): Boolean {
+        val outcome = innerTubeClient.browseOutcome(BROWSE_LIBRARY_PLAYLISTS)
+        if (outcome.statusCode == HTTP_UNAUTHORIZED) return true
+        val page = outcome.body ?: return false
+        return signedInMark(page) == false && parseUserPlaylists(page).isEmpty()
     }
 
     /**
