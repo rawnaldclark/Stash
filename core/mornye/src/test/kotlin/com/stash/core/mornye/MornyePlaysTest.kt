@@ -40,8 +40,19 @@ class MornyePlaysTest {
         dispatcher = Dispatchers.IO, controlDispatcher = Dispatchers.IO, waitDispatcher = Dispatchers.IO,
     )
 
+    /** Songs that are not ready in time do not go on here, as on mobile data, unless a test says so ([unhurried]). */
     private fun plays(backend: FakeMornyeBackend, pendingMs: Long = 60_000, graceMs: Long = 60_000, kept: Int = 128) =
-        MornyePlays(engine(backend), scope, pendingMs, graceMs, kept)
+        MornyePlays(engine(backend), scope, pendingMs, graceMs, kept, mayFinish = { false })
+
+    private fun unhurried(backend: FakeMornyeBackend, lateMs: Long = 60_000) =
+        MornyePlays(engine(backend), scope, 60_000, 60_000, runningCheckMs = 20, mayFinish = { true }, lateMs = lateMs)
+
+    /** A library whose songs can be read only once [ready] is set. */
+    private fun slowBackend(ready: java.util.concurrent.atomic.AtomicBoolean) = backend().apply {
+        fun now(token: String) = status(token, playable = ready.get(), finished = ready.get())
+        replies["status"] = { args -> now(args["token"]!!.jsonPrimitive.content) }
+        replies["awaitReady"] = { args -> Thread.sleep(10); now(args["token"]!!.jsonPrimitive.content) }
+    }
 
     private fun released(backend: FakeMornyeBackend) = backend.callsTo("release").map { it["token"]!!.jsonPrimitive.content }
 
@@ -119,6 +130,82 @@ class MornyePlaysTest {
         }
         val thrown = runCatching { plays(backend).prepare("jio", "t1", null, 100) }.exceptionOrNull()
         assertThat(thrown).isInstanceOf(MornyeException::class.java)
+        assertThat(released(backend)).containsExactly("job1")
+    }
+
+    @Test fun `a song not ready in time goes on coming in, and the next ask takes over where it is`() = runBlocking<Unit> {
+        val ready = java.util.concurrent.atomic.AtomicBoolean(false)
+        val backend = slowBackend(ready)
+        val plays = unhurried(backend)
+        assertThat(runCatching { plays.prepare("apple", "t1", "ALAC", 60) }.exceptionOrNull()).isInstanceOf(MornyeNotReadyYet::class.java)
+        assertThat(released(backend)).isEmpty()
+
+        // Asked again and still not there: it took too long now, and goes on all the same.
+        assertThat(runCatching { plays.prepare("apple", "t1", "ALAC", 60) }.exceptionOrNull()).isInstanceOf(MornyeException::class.java)
+        assertThat(released(backend)).isEmpty()
+
+        // A look-ahead that gives up on its second ask does not stop it either.
+        val asking = async(Dispatchers.Default) { plays.prepare("apple", "t1", "ALAC", 60_000) }
+        delay(100)
+        asking.cancel()
+        runCatching { asking.await() }
+        assertThat(backend.callsTo("cancel")).isEmpty()
+        assertThat(released(backend)).isEmpty()
+
+        ready.set(true)
+        val prepared = plays.prepare("apple", "t1", "ALAC", 5_000)
+        assertThat(plays.open(prepared.handle).token).isEqualTo("job1")
+        assertThat(backend.callsTo("startDownload")).hasSize(1)
+    }
+
+    @Test fun `a song that came whole meanwhile is let go, and stays in the ready cache for its next ask`() = runBlocking<Unit> {
+        val ready = java.util.concurrent.atomic.AtomicBoolean(false)
+        val backend = slowBackend(ready)
+        val plays = unhurried(backend)
+        runCatching { plays.prepare("apple", "t1", "ALAC", 60) }
+        ready.set(true)
+        waitFor("the finished song's job is let go") { released(backend) == listOf("job1") }
+        assertThat(plays.prepare("apple", "t1", "ALAC", 5_000).download.playable).isTrue()
+        assertThat(backend.callsTo("startDownload")).hasSize(2) // the engine answers it from its cache
+    }
+
+    @Test fun `an extension has one such song at a time, and a hung one is let go`() = runBlocking<Unit> {
+        val backend = slowBackend(java.util.concurrent.atomic.AtomicBoolean(false))
+        val plays = unhurried(backend, lateMs = 400)
+        assertThat(runCatching { plays.prepare("apple", "t1", null, 60) }.exceptionOrNull()).isInstanceOf(MornyeNotReadyYet::class.java)
+        // Another song of an extension that hangs is its fault, and is let go at once.
+        assertThat(runCatching { plays.prepare("apple", "t2", null, 60) }.exceptionOrNull()).isInstanceOf(MornyeException::class.java)
+        assertThat(released(backend)).containsExactly("job2")
+        // Another extension has its own.
+        assertThat(runCatching { plays.prepare("tidal", "t1", null, 60) }.exceptionOrNull()).isInstanceOf(MornyeNotReadyYet::class.java)
+        waitFor("the hung songs are let go in the end") { released(backend).containsAll(listOf("job1", "job3")) }
+    }
+
+    @Test fun `on mobile data a song not ready in time is let go`() = runBlocking<Unit> {
+        val backend = slowBackend(java.util.concurrent.atomic.AtomicBoolean(false))
+        assertThat(runCatching { plays(backend).prepare("apple", "t1", null, 60) }.exceptionOrNull()).isInstanceOf(MornyeException::class.java)
+        assertThat(released(backend)).containsExactly("job1")
+    }
+
+    @Test fun `a song that failed while nobody waited for it is started anew`() = runBlocking<Unit> {
+        val failed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val backend = slowBackend(java.util.concurrent.atomic.AtomicBoolean(false)).apply {
+            val waiting = replies["status"]!!
+            replies["status"] = { args ->
+                val token = args["token"]!!.jsonPrimitive.content
+                when {
+                    token != "job1" -> status(token, finished = true)
+                    failed.get() -> status(token, playable = false, finished = true, extra = ""","failure":"cut off","trouble":"failed"""")
+                    else -> waiting(args)
+                }
+            }
+        }
+        // Looked at rarely, so the next ask finds it failed before the watch does.
+        val plays = MornyePlays(engine(backend), scope, 60_000, 60_000, runningCheckMs = 30_000, mayFinish = { true })
+        runCatching { plays.prepare("apple", "t1", null, 60) }
+        failed.set(true)
+        val prepared = plays.prepare("apple", "t1", null, 5_000)
+        assertThat(plays.open(prepared.handle).token).isEqualTo("job2")
         assertThat(released(backend)).containsExactly("job1")
     }
 
