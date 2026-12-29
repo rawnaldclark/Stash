@@ -24,12 +24,12 @@ import javax.inject.Singleton
  * `markCancelledIfActive`, and the data tells them apart:
  *
  * - Before [CLEAR_QUEUE_SINCE_MS] no build had Clear queue, so every cancel is the X.
- * - After it, Clear queue cancels every waiting and running row in one loop, one write each,
- *   milliseconds apart, while the X cancels one row per tap. On the Pixel 5 (2026-11-08 and 09),
- *   five Clear queues of 2 to 52 rows had at most 116 ms between rows, and 174 ms during a sync;
- *   separate cancels were 4 s or more apart. A cancel with another one within [BURST_WINDOW_MS] is
- *   a row of a Clear queue and stays as it is; any other is lone and gets the mark. Clear queue
- *   asks to confirm first, so an X can't land within a second of one.
+ * - After it, Clear queue cancelled every waiting and running row in one loop, one write each,
+ *   milliseconds apart (one write for all since 2026-12-26), while the X cancels one row per tap.
+ *   On the Pixel 5 (2026-11-08 and 09), five Clear queues of 2 to 52 rows had at most 116 ms between
+ *   rows, and 174 ms during a sync; separate cancels were 4 s or more apart. A cancel with another
+ *   one within [BURST_WINDOW_MS] is a row of a Clear queue and stays as it is; any other is lone and
+ *   gets the mark. Clear queue asks to confirm first, so an X can't land within a second of one.
  * - After [MARK_SINCE_MS] the X writes the mark itself, so an unmarked cancel is a Clear queue.
  *
  * What the data can't tell: a Clear queue that caught a single song reads as lone and stays out

@@ -31,7 +31,7 @@ Look at [What Stash can't do yet](/wiki/not-yet) first. Then open an issue on [G
 Stash is free and stays free. Donations pay for servers and hosting.
 
 - **rawn:** [Ko-fi](https://ko-fi.com/rawnald), [PayPal](https://www.paypal.me/rawnaldclark) or [GitHub Sponsors](https://github.com/sponsors/rawnaldclark)
-- **Evo:** [PayPal](https://www.paypal.com/paypalme/Paraliyzedevo)
+- **Evo:** [PayPal](https://www.paypal.com/paypalme/Paraliyzedevo) or [GitHub Sponsors](https://github.com/sponsors/Paraliyzedevo)
 - **In India, with UPI:** [this page](https://buy.stripe.com/bJe4gz5uP8GP7z454D1gs00)
 
 If you can't give money, a star on GitHub, a good bug report or telling a friend helps just as much.

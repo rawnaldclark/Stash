@@ -741,19 +741,12 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Delete a user-built Stash Mix: removes the materialized playlist (via
-     * the protected-playlist cascade, NOT blacklisting), then deletes the
-     * backing recipe row.
-     *
-     * Order matters: capture the recipe BEFORE the cascade runs, because
-     * `deletePlaylistWithCascade` nulls the recipe's `playlist_id` FK
-     * (SET_NULL), after which `findByPlaylistId` would no longer resolve it.
+     * Delete a user-built Stash Mix and the recipe behind it. Only the mix goes: its songs, their
+     * downloads and their listening history stay ([MusicRepository.deleteMix]).
      */
     fun deleteCustomMix(playlist: Playlist) {
         viewModelScope.launch {
-            val recipe = recipeDao.findByPlaylistId(playlist.id) // capture BEFORE cascade nulls the FK
-            musicRepository.deletePlaylistWithCascade(playlist.id, alsoBlacklist = false)
-            recipe?.let { recipeDao.deleteCustom(it.id) }
+            musicRepository.deleteMix(playlist.id)
             val msg = runCatching {
                 context.getString(R.string.home_msg_deleted, playlist.name)
             }.getOrNull() ?: "Deleted “${playlist.name}”"

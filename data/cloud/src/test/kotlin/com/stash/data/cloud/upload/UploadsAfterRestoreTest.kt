@@ -289,6 +289,8 @@ class UploadsAfterRestoreTest {
 
     @Test fun `the queue of the backup's day waits also when nothing was chosen on this phone`() = runTest {
         val before = start(library())
+        // Its own start is over before anyone restores, as on a phone: that is when it writes down which library it began with.
+        before.restore.settle()
         val backup = library()
         val theirs = backup.account("someone else")
         val queued = backup.download("queued").also { backup.upload(it, theirs, CloudUploadState.QUEUED, CloudUploadOrigin.MANUAL) }
@@ -301,7 +303,8 @@ class UploadsAfterRestoreTest {
         assertThat(app.runner.kicks).isEqualTo(0)
         // Saving it by hand again is asking for it here, and the next start leaves that alone.
         app.uploads.save(listOf(queued))
-        assertThat(app.runner.kicks).isEqualTo(1)
+        // Once or twice: the start's own look at the queue can come only now, find the song and ask for the same run.
+        assertThat(app.runner.kicks).isAtLeast(1)
         val again = start(backup)
         again.restore.settle()
         assertThat(again.state(queued)).isEqualTo(CloudUploadState.QUEUED.name)

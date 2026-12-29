@@ -53,6 +53,17 @@ class NowPlayingPreferenceTest {
         assertTrue(preference.cycleAlbumArt.first())
     }
 
+    @Test fun `Discogs answering again after turning Stash away counts as turned on`() = runTest {
+        preference.discogsRefused(at = 1_000L)
+        org.junit.Assert.assertEquals(1_000L, preference.discogsRefusedAt.first())
+        assertTrue(preference.discogsArt.first()) // the listener's own setting stays
+
+        preference.discogsAnswered(at = 2_000L)
+        org.junit.Assert.assertEquals(0L, preference.discogsRefusedAt.first())
+        org.junit.Assert.assertEquals(2_000L, preference.discogsArtOnSince.first())
+        assertTrue(preference.discogsArt.first())
+    }
+
     @Test fun ambientStyle_defaultsToSoftGlow() = runTest {
         org.junit.Assert.assertEquals(AmbientStyle.SOFT_GLOW, preference.ambientStyle.first())
     }

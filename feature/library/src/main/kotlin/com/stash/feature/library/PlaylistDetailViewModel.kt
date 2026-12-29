@@ -33,8 +33,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
@@ -62,6 +65,10 @@ data class PlaylistDetailUiState(
     val currentlyPlayingTrackId: Long? = null,
     val searchQuery: String = "",
     val showSearch: Boolean = false,
+    /** The order [tracks] are in ([SortList.PLAYLIST_PAGE]). */
+    val sortOrder: SortOrder = SortOrder.PLAYLIST_ORDER,
+    /** The playlist itself has no songs: not a search, or Download mode, that hides them all. */
+    val noSongs: Boolean = false,
 )
 
 /**
@@ -126,8 +133,9 @@ class PlaylistDetailViewModel @Inject constructor(
     private val radioStarter: com.stash.core.media.RadioStarter? = null,
     /** "Play my own files first" (null in tests that don't need it). */
     private val ownFiles: com.stash.core.data.library.OwnFiles? = null,
+    /** Where each playlist's sort is saved (null in tests that don't need it: the playlist's own order, never saved). */
+    private val libraryPreferencesStore: LibraryPreferencesStore? = null,
 ) : ViewModel() {
-
 
     /** The playlist ID extracted from the navigation route arguments. */
     private val playlistId: Long = checkNotNull(savedStateHandle.get<Long>("playlistId")) {
@@ -155,8 +163,41 @@ class PlaylistDetailViewModel @Inject constructor(
     val customOrder: StateFlow<Boolean> = orderDao.observeIsCustom(playlistId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    /** Edit order starts on the whole list: the search closes. */
+    /**
+     * The page's sort; null until the saved one is read, so the songs are never shown in one order and then jump to
+     * another. A pick made before the read lands wins over it.
+     */
+    private val _sortOrder = MutableStateFlow(
+        if (libraryPreferencesStore == null) SortOrder.PLAYLIST_ORDER else null,
+    )
+
+    /** Show, and play, this playlist's songs by [order]. Its own order stays as it is, to come back to. */
+    fun setSortOrder(order: SortOrder) {
+        _sortOrder.value = order
+        val store = libraryPreferencesStore ?: return
+        val sourceId = _playlist.value?.sourceId ?: return
+        viewModelScope.launch { store.setPlaylistSort(sourceId, order) }
+    }
+
+    /** The sort saved for [playlist]; its own order when none is, or the file can't be read. A saved album has only that one. */
+    private suspend fun savedSort(playlist: Playlist?): SortOrder {
+        if (playlist == null || com.stash.core.data.album.SavedAlbums.isSavedAlbum(playlist)) return SortOrder.PLAYLIST_ORDER
+        val saved = try {
+            libraryPreferencesStore?.getPlaylistSort(playlist.sourceId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        return SortList.PLAYLIST_PAGE.resolve(saved)
+    }
+
+    /**
+     * Edit order starts on the whole list, in the playlist's own order, which is what it changes: the search closes, and a
+     * sort goes.
+     */
     fun startEditOrder() {
+        if (_sortOrder.value != SortOrder.PLAYLIST_ORDER) setSortOrder(SortOrder.PLAYLIST_ORDER)
         _searchQuery.value = ""
         _showSearch.value = false
         _editingOrder.value = true
@@ -353,10 +394,42 @@ class PlaylistDetailViewModel @Inject constructor(
         false
     }
 
+    /** The page's sort, with what Recently added reads: together, so the list never shows that order without the dates. */
+    private class PageSort(val order: SortOrder, val added: List<com.stash.core.data.db.dao.PlaylistSongAdded> = emptyList())
+
+    /** The songs the page lists, in [order]. [none]: the playlist has no songs at all. */
+    private class PageSongs(val tracks: List<Track>, val order: SortOrder, val none: Boolean)
+
+    /** Where a big playlist is sorted: off the main thread, since every finished download sorts it again. Tests set their own. */
+    @androidx.annotation.VisibleForTesting
+    internal var sortDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default
+
+    private val pageSort = _sortOrder.filterNotNull().flatMapLatest { order ->
+        if (order == SortOrder.RECENT) orderDao.observeWhenAdded(playlistId).distinctUntilChanged().map { PageSort(order, it) }
+        else flowOf(PageSort(order))
+    }
+
+    /** Sorted here, upstream of the player state: a player event doesn't sort again. */
+    private val pageSongs = combine(
+        // Download mode lists only what it plays: the downloaded songs (as getShownTracksByPlaylist),
+        // from the one shared tracks query.
+        combine(playlistTracks, streamingPreference.enabled, playsFromOwnFile) { tracks, streamOnly, own ->
+            if (streamOnly) tracks else tracks.filter { it.isDownloaded || it.id in own }
+        }.withSearchFilter(_searchQuery),
+        pageSort,
+        playlistTracks.map { it.isEmpty() }.distinctUntilChanged(),
+        ::Triple,
+    ).mapLatest { (tracks, sort, none) ->
+        val sorted = if (sort.order == SortOrder.PLAYLIST_ORDER) tracks else withContext(sortDispatcher) {
+            sortPlaylistPage(tracks, sort.order, sort.added, _playlist.value?.type ?: PlaylistType.CUSTOM)
+        }
+        PageSongs(sorted, sort.order, none)
+    }
+
     /**
      * Combined UI state that reacts to:
      * 1. Playlist metadata (one-shot load into [_playlist])
-     * 2. Track list changes (reactive Flow from [MusicRepository])
+     * 2. Track list changes (reactive Flow from [MusicRepository]), in the page's sort ([pageSongs])
      * 3. Player state changes (to highlight the currently-playing track)
      *
      * Uses [SharingStarted.WhileSubscribed] with a 5-second stop timeout to keep
@@ -364,18 +437,16 @@ class PlaylistDetailViewModel @Inject constructor(
      */
     val uiState: StateFlow<PlaylistDetailUiState> = combine(
         _playlist,
-        // Download mode lists only what it plays: the downloaded songs (as getShownTracksByPlaylist),
-        // from the one shared tracks query.
-        combine(playlistTracks, streamingPreference.enabled, playsFromOwnFile) { tracks, streamOnly, own ->
-            if (streamOnly) tracks else tracks.filter { it.isDownloaded || it.id in own }
-        }.withSearchFilter(_searchQuery),
+        pageSongs,
         playerRepository.shownState,
         _searchQuery,
         _showSearch,
-    ) { playlist, tracks, playerState, query, showSearch ->
+    ) { playlist, songs, playerState, query, showSearch ->
         PlaylistDetailUiState(
             playlist = playlist,
-            tracks = tracks,
+            tracks = songs.tracks,
+            sortOrder = songs.order,
+            noSongs = songs.none,
             isLoading = playlist == null,
             currentlyPlayingTrackId = playerState.currentTrack?.id,
             searchQuery = query,
@@ -435,7 +506,9 @@ class PlaylistDetailViewModel @Inject constructor(
      */
     private fun loadPlaylistMetadata() {
         viewModelScope.launch {
-            _playlist.value = musicRepository.getPlaylistWithTracks(playlistId)
+            val playlist = musicRepository.getPlaylistWithTracks(playlistId)
+            _playlist.value = playlist
+            _sortOrder.compareAndSet(null, savedSort(playlist))
         }
     }
 
@@ -803,6 +876,17 @@ class PlaylistDetailViewModel @Inject constructor(
     fun createPlaylistAndAddTracks(name: String, trackIds: List<Long>) {
         viewModelScope.launch {
             musicRepository.createPlaylistWithTracks(name, trackIds)
+        }
+    }
+
+    // ── Playlist name ──────────────────────────────────────────────────
+
+    /** Give this playlist a new name. The header follows the row (see init), so it changes once it is saved. */
+    fun renamePlaylist(name: String) {
+        viewModelScope.launch {
+            var renamed = false
+            followAction("rename") { renamed = musicRepository.renamePlaylist(playlistId, name) }
+            if (!renamed) _userMessages.tryEmit("Couldn't rename this playlist. Try again.")
         }
     }
 

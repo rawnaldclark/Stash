@@ -17,10 +17,7 @@ class DiscogsClientTest {
 
     @Before fun setUp() {
         server.start()
-        client = DiscogsClientImpl(OkHttpClient()).apply {
-            base = server.url("/").toString()
-            minIntervalMs = 0L
-        }
+        client = DiscogsClientImpl(OkHttpClient(), DiscogsServer(server.url("/discogs").toString())).apply { minIntervalMs = 0L }
     }
 
     @After fun tearDown() = server.shutdown()
@@ -38,7 +35,7 @@ class DiscogsClientTest {
         assertThat(release.formatText).isEqualTo("Gatefold")
         assertThat(release.page).startsWith("https://www.discogs.com/release/7557957")
         val req = server.takeRequest()
-        assertThat(req.path).isEqualTo("/releases/7557957")
+        assertThat(req.path).isEqualTo("/discogs/releases/7557957")
         assertThat(req.getHeader("User-Agent")).contains("Stash")
     }
 
@@ -47,7 +44,7 @@ class DiscogsClientTest {
         val versions = client.versions(1524311, "Vinyl")!!
         assertThat(versions).hasSize(74)
         assertThat(versions.first { it.id == 13414611L }.inCollection).isEqualTo(34131)
-        assertThat(server.takeRequest().path).isEqualTo("/masters/1524311/versions?format=Vinyl&per_page=100")
+        assertThat(server.takeRequest().path).isEqualTo("/discogs/masters/1524311/versions?format=Vinyl")
     }
 
     @Test fun `an image without a URL is skipped`() = runTest {
@@ -72,6 +69,20 @@ class DiscogsClientTest {
         server.enqueue(MockResponse().setResponseCode(429))
         assertThat(client.versions(1, "Vinyl")).isNull()
         assertThat(server.requestCount).isEqualTo(1)
+    }
+
+    @Test fun `turned away for want of a key is told apart from a failure`() = runTest {
+        // The server's, when Discogs doesn't take its key.
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"key_refused"}"""))
+        server.enqueue(MockResponse().setResponseCode(403))
+        assertThat(runCatching { client.versions(1, "Vinyl") }.exceptionOrNull()).isInstanceOf(DiscogsRefused::class.java)
+        assertThat(runCatching { client.release(1) }.exceptionOrNull()).isInstanceOf(DiscogsRefused::class.java)
+        assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test fun `a build without a server never calls`() = runTest {
+        val none = DiscogsClientImpl(OkHttpClient(), DiscogsServer("")).apply { minIntervalMs = 0L }
+        assertThat(runCatching { none.release(1) }.exceptionOrNull()).isInstanceOf(DiscogsRefused::class.java)
     }
 
     @Test fun `a busy server or a body that isn't JSON is a failure`() = runTest {

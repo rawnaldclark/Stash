@@ -15,8 +15,20 @@ interface BackCoverSources {
      */
     val discogs: Flow<Boolean>
 
-    /** When Discogs was last turned on: an answer looked up before then, without it, is asked again. */
+    /**
+     * When Discogs was last turned on, or last answered again after turning Stash away: an answer
+     * looked up before then, without it, is asked again.
+     */
     suspend fun discogsOnSince(): Long
+
+    /** When Discogs last turned Stash away ([DiscogsRefused]); 0 when it answers. */
+    suspend fun discogsRefusedAt(): Long = 0L
+
+    /** Discogs turned Stash away at [at]. */
+    suspend fun discogsRefused(at: Long) = Unit
+
+    /** Discogs answered again at [at], after turning Stash away. */
+    suspend fun discogsAnswered(at: Long) = Unit
 
     /** Every source, always: tests and previews. */
     object All : BackCoverSources {
@@ -32,4 +44,7 @@ class PreferenceBackCoverSources @Inject constructor(
 ) : BackCoverSources {
     override val discogs: Flow<Boolean> = preference.discogsArt
     override suspend fun discogsOnSince(): Long = preference.discogsArtOnSince.first()
+    override suspend fun discogsRefusedAt(): Long = preference.discogsRefusedAt.first()
+    override suspend fun discogsRefused(at: Long) = preference.discogsRefused(at)
+    override suspend fun discogsAnswered(at: Long) = preference.discogsAnswered(at)
 }
