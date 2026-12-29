@@ -3878,11 +3878,11 @@ internal fun idleStopTicker(
         }
     }
 
-/** The notification's session line: "With Maya +2", the host named first for a listener; "Listening together" alone. */
+/** The notification's session line: "With Maya +2", the host named first for a listener; "In a session" alone. */
 internal fun togetherLine(state: com.stash.core.media.listen.ListenTogetherState): String {
-    val room = state as? com.stash.core.media.listen.ListenTogetherState.InRoom ?: return "Listening together"
+    val room = state as? com.stash.core.media.listen.ListenTogetherState.InRoom ?: return "In a session"
     val others = room.members.filter { it.id != room.myId }.sortedBy { if (it.id == room.hostId) 0 else 1 }
-    val first = others.firstOrNull() ?: return "Listening together"
+    val first = others.firstOrNull() ?: return "In a session"
     return "With ${first.name ?: "Someone"}" + if (others.size > 1) " +${others.size - 1}" else ""
 }
 

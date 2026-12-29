@@ -82,6 +82,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -91,6 +92,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -197,6 +199,14 @@ class PlayerRepositoryImpl @Inject constructor(
      */
     private val listenTogetherOwnsQueue: Boolean
         get() = listenTogether?.let { it.active.value || it.restorePending } == true
+
+    /** This phone is in someone else's session, or joining it: what's added goes to a queue that isn't its own. */
+    private fun inSomeonesSession(together: com.stash.core.media.listen.ListenTogetherController): Boolean =
+        together.active.value && when (val state = together.state.value) {
+            is com.stash.core.media.listen.ListenTogetherState.InRoom -> !state.isHost
+            is com.stash.core.media.listen.ListenTogetherState.Connecting -> !state.hosting
+            com.stash.core.media.listen.ListenTogetherState.Idle -> false
+        }
 
     /**
      * Last-known queue/timeline sizes, mirrored out of [updateState] for
@@ -340,6 +350,11 @@ class PlayerRepositoryImpl @Inject constructor(
                         Log.w(TAG, "Listen Together: restoring the queue failed", e)
                     }
                 }
+            }
+            // In someone else's session, the queue this phone was playing from isn't the one playing ([queueReplaced]), nor
+            // is it if this phone is handed the room later. Its own source comes back with its queue ([resumeQueue]).
+            scope.launch {
+                combine(together.active, together.state) { _, _ -> inSomeonesSession(together) }.collect { if (it) leaveOwnQueue() }
             }
             // A session runs at the room's pace: the service puts the player back to 1x as it enters
             // (and drift correction owns the speed from then on), so the picker shows Normal again.
@@ -731,6 +746,16 @@ class PlayerRepositoryImpl @Inject constructor(
         return com.stash.core.model.PlaybackSource.Unknown
     }
 
+    /** Said at once, not with the room's first song: whoever asks in between would add to the room. */
+    private fun leaveOwnQueue() {
+        currentSource = com.stash.core.model.PlaybackSource.Unknown
+        _playerState.update { it.copy(source = com.stash.core.model.PlaybackSource.Unknown) }
+    }
+
+    /** A linked computer keeps a queue of its own, which no session reaches: what comes for it goes on being added. */
+    override fun queueReplaced(source: com.stash.core.model.PlaybackSource): Boolean =
+        computer?.current() == null && currentSource != source
+
     private val _userMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(
         extraBufferCapacity = 4,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
@@ -1051,7 +1076,8 @@ class PlayerRepositoryImpl @Inject constructor(
         // A new queue has a new end: its last song may seed a station even if it did before (an album played again).
         autoplayTriedTrackId = null
         tapRadioSeedId = null
-        currentSource = source
+        // A guest's tap to play something is refused by the room, so it starts no queue of its own there.
+        currentSource = if (listenTogether?.let(::inSomeonesSession) == true) com.stash.core.model.PlaybackSource.Unknown else source
         // The ids as asked; the build below swaps stream ids for library ids, and names those once it has them.
         sourceTrackIds = requested.mapTo(HashSet()) { it.id }
         val generation = setQueueGeneration.incrementAndGet()
