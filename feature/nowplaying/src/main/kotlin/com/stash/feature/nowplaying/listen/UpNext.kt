@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
@@ -43,16 +44,19 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.stash.core.media.listen.ListenTogetherState
+import com.stash.core.media.listen.SessionRole
 import com.stash.core.model.share.SharedTrack
 import com.stash.core.ui.components.DragAutoScrollEdge
 import com.stash.core.ui.components.DragAutoScrollMaxStep
 import com.stash.core.ui.components.DragPickUpHaptic
 import com.stash.core.ui.components.autoScrollStep
+import com.stash.core.ui.components.personColor
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import java.util.Collections
@@ -64,10 +68,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-// Up next in the Session sheet. Everyone sees who added each song. The host can also swipe a song away or drag it
-// by its handle, with the queue sheet's gestures (QueueBottomSheet says why each detail is the way it is). An edit
+// A session's Up next, private or public. Everyone sees who added each song. The host can also swipe a song away or drag
+// it by its handle, with the queue sheet's gestures (QueueBottomSheet says why each detail is the way it is). An edit
 // sends the whole new queue to the room; the room's reply resyncs the rows. A guest can swipe away their own songs
-// (spec 2026-11-04), which sends just that one song's removal.
+// (spec 2026-11-04), and a co-host anyone's, which sends just that one song's removal.
 
 internal const val MAX_UP_NEXT = 20
 
@@ -102,7 +106,7 @@ internal fun List<SharedTrack>.withMove(uid: String, above: List<String>): List<
     return others.map { it.track }.toMutableList().apply { add(to, held.track) }
 }
 
-/** Up next's rows and the host's drag, kept while the Session sheet is open. */
+/** Up next's rows and the host's drag, kept while its sheet is open. */
 internal class UpNextState(
     val listState: LazyListState,
     private val scope: CoroutineScope,
@@ -114,7 +118,7 @@ internal class UpNextState(
     var queue: List<SharedTrack>,
 ) {
     var onEdit: (List<SharedTrack>) -> Unit = {}
-    /** A guest's own song out: the song and where it is in the room's queue. */
+    /** One song out, a guest's own or any for a co-host: the song and where it is in the room's queue. */
     var onUnqueue: (SharedTrack, Int) -> Unit = { _, _ -> }
 
     /** The first [MAX_UP_NEXT] songs as shown: the room's order plus a drag's moves until the drop. Filled at once, so the sheet never opens on an empty list. */
@@ -142,7 +146,7 @@ internal class UpNextState(
         if (i >= 0) onEdit(queue.filterIndexed { j, _ -> j != i })
     }
 
-    /** A guest's swipe: only this song leaves, so it can't undo anything the room changed meanwhile. */
+    /** A guest's or a co-host's swipe: only this song leaves, so it can't undo anything the room changed meanwhile. */
     fun removeOwn(uid: String) {
         rows.removeAll { it.uid == uid }
         val i = queue.indexOfEntry(uid)
@@ -258,30 +262,54 @@ internal fun rememberUpNextState(
     return state
 }
 
-/** UP NEXT with its rows, which the host can edit (and a guest can swipe away their own), then "+N more". */
+/** How this phone may change a song in Up next: the host any way, a co-host or the song's own adder by taking it out. */
+internal enum class UpNextEdit { MOVE_AND_REMOVE, REMOVE, NONE }
+
+internal fun upNextEdit(room: ListenTogetherState.InRoom, track: SharedTrack): UpNextEdit = when {
+    room.isHost -> UpNextEdit.MOVE_AND_REMOVE
+    room.role == SessionRole.COHOST -> UpNextEdit.REMOVE
+    // A private room on a Worker from before guest adds knows no removal by a guest.
+    track.addedBy == room.myId && (room.session != null || room.roomKnowsAdds) -> UpNextEdit.REMOVE
+    else -> UpNextEdit.NONE
+}
+
+/** Up next's rows, edited as [upNextEdit] allows, then "And N more songs". */
 internal fun LazyListScope.upNextItems(room: ListenTogetherState.InRoom, upNext: UpNextState) {
-    item { SectionLabel("UP NEXT") }
     if (upNext.rows.isEmpty()) {
-        item { Text("Nothing queued yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text(stringResource(R.string.room_up_next_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     items(upNext.rows, key = { it.uid }) { entry ->
-        val face: @Composable () -> Unit = { entry.track.addedBy?.let { PersonAvatar(it, room.nameOf(it), 22.dp) } }
-        when {
-            room.isHost -> EditableRow(entry, upNext, face)
-            room.roomKnowsAdds && entry.track.addedBy == room.myId -> EditableRow(entry, upNext, face, ownOnly = true)
-            else -> SongRow(entry.track, modifier = Modifier.animateItem(), trailing = face)
+        // Whose pick: a guest's or a co-host's. The host's own songs say nothing.
+        val by = entry.track.addedBy?.takeIf { it != room.hostId }
+        val adder = by?.let { if (it == room.myId) stringResource(R.string.room_you) else room.nameOf(it) ?: stringResource(R.string.listen_someone) }
+        when (upNextEdit(room, entry.track)) {
+            UpNextEdit.MOVE_AND_REMOVE -> EditableRow(entry, upNext, by, adder)
+            UpNextEdit.REMOVE -> EditableRow(entry, upNext, by, adder, removeOnly = true)
+            UpNextEdit.NONE -> SongRow(entry.track, modifier = Modifier.animateItem(), detail = adder, detailColor = adderColor(by))
         }
     }
-    if (room.queue.size > MAX_UP_NEXT) {
-        item { Text("+${room.queue.size - MAX_UP_NEXT} more", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    val rest = room.queue.size - MAX_UP_NEXT
+    if (rest > 0) {
+        item {
+            Text(
+                pluralStringResource(R.plurals.room_up_next_more, rest, rest),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
     }
 }
 
-/** The host's row (swipe away, drag by the handle), or with [ownOnly] a guest's own song: swipe away only. */
+/** A song's adder in their own colour; the row's quiet one when there is none to name. */
 @Composable
-private fun LazyItemScope.EditableRow(entry: UpNextEntry, upNext: UpNextState, face: @Composable () -> Unit, ownOnly: Boolean = false) {
+private fun adderColor(by: String?) = by?.let(::personColor) ?: MaterialTheme.colorScheme.onSurfaceVariant
+
+/** The host's row (swipe away, drag by the handle), or with [removeOnly] a guest's own song or a co-host's: swipe away only. */
+@Composable
+private fun LazyItemScope.EditableRow(entry: UpNextEntry, upNext: UpNextState, by: String?, adder: String?, removeOnly: Boolean = false) {
     val removeLabel = stringResource(R.string.listen_remove_from_up_next)
-    val remove = { if (ownOnly) upNext.removeOwn(entry.uid) else upNext.remove(entry.uid) }
+    val remove = { if (removeOnly) upNext.removeOwn(entry.uid) else upNext.remove(entry.uid) }
     val isDragging = upNext.rows.getOrNull(upNext.draggedIdx)?.uid == entry.uid
     var swipeX by remember { mutableFloatStateOf(0f) }
     var rowWidthPx by remember { mutableIntStateOf(0) }
@@ -321,15 +349,16 @@ private fun LazyItemScope.EditableRow(entry: UpNextEntry, upNext: UpNextState, f
                 .background(if (isDragging) MaterialTheme.colorScheme.surfaceVariant else StashTheme.extendedColors.elevatedSurface)
                 .semantics {
                     val removeAction = CustomAccessibilityAction(removeLabel) { remove(); true }
-                    customActions = if (ownOnly) listOf(removeAction) else listOf(
+                    customActions = if (removeOnly) listOf(removeAction) else listOf(
                         removeAction,
                         CustomAccessibilityAction("Move up") { upNext.move(entry.uid, -1) },
                         CustomAccessibilityAction("Move down") { upNext.move(entry.uid, 1) },
                     )
                 },
+            detail = adder,
+            detailColor = adderColor(by),
         ) {
-            face()
-            if (!ownOnly) Box(
+            if (!removeOnly) Box(
                 Modifier
                     .size(48.dp)
                     .pointerInput(entry.uid) {
