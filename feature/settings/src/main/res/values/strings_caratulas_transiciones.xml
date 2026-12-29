@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings > Appearance > Album covers: the cover transition's global picker (rama
+         `transiciones`). Its timing is resolved by the sync — 2/3 of the crossfade's, or the
+         2 s default without it — and the note under the rows shows it live. Fundido is the
+         initial default. English only: every other language is translated externally
+         (Weblate) from this base. -->
+    <string name="settings_caratulas_transition_title">Cover transition</string>
+    <string name="settings_caratulas_transition_subtitle">One global transition for every surface</string>
+    <string name="settings_caratulas_transition_sheet_title">Cover transition</string>
+    <string name="settings_caratulas_transition_current">Current</string>
+</resources>

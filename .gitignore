@@ -96,3 +96,7 @@ spike/**/__pycache__/
 # live under androidTest so the on-device spike can read them. Never commit.
 app/src/androidTest/assets/clapspike/
 .kotlin/
+
+# Diagnóstico de CI: los logs guardados en ci-logs/ (rama ci/build-logs) deben
+# entrar aunque el repo excluya *.log en general.
+!ci-logs/*.log

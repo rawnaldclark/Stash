@@ -73,6 +73,7 @@ import com.stash.core.model.shownArt
 import com.stash.core.model.shownArtist
 import com.stash.core.model.shownTitle
 import com.stash.core.ui.ambient.LocalAlbumChrome
+import com.stash.core.ui.caratulas.CaratulasTransitionBox
 import com.stash.core.ui.components.LocalListenTogetherRole
 import com.stash.core.ui.components.chromeGlass
 import com.stash.core.ui.components.motion.pressScale
@@ -144,6 +145,7 @@ fun MiniPlayer(
     listen: ListenTogetherViewModel = hiltViewModel(),
     cast: com.stash.feature.nowplaying.cast.CastViewModel = hiltViewModel(),
     session: com.stash.feature.nowplaying.session.SessionRoomViewModel = hiltViewModel(),
+    caratulas: CaratulasTransitionViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     // Where the music plays (Remote v2 §3): a speaker or a browser shows as a line under the title; a tap opens Play on.
@@ -159,6 +161,9 @@ fun MiniPlayer(
     val inSession = room?.session != null
     val sessionState by session.state.collectAsStateWithLifecycle()
     val chrome = LocalAlbumChrome.current
+    // The cover hand-over: the global transition over the crossfade's own duration, running only
+    // while crossfade is on and the in-app switch allows it (CaratulasTransitionViewModel).
+    val caratulasRuntime by caratulas.state.collectAsStateWithLifecycle()
 
     AnimatedVisibility(
         visible = uiState.hasTrack,
@@ -269,26 +274,38 @@ fun MiniPlayer(
                             alpha = if (sheet.travellerReady) PlayerSheetMath.miniArtAlpha(sheet.progress) else 1f
                         }
                         if (artModel != null) {
-                            // Remembered per cover: a fresh request each recomposition makes Coil treat
-                            // it as a new load.
                             val context = LocalContext.current
-                            // Cached under the plain path/URL: the travelling cover (and Now Playing's
-                            // big one) show this bitmap as their placeholder while theirs decodes.
-                            val artRequest = remember(artModel) {
-                                ImageRequest.Builder(context)
-                                    .data(artModel)
-                                    .memoryCacheKey(artModel as? String)
-                                    .build()
-                            }
-                            AsyncImage(
-                                model = artRequest,
-                                contentDescription = "Album art",
-                                contentScale = ContentScale.Crop,
+                            // The cover hand-over (rama `transiciones`): the old cover and the new one
+                            // trade places over the crossfade's own duration with the global transition,
+                            // while crossfade is on and the in-app switch allows it; otherwise the swap
+                            // is the plain one, as before.
+                            CaratulasTransitionBox(
+                                target = artModel,
+                                transition = caratulasRuntime.transition,
+                                durationMs = caratulasRuntime.durationMs,
+                                active = caratulasRuntime.active,
                                 modifier = Modifier
                                     .size(MiniArtSize)
                                     .then(artLayer)
                                     .clip(coverShape),
-                            )
+                            ) { key ->
+                                // Remembered per cover: a fresh request each recomposition makes Coil
+                                // treat it as a new load. Cached under the plain path/URL: the travelling
+                                // cover (and Now Playing's big one) show this bitmap as their placeholder
+                                // while theirs decodes.
+                                val artRequest = remember(key) {
+                                    ImageRequest.Builder(context)
+                                        .data(key)
+                                        .memoryCacheKey(key as? String)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = artRequest,
+                                    contentDescription = "Album art",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         } else {
                             Box(
                                 Modifier

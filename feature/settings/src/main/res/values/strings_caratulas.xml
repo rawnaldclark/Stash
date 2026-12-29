@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings > Appearance > Album covers: the Deshacer row (punto 1), the master switch,
+         the in-app switch, its keep-running-without-crossfade option and its crossfade sync.
+         The master is fully independent of the audio crossfade: off stops the cover transition
+         in the app even while crossfade stays on. The widgets-and-system surfaces take each
+         new cover directly (punto 5): no transition runs there, so their old switch and its
+         strings are gone. With crossfade on the animation runs at 2/3 of the crossfade's own
+         time; without it, at the fixed 2 s default while the keep option is on. English only:
+         every other language is translated externally (Weblate) from this base. -->
+    <string name="settings_caratulas_section">Album covers</string>
+    <string name="settings_caratulas_undo_title">Undo</string>
+    <string name="settings_caratulas_undo_desc">Reverts the last change made here or in the transition picker — the pick or any switch</string>
+    <string name="settings_caratulas_undo_ready">Ready</string>
+    <string name="settings_caratulas_master_title">Cover animations</string>
+    <string name="settings_caratulas_master_desc">The master switch, fully independent of the audio crossfade: off disables the cover transition in the app, even while crossfade stays on</string>
+    <string name="settings_caratulas_in_app_title">Cover transitions in the app</string>
+    <string name="settings_caratulas_in_app_desc">The mini player and Now Playing hand the cover over with the crossfade\'s own animation and timing</string>
+    <string name="settings_caratulas_keep_title">Keep transitions without crossfade</string>
+    <string name="settings_caratulas_sync_master_off">Cover animations are off: every surface swaps its cover without a transition, whatever the crossfade does.</string>
+    <string name="settings_caratulas_sync_active">Animation: %1$d s — 2/3 of the crossfade\'s %2$d s. Changing the crossfade re-times every surface.</string>
+    <string name="settings_caratulas_sync_no_crossfade">Animation: %d s while crossfade is off.</string>
+    <string name="settings_caratulas_sync_paused">Paused while crossfade is off: turn Crossfade on and the cover transitions resume.</string>
+</resources>

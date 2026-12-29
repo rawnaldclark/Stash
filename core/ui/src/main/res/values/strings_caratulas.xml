@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Carátulas: the transition catalog and its four families (rama `transiciones`), with the
+         four bidirectional pair blocks (punto 2): one picker choice each, both directions
+         inside — the pair plays its forward member advancing a track, its backward member on
+         a retreat. English only: every other language is translated externally (Weblate). -->
+    <string name="caratulas_family_fundidos">Fades</string>
+    <string name="caratulas_family_desplazamientos">Pushes &amp; slides</string>
+    <string name="caratulas_family_rotacion">3D rotation</string>
+    <string name="caratulas_family_compuestos">Mosaics &amp; reveals</string>
+
+    <string name="caratulas_transition_fundido">Fade</string>
+    <string name="caratulas_transition_fundido_zoom">Fade with zoom</string>
+    <string name="caratulas_transition_fundido_desenfoque">Fade with blur</string>
+    <string name="caratulas_transition_empuje_arriba">Push up</string>
+    <string name="caratulas_transition_empuje_abajo">Push down</string>
+    <string name="caratulas_transition_empuje_izquierda">Push left</string>
+    <string name="caratulas_transition_empuje_derecha">Push right</string>
+    <string name="caratulas_transition_diapositiva">Soft slide</string>
+    <string name="caratulas_transition_diapositiva_paralaje">Slide with parallax</string>
+    <string name="caratulas_transition_diapositiva_diagonal">Diagonal slide</string>
+    <string name="caratulas_transition_cubo">Cube</string>
+    <string name="caratulas_transition_rotacion_360">360° spin</string>
+    <string name="caratulas_transition_volteo_horizontal">Horizontal flip</string>
+    <string name="caratulas_transition_volteo_vertical">Vertical flip</string>
+    <string name="caratulas_transition_mosaico">Mosaic</string>
+    <string name="caratulas_transition_fragmentos">Fragments</string>
+    <string name="caratulas_transition_franjas">Strips</string>
+    <string name="caratulas_transition_persiana">Venetian blinds</string>
+    <string name="caratulas_transition_revelado_circular">Circular reveal</string>
+    <string name="caratulas_transition_revelado_esquina">Corner reveal</string>
+
+    <!-- The four bidirectional pair blocks (punto 2): one block folds two related
+         transitions, the direction of the song change picking the member. -->
+    <string name="caratulas_transition_empuje_vertical">Push up &amp; down</string>
+    <string name="caratulas_transition_empuje_horizontal">Push left &amp; right</string>
+    <string name="caratulas_transition_diapositiva_pareja">Soft slide &amp; parallax</string>
+    <string name="caratulas_transition_fundido_pareja">Fade &amp; fade with zoom</string>
+</resources>

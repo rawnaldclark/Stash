@@ -67,7 +67,8 @@ private val ThemeOptions = listOf(ThemeMode.DARK, ThemeMode.LIGHT, ThemeMode.SYS
  * Settings > Appearance, one screen: theme (Dark / Light / System, with Pure
  * black under it while a dark theme can show), Home layout (its own page) and
  * whether Search shows its mood and genre tiles, display size, the Now Playing
- * backdrop and full art, the tab Stash opens on, and the app's language. Home
+ * backdrop and full art, the album-cover transitions ([CaratulasSettingsSection]),
+ * the tab Stash opens on, and the app's language. Home
  * sits under the theme and the language last (owner 2026-11-03: Home layout was
  * buried at the bottom).
  */
@@ -314,6 +315,11 @@ fun SettingsAppearanceScreen(
             )
         }
         SettingsGroupCard(rows = fullArt)
+
+        // The carátulas section: where the cover hand-over plays (inside the app, and on the
+        // widgets and system surfaces), its at-least-one-on guard, and the crossfade sync note.
+        // The transition's duration is the crossfade's own — the section says so, live.
+        CaratulasSettingsSection()
 
         if (titleButtonSheet) {
             SettingsChoiceSheet(

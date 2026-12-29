@@ -123,6 +123,7 @@ import com.stash.feature.nowplaying.ui.GlowingProgressBar
 import com.stash.feature.nowplaying.ui.LiveLyricsBar
 import com.stash.feature.nowplaying.ui.WithAlbumChrome
 import com.stash.core.ui.ambient.LocalAlbumChrome
+import com.stash.core.ui.caratulas.CaratulasTransitionBox
 import com.stash.feature.nowplaying.ui.npInk
 import com.stash.feature.nowplaying.ui.QueueBottomSheet
 import com.stash.feature.nowplaying.ui.LoadedBackCover
@@ -170,8 +171,12 @@ fun NowPlayingScreen(
     onFixMatch: (trackId: Long) -> Unit,
     viewModel: NowPlayingViewModel = hiltViewModel(),
     sheet: PlayerSheetState? = null,
+    caratulas: CaratulasTransitionViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    // The cover hand-over (rama `transiciones`): the global transition over the crossfade's own
+    // duration, running only while crossfade is on and the in-app switch allows it.
+    val caratulasRuntime by caratulas.state.collectAsStateWithLifecycle()
     val track = uiState.currentTrack
     // The album's back, once its image is in hand: a tap on the art turns the cover over to it, and
     // a swipe there turns through the pages inside.
@@ -1453,13 +1458,28 @@ fun NowPlayingScreen(
                                             },
                                         ) { faceModifier ->
                                             val front: @Composable (Modifier) -> Unit = { m ->
-                                                AlbumArtSection(
-                                                    // One cover: the one shown for the audio playing (shownArt).
-                                                    albumArtUrl = track?.shownArt,
-                                                    albumArtPath = null,
-                                                    zoom = pageZoom,
+                                                // The cover hand-over (rama `transiciones`): the big art
+                                                // hands the cover over with the global transition too —
+                                                // over the crossfade's own duration, while crossfade is
+                                                // on and the in-app switch allows it; otherwise the swap
+                                                // is the plain one, as before. The key carries both art
+                                                // sources, so a leaving face keeps the leaving song's
+                                                // cover through the blend.
+                                                CaratulasTransitionBox(
+                                                    target = CoverKey(track?.albumArtPath, track?.albumArtUrl),
+                                                    transition = caratulasRuntime.transition,
+                                                    durationMs = caratulasRuntime.durationMs,
+                                                    active = caratulasRuntime.active,
                                                     modifier = m,
-                                                )
+                                                ) { key ->
+                                                    val cover = key as? CoverKey
+                                                    AlbumArtSection(
+                                                        albumArtUrl = cover?.url,
+                                                        albumArtPath = cover?.path,
+                                                        zoom = pageZoom,
+                                                        modifier = Modifier,
+                                                    )
+                                                }
                                             }
                                             val loaded = backCover
                                             if (cycleAlbumArt && loaded != null) androidx.compose.runtime.key(backCoverKey) {
@@ -2238,6 +2258,13 @@ private fun AlbumArtSection(
         )
     }
 }
+
+/**
+ * Identifies the playing cover for the hand-over (rama `transiciones`): the file path first
+ * (a downloaded song's), then its URL. Both ride the key, so a leaving face keeps rendering
+ * the leaving song's cover through the blend, instead of snapping to the incoming song's.
+ */
+private data class CoverKey(val path: String?, val url: String?)
 
 /**
  * The glow in the album accent behind a face of the art, filling its box. The colour is read in
