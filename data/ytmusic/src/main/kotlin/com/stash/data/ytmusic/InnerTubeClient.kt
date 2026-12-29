@@ -535,6 +535,14 @@ class InnerTubeClient @Inject constructor(
                 put("query", query)
                 if (params != null) put("params", params)
             }
+            // TEST BUILD ONLY, never merged: a search that YouTube refuses, without asking YouTube. On with
+            // `adb shell setprop log.tag.StashNoSearch VERBOSE`, off with INFO. (The second tag keeps it off in unit tests.)
+            if (Log.isLoggable("StashNoSearch", Log.VERBOSE) && !Log.isLoggable("StashNoSearchOff", Log.VERBOSE)) {
+                Log.i(TAG, "TEST: this search is refused after 8 s, YouTube isn't asked")
+                Thread.sleep(8_000)
+                searchGate.note(403)
+                return@withContext RequestOutcome(body = null, statusCode = 403)
+            }
             executeRequestWithStatus(
                 musicApi("search"), body, cookie = null, variant = variant, sendLogin = false, onAnswer = searchGate::note,
             )
