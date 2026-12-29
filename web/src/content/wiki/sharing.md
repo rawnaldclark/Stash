@@ -42,4 +42,4 @@ On the phone, go to **Settings › Apps › Stash › Open by default** and allo
 
 ## Can friends listen without Stash?
 
-They can see the songs and open them on Spotify or YouTube Music. To hear them at the same moment as you, they need the app: see [Listen Together](/wiki/listen-together).
+They can see the songs and open them on Spotify or YouTube Music. To hear them at the same moment as you, they need the app: see [Private sessions](/wiki/listen-together).
