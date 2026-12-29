@@ -55,6 +55,8 @@
     <string name="home_action_refresh_mix">Refresh this mix</string>
     <string name="home_action_edit_mix">Edit mix</string>
     <string name="home_action_delete_mix">Delete mix</string>
+    <!-- Under the question "Delete “Night drive”?" -->
+    <string name="home_delete_mix_text">Only the mix goes. Your songs, downloads and listening history stay. If you shared the mix, its link stops working. This can\'t be undone.</string>
     <string name="home_action_hide_from_home">Hide from Home</string>
     <string name="home_action_open">Open</string>
     <string name="home_action_share_mix">Share mix</string>
