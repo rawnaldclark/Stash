@@ -446,6 +446,8 @@ class PlayerRepositoryAddonLinksTest {
         refusalOfPlaying(lostSongs[1], refused = false, slot = urlSlot(1L, "addon:mornye.amazon"))
         verify(exactly = 0) { controller.seekToNextMediaItem() }
 
+        // The session-bus collector's initial "not alive" released the seam while the main thread idled (see PlayerRepositoryPausedErrorTest).
+        repo.controllerDeferred = controller
         repo.playerListener.onPlayerError(PlaybackException("Source error", lostSongs[1], PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
         idleMain()
 
