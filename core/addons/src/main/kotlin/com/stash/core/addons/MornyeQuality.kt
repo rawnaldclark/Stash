@@ -78,12 +78,14 @@ internal object MornyeQuality {
      * The option to ask for to answer [request]: the highest tier within its range, and within that tier the best option
      * ([scoreOf]: the highest bitrate, or bit depth and rate), by its id; the list's order breaks only a true tie. Null
      * when the extension names no option we can read (it then picks its own) or none fits (the caller refuses first).
+     * [forKeeping]: the song is downloaded for the library, so a FLAC option goes before an ALAC one.
      */
     fun pick(qualityOptions: JsonElement, request: StreamRequest, forKeeping: Boolean = false): String? {
         val within = options(qualityOptions)
-            // A song kept is a FLAC (the library names the file by it): an ALAC option is refused up front, not downloaded.
-            .filterNot { forKeeping && isAlac(it) }
             .mapNotNull { o -> tierOf(o)?.takeIf { it in request.minTier..request.tier }?.let { it to o } }
+            // A song kept is a FLAC (the library names the file by it): a FLAC option is taken as it comes, and ALAC (made into
+            // a FLAC with nothing lost, once it is here) only from an extension that has no other lossless one (Apple Music).
+            .let { all -> if (forKeeping) all.filterNot { (_, o) -> isAlac(o) }.ifEmpty { all } else all }
         val best = within.maxWithOrNull(compareBy<Pair<Tier, JsonObject>>({ it.first.ordinal }, { scoreOf(it.second) })) ?: return null
         return (best.second["id"] as? JsonPrimitive)?.contentOrNull
     }

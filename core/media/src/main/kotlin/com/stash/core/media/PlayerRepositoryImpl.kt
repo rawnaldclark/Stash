@@ -1516,12 +1516,16 @@ class PlayerRepositoryImpl @Inject constructor(
     /**
      * An add-on that leaves [addons] (removed, switched off, turned off by Stash) is not asked again,
      * and no link it handed out plays again: [resolveAgainLinksFrom]. The song playing plays to its end.
+     * A Mornye extension that comes back (its page is passed again) is asked for the songs others stood in for meanwhile.
      */
     internal suspend fun resolveAgainWhenAnAddonLeaves(addons: kotlinx.coroutines.flow.Flow<List<com.stash.core.addons.InstalledAddon>>) {
         var on = emptySet<String>()
         addons.collect { list ->
             val now = list.mapTo(HashSet()) { it.id }
             val left = on - now
+            if (list.any { it.id !in on && it.dialect == com.stash.core.addons.AddonDialect.MORNYE }) {
+                streamUrlCache.forgetStandIns(playing = controllerDeferred?.currentMediaItem?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L))
+            }
             on = now
             if (left.isEmpty()) return@collect
             val origins = left.mapTo(HashSet()) { com.stash.core.media.streaming.AddonStreamRung.ORIGIN_PREFIX + it }
@@ -4393,6 +4397,9 @@ class PlayerRepositoryImpl @Inject constructor(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            // The listener picked another place in the song: loading from there is a first load too, not a stall
+            // (resolveAgainIfBusyFallbackStalls). The player says so before it says it is buffering.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) playedTrackId = null
             controllerDeferred?.let { updateState(it) }
         }
 
@@ -4708,8 +4715,8 @@ class PlayerRepositoryImpl @Inject constructor(
     }
 
     /**
-     * The song the player has played (reached READY on) since it last moved to a song: buffering on
-     * it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
+     * The song the player has played (reached READY on) since it last moved to a song, or to another
+     * place in it: buffering on it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
      */
     private var playedTrackId: Long? = null
 
