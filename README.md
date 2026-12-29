@@ -189,7 +189,7 @@ Disconnecting clears your status right away and deletes the token from your phon
 
 Connect your headphones and choose a codec in Android. Open **Settings → Audio & Quality → Bluetooth codec**, turn on **Restore codec on reconnect**, and allow Bluetooth access. Tap **Save current** for each headset. If **Authorize** appears, tap it and confirm in Android.
 
-Stash tries to restore the saved codec when the playback service starts and when the headset reconnects. It never waits for a codec change before playing music. You can change the codec while listening; tap **Save current** again to keep the new choice for next time. **Forget** removes the saved codec and device authorization without unpairing your headphones.
+Stash tries to restore the saved codec when it starts and when the headset reconnects. It never waits for a codec change before playing music. You can change the codec while listening, and your choice stays until the headset reconnects or Android closes Stash; tap **Save current** again to keep the new choice for next time. **Forget** removes the saved codec and device authorization without unpairing your headphones.
 
 This works with compatible Bluetooth Classic (A2DP) headsets. Some phones block codec changes. If a restore fails, playback continues with Android's selected codec.
 

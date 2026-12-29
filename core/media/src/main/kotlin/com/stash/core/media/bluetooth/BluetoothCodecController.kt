@@ -124,6 +124,12 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
      */
     private val reconnected = mutableSetOf<String>()
 
+    /** The switch, as last heard; null before. The receiver outlives the last [stop] while it is on (see [start]). */
+    private var switchedOn: Boolean? = null
+
+    /** Whether every connection has been heard of since the service's first start in this process, or the switch. */
+    private var followed = false
+
     private var refreshJob: Job? = null
     private val restoreLock = Mutex()
 
@@ -152,10 +158,37 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
         }
     }
 
-    /** Service and settings share a receiver. Opening settings must not reapply a saved codec. */
+    init {
+        scope.launch {
+            preference.enabled.collect { enabled ->
+                // Switched on just now: it is for connections from here on, not for the headphones in use.
+                if (enabled && switchedOn == false) followed = true
+                switchedOn = enabled
+                if (!enabled && startCount.get() == 0) unfollow()
+            }
+        }
+    }
+
+    /**
+     * Service and settings share a receiver. Opening settings must not reapply a saved codec.
+     *
+     * The service ([restore]) comes and goes while the same headphones stay connected: a pause of five minutes
+     * stops it. Only its first start in a process restores for headphones that may have been there for long.
+     * After that the receiver has stayed, so without a new connection the codec they are on is left alone: it
+     * may be the listener's own choice.
+     */
     fun start(restore: Boolean = false) {
-        if (startCount.incrementAndGet() == 1) registerConnectionReceiver()
-        if (restore) onBluetoothAudioDeviceConnected() else refreshDevices()
+        startCount.incrementAndGet()
+        registerConnectionReceiver()
+        when {
+            !restore -> refreshDevices()
+            !followed || receiver == null -> {
+                followed = true
+                onBluetoothAudioDeviceConnected()
+            }
+            reconnected.isNotEmpty() -> launchRestore()
+            else -> refreshDevices()
+        }
     }
 
     /** Rechecks Bluetooth after a permission change without acquiring another lifecycle reference. */
@@ -168,20 +201,28 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
     }
 
     /**
-     * Stops following the headphones. The counterpart of [start]: the proxy is released and the
-     * receiver unregistered only when the last caller stops (the counter never goes below zero,
-     * so a stop without a start is simply ignored).
+     * The counterpart of [start]: the proxy is released only when the last caller stops (the counter never
+     * goes below zero, so a stop without a start is simply ignored). While the switch is on the receiver
+     * stays and only notes who connects, for the next [start].
      */
     fun stop() {
         if (!releaseStart()) return
-        cancelRestore()
+        reconnectJob?.cancel() // what it was for stays in [reconnected]
+        reconnectJob = null
         refreshJob?.cancel()
         refreshJob = null
-        unregisterConnectionReceiver()
         access.release()
+        internal.update { Internal() }
+        if (switchedOn == false) unfollow()
+    }
+
+    /** The switch is off and nobody runs the feature: nothing is listened for or remembered. */
+    private fun unfollow() {
+        unregisterConnectionReceiver()
+        followed = false
+        reconnected.clear()
         lastWrite = null
         dropsAfterWrite.clear()
-        internal.update { Internal() }
     }
 
     /** True when this call took the count back to zero: the last one out. */
@@ -198,8 +239,11 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
      * stands for whichever headphones are in use.
      */
     fun onBluetoothAudioDeviceConnected(address: String? = null) {
-        if (startCount.get() == 0) return // nobody is running the feature (see [start])
         reconnected += address?.uppercase() ?: WHATEVER_IS_IN_USE
+        if (startCount.get() > 0) launchRestore() // otherwise nobody is running the feature: it waits for [start]
+    }
+
+    private fun launchRestore() {
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             restoreAfterReconnect()
@@ -209,7 +253,6 @@ class BluetoothCodecController @VisibleForTesting internal constructor(
 
     /** The headphones at [address] left; see [dropsAfterWrite] for what is counted. */
     fun onBluetoothAudioDeviceDisconnected(address: String?) {
-        if (startCount.get() == 0) return
         if (address != null) reconnected -= address.uppercase()
         if (internal.value.device?.address.isAddress(address)) reconnected -= WHATEVER_IS_IN_USE
         if (reconnected.isEmpty()) cancelRestore()

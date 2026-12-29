@@ -11,6 +11,7 @@ import com.stash.core.model.bluetooth.BluetoothBitsPerSample
 import com.stash.core.model.bluetooth.BluetoothChannelModes
 import com.stash.core.model.bluetooth.LdacQuality
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -620,6 +621,82 @@ class BluetoothCodecControllerTest {
         advanceUntilIdle()
         assertThat(access.calls).contains("release")
         assertThat(controller.state.value.device).isNull()
+    }
+
+    /** The service started with the headphones connected, and their saved codec put back. */
+    private fun TestScope.restoredByTheService(): BluetoothCodecController {
+        val controller = controller()
+        headphonesOn(current = sbc, saved = ldac990)
+        access.afterSet = statusOf(ldac990)
+        controller.start(restore = true)
+        advanceUntilIdle()
+        assertThat(setCalls()).isEqualTo(1)
+        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
+        return controller
+    }
+
+    @Test
+    fun `a codec picked by hand stays when the service stops in a long pause and starts again`() = runTest {
+        val controller = restoredByTheService()
+        access.status = statusOf(sbc)
+        controller.refreshDevices()
+        advanceUntilIdle()
+
+        controller.stop()
+        advanceTimeBy(600_000)
+        controller.start(restore = true)
+        advanceUntilIdle()
+
+        assertThat(setCalls()).isEqualTo(1)
+        assertThat(controller.state.value.device).isEqualTo(headphones)
+        assertThat(controller.state.value.status?.current).isEqualTo(sbc)
+    }
+
+    @Test
+    fun `headphones that reconnect while the service is stopped are restored when it starts`() = runTest {
+        val controller = restoredByTheService()
+        controller.stop()
+        advanceTimeBy(600_000)
+        access.calls.clear()
+
+        controller.onBluetoothAudioDeviceDisconnected(address)
+        controller.onBluetoothAudioDeviceConnected(address)
+        advanceUntilIdle()
+        assertThat(access.calls).isEmpty()
+
+        access.status = statusOf(sbc)
+        controller.start(restore = true)
+        advanceUntilIdle()
+        assertThat(setCalls()).isEqualTo(1)
+        assertThat(controller.state.value.lastResult).isEqualTo(RestoreResult.APPLIED)
+    }
+
+    @Test
+    fun `turning the switch on is for the next connection, also when the service starts after it`() = runTest {
+        val controller = started()
+        headphonesOn(current = sbc, saved = ldac990)
+        advanceUntilIdle()
+
+        controller.start(restore = true)
+        advanceUntilIdle()
+        assertThat(setCalls()).isEqualTo(0)
+
+        access.afterSet = statusOf(ldac990)
+        controller.onBluetoothAudioDeviceConnected(address)
+        advanceUntilIdle()
+        assertThat(setCalls()).isEqualTo(1)
+    }
+
+    @Test
+    fun `the receiver stays between services and goes with the switch`() = runTest {
+        val controller = restoredByTheService()
+        controller.stop()
+        advanceUntilIdle()
+        verify(exactly = 0) { context.unregisterReceiver(any()) }
+
+        preference.enabledFlow.value = false
+        advanceUntilIdle()
+        verify(exactly = 1) { context.unregisterReceiver(any()) }
     }
 
     @Test
