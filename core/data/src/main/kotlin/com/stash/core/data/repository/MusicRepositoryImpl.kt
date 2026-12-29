@@ -1336,6 +1336,26 @@ class MusicRepositoryImpl @Inject constructor(
         return playlistDao.insert(entity)
     }
 
+    override suspend fun renamePlaylist(playlistId: Long, name: String): Boolean {
+        val wanted = name.trim()
+        val playlist = playlistDao.getById(playlistId) ?: return false
+        if (wanted.isEmpty() || !OwnPlaylists.canRename(playlist.type, playlist.source, playlist.sourceId)) return false
+        val shared = sharedMixDao.forPlaylist(playlistId)
+        // An active follow is named by its owner: their next version would write the old name back.
+        if (shared?.role == com.stash.core.data.db.entity.SharedMixEntity.ROLE_FOLLOWER &&
+            shared.status == com.stash.core.data.db.entity.SharedMixEntity.STATUS_ACTIVE
+        ) {
+            return false
+        }
+        if (playlist.name == wanted) return true
+        playlistDao.updateName(playlistId, wanted)
+        if (shared?.role == com.stash.core.data.db.entity.SharedMixEntity.ROLE_OWNER && shared.name == playlist.name.trim()) {
+            sharedMixDao.renameOwned(playlistId, wanted)
+            com.stash.core.data.share.SharedMixPublishWorker.enqueue(context, delaySeconds = 30)
+        }
+        return true
+    }
+
     override suspend fun ensureCustomPlaylist(name: String, sourceId: String, artUrl: String?): Long =
         playlistDao.ensurePlaylist(
             com.stash.core.data.db.entity.PlaylistEntity(
@@ -1648,6 +1668,18 @@ class MusicRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun deleteMix(playlistId: Long): Unit = withContext(NonCancellable + Dispatchers.IO) {
+        val playlist = playlistDao.getById(playlistId) ?: return@withContext
+        // Read before the playlist goes: that clears the recipe's link to it (SET NULL).
+        val recipe = stashMixRecipeDao.findByPlaylistId(playlistId)
+        removePlaylist(playlist.toDomain())
+        if (recipe == null || recipe.isBuiltin) return@withContext
+        // Downloads among the songs the mix found and later swapped out can be in no playlist: only the recipe's finds spare
+        // them from the orphan sweep, and those go with the recipe (CASCADE).
+        keepUnlistedInYourDownloads(discoveryQueueDao.getDoneTrackIdsForRecipe(recipe.id, limit = Int.MAX_VALUE))
+        stashMixRecipeDao.deleteCustom(recipe.id)
+    }
+
     /**
      * Playlist deletes started and not finished: id → alsoBlacklist. One for each library ([LibrarySwaps]): a restore gives the
      * id to another playlist, and that one must not be deleted for it, with its songs' files.
@@ -1671,11 +1703,19 @@ class MusicRepositoryImpl @Inject constructor(
         var done = 0
         for ((key, value) in deleteJournal.all) {
             val id = key.toLongOrNull()
-            if (id == null || playlistDao.getById(id) == null) {
+            val playlist = id?.let { playlistDao.getById(it) }
+            if (playlist == null) {
                 deleteJournal.edit().remove(key).commit()
                 continue
             }
-            deletePlaylistWithCascade(id, alsoBlacklist = value as? Boolean ?: false)
+            val alsoBlacklist = value as? Boolean ?: false
+            if (playlist.type == com.stash.core.model.PlaylistType.STASH_MIX && !alsoBlacklist) {
+                // Home's Delete mix up to 0.9.129, which took the songs too: the ones it hadn't reached stay ([deleteMix]).
+                deleteMix(playlist.id)
+                deleteJournal.edit().remove(key).commit()
+            } else {
+                deletePlaylistWithCascade(playlist.id, alsoBlacklist)
+            }
             done++
         }
         done

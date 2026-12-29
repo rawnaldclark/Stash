@@ -84,8 +84,7 @@ class DiscordRpcCoordinator @Inject constructor(
     * connected. [isPlaying] false clears presence rather than showing a stale
     * "Listening to X" while paused.
     *
-    * [album] may be blank (not every source populates it) — falls back to
-    * omitting the third line rather than showing an empty one. [durationMs]
+    * How the song reads on the profile is [nowPlayingActivity]'s. [durationMs]
     * may be 0/unset right at a track transition before the player has fully
     * prepared the item — timestamps (and therefore the seekbar) are skipped
     * entirely in that case rather than showing a bogus/zero-length bar; the
@@ -112,17 +111,11 @@ class DiscordRpcCoordinator @Inject constructor(
         }
         Log.d(TAG, "Requesting activity: '$title' by '$artist'")
         active.requestActivity(
-            DiscordActivity(
-                applicationId = DiscordRpcConfig.CLIENT_ID,
-                name = "Stash",
-                platform = "android",
-                type = DiscordActivityType.Listening.value,
-                details = title,
-                state = artist,
-                assets = DiscordActivity.Assets(
-                    largeImage = albumArtUrl ?: FALLBACK_ICON_URL,
-                    largeText = album.takeIf { it.isNotBlank() },
-                ),
+            nowPlayingActivity(
+                title = title,
+                artist = artist,
+                album = album,
+                albumArtUrl = albumArtUrl,
                 timestamps = if (durationMs > 0) {
                     val now = System.currentTimeMillis()
                     DiscordActivity.Timestamps(
@@ -134,10 +127,5 @@ class DiscordRpcCoordinator @Inject constructor(
                 },
             ),
         )
-    }
-
-    companion object {
-        private const val FALLBACK_ICON_URL =
-            "https://raw.githubusercontent.com/rawnaldclark/Stash/refs/heads/master/app/src/main/res/drawable/ic_launcher_foreground.png"
     }
 }

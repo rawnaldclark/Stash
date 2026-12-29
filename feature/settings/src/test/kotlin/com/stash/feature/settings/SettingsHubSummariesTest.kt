@@ -86,6 +86,19 @@ class SettingsHubSummariesTest {
         assertEquals("Lossless · Hi-Res", s.audioQuality)
     }
 
+    @Test fun `audio lossless on with HI_RES_48 tier → Lossless · Hi-Res 48`() {
+        val s = summaries(
+            state = SettingsUiState(
+                losslessEnabled = true,
+                losslessQualityTier = LosslessQualityTier.HI_RES_48,
+            ),
+            versionName = "0.9.51",
+            streamingEnabled = true,
+            streamOnCellular = false,
+        )
+        assertEquals("Lossless · Hi-Res 48", s.audioQuality)
+    }
+
     @Test fun `Opus downloads → Opus and the YouTube quality`() {
         val s = summaries(
             state = SettingsUiState(
