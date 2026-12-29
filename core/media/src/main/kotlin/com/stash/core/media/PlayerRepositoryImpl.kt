@@ -4552,6 +4552,28 @@ class PlayerRepositoryImpl @Inject constructor(
                 return
             }
 
+            // Nothing has the song while YouTube's search refuses this phone. Trying it again now would only ask the same
+            // sources again in silence, so it is no same-item retry: the queue moves on and the listener is told why. A run of
+            // such songs stops like any other. Paused, it is left as it is: nobody waits for it, and Play tries it again.
+            if (com.stash.core.media.streaming.YouTubeSearchRefusedException.isIn(error)) {
+                if (!resume) {
+                    note("SEARCH_REFUSED (paused, left as it is)")
+                    return
+                }
+                val verdict = cascadeGuard.onError(null)
+                note("SEARCH_REFUSED → $verdict")
+                Log.i(TAG, "onPlayerError: YouTube refuses searches and nothing else has track $failingId; verdict=$verdict")
+                if (verdict is StreamErrorCascadeGuard.Verdict.Halt) {
+                    controller?.pause()
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (controller?.recoverOrStop(resume) == true) {
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (cascadeGuard.firstNoticeInRun()) {
+                    _userMessages.tryEmit(UnplayableMessages.searchRefused(failingTitle))
+                }
+                return
+            }
+
             // The error code alone is NOT enough to decide recovery. A streamed
             // track that gets a 200 serving empty/garbage bytes fails with
             // ERROR_CODE_PARSING_CONTAINER_MALFORMED — a "non-IO" code. The old
