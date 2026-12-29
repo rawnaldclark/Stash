@@ -2221,6 +2221,11 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** Whether the user picked the lossless quality tier: the default one limits no download's sample rate. */
+    val losslessQualityTierPicked: StateFlow<Boolean> =
+        losslessPrefs.qualityTierPicked
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
     /**
      * Persist the user's lossless quality tier. Forward-only: existing
      * downloaded tracks are unchanged. New downloads go out at the
