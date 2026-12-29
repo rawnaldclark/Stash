@@ -61,6 +61,8 @@ class GoLiveViewModel @Inject constructor(
     data class UiState(
         /** Community is on and the Worker says Sessions is: Go live is offered. */
         val available: Boolean = false,
+        /** Community is on: with [available] false, it is the server that isn't offering sessions. */
+        val communityOn: Boolean = false,
         val step: Step = Step.Idle,
         val message: String? = null,
         val note: Note? = null,
@@ -79,7 +81,7 @@ class GoLiveViewModel @Inject constructor(
         viewModelScope.launch {
             combine(homeSections.communityOn, stations.sessionsOn) { community, sessions -> community to sessions }
                 .collect { (community, sessions) ->
-                    _state.update { it.copy(available = community && sessions == true) }
+                    _state.update { it.copy(available = community && sessions == true, communityOn = community) }
                     // Nothing has asked the Worker yet (Now Playing opened before Home's section loaded): ask once.
                     if (community && sessions == null) stations.ensureKnown()
                 }

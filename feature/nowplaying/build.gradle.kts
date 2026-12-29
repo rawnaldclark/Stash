@@ -36,6 +36,8 @@ dependencies {
     implementation(libs.work.runtime.ktx)
     implementation(libs.coil.compose)
     implementation(libs.compose.material.icons.extended)
+    // A session's invite as a QR code (Settings reads the pairing code with the same library). Drawing only, no camera.
+    implementation(libs.zxing.core)
     // AppForeground: the lyrics prefetch runs only while Stash is in the foreground.
     implementation(libs.lifecycle.process)
     // The Now Playing spacing tuner (debug builds only, see NpSpacingOverrides): its overrides'
