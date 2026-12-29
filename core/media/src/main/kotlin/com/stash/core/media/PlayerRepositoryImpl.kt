@@ -1490,7 +1490,8 @@ class PlayerRepositoryImpl @Inject constructor(
     /**
      * An add-on that leaves [addons] (removed, switched off, turned off by Stash) is not asked again,
      * and no link it handed out plays again: [resolveAgainLinksFrom]. The song playing plays to its end.
-     * A Mornye extension that comes back (its page is passed again) is asked for the songs others stood in for meanwhile.
+     * A Mornye extension that comes back (its page is passed again) is asked for the songs others stood in for meanwhile, the one
+     * playing among them, on their next play.
      */
     internal suspend fun resolveAgainWhenAnAddonLeaves(addons: kotlinx.coroutines.flow.Flow<List<com.stash.core.addons.InstalledAddon>>) {
         var on = emptySet<String>()
@@ -1498,7 +1499,7 @@ class PlayerRepositoryImpl @Inject constructor(
             val now = list.mapTo(HashSet()) { it.id }
             val left = on - now
             if (list.any { it.id !in on && it.dialect == com.stash.core.addons.AddonDialect.MORNYE }) {
-                streamUrlCache.forgetStandIns(playing = controllerDeferred?.currentMediaItem?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L))
+                streamUrlCache.standInsForThisPlayOnly()
             }
             on = now
             if (left.isEmpty()) return@collect

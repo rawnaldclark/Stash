@@ -24,6 +24,7 @@ import com.stash.core.media.streaming.STASH_RESOLVE_SCHEME
 import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrl
 import com.stash.core.media.streaming.StreamUrlCache
+import com.stash.core.media.streaming.forThisPlayOnly
 import com.stash.core.media.streaming.isPutBack
 import com.stash.core.media.streaming.stashResolveUri
 import com.stash.core.model.Track
@@ -238,22 +239,26 @@ class PlayerRepositoryAddonLinksTest {
     }
 
     @Test
-    fun `when a Mornye extension comes back, the songs YouTube stood in for meanwhile are looked up again, but the one playing`() = runTest {
+    fun `when a Mornye extension comes back, the songs YouTube stood in for meanwhile are looked up again, the one playing too`() = runTest {
         slots += listOf(urlSlot(1L, "youtube"), radioSlot(second))
         listOf(1L, 2L).forEach { cache.put(it, link("youtube")) }
         cache.put(3L, link("qbdlx"))
         val on = MutableStateFlow(emptyList<com.stash.core.addons.InstalledAddon>())
         val watching = launch { repo.resolveAgainWhenAnAddonLeaves(on) }
         settle(rounds = 5)
-        assertThat(cache.get(2L)).isNotNull()
+        assertThat(cache.get(1L)!!.forThisPlayOnly).isFalse()
 
         on.value = listOf(addon("mornye.tidal").copy(dialect = com.stash.core.addons.AddonDialect.MORNYE))
-        settle { cache.get(2L) == null }
+        settle { cache.get(1L)?.forThisPlayOnly == true }
         watching.cancel()
 
-        assertThat(cache.get(1L)).isNotNull()
-        assertThat(cache.get(2L)).isNull()
-        assertThat(cache.get(3L)).isNotNull()
+        // The link stays for the play it has (a seek opens it again), and a new play of the song asks anew: seen on the
+        // Pixel 5 (12-29), where the song that was on while Tidal was verified stayed on YouTube.
+        assertThat(cache.get(1L)!!.url).isEqualTo(link("youtube").url)
+        assertThat(cache.get(1L)!!.forThisPlayOnly).isTrue()
+        assertThat(cache.get(2L)!!.forThisPlayOnly).isTrue()
+        assertThat(cache.get(3L)!!.forThisPlayOnly).isFalse()
+        assertThat(swaps).isEmpty()
     }
 
     // ------------------------------------------------------------------------------------- an add-on is set aside
