@@ -499,10 +499,10 @@ private fun LookChip(name: String, selected: Boolean, onClick: () -> Unit, onLon
     Box(
         modifier = Modifier
             .height(44.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(if (selected) primary.copy(alpha = 0.2f) else onSurface.copy(alpha = 0.04f))
             .border(1.dp, if (selected) primary.copy(alpha = 0.75f) else onSurface.copy(alpha = 0.1f), shape)
-            .tvFocusRing(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, role = Role.Button)
             .semantics { this.selected = selected }
             .testTag(tag)
@@ -987,10 +987,10 @@ private fun ButtonsRow(state: SoundUiState, enabled: Boolean, onReset: () -> Uni
             modifier = Modifier
                 .weight(1f)
                 .height(44.dp)
+                .tvFocusRing(shape)
                 .clip(shape)
                 .background(onSurface.copy(alpha = 0.04f))
                 .border(1.dp, onSurface.copy(alpha = 0.12f), shape)
-                .tvFocusRing(shape)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onReset),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -1003,10 +1003,10 @@ private fun ButtonsRow(state: SoundUiState, enabled: Boolean, onReset: () -> Uni
             modifier = Modifier
                 .weight(1f)
                 .height(44.dp)
+                .tvFocusRing(shape)
                 .clip(shape)
                 .background(if (saved != null) primary.copy(alpha = 0.35f) else primary)
                 .border(1.dp, primary, shape)
-                .tvFocusRing(shape)
                 .clickable(enabled = enabled && saved == null, role = Role.Button, onClick = onSave)
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,

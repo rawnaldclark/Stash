@@ -517,12 +517,12 @@ private fun StackPill(stacking: Boolean, playlistName: String, onToggle: (Boolea
     Row(
         modifier = Modifier
             .padding(top = 4.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .then(
                 if (stacking) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
                 else Modifier.border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), shape),
             )
-            .tvFocusRing(shape)
             .clickable(role = Role.Switch) { onToggle(!stacking) }
             .semantics {
                 contentDescription = "$label: $playlistName"
@@ -587,9 +587,9 @@ private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
+            .tvFocusRing(RoundedCornerShape(17.dp))
             .clip(RoundedCornerShape(17.dp))
             .background(if (selected) MaterialTheme.colorScheme.onBackground else StashTheme.extendedColors.glassBackgroundHover)
-            .tvFocusRing(RoundedCornerShape(17.dp))
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
     )

@@ -383,6 +383,7 @@ private fun OpenLinkCard(kind: OpenLinkKind, title: String, onClick: () -> Unit)
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp)
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .semantics { if (kind.opens) role = androidx.compose.ui.semantics.Role.Button },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(16.dp)) {

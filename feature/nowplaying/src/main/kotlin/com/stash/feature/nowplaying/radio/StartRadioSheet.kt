@@ -497,9 +497,9 @@ private fun TabPill(
     Box(
         Modifier
             .height(40.dp)
+            .tvFocusRing(CircleShape, if (selected) StashTheme.extendedColors.elevatedSurface else null)
             .clip(CircleShape)
             .then(if (selected) Modifier.background(on) else Modifier.border(1.dp, on.copy(alpha = 0.2f), CircleShape))
-            .tvFocusRing(CircleShape, if (selected) StashTheme.extendedColors.elevatedSurface else null)
             .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .padding(horizontal = horizontalPadding),
@@ -588,10 +588,10 @@ private fun DepthTile(
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier
+            .tvFocusRing(shape)
             .clip(shape)
             .background(on.copy(alpha = if (isOn) 0.08f else 0.04f))
             .border(if (isOn) 2.dp else 1.dp, if (isOn) on else on.copy(alpha = 0.12f), shape)
-            .tvFocusRing(shape)
             .selectable(selected = isOn, role = Role.RadioButton, onClick = { onDepth(depth) })
             .padding(horizontal = 6.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -723,9 +723,9 @@ private fun StartButton(text: String, busy: Boolean, onClick: () -> Unit, modifi
         modifier
             .fillMaxWidth()
             .height(56.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(on)
-            .tvFocusRing(CircleShape)
             .clickable(enabled = !busy, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

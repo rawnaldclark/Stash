@@ -167,10 +167,10 @@ internal fun RoomUpNext(room: ListenTogetherState.InRoom, ink: Color, muted: Col
     Row(
         modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)
-            .tvFocusRing(shape)
             .clickable(enabled = next != null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

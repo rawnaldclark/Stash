@@ -155,11 +155,11 @@ fun BoxScope.NowPlayingJumpChip(
         // Small see-through capsule in the playing cover's colour: the playing row's own glyph + which way it is.
         Row(
             modifier = Modifier
+                .tvFocusRing(shape)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
                 .background(chrome.accent.copy(alpha = 0.16f))
                 .border(1.dp, chrome.accent.copy(alpha = 0.45f), shape)
-                .tvFocusRing(shape)
                 .clickable(onClickLabel = "Scroll to it", role = Role.Button, onClick = jump)
                 .semantics(mergeDescendants = true) {
                     contentDescription = if (up) "Now playing, above" else "Now playing, below"

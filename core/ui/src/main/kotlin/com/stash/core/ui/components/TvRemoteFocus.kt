@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -30,7 +29,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -60,13 +61,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import com.stash.core.ui.R
 import kotlinx.coroutines.launch
-import com.stash.core.ui.theme.TvRingInnerWidth
 import com.stash.core.ui.theme.TvRingRoom
-import com.stash.core.ui.theme.TvRingWidth
 import com.stash.core.ui.theme.TvRinged
+import com.stash.core.ui.theme.TvRowInset
 import com.stash.core.ui.theme.drawTvRing
 import com.stash.core.ui.theme.drawTvRowRing
-import com.stash.core.ui.theme.tvRingInner
 
 /** The answer for this app's package manager; a test's next app has its own. */
 @Volatile private var tvAnswer: Pair<PackageManager, Boolean>? = null
@@ -91,6 +90,7 @@ fun isTv(): Boolean = LocalContext.current.isTv()
  * here when the listener returns to this page ([tvReturnsHere]).
  *
  * [shape] is the target's own, for a card or a button; without one it's a row, whose ring runs a little in from its edge.
+ * A shape's ring goes before its clip, fill and border.
  */
 fun Modifier.tvFocusRing(shape: Shape? = null, color: Color? = null): Modifier = composed {
     if (!isTv()) return@composed this
@@ -160,10 +160,12 @@ fun Modifier.tvFocusRingOf(source: InteractionSource, shape: Shape, color: Color
     if (focused) tvRing(shape, color ?: MaterialTheme.colorScheme.primary) else this
 }
 
-/** The ring itself, with a line of the opposite tone inside it ([tvRingInner]). */
-internal fun Modifier.tvRing(shape: Shape, color: Color): Modifier = this
-    .border(TvRingWidth, color, shape)
-    .border(TvRingWidth + TvRingInnerWidth, tvRingInner(color), shape)
+/** The ring itself, on [shape]'s edge and just over it: goes before a clip, a fill and a border, or a line of them shows along it. */
+internal fun Modifier.tvRing(shape: Shape, color: Color): Modifier = drawWithContent {
+    drawContent()
+    val edge = shape.createOutline(size, layoutDirection, this)
+    drawTvRing(color, (edge as? Outline.Rounded)?.roundRect ?: RoundRect(edge.bounds))
+}
 
 /**
  * Back on a TV returns the highlight to what was opened, not to the top of the page. The page's saved state keeps which
@@ -450,7 +452,8 @@ fun Modifier.tvStepKeys(onStep: (Int) -> Unit, onDone: () -> Unit = {}): Modifie
         if (moving[0]) done()
         moving[0] = false
     }
-    tvFocusRing()
+    // Round the bar's two ends, which reach the edge of what's touched.
+    tvFocusRingAround(above = -TvRowInset)
         // Moved away with the key still down: what was reached counts.
         .onFocusChanged { if (!it.isFocused) finish() }
         .onPreviewKeyEvent { event ->

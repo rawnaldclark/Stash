@@ -275,7 +275,7 @@ private fun WeekCard(week: WeekSummary, onClick: () -> Unit, modifier: Modifier 
     )
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = spoken },
+        modifier = modifier.fillMaxWidth().tvFocusRing(MaterialTheme.shapes.large).semantics(mergeDescendants = true) { contentDescription = spoken },
         shape = MaterialTheme.shapes.large,
         color = colors.glassBackground,
         border = BorderStroke(1.dp, colors.glassBorder),
@@ -517,7 +517,7 @@ private fun DoorCard(door: ListeningDoor, stacked: Boolean, modifier: Modifier =
     val colors = StashTheme.extendedColors
     Surface(
         onClick = door.onClick,
-        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = door.spoken },
+        modifier = modifier.tvFocusRing(MaterialTheme.shapes.large).semantics(mergeDescendants = true) { contentDescription = door.spoken },
         shape = MaterialTheme.shapes.large,
         color = colors.glassBackground,
         border = BorderStroke(1.dp, colors.glassBorder),

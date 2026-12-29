@@ -302,10 +302,10 @@ private fun WayCard(icon: ImageVector, name: String, what: String, time: String,
     Row(
         Modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .border(1.dp, if (open) MaterialTheme.colorScheme.primary else StashTheme.extendedColors.glassBorder, shape)
             .background(if (open) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent)
-            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClick = onClick)
             // aria-expanded: TalkBack says which way it opens
             .semantics(mergeDescendants = true) {
@@ -611,9 +611,9 @@ private fun LikesSwitch(detail: String, on: Boolean, onChange: (Boolean) -> Unit
     Row(
         Modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .border(1.dp, StashTheme.extendedColors.glassBorder, shape)
-            .tvFocusRing(shape)
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

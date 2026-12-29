@@ -526,8 +526,7 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
                     Balance.entries.forEach { b ->
                         val on = b == state.balance
                         Box(
-                            Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) Paper else Color.Transparent)
-                                .tvFocusRing(RoundedCornerShape(22.dp))
+                            Modifier.height(44.dp).tvFocusRing(RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).background(if (on) Paper else Color.Transparent)
                                 .clickable(role = Role.RadioButton) { vm.setBalance(b) }.semantics { selected = on }.padding(horizontal = 16.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -549,8 +548,7 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
 @Composable
 private fun Surprise(covers: List<String>, enabled: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(24.dp)).background(paper(0.10f)).border(1.dp, paper(0.16f), RoundedCornerShape(24.dp))
-            .tvFocusRing(RoundedCornerShape(24.dp))
+        Modifier.fillMaxWidth().height(84.dp).tvFocusRing(RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(paper(0.10f)).border(1.dp, paper(0.16f), RoundedCornerShape(24.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(start = 14.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1097,7 +1095,7 @@ private fun Head(state: MadeForYouUiState, version: Version, vm: MadeForYouViewM
 @Composable
 private fun Ghost(icon: ImageVector, label: String, filled: Boolean, busy: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.size(width = 116.dp, height = 50.dp).clip(RoundedCornerShape(25.dp)).background(if (filled) Paper else paper(0.14f)).tvFocusRing(RoundedCornerShape(25.dp)).clickable(enabled = !busy, role = Role.Button, onClick = onClick),
+        Modifier.size(width = 116.dp, height = 50.dp).tvFocusRing(RoundedCornerShape(25.dp)).clip(RoundedCornerShape(25.dp)).background(if (filled) Paper else paper(0.14f)).clickable(enabled = !busy, role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
         val ink = if (filled) Ink else Paper
@@ -1160,7 +1158,7 @@ private fun BotKick(text: String, modifier: Modifier = Modifier, mood: BotMood =
 @Composable
 private fun Cta(label: String, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(30.dp)).background(if (enabled) Paper else paper(0.3f)).tvFocusRing(RoundedCornerShape(30.dp)).clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick),
+        Modifier.fillMaxWidth().height(60.dp).tvFocusRing(RoundedCornerShape(30.dp)).clip(RoundedCornerShape(30.dp)).background(if (enabled) Paper else paper(0.3f)).clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Ink, strokeWidth = 2.dp)

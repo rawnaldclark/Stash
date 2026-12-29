@@ -1240,10 +1240,10 @@ private fun Segments(
                 modifier = Modifier
                     .weight(1f)
                     .height(46.dp)
+                    .tvFocusRing(RoundedCornerShape(22.dp))
                     .clip(RoundedCornerShape(22.dp))
                     .background(if (on) TileWhite else Color.Transparent)
                     .semantics { this.selected = on }
-                    .tvFocusRing(RoundedCornerShape(22.dp))
                     .clickable(role = Role.Tab) { onSelect(i) },
             ) {
                 Text(

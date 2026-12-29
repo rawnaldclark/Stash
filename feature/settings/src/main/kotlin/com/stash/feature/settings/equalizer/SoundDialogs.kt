@@ -97,10 +97,10 @@ private fun DialogButton(text: String, primary: Boolean, enabled: Boolean = true
     Box(
         modifier = modifier
             .height(48.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(if (primary) accent.copy(alpha = if (enabled) 1f else 0.35f) else onSurface.copy(alpha = 0.04f))
             .border(1.dp, if (primary) accent.copy(alpha = if (enabled) 1f else 0.35f) else onSurface.copy(alpha = 0.14f), shape)
-            .tvFocusRing(shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,

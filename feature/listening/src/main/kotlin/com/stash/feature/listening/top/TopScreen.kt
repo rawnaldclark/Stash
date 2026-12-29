@@ -42,8 +42,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import com.stash.core.ui.components.CrispChipRow
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.tvFocusRingOf
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.listening.ListeningLabels
 import com.stash.feature.listening.stats.ListeningInsights
@@ -264,14 +267,16 @@ private fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit) {
 private fun ActionButton(label: String, icon: ImageVector, filled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = StashTheme.extendedColors
     val content: Color = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = source,
         modifier = modifier.height(44.dp),
         shape = RoundedCornerShape(22.dp),
         color = if (filled) MaterialTheme.colorScheme.primary else colors.glassBackground,
         border = if (filled) null else BorderStroke(1.dp, colors.glassBorderBright),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(Modifier.tvFocusRingOf(source, RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))

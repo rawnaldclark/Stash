@@ -627,10 +627,10 @@ private fun PageButton(text: String, onClick: () -> Unit, enabled: Boolean = tru
         Modifier
             .fillMaxWidth()
             .height(56.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(StashTheme.extendedColors.glassBackgroundHover)
             .border(1.dp, StashTheme.extendedColors.glassBorderBright, shape)
-            .tvFocusRing(shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

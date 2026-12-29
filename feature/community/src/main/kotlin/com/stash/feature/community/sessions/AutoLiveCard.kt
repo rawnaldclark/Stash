@@ -89,10 +89,10 @@ internal fun AutoAcceptCard(on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)
-            .tvFocusRing(shape)
             .clickable(role = Role.Switch) { onChange(!on) }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

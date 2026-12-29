@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
 import com.stash.core.ui.components.isTv
@@ -19,6 +20,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.composed
 import com.stash.core.ui.components.tvRingAround
 import com.stash.core.ui.theme.StashMotion
+
+/** How far each side of something moves out at most as it gets a TV's highlight. */
+private val TvGrowth = 4.dp
 
 /**
  * Scales content to StashMotion.PRESS_SCALE while pressed via [interactionSource]. On a TV it also has the remote's
@@ -43,7 +47,12 @@ fun Modifier.pressScale(
     this.tvReturnsHere()
         // Over what comes next to it, which is drawn later and would lie over the ring.
         .zIndex(if (focused && ring) 1f else 0f)
-        .scale(scale)
+        // Something wide (the mini player's bar) would otherwise grow past its margins, and its ring's ends be cut off.
+        .graphicsLayer {
+            val grown = scale.coerceAtMost(1f + TvGrowth.toPx() * 2 / size.maxDimension.coerceAtLeast(1f))
+            scaleX = grown
+            scaleY = grown
+        }
         .then(
             when {
                 !focused || !ring -> Modifier

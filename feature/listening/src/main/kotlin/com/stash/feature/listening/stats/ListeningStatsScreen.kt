@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.stash.core.data.db.dao.TopAlbumRow
 import com.stash.core.data.db.dao.TopTrackRow
 import com.stash.core.data.genre.GenreShare
@@ -71,6 +72,7 @@ import com.stash.core.data.listening.ListeningStatsCalculator.Granularity
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvFocusRingOf
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.listening.ListeningLabels
 import com.stash.feature.listening.R
@@ -545,9 +547,10 @@ private fun StatsTitleText(text: String, modifier: Modifier = Modifier) {
 /** A small filled "Play" pill. */
 @Composable
 internal fun PlayPill(onClick: () -> Unit, label: String = "Play") {
-    Surface(onClick = onClick, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primary) {
+    val source = remember { MutableInteractionSource() }
+    Surface(onClick = onClick, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primary, interactionSource = source) {
         Row(
-            modifier = Modifier.padding(start = 8.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+            modifier = Modifier.tvFocusRingOf(source, RoundedCornerShape(16.dp)).padding(start = 8.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
@@ -671,7 +674,7 @@ private fun PastRecapsRow(
                 shape = MaterialTheme.shapes.medium,
                 color = colors.glassBackground,
                 border = androidx.compose.foundation.BorderStroke(1.dp, colors.glassBorder),
-                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = describe(name, line) },
+                modifier = Modifier.tvFocusRing(MaterialTheme.shapes.medium).semantics(mergeDescendants = true) { contentDescription = describe(name, line) },
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)

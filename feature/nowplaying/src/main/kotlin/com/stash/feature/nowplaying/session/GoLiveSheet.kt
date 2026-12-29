@@ -197,9 +197,9 @@ private fun GoLiveSheet(form: GoLiveViewModel.Step.Form, onSubmit: (name: String
                     Modifier
                         .width(110.dp)
                         .height(52.dp)
+                        .tvFocusRing(CircleShape)
                         .clip(CircleShape)
                         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), CircleShape)
-                        .tvFocusRing(CircleShape)
                         .clickable(role = Role.Button, onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -79,10 +79,10 @@ internal fun CrowdBand(
     Row(
         modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)
-            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClickLabel = stringResource(R.string.room_everyone), onClick = onShowEveryone)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .semantics(mergeDescendants = true) { contentDescription = names },

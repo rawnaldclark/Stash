@@ -267,10 +267,10 @@ private fun StationBody(
         Row(
             Modifier
                 .fillMaxWidth()
+                .tvFocusRing(shape)
                 .clip(shape)
                 .background(ext.glassBackground)
                 .border(1.dp, ext.glassBorder, shape)
-                .tvFocusRing(shape)
                 .clickable(enabled = !busy, role = Role.Button, onClick = onEditVibe)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -310,9 +310,9 @@ private fun StationBody(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = MinTouch)
+                .tvFocusRing(CircleShape)
                 .clip(CircleShape)
                 .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f), CircleShape)
-                .tvFocusRing(CircleShape)
                 .clickable(enabled = !busy, role = Role.Button, onClick = onDelete),
             contentAlignment = Alignment.Center,
         ) {

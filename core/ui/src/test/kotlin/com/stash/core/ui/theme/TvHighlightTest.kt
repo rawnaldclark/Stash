@@ -7,9 +7,12 @@ import android.graphics.Canvas
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,10 +48,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.width
 import androidx.compose.ui.unit.height
+import androidx.compose.foundation.layout.height as heightOf
+import com.stash.core.ui.components.motion.pressScale
 import com.stash.core.ui.components.tvChipRing
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
@@ -161,6 +168,55 @@ class TvHighlightTest {
             }
         }
         assertEquals(Color.Red.toArgb(), pixel("row") { b -> b.width.value + TvRingRoom.value - 1.5f to b.height.value / 2 })
+    }
+
+    @Test
+    fun `nothing of a chosen one's fill or border is left along its ring`() {
+        val shape = RoundedCornerShape(8.dp)
+        showOn(tv = true) {
+            Box(Modifier.background(Color.Black).padding(10.dp)) {
+                Box(
+                    Modifier.testTag("row").tvFocusRing(shape).clip(shape).background(Color.Blue).border(1.5.dp, Color.Blue, shape)
+                        .size(120.dp, 40.dp).clickable { },
+                )
+            }
+        }
+        // The corner, from outside it to where the ring ends: red on black, with no blue in it.
+        for (x in -4..5) for (y in -4..5) {
+            val at = pixel("row") { x / 2f to y / 2f }
+            assertEquals("at $x, $y: ${Integer.toHexString(at)}", 0, at and 0xFF)
+        }
+        assertEquals(Color.Red.toArgb(), edge("row", inside = 1.5f))
+        assertEquals(Color.Blue.toArgb(), edge("row", inside = 8f))
+    }
+
+    @Test
+    fun `a Material card with its own click has the ring in its shape`() {
+        showOn(tv = true) {
+            Surface(onClick = { }, shape = RoundedCornerShape(16.dp), color = Color.Gray, modifier = Modifier.testTag("row").tvFocusRing(RoundedCornerShape(16.dp))) {
+                Box(Modifier.size(200.dp, 90.dp))
+            }
+        }
+        assertEquals(Color.Red.toArgb(), edge("row", inside = 1.5f))
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    fun `the mini player's wide bar keeps inside its margins as it grows, ring and all`() {
+        val source = MutableInteractionSource()
+        showOn(tv = true) {
+            Box(Modifier.fillMaxWidth().background(Color.Black).padding(8.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().pressScale(source, ringOnIt = RoundedCornerShape(12.dp)).testTag("row").heightOf(60.dp).background(Color.Gray)
+                        .clickable(interactionSource = source, indication = null) { },
+                )
+            }
+        }
+        rule.waitForIdle()
+        val bar = rule.onNodeWithTag("row").getBoundsInRoot()
+        assertTrue("$bar", bar.left.value in 3.5f..7.5f && bar.right.value in 952.5f..956.5f)
+        assertEquals(Color.Red.toArgb(), edge("row", inside = 1.5f))
+        assertEquals(Color.Red.toArgb(), pixel("row") { b -> b.width.value - 1.5f to b.height.value / 2 })
     }
 
     @Test

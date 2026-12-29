@@ -242,8 +242,10 @@ fun MiniPlayer(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(contentLayer)
-                    // end 4 + the next slot's 6dp of spare width = the web's 10dp to the icon.
-                    .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    // end 4 + the next slot's 6dp of spare width = the web's 10dp to the icon. 6 over and under: the
+                    // controls' 48dp slots fit whole (they were squeezed to 44, and a TV's ring round them to an oval).
+                    // The 44dp cover stands in the middle of that, 8dp in, as before.
+                    .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {

@@ -120,6 +120,7 @@ private fun ModeTile(
     // stays above 4.5:1 (it is what you read before choosing).
     Box(
         modifier = modifier
+            .tvFocusRing(shape)
             .clip(shape)
             .background(ink.copy(alpha = if (selected) 0.08f else 0.04f))
             .border(
@@ -127,7 +128,6 @@ private fun ModeTile(
                 color = if (selected) ink else ink.copy(alpha = 0.07f),
                 shape = shape,
             )
-            .tvFocusRing(shape)
             .clickable(role = Role.RadioButton, onClick = onClick)
             .semantics { this.selected = selected },
     ) {

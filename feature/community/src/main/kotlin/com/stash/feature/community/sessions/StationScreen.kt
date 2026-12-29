@@ -245,9 +245,9 @@ private fun StationPage(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = MinTouch)
+                .tvFocusRing(CircleShape)
                 .clip(CircleShape)
                 .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (station.following) 0.14f else 0.22f), CircleShape)
-                .tvFocusRing(CircleShape)
                 .clickable(role = Role.Button, onClick = if (station.mine) onYourStation else onFollow),
             contentAlignment = Alignment.Center,
         ) {

@@ -104,10 +104,10 @@ fun StreamingModeChip(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .semantics(mergeDescendants = true) { contentDescription = description }
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(fillColor, CircleShape)
             .border(1.dp, hairline, CircleShape)
-            .tvFocusRing(CircleShape)
             .clickable(onClickLabel = change, role = Role.Button, onClick = onClick)
             // The mark is 24 dp: this padding makes Online a 40 dp circle (48 over a cover) and sets
             // Offline's start edge; the word brings its own gap and end padding.

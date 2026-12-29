@@ -1,5 +1,6 @@
 package com.stash.feature.search
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.stash.core.ui.components.tvFocusRing
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.stash.core.common.ArtUrlUpgrader
+import com.stash.core.ui.components.tvFocusRingOf
 import com.stash.data.ytmusic.model.SocialLink
 import java.util.Locale
 
@@ -302,8 +304,10 @@ fun ArtistHero(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (support != null) {
+                            val source = remember { MutableInteractionSource() }
                             Surface(
                                 onClick = { runCatching { uriHandler.openUri(support) } },
+                                interactionSource = source,
                                 shape = RoundedCornerShape(99.dp),
                                 color = gold.copy(alpha = 0.28f),
                                 border = BorderStroke(1.dp, gold.copy(alpha = 0.55f)),
@@ -311,7 +315,7 @@ fun ArtistHero(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.tvFocusRingOf(source, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Favorite,
@@ -337,14 +341,16 @@ fun ArtistHero(
                             modifier = Modifier.horizontalScroll(rememberScrollState(), reverseScrolling = true),
                         ) {
                             links.forEach { social ->
+                                val source = remember { MutableInteractionSource() }
                                 Surface(
                                     onClick = { runCatching { uriHandler.openUri(social.url) } },
+                                    interactionSource = source,
                                     shape = CircleShape,
                                     color = background.copy(alpha = 0.45f),
                                     border = BorderStroke(1.dp, ink.copy(alpha = 0.18f)),
                                     modifier = Modifier.size(LinkCoinSize),
                                 ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().tvFocusRingOf(source, CircleShape)) {
                                         val brand = socialIconFor(social.kind)
                                         if (brand != null) {
                                             Icon(

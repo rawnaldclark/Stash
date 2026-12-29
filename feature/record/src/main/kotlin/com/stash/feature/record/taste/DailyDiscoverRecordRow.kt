@@ -97,9 +97,9 @@ internal fun RecordInMixesPageRow(on: Boolean, onChange: (Boolean) -> Unit, modi
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
+            .tvFocusRing(shape)
             .clip(shape)
             .border(ButtonDefaults.outlinedButtonBorder(), shape)
-            .tvFocusRing(shape)
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

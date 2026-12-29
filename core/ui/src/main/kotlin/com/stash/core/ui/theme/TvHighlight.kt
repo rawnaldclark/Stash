@@ -13,9 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
@@ -57,6 +58,9 @@ fun TvHighlight(content: @Composable () -> Unit) {
 /** The ring's thickness, and that of the line of the opposite tone inside it. */
 internal val TvRingWidth = 3.dp
 internal val TvRingInnerWidth = 2.dp
+
+/** How far a ring on something's own edge reaches past it. */
+private val TvRingOver = 1.dp
 
 /** How far a ring round something reaches: its own thickness and a little air. */
 internal val TvRingRoom = 7.dp
@@ -121,22 +125,31 @@ internal fun DrawScope.drawTvRowRing(color: Color) =
     drawTvRing(color, corner = TvRowCorner.toPx(), beside = -TvRowInset.toPx(), above = -TvRowInset.toPx())
 
 /** The ring and the line inside it, on the edge of what's drawn or [beside] and [above] it (and below), out of its way; less than 0 is in from it. */
-internal fun DrawScope.drawTvRing(color: Color, corner: Float, beside: Float = 0f, above: Float = 0f) {
+internal fun DrawScope.drawTvRing(color: Color, corner: Float, beside: Float = 0f, above: Float = 0f): Unit =
+    drawTvRing(color, RoundRect(Rect(-beside, -above, size.width + beside, size.height + above), CornerRadius(corner)), over = 0f)
+
+/** The ring and the line inside it, in [shape]. It starts [over] outside that edge, so no line of a fill or a border shows along it. */
+internal fun DrawScope.drawTvRing(color: Color, shape: RoundRect, over: Float = TvRingOver.toPx()) {
     fun line(color: Color, inset: Float, width: Float) {
-        val edge = inset + width / 2
-        val across = size.width + (beside - edge) * 2
-        val down = size.height + (above - edge) * 2
-        if (across <= 0f || down <= 0f) return
-        drawRoundRect(
-            color,
-            topLeft = Offset(edge - beside, edge - above),
-            size = Size(across, down),
-            cornerRadius = CornerRadius((corner - edge).coerceAtLeast(0f)),
-            style = Stroke(width),
+        val by = inset + width / 2
+        if (shape.width <= by * 2 || shape.height <= by * 2) return
+        fun CornerRadius.within() = CornerRadius((x - by).coerceAtLeast(0f), (y - by).coerceAtLeast(0f))
+        val path = Path()
+        path.addRoundRect(
+            RoundRect(
+                Rect(shape.left + by, shape.top + by, shape.right - by, shape.bottom - by),
+                topLeft = shape.topLeftCornerRadius.within(),
+                topRight = shape.topRightCornerRadius.within(),
+                bottomRight = shape.bottomRightCornerRadius.within(),
+                bottomLeft = shape.bottomLeftCornerRadius.within(),
+            ),
         )
+        drawPath(path, color, style = Stroke(width))
     }
-    line(color, inset = 0f, width = TvRingWidth.toPx())
-    line(tvRingInner(color), inset = TvRingWidth.toPx(), width = TvRingInnerWidth.toPx())
+    val ring = TvRingWidth.toPx()
+    // The inner line starts under the ring, so nothing shows between the two.
+    line(tvRingInner(color), inset = ring / 2, width = ring / 2 + TvRingInnerWidth.toPx())
+    line(color, inset = -over, width = ring + over)
 }
 
 private object TvRingKey

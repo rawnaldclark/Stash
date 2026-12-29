@@ -50,6 +50,7 @@ fun SettingsSegmented(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .tvFocusRing(RoundedCornerShape(8.dp), if (active) MaterialTheme.colorScheme.onPrimary else null)
                     .clip(RoundedCornerShape(8.dp))
                     .then(
                         if (active) {
@@ -58,7 +59,6 @@ fun SettingsSegmented(
                             Modifier
                         },
                     )
-                    .tvFocusRing(RoundedCornerShape(8.dp), if (active) MaterialTheme.colorScheme.onPrimary else null)
                     .clickable(enabled = enabled) { onSelect(index) }
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,

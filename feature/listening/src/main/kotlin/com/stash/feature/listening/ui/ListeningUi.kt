@@ -46,6 +46,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.data.listening.ListeningRange
 import com.stash.core.ui.components.CrispChipRow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.listening.stats.ListeningInsights
@@ -106,7 +107,7 @@ internal fun StatsCard(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().tvFocusRing(shape),
             shape = shape,
             color = colors.glassBackground,
             border = BorderStroke(1.dp, colors.glassBorder),

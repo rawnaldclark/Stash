@@ -534,9 +534,9 @@ internal fun WhitePill(text: String, onClick: () -> Unit, modifier: Modifier = M
         modifier
             .fillMaxWidth()
             .height(56.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(if (enabled) Color.White else Color.White.copy(alpha = 0.14f))
-            .tvFocusRing(shape)
             .clickable(enabled = live, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -561,10 +561,10 @@ internal fun GlassPill(text: String, onClick: () -> Unit, modifier: Modifier = M
         modifier
             .fillMaxWidth()
             .height(height)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(if (danger) Color.Transparent else StashTheme.extendedColors.glassBackgroundHover)
             .border(1.dp, if (danger) ink.copy(alpha = 0.55f) else StashTheme.extendedColors.glassBorderBright, shape)
-            .tvFocusRing(shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -604,10 +604,10 @@ internal fun RowScope.GlassChip(text: String, icon: ImageVector, onClick: () -> 
         Modifier
             .weight(1f)
             .height(48.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(StashTheme.extendedColors.glassBackgroundHover)
             .border(1.dp, StashTheme.extendedColors.glassBorderBright, shape)
-            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,

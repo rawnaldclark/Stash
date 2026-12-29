@@ -339,10 +339,10 @@ internal fun ConnectButton(
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp)
+            .tvFocusRing(RoundedCornerShape(32.dp))
             .clip(RoundedCornerShape(32.dp))
             .background(StashTheme.extendedColors.glassBackground)
             .border(1.dp, StashTheme.extendedColors.glassBorder, RoundedCornerShape(32.dp))
-            .tvFocusRing(RoundedCornerShape(32.dp))
             .clickable(onClick = onClick, role = Role.Button)
             .padding(start = 16.dp, end = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
