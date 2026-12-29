@@ -35,6 +35,8 @@ import okio.sink
  * All-or-nothing: any segment that still fails after retries, or a remux
  * failure, fails the download and removes partials. An `.mp4` must never land
  * on disk named `.flac`.
+ *
+ * A song a Mornye extension put together itself comes here for the last step alone ([intoFlac]).
  */
 @Singleton
 class DashFlacDownloader @Inject constructor(
@@ -95,6 +97,65 @@ class DashFlacDownloader @Inject constructor(
         }
     }
 
+    /**
+     * Turns [song], an MP4 file with FLAC or ALAC in it, into a FLAC file in the same place, with the same sound: a FLAC is
+     * copied out of its MP4 as it is, and ALAC is unpacked and packed again as FLAC, which loses nothing either way.
+     *
+     * What comes out is checked by its own header against what the engine read of [song] ([sampleRateHz], [bitsPerSample],
+     * [durationMs]; null or 0 where it could not say): the same rate and depth, and no shorter. Anything else, a broken file
+     * included, throws an [IOException] and leaves no file.
+     */
+    suspend fun intoFlac(song: File, codec: String?, sampleRateHz: Int?, bitsPerSample: Int?, durationMs: Long?): Unit =
+        withContext(Dispatchers.IO) {
+            if (codec != "flac" && codec != "alac") throw IOException("not a lossless song")
+            val mp4 = File(song.parentFile, "${song.nameWithoutExtension}.kept.mp4")
+            try {
+                runCatching { mp4.delete() }
+                if (!song.renameTo(mp4)) throw IOException("the kept song could not be set aside")
+                remux(mp4, song, if (codec == "alac") buildAlacToFlacArgs(mp4, song) else buildRemuxArgs(mp4, song))
+                val made = FlacHeader.of(song) ?: throw IOException("no FLAC came out")
+                val sameSound = (sampleRateHz == null || sampleRateHz <= 0 || made.sampleRateHz == sampleRateHz) &&
+                    (bitsPerSample == null || bitsPerSample <= 0 || made.bitsPerSample == bitsPerSample)
+                if (!sameSound) throw IOException("the FLAC is ${made.bitsPerSample} bit at ${made.sampleRateHz} Hz, not what the song was")
+                // 0 samples: the header does not say (a FLAC copied out as it was sent).
+                val madeMs = made.durationMs
+                if (madeMs != null && durationMs != null && durationMs > 0 && madeMs < durationMs - SHORTER_MS) {
+                    throw IOException("the FLAC is $madeMs ms, shorter than the song's $durationMs ms")
+                }
+            } catch (e: Throwable) {
+                runCatching { song.delete() }
+                throw e
+            } finally {
+                runCatching { mp4.delete() }
+            }
+        }
+
+    /** What a FLAC file's first block (STREAMINFO) says of it; [samples] is 0 when it does not say how many there are. */
+    internal class FlacHeader(val sampleRateHz: Int, val bitsPerSample: Int, val samples: Long) {
+        val durationMs: Long? get() = if (samples > 0 && sampleRateHz > 0) samples * 1000 / sampleRateHz else null
+
+        companion object {
+            /** Null for a file that does not begin as a FLAC does. */
+            fun of(file: File): FlacHeader? = try {
+                java.io.DataInputStream(file.inputStream()).use { input ->
+                    val head = ByteArray(26)
+                    input.readFully(head)
+                    val marker = String(head, 0, 4, Charsets.ISO_8859_1) == "fLaC"
+                    if (!marker || (head[4].toInt() and 0x7f) != 0) {
+                        null
+                    } else {
+                        // After the block sizes and frame sizes: 20 bits of rate, 3 of channels, 5 of depth, 36 of samples.
+                        var bits = 0L
+                        for (i in 18..25) bits = (bits shl 8) or (head[i].toLong() and 0xff)
+                        FlacHeader((bits ushr 44).toInt(), ((bits ushr 36) and 0x1f).toInt() + 1, bits and 0xf_ffff_ffffL)
+                    }
+                }
+            } catch (e: IOException) {
+                null
+            }
+        }
+    }
+
     /** The manifest, then the init and every segment into [temp], in order. */
     private suspend fun fetchToTemp(
         client: OkHttpClient,
@@ -142,10 +203,10 @@ class DashFlacDownloader @Inject constructor(
         }
     }
 
-    private suspend fun remux(input: File, output: File) {
+    private suspend fun remux(input: File, output: File, args: List<String> = buildRemuxArgs(input, output)) {
         runCatching { output.delete() }
         try {
-            ffmpeg.runWithStderrCapture(buildRemuxArgs(input, output))
+            ffmpeg.runWithStderrCapture(args)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -245,6 +306,24 @@ class DashFlacDownloader @Inject constructor(
          * segments of 800-character URLs, longer than any song is.
          */
         const val MAX_ADDON_PLAN_CHARS = 8L * 1024 * 1024
+
+        /** How much shorter than the song a FLAC made from it may be: the two are measured differently. */
+        private const val SHORTER_MS = 1_000L
+
+        /**
+         * The first audio stream (ALAC) packed again as FLAC, at its own rate and depth. A packet that cannot be read stops
+         * it (`-xerror`): ffmpeg would otherwise leave a hole, or an end, and call it done.
+         */
+        fun buildAlacToFlacArgs(input: File, output: File): List<String> = listOf(
+            "-xerror",
+            "-y",
+            "-i", input.absolutePath,
+            "-map", "0:a:0",
+            "-c:a", "flac",
+            "-vn",
+            "-f", "flac",
+            output.absolutePath,
+        )
 
         /** Stream-copy the first audio stream (FLAC) out of the fMP4 into a native FLAC container. */
         fun buildRemuxArgs(input: File, output: File): List<String> = listOf(

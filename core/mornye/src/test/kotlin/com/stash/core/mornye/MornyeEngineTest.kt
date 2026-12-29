@@ -14,6 +14,23 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class MornyeEngineTest {
+    @Test fun `one song's details are asked for by its id, and nothing said of it is null`() = runBlocking<Unit> {
+        val backend = FakeMornyeBackend().apply {
+            replies["details"] = { args ->
+                if (args["id"]!!.jsonPrimitive.content == "gone") """{"track":null}"""
+                else """{"track":{"id":"B1","name":"Yellow","artists":"Coldplay","duration_ms":266000,"isrc":"GBAYE0000267"}}"""
+            }
+        }
+        val engine = MornyeEngine(backend, File("/store"), File("/ready"), { "ab".repeat(32) }, "1")
+        val song = engine.details("amazon", "B1")!!
+        assertThat(song.durationMs).isEqualTo(266_000)
+        assertThat(song.isrc).isEqualTo("GBAYE0000267")
+        val asked = backend.callsTo("details").single()
+        assertThat(asked["key"]!!.jsonPrimitive.content).isEqualTo("amazon")
+        assertThat(asked["id"]!!.jsonPrimitive.content).isEqualTo("B1")
+        assertThat(engine.details("amazon", "gone")).isNull()
+    }
+
     private val root = File("/data/no_backup/mornye")
     private val hexKey = "ab".repeat(32)
 

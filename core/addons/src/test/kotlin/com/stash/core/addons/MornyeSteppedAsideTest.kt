@@ -38,6 +38,10 @@ class MornyeSteppedAsideTest {
         val calls = CopyOnWriteArrayList<String>()
         override fun call(method: String, argsJson: String): String {
             calls += method
+            if (method == "details") {
+                Thread.sleep(searchMs)
+                return if ("gone" in argsJson) """{"track":null}""" else """{"track":{"id":"B1","name":"Yellow","artists":"Coldplay","duration_ms":266000}}"""
+            }
             if (method == "search") {
                 Thread.sleep(searchMs)
                 return """{"tracks":[]}"""
@@ -77,6 +81,22 @@ class MornyeSteppedAsideTest {
         val tookMs = (System.nanoTime() - started) / 1_000_000
         assertThat(thrown).isInstanceOf(com.stash.core.mornye.MornyeException::class.java)
         assertThat(tookMs).isLessThan(1_500)
+    }
+
+    @Test fun `one song's details come back as a track, and nothing said of it as none`() = runBlocking<Unit> {
+        val transport = transport(SlowBackend(0))
+        val said = transport.details(addon(), "B1", 5_000)!!
+        assertThat(said.durationMs).isEqualTo(266_000)
+        assertThat(said.title).isEqualTo("Yellow")
+        assertThat(transport.details(addon(), "gone", 5_000)).isNull()
+    }
+
+    @Test fun `details that take too long step aside, and so does what is asked meanwhile`() = runBlocking<Unit> {
+        val transport = transport(SlowBackend(searchMs = 1_500))
+        assertThat(runCatching { transport.details(addon(), "B1", 100) }.exceptionOrNull()).isInstanceOf(SteppedAsideException::class.java)
+        val startedAt = System.nanoTime()
+        assertThat(runCatching { transport.details(addon(), "B2", 5_000) }.exceptionOrNull()).isInstanceOf(SteppedAsideException::class.java)
+        assertThat((System.nanoTime() - startedAt) / 1_000_000).isLessThan(500)
     }
 
     @Test fun `no time left, or too little to start a download, is stepped aside`() = runBlocking<Unit> {

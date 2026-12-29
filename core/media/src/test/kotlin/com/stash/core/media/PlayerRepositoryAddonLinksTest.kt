@@ -237,6 +237,25 @@ class PlayerRepositoryAddonLinksTest {
         coVerify(exactly = 0) { streamResolver.resolve(any(), any(), any(), any()) }
     }
 
+    @Test
+    fun `when a Mornye extension comes back, the songs YouTube stood in for meanwhile are looked up again, but the one playing`() = runTest {
+        slots += listOf(urlSlot(1L, "youtube"), radioSlot(second))
+        listOf(1L, 2L).forEach { cache.put(it, link("youtube")) }
+        cache.put(3L, link("qbdlx"))
+        val on = MutableStateFlow(emptyList<com.stash.core.addons.InstalledAddon>())
+        val watching = launch { repo.resolveAgainWhenAnAddonLeaves(on) }
+        settle(rounds = 5)
+        assertThat(cache.get(2L)).isNotNull()
+
+        on.value = listOf(addon("mornye.tidal").copy(dialect = com.stash.core.addons.AddonDialect.MORNYE))
+        settle { cache.get(2L) == null }
+        watching.cancel()
+
+        assertThat(cache.get(1L)).isNotNull()
+        assertThat(cache.get(2L)).isNull()
+        assertThat(cache.get(3L)).isNotNull()
+    }
+
     // ------------------------------------------------------------------------------------- an add-on is set aside
 
     @Test
