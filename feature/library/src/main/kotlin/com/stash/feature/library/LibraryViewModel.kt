@@ -2,8 +2,6 @@ package com.stash.feature.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.flow.catch
-import com.stash.core.data.mix.feels
 import com.stash.core.auth.TokenManager
 import com.stash.core.auth.model.AuthState
 import com.stash.core.common.primaryArtist
@@ -124,8 +122,6 @@ class LibraryViewModel @Inject constructor(
     private val radioStarter: com.stash.core.media.RadioStarter? = null,
     /** Genres of the library's artists, for the Genre sort (null in tests that don't need it). */
     private val artistGenreRepository: ArtistGenreRepository? = null,
-    /** Which playlists are mixes made in New mix (null in tests that don't need it). */
-    private val recipes: com.stash.core.data.db.dao.StashMixRecipeDao? = null,
 ) : ViewModel() {
 
     /** The playlist mirrors with Stash on the web: deleting it asks Everywhere / Only here (spec §2.4). */
@@ -144,13 +140,6 @@ class LibraryViewModel @Inject constructor(
     val followedPlaylistIds: StateFlow<Set<Long>> = sharedMixRepository.observeActiveFollowedIds()
         .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
-    /** The mixes the listener made in New mix, by playlist, with their feels: the grid shows each as its record. */
-    val ownMixes: StateFlow<Map<Long, List<String>>> = (recipes?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()))
-        .map { all -> all.filter { !it.isBuiltin }.mapNotNull { r -> r.playlistId?.let { it to r.feels() } }.toMap() }
-        .catch { emit(emptyMap()) }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     fun unfollowPlaylist(playlist: Playlist) {
         viewModelScope.launch {

@@ -181,6 +181,37 @@ class MornyePlaysTest {
         waitFor("the hung songs are let go in the end") { released(backend).containsAll(listOf("job1", "job3")) }
     }
 
+    /** As [slowBackend], but every look at a song finds more of it, by [more] ("written" or "percent"). */
+    private fun movingBackend(more: String) = slowBackend(java.util.concurrent.atomic.AtomicBoolean(false)).apply {
+        val looks = java.util.concurrent.atomic.AtomicInteger()
+        val told = { args: kotlinx.serialization.json.JsonObject ->
+            val token = args["token"]!!.jsonPrimitive.content
+            """{"token":"$token","key":"tidal","id":"t1","playable":false,"finished":false,"done":false,"$more":${looks.incrementAndGet()}}"""
+        }
+        replies["status"] = told
+        replies["awaitReady"] = told
+    }
+
+    @Test fun `a song that is only slow is no failure, whether or not it may go on, and one that stands still is`() = runBlocking<Unit> {
+        // In bytes, or in pieces (Tidal's extension says only how far along it is).
+        for (more in listOf("written", "percent")) {
+            val backend = movingBackend(more)
+            assertThat(runCatching { plays(backend).prepare("tidal", "t1", null, 60) }.exceptionOrNull()).isInstanceOf(MornyeNotReadyYet::class.java)
+            assertThat(released(backend)).hasSize(1)
+        }
+
+        // The next song of an album while the one before it is still coming in: let go, and no failure either.
+        val backend = movingBackend("percent")
+        val plays = unhurried(backend)
+        assertThat(runCatching { plays.prepare("tidal", "t1", null, 60) }.exceptionOrNull()).isInstanceOf(MornyeNotReadyYet::class.java)
+        assertThat(released(backend)).isEmpty()
+        assertThat(runCatching { plays.prepare("tidal", "t2", null, 60) }.exceptionOrNull()).isInstanceOf(MornyeNotReadyYet::class.java)
+        assertThat(released(backend)).hasSize(1)
+
+        val still = slowBackend(java.util.concurrent.atomic.AtomicBoolean(false))
+        assertThat(runCatching { plays(still).prepare("tidal", "t1", null, 60) }.exceptionOrNull()).isInstanceOf(MornyeException::class.java)
+    }
+
     @Test fun `on mobile data a song not ready in time is let go`() = runBlocking<Unit> {
         val backend = slowBackend(java.util.concurrent.atomic.AtomicBoolean(false))
         assertThat(runCatching { plays(backend).prepare("apple", "t1", null, 60) }.exceptionOrNull()).isInstanceOf(MornyeException::class.java)

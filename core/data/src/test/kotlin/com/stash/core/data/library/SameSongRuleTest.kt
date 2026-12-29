@@ -35,10 +35,7 @@ class SameSongRuleTest {
         dao = db.trackDao()
     }
 
-    @After fun tearDown() {
-        FirstNames.keep(emptyMap())
-        db.close()
-    }
+    @After fun tearDown() = db.close()
 
     /** A row as every writer now stores it: canonical words by the one loose rule. */
     private suspend fun row(
@@ -271,29 +268,5 @@ class SameSongRuleTest {
         copyRow("Song", 200_000L, youtubeId = "video000001", file = "/m/wrong.flac", flagged = true)
         assertNull("by words", copyOf("Song", 200_000L))
         assertNull("by the same video", copyOf("Song", 200_000L, youtubeId = "video000001"))
-    }
-
-    // ── A song the listener renamed (Edit details) ──
-
-    @Test fun `a renamed song is still found by the title it came with, and only by that`() = runTest {
-        val id = copyRow("Until Morning", 200_000L, file = "/m/studio.flac")
-        dao.setSongDetails(id, "Porch song", "Grandpa", "", "", null)
-        assertNull("the fault this guards against", copyOf("Until Morning", 200_000L))
-
-        FirstNames.keep(mapOf(id to SongEdit("Until Morning", "A & B", "", "")))
-        assertEquals(id, copyOf("Until Morning (Official Audio)", 200_000L))
-        assertEquals(id, find("Until Morning"))
-        assertNull("another version stays another", copyOf("Until Morning (Live)", 200_000L))
-        assertNull(find("Porch song"))
-    }
-
-    @Test fun `a renamed song is the duplicate of a second copy under its old name`() = runTest {
-        val mine = copyRow("Until Morning", 200_000L, file = "/m/a.flac")
-        val other = copyRow("Until Morning", 200_000L)
-        dao.setSongDetails(mine, "Porch song", "Grandpa", "", "", null)
-        FirstNames.keep(mapOf(mine to SongEdit("Until Morning", "A & B", "", "")))
-        val rows = listOf(mine, other).map { dao.getById(it)!! }
-        assertEquals(true, com.stash.core.data.library.duplicates.DuplicateRules.sameSong(rows[0], rows[1]))
-        assertEquals("the copy on the phone", mine, dao.libraryCopiesOf(listOf(rows[1])).values.single().id)
     }
 }

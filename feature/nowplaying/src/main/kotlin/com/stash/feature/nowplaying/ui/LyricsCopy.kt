@@ -48,13 +48,6 @@ internal fun lyricsRows(body: LyricsBody): List<String> = when (body) {
     else -> emptyList()
 }
 
-/** Which of [lyricsRows] is being sung at [positionMs]; the first in lyrics without times. */
-internal fun lyricsRowAt(body: LyricsBody, positionMs: Long): Int = when (body) {
-    is LyricsBody.Lines -> currentLineIndex(body.lines, positionMs)
-    is LyricsBody.Words -> ttmlRowAt(body.lyrics, positionMs)
-    else -> 0
-}
-
 /** A continuous run of selected rows, [start]..[end] inclusive. */
 internal data class LineRange(val start: Int, val end: Int) {
     operator fun contains(index: Int): Boolean = index in start..end

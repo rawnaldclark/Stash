@@ -25,7 +25,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.stash.core.ui.components.record.MixPicture
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.feature.home.R
 
@@ -92,7 +91,6 @@ fun MixBrowseScreen(
                         onClick = { onOpenMix(m.id) },
                         size = MixGridCardSize,
                         favorite = m.pinnedToHomeAt != null,
-                        picture = m.feels?.let { feels -> { size -> MixPicture(m.covers, feels, size) } },
                     )
                 }
             }

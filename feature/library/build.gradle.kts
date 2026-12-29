@@ -45,9 +45,4 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.room.runtime)
-    // Stash Bot's and New mix's pages and Edit details' sheet are composed on Robolectric, as :feature:home's rows are. The Compose BOM is only on the main
-    // classpath, so it is applied again here.
-    testImplementation(platform(libs.compose.bom))
-    testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("androidx.compose.ui:ui-test-manifest")
 }

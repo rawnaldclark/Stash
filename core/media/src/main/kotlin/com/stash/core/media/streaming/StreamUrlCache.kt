@@ -199,6 +199,15 @@ class StreamUrlCache @Inject constructor(
         gone
     }
 
+    /**
+     * Drops every link of a source that only ever stands in for a lossless one (YouTube, JioSaavn), but [playing]'s: a source
+     * that could have the songs in lossless is here again (a Mornye extension that passed its page), so their next play asks.
+     */
+    fun forgetStandIns(playing: Long?) = synchronized(lock) {
+        val gone = cache.entries.filter { (id, e) -> id != playing && (e.url.origin == YouTubeStreamResolver.ORIGIN || e.url.origin == JioSaavnStreamResolver.ORIGIN) }
+        gone.map { it.key }.forEach(cache::remove)
+    }
+
     fun put(trackId: Long, url: StreamUrl) {
         // Convert the server's absolute expiry into a remaining-lifetime
         // duration using the wall clock this once, then anchor it to the

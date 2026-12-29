@@ -1,5 +1,6 @@
 package com.stash.feature.library.madeforyou
 
+import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.ArtistImageDao
 import com.stash.core.data.madeforyou.Answer
@@ -67,7 +68,7 @@ class MadeForYouMenuTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     /** The page, as Home opens it for a saved playlist ([opened]), or for a new one. */
-    private fun page(opened: Boolean) = BotSession(
+    private fun page(opened: Boolean) = MadeForYouViewModel(
         made = made,
         summary = mockk<ListeningSummary> { coEvery { read(any()) } returns listening },
         supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns OpusPass.None },
@@ -81,11 +82,11 @@ class MadeForYouMenuTest {
         },
         player = mockk(relaxed = true),
         bot = StashBotPreference.Fixed(on = true),
-        scope = pageScope(), opening = if (opened) 7L else null,
+        savedState = SavedStateHandle(if (opened) mapOf("playlistId" to 7L) else emptyMap()),
         deletes = deletes,
     )
 
-    private suspend fun BotSession.until(condition: (MadeForYouUiState) -> Boolean) = withTimeout(60_000L) { state.first(condition) }
+    private suspend fun MadeForYouViewModel.until(condition: (MadeForYouUiState) -> Boolean) = withTimeout(60_000L) { state.first(condition) }
 
     @Test fun `deleting a playlist opened from Home asks first, then closes the page`() = runBlocking<Unit> {
         val page = page(opened = true)

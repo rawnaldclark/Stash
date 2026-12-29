@@ -39,10 +39,6 @@ class TrackQualityTextTest {
         assertEquals("OPUS · 160 kbps · via YT", trackQualityText(track("opus", origin = "youtube", kbps = 160)))
     }
 
-    @Test fun `the listener's own file in place of a stream says so`() {
-        assertEquals("FLAC · your own file", trackQualityText(track("flac", origin = "own")))
-    }
-
     @Test fun `a downloaded file names no service`() {
         assertEquals(
             "FLAC · 16-bit/44.1 kHz",

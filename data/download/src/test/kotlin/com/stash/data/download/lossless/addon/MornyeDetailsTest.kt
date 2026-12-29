@@ -177,4 +177,30 @@ class MornyeDetailsTest {
         assertThat(kept.remoteId).isEqualTo("9")
         assertThat(kept.losslessMissAt).isNull()
     }
+
+    private suspend fun noteOf(pass: AddonRefs.Pass, request: StreamRequest): LosslessBusyNote =
+        LosslessBusyNote().also { note -> withContext(note) { refs.stream(amazon, yellow, pass, request) } }
+
+    @Test fun `an extension that gives no answer about a song leaves what plays instead for that play only`() = runBlocking<Unit> {
+        val lossless = StreamRequest(Tier.HIRES, Tier.LOSSLESS)
+        transport.rows = listOf(said("9", 266_000))
+        transport.streaming = { throw MornyeException(MornyeTrouble.Failed("the song took too long to download")) }
+        // Failed, and after a few of those paused: asked for nothing, and still no answer about the song.
+        repeat(8) {
+            val note = noteOf(AddonRefs.Pass.LOSSLESS, lossless)
+            assertThat(note.heard).isTrue()
+            // Longer than a song: what plays now is not swapped for another wait in the middle of it.
+            assertThat(note.untilMs - System.currentTimeMillis()).isGreaterThan(5 * 60_000L)
+        }
+        assertThat(noteOf(AddonRefs.Pass.LOSSY, StreamRequest(Tier.HIGH, Tier.HIGH)).heard).isFalse()
+    }
+
+    @Test fun `an extension that does not have the song leaves what plays instead as it is`() = runBlocking<Unit> {
+        transport.rows = emptyList()
+        assertThat(noteOf(AddonRefs.Pass.LOSSLESS, StreamRequest(Tier.HIRES, Tier.LOSSLESS)).heard).isFalse()
+
+        transport.rows = listOf(said("9", 266_000))
+        transport.streaming = { throw MornyeException(MornyeTrouble.Unavailable("not here")) }
+        assertThat(noteOf(AddonRefs.Pass.LOSSLESS, StreamRequest(Tier.HIRES, Tier.LOSSLESS)).heard).isFalse()
+    }
 }

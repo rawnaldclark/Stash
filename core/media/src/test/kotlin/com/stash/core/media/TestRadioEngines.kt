@@ -1,7 +1,5 @@
 package com.stash.core.media
 
-import com.stash.core.data.library.RenamedSongs
-import com.stash.core.data.prefs.RadioEnginePreference
 import com.stash.core.data.radio.LastFmRadioEngine
 import com.stash.core.data.radio.RadioEngines
 import com.stash.core.data.radio.RadioStationGenerator
@@ -15,5 +13,5 @@ import com.stash.core.data.radio.RadioStationGenerator
  * assert on `start`/`nextBatch` of the same mock, and the real adapter in between
  * is the same code production runs.
  */
-internal fun radioEngines(generator: RadioStationGenerator, renamed: RenamedSongs? = null): RadioEngines =
-    RadioEngines(setOf(LastFmRadioEngine(generator)), RadioEnginePreference.Stash, renamed)
+internal fun radioEngines(generator: RadioStationGenerator): RadioEngines =
+    RadioEngines.single(LastFmRadioEngine(generator))

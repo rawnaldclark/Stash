@@ -1,5 +1,6 @@
 package com.stash.feature.library.madeforyou
 
+import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.ArtistImageDao
 import com.stash.core.data.madeforyou.Answer
@@ -57,7 +58,7 @@ class MadeForYouNoLimitTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun page(pass: OpusPass) = BotSession(
+    private fun page(pass: OpusPass) = MadeForYouViewModel(
         made = made,
         summary = mockk<ListeningSummary> { coEvery { read(any()) } returns listening },
         supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns pass },
@@ -70,11 +71,11 @@ class MadeForYouNoLimitTest {
         },
         player = mockk(relaxed = true),
         bot = StashBotPreference.Fixed(on = true),
-        scope = pageScope(),
+        savedState = SavedStateHandle(),
     )
 
     /** Makes [times] playlists one after another, going back to the ask after each. */
-    private suspend fun BotSession.makes(times: Int) = repeat(times) {
+    private suspend fun MadeForYouViewModel.makes(times: Int) = repeat(times) {
         make(surprise = true)
         val s = withTimeout(60_000L) { state.first { it.saved } }
         assertThat(s.stage).isEqualTo(Stage.Building)

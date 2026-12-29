@@ -3,7 +3,6 @@ package com.stash.data.download.files
 import android.util.Log
 import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.data.db.dao.TrackDao
-import com.stash.core.data.library.SongEdits
 import com.stash.core.data.mapper.toDomain
 import com.stash.core.model.Track
 import com.stash.core.model.YouTubeVideoId
@@ -38,7 +37,6 @@ class DownloadedArtRecorder @Inject constructor(
     private val scaler: EmbedArtScaler,
     private val trackDao: TrackDao,
     private val albumArtCache: AlbumArtCache,
-    private val songEdits: SongEdits? = null,
 ) {
     /**
      * Keeps [art], the cover file a download embedded, and returns the kept copy's path; null when
@@ -59,14 +57,11 @@ class DownloadedArtRecorder @Inject constructor(
         }
     }
 
-    /**
-     * Records [path] (a [keep] result) as song [trackId]'s cover file. False when there was nothing to record, it failed, or
-     * the listener chose the song's cover: that one stays.
-     */
+    /** Records [path] (a [keep] result) as song [trackId]'s cover file. False when there was nothing to record or it failed. */
     suspend fun record(trackId: Long, path: String?): Boolean {
         if (path == null || trackId <= 0) return false
         return try {
-            songEdits?.of(trackId)?.cover == null && trackDao.setAlbumArtPath(trackId, path) > 0
+            trackDao.setAlbumArtPath(trackId, path) > 0
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

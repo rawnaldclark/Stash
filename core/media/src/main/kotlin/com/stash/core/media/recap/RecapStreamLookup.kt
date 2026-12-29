@@ -1,7 +1,6 @@
 package com.stash.core.media.recap
 
 import com.stash.core.data.db.entity.TrackEntity
-import com.stash.core.data.library.SongEdits
 import com.stash.core.data.mapper.toEntity
 import com.stash.core.media.streaming.AddonStreamRung
 import com.stash.core.media.streaming.JioSaavnStreamResolver
@@ -42,9 +41,9 @@ class RecapStreamLookup internal constructor(
     private val youTubeFastLane: suspend (TrackEntity) -> StreamUrl?,
 ) {
     @Inject
-    constructor(streamUrlCache: StreamUrlCache, youTubeStreamResolver: YouTubeStreamResolver, songEdits: SongEdits? = null) : this(
+    constructor(streamUrlCache: StreamUrlCache, youTubeStreamResolver: YouTubeStreamResolver) : this(
         cached = streamUrlCache::get,
-        youTubeFastLane = { entity -> youTubeStreamResolver.resolve(songEdits?.asItCame(entity) ?: entity, allowYtDlp = false) },
+        youTubeFastLane = { entity -> youTubeStreamResolver.resolve(entity, allowYtDlp = false) },
     )
 
     /** A playable URL for [track], or null (the card stays quiet). */

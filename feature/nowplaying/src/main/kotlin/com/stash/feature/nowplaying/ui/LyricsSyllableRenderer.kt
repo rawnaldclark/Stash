@@ -3,7 +3,6 @@
 package com.stash.feature.nowplaying.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -107,14 +106,12 @@ internal fun LyricsSyllableRenderer(
     playbackSpeed: Float = 1f,
     /** Selecting lines to copy; null where copying isn't offered. */
     selection: LyricsSelection? = null,
-    /** The lines' translations, by the line; drawn under each that has one. */
-    translated: Map<String, String> = emptyMap(),
 ) {
     val items = remember(lyrics) { buildItems(lyrics) }
     val clock = rememberSmoothPositionMs(currentPositionMs, isPlaying, playbackSpeed)
     val activeIndex = remember(items) { derivedStateOf { activeItemIndex(items, clock.value) } }
     val listState = rememberLazyListState()
-    FollowLiveLine(listState, activeIndex, items.size, paused = selection?.active == true, grown = translated.size)
+    FollowLiveLine(listState, activeIndex, items.size, paused = selection?.active == true)
 
     val measurer = rememberTextMeasurer(cacheSize = 256)
     val ctx = remember(measurer, clock, look) {
@@ -148,7 +145,6 @@ internal fun LyricsSyllableRenderer(
                     ctx = ctx,
                     onTap = { onLineTap(item.startMs) },
                     selection = selection,
-                    translation = translated.translationOf(item.line.copyText()),
                 )
                 is LyricsItem.Interlude -> InterludeItem(item, ctx)
             }
@@ -196,16 +192,10 @@ private fun buildItems(lyrics: TtmlLyrics): List<LyricsItem> {
 /** The rows of word-synced lyrics for copying: one text per list item, in order (an interlude is a blank). */
 internal fun ttmlRows(lyrics: TtmlLyrics): List<String> = buildItems(lyrics).map { item ->
     when (item) {
-        is LyricsItem.Line -> item.line.copyText()
+        is LyricsItem.Line -> item.line.lead.text.trim().ifBlank { item.line.background.firstOrNull()?.text.orEmpty().trim() }
         is LyricsItem.Interlude -> ""
     }
 }
-
-/** The row of [ttmlRows] the view keeps at its reading height at [pos]. */
-internal fun ttmlRowAt(lyrics: TtmlLyrics, pos: Long): Int = activeItemIndex(buildItems(lyrics), pos)
-
-/** A line as one text: what it says, or its adlib where that is all it has. */
-private fun TtmlLine.copyText(): String = lead.text.trim().ifBlank { background.firstOrNull()?.text.orEmpty().trim() }
 
 /** Auto-scroll target: first item running now (if several overlap), else the latest that started. */
 private fun activeItemIndex(items: List<LyricsItem>, pos: Long): Int {
@@ -245,7 +235,6 @@ private fun LineItem(
     ctx: LyricsCtx,
     onTap: () -> Unit,
     selection: LyricsSelection? = null,
-    translation: String? = null,
 ) {
     val clock = ctx.clock
     val state by remember(item) { derivedStateOf { phaseOf(clock.value, item.startMs, item.endMs) } }
@@ -273,7 +262,7 @@ private fun LineItem(
     val blur by animateFloatAsState(if (selecting) 0f else blurTarget, tween(BLUR_FADE_MS), label = "line-blur")
 
     val line = item.line
-    val description = remember(line, translation) { if (translation == null) line.lead.text else "${line.lead.text}\n$translation" }
+    val description = remember(line) { line.lead.text }
     // Direction comes from the line's own text, not the phone's locale.
     val lineDirection = remember(line) {
         val firstStrong = line.lead.text.firstOrNull { Character.isLetter(it) }
@@ -300,24 +289,6 @@ private fun LineItem(
                     adlib, ctx, ctx.bgStyle,
                     if (selected) ink else ctx.bgBright, if (selected) ink else ctx.bgDim,
                     line.oppositeAligned, Modifier.padding(top = 4.dp),
-                )
-            }
-            if (translation != null) {
-                // No sweep: it is lit once its line is reached, as a line-synced line is.
-                val color by animateColorAsState(
-                    if (selected) ink else if (state == PHASE_ACTIVE || state == PHASE_SUNG) ctx.bright else ctx.dim,
-                    tween(LINE_STATE_MS), label = "translation-ink",
-                )
-                val opposite = line.oppositeAligned
-                Text(
-                    text = translation,
-                    style = remember(ctx.look, line) {
-                        val style = ctx.look.translationStyle(line.lead.text)
-                        if (!opposite) style
-                        else style.copy(textAlign = if (style.textAlign == TextAlign.Right) TextAlign.Left else TextAlign.Right)
-                    },
-                    color = color.copy(alpha = color.alpha * TRANSLATION_ALPHA),
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 )
             }
         }
@@ -368,7 +339,7 @@ private fun isEmphasis(s: TtmlSyllable): Boolean =
     s.endMs - s.startMs >= LyricsMotion.EMPHASIS_MIN_MS &&
         s.text.none { Character.isSurrogate(it) || isRtlChar(it) }
 
-internal fun isRtlChar(c: Char): Boolean {
+private fun isRtlChar(c: Char): Boolean {
     val d = Character.getDirectionality(c)
     return d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
 }

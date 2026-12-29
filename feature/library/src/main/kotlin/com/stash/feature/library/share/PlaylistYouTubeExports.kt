@@ -2,10 +2,8 @@ package com.stash.feature.library.share
 
 import android.util.Log
 import com.stash.core.common.extensions.pluralize
-import com.stash.core.data.library.FirstNames
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.youtube.ExportedYouTubePlaylists
-import com.stash.core.model.Track
 import com.stash.data.ytmusic.YouTubeExportMiss
 import com.stash.data.ytmusic.YouTubeExportMiss.Why
 import com.stash.data.ytmusic.YouTubeExportSong
@@ -73,31 +71,20 @@ class PlaylistYouTubeExports internal constructor(
         if (!begins) return
         scope.launch {
             val result = try {
-                // A song the listener renamed is looked for by the names it came with; the sheet calls it what they do.
-                val songs = musicRepository.getSongsByPlaylist(playlistId).first().map { forExport(FirstNames.asItCame(it)) to forExport(it) }
+                val songs = musicRepository.getSongsByPlaylist(playlistId).first()
+                    .map { YouTubeExportSong(it.artist, it.title, it.youtubeId, it.explicit, it.durationMs) }
                 if (songs.isEmpty()) null
                 else youTube.export(
-                    playlistName, songs.map { it.first },
+                    playlistName, songs,
                     onMade = { remember(it, playlistId) },
                     onProgress = { done, total -> progress(playlistId, done, total) },
-                ).calling(songs.toMap())
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 YouTubeMusicExportResult.Failed
             }
             runs.update { it + (playlistId to stateFor(result)) }
-        }
-    }
-
-    private fun forExport(song: Track) = YouTubeExportSong(song.artist, song.title, song.youtubeId, song.explicit, song.durationMs)
-
-    private fun YouTubeMusicExportResult.calling(names: Map<YouTubeExportSong, YouTubeExportSong>): YouTubeMusicExportResult {
-        fun List<YouTubeExportMiss>.called() = map { it.copy(song = names[it.song] ?: it.song) }
-        return when (this) {
-            is YouTubeMusicExportResult.Created -> copy(missing = missing.called())
-            is YouTubeMusicExportResult.NothingMatched -> copy(missing = missing.called())
-            YouTubeMusicExportResult.NotSignedIn, YouTubeMusicExportResult.Failed -> this
         }
     }
 

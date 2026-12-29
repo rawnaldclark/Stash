@@ -1,5 +1,6 @@
 package com.stash.feature.library.madeforyou
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
@@ -97,7 +98,7 @@ class SongsAddedByHandTest {
         main.close()
     }
 
-    private suspend fun page(): BotSession = withContext(Dispatchers.Main) {
+    private suspend fun page(): MadeForYouViewModel = withContext(Dispatchers.Main) {
         val client = mockk<MadeForYouClient> {
             coEvery { allowance() } returns Answer.Unreachable
             coEvery { playlist(capture(asked), any()) } coAnswers {
@@ -105,7 +106,7 @@ class SongsAddedByHandTest {
                 Answer.Ok(PlaylistAnswer(name = "Another name", did = "Done", songs = answer.map { WireSong(it, "Artist", fromLibrary = true) }))
             }
         }
-        BotSession(
+        MadeForYouViewModel(
             made = MadeForYou(client, library.trackDao(), library.playlistDao(), mockk(relaxed = true), music),
             // Enough listening to ask for a change; the summary itself is not looked at here.
             summary = ListeningSummary(library.listeningSummaryDao()),
@@ -115,21 +116,21 @@ class SongsAddedByHandTest {
             savedPlaylists = kept,
             player = mockk(relaxed = true),
             bot = StashBotPreference.Fixed(on = true),
-            scope = pageScope(), opening = 1L,
+            savedState = SavedStateHandle(mapOf("playlistId" to 1L)),
         )
     }
 
-    private suspend fun BotSession.until(condition: (MadeForYouUiState) -> Boolean) = withTimeout(60_000L) { state.first(condition) }
-    private suspend fun BotSession.opened() = also { it.until { s -> s.stage == Stage.Result && s.version != null && s.free } }
-    private fun BotSession.shown(): List<String> = state.value.version!!.picks.map { it.title }
-    private suspend fun BotSession.tap(what: BotSession.() -> Unit) = withContext(Dispatchers.Main) { what() }
-    private suspend fun BotSession.changed(to: List<String>) {
+    private suspend fun MadeForYouViewModel.until(condition: (MadeForYouUiState) -> Boolean) = withTimeout(60_000L) { state.first(condition) }
+    private suspend fun MadeForYouViewModel.opened() = also { it.until { s -> s.stage == Stage.Result && s.version != null && s.free } }
+    private fun MadeForYouViewModel.shown(): List<String> = state.value.version!!.picks.map { it.title }
+    private suspend fun MadeForYouViewModel.tap(what: MadeForYouViewModel.() -> Unit) = withContext(Dispatchers.Main) { what() }
+    private suspend fun MadeForYouViewModel.changed(to: List<String>) {
         answer = to
         tap { change("Another order") }
         until { !it.changing && it.making.ready && it.saved && !it.saving }
         tap { openPlaylist() }
     }
-    private suspend fun BotSession.saved() = until { it.saved && !it.saving }
+    private suspend fun MadeForYouViewModel.saved() = until { it.saved && !it.saving }
 
     private suspend fun putIn(n: Int) = music.addTrackToPlaylist(n.toLong(), 1L)
     private suspend fun inLibrary(): List<String> = library.playlistDao().getPlaylistWithTracks(1L)!!.tracks.map { it.title }

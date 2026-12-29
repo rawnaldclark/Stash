@@ -86,23 +86,6 @@ class MixGeneratorShortfallFillTest {
         assertEquals(6, result.size)
     }
 
-    /** A mix from New mix keeps its length: after the library's places come more of theirs, for the ones nothing is found for. */
-    @Test fun `a mix that keeps its length gets as many songs as it is long, at any balance`() = runTest {
-        trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
-
-        val half = generator.generate(stubRecipe(discoveryRatio = 0.5f, targetLength = 15).copy(algo = 2))
-        val mostlyNew = generator.generate(stubRecipe(discoveryRatio = 0.85f, targetLength = 40).copy(algo = 2))
-
-        assertEquals(15, half.size)
-        assertEquals("no song twice", 15, half.distinctBy { it.id }.size)
-        assertEquals(40, mostlyNew.size)
-    }
-
-    @Test fun `only new songs stays only new, also in a mix that keeps its length`() = runTest {
-        trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
-        assertTrue(generator.generate(stubRecipe(discoveryRatio = 1.0f, targetLength = 15).copy(algo = 2)).isEmpty())
-    }
-
     @Test fun `the shipped Daily Discover never reads the downloads`() = runTest {
         trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
         val daily = StashMixDefaults.ALL.single { it.name == "Daily Discover" }.copy(id = 1L)

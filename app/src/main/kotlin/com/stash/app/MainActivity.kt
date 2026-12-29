@@ -83,8 +83,6 @@ class MainActivity : AppCompatActivity() {
 
         /** [pendingDeepLink] for the update notification: open the update sheet. */
         const val DEEP_LINK_OPEN_UPDATE = "open_update"
-        /** [pendingDeepLink] prefix for Stash Bot's notification: its playlist's id follows, 0 for its own screen. */
-        const val DEEP_LINK_STASH_BOT_PREFIX = "stash_bot/"
         /** [pendingDeepLink] for a download notification: open the Downloads screen. */
         const val DEEP_LINK_OPEN_DOWNLOADS = "open_downloads"
         /** [pendingDeepLink] prefix for a shared Spotify / YouTube link (text shared to Stash); the link follows. */
@@ -460,13 +458,6 @@ class MainActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(com.stash.core.data.sync.SyncNotificationManager.EXTRA_OPEN_DOWNLOADS, false)) {
             pendingDeepLink.value = DEEP_LINK_OPEN_DOWNLOADS
             intent.removeExtra(com.stash.core.data.sync.SyncNotificationManager.EXTRA_OPEN_DOWNLOADS)
-        }
-
-        // "Your playlist is ready": it, with Stash Bot (0: Stash Bot itself, which says what went wrong).
-        val botPlaylist = intent.getLongExtra(com.stash.core.data.sync.SyncNotificationManager.EXTRA_OPEN_BOT_PLAYLIST, -1)
-        if (botPlaylist >= 0) {
-            pendingDeepLink.value = DEEP_LINK_STASH_BOT_PREFIX + botPlaylist
-            intent.removeExtra(com.stash.core.data.sync.SyncNotificationManager.EXTRA_OPEN_BOT_PLAYLIST)
         }
     }
 

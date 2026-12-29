@@ -196,7 +196,10 @@ class AddonRefs @Inject constructor(
         val hit = when (val f = find(addon, query, pass, paced, bySearch)) {
             is Found.Hit -> f
             Found.Miss -> return Streamed.Miss
-            Found.Unavailable -> return Streamed.Unavailable
+            Found.Unavailable -> {
+                noteUnanswered(addon, pass)
+                return Streamed.Unavailable
+            }
         }
         val ref = hit.ref
         val answer = if (download && addon.offers(Resource.DOWNLOAD)) {
@@ -252,14 +255,30 @@ class AddonRefs @Inject constructor(
                         Log.i(TAG, "addon:${addon.id} stream refused (private address)")
                         Streamed.Unavailable
                     }
-                    else -> Streamed.Unavailable
+                    else -> {
+                        noteUnanswered(addon, pass)
+                        Streamed.Unavailable
+                    }
                 }
             }
         }
     }
 
+    /**
+     * A Mornye extension could not say whether it has the song (it is paused, busy, waits for its page, or failed): what plays
+     * instead of a lossless one is for this play only ([noteLosslessBusy]), or the song would stay on YouTube for as long as
+     * that link lives, though the extension answers again. The next play asks. This one does not, stalled or not: the time
+     * given is longer than most songs.
+     */
+    private suspend fun noteUnanswered(addon: InstalledAddon, pass: Pass) {
+        if (addon.dialect == AddonDialect.MORNYE && pass == Pass.LOSSLESS) noteLosslessBusy(System.currentTimeMillis() + UNANSWERED_AGAIN_MS)
+    }
+
     /** A play stopped waiting for [addon]: counted against it like a timeout ([HttpAddonClient.reportTooSlow]). */
-    suspend fun tooSlow(addon: InstalledAddon) = client.reportTooSlow(addon.id)
+    suspend fun tooSlow(addon: InstalledAddon, pass: Pass) {
+        noteUnanswered(addon, pass)
+        client.reportTooSlow(addon.id)
+    }
 
     // ---------------------------------------------------------------------------------------------- refused on the wire
 
@@ -716,6 +735,9 @@ class AddonRefs @Inject constructor(
 
         /** When a song that was not ready for its play may be asked for again ([noteLosslessBusy]). */
         const val NOT_READY_AGAIN_MS = 10_000L
+
+        /** The same for a Mornye extension that gave no answer about the song ([noteUnanswered]). */
+        const val UNANSWERED_AGAIN_MS = 10 * 60_000L
 
         /** How many download misses of ISRC-only resolvers are remembered ([find]); past it the memory starts over. */
         private const val MAX_ISRC_MISSES = 4_096

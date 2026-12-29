@@ -293,10 +293,6 @@ fun StashScaffold(
                     // An add-on's link shared to Stash: Add from a link, at its preview. Nothing is added by this.
                     val link = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_ADDON_LINK_PREFIX)
                     navController.navigate(SettingsAddonAddRoute(link = link)) { launchSingleTop = true }
-                } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_STASH_BOT_PREFIX)) {
-                    val id = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_STASH_BOT_PREFIX).toLongOrNull() ?: 0
-                    // In place of Stash Bot's page if that is what is open: Back then leads where it led.
-                    navController.navigate(MadeForYouRoute(playlistId = id)) { popUpTo<MadeForYouRoute> { inclusive = true } }
                 } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_WEB_LINK_PREFIX)) {
                     val link = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_WEB_LINK_PREFIX)
                     navController.navigate(WebLinkRoute(link))
@@ -378,8 +374,6 @@ fun StashScaffold(
             navController.navigate(CommunityRoute(mine = true)) { if (onSeeAll) popUpTo<CommunityRoute> { inclusive = true } }
         },
     ) {
-    // "Edit details" in every song menu, and its sheet.
-    com.stash.feature.library.edit.EditSongHost {
     // "Save to Google Drive" in every song, album and playlist menu while Drive is connected.
     CloudSaveHost {
     // Sessions: one Go live for the Sessions screen, Your station and Now Playing, with its first-time sheet over
@@ -619,8 +613,7 @@ fun StashScaffold(
     }
     } // SoundSheetHost
     } // GoLiveHost
-    } // CloudSaveHost
-    } // EditSongHost
+    }
     }
     }
 }

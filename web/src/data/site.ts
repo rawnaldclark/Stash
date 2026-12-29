@@ -51,9 +51,10 @@ export const LINKS = {
   /** rawn (owner) gets Ko-fi, Sponsors and his PayPal; Evo (co-developer) gets his PayPal. */
   paypalRawn: 'https://www.paypal.me/rawnaldclark',
   paypalEvo: 'https://www.paypal.com/paypalme/Paraliyzedevo',
+  sponsorsEvo: 'https://github.com/sponsors/Paraliyzedevo',
   githubRawn: 'https://github.com/rawnaldclark',
   githubEvo: 'https://github.com/ParaliyzedEvo',
-  sponsors: 'https://github.com/sponsors/rawnaldclark',
+  sponsorsRawn: 'https://github.com/sponsors/rawnaldclark',
   /** rawn's Stripe Payment Link in INR with UPI on, for supporters in India whose cards get declined. */
   upi: 'https://buy.stripe.com/bJe4gz5uP8GP7z454D1gs00',
   weblate: 'https://weblate.paraliyzed.net/projects/stash-music-app/',

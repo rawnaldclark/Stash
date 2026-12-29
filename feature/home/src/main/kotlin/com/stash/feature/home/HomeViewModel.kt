@@ -11,14 +11,12 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
-import com.stash.core.data.db.PlaylistCoverFiles
 import com.stash.core.data.db.dao.DiscoveryQueueDao
 import com.stash.core.data.db.dao.StashMixRecipeDao
 import com.stash.core.data.discovery.GenreCatalog
 import com.stash.core.data.discovery.HomeDiscoveryRepository
 import com.stash.core.data.home.HomeShownSongs
 import com.stash.core.data.mix.MixBuildState
-import com.stash.core.data.mix.feels
 import com.stash.core.data.mix.mixBuildState
 import com.stash.core.data.prefs.DownloadNetworkPreference
 import com.stash.core.data.prefs.StreamingPreference
@@ -282,7 +280,6 @@ class HomeViewModel @Inject constructor(
         val builtinIds = builtinIdList.toSet()
         val customRecipes = recipes.filter { !it.isBuiltin && it.playlistId != null }
         val customMixPlaylistIds = customRecipes.mapNotNull { it.playlistId }.toSet()
-        val feels = customRecipes.associate { it.playlistId to it.feels() }
 
         // Per-custom-mix build state (Building… / No tracks) — mirrors LibraryViewModel.
         val trackCounts = playlists.associate { it.id to it.trackCount }
@@ -350,8 +347,7 @@ class HomeViewModel @Inject constructor(
                         p.id in emptyMixIds -> MixBuildState.EMPTY
                         else -> MixBuildState.READY
                     }
-                    // A picture the listener chose for it stays its picture, and one with no song yet has no record.
-                    yourMixes += p.toHomeMix(state).copy(feels = feels[p.id].takeUnless { p.artUrl == null || PlaylistCoverFiles.isPicked(p.artUrl) }, covers = p.artTileUrls)
+                    yourMixes += p.toHomeMix(state)
                 }
                 null -> Unit
             }
@@ -704,8 +700,6 @@ class HomeViewModel @Inject constructor(
             val uniqueName = "${StashMixRefreshWorker.ONE_SHOT_WORK_NAME}_${recipe.id}"
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(uniqueName, ExistingWorkPolicy.REPLACE, request)
-            // A mix made offline still has its search waiting for a connection: this refresh does it.
-            WorkManager.getInstance(context).cancelUniqueWork(StashMixRefreshWorker.laterWorkName(recipe.id))
 
             // v0.9.20: fire the full discovery pipeline. queueDiscoveryForRecipe
             // inside the mix refresh worker enqueues new Last.fm candidates into
