@@ -37,7 +37,7 @@ Spotify and Google sometimes block sign-ins inside an app. You can then sign in 
 
 ## "Session expired. Reconnect to keep syncing."
 
-The service ended your sign-in, for example after you changed your password. Tap **Reconnect** and sign in with the same account. Nothing in your library is lost.
+The service ended your sign-in, for example after you changed your password. Tap **Reconnect** and sign in with the same account. Until you do, nothing new comes in from that service. Your other accounts keep syncing, and nothing in your library is lost. For Spotify and YouTube Music, the **Sync** tab tells you too.
 
 ## Switch to a different Spotify account
 

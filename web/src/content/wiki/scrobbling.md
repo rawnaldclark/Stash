@@ -39,7 +39,7 @@ With ListenBrainz connected, both show under its name in **Settings › Accounts
 1. Tap **Connect** next to Discord and read the warning.
 2. Tap **Connect anyway** and sign in. If that fails, use **Paste token instead**.
 
-Your profile then shows the song and its cover while it plays, and clears it when you pause. **Disconnect** ends it at once and deletes the sign-in from your phone.
+While a song plays, your status says **Listening to** and its name. Your profile shows the cover, the artist and the album, and that you're listening on Stash. It all clears when you pause. **Disconnect** ends it at once and deletes the sign-in from your phone.
 
 ## Is the Discord status safe?
 

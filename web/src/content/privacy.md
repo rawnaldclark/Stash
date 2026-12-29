@@ -104,11 +104,11 @@ LRCLIB, iTunes Search, paxsenix, the Spicy Lyrics proxy, Unison, AMLL TTML DB, l
 - **ListenBrainz** (`api.listenbrainz.org`): optional scrobbling, only if you connect it. While it's connected, Settings › Accounts also reads the Weekly Jams and Weekly Exploration playlists ListenBrainz made for you, and opening a ListenBrainz playlist link reads its songs.
 - **Cover Art Archive** (`coverartarchive.org`, which hands over to `archive.org`): covers of the songs in a ListenBrainz playlist you open or add, and the back cover and inside pages of the album that's playing.
 - **MusicBrainz** (`musicbrainz.org`): artist details, and finding the album that's playing, by its artist and title or the song's ISRC, so its back cover can be looked up.
-- **Discogs** (`api.discogs.com`, `i.discogs.com`): back covers and inside pages the Cover Art Archive doesn't have. It's asked by album id, and gets nothing else about you. On by default; turn off "Discogs art" in Settings › Appearance to stop it.
+- **Discogs** (`api.discogs.com`, `i.discogs.com`): only versions up to 0.9.129 ask it, for back covers and inside pages the Cover Art Archive doesn't have. They ask by album id and send nothing else about you; turning off "Discogs art" in Settings › Appearance stops it. Versions after that one don't ask Discogs.
 
 ### Discord
 
-- **Discord** (`discord.com`, `cdn.discordapp.com`): optional Rich Presence, only if you connect your account. While a song plays, Stash sends Discord its title, artist, album, a link to its cover and how far into the song you are; pausing clears it. Stash sets this status through your account's own session, which it gets from the sign-in window. If Discord needs your permission first, Settings opens Discord's permission page in your browser. Agreeing sends your browser on to a blank page at `paraliyzed.net`, with a one-time code in the address that Stash doesn't use. The README's [First-time setup](https://github.com/rawnaldclark/Stash#first-time-setup) explains exactly how it works and what that means for your account, so read it before you connect.
+- **Discord** (`discord.com`, `cdn.discordapp.com`): optional Rich Presence, only if you connect your account. While a song plays, Stash sends Discord its title, artist, album, a link to its cover and how far into the song you are, along with Stash's name, its mark and a button to stashfm.app; pausing clears it. Stash sets this status through your account's own session, which it gets from the sign-in window. If Discord needs your permission first, Settings opens Discord's permission page in your browser. Agreeing sends your browser on to a blank page at `paraliyzed.net`, with a one-time code in the address that Stash doesn't use. The README's [First-time setup](https://github.com/rawnaldclark/Stash#first-time-setup) explains exactly how it works and what that means for your account, so read it before you connect.
 
 ### Sharing, linking and Listen Together
 
@@ -239,7 +239,7 @@ Some of the requests above happen without you tapping anything. These are all of
 - Once after each app update, with a connection: album art for downloaded songs whose files don't carry their tags yet, from the hosts listed under Album art.
 - Twice a day, while you have cloud storage connected: a check of your picked folders or songs for changes, with that provider only (see [Your cloud storage](#cloud-storage)).
 
-**While a song plays and Stash is on screen**: its lyrics, from the hosts listed under Lyrics, and the back cover and inside pages of its album and the next one, from MusicBrainz, the Cover Art Archive and Discogs. Data saver holds the covers back on mobile data.
+**While a song plays and Stash is on screen**: its lyrics, from the hosts listed under Lyrics, and the back cover and inside pages of its album and the next one, from MusicBrainz and the Cover Art Archive (and, in versions up to 0.9.129, Discogs). Data saver holds the covers back on mobile data.
 
 **While Stash Mixes is on**, which is the default (turn it off with "Stash Mixes (beta)" in Settings › Library & Storage):
 

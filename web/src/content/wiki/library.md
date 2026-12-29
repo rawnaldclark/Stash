@@ -23,7 +23,7 @@ The magnifier searches inside your library. To find new music, use the **Search*
 
 ## See the newest songs first
 
-Open **Library › Songs**, tap the sliders icon and choose **Recently added**. An artist's page in your library can be sorted the same way. A playlist can't be sorted yet: it keeps the order it has on Spotify or YouTube Music, or [your own order](/wiki/playlists#change-the-order).
+Open **Library › Songs**, tap the sliders icon and choose **Recently added**. An artist's page in your library can be sorted the same way. So can the songs in a playlist: see [Sort a playlist](/wiki/playlists#sort-a-playlist).
 
 ## Why is an album missing from Albums?
 

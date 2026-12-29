@@ -17,7 +17,7 @@ There are two ways to have Stash make a playlist for you. A **mix** follows rule
 
 You can also type something like "shoegaze from the 80s" in the box at the top, and the answers fill in by themselves. **Make now** is there from the start, so you can stop whenever you like.
 
-The mix lands on Home and refreshes on its own. Hold it to refresh, edit, share or delete it.
+The mix lands on Home and refreshes on its own. Hold it to refresh, edit, share or delete it. Deleting takes only the mix: your songs, downloads and history stay.
 
 ## Where is Stash Bot?
 
