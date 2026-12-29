@@ -4,7 +4,7 @@ menu: iPhone
 description: Install Stash on your iPhone, keep it working past 7 days, and see what's in it so far.
 group: devices
 order: 4
-words: [ios, ipad, apple, app store, sideload, sideloadly, altstore, sidestore, ipa, testflight, 7 days, expired, trust, developer mode]
+words: [ios, ipad, apple, app store, sideload, sideloadly, altstore, sidestore, ipa, testflight, 7 days, expired, trust, developer mode, robot, captcha]
 related: [web-player, not-yet, support]
 ---
 
@@ -32,7 +32,11 @@ Apps installed with a free Apple ID stop after 7 days. That's Apple's rule. Inst
 
 **Not yet:** making playlists, the equalizer, radio, the sleep timer, crossfade, a Stash account, sharing and Community, CarPlay, and languages other than English.
 
-We tried search, streaming, downloads, lyrics and mixes on a real iPhone. Signing in to Spotify or YouTube Music hasn't been tested on one yet, so if it fails, please [tell us](/wiki/support#report-a-bug).
+We tried search, streaming, downloads, lyrics, mixes, and signing in to Spotify and YouTube Music on a real iPhone. Last.fm and ListenBrainz haven't been tried there with a real account yet, so if connecting one fails, please [tell us](/wiki/support#report-a-bug).
+
+## Spotify keeps asking if I'm a robot
+
+That check is Spotify's own, and it can come back a few times. Tap **Cancel**, then **Connect**, and try again. If it still won't let you in, [copy your sign-in over from a computer](/wiki/accounts#sign-in-doesnt-work). On the iPhone, the button for it is called **Paste cookie instead**.
 
 ## Does it work on an iPad?
 
