@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +106,80 @@ class MornyePlaysTest {
         assertThat(starts).hasSize(2)
         assertThat(starts[1]["quality"]!!.jsonPrimitive.content).isEqualTo("LOSSLESS")
         lease.close()
+    }
+
+    /** What `state` answers while the extension [key] is verified, or has to be again. */
+    private fun stateOf(key: String, ready: Boolean) = STATE_WITH_ONE.replace(""""key":"jio"""", """"key":"$key"""")
+        .replace(""""access":{"kind":"none","verified":true,"missing":[],"ready":true}""", """"access":{"kind":"verification","verified":$ready,"missing":[],"ready":$ready}""")
+
+    @Test fun `a kept song whose extension has to be verified again is not asked for twice, and is asked as soon as it is`() = runBlocking<Unit> {
+        // Tidal's words the engine takes for a verification; Amazon Music's it passes on as a plain failure, and so does a
+        // gateway that was asked too often (Pixel 5, 12-29: two songs skipped after 30 s of silence).
+        val words = listOf(
+            "tidal" to """"failure":"Tidal needs verification","trouble":"verify","url":null""",
+            "amazon" to """"failure":"Verification required","trouble":"failed"""",
+            "amazon" to """"failure":"Signed-session bootstrap returned HTTP 429","trouble":"failed"""",
+        )
+        for ((key, said) in words) {
+            val verified = java.util.concurrent.atomic.AtomicBoolean(true)
+            val backend = backend().apply {
+                replies["state"] = { stateOf(key, verified.get()) }
+                val start = replies["startDownload"]!!
+                replies["startDownload"] = { args -> if (verified.get()) start(args) else "{$said}" }
+            }
+            val engine = engine(backend)
+            val plays = MornyePlays(engine, scope, 60, 60, mayFinish = { false })
+            val kept = plays.prepare(key, "t1", null, 5_000)
+            waitFor("its job is let go") { released(backend).size == 1 }
+            verified.set(false)
+
+            val asked = backend.callsTo("startDownload").size
+            val lost = runCatching { plays.open(kept.handle) }.exceptionOrNull()
+            assertThat(lost).isInstanceOf(MornyeException::class.java)
+            // The extension is known to wait for its page now, so it leaves the sources.
+            assertThat(engine.installed.value.single().access.ready).isFalse()
+            // What looks for the song next hears the same at once: the extension is not asked again.
+            val again = runCatching { plays.prepare(key, "t1", null, 5_000) }.exceptionOrNull()
+            assertThat((again as MornyeException).trouble).isEqualTo((lost as MornyeException).trouble)
+            assertThat(backend.callsTo("startDownload")).hasSize(asked + 1)
+
+            // Its page is passed: the song is asked for at once.
+            verified.set(true)
+            engine.refreshState()
+            assertThat(plays.prepare(key, "t1", null, 5_000).handle).isNotEqualTo(kept.handle)
+        }
+    }
+
+    @Test fun `after a kept song could not be opened, others have little time for a moment, and the song is asked for again later`() = runBlocking<Unit> {
+        val now = AtomicLong(0)
+        val down = java.util.concurrent.atomic.AtomicBoolean(false)
+        val ready = java.util.concurrent.atomic.AtomicBoolean(true)
+        val backend = slowBackend(ready).apply {
+            replies["state"] = { stateOf("tidal", ready = true) }
+            val start = replies["startDownload"]!!
+            replies["startDownload"] = { args -> if (down.get()) """{"failure":"HTTP 503","trouble":"failed"}""" else start(args) }
+        }
+        val plays = MornyePlays(engine(backend), scope, 60, 60, mayFinish = { false }, nanoTime = now::get)
+        val kept = plays.prepare("tidal", "t1", null, 5_000)
+        waitFor("its job is let go") { released(backend).size == 1 }
+        down.set(true)
+        runCatching { plays.open(kept.handle) }
+        down.set(false)
+
+        // One that fills in and is not on the phone yet is not waited for long; without that it would be waited for a minute.
+        ready.set(false)
+        val began = System.nanoTime()
+        assertThat(runCatching { plays.prepare("amazon", "a1", null, 60_000) }.exceptionOrNull()).isNotNull()
+        assertThat((System.nanoTime() - began) / 1_000_000).isLessThan(20_000)
+        // One that is there plays.
+        ready.set(true)
+        plays.prepare("amazon", "a2", null, 60_000)
+
+        // The song itself: not within the song that plays now, and then it is.
+        now.set(MornyePlays.LOST_FOR_NS - 1)
+        assertThat(runCatching { plays.prepare("tidal", "t1", null, 5_000) }.exceptionOrNull()).isInstanceOf(MornyeException::class.java)
+        now.set(MornyePlays.LOST_FOR_NS)
+        plays.prepare("tidal", "t1", null, 5_000)
     }
 
     @Test fun `a handle that is not known is an IOException`() {

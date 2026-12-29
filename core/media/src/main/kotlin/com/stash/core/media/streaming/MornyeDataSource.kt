@@ -13,11 +13,34 @@ import com.stash.core.mornye.MornyeException
 import com.stash.core.mornye.MornyeLease
 import com.stash.core.mornye.MornyeLog
 import com.stash.core.mornye.MornyePlays
+import com.stash.core.mornye.MornyeTrouble
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InterruptedIOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
+
+/**
+ * The song a `stash-mornye://` address names cannot be had: its extension wants its page passed again, its service refuses or
+ * fails, or the address is an old one. A [FileNotFoundException], because Media3 tries any other failure of an open three times
+ * more, seconds apart, while nothing sounds; this one is final, and another source plays the song ([LazyResolvingDataSource],
+ * `onPlayerError`). Known by its message too: an error keeps no more of its cause on the way to the player's listeners.
+ */
+class MornyeSongLostException(message: String) : FileNotFoundException(message) {
+    constructor(trouble: MornyeTrouble) : this("$MESSAGE_PREFIX (${MornyeLog.safe(trouble)})")
+
+    companion object {
+        internal const val MESSAGE_PREFIX = "The Mornye song could not be opened"
+
+        /** Whether [error], or what caused it, is such a song. */
+        fun isIn(error: Throwable?): Boolean = generateSequence(error) { it.cause }.take(MAX_CAUSES).any {
+            it is MornyeSongLostException || it.message?.startsWith(MESSAGE_PREFIX) == true
+        }
+
+        private const val MAX_CAUSES = 8
+    }
+}
 
 /**
  * Plays a song a Mornye extension downloaded, from `stash-mornye://play/<handle>` ([MornyePlays]): the bytes are read from
@@ -68,7 +91,12 @@ class MornyeDataSource(
                 runBlocking { plays.open(handle) }
             } catch (e: MornyeException) {
                 // What the exception says is an extension's words, made safe: no cause is kept, so nothing else can print them.
-                throw IOException("The Mornye song could not be opened (${MornyeLog.safe(e.trouble)})")
+                throw MornyeSongLostException(e.trouble)
+            } catch (e: InterruptedIOException) {
+                throw e
+            } catch (e: IOException) {
+                // Named by a link from an earlier run, or one of so long ago that it was forgotten.
+                throw MornyeSongLostException("${MornyeSongLostException.MESSAGE_PREFIX} (${e.message})")
             } catch (e: InterruptedException) {
                 // The player cancelled the load: the thread's flag stays set for it.
                 Thread.currentThread().interrupt()

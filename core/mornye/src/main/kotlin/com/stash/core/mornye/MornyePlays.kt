@@ -52,6 +52,7 @@ class MornyePlays(
     private val mayFinish: () -> Boolean = { true },
     /** How long such a song may go on. */
     private val lateMs: Long = LATE_MS,
+    private val nanoTime: () -> Long = System::nanoTime,
 ) {
     /** A song a stream URL names, and the job behind it, if there is one. */
     private class Entry(val key: String, val id: String, val quality: String?, val seq: Long) {
@@ -80,6 +81,15 @@ class MornyePlays(
 
     /** By extension: one song each, so an extension that hangs holds one engine slot and no more. */
     private val late = java.util.concurrent.ConcurrentHashMap<String, Late>()
+
+    /** Why a song's stream could not be opened, when ([open]), and whether its extension had to be verified again then. */
+    private class Lost(val trouble: MornyeTrouble, val atNs: Long, val waited: Boolean)
+
+    /** By extension and song: what [prepare] answers at once for a while, so another source fills in without a second wait. */
+    private val lost = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Lost>()
+
+    /** When a song could last not be opened, null: never. Nothing sounds then, so whatever is asked next has to be quick. */
+    @Volatile private var lastLostNs: Long? = null
 
     private val leasesOut = java.util.concurrent.atomic.AtomicInteger()
 
@@ -149,8 +159,48 @@ class MornyePlays(
      * [MornyeNotReadyYet]: it takes too long and nothing is wrong. Where it may, it goes on coming in for the next ask of the
      * same song ([leaveLate]); that alone is said once per song. Else it was still moving when the wait ended ([movedOn]): a big
      * file, a slow network, another song of the extension coming in beside it. One that stood still is told it took too long.
+     *
+     * After a song could not be opened ([open]) nothing sounds, and this is asked for what fills in: that song gets the same
+     * answer again at once ([lostTo]), and any other a short wait ([FILL_IN_WAIT_MS]: enough for one that is on the phone).
      */
     suspend fun prepare(key: String, id: String, quality: String?, waitMs: Long): Prepared {
+        lostTo(key, id)?.let { throw MornyeException(it) }
+        val fillsIn = lastLostNs?.let { nanoTime() - it < FILL_IN_FOR_NS } == true
+        return prepareWithin(key, id, quality, if (fillsIn) waitMs.coerceAtMost(FILL_IN_WAIT_MS) else waitMs)
+    }
+
+    /**
+     * Why the song [id] of [key] could not be opened a while ago ([LOST_FOR_NS]), or null when it may be asked for. An extension
+     * that had to be verified again is asked as soon as it is.
+     */
+    private fun lostTo(key: String, id: String): MornyeTrouble? {
+        val was = lost[key to id] ?: return null
+        val over = nanoTime() - was.atNs >= LOST_FOR_NS || (was.waited && !waits(key))
+        if (over) lost.remove(key to id, was)
+        return was.trouble.takeUnless { over }
+    }
+
+    /** Whether the extension [key], as last read, needs its page passed (or a sign-in) before it gives songs. */
+    private fun waits(key: String): Boolean = engine.installed.value.firstOrNull { it.key == key }?.access?.ready == false
+
+    /**
+     * The stream of [entry] could not be opened: noted, and the extensions are read again, so one whose verification ran out
+     * leaves the sources, and what the queue holds of it is looked up anew. Whatever the trouble was called: an extension's own
+     * words for this ("Verification required", Amazon Music's) are not always what the engine takes for it.
+     */
+    private suspend fun noteLost(entry: Entry, trouble: MornyeTrouble) {
+        try {
+            engine.refreshState()
+        } catch (e: MornyeException) {
+            // Read again at the next change; until then the song's own note answers for it.
+        }
+        val now = nanoTime()
+        lost.entries.removeIf { now - it.value.atNs >= LOST_FOR_NS }
+        lost[entry.key to entry.id] = Lost(trouble, now, waited = waits(entry.key))
+        lastLostNs = now
+    }
+
+    private suspend fun prepareWithin(key: String, id: String, quality: String?, waitMs: Long): Prepared {
         // Counted from before the download is asked for until it is readable, so a keep starting in between sees a play.
         preparing.incrementAndGet()
         val started: MornyeDownload
@@ -248,10 +298,20 @@ class MornyePlays(
 
     /**
      * Takes a lease on the song a handle names, starting it again if its job was let go (waiting at most [waitMs]). Throws
-     * [IOException] for a handle that is not known (a URL from an earlier run) and [MornyeException] when the song cannot be had.
+     * [IOException] for a handle that is not known (a URL from an earlier run) and [MornyeException] when the song cannot be had:
+     * [prepare] knows of that for a while, so the source after it fills in at once.
      */
     suspend fun open(handle: String, waitMs: Long = REOPEN_WAIT_MS): MornyeLease {
         val entry = tableLock.withLock { entries[handle] } ?: throw IOException("This Mornye stream is not known any more")
+        return try {
+            openEntry(handle, entry, waitMs)
+        } catch (e: MornyeException) {
+            noteLost(entry, e.trouble)
+            throw e
+        }
+    }
+
+    private suspend fun openEntry(handle: String, entry: Entry, waitMs: Long): MornyeLease {
         val lease = entry.lock.withLock {
             entry.timer?.cancel()
             entry.timer = null
@@ -380,7 +440,7 @@ class MornyePlays(
         while (entries.size > songsKept && it.hasNext()) {
             val (_, entry) = it.next()
             // Under the song's own lock (table, then song: the one order used anywhere), but never waiting for it: a song
-            // an open is busy with (it may wait 30 s for its job) is skipped, so eviction never holds an open up.
+            // an open is busy with (it may wait 20 s for its job) is skipped, so eviction never holds an open up.
             if (!entry.lock.tryLock()) continue
             val taken = try {
                 if (entry.leases > 0) {
@@ -445,8 +505,17 @@ class MornyePlays(
         /** Songs a URL can still name. */
         const val SONGS_KEPT = 128
 
-        /** How long opening a song whose job was let go waits for it to be readable. */
-        const val REOPEN_WAIT_MS = 30_000L
+        /** How long opening a song whose job was let go waits for it to be readable: as long as a first play does. */
+        const val REOPEN_WAIT_MS = 20_000L
+
+        /** How long a song that could not be opened is not asked for again: longer than most songs, as it may be the next one. */
+        const val LOST_FOR_NS = 5 * 60_000_000_000L
+
+        /** After a song could not be opened, what is asked for within this time is there to fill in for it... */
+        const val FILL_IN_FOR_NS = 15_000_000_000L
+
+        /** ...and waits no longer than this, as nothing sounds meanwhile. */
+        const val FILL_IN_WAIT_MS = 4_000L
 
         /** The handle in a stream URL of ours, or null. */
         fun handleOf(uri: String): String? =

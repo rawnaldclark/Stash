@@ -1516,7 +1516,8 @@ class PlayerRepositoryImpl @Inject constructor(
     /**
      * An add-on that leaves [addons] (removed, switched off, turned off by Stash) is not asked again,
      * and no link it handed out plays again: [resolveAgainLinksFrom]. The song playing plays to its end.
-     * A Mornye extension that comes back (its page is passed again) is asked for the songs others stood in for meanwhile.
+     * A Mornye extension that comes back (its page is passed again) is asked for the songs others stood in for meanwhile, the one
+     * playing among them, on their next play.
      */
     internal suspend fun resolveAgainWhenAnAddonLeaves(addons: kotlinx.coroutines.flow.Flow<List<com.stash.core.addons.InstalledAddon>>) {
         var on = emptySet<String>()
@@ -1524,7 +1525,7 @@ class PlayerRepositoryImpl @Inject constructor(
             val now = list.mapTo(HashSet()) { it.id }
             val left = on - now
             if (list.any { it.id !in on && it.dialect == com.stash.core.addons.AddonDialect.MORNYE }) {
-                streamUrlCache.forgetStandIns(playing = controllerDeferred?.currentMediaItem?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L))
+                streamUrlCache.standInsForThisPlayOnly()
             }
             on = now
             if (left.isEmpty()) return@collect
@@ -4652,7 +4653,19 @@ class PlayerRepositoryImpl @Inject constructor(
                         // is never consulted — YouTube slots then self-heal via
                         // RefreshingDataSource, while qbdlx slots get
                         // nothing. Closing that is a separate change.
-                        StreamErrorCascadeGuard.Verdict.RetrySameItem -> {
+                        //
+                        // A Mornye extension's kept song that can't be opened (its verification ran out, its service refuses:
+                        // on the Pixel 5, 12-29, two songs in a row, 30 s of silence): its slot may hold that very link, so
+                        // opening it again would only fail again, and the song was skipped. It is resolved again instead, once
+                        // like any retry: the extension answers at once that it can't, and the next source plays the song.
+                        StreamErrorCascadeGuard.Verdict.RetrySameItem -> if (
+                            controller != null && current != null && failingId != null &&
+                            com.stash.core.media.streaming.MornyeSongLostException.isIn(error)
+                        ) {
+                            Log.i(TAG, "onPlayerError: an extension's kept song for track $failingId can't be opened; resolving it again")
+                            val failedIndex = controller.currentMediaItemIndex
+                            scope.launch { resolveAgainAfterRefusal(controller, current, failedIndex, failingId) }
+                        } else {
                             current?.mediaMetadata?.extras
                                 ?.getLong(EXTRA_TRACK_ID, 0L)
                                 ?.takeIf { it != 0L }
