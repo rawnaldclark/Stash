@@ -1336,6 +1336,26 @@ class MusicRepositoryImpl @Inject constructor(
         return playlistDao.insert(entity)
     }
 
+    override suspend fun renamePlaylist(playlistId: Long, name: String): Boolean {
+        val wanted = name.trim()
+        val playlist = playlistDao.getById(playlistId) ?: return false
+        if (wanted.isEmpty() || !OwnPlaylists.canRename(playlist.type, playlist.source, playlist.sourceId)) return false
+        val shared = sharedMixDao.forPlaylist(playlistId)
+        // An active follow is named by its owner: their next version would write the old name back.
+        if (shared?.role == com.stash.core.data.db.entity.SharedMixEntity.ROLE_FOLLOWER &&
+            shared.status == com.stash.core.data.db.entity.SharedMixEntity.STATUS_ACTIVE
+        ) {
+            return false
+        }
+        if (playlist.name == wanted) return true
+        playlistDao.updateName(playlistId, wanted)
+        if (shared?.role == com.stash.core.data.db.entity.SharedMixEntity.ROLE_OWNER && shared.name == playlist.name.trim()) {
+            sharedMixDao.renameOwned(playlistId, wanted)
+            com.stash.core.data.share.SharedMixPublishWorker.enqueue(context, delaySeconds = 30)
+        }
+        return true
+    }
+
     override suspend fun ensureCustomPlaylist(name: String, sourceId: String, artUrl: String?): Long =
         playlistDao.ensurePlaylist(
             com.stash.core.data.db.entity.PlaylistEntity(

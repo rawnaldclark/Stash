@@ -471,6 +471,13 @@ interface MusicRepository {
     suspend fun createPlaylist(name: String): Long
 
     /**
+     * Rename one of the listener's own playlists ([OwnPlaylists.canRename]). A link they share it by takes the new name too,
+     * unless the link was given a name of its own. False, and nothing changes, for a blank name or a playlist that takes its
+     * name from elsewhere.
+     */
+    suspend fun renamePlaylist(playlistId: Long, name: String): Boolean
+
+    /**
      * #304: the custom playlist keyed by [sourceId], created on first use with
      * [name] and [artUrl]. Every later call returns the existing one, so a
      * "Save" of the same album is idempotent.

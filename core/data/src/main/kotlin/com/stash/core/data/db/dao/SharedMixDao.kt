@@ -24,6 +24,10 @@ interface SharedMixDao {
     @Query("UPDATE shared_mixes SET auto_update = :on WHERE playlist_id = :playlistId")
     suspend fun setAutoUpdate(playlistId: Long, on: Boolean)
 
+    /** The owner renamed the playlist: the next version is published under [name]. */
+    @Query("UPDATE shared_mixes SET name = :name WHERE playlist_id = :playlistId AND role = '${SharedMixEntity.ROLE_OWNER}'")
+    suspend fun renameOwned(playlistId: Long, name: String)
+
     @Query("UPDATE shared_mixes SET missing_count = :missingCount, last_checked_at = :lastCheckedAt WHERE playlist_id = :playlistId")
     suspend fun markChecked(playlistId: Long, missingCount: Int, lastCheckedAt: Long)
 

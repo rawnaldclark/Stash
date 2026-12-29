@@ -1126,15 +1126,22 @@ class LibraryViewModel @Inject constructor(
     }
 
     /**
-     * Creates a new empty custom playlist with the given [name]. Trims input
+     * Creates a new empty custom playlist with the given [name] ("+" › New playlist). Trims input
      * and no-ops if the trimmed name is blank. The new playlist will appear
-     * in the Library Playlists section automatically (Room Flow).
+     * in the Library Playlists section automatically (Room Flow); [onCreated] gets its id, to open it.
      */
-    fun createPlaylist(name: String) {
+    fun createPlaylist(name: String, onCreated: (Long) -> Unit = {}) {
         val trimmed = name.trim()
         if (trimmed.isBlank()) return
         viewModelScope.launch {
-            musicRepository.createPlaylist(trimmed)
+            onCreated(musicRepository.createPlaylist(trimmed))
+        }
+    }
+
+    /** Rename one of the listener's own playlists. The card follows its row; a refusal says so. */
+    fun renamePlaylist(playlist: Playlist, name: String) {
+        viewModelScope.launch {
+            if (!musicRepository.renamePlaylist(playlist.id, name)) _userMessages.tryEmit("Couldn't rename this playlist. Try again.")
         }
     }
 
