@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -232,7 +233,9 @@ class MornyeKeeperTest {
         val most = AtomicInteger()
         val backend = FakeMornyeBackend().apply {
             replies["startDownload"] = {
-                most.updateAndGet { maxOf(it, running.incrementAndGet()) }
+                // Counted first: what updateAndGet is given runs again when two starts meet.
+                val now = running.incrementAndGet()
+                most.updateAndGet { maxOf(it, now) }
                 status("job${jobs.incrementAndGet()}", finished = false, file = null)
             }
             replies["status"] = { args ->
@@ -244,7 +247,8 @@ class MornyeKeeperTest {
         val keeper = keeper(backend, limit = { 2 })
         val scope = CoroutineScope(Dispatchers.Default)
         val all = (1..2).map { n -> scope.async { keeper.keep("jio", "t$n", null, File(tmp.newFolder("d$n"), "x.flac")) } }
-        delay(200)
+        // As soon as both have started, however busy the machine is.
+        withTimeoutOrNull(10_000) { while (most.get() < 2) delay(5) }
         assertThat(most.get()).isEqualTo(2)
         gate.set(true)
         all.forEach { it.await() }
