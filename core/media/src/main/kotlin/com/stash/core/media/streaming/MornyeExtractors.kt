@@ -15,7 +15,8 @@ import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 
 /**
  * Media3's own extractors, with one thing added: a Mornye extension's song that is an MP4 in pieces without an index can be
- * sought in ([FragmentIndex]). Every other stream gets exactly what [DefaultExtractorsFactory] makes.
+ * sought in ([FragmentIndex]), and so can a FLAC of its that does not say how long it is ([FlacLength]). Every other stream
+ * gets exactly what [DefaultExtractorsFactory] makes.
  *
  * Media3 opens a song's data source and then, on the same thread, asks for its extractors: [MornyeDataSource.takeOpened] says
  * whether what it just opened there is a Mornye song, whatever placeholder the song was queued as.
@@ -29,7 +30,7 @@ internal class MornyeExtractors(
 
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
         val extractors = base.createExtractors(uri, responseHeaders)
-        val index = opened()?.fragments() ?: return extractors
+        val index = opened()?.makeSeekable() ?: return extractors
         return Array(extractors.size) { i ->
             val e = extractors[i]
             if (e.underlyingImplementation is FragmentedMp4Extractor) IndexedExtractor(e, index) else e
