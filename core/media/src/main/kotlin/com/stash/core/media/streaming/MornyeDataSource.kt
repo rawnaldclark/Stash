@@ -46,6 +46,12 @@ class MornyeDataSource(
     private var bytesRemaining = C.LENGTH_UNSET.toLong()
     private var opened = false
 
+    /** The count of samples the open FLAC's header leaves out, put in as it is read; null for any other song. */
+    private var flacSamples: Long? = null
+
+    /** The song [flacSamples] is about: a source can be opened again for another. */
+    private var flacUri: Uri? = null
+
     /** Set by [close], possibly from another thread than the one reading: a read in progress gives up at its next slice. */
     @Volatile
     private var closed = false
@@ -53,6 +59,7 @@ class MornyeDataSource(
     override fun open(dataSpec: DataSpec): Long {
         closed = false
         uri = dataSpec.uri
+        if (flacUri != dataSpec.uri) flacSamples = null
         transferInitializing(dataSpec)
         try {
             val handle = MornyePlays.handleOf(dataSpec.uri.toString())
@@ -126,6 +133,7 @@ class MornyeDataSource(
                 }
                 read == 0 -> return C.RESULT_END_OF_INPUT
                 else -> {
+                    flacSamples?.let { FlacLength.write(it, position, buffer, offset, read) }
                     position += read
                     if (bytesRemaining != C.LENGTH_UNSET.toLong()) bytesRemaining -= read
                     bytesTransferred(read)
@@ -147,15 +155,19 @@ class MornyeDataSource(
     }
 
     /**
-     * The index of the open song when it is whole and an MP4 in pieces without one ([FragmentIndex]), else null. Read beside
-     * the song being played: where [read] stands does not change.
+     * Looks at the open song when it is whole, for what Media3 needs to seek in it: the index of an MP4 in pieces that has
+     * none ([FragmentIndex]) is the answer, and a FLAC that does not say how long it is ([FlacLength]) says so from now on.
+     * Read beside the song being played: where [read] stands does not change.
      */
-    internal fun fragments(): FragmentIndex? {
+    internal fun makeSeekable(): FragmentIndex? {
         val held = lease ?: return null
         return try {
             val now = runBlocking { engine.status(held.token) }
             val length = now.total?.takeIf { now.done && now.failure == null && it > 0 } ?: return null
-            FragmentIndex.of({ position, into -> readFully(held.token, position, into) }, length)
+            val file = FragmentIndex.Bytes { position, into -> readFully(held.token, position, into) }
+            flacSamples = FlacLength.missing(file, length)
+            flacUri = uri
+            if (flacSamples != null) null else FragmentIndex.of(file, length)
         } catch (e: MornyeException) {
             null
         } catch (e: InterruptedIOException) {

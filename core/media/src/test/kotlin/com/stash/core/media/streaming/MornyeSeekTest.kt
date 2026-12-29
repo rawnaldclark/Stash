@@ -36,13 +36,19 @@ import org.robolectric.annotation.Config
 
 /**
  * Seeking in a song a Mornye extension put together from pieces (Tidal's), as the player does it: from the bytes of the piece
- * that holds the place, not from the start of the song.
+ * that holds the place, not from the start of the song. And in a FLAC whose header leaves its length out (Amazon's may).
  */
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class MornyeSeekTest {
-    private val song = checkNotNull(javaClass.getResourceAsStream("/mornye-pieces.mp4")).use { it.readBytes() }
+    /** Tidal's: FLAC in an MP4 in pieces, with no index. */
+    private val song = resource("/mornye-pieces.mp4")
+
+    /** Amazon's, once FFmpeg has copied it out of its MP4: a FLAC that does not say how long it is. */
+    private val copied = resource("/mornye-no-count.flac")
+
+    private fun resource(name: String) = checkNotNull(javaClass.getResourceAsStream(name)).use { it.readBytes() }
 
     private class Backend(private val song: ByteArray, private val whole: Boolean) : MornyeBackend {
         override val isAvailable = true
@@ -137,9 +143,29 @@ class MornyeSeekTest {
         assertThat(p.currentPosition).isAtLeast(11_000)
     }
 
-    @Test fun `without it Media3 starts such a song over`() {
-        val p = loaded(Backend(song, whole = true), DefaultExtractorsFactory())
-        assertThat(p.isCurrentMediaItemSeekable).isFalse()
+    @Test fun `a FLAC that does not say how long it is plays on from the place too, and has a length`() {
+        val p = loaded(Backend(copied, whole = true), MornyeExtractors())
+        assertThat(p.isCurrentMediaItemSeekable).isTrue()
+        assertThat(p.duration).isEqualTo(12_000)
+
+        p.stop()
+        opens.clear()
+        slowFromTheStart = true
+        p.seekTo(7_500)
+        p.prepare()
+        TestPlayerRunHelper.run(p).untilState(Player.STATE_READY)
+
+        assertThat(p.currentPosition).isEqualTo(7_500)
+        assertThat(opens.last()).isGreaterThan(copied.size / 3L)
+        p.play()
+        TestPlayerRunHelper.run(p).untilState(Player.STATE_ENDED)
+        assertThat(p.currentPosition).isAtLeast(11_000)
+    }
+
+    @Test fun `without it Media3 starts such songs over`() {
+        assertThat(loaded(Backend(song, whole = true), DefaultExtractorsFactory()).isCurrentMediaItemSeekable).isFalse()
+        player?.release()
+        assertThat(loaded(Backend(copied, whole = true), DefaultExtractorsFactory()).isCurrentMediaItemSeekable).isFalse()
     }
 
     @Test fun `a song still coming in is played as before`() {
