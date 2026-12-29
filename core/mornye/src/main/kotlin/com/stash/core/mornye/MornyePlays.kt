@@ -146,19 +146,26 @@ class MornyePlays(
     /**
      * Starts the song [id] of the extension [key] for playing and waits (at most [waitMs]) until it can be read. Throws
      * [MornyeException] when it fails or takes too long (the job is let go first); a cancelled caller lets it go too.
-     * [MornyeNotReadyYet]: it takes too long, and goes on coming in for the next ask of the same song. That is said once per
-     * song: an ask that joined it and waited in vain too is told it took too long, and so is one of another song meanwhile.
+     * [MornyeNotReadyYet]: it takes too long and nothing is wrong. Where it may, it goes on coming in for the next ask of the
+     * same song ([leaveLate]); that alone is said once per song. Else it was still moving when the wait ended ([movedOn]): a big
+     * file, a slow network, another song of the extension coming in beside it. One that stood still is told it took too long.
      */
     suspend fun prepare(key: String, id: String, quality: String?, waitMs: Long): Prepared {
         // Counted from before the download is asked for until it is readable, so a keep starting in between sees a play.
         preparing.incrementAndGet()
         val started: MornyeDownload
         val ready: MornyeDownload
+        var moving = false
         try {
             val joined = takeLate(key, id, quality)
             started = joined ?: engine.startDownload(key, id, quality, forPlayback = true)
             ready = try {
-                engine.awaitPlayable(started.token, waitMs, stopsWithCaller = joined == null)
+                val half = engine.awaitPlayable(started.token, waitMs / 2, stopsWithCaller = joined == null)
+                if (half.playable || half.finished) {
+                    half
+                } else {
+                    engine.awaitPlayable(started.token, waitMs - waitMs / 2, stopsWithCaller = joined == null).also { moving = it.movedOn(half) }
+                }
             } catch (e: CancellationException) {
                 // One that was already coming in for the next ask still is.
                 if (joined == null || !leaveLate(key, id, quality, started.token)) letGo(started.token)
@@ -170,7 +177,7 @@ class MornyePlays(
             if (!ready.playable) {
                 val goesOn = !ready.finished && leaveLate(key, id, quality, started.token)
                 if (!goesOn) letGo(started.token)
-                if (goesOn && joined == null) throw MornyeNotReadyYet()
+                if ((goesOn && joined == null) || moving) throw MornyeNotReadyYet()
                 throw MornyeException(MornyeTrouble.Failed("the song took too long to download"))
             }
         } finally {
@@ -190,6 +197,10 @@ class MornyePlays(
         evicted.forEach { letGo(it) }
         return Prepared(handle, ready)
     }
+
+    /** More of the song has come in since [before]. A song in pieces says only how far along it is, not how many bytes. */
+    private fun MornyeDownload.movedOn(before: MornyeDownload): Boolean =
+        written > before.written || (percent ?: 0.0) > (before.percent ?: 0.0)
 
     /** The song [id] of [key] at [quality] when it is still coming in from an ask before ([leaveLate]), or came whole since. */
     private suspend fun takeLate(key: String, id: String, quality: String?): MornyeDownload? {
@@ -443,7 +454,7 @@ class MornyePlays(
     }
 }
 
-/** [MornyePlays.prepare]: the song cannot be read yet, and goes on coming in. Nothing is wrong with it: ask again in a while. */
+/** [MornyePlays.prepare]: the song cannot be read yet, and is or was still coming in. Nothing is wrong with it: ask again in a while. */
 class MornyeNotReadyYet : Exception("not ready yet")
 
 /**

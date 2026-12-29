@@ -131,7 +131,7 @@ class StashMediaSourceFactory(
     private val jioSaavnFactory = DefaultMediaSourceFactory(jioSaavnDataSourceFactory)
 
     private val addonSourceFactory: DataSource.Factory? = addonDataSourceFactory?.let { DownloadModeGate.gate(it, streamAllowed) }
-    private val addonFactory: DefaultMediaSourceFactory? = addonSourceFactory?.let { DefaultMediaSourceFactory(it) }
+    private val addonFactory: DefaultMediaSourceFactory? = addonSourceFactory?.let { DefaultMediaSourceFactory(it, MornyeExtractors()) }
 
     // Full-timeline placeholders: stash-resolve://track/<id> items resolve
     // their URL inside LazyResolvingDataSource.open() on the loader thread.
@@ -188,7 +188,7 @@ class StashMediaSourceFactory(
             check?.opened(trackId, stream.origin)
         }
     }
-    private val lazyFactory = DefaultMediaSourceFactory(lazyDataSourceFactory)
+    private val lazyFactory = DefaultMediaSourceFactory(lazyDataSourceFactory, MornyeExtractors())
 
     /**
      * A placeholder's lazy source, its periods judged by [addonCheck] once their data source has

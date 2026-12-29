@@ -165,7 +165,7 @@ class AddonStreamRung internal constructor(
         val answer = if (addon.trust == Trust.UNOFFICIAL) {
             withTimeoutOrNull(budget) { refs.stream(addon, q, pass, request) } ?: run {
                 Log.i(TAG, "$name took over ${budget / 1000} s; the play moves on")
-                refs.tooSlow(addon)
+                refs.tooSlow(addon, pass)
                 return null
             }
         } else {

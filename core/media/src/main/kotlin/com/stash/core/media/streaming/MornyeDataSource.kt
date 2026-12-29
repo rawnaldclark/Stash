@@ -77,6 +77,7 @@ class MornyeDataSource(
                 else -> C.LENGTH_UNSET.toLong()
             }
             opened = true
+            openedHere.set(this)
             transferStarted(dataSpec)
             return bytesRemaining
         } catch (e: Throwable) {
@@ -145,10 +146,44 @@ class MornyeDataSource(
         throw InterruptedIOException("The Mornye source was cancelled")
     }
 
+    /**
+     * The index of the open song when it is whole and an MP4 in pieces without one ([FragmentIndex]), else null. Read beside
+     * the song being played: where [read] stands does not change.
+     */
+    internal fun fragments(): FragmentIndex? {
+        val held = lease ?: return null
+        return try {
+            val now = runBlocking { engine.status(held.token) }
+            val length = now.total?.takeIf { now.done && now.failure == null && it > 0 } ?: return null
+            FragmentIndex.of({ position, into -> readFully(held.token, position, into) }, length)
+        } catch (e: MornyeException) {
+            null
+        } catch (e: InterruptedIOException) {
+            Thread.currentThread().interrupt()
+            null
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    private fun readFully(token: String, position: Long, into: ByteArray): Boolean {
+        var have = 0
+        while (have < into.size) {
+            val n = engine.readAt(token, position + have, into, have, into.size - have, readWaitMs)
+            if (n <= 0) return false // its end, or not there: the file is whole, so nothing is waited for
+            have += n
+        }
+        return true
+    }
+
     override fun getUri(): Uri? = uri
 
     override fun close() {
         closed = true
+        if (openedHere.get() === this) openedHere.remove()
         try {
             if (opened) {
                 opened = false
@@ -178,6 +213,12 @@ class MornyeDataSource(
     }
 
     companion object {
+        /** The source last opened on this thread and still open: a song's extractors are made right after ([MornyeExtractors]). */
+        private val openedHere = ThreadLocal<MornyeDataSource>()
+
+        /** The Mornye song this thread just opened, told once; null when it opened something else. */
+        internal fun takeOpened(): MornyeDataSource? = openedHere.get()?.also { openedHere.remove() }
+
         /** One wait of a read: short, so a close or a seek is noticed quickly. */
         const val READ_WAIT_MS = 400
 
