@@ -191,8 +191,19 @@ class MornyeManager internal constructor(
         Result.Failed("That did not work.")
     }
 
-    private companion object {
-        const val TAG = "MornyeManager"
-        const val MAX_WORDS = 300
+    companion object {
+        private const val TAG = "MornyeManager"
+        private const val MAX_WORDS = 300
+
+        /** A kept list older than this is read anew when the page opens. */
+        internal const val OLD_MS = 60 * 60_000L
+
+        /**
+         * Whether what the repositories offer has to be read before it can be trusted: never read, or read too long ago. An old
+         * list names versions that are gone, and each install from it is refused ("Package SHA-256 does not match its
+         * repository"), as it was with a list of weeks ago when Mornye 5.6's extensions came out.
+         */
+        fun listIsOld(state: MornyeState, now: Long = System.currentTimeMillis()): Boolean =
+            state.catalogue.isEmpty() || state.repositories.any { now - (it.refreshedAt ?: 0) !in 0..OLD_MS }
     }
 }

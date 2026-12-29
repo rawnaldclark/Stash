@@ -100,7 +100,7 @@ object TidalAlbumMapper {
     /** Why a call to the add-on came to [failure], in the reasons the page words. */
     fun reasonOf(failure: AddonFailure): TidalAlbumException.Reason = when (failure) {
         AddonFailure.NotOffered -> TidalAlbumException.Reason.NO_ADDON
-        AddonFailure.Paused, AddonFailure.SteppedAside -> TidalAlbumException.Reason.BUSY
+        AddonFailure.Paused, AddonFailure.SteppedAside, AddonFailure.NotReadyYet -> TidalAlbumException.Reason.BUSY
         is AddonFailure.Refused -> when (failure.code) {
             ErrorCode.NOT_FOUND, ErrorCode.QUALITY_UNAVAILABLE -> TidalAlbumException.Reason.NOT_FOUND
             ErrorCode.REGION_UNAVAILABLE -> TidalAlbumException.Reason.REGION

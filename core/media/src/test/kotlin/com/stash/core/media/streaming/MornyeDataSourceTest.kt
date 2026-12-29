@@ -32,6 +32,9 @@ class MornyeDataSourceTest {
         @Volatile var alwaysTryAgain = false
         @Volatile var failReads = false
 
+        /** What a download that is started now answers; null: it starts. */
+        @Volatile var gone: String? = null
+
         /** What the engine says of the bytes written so far: it grows with every ask while [growing]. */
         val written = java.util.concurrent.atomic.AtomicLong(0)
         @Volatile var growing = false
@@ -39,6 +42,7 @@ class MornyeDataSourceTest {
 
         override fun call(method: String, argsJson: String): String {
             calls += method
+            if (method == "startDownload") gone?.let { return it }
             if (method == "status" && growing) written.incrementAndGet()
             return when (method) {
                 "startDownload", "status", "awaitReady" ->
@@ -207,6 +211,31 @@ class MornyeDataSourceTest {
         assertThrows(IOException::class.java) { source.open(DataSpec(Uri.parse("https://example.org/a.mp3"))) }
         assertThrows(IOException::class.java) { source.open(DataSpec(Uri.parse("stash-mornye://play/unknownhandle"))) }
         source.close()
+    }
+
+    @Test fun `a song that cannot be had is said once, and Media3 does not try it again`() {
+        val backend = Backend("abcdefgh".toByteArray())
+        val (source, plays) = source(backend, graceMs = 50)
+        val uri = uriFor(plays)
+        source.open(DataSpec(Uri.parse(uri)))
+        source.close()
+        waitFor("the song is let go") { releases(backend) == 1 }
+        backend.gone = """{"failure":"Verification required","trouble":"failed"}"""
+
+        for (address in listOf(uri, "stash-mornye://play/of-an-earlier-run")) {
+            val lost = assertThrows(MornyeSongLostException::class.java) { source.open(DataSpec(Uri.parse(address))) }
+            source.close()
+            assertThat(MornyeSongLostException.isIn(androidx.media3.common.PlaybackException("Source error", lost, 2000))).isTrue()
+            assertThat(MornyeSongLostException.isIn(IOException(lost.message))).isTrue()
+            val load = androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo(
+                androidx.media3.exoplayer.source.LoadEventInfo(1, DataSpec(Uri.parse(address)), 0),
+                androidx.media3.exoplayer.source.MediaLoadData(C.DATA_TYPE_MEDIA),
+                lost, 1,
+            )
+            assertThat(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy().getRetryDelayMsFor(load)).isEqualTo(C.TIME_UNSET)
+        }
+        assertThat(MornyeSongLostException.isIn(IOException("The Mornye song could not be read"))).isFalse()
+        assertThat(MornyeSongLostException.isIn(null)).isFalse()
     }
 
     @Test fun `a read of nothing is nothing, and an unopened source cannot be read`() {

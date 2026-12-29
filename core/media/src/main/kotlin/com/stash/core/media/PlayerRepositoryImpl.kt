@@ -1516,12 +1516,17 @@ class PlayerRepositoryImpl @Inject constructor(
     /**
      * An add-on that leaves [addons] (removed, switched off, turned off by Stash) is not asked again,
      * and no link it handed out plays again: [resolveAgainLinksFrom]. The song playing plays to its end.
+     * A Mornye extension that comes back (its page is passed again) is asked for the songs others stood in for meanwhile, the one
+     * playing among them, on their next play.
      */
     internal suspend fun resolveAgainWhenAnAddonLeaves(addons: kotlinx.coroutines.flow.Flow<List<com.stash.core.addons.InstalledAddon>>) {
         var on = emptySet<String>()
         addons.collect { list ->
             val now = list.mapTo(HashSet()) { it.id }
             val left = on - now
+            if (list.any { it.id !in on && it.dialect == com.stash.core.addons.AddonDialect.MORNYE }) {
+                streamUrlCache.standInsForThisPlayOnly()
+            }
             on = now
             if (left.isEmpty()) return@collect
             val origins = left.mapTo(HashSet()) { com.stash.core.media.streaming.AddonStreamRung.ORIGIN_PREFIX + it }
@@ -4393,6 +4398,9 @@ class PlayerRepositoryImpl @Inject constructor(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            // The listener picked another place in the song: loading from there is a first load too, not a stall
+            // (resolveAgainIfBusyFallbackStalls). The player says so before it says it is buffering.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) playedTrackId = null
             controllerDeferred?.let { updateState(it) }
         }
 
@@ -4544,6 +4552,28 @@ class PlayerRepositoryImpl @Inject constructor(
                 return
             }
 
+            // Nothing has the song while YouTube's search refuses this phone. Trying it again now would only ask the same
+            // sources again in silence, so it is no same-item retry: the queue moves on and the listener is told why. A run of
+            // such songs stops like any other. Paused, it is left as it is: nobody waits for it, and Play tries it again.
+            if (com.stash.core.media.streaming.YouTubeSearchRefusedException.isIn(error)) {
+                if (!resume) {
+                    note("SEARCH_REFUSED (paused, left as it is)")
+                    return
+                }
+                val verdict = cascadeGuard.onError(null)
+                note("SEARCH_REFUSED → $verdict")
+                Log.i(TAG, "onPlayerError: YouTube refuses searches and nothing else has track $failingId; verdict=$verdict")
+                if (verdict is StreamErrorCascadeGuard.Verdict.Halt) {
+                    controller?.pause()
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (controller?.recoverOrStop(resume) == true) {
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (cascadeGuard.firstNoticeInRun()) {
+                    _userMessages.tryEmit(UnplayableMessages.searchRefused(failingTitle))
+                }
+                return
+            }
+
             // The error code alone is NOT enough to decide recovery. A streamed
             // track that gets a 200 serving empty/garbage bytes fails with
             // ERROR_CODE_PARSING_CONTAINER_MALFORMED — a "non-IO" code. The old
@@ -4645,7 +4675,19 @@ class PlayerRepositoryImpl @Inject constructor(
                         // is never consulted — YouTube slots then self-heal via
                         // RefreshingDataSource, while qbdlx slots get
                         // nothing. Closing that is a separate change.
-                        StreamErrorCascadeGuard.Verdict.RetrySameItem -> {
+                        //
+                        // A Mornye extension's kept song that can't be opened (its verification ran out, its service refuses:
+                        // on the Pixel 5, 12-29, two songs in a row, 30 s of silence): its slot may hold that very link, so
+                        // opening it again would only fail again, and the song was skipped. It is resolved again instead, once
+                        // like any retry: the extension answers at once that it can't, and the next source plays the song.
+                        StreamErrorCascadeGuard.Verdict.RetrySameItem -> if (
+                            controller != null && current != null && failingId != null &&
+                            com.stash.core.media.streaming.MornyeSongLostException.isIn(error)
+                        ) {
+                            Log.i(TAG, "onPlayerError: an extension's kept song for track $failingId can't be opened; resolving it again")
+                            val failedIndex = controller.currentMediaItemIndex
+                            scope.launch { resolveAgainAfterRefusal(controller, current, failedIndex, failingId) }
+                        } else {
                             current?.mediaMetadata?.extras
                                 ?.getLong(EXTRA_TRACK_ID, 0L)
                                 ?.takeIf { it != 0L }
@@ -4708,8 +4750,8 @@ class PlayerRepositoryImpl @Inject constructor(
     }
 
     /**
-     * The song the player has played (reached READY on) since it last moved to a song: buffering on
-     * it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
+     * The song the player has played (reached READY on) since it last moved to a song, or to another
+     * place in it: buffering on it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
      */
     private var playedTrackId: Long? = null
 

@@ -135,6 +135,32 @@ fn a_search_gives_songs_and_a_switched_off_extension_is_missing() {
 }
 
 #[test]
+fn a_songs_details_come_under_the_id_they_were_asked_by() {
+    let scratch = Scratch::new("details");
+    let facade = open(&scratch);
+    let key = install(&facade, &scratch, "t", fixture::downloader_package());
+    // The search's row has no length; the song's own details do.
+    let found = facade.call("search", &json!({ "key": key, "query": "x", "limit": 5 }));
+    assert_eq!(found["tracks"][0]["duration_ms"], json!(null));
+    let said = facade.call("details", &json!({ "key": key, "id": "t1" }));
+    let track = &said["track"];
+    assert_eq!(track["id"], json!("t1"), "the id a download takes, not the twin's: {said}");
+    assert_eq!(track["name"], json!("Song"));
+    assert_eq!(track["artists"], json!("Artist"));
+    assert_eq!(track["duration_ms"], json!(215_000));
+    assert_eq!(track["isrc"], json!("GBAYE0000001"));
+
+    // Nothing under that id; a lookup that fails; an extension that cannot look one song up; one that is off.
+    assert_eq!(facade.call("details", &json!({ "key": key, "id": "gone" })), json!({ "track": null }));
+    let broken = facade.call("details", &json!({ "key": key, "id": "broken" }));
+    assert_eq!(broken["trouble"], json!("failed"));
+    let plain = install(&facade, &scratch, "s", fixture::self_test_package());
+    assert_eq!(facade.call("details", &json!({ "key": plain, "id": "selftest-1" })), json!({ "track": null }));
+    facade.call("setEnabled", &json!({ "key": key, "enabled": false }));
+    assert_eq!(facade.call("details", &json!({ "key": key, "id": "t1" }))["trouble"], json!("missing"));
+}
+
+#[test]
 fn bad_calls_are_failures_and_never_a_panic() {
     let scratch = Scratch::new("bad");
     let facade = open(&scratch);

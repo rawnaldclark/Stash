@@ -4,6 +4,7 @@ import com.stash.core.addons.AddonRegistry
 import com.stash.core.addons.InstalledAddon
 import com.stash.core.data.prefs.DataSaver
 import com.stash.data.download.lossless.LosslessSourceHealthGate
+import com.stash.data.download.lossless.addon.AddonRefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import javax.inject.Inject
@@ -197,6 +198,22 @@ class StreamUrlCache @Inject constructor(
         val gone = cache.entries.filter { it.value.url.origin == origin }.mapTo(HashSet()) { it.key }
         gone.forEach(cache::remove)
         gone
+    }
+
+    /**
+     * Every link of a source that only ever stands in for a lossless one (YouTube, JioSaavn) is for the play it has now only
+     * ([forThisPlayOnly]): a source that could have the songs in lossless is here again (a Mornye extension that passed its
+     * page), so their next play asks. Marked, not dropped: the song playing, and the next one read ahead, may still open
+     * theirs again (a seek), and have to get the same file. The mark's time is as long as an extension's that gave no answer
+     * ([AddonRefs.UNANSWERED_AGAIN_MS]): a stall in the song playing does not swap it.
+     */
+    fun standInsForThisPlayOnly() = synchronized(lock) {
+        val until = nowMsProvider() + AddonRefs.UNANSWERED_AGAIN_MS
+        for (entry in cache.entries) {
+            val url = entry.value.url
+            if (url.forThisPlayOnly || (url.origin != YouTubeStreamResolver.ORIGIN && url.origin != JioSaavnStreamResolver.ORIGIN)) continue
+            entry.setValue(Entry(url.copy(losslessBusyUntilMs = until), entry.value.expiryElapsedMs))
+        }
     }
 
     fun put(trackId: Long, url: StreamUrl) {
