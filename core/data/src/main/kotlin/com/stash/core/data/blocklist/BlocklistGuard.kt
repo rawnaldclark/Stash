@@ -76,6 +76,17 @@ class BlocklistGuard @Inject constructor(
         blocklistDao.findByKey(BlocklistKey.fromStoredCanonicals(canonicalArtist, canonicalTitle)) != null
 
     /**
+     * Whether blocking [track] would reach another row that a playlist other than [exceptPlaylistId] holds: the key is the
+     * song's words, so the same song from the other service, or another version of it, goes by the same one. The library
+     * would hide that row while the block stands, and the next sync would take it out of its synced playlists.
+     */
+    suspend fun reachesSongInAnotherPlaylist(track: TrackEntity, exceptPlaylistId: Long): Boolean =
+        trackDao.findAllByCanonicalIdentity(
+            title = matcher.canonicalTitle(track.title),
+            artist = matcher.canonicalArtist(track.artist),
+        ).any { it.id != track.id && trackDao.countOtherPlaylistsClaimingTrack(it.id, exceptPlaylistId) > 0 }
+
+    /**
      * Atomic block. Inserts a blocklist entry, hard-deletes every
      * `playlist_tracks` row referencing this track id, deletes any
      * `download_queue` rows, deletes the audio + art files, and deletes

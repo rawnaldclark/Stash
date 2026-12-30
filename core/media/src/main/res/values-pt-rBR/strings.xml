@@ -46,7 +46,7 @@
     <string name="session_only_host_changes_song">Só o anfitrião pode mudar a música. Peça a troca.</string>
     <string name="session_requests_full">A sessão não pode aceitar mais pedidos agora</string>
     <string name="session_off_air">Esta transmissão está fora do ar</string>
-    <string name="session_end_private_first">Termine primeiro o «Ouvir juntos»</string>
+    <string name="session_end_private_first">Termine primeiro sua sessão privada</string>
     <string name="lt_your_song_skipped_by">%1$s pulada: %2$s não pode tocá-la</string>
     <string name="lt_suggestions_full">O anfitrião ainda tem suas sugestões. Tente de novo depois que ele responder.</string>
     <string name="lt_added_next">Tocando em seguida na sessão</string>

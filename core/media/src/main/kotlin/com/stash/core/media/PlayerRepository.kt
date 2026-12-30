@@ -286,6 +286,14 @@ interface PlayerRepository {
     suspend fun addToQueue(tracks: List<Track>): Boolean
 
     /**
+     * Whether the queue [setQueue] started from [source] is no longer the one playing: something else was put on since, or
+     * this phone is in someone else's session. For what Stash adds to a queue by itself, once its first songs play (an
+     * artist's albums, the next Community posts): ask this before each add, and stop when it's true. In a session an add goes
+     * to the room, so songs nobody there picked would land in the host's queue.
+     */
+    fun queueReplaced(source: com.stash.core.model.PlaybackSource): Boolean = false
+
+    /**
      * Start a radio station seeded from an artist or track. Builds a balanced
      * queue and arms self-extension; replaces any current queue/station.
      * Returns a [com.stash.core.model.RadioStartResult] naming the exact

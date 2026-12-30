@@ -56,6 +56,10 @@ import java.util.concurrent.TimeUnit
  * half-filled grid on first launch is expected, not a bug. Network is gated
  * to UNMETERED so a full library walk (~hundreds of small searches) never
  * burns cellular data.
+ *
+ * A pass stops as soon as YouTube refuses a search ([YTMusicApiClient.searchRefused]).
+ * It used to go on through the other names, a refused search each, which kept YouTube
+ * refusing the phone while the player needed that same search (2026-12-29).
  */
 @HiltWorker
 class ArtistImageBackfillWorker @AssistedInject constructor(
@@ -149,10 +153,16 @@ class ArtistImageBackfillWorker @AssistedInject constructor(
         var unresolved = 0
         var failed = 0
         var processed = 0
+        var refused = false
         val batch = mutableListOf<ArtistImageEntity>()
 
         for (name in missing.take(BATCH_SIZE)) {
             if (isStopped) break
+            if (ytMusicApiClient.searchRefused) {
+                Log.i(TAG, "YouTube refuses searches just now; stopping after $processed names")
+                refused = true
+                break
+            }
             val resolution = try {
                 ytMusicApiClient.resolveArtistPhoto(name)
             } catch (e: CancellationException) {
@@ -205,8 +215,8 @@ class ArtistImageBackfillWorker @AssistedInject constructor(
         // — the whole batch was a transient failure (rate limit, DNS blip,
         // InnerTube 5xx). Retry with WorkManager's exponential backoff
         // (set in the request builders above) instead of waiting for the next
-        // app-launches / post-sync re-fire.
-        if (batch.isEmpty() && failed > 0) return Result.retry()
+        // app-launches / post-sync re-fire. The same when YouTube refuses searches: a try is then one search, or none.
+        if (batch.isEmpty() && (failed > 0 || refused)) return Result.retry()
 
         return Result.success()
     }
