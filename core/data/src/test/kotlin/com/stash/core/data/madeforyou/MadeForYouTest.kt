@@ -1,9 +1,15 @@
 package com.stash.core.data.madeforyou
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.lastfm.LastFmApiClient
+import com.stash.core.data.library.RenamedSongs
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -483,5 +489,23 @@ class MadeForYouTest {
         assertThat(kept.withSongsOf(emptyList())).isEqualTo(kept)
         // One song, whatever the library has it as twice: the page tells its rows apart by title and artist.
         assertThat(kept.withSongsOf(listOf(track(1, "Halah"), track(12, "halah"))).picks).hasSize(1)
+    }
+
+    /** The summary says what the listener calls a song, so an answer with it names the song that way. */
+    @Test fun `a song the listener renamed is still theirs when it comes back`() = runBlocking<Unit> {
+        val row = TrackEntity(id = 7, title = "Birds Test", artist = "A", isDownloaded = true)
+        val renamed = mockk<RenamedSongs> {
+            coEvery { all() } returns listOf(RenamedSongs.Renamed(row, cameAs = row.copy(title = "Starlings", artist = "Elbow")))
+        }
+        val trackDao = mockk<TrackDao> { coEvery { findAllByCanonicalIdentity(any(), any()) } returns emptyList() }
+        val lastFm = mockk<LastFmApiClient>()
+        val client = MadeForYouClient(OkHttpClient(), MadeForYouConfig(server.url("/").toString().trimEnd('/'))) { token }
+        server.enqueue(answer(song("Birds Test", true)))
+
+        val v = (MadeForYou(client, trackDao, mockk(relaxed = true), lastFm, mockk(relaxed = true), renamed)
+            .make("the summary of listening, long enough", brief.copy(count = 1, balance = "mine")) as Answer.Ok).value
+
+        assertThat(v.picks.map { Triple(it.title, it.isNew, it.trackId) }).containsExactly(Triple("Birds Test", false, 7L))
+        coVerify(exactly = 0) { lastFm.getTrackInfo(any(), any(), any(), any(), any()) }
     }
 }

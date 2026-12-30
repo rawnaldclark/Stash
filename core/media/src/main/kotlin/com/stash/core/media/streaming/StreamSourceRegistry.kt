@@ -2,6 +2,7 @@ package com.stash.core.media.streaming
 
 import android.util.Log
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
 import com.stash.data.download.lossless.LosslessAvailability
@@ -124,6 +125,8 @@ class StreamSourceRegistry internal constructor(
     private val playOrder: PlayOrder? = null,
     /** Whether YouTube's search refuses this phone just now. Of its own in hand-built tests: it never does. */
     private val searchGate: YouTubeSearchGate = YouTubeSearchGate(),
+    /** The names an edited song came with: every source is asked by them. Null in hand-built tests (none edited). */
+    private val songEdits: SongEdits? = null,
     private val nanoTime: () -> Long = System::nanoTime,
 ) {
     @Inject
@@ -144,11 +147,14 @@ class StreamSourceRegistry internal constructor(
         addons: AddonStreamRungs,
         playOrder: PlayOrder,
         searchGate: YouTubeSearchGate,
+        songEdits: SongEdits,
     ) : this(
         qbdlx, jiosaavn, youtube, streamingPreference,
         losslessSourceHealth, losslessPrefs, Dispatchers.IO, diagnosticsLog, tidal, losslessQuota,
-        qualityPolicy, cloudCopies, soundCloud, availability, addons, playOrder, searchGate,
+        qualityPolicy, cloudCopies, soundCloud, availability, addons, playOrder, searchGate, songEdits,
     )
+
+    private suspend fun asItCame(row: TrackEntity): TrackEntity = songEdits?.asItCame(row) ?: row
 
     /** Where the chain line goes; tests read it. */
     internal var chainLog: (String) -> Unit = { Log.i(TAG, it) }
@@ -213,7 +219,7 @@ class StreamSourceRegistry internal constructor(
      * the walk before it already did.
      */
     private suspend fun resolveOnce(
-        track: TrackEntity,
+        row: TrackEntity,
         allowYouTube: Boolean,
         allowYtDlp: Boolean,
         speculative: Boolean,
@@ -221,8 +227,10 @@ class StreamSourceRegistry internal constructor(
     ): StreamUrl? {
         // Last line of defence: a cloud song (the user's own file) is never looked up on the
         // lossless relays, JioSaavn or YouTube. Its player item streams from stash-cloud://.
-        if (track.soundCloudId != null || track.source == com.stash.core.model.MusicSource.SOUNDCLOUD) return soundCloud?.resolve(track)
-        if (track.source == com.stash.core.model.MusicSource.CLOUD) return null
+        if (row.soundCloudId != null || row.source == com.stash.core.model.MusicSource.SOUNDCLOUD) return soundCloud?.resolve(row)
+        if (row.source == com.stash.core.model.MusicSource.CLOUD) return null
+        // A song the listener renamed is asked for by the names it came with, or it drops to YouTube's nearest guess at the new ones.
+        val track = asItCame(row)
         // "Play my cloud copies first": the user's own lossless file, before any relay is asked.
         // A local lookup (no network), so it runs ahead of the single-flight and for look-aheads too.
         cloudCopy(track)?.let { return it }
@@ -319,7 +327,7 @@ class StreamSourceRegistry internal constructor(
      * sources.
      */
     suspend fun resolveYouTubeRefresh(track: TrackEntity): StreamUrl? =
-        youtube.resolve(track, allowYtDlp = true)
+        youtube.resolve(asItCame(track), allowYtDlp = true)
 
     /**
      * The lossless sources alone, asked again for [track]: the chain as [resolve] builds it now
@@ -351,7 +359,7 @@ class StreamSourceRegistry internal constructor(
         if (!losslessPrefs.enabledNow()) return null
         if (qualityPolicy?.dataSaverApplies() == true) return null
         if (playOrder?.switchedOffNow()?.contains(PlayOrder.TIDAL) == true) return null
-        return tidal?.cachedCatalog(track)
+        return tidal?.cachedCatalog(asItCame(track))
     }
 
     /** Songs no source had while YouTube's search refused this phone, by track id: when that was found. */

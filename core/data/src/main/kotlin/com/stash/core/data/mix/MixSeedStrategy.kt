@@ -2,6 +2,7 @@ package com.stash.core.data.mix
 
 import com.stash.core.data.lastfm.LastFmApiClient
 import com.stash.core.data.lastfm.LastFmPersonas
+import com.stash.core.data.library.RenamedSongs
 import kotlinx.coroutines.delay
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,6 +28,7 @@ enum class MixSeedStrategy(val storedValue: String) {
 @Singleton
 class MixSeedGenerator @Inject constructor(
     private val apiClient: LastFmApiClient,
+    private val renamedSongs: RenamedSongs? = null,
 ) {
     /** Inter-call rate-limiter — keeps Stash under Last.fm's 5 req/sec ceiling. */
     private val intervalMs: Long = 220L
@@ -79,8 +81,12 @@ class MixSeedGenerator @Inject constructor(
         seedTracks: List<Pair<String, String>>,
     ): List<MixGenerator.DiscoveryCandidate> {
         val out = mutableListOf<MixGenerator.DiscoveryCandidate>()
+        val renamed = renamedSongs?.all().orEmpty()
         for ((artist, title) in seedTracks.take(10)) {
-            val similar = apiClient.getSimilarTracks(artist, title, 10).getOrNull().orEmpty()
+            // A song the listener renamed: by the names it came with first, which Last.fm knows it by.
+            val similar = renamed.firstOrNull { it.isCalled(title, artist) }?.cameAs
+                ?.let { apiClient.getSimilarTracks(it.artist, it.title, 10).getOrNull() }.orEmpty()
+                .ifEmpty { apiClient.getSimilarTracks(artist, title, 10).getOrNull().orEmpty() }
             similar.forEach {
                 out += MixGenerator.DiscoveryCandidate(it.artist, it.title, "$artist - $title")
             }
