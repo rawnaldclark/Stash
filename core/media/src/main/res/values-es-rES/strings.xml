@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="notification_action_like">Añadir a tus me gusta</string>
-    <string name="notification_action_unlike">Eliminar de tus me gusta</string>
+    <string name="notification_action_like">Agregar a tus Me gusta</string>
+    <string name="notification_action_unlike">Quitar de Canciones que te gustan</string>
     <string name="notification_action_repeat_off">Repetir desactivado</string>
     <string name="notification_action_repeat_all">Repetir todo</string>
     <string name="notification_action_repeat_one">Repetir una vez</string>
@@ -10,23 +10,23 @@
     <string name="shuffle_play">Aleatorio</string>
     <string name="resuming_channel_name">Reproducción</string>
     <string name="resuming_notification_title">Resumir…</string>
-    <string name="cast_no_wifi">No se puede transmitir: conecta tu dispositivo a la misma Wi‑Fi que el altavoz</string>
+    <string name="cast_no_wifi">No se puede transmitir: conecta tu celular a la misma red Wi-Fi que el altavoz</string>
     <string name="lt_suggestions_full">El anfitrión aún tiene tus sugerencias. Inténtalo de nuevo cuando te responda.</string>
     <string name="session_leave_first">Sal primero de esta sesión</string>
     <string name="session_your_station_off_air">Tu emisión está fuera de antena</string>
-    <string name="session_live_blocked">No puedes emitir en directo en Comunidad</string>
+    <string name="session_live_blocked">No puedes emitir en vivo en Comunidad</string>
     <string name="radio_failed_download_mode">La radio se transmite. Cambia a En línea para iniciar una.</string>
     <plurals name="lt_guest_cap">
-        <item quantity="one">Puedes tener %1$d canción en espera. Añade más mientras suenan.</item>
-        <item quantity="many">Puedes tener %1$d canciones en espera. Añade más mientras suenan.</item>
-        <item quantity="other">Puedes tener %1$d canciones en espera. Añade más mientras suenan.</item>
+        <item quantity="one">Puedes tener %1$d canción en espera. Agrega más mientras suenan.</item>
+        <item quantity="many">Puedes tener %1$d canciones en espera. Agrega más mientras suenan.</item>
+        <item quantity="other">Puedes tener %1$d canciones en espera. Agrega más mientras suenan.</item>
     </plurals>
     <string name="lt_queue_full">La cola de la sesión está llena</string>
     <string name="lt_stopped_cant_play_more">Sesión en pausa: no puedes reproducir %1$s. Toca Reproducir para probar con la siguiente canción.</string>
-    <string name="session_end_private_first">Termina primero tu sesión privada</string>
+    <string name="session_end_private_first">Termina primero «Escuchar juntos»</string>
     <string name="session_request_passed_unnamed">El anfitrión pasó por alto %1$s</string>
-    <string name="session_ended_named">La sesión de %1$s ha terminado</string>
-    <string name="session_ended">La sesión ha terminado</string>
+    <string name="session_ended_named">La sesión de %1$s terminó</string>
+    <string name="session_ended">La sesión terminó</string>
     <string name="session_removed">Te han expulsado de esta sesión</string>
     <string name="session_not_your_station">Esa emisión no es tuya</string>
     <plurals name="session_requests_cap">
@@ -37,7 +37,7 @@
     <string name="session_requests_full">La sesión no puede aceptar más peticiones ahora mismo</string>
     <string name="session_update_needed">Actualiza Stash para unirte a esta sesión</string>
     <string name="session_couldnt_join">No se pudo unir a esta sesión</string>
-    <string name="session_live_failed">No se pudo emitir en directo. Inténtalo de nuevo.</string>
+    <string name="session_live_failed">No se pudo emitir en vivo. Inténtalo de nuevo.</string>
     <string name="radio_start_artist">Iniciar la radio de %1$s</string>
     <plurals name="session_requests_sent_to">
         <item quantity="one">%1$d petición enviada a %2$s</item>
@@ -45,16 +45,16 @@
         <item quantity="other">%1$d peticiones enviadas a %2$s</item>
     </plurals>
     <string name="session_request_passed">Se pasó de %1$s a %2$s</string>
-    <string name="lt_add_waiting">Ahora mismo no está conectado. Se añadirá cuando vuelvas.</string>
+    <string name="lt_add_waiting">Ahora mismo no está conectado. Se agregará cuando vuelvas.</string>
     <string name="lt_your_song_skipped_by">Se saltó %1$s: %2$s no puede reproducirla</string>
     <string name="lt_your_song_skipped">Se saltó %1$s: el anfitrión no puede reproducirla</string>
     <string name="lt_stopped_cant_play">Sesión en pausa: no puedes reproducir %1$s</string>
-    <string name="lt_only_host_changes_song">Solo el anfitrión puede cambiar la canción. Usa «Reproducir a continuación» para añadirla.</string>
-    <string name="session_live_off">Ahora mismo no se puede emitir en directo</string>
+    <string name="lt_only_host_changes_song">Solo el anfitrión puede cambiar la canción. Usa «Reproducir a continuación» para agregarla.</string>
+    <string name="session_live_off">Ahora mismo no se puede emitir en vivo</string>
     <string name="session_slow_down">Ve más despacio un momento y vuelve a intentarlo</string>
-    <string name="session_live_offline">No se pudo emitir en directo. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="session_live_offline">No se pudo emitir en vivo. Revisa tu conexión e inténtalo de nuevo.</string>
     <string name="session_only_host_changes_song">Solo el anfitrión puede cambiar la canción. Pídelo tú.</string>
-    <string name="lt_added_queue">Añadido a la cola de la sesión</string>
+    <string name="lt_added_queue">Agregado a la cola de la sesión</string>
     <string name="lt_suggested_to">Sugerido a %1$s</string>
     <string name="radio_failed_player_not_ready">El reproductor todavía se está iniciando. Inténtalo de nuevo.</string>
     <string name="radio_failed_no_station">No se encontraron canciones similares para esto.</string>
@@ -67,4 +67,26 @@
     <string name="cast_on_browser_line">En %1$s</string>
     <string name="lt_added_next">A continuación en la sesión</string>
     <string name="lt_suggested">Sugerido al anfitrión</string>
+    <string name="tidal_access_label">Stash: reproducir en tu app de Tidal</string>
+    <string name="radio_depth_close">Cercano</string>
+    <string name="radio_depth_close_note">Lo que esperas escuchar</string>
+    <string name="radio_depth_mixed">Mixto</string>
+    <string name="radio_depth_mixed_note">Algunas conocidas, la mayoría nuevas</string>
+    <string name="radio_depth_far">Muy lejano</string>
+    <string name="radio_depth_far_note">Canciones poco conocidas</string>
+    <string name="session_deck_out">Te saltaste dos turnos, así que te quedas fuera de la emisión</string>
+    <string name="auto_live_channel">Tu emisión</string>
+    <string name="auto_live_notice_title">%1$s está en antena</string>
+    <string name="auto_live_notice_text">Tu emisión empezó sola. La gente puede sintonizar lo que reproduces.</string>
+    <string name="session_cohosts_full">Una sesión puede tener 3 coanfitriones</string>
+    <string name="session_host_reconnecting">%1$s se está reconectando. Inténtalo de nuevo en un momento.</string>
+    <string name="session_host_reconnecting_unnamed">El anfitrión se está reconectando. Inténtalo de nuevo en un momento.</string>
+    <string name="auto_live_notice_end">Terminar sesión</string>
+    <plurals name="away_requests_title">
+        <item quantity="one">%d petición en espera</item>
+        <item quantity="many">%d peticiones en espera</item>
+        <item quantity="other">%d peticiones en espera</item>
+    </plurals>
+    <string name="session_request_no_room">La cola está llena. Esa petición sigue en espera.</string>
+    <string name="away_requests_text">Abre Stash para reproducirlas o pasarlas.</string>
 </resources>
