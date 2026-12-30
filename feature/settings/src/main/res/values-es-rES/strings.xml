@@ -1963,4 +1963,27 @@
     <string name="settings_mornye_signed_out">Sesión cerrada.</string>
     <string name="settings_mornye_file_unreadable">No se pudo leer ese archivo.</string>
     <string name="settings_addons_verify_done">Verificado.</string>
+    <string name="settings_send_computer_chosen_desc">Dejó fuera las demás, como elegiste allí. Puedes desconectar el dispositivo. Todas tus descargas se quedan en él.</string>
+    <string name="settings_addons_tidal_check_body">El Tidal de Stash pronto pedirá a cada dispositivo que supere una comprobación rápida. Hazla ahora para que Tidal siga funcionando. Tarda unos segundos y solo se pide una vez.</string>
+    <string name="settings_addons_mornye_subtitle">Instala, inicia sesión y configura extensiones que se ejecutan en este dispositivo</string>
+    <string name="settings_mornye_unavailable">Las extensiones no están disponibles en esta versión de Stash.</string>
+    <string name="settings_mornye_installed">Instalada</string>
+    <string name="settings_mornye_available">Disponible</string>
+    <string name="settings_mornye_advanced">Avanzado</string>
+    <string name="settings_qobuz_use_token">Usar un token en su lugar</string>
+    <plurals name="account_password_more">
+        <item quantity="one">Falta %1$d</item>
+        <item quantity="many">Faltan %1$d</item>
+        <item quantity="other">Faltan %1$d</item>
+    </plurals>
+    <string name="account_sign_in_use_password">Usar mi contraseña en su lugar</string>
+    <string name="account_sign_in_create_instead">Crear tu Stash en su lugar</string>
+    <string name="account_sign_out_phone_body">Deja de sincronizarse con tus demás dispositivos. No se borra nada de este dispositivo.</string>
+    <string name="account_member_old_key_body">Esa clave es de antes de tu cierre de sesión en todos los dispositivos. Inicia sesión aquí para seguir sincronizando y cambiar la contraseña.</string>
+    <string name="settings_web_link_confirm_body_after_code_computer">. Entonces este dispositivo puede ser su mando: mientras Stash suena allí, lo ves aquí y lo que tocas suena allí.</string>
+    <string name="settings_your_stash_posture">Tu Stash son tus dispositivos. Una cuenta es opcional; y si no la tienes, no cambia nada. Lo que tu dispositivo y tus navegadores comparten entre ellos va cifrado antes de salir de ellos.</string>
+    <string name="settings_your_stash_coming_passkey_desc">Si pierdes el dispositivo, una clave de acceso devuelve tu Stash. Sin correo.</string>
+    <string name="settings_addons_page_extension_settings">Ajustes de la extensión</string>
+    <string name="settings_addons_page_extension_ran">Se ejecuta en este dispositivo y se comunica con los sitios que indique. Stash no registra ni guarda lo que envía.</string>
+    <string name="settings_mornye_title">Extensiones de Mornye</string>
 </resources>
