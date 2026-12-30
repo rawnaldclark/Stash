@@ -1,3 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="life_reacted_spoken">%1$s ti ha inviato %2$s</string>
+    <string name="life_reacted">%1$s, %2$s</string>
 </resources>
