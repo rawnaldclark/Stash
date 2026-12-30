@@ -31,8 +31,32 @@ data class ScannedSongArtTarget(
     @ColumnInfo(name = "uri") val uri: String,
 )
 
+/** One of the listener's own files, as "Play my own files first" looks at it: [uri] is a content address or a path. */
+data class OwnFile(
+    @ColumnInfo(name = "uri") val uri: String,
+    @ColumnInfo(name = "title") val title: String,
+    @ColumnInfo(name = "artist") val artist: String,
+    @ColumnInfo(name = "duration_ms") val durationMs: Long,
+    @ColumnInfo(name = "file_format") val fileFormat: String,
+    @ColumnInfo(name = "file_size_bytes") val fileSizeBytes: Long,
+)
+
+/** The files On this device found, and the ones imported into the library. */
+private const val OWN_FILES = """
+    SELECT uri, title, artist, duration_ms, file_format, file_size_bytes FROM scanned_songs
+    UNION ALL
+    SELECT file_path AS uri, title, artist, duration_ms, file_format, file_size_bytes FROM tracks
+    WHERE source = 'LOCAL' AND is_downloaded = 1 AND file_path IS NOT NULL AND file_path != ''
+"""
+
 @Dao
 interface ScannedSongDao {
+    @Query(OWN_FILES)
+    fun observeOwnFiles(): Flow<List<OwnFile>>
+
+    @Query(OWN_FILES)
+    suspend fun getOwnFiles(): List<OwnFile>
+
     @Query("SELECT * FROM scan_folders ORDER BY added_at")
     fun observeFolders(): Flow<List<ScanFolderEntity>>
 
