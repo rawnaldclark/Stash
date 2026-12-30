@@ -1034,6 +1034,27 @@ interface TrackDao {
     )
     suspend fun findByAlias(kind: String, value: String): TrackEntity?
 
+    /**
+     * Of [youtubeIds], the videos whose song is downloaded, again whenever a song changes. Each stands for the row
+     * [findByYoutubeIdOrAlias] finds: the one holding it, or the one a merge pointed it at when no row does. Bound
+     * twice, so at most half of [com.stash.core.data.db.SQLITE_BIND_LIMIT] at a time.
+     */
+    @Query(
+        """
+        SELECT t.youtube_id FROM tracks t
+        WHERE t.youtube_id IN (:youtubeIds) AND t.is_downloaded = 1
+        UNION
+        SELECT a.value FROM track_aliases a INNER JOIN tracks t ON t.id = a.track_id
+        WHERE a.kind = 'youtube_id' AND a.value IN (:youtubeIds) AND t.is_downloaded = 1
+          AND NOT EXISTS (SELECT 1 FROM tracks own WHERE own.youtube_id = a.value)
+        """,
+    )
+    fun observeDownloadedYoutubeIds(youtubeIds: List<String>): Flow<List<String>>
+
+    /** Of [trackIds] (at most [com.stash.core.data.db.SQLITE_BIND_LIMIT]), the downloaded songs, again whenever a song changes. */
+    @Query("SELECT id FROM tracks WHERE id IN (:trackIds) AND is_downloaded = 1")
+    fun observeDownloadedIds(trackIds: List<Long>): Flow<List<Long>>
+
     @Query("SELECT * FROM track_aliases WHERE kind = :kind AND value IN (:values)")
     suspend fun aliasRowsRaw(kind: String, values: List<String>): List<TrackAliasEntity>
 

@@ -80,7 +80,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -863,12 +863,10 @@ fun HomeScreen(
         val mix = (uiState.madeForYou + uiState.radios + uiState.moodDecades + uiState.yourMixes)
             .firstOrNull { it.id == id }
         if (mix != null) {
-            val sheetState = rememberModalBottomSheetState()
             val isStashMix = uiState.yourMixes.any { it.id == id }
             val isCustom = id in uiState.customMixPlaylistIds
-            StashModalBottomSheet(
+            StashMenuSheet(
                 onDismissRequest = { actionSheetMixId = null },
-                sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
                 Column(
@@ -985,10 +983,8 @@ fun HomeScreen(
         // re-emit) renders nothing; the next long-press overwrites it.
         val pinned = uiState.yourPlaylists.firstOrNull { it.id == id }
         if (pinned != null) {
-            val sheetState = rememberModalBottomSheetState()
-            StashModalBottomSheet(
+            StashMenuSheet(
                 onDismissRequest = { pinnedSheetPlaylistId = null },
-                sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
                 Column(
@@ -1052,10 +1048,8 @@ fun HomeScreen(
     if (heroActionSheet) {
         val hero = uiState.hero
         if (hero != null) {
-            val sheetState = rememberModalBottomSheetState()
-            StashModalBottomSheet(
+            StashMenuSheet(
                 onDismissRequest = { heroActionSheet = false },
-                sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
                 Column(

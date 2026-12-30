@@ -86,7 +86,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -141,7 +140,7 @@ import com.stash.core.ui.components.PlaylistInfo
 import com.stash.core.ui.components.SaveToPlaylistSheet
 import com.stash.core.ui.components.ShareTrackSheet
 import com.stash.core.ui.components.SheetOptionRow
-import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.StashMenuSheet
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.components.viewAlbumOf
@@ -275,9 +274,8 @@ private fun SongMenus(menu: SongMenu?, vm: MadeForYouViewModel) {
     var save by remember { mutableStateOf<Track?>(null) }
     val pages = LocalMusicPages.current
     menu?.let { m ->
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = vm::closeMenu,
-            sheetState = rememberModalBottomSheetState(),
             containerColor = StashTheme.extendedColors.elevatedSurface,
             properties = sheetBarsFollow(StashTheme.extendedColors.elevatedSurface),
         ) {

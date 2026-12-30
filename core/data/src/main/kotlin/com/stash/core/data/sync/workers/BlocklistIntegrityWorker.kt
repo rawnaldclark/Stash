@@ -8,6 +8,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.stash.core.data.blocklist.BlocklistKey
 import com.stash.core.data.blocklist.FileDeleter
+import com.stash.core.data.blocklist.fileToDeleteWithBlock
 import com.stash.core.data.db.StashDatabase
 import com.stash.core.data.db.dao.DownloadQueueDao
 import com.stash.core.data.db.dao.PlaylistDao
@@ -16,6 +17,7 @@ import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.dao.artUsedByAnotherTrack
 import com.stash.core.data.db.dao.fileUsedByAnotherTrack
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.files.SongLyricsFiles
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
@@ -60,6 +62,7 @@ class BlocklistIntegrityWorker @AssistedInject constructor(
     private val playlistDao: PlaylistDao,
     private val downloadQueueDao: DownloadQueueDao,
     private val fileDeleter: FileDeleter,
+    private val lyricsFiles: SongLyricsFiles,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -84,7 +87,10 @@ class BlocklistIntegrityWorker @AssistedInject constructor(
             // teardown. Mirrors BlocklistGuard.block's ordering. A file another
             // song still plays from stays (two rows can share one); it goes
             // with the last of them.
-            t.filePath?.takeUnless { trackDao.fileUsedByAnotherTrack(it, t.id) }?.let(fileDeleter::delete)
+            t.fileToDeleteWithBlock()?.takeUnless { trackDao.fileUsedByAnotherTrack(it, t.id) }?.let { path ->
+                fileDeleter.delete(path)
+                lyricsFiles.deleteBeside(t.id, path)
+            }
             t.albumArtPath?.takeUnless { trackDao.artUsedByAnotherTrack(it, t.id) }?.let(fileDeleter::delete)
             database.withTransaction {
                 playlistDao.deleteAllCrossRefsForTrack(t.id)

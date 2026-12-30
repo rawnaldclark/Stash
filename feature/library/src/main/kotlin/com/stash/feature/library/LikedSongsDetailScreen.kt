@@ -40,14 +40,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -109,7 +108,6 @@ fun LikedSongsDetailScreen(
     var selectedTrack by remember { mutableStateOf<Track?>(null) }
     var trackToShare by remember { mutableStateOf<Track?>(null) }
     var trackToSave by remember { mutableStateOf<Track?>(null) }
-    val sheetState = rememberModalBottomSheetState()
     val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle(initialValue = emptyList())
 
     // Multi-select state. `isActive` (non-empty selection) drives the contextual
@@ -310,9 +308,8 @@ fun LikedSongsDetailScreen(
     // ── Track options bottom sheet ───────────────────────────────────────
     val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedTrack = null },
-            sheetState = sheetState,
             containerColor = extendedColors.elevatedSurface,
             properties = sheetBarsFollow(extendedColors.elevatedSurface),
         ) {

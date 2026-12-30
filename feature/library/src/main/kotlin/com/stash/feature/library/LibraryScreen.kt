@@ -87,14 +87,13 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -1261,10 +1260,8 @@ private fun LikedTab(
     // ── Context-menu bottom sheet (shared component) ────────────────────
     val musicPages = LocalMusicPages.current
     selectedTrack?.let { track ->
-        val sheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedTrack = null },
-            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             com.stash.core.ui.components.TrackOptionsSheet(
@@ -1733,10 +1730,8 @@ private fun PlaylistsGrid(
 
     // ── Context-menu bottom sheet ───────────────────────────────────────
     selectedPlaylist?.let { playlist ->
-        val sheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedPlaylist = null },
-            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             // Header: playlist name + track count
@@ -2228,10 +2223,8 @@ private fun TracksTab(
     // ── Context-menu bottom sheet (shared component) ────────────────────
     val musicPages = LocalMusicPages.current
     selectedTrack?.let { track ->
-        val sheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedTrack = null },
-            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             com.stash.core.ui.components.TrackOptionsSheet(
@@ -2497,10 +2490,8 @@ private fun ArtistsGrid(
 
     // ── Context-menu bottom sheet ───────────────────────────────────────
     selectedArtist?.let { artist ->
-        val sheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedArtist = null },
-            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             // Header: artist name + track count
@@ -2716,10 +2707,8 @@ private fun AlbumsGrid(
     // ── Context-menu bottom sheet ───────────────────────────────────────
     val musicPages = LocalMusicPages.current
     selectedAlbum?.let { album ->
-        val sheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedAlbum = null },
-            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             // Header: album name + artist

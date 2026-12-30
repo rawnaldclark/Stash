@@ -585,7 +585,7 @@ class SearchViewModel @Inject constructor(
      * hands them to the delegate's DB cross-reference so already-downloaded
      * rows render with the green checkmark instead of the download arrow.
      */
-    private suspend fun refreshDownloadedIds(sections: List<SearchResultSection>) {
+    private fun refreshDownloadedIds(sections: List<SearchResultSection>) {
         val videoIds = sections.flatMap { section ->
             when (section) {
                 is SearchResultSection.Songs -> section.tracks.map { it.videoId }

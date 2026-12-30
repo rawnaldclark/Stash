@@ -1,11 +1,15 @@
 package com.stash.core.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
@@ -100,4 +104,32 @@ fun StashModalBottomSheet(
         properties = properties,
         content = content,
     )
+}
+
+/**
+ * A menu's sheet: a song's options ([TrackOptionsSheet]), a playlist's, a mix's. Open, it shows every row, the last one above
+ * the navigation bar, and it scrolls where they don't all fit (landscape, a large font).
+ *
+ * Material's default stops halfway up the screen first when the content is taller than half of it. That left a menu's last
+ * rows below the screen's edge until dragged up, and with 3-button navigation the one at the edge ("Remove download", on a
+ * Pixel 5) under the buttons.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StashMenuSheet(
+    onDismissRequest: () -> Unit,
+    containerColor: Color = BottomSheetDefaults.ContainerColor,
+    contentColor: Color = contentColorFor(containerColor),
+    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    StashModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = containerColor,
+        contentColor = contentColor,
+        properties = properties,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), content = content)
+    }
 }
