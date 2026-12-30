@@ -9,6 +9,8 @@ import com.stash.core.data.db.DatabaseBackupManager
 import com.stash.core.data.db.RestoreUndoneException
 import com.stash.core.data.prefs.HomeSectionsPreference
 import com.stash.core.data.prefs.StartTab
+import com.stash.core.data.sync.DownloadQueueResumer
+import com.stash.core.data.sync.ResumeTrigger
 import com.stash.data.download.files.LibrarySizeHolder
 import com.stash.data.download.lossless.LosslessAvailability
 import com.stash.data.download.lossless.LosslessSourcePreferences
@@ -16,6 +18,7 @@ import com.stash.data.download.lossless.qbdlx.QbdlxCredentialStore
 import com.stash.core.data.discord.DiscordRpcCoordinator
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -78,6 +81,7 @@ class SettingsViewModelTest {
     private val spotifyExtraAccountRemover = mockk<com.stash.core.data.sync.SpotifyExtraAccountRemover>(relaxed = true)
 
     private val backups = mockk<DatabaseBackupManager>(relaxed = true)
+    private val downloadQueueResumer = mockk<DownloadQueueResumer>(relaxed = true)
 
     private fun newVm(
         losslessConfigured: Boolean = true,
@@ -143,7 +147,29 @@ class SettingsViewModelTest {
         syncPreferences = syncPreferences,
         spotifyAccountDao = spotifyAccountDao,
         spotifyExtraAccountRemover = spotifyExtraAccountRemover,
+        downloadQueueResumer = downloadQueueResumer,
     )
+
+    // -- Lossy fallback ------------------------------------------------------
+
+    /** Switching it on put the waiting songs back in the queue, and nothing ran until "Resume downloads". */
+    @Test fun `switching the lossy fallback on starts the songs it put back in the queue`() = runTest {
+        newVm().onYoutubeFallbackChanged(true)
+        advanceUntilIdle()
+
+        coVerifyOrder {
+            losslessPrefs.setYoutubeFallbackEnabled(true)
+            downloadQueueResumer.resume(ResumeTrigger.AUTO)
+        }
+    }
+
+    @Test fun `switching it off starts nothing`() = runTest {
+        newVm().onYoutubeFallbackChanged(false)
+        advanceUntilIdle()
+
+        coVerify { losslessPrefs.setYoutubeFallbackEnabled(false) }
+        coVerify(exactly = 0) { downloadQueueResumer.resume(any(), any(), any()) }
+    }
 
     // -- Display size (UI scale) ---------------------------------------------
 

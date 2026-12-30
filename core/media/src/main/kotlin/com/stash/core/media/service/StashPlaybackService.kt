@@ -3331,11 +3331,13 @@ class StashPlaybackService : MediaLibraryService() {
                         // when streaming-aware Auto support lands.
                         val all = playlistDao.getAllVisible(includeStreamable = false).first()
                         val visible = playlistsForAuto(all)
-                            // getAllVisible always shows the user's own playlists (Library); here one
+                            // getAllVisible always shows the lists made in Stash (Library); here one
                             // with downloads off still needs a downloaded track, as before. An
                             // EXISTS per playlist, not its whole track list (N+1 on every open).
                             .filter { p ->
-                                !p.sourceId.startsWith("custom_") || p.syncEnabled ||
+                                p.source != com.stash.core.model.MusicSource.BOTH ||
+                                    p.type != com.stash.core.model.PlaylistType.CUSTOM ||
+                                    p.sourceId.startsWith("share:") || p.syncEnabled ||
                                     playlistDao.hasDownloadedTrack(p.id)
                             }
                         // ONE "Liked Songs" row for every like source (likedTracksForAuto), counted
