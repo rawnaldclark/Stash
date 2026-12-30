@@ -11,6 +11,8 @@ android {
             isReturnDefaultValues = true
             // The cloud cards' tests draw real strings and logos under Robolectric.
             isIncludeAndroidResources = true
+            // A failed test says what it found and what it wanted in the log, not only its line.
+            all { it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
         }
     }
 }
