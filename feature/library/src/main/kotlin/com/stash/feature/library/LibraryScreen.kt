@@ -279,14 +279,13 @@ fun LibraryScreen(
     val playlistInfos = remember(userPlaylists) {
         userPlaylists.map { com.stash.core.ui.components.PlaylistInfo(it.id, it.name, it.trackCount) }
     }
+    val noSongsYet = stringResource(R.string.library_empty_title)
     Box(modifier = modifier.fillMaxSize()) {
         LibraryContent(
             state = state,
             searchQuery = searchQuery,
             importState = importState,
-            onShuffleLibrary = {
-                if (state.streamingMode) viewModel.shuffleVisible(state.tracks) else viewModel.shuffleLibrary()
-            },
+            onShuffleLibrary = { viewModel.shuffleSongs(state, emptyLibrary = noSongsYet) },
             onShuffleLiked = viewModel::shuffleLiked,
             onShuffleDevice = deviceViewModel::shuffle,
             onTabSelected = viewModel::selectTab,
@@ -743,7 +742,8 @@ private fun LibraryContent(
             // Shuffle stays in the always-visible header so it's reachable even
             // once the hero has scrolled away. It shuffles what you're looking
             // at: the liked list on the Liked tab (issue #402 — it used to
-            // shuffle the whole library there), the whole library elsewhere.
+            // shuffle the whole library there), what Songs shows on Songs, the
+            // whole library on the pages with no song list.
             val likedTabActive = state.activeTab == LibraryTab.LIKED
             IconButton(
                 onClick = { onTabSelected(if (deviceTabActive) lastLibraryTab else LibraryTab.DEVICE) },
