@@ -116,6 +116,7 @@ class YouTubeStreamResolverTest {
         val ytMusic: YTMusicApiClient = mockk()
         coEvery { extractor.extractStreamUrl("abc123def45", true, false) } returns "https://raced/abc123def45"
         every { extractor.observedCodec("abc123def45") } returns "opus"
+        every { extractor.statedLevel(any()) } returns null
         val resolver = YouTubeStreamResolver(extractor, ytMusic, policy())
 
         val result = resolver.resolve(trackWithYoutubeId("abc123def45"), allowYtDlp = true)
@@ -142,6 +143,7 @@ class YouTubeStreamResolverTest {
         // is meant to catch. Asserting a non-default value proves the observed
         // codec is actually threaded through.
         every { extractor.observedCodec("abc123def45") } returns "aac"
+        every { extractor.statedLevel(any()) } returns null
         val resolver = YouTubeStreamResolver(extractor, ytMusic, policy())
 
         val result = resolver.resolve(trackWithYoutubeId("abc123def45"), allowYtDlp = false)
@@ -152,6 +154,19 @@ class YouTubeStreamResolverTest {
         coVerify(exactly = 0) { extractor.extractStreamUrlViaYtDlp(any()) }
     }
 
+    /** How loud YouTube says the song is comes along, for loudness normalization; no answer says it, no level. */
+    @Test
+    fun resolve_bringsHowLoudYouTubeSaysTheSongIs() = runTest {
+        val extractor: PreviewUrlExtractor = mockk()
+        coEvery { extractor.extractStreamUrl("abc123def45", true, false) } returns "https://raced/abc123def45"
+        every { extractor.observedCodec("abc123def45") } returns "opus"
+        every { extractor.statedLevel("abc123def45") } returnsMany listOf(com.stash.core.model.StatedLevel(-8.7f), null)
+        val resolver = YouTubeStreamResolver(extractor, mockk<YTMusicApiClient>(), policy())
+
+        assertThat(resolver.resolve(trackWithYoutubeId("abc123def45"))?.level?.lufs).isEqualTo(-8.7f)
+        assertThat(resolver.resolve(trackWithYoutubeId("abc123def45"))?.level).isNull()
+    }
+
     /** Data saver on mobile data with Lossless off: the resolver asks the extractor for the lowest audio quality. */
     @Test
     fun resolve_lowestLossyQuality_asksForTheLowestQuality() = runTest {
@@ -159,6 +174,7 @@ class YouTubeStreamResolverTest {
         val ytMusic: YTMusicApiClient = mockk()
         coEvery { extractor.extractStreamUrl("abc123def45", true, true) } returns "https://low/abc123def45"
         every { extractor.observedCodec("abc123def45") } returns "opus"
+        every { extractor.statedLevel(any()) } returns null
         val resolver = YouTubeStreamResolver(extractor, ytMusic, policy(LossyQuality.LOWEST))
 
         val result = resolver.resolve(trackWithYoutubeId("abc123def45"), allowYtDlp = true)
@@ -174,6 +190,7 @@ class YouTubeStreamResolverTest {
         val ytMusic: YTMusicApiClient = mockk()
         coEvery { extractor.extractStreamUrl("abc123def45", true, false) } returns "https://best/abc123def45"
         every { extractor.observedCodec("abc123def45") } returns "opus"
+        every { extractor.statedLevel(any()) } returns null
         val resolver = YouTubeStreamResolver(extractor, ytMusic, policy(LossyQuality.DATA_SAVER))
 
         assertThat(resolver.resolve(trackWithYoutubeId("abc123def45"), allowYtDlp = true)?.url)
@@ -193,6 +210,7 @@ class YouTubeStreamResolverTest {
         coEvery { ytMusic.searchCanonicalVideoId("Death Plus", "Garden") } returns "9Vz-MkbnSg4"
         coEvery { extractor.extractStreamUrl("9Vz-MkbnSg4", true, false) } returns "https://raced/9Vz-MkbnSg4"
         every { extractor.observedCodec("9Vz-MkbnSg4") } returns "opus"
+        every { extractor.statedLevel(any()) } returns null
         val resolver = YouTubeStreamResolver(extractor, ytMusic, policy())
 
         val result = resolver.resolve(trackWithoutYoutubeId("Death Plus", "Garden"), allowYtDlp = true)
@@ -212,6 +230,7 @@ class YouTubeStreamResolverTest {
             coEvery { ytMusic.searchCanonicalVideoId("Death Plus", "Garden") } returns "9Vz-MkbnSg4"
             coEvery { extractor.extractStreamUrl("9Vz-MkbnSg4", true, false) } returns "https://raced/9Vz-MkbnSg4"
             every { extractor.observedCodec("9Vz-MkbnSg4") } returns "opus"
+            every { extractor.statedLevel(any()) } returns null
             val resolver = YouTubeStreamResolver(extractor, ytMusic, policy())
             val track = trackWithoutYoutubeId("Death Plus", "Garden").copy(youtubeId = storedId)
 
@@ -249,6 +268,7 @@ class YouTubeStreamResolverTest {
             coEvery { ytMusic.searchAll(any()) } returns results
             coEvery { extractor.extractStreamUrl(any(), true, false) } answers { "https://raced/${firstArg<String>()}" }
             every { extractor.observedCodec(any()) } returns "opus"
+            every { extractor.statedLevel(any()) } returns null
             val resolver = YouTubeStreamResolver(extractor, ytMusic, policy())
             val track = trackWithoutYoutubeId("Kanye West", "Father Stretch My Hands Pt. 1").copy(explicit = explicit)
 

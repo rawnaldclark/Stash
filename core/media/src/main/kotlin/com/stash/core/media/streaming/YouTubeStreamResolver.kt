@@ -168,6 +168,7 @@ class YouTubeStreamResolver @Inject constructor(
             // Built only from an id with the YouTube video-id shape.
             coverArtUrl = videoId.takeIf(YouTubeVideoId::isValid)?.let(ArtUrlUpgrader::youTubeThumbnail),
             origin = ORIGIN,
+            level = urlExtractor.statedLevel(videoId),
         )
     }
 

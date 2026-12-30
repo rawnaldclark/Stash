@@ -149,11 +149,18 @@ class OutputSession(
      * different songs; with one shared gain the incoming song faded in at the
      * outgoing song's level and then stepped (up to ~10 dB) at the swap.
      * Null until the player's first song has been looked up.
+     *
+     * Read on the playback thread, it is the gain its song took at its first frame ([level]). What the service sets
+     * stands in while [level] has no answer: the song's row is still being read, or the player can't name the song.
      */
     @Volatile var trackGainDb: Float? = null
+        get() = level.gainDb() ?: field
 
     /** Which song the frames this player writes belong to, to the frame; fed by its renderers and its sink. */
     val songs = com.stash.core.media.tuning.SongStreams()
+
+    /** The loudness gain of THIS player's current song, fixed at its first frame and held to its last. */
+    val level = com.stash.core.media.equalizer.SongLevelHold(songs)
 
     /**
      * How far THIS player's current song sits from the 440 grid (true tuning), fixed at the song's first frame

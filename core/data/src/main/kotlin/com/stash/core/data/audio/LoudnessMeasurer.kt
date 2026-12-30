@@ -199,6 +199,8 @@ class LoudnessMeasurer @Inject constructor(
             Log.i(TAG, "not charging — deferring loudness for track $trackId to the backfill worker")
             return
         }
+        // A song in a picked folder: ffmpeg can't open it by name, and would mark it as failed for good. The worker reads it.
+        if (PickedFolderFiles.isIn(file.path)) return
         backgroundScope.launch {
             when (val r = measure(file)) {
                 is Result.Success -> runCatching {

@@ -1676,6 +1676,21 @@ interface TrackDao {
     )
     suspend fun markLoudnessFailed(id: Long, now: Long, nanSentinel: Float = Float.NaN)
 
+    /**
+     * Songs in a picked folder (`content://`) whose measurement was marked as failed count as never measured again.
+     * Every one of them failed while Stash couldn't read such a file; [tracksNeedingLoudness] then takes them.
+     */
+    @Query(
+        """
+        UPDATE tracks
+        SET loudness_measured_at = NULL
+        WHERE loudness_lufs IS NULL
+          AND loudness_measured_at IS NOT NULL
+          AND file_path LIKE 'content:%'
+        """
+    )
+    suspend fun forgetFailedPickedFolderLoudness()
+
     // ── True tuning (v81) ───────────────────────────────────────────────
 
     /**
