@@ -122,9 +122,12 @@ internal class CommunityActions(
 private val WIDE = 640.dp
 private val WIDER = 900.dp
 
-/** A waiting row's height: one for all of them, as the list slides by it. It grows with a large font. */
+/**
+ * A waiting row's height: one for all of them, as the list slides by it. It grows with a large font: by its two lines
+ * (15 and 12 sp, a third taller than their letters), since the phone makes each size of text grow by its own measure.
+ */
 @Composable
-private fun nextRowHeight(): Dp = maxOf(62.dp, with(LocalDensity.current) { 36.sp.toDp() } + 22.dp)
+private fun nextRowHeight(): Dp = maxOf(62.dp, with(LocalDensity.current) { (15.sp.toDp() + 12.sp.toDp()) * (4f / 3f) } + 22.dp)
 
 private const val SLIDE_MS = 900
 private val SlideEasing = CubicBezierEasing(0.3f, 0.75f, 0.2f, 1f)
@@ -616,6 +619,7 @@ internal fun SentenceRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val ink = MaterialTheme.colorScheme.onBackground
+    val large = LocalDensity.current.fontScale >= LARGE_TEXT
     Row(
         modifier
             .fillMaxWidth()
@@ -628,7 +632,8 @@ internal fun SentenceRow(
                 onClickLabel = clickLabel,
                 onClick = onClick,
             )
-            .padding(horizontal = 12.dp),
+            // The room over and under keeps two rows apart when large text fills them.
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
@@ -639,12 +644,13 @@ internal fun SentenceRow(
                     Box(Modifier.size(7.dp).background(LiveRed, CircleShape))
                     Spacer(Modifier.width(7.dp))
                 }
-                Text(
-                    pieces.inked(ink, quiet = MaterialTheme.colorScheme.onSurfaceVariant, nameWeight = FontWeight.SemiBold),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
-                    maxLines = maxLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val text = pieces.inked(ink, quiet = MaterialTheme.colorScheme.onSurfaceVariant, nameWeight = FontWeight.SemiBold)
+                val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp)
+                if (maxLines > 1) {
+                    WholeWords(text, style) { fitted -> Text(text, style = fitted, maxLines = maxLines, overflow = TextOverflow.Ellipsis) }
+                } else {
+                    Text(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Text(
                 facts,
@@ -654,8 +660,9 @@ internal fun SentenceRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (warning != null) Text(warning, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            if (trailing != null && large) Row(verticalAlignment = Alignment.CenterVertically, content = trailing)
         }
-        if (trailing != null) trailing()
+        if (trailing != null && !large) trailing()
     }
 }
 
@@ -664,26 +671,35 @@ internal fun SentenceRow(
 /** Home's section header over the cover: Community, then Post and See all. */
 @Composable
 internal fun FrontHomeHeader(onPost: () -> Unit, onSeeAll: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(R.string.community_title),
-            style = MaterialTheme.typography.titleMedium.onCover(),
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
-        for ((label, onClick) in listOf(R.string.community_post to onPost, R.string.community_see_all to onSeeAll)) {
-            Box(
-                Modifier.heightIn(min = MinTouch).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    stringResource(label),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold).onCover(),
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
+    TitleBar(
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 8.dp),
+        title = {
+            Text(
+                stringResource(R.string.community_title),
+                style = MaterialTheme.typography.titleMedium.onCover(),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 6.dp).semantics { heading() },
+            )
+        },
+        buttons = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                for ((label, onClick) in listOf(R.string.community_post to onPost, R.string.community_see_all to onSeeAll)) {
+                    Box(
+                        Modifier.heightIn(min = MinTouch).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            stringResource(label),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold).onCover(),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
             }
-        }
-    }
+        },
+    )
 }
 
 /** Front row while the first list loads: as tall as the real one, so nothing under it moves when it comes. */

@@ -239,22 +239,24 @@ internal fun LitSentence(pieces: List<Piece>, modifier: Modifier = Modifier, lig
     val shapes: List<Path>? = remember(layout, words) {
         layout?.takeIf { it.layoutInput.text.text == text.text }?.let { l -> words.map { l.getPathForRange(it.first, it.last + 1) } }
     }
-    Text(
-        text = text,
-        style = style.onCover(),
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-        onTextLayout = { layout = it },
-        modifier = modifier
-            .graphicsLayer { compositingStrategy = if (clock.value < whole) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
-            .drawWithContent {
-                val at = clock.value
-                if (at >= whole) return@drawWithContent drawContent()
-                val each = shapes ?: return@drawWithContent
-                drawContent()
-                each.forEachIndexed { i, word -> drawPath(word, Color.Black.copy(alpha = wordLight(i, at)), blendMode = BlendMode.DstIn) }
-            },
-    )
+    WholeWords(text, style.onCover()) { fitted ->
+        Text(
+            text = text,
+            style = fitted,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layout = it },
+            modifier = modifier
+                .graphicsLayer { compositingStrategy = if (clock.value < whole) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
+                .drawWithContent {
+                    val at = clock.value
+                    if (at >= whole) return@drawWithContent drawContent()
+                    val each = shapes ?: return@drawWithContent
+                    drawContent()
+                    each.forEachIndexed { i, word -> drawPath(word, Color.Black.copy(alpha = wordLight(i, at)), blendMode = BlendMode.DstIn) }
+                },
+        )
+    }
 }
 
 /** TalkBack is exploring by touch: nothing changes under the finger by itself then. */

@@ -57,6 +57,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -259,14 +260,16 @@ private fun PostWords(post: CommunityPost, now: Long, openingArtist: Boolean, on
         },
         live = false,
     )
-    Text(
-        post.title,
-        style = SentenceStyle.copy(fontSize = 34.sp, lineHeight = 38.sp).onCover(),
-        color = MaterialTheme.colorScheme.onBackground,
-        maxLines = 3,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).semantics { heading() },
-    )
+    WholeWords(AnnotatedString(post.title), SentenceStyle.copy(fontSize = 34.sp, lineHeight = 38.sp).onCover()) { fitted ->
+        Text(
+            post.title,
+            style = fitted,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).semantics { heading() },
+        )
+    }
     if (!song) {
         Text(
             res.postHeadline(post),

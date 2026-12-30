@@ -464,24 +464,30 @@ private fun ChartPlay(starting: Boolean, onPlay: (shuffle: Boolean) -> Unit) {
 
 /** The page's own top, over the cover: Back, Community, Post and Go live ("On the air" while this phone is). */
 @Composable
-private fun PageHeader(onBack: () -> Unit, onPost: () -> Unit, onGoLive: (() -> Unit)?, onAir: Boolean) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        StageButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.community_back), onBack)
-        Spacer(Modifier.width(4.dp))
-        Text(
-            stringResource(R.string.community_title),
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp).onCover(),
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
-        StagePill(stringResource(R.string.community_post), onPost)
-        if (onGoLive != null) {
-            Spacer(Modifier.width(8.dp))
-            StagePill(stringResource(if (onAir) R.string.sessions_on_air else R.string.sessions_go_live), onGoLive, live = true, pulsing = onAir)
-        }
-    }
+internal fun PageHeader(onBack: () -> Unit, onPost: () -> Unit, onGoLive: (() -> Unit)?, onAir: Boolean) {
+    TitleBar(
+        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 14.dp),
+        back = { StageButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.community_back), onBack) },
+        title = {
+            Text(
+                stringResource(R.string.community_title),
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp).onCover(),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 4.dp, end = 6.dp).semantics { heading() },
+            )
+        },
+        buttons = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StagePill(stringResource(R.string.community_post), onPost)
+                if (onGoLive != null) {
+                    Spacer(Modifier.width(8.dp))
+                    StagePill(stringResource(if (onAir) R.string.sessions_on_air else R.string.sessions_go_live), onGoLive, live = true, pulsing = onAir)
+                }
+            }
+        },
+    )
 }
 
 /** A small pill over a cover, in the page's own colour so its words read on any cover. Its tap area is 48 dp high. */
