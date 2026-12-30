@@ -242,13 +242,16 @@ fun NowPlayingScreen(
             art?.discogsPage?.takeIf { if (index == 0) art.backFromDiscogs else art.insideFromDiscogs }
         }
     }
+    // The square art's: none while full art draws the art and its credit. The square is only see-through then, and its
+    // credit hangs below it, where nothing of full art's takes the touches: a tap there opened Discogs unseen.
+    val squareCredit: (Int) -> String? = remember(discogsCredit) { { index -> if (fullArtDraws) null else discogsCredit(index) } }
     val backFace: (@Composable (Modifier) -> Unit)? = remember(backCover, insidePages, pageZoom, discogsCredit, packageStart) {
         backCover?.let { loaded ->
             { faceModifier: Modifier ->
                 com.stash.feature.nowplaying.ui.AlbumPackage(
                     pageCount = 1 + insidePages.size,
                     modifier = faceModifier,
-                    credit = discogsCredit,
+                    credit = squareCredit,
                     initialPage = packageStart,
                 ) { index ->
                     if (index == 0) {
@@ -1400,7 +1403,7 @@ fun NowPlayingScreen(
                                                             ?.let { com.stash.feature.nowplaying.ui.loadPageImage(context, it) } == true
                                                     },
                                                     modifier = faceModifier,
-                                                    credit = { n -> if (n == 0 || fullArtDraws) null else discogsCredit(n - 1) },
+                                                    credit = { n -> if (n == 0) null else squareCredit(n - 1) },
                                                 ) { n ->
                                                     when (n) {
                                                         0 -> front(Modifier)
