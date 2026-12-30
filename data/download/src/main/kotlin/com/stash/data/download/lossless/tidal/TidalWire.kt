@@ -1,5 +1,7 @@
 package com.stash.data.download.lossless.tidal
 
+import com.stash.core.model.StatedLevel
+
 /**
  * The network half of the Tidal rung (add-ons phase 2 §5.1). [TidalClient] keeps every policy
  * (the busy circuit, in-flight dedupe, the cache in `addon_refs`, miss stamps, the spent day, the
@@ -62,7 +64,10 @@ data class TidalCandidate(
     val explicit: Boolean?,
 )
 
-/** One stream answer in neither wire's shape. [expiresAtSec]: the progressive URL's own expiry, when the server says. */
+/**
+ * One stream answer in neither wire's shape. [expiresAtSec]: the progressive URL's own expiry, when the server says.
+ * [level]: how loud Tidal says the track is; null from a server that doesn't pass it on.
+ */
 data class TidalWireStream(
     val url: String,
     val codec: String,
@@ -71,6 +76,7 @@ data class TidalWireStream(
     val sampleRate: Int,
     val bitrateKbps: Int,
     val expiresAtSec: Long?,
+    val level: StatedLevel? = null,
 )
 
 /** One answer from a wire, sorted by what the client must do about it. */
