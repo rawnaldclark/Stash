@@ -1,6 +1,10 @@
 package com.stash.feature.library
 
+import android.content.Context
+import android.content.res.Resources
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.viewModelScope
 import com.stash.core.auth.TokenManager
 import com.stash.core.auth.model.AuthState
@@ -112,6 +116,7 @@ class LibraryViewModel @Inject constructor(
     private val libraryDeepLinkController: com.stash.core.data.navigation.LibraryDeepLinkController,
     private val artistImageDao: ArtistImageDao,
     private val sharedMixRepository: com.stash.core.data.share.SharedMixRepository,
+    @param:ApplicationContext private val context: Context,
     /** Link Stash on the web's mirror (null in tests that don't need it). */
     private val mirror: com.stash.core.data.weblink.mirror.MirrorEngine? = null,
     /** Offline, the artist and album cards play only downloaded songs (null in tests = online). */
@@ -149,7 +154,7 @@ class LibraryViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("LibraryVM", "unfollow ${playlist.id} failed", e)
-                _userMessages.tryEmit("Couldn't unfollow this mix. Try again.")
+                _userMessages.tryEmit(context.getString(R.string.playlist_err_unfollow))
             }
         }
     }
@@ -251,7 +256,7 @@ class LibraryViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("LibraryVM", "removeDownload ${track.id} failed", e)
-                _userMessages.tryEmit("Couldn't remove the download for \"${track.title}\".")
+                _userMessages.tryEmit(context.getString(R.string.library_err_remove_download, track.title))
                 false
             }
         },
@@ -439,6 +444,24 @@ class LibraryViewModel @Inject constructor(
             }
     } ?: flowOf(null)
 
+    /** Every artist seen in the Genre order without an answer from Last.fm; null until it was first shown. */
+    private var artistsSeenUnasked: Set<String>? = null
+
+    /**
+     * An artist nobody has asked about turns up while the Genre order is on screen, most often one the
+     * listener just typed for a song (Edit details): asks for the genre now, so the song moves while the
+     * page stays open and not only when the Library is opened again (Pixel 5, Dec 30). The artists there
+     * from the start are [onGenreSortOpened]'s to ask for, and each one is asked for once here, so an
+     * artist whose request fails is not asked for over and over.
+     */
+    private fun askAboutNewArtists(tracks: List<Track>, genres: ArtistGenreIndex) {
+        val unasked = artistsNotAskedAbout(tracks, genres)
+        val seen = artistsSeenUnasked
+        if (seen != null && seen.containsAll(unasked)) return
+        artistsSeenUnasked = seen.orEmpty() + unasked
+        if (seen != null) artistGenreRepository?.requestRefresh(unmeteredOnly = false)
+    }
+
     /**
      * Combined UI state that reacts to both data changes and user interactions.
      */
@@ -549,6 +572,7 @@ class LibraryViewModel @Inject constructor(
         if (libraryState.sorts.songs != SortOrder.GENRE || genres == null) {
             libraryState
         } else {
+            askAboutNewArtists(libraryState.tracks, genres)
             val sections = groupTracksByGenre(libraryState.tracks, genres)
             libraryState.copy(tracks = sections.flatMap { it.tracks }, genreSections = sections)
         }
@@ -875,7 +899,7 @@ class LibraryViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (succeeded > 0) {
-                _userMessages.tryEmit("Queued $succeeded ${songs(succeeded)} for download.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_queued_songs_for_download, succeeded, succeeded))
             }
         }
     }
@@ -893,7 +917,7 @@ class LibraryViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (succeeded > 0) {
-                _userMessages.tryEmit("Removed downloads for $succeeded ${songs(succeeded)}.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_removed_downloads_for_songs, succeeded, succeeded))
             }
         }
     }
@@ -931,7 +955,7 @@ class LibraryViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (deleted > 0) {
-                _userMessages.tryEmit("Deleted $deleted ${songs(deleted)}.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_deleted_songs_count, deleted, deleted))
             }
         }
     }
@@ -942,18 +966,15 @@ class LibraryViewModel @Inject constructor(
             runCatching { flacUpgradeEnqueuer.startBatch(trackIds) }
                 .onSuccess {
                     _userMessages.tryEmit(
-                        "Upgrading ${trackIds.size} ${songs(trackIds.size)} to FLAC — watch the notification.",
+                        context.resources.getQuantityString(R.plurals.library_upgrading_flac_count, trackIds.size, trackIds.size),
                     )
                 }
                 .onFailure { e ->
                     if (e is CancellationException) throw e
-                    _userMessages.tryEmit("Couldn't start the FLAC upgrade.")
+                    _userMessages.tryEmit(context.getString(R.string.library_err_start_flac_upgrade))
                 }
         }
     }
-
-    /** "song" / "songs" for [count]-aware roll-up messages. */
-    private fun songs(count: Int): String = if (count == 1) "song" else "songs"
 
     private val _userMessages = MutableSharedFlow<String>(
         extraBufferCapacity = 1,
@@ -978,19 +999,28 @@ class LibraryViewModel @Inject constructor(
      * a fix for the v0.9.13 complaint that per-playlist shuffle queues felt
      * like the same 30 songs on repeat with 1700+ tracks downloaded.
      */
-    fun shuffleLibrary() {
+    private fun shuffleLibrary() {
         viewModelScope.launch {
             if (!playerRepository.shuffleLibrary()) {
-                _userMessages.tryEmit("Nothing downloaded to shuffle yet — download some songs first.")
+                _userMessages.tryEmit(context.getString(R.string.library_shuffle_empty))
             }
         }
     }
 
-    /** Shuffle exactly what Songs shows (Stream-only mode, where the list includes online rows). */
-    fun shuffleVisible(tracks: List<Track>) {
+    /**
+     * The header's Shuffle on Songs, and on the pages with no song list of their own: the songs Songs shows in
+     * [state], its search and filter included. Download mode used to shuffle every downloaded song whatever Songs
+     * was narrowed to. With nothing narrowing it, or on a page that doesn't show the filter, it still does
+     * ([shuffleLibrary]).
+     */
+    fun shuffleSongs(state: LibraryUiState) {
+        val narrowed = state.activeTab == LibraryTab.TRACKS &&
+            (state.searchQuery.isNotBlank() || state.sourceFilter != SourceFilter.ALL)
+        if (!state.streamingMode && !narrowed) return shuffleLibrary()
+        // Songs itself says why it's empty.
+        if (state.tracks.isEmpty()) return
         viewModelScope.launch {
-            if (tracks.isEmpty()) return@launch
-            playerRepository.setQueue(tracks.shuffled(), 0, source = com.stash.core.model.PlaybackSource.Library)
+            playerRepository.setQueue(state.tracks.shuffled(), 0, source = com.stash.core.model.PlaybackSource.Library)
         }
     }
 
@@ -1050,7 +1080,7 @@ class LibraryViewModel @Inject constructor(
                 alsoBlacklist = alsoBlacklist,
             )
             // Say what really happened: songs that are also in Liked or another playlist stay.
-            _userMessages.tryEmit(cascadeSummaryMessage(summary))
+            _userMessages.tryEmit(cascadeSummaryMessage(summary, context.resources))
         }
     }
 
@@ -1156,7 +1186,7 @@ class LibraryViewModel @Inject constructor(
     /** Rename one of the listener's own playlists. The card follows its row; a refusal says so. */
     fun renamePlaylist(playlist: Playlist, name: String) {
         viewModelScope.launch {
-            if (!musicRepository.renamePlaylist(playlist.id, name)) _userMessages.tryEmit("Couldn't rename this playlist. Try again.")
+            if (!musicRepository.renamePlaylist(playlist.id, name)) _userMessages.tryEmit(context.getString(R.string.playlist_err_rename))
         }
     }
 
@@ -1191,10 +1221,10 @@ class LibraryViewModel @Inject constructor(
      * [listed] narrowed to what can play now ([playableNow]). Offline with songs listed but none
      * on the phone, it says so with [needsConnection] and returns nothing.
      */
-    private fun playableFromCard(listed: List<Track>, needsConnection: String): List<Track> {
+    private fun playableFromCard(listed: List<Track>, @StringRes needsConnection: Int): List<Track> {
         // No monitor only in tests that don't care: treat as online, as before this rule.
         val playable = playableNow(listed, online = connectivityMonitor?.isConnected() ?: true)
-        if (playable.isEmpty() && listed.isNotEmpty()) _userMessages.tryEmit(needsConnection)
+        if (playable.isEmpty() && listed.isNotEmpty()) _userMessages.tryEmit(context.getString(needsConnection))
         return playable
     }
 
@@ -1220,7 +1250,7 @@ class LibraryViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (deleted > 0) {
-                _userMessages.tryEmit("Deleted $deleted ${songs(deleted)}.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_deleted_songs_count, deleted, deleted))
             }
         }
     }
@@ -1337,14 +1367,20 @@ internal fun artistCardTracks(candidates: List<Track>, artistName: String): List
  * Liked Songs or another playlist, so "deleted N" alone (or the dialog's old "all its tracks will
  * be removed") overstated what went.
  */
-internal fun cascadeSummaryMessage(summary: com.stash.core.data.repository.MusicRepository.CascadeRemovalSummary): String {
+internal fun cascadeSummaryMessage(
+    summary: com.stash.core.data.repository.MusicRepository.CascadeRemovalSummary,
+    resources: Resources,
+): String {
     val deleted = summary.deleted
     val kept = summary.keptProtected + summary.keptElsewhere
-    fun songs(n: Int) = if (n == 1) "1 song" else "$n songs"
     return when {
-        deleted > 0 && kept > 0 -> "Deleted ${songs(deleted)}. Kept ${songs(kept)} that are in Liked Songs or other playlists."
-        deleted > 0 -> "Deleted ${songs(deleted)}."
-        kept > 0 -> "Playlist deleted. Its ${songs(kept)} stay: they're in Liked Songs or other playlists."
-        else -> "Playlist deleted."
+        deleted > 0 && kept > 0 -> resources.getString(
+            R.string.library_cascade_deleted_and_kept,
+            resources.getQuantityString(R.plurals.library_songs_count, deleted, deleted),
+            resources.getQuantityString(R.plurals.library_songs_count, kept, kept),
+        )
+        deleted > 0 -> resources.getQuantityString(R.plurals.library_deleted_songs_count, deleted, deleted)
+        kept > 0 -> resources.getQuantityString(R.plurals.library_cascade_kept_only, kept, kept)
+        else -> resources.getString(R.string.library_cascade_playlist_deleted)
     }
 }

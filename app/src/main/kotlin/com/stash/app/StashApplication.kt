@@ -10,6 +10,7 @@ import androidx.work.Constraints
 import androidx.work.WorkManager
 import coil3.SingletonImageLoader
 import android.util.Log
+import com.stash.core.common.DeviceWords
 import com.stash.core.common.startup.StartupSettled
 import com.stash.core.data.db.MixPinCleanup
 import com.stash.core.data.db.dao.ArtistProfileCacheDao
@@ -41,6 +42,7 @@ import com.stash.core.data.sync.workers.TagEnrichmentWorker
 import com.stash.core.data.sync.workers.ArtistGenreWorker
 import com.stash.core.data.sync.workers.TrackInfoEnrichmentWorker
 import com.stash.core.data.sync.workers.UpdateCheckWorker
+import com.stash.core.ui.components.isTv
 import com.stash.data.download.lossless.LosslessRetryScheduler
 import com.stash.data.download.lossless.relay.LosslessConfigFetcher
 import com.stash.data.download.ytdlp.YtDlpUpdateWorker
@@ -342,6 +344,9 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var owedTagLookups: com.stash.data.download.files.OwedTagLookups
 
+    @Inject
+    lateinit var songEdits: com.stash.core.data.library.SongEdits
+
     /** Gate for the one-time canonical re-key after schema 55, see [maybeEnqueueCanonicalRecompute]. */
     @Inject
     lateinit var canonicalRecomputeState: com.stash.core.data.library.CanonicalRecomputeState
@@ -452,6 +457,7 @@ class StashApplication : Application(), Configuration.Provider {
         // Begin capturing the logcat tail as early as possible so the most
         // recent logs are available to attach when the user shares a report.
         logcatCapture.start()
+        DeviceWords.onTv = { this.isTv() }
         // When this start counts as settled (first screen drawn and its content in): the head-start work below waits for it.
         com.stash.app.startup.StartupWatcher.watch(this)
         // Mornye PR 1 spike: prove the Rust engine runs on this phone (debug builds only, logcat tag MornyeSelfTest).
@@ -890,6 +896,25 @@ class StashApplication : Application(), Configuration.Provider {
                 throw e
             } catch (e: Exception) {
                 Log.w("StashStartup", "tag lookup pass not queued", e)
+            }
+        }
+        // Before a sync can ask: an edited song is recognised by the names it came with.
+        applicationScope.launch {
+            try {
+                songEdits.keepFirstNames()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("StashStartup", "edited songs' first names not kept", e)
+            }
+        }
+        applicationScope.launch {
+            try {
+                com.stash.data.download.files.SongFileWork.scheduleIfOwed(applicationContext, songEdits)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("StashStartup", "edited songs' files not queued", e)
             }
         }
         // No automatic lyrics walk over the library (owner decision 2026-10-21): the word-synced

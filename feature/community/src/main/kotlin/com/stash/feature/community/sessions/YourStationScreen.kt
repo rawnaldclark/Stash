@@ -350,9 +350,9 @@ private fun GoLiveButton(onAir: Boolean, enabled: Boolean, onClick: () -> Unit) 
         Modifier
             .fillMaxWidth()
             .height(52.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(chrome.accent.copy(alpha = if (enabled) 1f else 0.4f))
-            .tvFocusRing(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,

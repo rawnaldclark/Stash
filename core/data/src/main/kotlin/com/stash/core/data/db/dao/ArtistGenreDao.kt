@@ -87,12 +87,13 @@ interface ArtistGenreDao {
      * artists that weigh most in Top genres are covered first; then the library's other artists
      * (never listened to), the one with most songs first; ties by name for a stable order. Credits
      * that collapse to one key ("Drake", "Drake, Future", "drake") add their listens and songs
-     * together.
+     * together. [alsoOf] are artists no row names any more: the ones that songs the listener gave
+     * another artist (Edit details) came with, whose genre is theirs when the typed artist has none.
      *
      * One transaction so the history and the cache are read at the same moment.
      */
     @Transaction
-    suspend fun missingArtists(limit: Int, now: Long): List<String> {
+    suspend fun missingArtists(limit: Int, now: Long, alsoOf: List<String> = emptyList()): List<String> {
         if (limit <= 0) return emptyList()
         val settled = settledArtistKeys(
             taggedSettledAfter = now - ArtistGenreEntity.TAGGED_REFRESH_MS,
@@ -119,6 +120,7 @@ interface ArtistGenreDao {
         }
         collect(listenedArtistCredits(), listened = true)
         collect(libraryArtistCredits(), listened = false)
+        collect(alsoOf.map { ArtistCreditPlays(it, plays = 1) }, listened = false)
         return byKey.values
             .sortedWith(
                 compareByDescending<MissingArtist> { it.plays }

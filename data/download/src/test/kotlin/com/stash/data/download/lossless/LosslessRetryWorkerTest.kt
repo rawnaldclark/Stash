@@ -6,11 +6,14 @@ import com.stash.core.data.db.dao.DownloadQueueDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.DownloadQueueEntity
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.SongEdit
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.sync.SingleTrackDownloadEnqueuer
 import com.stash.core.model.DownloadStatus
 import androidx.work.workDataOf
 import com.stash.data.download.lossless.quota.LosslessQuota
+import com.stash.data.download.lossless.tidal.MemoryPreferencesStore
 import io.mockk.every
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -59,7 +62,7 @@ class LosslessRetryWorkerTest {
     private val handoff = ResolvedSourceHandoff()
     private val cursor = RetrySweepCursor.inMemory()
 
-    private fun newWorker(): LosslessRetryWorker = LosslessRetryWorker(
+    private fun newWorker(songEdits: SongEdits? = null): LosslessRetryWorker = LosslessRetryWorker(
         appContext = appContext,
         params = workerParams,
         downloadQueueDao = downloadQueueDao,
@@ -72,7 +75,22 @@ class LosslessRetryWorkerTest {
         tidalAacResolver = tidalAacResolver,
         handoff = handoff,
         cursor = cursor,
+        songEdits = songEdits,
     )
+
+    @Test
+    fun `a waiting song the listener renamed is looked for by the names it came with`() = runTest {
+        val edits = SongEdits(MemoryPreferencesStore())
+        edits.put(1L, SongEdit("Paper Lanterns", "Mira Okafor", "Night Market", ""))
+        coEvery { downloadQueueDao.waitingForLosslessTracks(any()) } returns listOf(entry(id = 100L, trackId = 1L))
+        coEvery { trackDao.getById(1L) } returns stubTrackEntity(1L).copy(title = "Planes Test", artist = "Mia Test", album = "Mine")
+        val asked = mutableListOf<TrackQuery>()
+        coEvery { registry.resolve(capture(asked)) } returns null
+
+        newWorker(edits).doWork()
+
+        assertEquals(listOf(Triple("Paper Lanterns", "Mira Okafor", "Night Market")), asked.map { Triple(it.title, it.artist, it.album) })
+    }
 
     /** The sweep the scheduler books for the allowance's reset. */
     private fun atReset() {

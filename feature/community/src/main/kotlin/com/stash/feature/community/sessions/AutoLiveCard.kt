@@ -69,6 +69,7 @@ private fun Chip(text: String, selected: Boolean, enabled: Boolean, onClick: () 
         maxLines = 1,
         modifier = Modifier
             .heightIn(min = 36.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(if (selected) scheme.primary else scheme.onSurface.copy(alpha = 0.08f))
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)

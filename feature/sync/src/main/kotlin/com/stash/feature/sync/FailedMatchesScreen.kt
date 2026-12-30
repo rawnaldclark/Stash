@@ -52,6 +52,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -69,12 +72,14 @@ import com.stash.core.media.preview.PreviewState
 import com.stash.core.ui.components.buttons.Button
 import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.theme.StashTheme
 import com.stash.data.download.matching.ResyncCandidate
 import com.stash.feature.sync.components.ApprovedDownloadsBanner
 import com.stash.feature.sync.components.ManualMatchFinder
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -155,10 +160,31 @@ fun FailedMatchesScreen(
     // From Now Playing's "Find a better match": the song's finder opens once, searching, and the
     // effect above scrolls to it. Saved, so a rotation (or coming back) never opens it again.
     var focusHandled by rememberSaveable { mutableStateOf(false) }
+    // On a TV the highlight goes along to that song: it landed on Back, which the scroll takes off the screen.
+    val tv = isTv()
+    val songStop = remember { FocusRequester() }
+    var songHasIt by remember { mutableStateOf(false) }
+    fun Modifier.songStop(trackId: Long) =
+        if (tv && trackId == focusTrackId) focusRequester(songStop).onFocusChanged { songHasIt = it.isFocused } else this
     LaunchedEffect(focusTrackId) {
         if (focusTrackId != null && !focusHandled) {
             focusHandled = true
             viewModel.openFinderFor(focusTrackId)
+            if (!tv) return@LaunchedEffect
+            // Asked again until the song keeps it: the page can't take it while the player still closes over it, and gets its
+            // own first highlight just after. Not while the list scrolls, which bringing the song into view would stop.
+            withTimeoutOrNull(HIGHLIGHT_WAIT_MS) {
+                var kept = 0
+                while (kept < HIGHLIGHT_KEPT) {
+                    delay(HIGHLIGHT_EVERY_MS)
+                    if (songHasIt) {
+                        kept++
+                    } else if (viewModel.manualSearch.value != null && !listState.isScrollInProgress) {
+                        kept = 0
+                        runCatching { songStop.requestFocus() }
+                    }
+                }
+            }
         }
     }
     // The song left the list (Approve All, or a sync matched it): its finder goes with it.
@@ -318,6 +344,7 @@ fun FailedMatchesScreen(
                                     }
                                 },
                                 onDismiss = { trackToDismiss = track },
+                                modifier = Modifier.songStop(track.trackId),
                             )
                             if (finder != null) {
                                 ManualMatchFinder(
@@ -403,6 +430,7 @@ fun FailedMatchesScreen(
                                         candidate?.let { viewModel.approveSwap(row, it) }
                                     },
                                     onUnflag = { viewModel.unflagTrack(row.trackId) },
+                                    modifier = Modifier.songStop(row.trackId),
                                 )
                                 if (finder != null) {
                                     ManualMatchFinder(
@@ -487,6 +515,11 @@ private const val FLAGGED_HEADER_KEY = "flagged_header"
 
 /** How long a reveal by position waits for a list that hasn't laid out its items yet. */
 private const val LAYOUT_WAIT_MS = 2_000L
+
+/** On a TV: how long the highlight is asked for the song opened from the player, how often, and how many times it must still be there. */
+private const val HIGHLIGHT_WAIT_MS = 8_000L
+private const val HIGHLIGHT_EVERY_MS = 100L
+private const val HIGHLIGHT_KEPT = 3
 
 /** An unmatched song's row key: its download-queue entry id. */
 internal fun unmatchedRowKey(track: UnmatchedTrackView): Long = track.id
@@ -725,9 +758,10 @@ private fun UnmatchedTrackRow(
     onStopPreview: () -> Unit,
     onApprove: () -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .tvInnerButtons()
             .tvFocusRing()
@@ -882,9 +916,10 @@ private fun FlaggedTrackListItem(
     onStopPreview: () -> Unit,
     onApprove: () -> Unit,
     onUnflag: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .tvInnerButtons()
             .tvFocusRing()

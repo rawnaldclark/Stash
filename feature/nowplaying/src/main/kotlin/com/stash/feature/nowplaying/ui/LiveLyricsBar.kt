@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -121,7 +123,7 @@ fun LiveLyricsBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .tvFocusRing(color = npInk())
-                .clickable(onClickLabel = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_show), onClick = onTap)
+                .clickable(onClickLabel = stringResource(R.string.np_open_lyrics), onClick = onTap)
                 .then(
                     if (transparent) {
                         Modifier
@@ -200,7 +202,7 @@ fun LiveLyricsBar(
                     }
                 }
                 LiveBarMode.Static -> Text(
-                    text = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.tv_player_lyrics),
+                    text = stringResource(R.string.np_view_lyrics),
                     style = MaterialTheme.typography.titleSmall,
                     color = (if (darkTheme) Color.White else BarInkLight).copy(alpha = 0.45f),
                     maxLines = 1,

@@ -5,6 +5,8 @@ import android.content.res.Resources
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.model.community.CommunityPost
+import com.stash.core.model.community.LiveSession
+import com.stash.core.model.community.Station
 import com.stash.core.model.share.SharedTrack
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,21 +73,43 @@ class CommunityTextTest {
         assertThat(res.ageText(Age.JustNow, long = true)).isEqualTo("just now")
     }
 
-    @Test fun `the poster line names who posted it and when`() {
-        assertThat(res.posterLine(post(), now)).isEqualTo("Maya · 3d")
-        assertThat(res.posterLine(post(), now, long = true)).isEqualTo("Maya · 3 days ago")
+    @Test fun `a row says when it went up, and Yours how long it has left`() {
+        assertThat(res.whenLine(post(), now)).isEqualTo("3d")
+        assertThat(res.whenLine(post(mine = true, age = 0), now)).isEqualTo("just now")
+        assertThat(res.whenLine(post(mine = true), now, ownList = true)).isEqualTo("3d · Leaves in 27 days")
+        assertThat(res.whenLine(post(mine = true, age = 29 * day), now, ownList = true)).isEqualTo("29d · Leaves in 1 day")
+        assertThat(res.whenLine(post(mine = true, age = 30 * day - minute), now, ownList = true)).isEqualTo("29d · Leaves today")
     }
 
-    @Test fun `your own post drops the name`() {
-        assertThat(res.posterLine(post(mine = true, age = 0), now)).isEqualTo("just now")
-        assertThat(res.posterLine(post(mine = true), now)).isEqualTo("3d")
+    // -- Posts and stations as sentences -------------------------------------------------------------------------
+
+    @Test fun `a post reads as a sentence, its names bright and the words between them quiet`() {
+        val made = res.sentenceOf(post())
+        assertThat(made.plain()).isEqualTo("Maya made sad boy hours")
+        assertThat(made.filter { it.strong }.map { it.text }).containsExactly("Maya", "sad boy hours").inOrder()
+        assertThat(res.sentenceOf(post(kind = "song")).plain()).isEqualTo("Maya posted sad boy hours")
+        assertThat(res.sentenceOf(post(mine = true)).plain()).isEqualTo("You made sad boy hours")
+        assertThat(res.sentenceOf(post(kind = "song", mine = true)).plain()).isEqualTo("You posted sad boy hours")
     }
 
-    @Test fun `Your posts add how long a post has left`() {
-        assertThat(res.posterLine(post(mine = true), now, ownList = true)).isEqualTo("3d · Leaves in 27 days")
-        assertThat(res.posterLine(post(mine = true, age = 29 * day), now, ownList = true)).isEqualTo("29d · Leaves in 1 day")
-        assertThat(res.posterLine(post(mine = true, age = 30 * day - minute), now, ownList = true)).isEqualTo("29d · Leaves today")
-        // A list that isn't yours never counts down.
-        assertThat(res.posterLine(post(), now, ownList = false)).isEqualTo("Maya · 3d")
+    @Test fun `a station reads who's live and what's on, or only who`() {
+        val station = Station(id = "JJJJJJJJ", name = "Night shift", hostName = "Jo")
+        val session = LiveSession(station = station, room = "ROOM0001", track = SharedTrack("Let It Happen", "Tame Impala"), listeners = 14)
+        assertThat(res.sentenceOf(session).plain()).isEqualTo("Jo is live, playing Let It Happen")
+        assertThat(res.factsOf(FrontItem.Live(session))).isEqualTo("Tame Impala · 14 here")
+        // Between songs, by itself, and without a host's name.
+        val quiet = session.copy(track = null, listeners = 0, station = station.copy(hostName = " "))
+        assertThat(res.sentenceOf(quiet).plain()).isEqualTo("Night shift is live")
+        assertThat(res.factsOf(FrontItem.Live(quiet))).isEqualTo("Just the host")
+    }
+
+    @Test fun `under a post's sentence is what it is, or a song's artist`() {
+        assertThat(res.factsOf(FrontItem.Post(post(count = 42)))).isEqualTo("Playlist · 42 songs")
+        assertThat(res.factsOf(FrontItem.Post(post(kind = "song")))).isEqualTo("Death Plus")
+    }
+
+    @Test fun `the card before it's on asks with your last song`() {
+        assertThat(sentence(res.getString(R.string.community_invite_title), "Hide To Seek").plain())
+            .isEqualTo("You just played Hide To Seek. What's everyone else playing?")
     }
 }

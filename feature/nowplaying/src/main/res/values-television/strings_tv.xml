@@ -25,4 +25,6 @@
     <string name="np_translate_ask_body">To turn %1$s into %2$s, Stash downloads Firefox\'s translator from Mozilla: %3$s, once. After that, lyrics are translated on your TV, and they never leave it.</string>
     <string name="np_translate_done">Translated from %1$s on your TV</string>
     <string name="np_translate_failed_room">Not enough room on your TV for %1$s. Try again</string>
+    <string name="cast_same_wifi_note">Your TV and the speaker need to be on the same Wi-Fi.</string>
+    <string name="np_msg_already_on_phone">Already on your TV.</string>
 </resources>

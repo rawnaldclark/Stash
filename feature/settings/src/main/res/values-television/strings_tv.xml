@@ -37,6 +37,7 @@
         <item quantity="one">The extra file is deleted from your TV in %1$d of them.</item>
         <item quantity="other">The extra file is deleted from your TV in %1$d of them.</item>
     </plurals>
+    <string name="sound_boost_about">Plays music louder than your TV\'s highest volume.</string>
     <string name="settings_web_link_remove_device_desc">It stops seeing your TV at once. Its library stays as it is.</string>
     <string name="settings_web_link_device_this_phone">This TV</string>
     <string name="settings_web_link_confirm_body_after_code_computer">. Then this TV can be its remote: while Stash plays there, you see it here, and what you tap plays there.</string>
@@ -45,10 +46,14 @@
     <string name="settings_your_stash_posture">Your Stash is your devices. An account is optional; with none, nothing changes. What your TV and browsers share with each other is encrypted before it leaves them.</string>
     <string name="settings_your_stash_supporter_code_here">Your supporter code is on this TV</string>
     <string name="settings_your_stash_cloud_signed_out">Signed out on this TV: reconnect</string>
+    <string name="settings_your_stash_coming_backup_desc">Your library and settings, backed up each night and encrypted on your TV first, so only you can read them.</string>
+    <string name="settings_mirror_dir_to_web">TV → web</string>
+    <string name="settings_mirror_dir_to_phone">Web → TV</string>
     <plurals name="settings_mirror_held_unlikes">
         <item quantity="one">Mirroring is holding %1$d unlike from this TV. Send it to %2$s, or keep that like?</item>
         <item quantity="other">Mirroring is holding %1$d unlikes from this TV. Send them to %2$s, or keep those likes?</item>
     </plurals>
+    <string name="settings_mirror_playlists_spotify_ytm_note">Playlists that sync from Spotify or YouTube Music go TV → web only, whatever this says.</string>
     <string name="settings_mirror_playlist_readonly_web">" · From your TV, read-only on the web"</string>
     <string name="settings_mirror_merge_add_theirs">Add %s\'s to this TV\'s</string>
     <string name="settings_mirror_merge_replace_with_theirs">Replace this TV\'s with %s\'s</string>
@@ -66,6 +71,7 @@
     <string name="settings_addons_page_extension_ran">Runs on this TV and talks to the sites it lists. Stash does not log or keep what it sends.</string>
     <string name="settings_mornye_remove_body">It stops being a source, and its settings and its sign-in on this TV are deleted.</string>
     <string name="settings_mornye_reset_body">The key that protects them on this TV was made again, so the extensions’ saved sign-ins and settings could not be opened. Sign in to them again.</string>
+    <string name="settings_addons_refused_phone">This add-on runs on the TV. Stash can\'t add those yet.</string>
     <string name="account_recovery_skip_warning">Without the code, a forgotten password and no signed-in device means nobody can open your online copy. This TV keeps its own library.</string>
     <string name="account_done_lead">This TV is syncing now. Sign in anywhere else and it\'s all there.</string>
     <string name="account_sign_in_leaves_link_title">This TV is linked</string>

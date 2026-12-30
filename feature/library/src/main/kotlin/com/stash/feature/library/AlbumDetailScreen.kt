@@ -1,6 +1,8 @@
 package com.stash.feature.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -183,7 +185,7 @@ fun AlbumDetailScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "No songs in your library yet",
+                                text = stringResource(R.string.library_no_songs_yet),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -201,7 +203,7 @@ fun AlbumDetailScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "No matching songs",
+                                text = stringResource(R.string.library_no_matching_songs),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -278,14 +280,14 @@ fun AlbumDetailScreen(
             )
         }
         val selectionActions = listOfNotNull(
-            SelectionAction("add_queue", "Add to queue", Icons.Default.PlaylistAdd) {
+            SelectionAction("add_queue", stringResource(R.string.library_action_add_to_queue), Icons.Default.PlaylistAdd) {
                 viewModel.addSelectedToQueue(selectedTracks); selection.clear()
             }.takeIf { listenRole.canQueue }, // a guest who suggests has no queue to add to
-            SelectionAction("add_playlist", "Add to playlist", Icons.Default.PlaylistAddCheck) {
+            SelectionAction("add_playlist", stringResource(R.string.library_action_add_to_playlist), Icons.Default.PlaylistAddCheck) {
                 showBatchSave = true
             },
             if (allDownloaded) {
-                SelectionAction("remove_download", "Remove download", Icons.Default.DownloadDone) {
+                SelectionAction("remove_download", stringResource(R.string.library_action_remove_download), Icons.Default.DownloadDone) {
                     if (removeDownloadsNeedsConfirm(selectedTracks.size)) {
                         confirmRemoveDownloads = selectedTracks
                     } else {
@@ -293,11 +295,11 @@ fun AlbumDetailScreen(
                     }
                 }
             } else {
-                SelectionAction("download", "Download", Icons.Default.Download) {
+                SelectionAction("download", stringResource(R.string.library_download), Icons.Default.Download) {
                     viewModel.downloadSelected(selectedIds); selection.clear()
                 }
             },
-            SelectionAction("play_next", com.stash.core.ui.components.playNextLabel(listenRole, "Play next"), Icons.Default.PlaylistPlay) {
+            SelectionAction("play_next", com.stash.core.ui.components.playNextLabel(listenRole, stringResource(R.string.library_action_play_next)), Icons.Default.PlaylistPlay) {
                 viewModel.playSelectedNext(selectedTracks); selection.clear()
             },
         )
@@ -444,7 +446,7 @@ private fun AlbumDetailHeader(
             if (albumArt != null) {
                 AsyncImage(
                     model = albumArt,
-                    contentDescription = "${state.albumName} artwork",
+                    contentDescription = stringResource(R.string.library_cd_album_artwork, state.albumName),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                 )
@@ -503,7 +505,7 @@ private fun AlbumDetailHeader(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.library_back),
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -545,7 +547,7 @@ private fun AlbumDetailHeader(
             ) {
                 val trackCount = state.tracks.size
                 Text(
-                    text = "$trackCount track${if (trackCount != 1) "s" else ""}",
+                    text = pluralStringResource(R.plurals.library_tracks_count, trackCount, trackCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -584,7 +586,7 @@ private fun AlbumDetailHeader(
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = "Play All", style = MaterialTheme.typography.labelLarge)
+                    Text(text = stringResource(R.string.library_action_play_all), style = MaterialTheme.typography.labelLarge)
                 }
 
                 BulkPlayButtonBox(
@@ -603,7 +605,7 @@ private fun AlbumDetailHeader(
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = "Shuffle", style = MaterialTheme.typography.labelLarge)
+                        Text(text = stringResource(R.string.library_action_shuffle), style = MaterialTheme.typography.labelLarge)
                     }
                 }
 
@@ -620,7 +622,7 @@ private fun AlbumDetailHeader(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "Filter tracks",
+                        contentDescription = stringResource(R.string.library_cd_filter_tracks),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }

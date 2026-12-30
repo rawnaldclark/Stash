@@ -60,6 +60,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.weblink.LinkedDevice
 import com.stash.core.data.weblink.PairingSession
 import com.stash.core.data.weblink.PairingState
@@ -383,7 +384,7 @@ fun YourStashScreen(
             onDismissRequest = mirrorVm::messageShown,
             containerColor = MaterialTheme.colorScheme.surface,
             shape = MaterialTheme.shapes.large,
-            text = { Text(m, style = MaterialTheme.typography.bodyMedium) },
+            text = { Text(m.onThisDevice(), style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { TextButton(onClick = mirrorVm::messageShown) { Text(stringResource(R.string.settings_ok)) } },
         )
     }
@@ -392,7 +393,7 @@ fun YourStashScreen(
             onDismissRequest = viewModel::messageShown,
             containerColor = MaterialTheme.colorScheme.surface,
             shape = MaterialTheme.shapes.large,
-            text = { Text(m, style = MaterialTheme.typography.bodyMedium) },
+            text = { Text(m.onThisDevice(), style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { TextButton(onClick = viewModel::messageShown) { Text(stringResource(R.string.settings_ok)) } },
         )
     }

@@ -15,9 +15,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.link.MusicLinks
 import com.stash.core.ui.components.buttons.TextButton
+import com.stash.feature.library.R
 
 /**
  * "Add from a link": a field for a music link ([MusicLinks]), filled in already when the clipboard holds one. [onOpen] gets the
@@ -30,11 +32,11 @@ fun PasteLinkDialog(onDismiss: () -> Unit, onOpen: (String) -> Unit) {
     val link = MusicLinks.findUrl(text)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add from a link") },
+        title = { Text(stringResource(R.string.paste_link_title)) },
         text = {
             Column {
                 Text(
-                    "A Spotify, YouTube, Deezer, SoundCloud or ListenBrainz link.",
+                    stringResource(R.string.paste_link_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -42,11 +44,11 @@ fun PasteLinkDialog(onDismiss: () -> Unit, onOpen: (String) -> Unit) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    placeholder = { Text("Paste a link") },
+                    placeholder = { Text(stringResource(R.string.paste_link_placeholder)) },
                     singleLine = true,
                     isError = text.isNotBlank() && link == null,
                     supportingText = if (text.isNotBlank() && link == null) {
-                        { Text("That isn't a supported music link") }
+                        { Text(stringResource(R.string.paste_link_invalid)) }
                     } else {
                         null
                     },
@@ -55,8 +57,8 @@ fun PasteLinkDialog(onDismiss: () -> Unit, onOpen: (String) -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { link?.let(onOpen) }, enabled = link != null) { Text("Open") }
+            TextButton(onClick = { link?.let(onOpen) }, enabled = link != null) { Text(stringResource(R.string.library_open)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.library_cancel)) } },
     )
 }

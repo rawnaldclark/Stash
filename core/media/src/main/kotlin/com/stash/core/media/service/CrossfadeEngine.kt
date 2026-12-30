@@ -89,6 +89,9 @@ class CrossfadeEngine(
             refreshFocusRequest()
         }
 
+    /** The volume boost is up, or a song of this fade is turned up: both may play right up to the ceiling ([boostedFadeVolumes]). */
+    var boosted: () -> Boolean = { false }
+
     private fun asksToHearOfLowering() = otherAppSound != OtherAppSound.LOWER
 
     private fun refreshFocusRequest() {
@@ -395,6 +398,10 @@ class CrossfadeEngine(
 
     /** Diagnostics: the spare's current playbackState and primed item. */
     fun spareState(): Int = if (::playerB.isInitialized) playerB.playbackState else -1
+    /** The songs on the two players: during a fade, the one that goes and the one that comes. */
+    fun fadingItems(): List<MediaItem> =
+        if (::playerA.isInitialized && ::playerB.isInitialized) listOfNotNull(playerA.currentMediaItem, playerB.currentMediaItem) else emptyList()
+
     fun spareId(): String? = if (::playerB.isInitialized) playerB.currentMediaItem?.mediaId else null
 
     /**
@@ -519,7 +526,8 @@ class CrossfadeEngine(
                     handBackToOutgoing()
                     return@launch
                 }
-                val (out, inc) = equalPowerVolumes(elapsed.toFloat() / fadeMs)
+                val at = elapsed.toFloat() / fadeMs
+                val (out, inc) = if (boosted()) boostedFadeVolumes(at) else equalPowerVolumes(at)
                 if (!promoted) outgoing.volume = out
                 incoming.volume = inc
                 // A speed picked mid-fade lands on the outgoing master (the session's player);

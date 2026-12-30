@@ -1,6 +1,7 @@
 package com.stash.feature.nowplaying
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -169,6 +170,7 @@ fun MiniPlayer(
         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
     ) {
         val press = remember { MutableInteractionSource() }
+        val prevSongLabel = stringResource(R.string.remote_cd_prev)
         val track = uiState.currentTrack
         // Swipe the song sideways to skip, with Now Playing's art threshold (rememberSwipeToSkip).
         // A listener can't skip the room's song; a host's skips go to the room, which decides.
@@ -216,7 +218,7 @@ fun MiniPlayer(
                 .semantics {
                     if (!isListener && canPrevious) {
                         customActions = listOf(
-                            CustomAccessibilityAction("Previous song") { viewModel.onSwipePrevious(); true },
+                            CustomAccessibilityAction(prevSongLabel) { viewModel.onSwipePrevious(); true },
                         )
                     }
                 }
@@ -288,7 +290,7 @@ fun MiniPlayer(
                             }
                             AsyncImage(
                                 model = artRequest,
-                                contentDescription = "Album art",
+                                contentDescription = stringResource(R.string.np_cd_album_art),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(MiniArtSize)
@@ -432,7 +434,7 @@ fun MiniPlayer(
                         MiniIconButton(onClick = onOpenQueue) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                contentDescription = "Up next",
+                                contentDescription = stringResource(R.string.np_mini_up_next),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp),
                             )
@@ -448,12 +450,14 @@ fun MiniPlayer(
                     val playPress = remember { MutableInteractionSource() }
                     val wantsToPlay = uiState.playWhenReady || uiState.isPlaying
                     val loading = uiState.isBuffering && wantsToPlay
-                    val playAction = if (wantsToPlay) "Pause" else "Play"
-                    val playState = when {
-                        loading -> "Loading"
-                        uiState.isPlaying -> "Playing"
-                        else -> "Paused"
-                    }
+                    val playAction = stringResource(if (wantsToPlay) R.string.remote_cd_pause else R.string.remote_cd_play)
+                    val playState = stringResource(
+                        when {
+                            loading -> R.string.np_mini_loading
+                            uiState.isPlaying -> R.string.np_mini_playing
+                            else -> R.string.np_mini_paused
+                        },
+                    )
                     Box(
                         modifier = Modifier
                             .size(MiniTouchTarget)
@@ -515,7 +519,7 @@ fun MiniPlayer(
                         MiniIconButton(onClick = viewModel::onSkipNext) {
                             Icon(
                                 imageVector = Icons.Default.SkipNext,
-                                contentDescription = "Next",
+                                contentDescription = stringResource(R.string.np_cd_next),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp),
                             )

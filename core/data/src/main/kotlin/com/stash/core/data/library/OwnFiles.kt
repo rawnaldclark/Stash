@@ -87,10 +87,16 @@ class OwnFileIndex(files: List<OwnFile>) {
 
     fun standInFor(track: Track): OwnFile? {
         if (byWords.isEmpty() || !canBeStoodInFor(track)) return null
-        val candidates = byWords[words(track.title, track.artist) ?: return null] ?: return null
+        // A song the listener renamed (Edit details) is still the one it came as; their file can carry either name.
+        val first = FirstNames.of(track.id)
+        return first?.let { fileOf(it.title, it.artist, track.durationMs) } ?: fileOf(track.title, track.artist, track.durationMs)
+    }
+
+    private fun fileOf(title: String, artist: String, durationMs: Long): OwnFile? {
+        val candidates = byWords[words(title, artist) ?: return null] ?: return null
         return candidates
-            .filter { TrackCanonical.sameVersion(track.title, it.title) }
-            .filter { track.durationMs <= 0 || it.durationMs <= 0 || abs(track.durationMs - it.durationMs) <= OwnFiles.DURATION_TOLERANCE_MS }
+            .filter { TrackCanonical.sameVersion(title, it.title) }
+            .filter { durationMs <= 0 || it.durationMs <= 0 || abs(durationMs - it.durationMs) <= OwnFiles.DURATION_TOLERANCE_MS }
             // The same song twice: the lossless one, else the bigger file.
             .maxWithOrNull(compareBy({ it.fileFormat.lowercase() in LOSSLESS }, { it.fileSizeBytes }))
     }

@@ -56,6 +56,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * "Find it yourself" on Failed Matches (#19), the view model half: a song's
@@ -64,6 +68,8 @@ import org.junit.Test
  * through the same approve (unmatched) or swap (flagged) as an automatic match.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class FailedMatchesManualSearchTest {
 
     private val musicRepository: MusicRepository = mockk(relaxed = true)
@@ -155,6 +161,7 @@ class FailedMatchesManualSearchTest {
             downloadQueueDao, swapCoordinator, blocklistGuard,
             mockk(relaxed = true) { every { acceptDownloadOrDelete(any()) } returns true },
             trackIdentityEvents, albumMatchExecutor, ytMusicApi,
+            RuntimeEnvironment.getApplication(),
         )
         // The screen keeps uiState collected; the finder reads the rows from it.
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
@@ -272,7 +279,7 @@ class FailedMatchesManualSearchTest {
 
         assertNull(vm.manualSearch.value)
         coVerify(exactly = 0) { ytMusicApi.searchAll(any()) }
-        assertEquals(listOf(FailedMatchesViewModel.FOCUS_NOT_FOUND_MESSAGE), messages)
+        assertEquals(listOf(RuntimeEnvironment.getApplication().getString(R.string.sync_failed_matches_msg_focus_not_found)), messages)
     }
 
     @Test fun `the jump never closes a finder already open on the song`() = runTest {

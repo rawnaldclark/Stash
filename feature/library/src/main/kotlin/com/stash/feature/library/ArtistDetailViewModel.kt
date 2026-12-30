@@ -1,6 +1,8 @@
 package com.stash.feature.library
 
+import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.common.primaryArtist
@@ -71,6 +73,7 @@ data class ArtistDetailUiState(
 @HiltViewModel
 class ArtistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
+    @param:ApplicationContext private val context: Context,
     private val musicRepository: MusicRepository,
     private val playerRepository: PlayerRepository,
     private val artistImageDao: ArtistImageDao,
@@ -197,7 +200,7 @@ class ArtistDetailViewModel @Inject constructor(
             val tapped = tracks.firstOrNull { it.id == trackId } ?: return@launch
             val online = connectivityMonitor.isConnected()
             if (!tapped.isOnPhone() && !online) {
-                _userMessages.tryEmit(SONG_NEEDS_CONNECTION)
+                _userMessages.tryEmit(context.getString(SONG_NEEDS_CONNECTION))
                 return@launch
             }
             _tappedTrackId.value = trackId
@@ -223,7 +226,7 @@ class ArtistDetailViewModel @Inject constructor(
             val playable = playableNow(listed, connectivityMonitor.isConnected())
             if (playable.isEmpty()) {
                 // Songs listed, none playable: offline with nothing downloaded.
-                if (listed.isNotEmpty()) _userMessages.tryEmit(ARTIST_NEEDS_CONNECTION)
+                if (listed.isNotEmpty()) _userMessages.tryEmit(context.getString(ARTIST_NEEDS_CONNECTION))
                 return@launch
             }
             val shuffled = playable.shuffled()
@@ -335,7 +338,7 @@ class ArtistDetailViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (succeeded > 0) {
-                _userMessages.tryEmit("Queued $succeeded ${songs(succeeded)} for download.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_queued_songs_for_download, succeeded, succeeded))
             }
         }
     }
@@ -353,7 +356,7 @@ class ArtistDetailViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (succeeded > 0) {
-                _userMessages.tryEmit("Removed downloads for $succeeded ${songs(succeeded)}.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_removed_downloads_for_songs, succeeded, succeeded))
             }
         }
     }
@@ -365,7 +368,10 @@ class ArtistDetailViewModel @Inject constructor(
             // phone as another row says so instead of claiming a download.
             val result = musicRepository.requestDownload(trackId)
             _userMessages.tryEmit(
-                if (result == DownloadRequestResult.ALREADY_ON_PHONE) "Already on your phone." else "Queued for download.",
+                context.getString(
+                    if (result == DownloadRequestResult.ALREADY_ON_PHONE) R.string.library_already_on_phone
+                    else R.string.library_queued_for_download,
+                ),
             )
         }
     }
@@ -374,7 +380,7 @@ class ArtistDetailViewModel @Inject constructor(
     fun removeDownload(trackId: Long) {
         viewModelScope.launch {
             musicRepository.removeDownload(trackId)
-            _userMessages.tryEmit("Download removed.")
+            _userMessages.tryEmit(context.getString(R.string.library_download_removed))
         }
     }
 
@@ -391,9 +397,6 @@ class ArtistDetailViewModel @Inject constructor(
             musicRepository.createPlaylistWithTracks(name, trackIds)
         }
     }
-
-    /** "song" / "songs" for [count]-aware roll-up messages. */
-    private fun songs(count: Int): String = if (count == 1) "song" else "songs"
 
     private val _userMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(
         extraBufferCapacity = 1,

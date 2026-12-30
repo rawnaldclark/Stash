@@ -15,6 +15,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -118,6 +119,7 @@ import com.stash.data.ytmusic.model.TopResultItem
 import com.stash.data.ytmusic.model.TrackSummary
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvFocusRingOf
 
 /**
  * Top-level search screen composable.
@@ -422,12 +424,16 @@ private fun SearchBar(
     // retired; focus is signaled by the cursor + keyboard, not a border.
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val tonal = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.08f else 0.05f)
+    val source = remember { MutableInteractionSource() }
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChanged,
+        interactionSource = source,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp)
+            // A TV's keyboard goes and leaves only the cursor to say where the highlight is.
+            .tvFocusRingOf(source, RoundedCornerShape(28.dp))
             .focusRequester(focusRequester)
             .tvInnerButtons(onInnerOk = onClear)
             .onFocusChanged { onFocusChanged(it.isFocused) },

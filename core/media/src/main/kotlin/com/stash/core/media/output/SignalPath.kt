@@ -1,5 +1,6 @@
 package com.stash.core.media.output
 
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.prefs.HiResOutputMode
 import com.stash.core.media.output.usb.ExclusiveMiss
 import com.stash.core.model.TuningMath
@@ -141,6 +142,8 @@ object SignalPathExplainer {
      * @param dspActive the EQ or normalization is shaping the sound.
      * @param tuningHz the reference playback is retuned to, or null at standard (440 Hz).
      * @param untouched on Stash's own USB driver: it changes no sample either, the DAC does the volume.
+     * @param boosted the volume boost is up.
+     * @param songVolume the song plays at a volume of its own.
      */
     fun explain(
         source: SourceFormat?,
@@ -148,6 +151,8 @@ object SignalPathExplainer {
         dspActive: Boolean,
         tuningHz: Float? = null,
         untouched: Boolean = false,
+        boosted: Boolean = false,
+        songVolume: Boolean = false,
     ): SignalVerdict? {
         if (output == null) return null
         val stages = ArrayList<SignalStage>(5)
@@ -167,15 +172,20 @@ object SignalPathExplainer {
         val bitPerfect = output.mixer == MixerPath.BIT_PERFECT
         val eqInPath = dspActive && !bitPerfect
         val retuned = tuningHz != null && TuningMath.isRetuned(tuningHz) && !bitPerfect
-        val dspInPath = eqInPath || retuned
+        val boostInPath = boosted && !bitPerfect
+        val ownVolume = songVolume && !bitPerfect
+        val dspInPath = eqInPath || retuned || boostInPath || ownVolume
         val float = SampleFormat.FLOAT.label
         stages += SignalStage(
             title = "Stash",
             detail = when {
                 bitPerfect -> "Untouched · EQ and normalization bypassed for bit-perfect"
-                retuned && eqInPath -> "${retunedTo(tuningHz!!)} · EQ / normalization in $float (no truncation)"
-                retuned -> "${retunedTo(tuningHz!!)} in $float (no truncation)"
-                eqInPath -> "EQ / normalization in $float (no truncation)"
+                dspInPath -> listOfNotNull(
+                    if (retuned) retunedTo(tuningHz!!) else null,
+                    if (eqInPath) "EQ / normalization" else null,
+                    if (ownVolume) "Volume for this song" else null,
+                    if (boostInPath) "Volume boost" else null,
+                ).joinToString(" · ") + " in $float (no truncation)"
                 else -> "Untouched · decoded to ${output.decodedFormat.label}"
             },
             ok = !dspInPath,
@@ -243,9 +253,14 @@ object SignalPathExplainer {
             SignalQuality.BIT_PERFECT -> "Bit-perfect"
             SignalQuality.LOSSLESS -> if (hiRes) "Hi-Res, not resampled" else "Lossless, not resampled"
             SignalQuality.ENHANCED -> when {
-                retuned && eqInPath -> "Lossless + retuned + your EQ"
-                retuned -> "Lossless + retuned to A = ${TuningMath.number(tuningHz!!)} Hz"
-                else -> "Lossless + your EQ"
+                retuned && !eqInPath && !boostInPath && !ownVolume -> "Lossless + retuned to A = ${TuningMath.number(tuningHz!!)} Hz"
+                else -> listOfNotNull(
+                    "Lossless",
+                    if (retuned) "retuned" else null,
+                    if (eqInPath) "your EQ" else null,
+                    if (ownVolume) "song volume" else null,
+                    if (boostInPath) "volume boost" else null,
+                ).joinToString(" + ")
             }
             SignalQuality.RESAMPLED -> "Resampled to ${khz(output.mixerSampleRate ?: 0)} by Android"
             SignalQuality.LOSSY -> "Lossy source"
@@ -337,7 +352,7 @@ object SignalPathExplainer {
         MixerDecision.Reason.UNSUPPORTED_ANDROID ->
             if (o.device?.kind == OutputDeviceKind.USB) " (needs Android 14 to avoid)" else ""
         else -> ""
-    }
+    }.onThisDevice()
 
     private fun deviceTitle(kind: OutputDeviceKind) = when (kind) {
         OutputDeviceKind.USB -> "USB DAC"

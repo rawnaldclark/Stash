@@ -105,7 +105,9 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_hires_output_title), SettingsPage.AUDIO, listOf("usb", "dac", "dongle", "bit perfect", "bitperfect", "sample rate", "exclusive"), key = SettingsKey.HIRES_OUTPUT),
         SettingsSearchEntry(s(R.string.settings_tuning_title), SettingsPage.AUDIO, listOf("432", "440", "444", "528", "pitch", "concert pitch", "a4", "hz", "hertz", "frequency", "baroque", "retune"), key = SettingsKey.TUNING),
         SettingsSearchEntry(s(R.string.settings_equalizer_title), SettingsPage.EQUALIZER, listOf("eq", "sound", "bass", "bass boost", "treble", "look", "preset", "curve", "compare"), key = SettingsKey.EQUALIZER),
+        SettingsSearchEntry(s(R.string.sound_boost), SettingsPage.AUDIO, listOf("volume", "loud", "louder", "quiet", "amplify", "amplifier", "gain", "preamp", "max", "speaker", "song volume", "each song", "per song"), key = SettingsKey.VOLUME_BOOST),
         SettingsSearchEntry(s(R.string.settings_loudness_title), SettingsPage.AUDIO, listOf("loudness", "normalization", "normalisation", "volume", "replaygain", "level"), key = SettingsKey.LOUDNESS),
+        SettingsSearchEntry(s(R.string.settings_stream_loudness_title), SettingsPage.AUDIO, listOf("loudness", "normalization", "normalisation", "volume", "replaygain", "level", "stream", "streaming"), key = SettingsKey.STREAM_LOUDNESS),
         // Lossless sources
         SettingsSearchEntry(s(R.string.settings_lossless_sources_title), SettingsPage.LOSSLESS_SOURCES, listOf("routing", "allowance", "daily limit", "quota", "tidal", "qobuz"), key = SettingsKey.LOSSLESS_SOURCES),
         SettingsSearchEntry(s(R.string.tidal_app_row), SettingsPage.AUDIO, listOf("tidal", "own account", "subscription", "login", "sign in", "flac"), key = SettingsKey.TIDAL_APP),

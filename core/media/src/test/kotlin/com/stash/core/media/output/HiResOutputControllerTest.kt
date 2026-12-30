@@ -15,6 +15,7 @@ import com.stash.core.media.equalizer.EqPlan
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessController
 import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.equalizer.SongVolumes
 import com.stash.core.media.equalizer.dsp.FixedDelayFakeStage
 import com.stash.core.media.equalizer.dsp.FloatDspChain
 import com.stash.core.media.equalizer.dsp.PitchStageFactory
@@ -66,8 +67,11 @@ class HiResOutputControllerTest {
         every { state } returns MutableStateFlow(EqState())
         every { heard } returns MutableStateFlow(EqState())
         every { plan } returns MutableStateFlow(EqPlan.OFF)
+        every { keepsBitPerfect } returns MutableStateFlow(false)
     }
     private val dacGate = mockk<EqDacGate>(relaxed = true)
+    private val songVolume = MutableStateFlow(0f)
+    private val songVolumes = mockk<SongVolumes> { every { playing } returns songVolume }
     private val loudness = mockk<LoudnessController> { every { state } returns MutableStateFlow(LoudnessState()) }
     private val tuningPreference = object : TuningPreference {
         override val referenceHz = MutableStateFlow(440f)
@@ -89,7 +93,7 @@ class HiResOutputControllerTest {
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
         tuning = TuningController(tuningPreference, engine)
-        controller = HiResOutputController(context, preference, eq, loudness, tuning, dacGate, exclusive)
+        controller = HiResOutputController(context, preference, eq, loudness, tuning, dacGate, exclusive, songVolumes)
     }
 
     @After fun tearDown() {
@@ -136,6 +140,17 @@ class HiResOutputControllerTest {
         rebuilt.play()
         runCurrent()
         assertThat(stashStage()).startsWith("Retuned to A = 432 Hz")
+    }
+
+    @Test fun `the signal path says when the playing song has a volume of its own`() = runTest(dispatcher) {
+        runCurrent()
+        stream(mainPlayback = true, plan = sharedPlan()).play()
+        songVolume.value = -3f
+        runCurrent()
+        assertThat(stashStage()).startsWith("Volume for this song")
+        songVolume.value = 0f
+        runCurrent()
+        assertThat(stashStage()).startsWith("Untouched")
     }
 
     @Test fun `a stream whose stage can't be built is planned and shown untuned`() = runTest(dispatcher) {

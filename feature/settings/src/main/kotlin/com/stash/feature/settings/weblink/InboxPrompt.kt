@@ -20,6 +20,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.weblibrary.ImportSelection
 import com.stash.core.data.weblink.WebLinkConfig
 import com.stash.core.data.weblibrary.WebLibraryContent
@@ -83,7 +84,7 @@ class InboxViewModel @Inject constructor(
         openJob = viewModelScope.launch {
             _step.value = when (val o = inbox.open(send.sendId)) {
                 is OpenedSend.Ok -> InboxStep.Choosing(send, o.content, WebLibraryImportViewModel.pickOf(o.content))
-                is OpenedSend.Failed -> InboxStep.Added(o.message)
+                is OpenedSend.Failed -> InboxStep.Added(o.message.onThisDevice())
             }
         }
     }
@@ -116,7 +117,7 @@ class InboxViewModel @Inject constructor(
             val text = try {
                 when (val r = inbox.add(send.sendId, selection)) {
                     is AddOutcome.Added -> WebLibraryImportViewModel.resultText(r.result, context.resources)
-                    is AddOutcome.Failed -> r.message
+                    is AddOutcome.Failed -> r.message.onThisDevice()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

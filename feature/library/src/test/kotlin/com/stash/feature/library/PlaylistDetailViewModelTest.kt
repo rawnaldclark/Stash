@@ -1,5 +1,6 @@
 package com.stash.feature.library
 
+import android.content.res.Resources
 import androidx.lifecycle.SavedStateHandle
 import com.stash.core.data.db.dao.DiscoveryQueueDao
 import com.stash.core.data.db.dao.StashMixRecipeDao
@@ -25,6 +26,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doSuspendableAnswer
@@ -46,8 +51,11 @@ import org.mockito.kotlin.whenever
  * + Dispatchers.setMain/resetMain, runTest{}, mockito-kotlin, runCurrent().
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class PlaylistDetailViewModelTest {
 
+    private val resources: Resources by lazy { RuntimeEnvironment.getApplication().resources }
     private val dispatcher = StandardTestDispatcher()
 
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
@@ -156,17 +164,17 @@ class PlaylistDetailViewModelTest {
 
     @Test fun `the button says Download, then Downloading n of m, then Downloaded`() = runTest {
         val someMissing = listOf(track(1L, downloaded = true), track(2L), track(3L))
-        assertEquals("Download", downloadButton(playlist(), tracks = someMissing)?.label)
+        assertEquals("Download", downloadButton(playlist(), tracks = someMissing)?.label(resources))
 
         val downloading = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = someMissing))
         assertEquals(DownloadButtonState(on = true, downloaded = 1, total = 3), downloading)
         assertEquals(false, downloading.complete)
-        assertEquals("Downloading 1 of 3", downloading.label)
+        assertEquals("Downloading 1 of 3", downloading.label(resources))
 
         val allThere = listOf(track(1L, downloaded = true), track(2L, downloaded = true))
         val done = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = allThere))
         assertEquals(true, done.complete)
-        assertEquals("Downloaded", done.label)
+        assertEquals("Downloaded", done.label(resources))
     }
 
     @Test fun `a song that won't download leaves the count, so a finished playlist says Downloaded`() = runTest {
@@ -174,14 +182,14 @@ class PlaylistDetailViewModelTest {
         val tracks = (1L..12L).map { track(it, downloaded = it <= 11) }
         val button = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = tracks, givenUp = listOf(12L)))
         assertEquals(DownloadButtonState(on = true, downloaded = 11, total = 11), button)
-        assertEquals("Downloaded", button.label)
+        assertEquals("Downloaded", button.label(resources))
     }
 
     @Test fun `a given-up song leaves the total, a pending one still counts`() = runTest {
         // 12 songs: 10 downloaded, 1 given up, 1 pending (say, waiting for Wi-Fi).
         val tracks = (1L..12L).map { track(it, downloaded = it <= 10) }
         val button = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = tracks, givenUp = listOf(11L)))
-        assertEquals("Downloading 10 of 11", button.label)
+        assertEquals("Downloading 10 of 11", button.label(resources))
     }
 
     @Test fun `the list, the download button and the build state share one tracks query`() = runTest {
@@ -237,16 +245,16 @@ class PlaylistDetailViewModelTest {
         val someMissing = listOf(track(1L, downloaded = true), track(2L), track(3L))
         val stalled = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = someMissing, queued = false))
         assertEquals(true, stalled.stalled)
-        assertEquals("Download 2 more", stalled.label)
+        assertEquals("Download 2 more", stalled.label(resources))
         // In Download mode a synced playlist is on too.
         val synced = downloadButton(playlist(syncEnabled = true), streamOnly = false, tracks = someMissing, queued = false)
-        assertEquals("Download 2 more", synced?.label)
+        assertEquals("Download 2 more", synced?.label(resources))
         // While one of them is queued or running (a Pause included), it still says Downloading.
-        assertEquals("Downloading 1 of 3", downloadButton(playlist(keepOffline = true), tracks = someMissing)?.label)
+        assertEquals("Downloading 1 of 3", downloadButton(playlist(keepOffline = true), tracks = someMissing)?.label(resources))
         // Off, or every song there: as before.
-        assertEquals("Download", downloadButton(playlist(), tracks = someMissing, queued = false)?.label)
+        assertEquals("Download", downloadButton(playlist(), tracks = someMissing, queued = false)?.label(resources))
         val allThere = listOf(track(1L, downloaded = true))
-        assertEquals("Downloaded", downloadButton(playlist(keepOffline = true), tracks = allThere, queued = false)?.label)
+        assertEquals("Downloaded", downloadButton(playlist(keepOffline = true), tracks = allThere, queued = false)?.label(resources))
     }
 
     @Test fun `a tap on Download n more queues the songs and stays on, and Turn off turns it off`() = runTest {
@@ -275,7 +283,7 @@ class PlaylistDetailViewModelTest {
         val vm = buildVm(musicRepository = music, sharedMixRepository = shared, downloadQueueDao = nothingQueued())
         backgroundScope.launch { vm.downloadButton.collect {} }
         runCurrent()
-        assertEquals("Download 1 more", vm.downloadButton.value?.label)
+        assertEquals("Download 1 more", vm.downloadButton.value?.label(resources))
         vm.toggleDownload()
         runCurrent()
         org.mockito.kotlin.verifyBlocking(shared) { setDownload(1L, true) }
@@ -289,17 +297,17 @@ class PlaylistDetailViewModelTest {
     @Test fun `the offer counts only the songs a tap would queue, and with none the playlist reads Downloaded`() = runTest {
         val someMissing = listOf(track(1L, downloaded = true), track(2L), track(3L))
         val one = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = someMissing, queued = false, toQueue = 1))
-        assertEquals("Download 1 more", one.label)
+        assertEquals("Download 1 more", one.label(resources))
 
         val none = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = someMissing, queued = false, toQueue = 0))
         assertEquals(false, none.stalled)
-        assertEquals("Downloaded", none.label)
+        assertEquals("Downloaded", none.label(resources))
     }
 
     @Test fun `a SoundCloud preview never downloads, so it leaves the count`() = runTest {
         val tracks = listOf(track(1L, downloaded = true), track(2L), track(3L, preview = true))
-        assertEquals("Downloading 1 of 2", downloadButton(playlist(keepOffline = true), tracks = tracks)?.label)
-        assertEquals("Download 1 more", downloadButton(playlist(keepOffline = true), tracks = tracks, queued = false)?.label)
+        assertEquals("Downloading 1 of 2", downloadButton(playlist(keepOffline = true), tracks = tracks)?.label(resources))
+        assertEquals("Download 1 more", downloadButton(playlist(keepOffline = true), tracks = tracks, queued = false)?.label(resources))
     }
 
     @Test fun `a tap's message counts what it queued, and says so when that is nothing`() = runTest {
@@ -338,18 +346,18 @@ class PlaylistDetailViewModelTest {
         )
         backgroundScope.launch { vm.downloadButton.collect {} }
         runCurrent()
-        assertEquals("Download", vm.downloadButton.value?.label)
+        assertEquals("Download", vm.downloadButton.value?.label(resources))
 
         vm.toggleDownload()
         runCurrent()
         assertEquals(true, vm.downloadButton.value?.on)
         assertEquals(false, vm.downloadButton.value?.stalled)
-        assertEquals("Downloading 1 of 3", vm.downloadButton.value?.label)
+        assertEquals("Downloading 1 of 3", vm.downloadButton.value?.label(resources))
 
         filed.complete(Unit)
         runCurrent()
         assertEquals(false, vm.downloadButton.value?.stalled)
-        assertEquals("Downloading 1 of 3", vm.downloadButton.value?.label)
+        assertEquals("Downloading 1 of 3", vm.downloadButton.value?.label(resources))
     }
 
     @Test fun `a tap on a followed mix's button goes through the shared-mix repository`() = runTest {
@@ -950,6 +958,7 @@ class PlaylistDetailViewModelTest {
         libraryPreferencesStore: LibraryPreferencesStore? = null,
     ): PlaylistDetailViewModel = PlaylistDetailViewModel(
         savedStateHandle = savedStateHandle,
+        context = RuntimeEnvironment.getApplication(),
         musicRepository = musicRepository,
         playerRepository = playerRepository,
         playlistImageHelper = playlistImageHelper,

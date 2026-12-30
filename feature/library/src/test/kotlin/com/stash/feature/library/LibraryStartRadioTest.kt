@@ -23,6 +23,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -32,6 +36,8 @@ import org.mockito.kotlin.mock
  * artist's radio, both through [RadioStarter]; a station that doesn't start says why.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LibraryStartRadioTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -52,6 +58,7 @@ class LibraryStartRadioTest {
 
     private fun buildVm(starter: RadioStarter?) = ArtistDetailViewModel(
         savedStateHandle = SavedStateHandle(mapOf("artistName" to "Slowdive")),
+        context = RuntimeEnvironment.getApplication(),
         musicRepository = mock<MusicRepository> {
             on { getTracksByArtist(any()) } doReturn flowOf(emptyList())
             on { getPickablePlaylists() } doReturn flowOf(emptyList())

@@ -73,16 +73,16 @@ fun LibrarySortFilterSheet(
     val sorts = sortList.options.map { it to stringResource(sortList.labelRes(it)) }
     val showGenre = SortOrder.GENRE in sortList.options
     val filters = buildList {
-        add("All" to SourceFilter.ALL)
-        add("YouTube" to SourceFilter.YOUTUBE)
-        add("Spotify" to SourceFilter.SPOTIFY)
-        add("FLAC" to SourceFilter.FLAC)
-        add("Non-FLAC" to SourceFilter.NON_FLAC)
-        if (showCloudFilter) add("Cloud" to SourceFilter.CLOUD)
+        add(stringResource(R.string.library_filter_all) to SourceFilter.ALL)
+        add(stringResource(R.string.library_filter_youtube) to SourceFilter.YOUTUBE)
+        add(stringResource(R.string.library_filter_spotify) to SourceFilter.SPOTIFY)
+        add(stringResource(R.string.library_filter_flac) to SourceFilter.FLAC)
+        add(stringResource(R.string.library_filter_non_flac) to SourceFilter.NON_FLAC)
+        if (showCloudFilter) add(stringResource(R.string.library_filter_cloud) to SourceFilter.CLOUD)
         if (showAvailabilityFilter) {
-            add("Downloaded" to SourceFilter.DOWNLOADED)
+            add(stringResource(R.string.library_filter_downloaded) to SourceFilter.DOWNLOADED)
             // Not "Online": that is the mode's name now (Online / Offline, 2026-11-01).
-            add("Not downloaded" to SourceFilter.ONLINE)
+            add(stringResource(R.string.library_filter_not_downloaded) to SourceFilter.ONLINE)
         }
     }
 
@@ -142,7 +142,7 @@ fun LibrarySortFilterSheet(
             }
 
             if (showSourceFilter) {
-                SheetLabel("SHOW ONLY")
+                SheetLabel(stringResource(R.string.library_sort_show_only))
                 CrispChipRow(
                     chips = filters.map { it.first },
                     selected = filters.first { it.second == sourceFilter }.first,
@@ -179,11 +179,13 @@ fun LibrarySortFilterSheet(
             }
 
             if (showLibraryOnly) {
-                SheetLabel("SHOW")
+                val showEverything = stringResource(R.string.library_sort_show_everything)
+                val showInLibrary = stringResource(R.string.library_sort_show_in_library)
+                SheetLabel(stringResource(R.string.library_sort_show))
                 CrispChipRow(
-                    chips = listOf(SHOW_EVERYTHING, SHOW_IN_LIBRARY),
-                    selected = if (libraryOnly) SHOW_IN_LIBRARY else SHOW_EVERYTHING,
-                    onSelect = { label -> onLibraryOnlySelected(label == SHOW_IN_LIBRARY) },
+                    chips = listOf(showEverything, showInLibrary),
+                    selected = if (libraryOnly) showInLibrary else showEverything,
+                    onSelect = { label -> onLibraryOnlySelected(label == showInLibrary) },
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                 )
@@ -191,10 +193,6 @@ fun LibrarySortFilterSheet(
         }
     }
 }
-
-/** The SHOW choices on Artists and Albums (Stream only). */
-private const val SHOW_EVERYTHING = "Everything"
-private const val SHOW_IN_LIBRARY = "In your library"
 
 @Composable
 private fun SheetLabel(text: String) {

@@ -19,6 +19,7 @@ import com.stash.core.data.prefs.DownloadNetworkPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.sync.workers.StashDiscoveryWorker
 import com.stash.core.data.sync.workers.StashMixRefreshWorker
+import com.stash.feature.library.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -37,7 +38,11 @@ import javax.inject.Inject
 data class GenreTile(val tag: String, val songs: Int, val covers: List<String>)
 
 /** Where the songs offered under "Sounds like these songs" come from. */
-enum class SeedTab(val label: String) { MostPlayed("Most played"), Recent("Recent"), Liked("Liked") }
+enum class SeedTab(@param:androidx.annotation.StringRes val labelRes: Int) {
+    MostPlayed(R.string.mix_builder_tab_most_played),
+    Recent(R.string.mix_builder_tab_recent),
+    Liked(R.string.mix_builder_tab_liked),
+}
 
 /** One of the listener's songs offered as a "sounds like" pick. */
 data class SeedSong(val artist: String, val title: String, val cover: String?) {
@@ -57,7 +62,12 @@ enum class FitMode { Plain, Both, Turns }
 data class LibraryFit(val count: Int, val covers: List<String>, val mode: FitMode = FitMode.Plain)
 
 /** The four questions, in the order they are asked. */
-enum class MixStep(val label: String) { Genre("Genre"), Feel("Feel"), When("When"), Songs("Songs") }
+enum class MixStep(@param:androidx.annotation.StringRes val labelRes: Int) {
+    Genre(R.string.mix_builder_step_genre),
+    Feel(R.string.mix_builder_step_feel),
+    When(R.string.mix_builder_step_when),
+    Songs(R.string.mix_builder_step_songs),
+}
 
 data class MixBuilderUiState(
     val form: MixRecipeForm = MixRecipeForm(),

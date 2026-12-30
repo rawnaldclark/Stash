@@ -395,6 +395,8 @@ fun StashScaffold(
             navController.navigate(CommunityRoute(mine = true)) { if (onSeeAll) popUpTo<CommunityRoute> { inclusive = true } }
         },
     ) {
+    // "Edit details" in every song menu, and its sheet.
+    com.stash.feature.library.edit.EditSongHost {
     // "Save to Google Drive" in every song, album and playlist menu while Drive is connected.
     CloudSaveHost {
     // Sessions: one Go live for the Sessions screen, Your station and Now Playing, with its first-time sheet over
@@ -730,7 +732,8 @@ fun StashScaffold(
     }
     } // SoundSheetHost
     } // GoLiveHost
-    }
+    } // CloudSaveHost
+    } // EditSongHost
     }
     }
 }

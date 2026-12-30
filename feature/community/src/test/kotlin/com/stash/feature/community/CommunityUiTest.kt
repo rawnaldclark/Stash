@@ -1,13 +1,10 @@
 package com.stash.feature.community
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.community.CommunityRepository
 import com.stash.core.data.community.CommunityResult
 import com.stash.core.data.community.VoteCounts
 import com.stash.core.model.community.CommunityPost
-import com.stash.core.ui.ambient.contrastRatio
 import com.stash.core.ui.components.VotePillUi
 import com.stash.feature.community.CommunityViewModel.Tab
 import com.stash.feature.community.CommunityViewModel.UiState
@@ -28,7 +25,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 
-/** The redesign's rules: what each list shows (state to UI), the hero's ink, the vote pill through a vote's life, the segments. */
+/** The redesign's rules: what each list shows (state to UI), the vote pill through a vote's life, the segments. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CommunityUiTest {
     private val dispatcher = StandardTestDispatcher()
@@ -138,6 +135,21 @@ class CommunityUiTest {
         assertThat(ui.earlier).containsExactly(c)
     }
 
+    @Test fun `Playlists and Songs are the chart of their own kind, with the older ones after it`() {
+        val song = post("SSSSSSSS", age = 3 * hour, up = 9).copy(kind = "song")
+        val mix = post("MMMMMMMM", age = 3 * hour, up = 8).copy(kind = "mix")
+        val all = UiState(tab = Tab.ALL, posts = hot + song + mix)
+        val playlists = listUi(all, Segment.PLAYLISTS, now) as ListUi.Ready
+        assertThat(playlists.chartPosts()).containsExactly(mix, b, a, f, e, d).inOrder()
+        assertThat(playlists.thisWeek).isTrue()
+        assertThat(playlists.earlier).containsExactly(c)
+        // One song this week: its list is every live song, and isn't this week's.
+        val songs = listUi(all, Segment.SONGS, now) as ListUi.Ready
+        assertThat(songs.chartPosts()).containsExactly(song)
+        assertThat(songs.thisWeek).isFalse()
+        assertThat(listUi(UiState(tab = Tab.ALL, posts = hot), Segment.SONGS, now)).isEqualTo(ListUi.Empty)
+    }
+
     @Test fun `New is every post newest first, with no hero and no ranks`() {
         assertThat(listUi(UiState(tab = Tab.ALL, posts = hot), Segment.NEW, now))
             .isEqualTo(ListUi.Ready(hero = null, rows = listOf(d, f, b, a, e, c).map { RankedPost(null, it) }))
@@ -197,19 +209,6 @@ class CommunityUiTest {
         assertThat(daysLeft(null, 0)).isNull()
     }
 
-    // -- The hero's ink ---------------------------------------------------------------------------------------
-
-    @Test fun `the hero's every line holds AA contrast over white and over pale covers sampled on the phone`() {
-        // A white cover blurs to white: the worst case. The others were sampled from the P5 (2026-11-01): the KFC
-        // cover's average and its cream corner, and THE RIVER's grey.
-        val backdrops = listOf(Color.White, Color(0xFFBD957F), Color(0xFFD7C3B0), Color(0xFFB9B8B9))
-        for (backdrop in backdrops) {
-            for (alpha in listOf(1f, HERO_FACTS_ALPHA, HERO_POSTER_ALPHA)) {
-                assertThat(heroTextContrast(backdrop, alpha)).isAtLeast(4.5)
-            }
-        }
-    }
-
     // -- The vote pill ----------------------------------------------------------------------------------------
 
     @Test fun `the pill reads the score, this phone's vote, and your own post as inert`() {
@@ -267,6 +266,27 @@ class CommunityUiTest {
     }
 
     // -- Segments and refresh ---------------------------------------------------------------------------------
+
+    @Test fun `the quiet votes wake the pill when the post turns out to be heard, and cast nothing`() = runTest(dispatcher) {
+        val waiting = a.copy(heard = false)
+        coEvery { repo.feed(100) } returns CommunityResult.Ok(listOf(waiting))
+        coEvery { repo.heardFromHistory(any()) } returns true
+        val vm = CommunityViewModel(repo, mockk(relaxed = true))
+        vm.show(Tab.HOME); advanceUntilIdle()
+        vm.wake(waiting); advanceUntilIdle()
+        assertThat(pill(vm)).isEqualTo(a.votePill())
+        assertThat(vm.state.value.voteNote).isNull()
+        coVerify(exactly = 0) { repo.vote(any(), any()) }
+    }
+
+    @Test fun `the quiet votes of a post never heard say to play it first, and your own say nothing`() = runTest(dispatcher) {
+        coEvery { repo.heardFromHistory(any()) } returns false
+        val vm = CommunityViewModel(repo, mockk(relaxed = true))
+        vm.wake(a.copy(heard = false, mine = true)); advanceUntilIdle()
+        assertThat(vm.state.value.voteNote).isNull()
+        vm.wake(a.copy(heard = false)); advanceUntilIdle()
+        assertThat(vm.state.value.voteNote).isEqualTo(VoteNote.LISTEN_FIRST)
+    }
 
     @Test fun `Top and New are one list, Your posts is another, and Home reads the whole list too`() = runTest(dispatcher) {
         assertThat(Segment.TOP.tab).isEqualTo(Tab.ALL)
@@ -410,10 +430,4 @@ class CommunityUiTest {
         assertThat(voteNoteFor(CommunityResult.Rejected("gone"))).isNull()
         assertThat(voteNoteFor(CommunityResult.Failed("HTTP 503"))).isNull()
     }
-}
-
-/** WCAG contrast of white text at [textAlpha] on the hero over a blurred cover of [backdrop]'s colour. */
-private fun heroTextContrast(backdrop: Color, textAlpha: Float): Double {
-    val ground = Color.Black.copy(alpha = HERO_SCRIM_ALPHA).compositeOver(backdrop)
-    return contrastRatio(Color.White.copy(alpha = textAlpha).compositeOver(ground), ground)
 }

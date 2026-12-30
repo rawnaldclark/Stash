@@ -220,7 +220,10 @@ class SongTapsPlayerTest {
     private fun assertEveryBufferNamedRight() {
         val heard = heardNow()
         assertThat(heard).isNotEmpty()
-        for (h in heard) assertWithMessage(eventsNow()).that(h.said.key).isEqualTo("${h.really}")
+        for (h in heard) {
+            assertWithMessage(eventsNow()).that(h.said.key).isEqualTo("${h.really}")
+            assertWithMessage(eventsNow()).that(h.said.songId).isEqualTo(h.really.toLong())
+        }
     }
 
     /** The plays, in the order their first buffers reached the sink. */

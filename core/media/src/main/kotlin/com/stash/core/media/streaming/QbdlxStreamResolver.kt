@@ -75,6 +75,7 @@ class QbdlxStreamResolver @Inject constructor(
             coverArtUrl = result.coverArtUrl?.takeIf { it.isNotBlank() },
             catalog = result.catalog,
             origin = ORIGIN,
+            level = result.level,
         )
     }
 

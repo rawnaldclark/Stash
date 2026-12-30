@@ -26,6 +26,10 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
@@ -46,6 +50,8 @@ import org.mockito.kotlin.verifyBlocking
  * StandardTestDispatcher, mock collaborators.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class MixOfflineTapGuardTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -299,6 +305,7 @@ class MixOfflineTapGuardTest {
         val savedStateHandle = SavedStateHandle(mapOf("playlistId" to playlistId))
         return PlaylistDetailViewModel(
             savedStateHandle = savedStateHandle,
+            context = RuntimeEnvironment.getApplication(),
             musicRepository = musicRepo,
             playerRepository = playerRepository,
             playlistImageHelper = mock(),

@@ -1,7 +1,11 @@
 package com.stash.data.download.lossless.qbdlx
 
+import com.stash.core.model.StatedLevel
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 // ── catalog/search ─────────────────────────────────────────────────────
 @Serializable
@@ -29,7 +33,20 @@ data class QbdlxTrack(
      * ([com.stash.data.download.lossless.qobuz.QobuzCandidateMatcher.pickBest]). Null when absent.
      */
     @SerialName("parental_warning") val explicit: Boolean? = null,
-)
+    /**
+     * Qobuz's ReplayGain of the recording: `replaygain_track_gain` (dB) and `replaygain_track_peak` (1 = full scale).
+     * Kept as it came and read by [level]: whatever it holds, it must not fail the whole search.
+     */
+    @SerialName("audio_info") val audioInfo: JsonElement? = null,
+) {
+    /** How loud Qobuz says the recording is, or null when it doesn't. */
+    val level: StatedLevel?
+        get() {
+            val info = audioInfo as? JsonObject ?: return null
+            fun number(name: String) = (info[name] as? JsonPrimitive)?.content?.toFloatOrNull()
+            return StatedLevel.ofReplayGain(number("replaygain_track_gain"), number("replaygain_track_peak"))
+        }
+}
 
 @Serializable data class QbdlxPerformer(val name: String = "")
 @Serializable data class QbdlxAlbum(val image: QbdlxImage? = null, val title: String? = null)

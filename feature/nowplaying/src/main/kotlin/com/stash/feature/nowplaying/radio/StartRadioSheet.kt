@@ -5,6 +5,7 @@ import com.stash.core.ui.components.tvFocusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
@@ -86,6 +87,7 @@ import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import com.stash.core.media.R as MediaR
+import com.stash.core.ui.components.tvFocusRingOf
 import java.util.Locale
 
 /**
@@ -376,10 +378,12 @@ private fun FullNote(state: StartRadioState) {
 private fun SearchField(query: String, onQuery: (String) -> Unit) {
     val on = MaterialTheme.colorScheme.onSurface
     val keyboard = LocalSoftwareKeyboardController.current
+    val source = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .height(48.dp)
+            .tvFocusRingOf(source, CircleShape)
             .clip(CircleShape)
             .background(on.copy(alpha = 0.06f))
             .border(1.dp, on.copy(alpha = 0.14f), CircleShape)
@@ -399,6 +403,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
             BasicTextField(
                 value = query,
                 onValueChange = onQuery,
+                interactionSource = source,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = on),
                 cursorBrush = SolidColor(on),

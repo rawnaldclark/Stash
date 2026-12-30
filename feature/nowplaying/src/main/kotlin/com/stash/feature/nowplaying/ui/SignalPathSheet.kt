@@ -101,10 +101,10 @@ object SignalPathBadge {
      * Resampling is told only inside this sheet (headline "Resampled to 48 kHz by Android", and the
      * Android row), never on the quality line.
      */
-    fun SignalVerdict.badge(): String? = when (quality) {
-        SignalQuality.BIT_PERFECT -> "Bit-perfect"
+    fun SignalVerdict.badge(resources: android.content.res.Resources): String? = when (quality) {
+        SignalQuality.BIT_PERFECT -> resources.getString(R.string.signal_badge_bit_perfect)
         SignalQuality.RESAMPLED -> null
-        SignalQuality.LOSSLESS -> if (headline.startsWith("Hi-Res")) "Hi-Res" else null
+        SignalQuality.LOSSLESS -> if (headline.startsWith("Hi-Res")) resources.getString(R.string.signal_badge_hires) else null
         SignalQuality.ENHANCED, SignalQuality.LOSSY -> null
     }
 }
@@ -163,7 +163,7 @@ fun SignalPathSheet(
                 .padding(bottom = 36.dp),
         ) {
             Text(
-                text = "Signal path",
+                text = stringResource(R.string.signal_path_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
@@ -171,7 +171,7 @@ fun SignalPathSheet(
             val v = verdict?.withService(service)
             if (v == null) {
                 Text(
-                    text = "Start playing to see the path from file to DAC.",
+                    text = stringResource(R.string.signal_path_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -187,12 +187,14 @@ fun SignalPathSheet(
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))
+            val unalteredDesc = stringResource(R.string.signal_state_unaltered)
+            val altersDesc = stringResource(R.string.signal_state_alters)
             v.stages.forEach { stage ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 6.dp)
-                        .semantics { stateDescription = if (stage.ok) "unaltered" else "alters the signal" },
+                        .semantics { stateDescription = if (stage.ok) unalteredDesc else altersDesc },
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(
@@ -230,7 +232,7 @@ fun SignalPathSheet(
             if (onOpenSettings != null && v.quality == SignalQuality.RESAMPLED) {
                 Spacer(modifier = Modifier.height(8.dp))
                 TextButton(onClick = onOpenSettings, modifier = Modifier.align(Alignment.End)) {
-                    Text("Hi-Res output settings")
+                    Text(stringResource(R.string.signal_hires_output_settings))
                 }
             }
         }

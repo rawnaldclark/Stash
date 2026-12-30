@@ -90,6 +90,7 @@ class ArtistGenreWorker @AssistedInject constructor(
     private val lastFmCacheDao: LastFmCacheDao,
     private val lastFmApiClient: LastFmApiClient,
     private val credentials: LastFmCredentials,
+    private val renamedSongs: com.stash.core.data.library.RenamedSongs? = null,
 ) : CoroutineWorker(appContext, params) {
 
     /** Clock seam for tests. */
@@ -156,7 +157,8 @@ class ArtistGenreWorker @AssistedInject constructor(
     private class BatchResult(val result: Result, val more: Boolean)
 
     private suspend fun fetchBatch(): BatchResult {
-        val artists = artistGenreDao.missingArtists(BATCH_SIZE, clock())
+        val firstArtists = renamedSongs?.all().orEmpty().filter { it.cameAs.artist != it.row.artist }.map { it.cameAs.artist }
+        val artists = artistGenreDao.missingArtists(BATCH_SIZE, clock(), firstArtists)
         if (artists.isEmpty()) {
             Log.d(TAG, "every listened and library artist has genres")
             return BatchResult(Result.success(), more = false)

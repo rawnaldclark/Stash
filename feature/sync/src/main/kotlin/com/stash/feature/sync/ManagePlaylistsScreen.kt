@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +68,7 @@ import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvFocusRingOf
 import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.components.tvSkipped
 import com.stash.core.ui.theme.SpaceGrotesk
@@ -597,10 +599,12 @@ private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
+            .tvFocusRingOf(source, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
             .background(StashTheme.extendedColors.glassBackgroundHover)
             .padding(start = 14.dp, end = 4.dp),
@@ -619,6 +623,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier
             BasicTextField(
                 value = query,
                 onValueChange = onQueryChange,
+                interactionSource = source,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

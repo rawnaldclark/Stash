@@ -234,7 +234,7 @@ fun QueueBottomSheet(
 
             if (localQueue.isNotEmpty()) {
                 Text(
-                    text = "Up Next",
+                    text = stringResource(R.string.np_queue_up_next),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp),
@@ -268,8 +268,8 @@ fun QueueBottomSheet(
                     scope.launch {
                         snackbarHostState.currentSnackbarData?.dismiss()
                         val result = snackbarHostState.showSnackbar(
-                            message = "Removed ${track.title}",
-                            actionLabel = "Undo",
+                            message = resources.getString(R.string.np_queue_removed_track, track.title),
+                            actionLabel = resources.getString(R.string.np_undo),
                             duration = SnackbarDuration.Long,
                         )
                         if (result == SnackbarResult.ActionPerformed) restore(index, track)
@@ -449,11 +449,11 @@ fun QueueBottomSheet(
                                 }
                                 .semantics {
                                     customActions = buildList {
-                                        add(CustomAccessibilityAction("Remove from queue") { removeEntry() })
+                                        add(CustomAccessibilityAction(resources.getString(R.string.np_a11y_remove_from_queue)) { removeEntry() })
                                         // No reordering under shuffle (#468), as for the drag handle.
                                         if (!isShuffleEnabled) {
-                                            add(CustomAccessibilityAction("Move up") { moveEntry(-1) })
-                                            add(CustomAccessibilityAction("Move down") { moveEntry(1) })
+                                            add(CustomAccessibilityAction(resources.getString(R.string.listen_a11y_move_up)) { moveEntry(-1) })
+                                            add(CustomAccessibilityAction(resources.getString(R.string.listen_a11y_move_down)) { moveEntry(1) })
                                         }
                                     }
                                 }
@@ -508,7 +508,7 @@ fun QueueBottomSheet(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.MoreVert,
-                                        contentDescription = "Track options",
+                                        contentDescription = stringResource(R.string.np_cd_track_options),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),
                                     )
@@ -584,7 +584,7 @@ fun QueueBottomSheet(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DragHandle,
-                                    contentDescription = "Drag to reorder",
+                                    contentDescription = stringResource(R.string.np_cd_drag_reorder),
                                     tint = if (isDragging) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                     modifier = Modifier.size(24.dp),
@@ -597,7 +597,7 @@ fun QueueBottomSheet(
                 if (songsAfter > 0) {
                     item(key = "more-after") {
                         Text(
-                            text = moreSongsLabel(songsAfter),
+                            text = moreSongsLabel(songsAfter, resources),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 12.dp),
@@ -614,7 +614,7 @@ fun QueueBottomSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (songsAfter > 0) moreSongsLabel(songsAfter) else "No upcoming tracks",
+                        text = if (songsAfter > 0) moreSongsLabel(songsAfter, resources) else stringResource(R.string.np_queue_no_upcoming),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -723,10 +723,10 @@ private fun QueueHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Queue", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.np_queue_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (sourceLabel.isNotBlank()) {
                 Text(
-                    "Playing from $sourceLabel",
+                    stringResource(R.string.np_queue_playing_from, sourceLabel),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -744,7 +744,7 @@ private fun QueueHeader(
             }
             if (trackCount > 0) {
                 Text(
-                    "${currentIndex + 1} of $trackCount tracks",
+                    stringResource(R.string.np_queue_track_position, currentIndex + 1, trackCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -753,13 +753,13 @@ private fun QueueHeader(
         // Shuffle turns dragging off (the handle is hidden), so the hint goes too.
         if (showDragHint) {
             Text(
-                "Drag ≡ to reorder",
+                stringResource(R.string.np_queue_drag_hint),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
             )
         }
         IconButton(onClick = onClose) {
-            Icon(Icons.Default.Close, "Close", Modifier.size(24.dp))
+            Icon(Icons.Default.Close, stringResource(R.string.room_close), Modifier.size(24.dp))
         }
     }
 }
@@ -802,7 +802,7 @@ private fun CurrentTrackRow(track: Track, accentColor: Color) {
             )
         }
         Spacer(Modifier.width(8.dp))
-        Icon(Icons.Default.GraphicEq, "Now playing", tint = accentColor, modifier = Modifier.size(20.dp))
+        Icon(Icons.Default.GraphicEq, stringResource(R.string.np_cd_now_playing), tint = accentColor, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -825,5 +825,5 @@ private fun QueueTrackArt(track: Track) {
 }
 
 /** "And 72,000 more songs": the rest of a big queue, after the rows the sheet lists. */
-internal fun moreSongsLabel(count: Int): String =
-    "And ${java.text.NumberFormat.getIntegerInstance().format(count)} more ${if (count == 1) "song" else "songs"}"
+internal fun moreSongsLabel(count: Int, resources: android.content.res.Resources): String =
+    resources.getQuantityString(R.plurals.np_queue_more_songs, count, java.text.NumberFormat.getIntegerInstance().format(count))

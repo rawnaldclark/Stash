@@ -14,12 +14,16 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.prefs.HiResOutputMode
 import com.stash.core.data.prefs.HiResOutputPreference
 import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqController
 import com.stash.core.media.equalizer.EqDacGate
 import com.stash.core.media.equalizer.LoudnessController
+import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.equalizer.SongVolumes
+import com.stash.core.media.equalizer.dsp.DspActivation
 import com.stash.core.media.equalizer.dsp.dspActivation
 import com.stash.core.media.output.usb.ExclusiveDac
 import com.stash.core.media.output.usb.ExclusiveMiss
@@ -147,11 +151,28 @@ class OutputSession(
      * different songs; with one shared gain the incoming song faded in at the
      * outgoing song's level and then stepped (up to ~10 dB) at the swap.
      * Null until the player's first song has been looked up.
+     *
+     * From the song's own measurement only. It stands in for [level] while that has no answer: see [loudness].
      */
     @Volatile var trackGainDb: Float? = null
 
+    /**
+     * What this player's output stage plays by: the settings ([shared]) with the gain of its own song, the one that song
+     * took at its first frame ([level]). What the service sets ([trackGainDb]) stands in while [level] has no answer:
+     * the song's row is still being read, or the player can't name the song. A stream that has only its service's word
+     * for how loud it is gets no gain unless the listener has streamed songs evened out
+     * ([com.stash.core.media.equalizer.LoudnessState.streams]). Playback thread only.
+     */
+    fun loudness(shared: LoudnessState): LoudnessState {
+        val own = level.gainDb(shared.streams) ?: trackGainDb
+        return if (own == null || own == shared.currentTrackGainDb) shared else shared.copy(currentTrackGainDb = own)
+    }
+
     /** Which song the frames this player writes belong to, to the frame; fed by its renderers and its sink. */
     val songs = com.stash.core.media.tuning.SongStreams()
+
+    /** The loudness gain of THIS player's current song, fixed at its first frame and held to its last. */
+    val level = com.stash.core.media.equalizer.SongLevelHold(songs)
 
     /**
      * How far THIS player's current song sits from the 440 grid (true tuning), fixed at the song's first frame
@@ -202,6 +223,7 @@ class HiResOutputController @Inject constructor(
     private val eqDacGate: EqDacGate,
     /** Stash's own USB driver, for [HiResOutputMode.EXCLUSIVE]. */
     val exclusiveDac: ExclusiveDac,
+    songVolumes: SongVolumes,
 ) {
     private val audioManager: AudioManager = context.getSystemService(AudioManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -225,10 +247,11 @@ class HiResOutputController @Inject constructor(
     private val _source = MutableStateFlow<SourceFormat?>(null)
     val source: StateFlow<SourceFormat?> = _source.asStateFlow()
 
-    /** Whether any EQ / normalization stage is currently shaping the sound (the equalizer as the output hears it). */
-    val dspActive: StateFlow<Boolean> =
-        combine(eqController.heard, loudnessController.state) { e, l -> dspActivation(e, l).any }
-            .stateIn(scope, SharingStarted.Eagerly, false)
+    /** What is shaping the sound, as the output hears it: the equalizer, normalization, the volume boost, the song's own volume. */
+    private val dsp: StateFlow<DspActivation> =
+        combine(eqController.heard, loudnessController.state, eqController.keepsBitPerfect, songVolumes.playing) { e, l, kept, song ->
+            dspActivation(e, l.heard(kept), songDb = if (kept) 0f else song)
+        }.stateIn(scope, SharingStarted.Eagerly, DspActivation(eq = false, tone = false, loudness = false))
 
     /** True while the audible output is bit-perfect: EQ, normalization and crossfade are bypassed. */
     val bitPerfectEngaged: StateFlow<Boolean> =
@@ -246,8 +269,11 @@ class HiResOutputController @Inject constructor(
      * couldn't be built, or a paused one still waiting for its rebuild, isn't called retuned.
      */
     val signalPath: StateFlow<SignalVerdict?> =
-        combine(source, output, dspActive, exclusiveDac.untouched) { s, o, d, untouched ->
-            SignalPathExplainer.explain(s, o, d, tuningHz = o?.tuningHz, untouched = untouched)
+        combine(source, output, dsp, exclusiveDac.untouched) { s, o, d, untouched ->
+            SignalPathExplainer.explain(
+                s, o, dspActive = d.eq || d.tone || d.loudness, tuningHz = o?.tuningHz, untouched = untouched, boosted = d.boost,
+                songVolume = d.songVolume,
+            )
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Listen Together holds bit-perfect off for its session; see [setBitPerfectHeld]. */
@@ -870,7 +896,7 @@ class HiResOutputController @Inject constructor(
                 else -> OutputDeviceKind.OTHER
             }
             val name = when (kind) {
-                OutputDeviceKind.SPEAKER -> "Phone speaker"
+                OutputDeviceKind.SPEAKER -> "Phone speaker".onThisDevice()
                 OutputDeviceKind.WIRED -> "Wired headphones"
                 else -> productName?.toString()?.takeIf { it.isNotBlank() } ?: "Audio device"
             }

@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying
 
+import android.content.res.Resources
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HighQuality
@@ -138,7 +141,12 @@ internal data class ActionVisual(val icon: ImageVector, val label: String, val a
  * a downloaded track: the menu row offers "Remove download", the pinned slot just says
  * "Downloaded" (its tap is inert, see [isInertPinnedTap]).
  */
-internal fun actionVisual(action: NowPlayingAction, s: ActionVisualState, pinned: Boolean = false): ActionVisual = when (action) {
+internal fun actionVisual(
+    action: NowPlayingAction,
+    s: ActionVisualState,
+    resources: Resources,
+    pinned: Boolean = false,
+): ActionVisual = when (action) {
     // As a ⋮ row (pinned, the CastButton draws its own state). Both open the Play on sheet.
     NowPlayingAction.CAST -> ActionVisual(
         if (s.castingTo != null) Icons.Default.CastConnected else Icons.Default.Cast,
@@ -147,40 +155,48 @@ internal fun actionVisual(action: NowPlayingAction, s: ActionVisualState, pinned
     )
     NowPlayingAction.RADIO -> ActionVisual(
         RadioSignal.Icon,
-        when {
-            s.radioTuning -> "Tuning radio"
-            s.radioActive -> "Stop radio"
-            else -> "Start radio"
-        },
+        resources.getString(
+            when {
+                s.radioTuning -> R.string.np_action_tuning_radio
+                s.radioActive -> R.string.np_action_stop_radio
+                else -> R.string.np_action_start_radio
+            },
+        ),
         active = s.radioActive || s.radioTuning,
     )
-    NowPlayingAction.LYRICS -> ActionVisual(Icons.Default.Lyrics, if (s.lyricsOpen) "Hide lyrics" else "Lyrics", active = s.lyricsOpen)
-    NowPlayingAction.QUEUE -> ActionVisual(Icons.AutoMirrored.Filled.QueueMusic, "Queue")
+    NowPlayingAction.LYRICS -> ActionVisual(
+        Icons.Default.Lyrics,
+        resources.getString(if (s.lyricsOpen) R.string.np_action_hide_lyrics else R.string.np_action_lyrics),
+        active = s.lyricsOpen,
+    )
+    NowPlayingAction.QUEUE -> ActionVisual(Icons.AutoMirrored.Filled.QueueMusic, resources.getString(R.string.np_queue_title))
     NowPlayingAction.LISTEN_TOGETHER -> ActionVisual(Icons.Default.Groups, s.sessionLabel)
-    NowPlayingAction.SAVE_TO_PLAYLIST -> ActionVisual(Icons.Default.BookmarkBorder, "Save to Playlist")
-    NowPlayingAction.SHARE -> ActionVisual(Icons.Default.Share, "Share song")
-    NowPlayingAction.POST_TO_COMMUNITY -> ActionVisual(Icons.Default.Public, "Post to Community")
-    NowPlayingAction.VIEW_ALBUM -> ActionVisual(Icons.Default.Album, "View Album")
+    NowPlayingAction.SAVE_TO_PLAYLIST -> ActionVisual(Icons.Default.BookmarkBorder, resources.getString(R.string.np_action_save_to_playlist))
+    NowPlayingAction.SHARE -> ActionVisual(Icons.Default.Share, resources.getString(R.string.np_action_share_song))
+    NowPlayingAction.POST_TO_COMMUNITY -> ActionVisual(Icons.Default.Public, resources.getString(R.string.np_action_post_to_community))
+    NowPlayingAction.VIEW_ALBUM -> ActionVisual(Icons.Default.Album, resources.getString(R.string.np_action_view_album))
     NowPlayingAction.VIEW_ARTIST -> ActionVisual(Icons.Default.Person, s.viewArtistLabel)
     // Shows the speed when it isn't 1x, and Tuning when it isn't 440 (both live in its sheet).
     NowPlayingAction.PLAYBACK_SPEED -> ActionVisual(
         Icons.Default.Speed,
-        speedActionLabel(s.speed, s.tuningMark),
+        speedActionLabel(s.speed, s.tuningMark, resources),
         active = speedActionActive(s.speed, s.tuningHz),
     )
     // Opens the Sound sheet; tinted while the equalizer shapes the sound.
-    NowPlayingAction.SOUND -> ActionVisual(Icons.Default.GraphicEq, "Equalizer", active = s.eqOn)
+    NowPlayingAction.SOUND -> ActionVisual(Icons.Default.GraphicEq, resources.getString(R.string.np_action_equalizer), active = s.eqOn)
     // Opens the sheet with the streaming switches from Settings; the switches show their state.
-    NowPlayingAction.STREAM_QUALITY -> ActionVisual(Icons.Default.HighQuality, "Streaming quality")
+    NowPlayingAction.STREAM_QUALITY -> ActionVisual(Icons.Default.HighQuality, resources.getString(R.string.np_quality_title))
     NowPlayingAction.DOWNLOAD -> ActionVisual(
         if (s.isDownloaded) Icons.Default.DownloadDone else Icons.Default.Download,
-        when {
-            !s.isDownloaded -> "Download"
-            pinned -> "Downloaded"
-            else -> "Remove download"
-        },
+        resources.getString(
+            when {
+                !s.isDownloaded -> R.string.np_action_download
+                pinned -> R.string.np_action_downloaded
+                else -> R.string.np_action_remove_download
+            },
+        ),
     )
-    NowPlayingAction.FLAG_WRONG_MATCH -> ActionVisual(Icons.Default.Flag, "Flag as Wrong Match")
+    NowPlayingAction.FLAG_WRONG_MATCH -> ActionVisual(Icons.Default.Flag, resources.getString(R.string.np_action_flag_wrong_match))
 }
 
 /**
@@ -188,22 +204,22 @@ internal fun actionVisual(action: NowPlayingAction, s: ActionVisualState, pinned
  * `R.string.play_on_title`, View Artist's `R.string.np_action_view_artist` and Start a session's
  * `R.string.session_start` (the editor row reads them), so they have none here.
  */
-internal fun editorLabel(action: NowPlayingAction): String = when (action) {
+internal fun editorLabel(action: NowPlayingAction, resources: Resources): String = when (action) {
     NowPlayingAction.CAST -> ""
     NowPlayingAction.VIEW_ARTIST -> ""
-    NowPlayingAction.RADIO -> "Radio"
-    NowPlayingAction.LYRICS -> "Lyrics"
-    NowPlayingAction.QUEUE -> "Queue"
+    NowPlayingAction.RADIO -> resources.getString(R.string.np_action_radio)
+    NowPlayingAction.LYRICS -> resources.getString(R.string.np_action_lyrics)
+    NowPlayingAction.QUEUE -> resources.getString(R.string.np_queue_title)
     NowPlayingAction.LISTEN_TOGETHER -> ""
-    NowPlayingAction.SAVE_TO_PLAYLIST -> "Save to Playlist"
-    NowPlayingAction.SHARE -> "Share song"
-    NowPlayingAction.POST_TO_COMMUNITY -> "Post to Community"
-    NowPlayingAction.VIEW_ALBUM -> "View Album"
-    NowPlayingAction.PLAYBACK_SPEED -> "Playback speed"
-    NowPlayingAction.SOUND -> "Equalizer"
-    NowPlayingAction.STREAM_QUALITY -> "Streaming quality"
-    NowPlayingAction.DOWNLOAD -> "Download"
-    NowPlayingAction.FLAG_WRONG_MATCH -> "Flag as Wrong Match"
+    NowPlayingAction.SAVE_TO_PLAYLIST -> resources.getString(R.string.np_action_save_to_playlist)
+    NowPlayingAction.SHARE -> resources.getString(R.string.np_action_share_song)
+    NowPlayingAction.POST_TO_COMMUNITY -> resources.getString(R.string.np_action_post_to_community)
+    NowPlayingAction.VIEW_ALBUM -> resources.getString(R.string.np_action_view_album)
+    NowPlayingAction.PLAYBACK_SPEED -> resources.getString(R.string.np_action_playback_speed)
+    NowPlayingAction.SOUND -> resources.getString(R.string.np_action_equalizer)
+    NowPlayingAction.STREAM_QUALITY -> resources.getString(R.string.np_quality_title)
+    NowPlayingAction.DOWNLOAD -> resources.getString(R.string.np_action_download)
+    NowPlayingAction.FLAG_WRONG_MATCH -> resources.getString(R.string.np_action_flag_wrong_match)
 }
 
 // ---------------------------------------------------------------------------
@@ -255,6 +271,7 @@ internal fun NowPlayingTopBar(
 
         Spacer(modifier = Modifier.weight(1f))
 
+        val resources = LocalResources.current
         if (!hasTrack) return@Row
 
         row.leading.forEach { action ->
@@ -263,7 +280,7 @@ internal fun NowPlayingTopBar(
                 Box(Modifier.size(CAST_SLOT_DP.dp), contentAlignment = Alignment.Center) { castButton() }
                 return@forEach
             }
-            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction, onLongAction)
+            ActionSlot(action, actionVisual(action, visualState, resources, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction, onLongAction)
         }
 
         // ⋮ — always present AND always tappable. While a download is in flight and Download is
@@ -274,7 +291,7 @@ internal fun NowPlayingTopBar(
         if (fullArt != null) {
             TopBarIcon(
                 if (fullArt) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
-                if (fullArt) "Standard art" else "Full art",
+                stringResource(if (fullArt) R.string.np_cd_standard_art else R.string.np_cd_full_art),
                 ink,
                 slot,
                 iconSize = 22.dp,
@@ -289,7 +306,7 @@ internal fun NowPlayingTopBar(
             }
             TopBarIcon(
                 Icons.Default.MoreVert,
-                if (downloadingHere) "More actions, downloading" else "More actions",
+                stringResource(if (downloadingHere) R.string.np_cd_more_actions_downloading else R.string.np_cd_more_actions),
                 ink,
                 slot,
                 onClick = onMoreClick,
@@ -297,7 +314,7 @@ internal fun NowPlayingTopBar(
         }
 
         row.trailing.forEach { action ->
-            ActionSlot(action, actionVisual(action, visualState, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction, onLongAction)
+            ActionSlot(action, actionVisual(action, visualState, resources, pinned = true), slot, ink, accent, isDownloading, visualState.radioTuning, radioLock, onAction, onLongAction)
         }
     }
 }
@@ -446,6 +463,8 @@ internal fun NowPlayingOptionsSheet(
      * it; null hides it. Right after Start radio when that is in the menu, else last. Not an action to pin.
      */
     onRadioOptions: (() -> Unit)? = null,
+    /** "Edit details" of the playing song, the menu's last row; null hides it. Not an action to pin. */
+    onEditSong: (() -> Unit)? = null,
 ) {
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -483,18 +502,23 @@ internal fun NowPlayingOptionsSheet(
                         .padding(horizontal = 24.dp)
                         .padding(bottom = 36.dp),
                 ) {
-                    SheetHeader(title = "Track Options", action = "Edit", onAction = { editing = true })
+                    val resources = LocalResources.current
+                    SheetHeader(title = stringResource(R.string.np_options_title), action = stringResource(R.string.np_options_edit), onAction = { editing = true })
                     onFindBetterMatch?.let { onClick ->
                         BetterMatchOptionRow(accent = accent, onClick = onClick)
                         if (menu.isNotEmpty()) Spacer(modifier = Modifier.height(8.dp))
                     }
                     menu.forEachIndexed { i, action ->
                         if (i > 0) Spacer(modifier = Modifier.height(8.dp))
-                        val v = actionVisual(action, visualState)
+                        val v = actionVisual(action, visualState, resources)
                         SheetOptionRow(icon = v.icon, label = v.label, onClick = { onAction(action) })
                         if (action == NowPlayingAction.RADIO) onRadioOptions?.let { RadioOptionsRow(it) }
                     }
                     if (NowPlayingAction.RADIO !in menu) onRadioOptions?.let { RadioOptionsRow(it, first = menu.isEmpty()) }
+                    onEditSong?.let { onClick ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        SheetOptionRow(icon = Icons.Default.Edit, label = stringResource(com.stash.core.ui.R.string.track_options_edit), onClick = onClick)
+                    }
                 }
             }
         }
@@ -579,8 +603,9 @@ private fun PinEditor(
     // The pinned group reads in row order (Queue last, as it sits at the far right).
     val pinned = editable.filter { it in pins }.sortedBy { if (it == NowPlayingAction.QUEUE) 1 else 0 }
     val unpinned = editable.filter { it !in pins }
+    val fullMessage = stringResource(R.string.np_pins_full)
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-        SheetHeader(title = "Customize top bar", action = "Done", onAction = onDone)
+        SheetHeader(title = stringResource(R.string.np_customize_top_bar), action = stringResource(R.string.np_done), onAction = onDone)
         // The cap, said before it bites; at the cap it turns accent and says what to do.
         val captionColor by animateColorAsState(
             if (full) accent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -589,9 +614,9 @@ private fun PinEditor(
         )
         Text(
             text = if (full) {
-                PINS_FULL_MESSAGE
+                fullMessage
             } else {
-                "Pin up to ${NowPlayingAction.MAX_PINS} actions to the top bar. The rest stay in this menu."
+                stringResource(R.string.np_pins_cap_hint, NowPlayingAction.MAX_PINS)
             },
             style = MaterialTheme.typography.bodySmall,
             color = captionColor,
@@ -603,11 +628,11 @@ private fun PinEditor(
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
         LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
-            item(key = "h-pinned") { GroupLabel("In the top bar · ${pins.size} of ${NowPlayingAction.MAX_PINS}", Modifier.animateItem()) }
+            item(key = "h-pinned") { GroupLabel(stringResource(R.string.np_pins_in_top_bar, pins.size, NowPlayingAction.MAX_PINS), Modifier.animateItem()) }
             if (pinned.isEmpty()) {
                 item(key = "empty") {
                     Text(
-                        text = "Nothing pinned. The top bar keeps just the menu button.",
+                        text = stringResource(R.string.np_pins_nothing_pinned),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.animateItem().padding(horizontal = 20.dp, vertical = 14.dp),
@@ -619,7 +644,7 @@ private fun PinEditor(
                     onTogglePin(action)
                 }
             }
-            item(key = "h-menu") { GroupLabel("In this menu", Modifier.animateItem().padding(top = 12.dp)) }
+            item(key = "h-menu") { GroupLabel(stringResource(R.string.np_pins_in_this_menu), Modifier.animateItem().padding(top = 12.dp)) }
             items(unpinned, key = { it.name }) { action ->
                 PinRow(action, pinned = false, dimmed = full, hiddenReason(action), accent, Modifier.animateItem()) {
                     if (full) {
@@ -627,14 +652,14 @@ private fun PinEditor(
                         // enforces the cap too, inside the toggle's DataStore edit).
                         haptics.performHapticFeedback(HapticFeedbackType.Reject)
                         @Suppress("DEPRECATION")
-                        view.announceForAccessibility(PINS_FULL_MESSAGE)
+                        view.announceForAccessibility(fullMessage)
                     } else {
                         onTogglePin(action)
                     }
                 }
             }
             // The button beside the title, chosen in the same place as the pins (one of the list, or none).
-            item(key = "h-title") { GroupLabel("Beside the title", Modifier.animateItem().padding(top = 12.dp)) }
+            item(key = "h-title") { GroupLabel(stringResource(R.string.np_pins_beside_title), Modifier.animateItem().padding(top = 12.dp)) }
             items(TitleButton.entries, key = { "title-" + it.name }) { choice ->
                 TitleChoiceRow(
                     choice = choice,
@@ -647,7 +672,7 @@ private fun PinEditor(
             if (pins != NowPlayingAction.DefaultPins) {
                 item(key = "reset") {
                     Box(Modifier.fillMaxWidth().animateItem().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                        TextButton(onClick = onResetPins) { Text("Reset to Radio and Queue") }
+                        TextButton(onClick = onResetPins) { Text(stringResource(R.string.np_pins_reset)) }
                     }
                 }
             }
@@ -682,12 +707,12 @@ private fun PinRow(
     modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
-    // Play on's, View Artist's and Start a session's names come from strings.xml; the others are still words here.
+    val resources = LocalResources.current
     val label = when (action) {
         NowPlayingAction.CAST -> stringResource(R.string.play_on_title)
         NowPlayingAction.VIEW_ARTIST -> stringResource(R.string.np_action_view_artist)
         NowPlayingAction.LISTEN_TOGETHER -> stringResource(R.string.session_start)
-        else -> editorLabel(action)
+        else -> editorLabel(action, resources)
     }
     val onSurface = MaterialTheme.colorScheme.onSurface
     val pinTint by animateColorAsState(
@@ -699,23 +724,26 @@ private fun PinRow(
         tween(200),
         label = "pin",
     )
+    val stateText = stringResource(
+        when {
+            pinned -> R.string.np_pins_state_pinned
+            dimmed -> R.string.np_pins_state_full
+            else -> R.string.np_pins_state_menu
+        },
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .toggleable(value = pinned, role = Role.Switch, onValueChange = { onToggle() })
             .semantics {
                 contentDescription = label
-                stateDescription = when {
-                    pinned -> "Pinned to the top bar"
-                    dimmed -> "In the menu. The top bar is full"
-                    else -> "In the menu"
-                }
+                stateDescription = stateText
             }
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = actionVisual(action, ActionVisualState()).icon,
+            imageVector = actionVisual(action, ActionVisualState(), resources).icon,
             contentDescription = null,
             tint = onSurface,
             modifier = Modifier.size(24.dp),
@@ -741,10 +769,10 @@ private fun PinRow(
 }
 
 /** What the editor calls a title-side button (the Settings names, in the editor's words). */
-internal fun titleChoiceLabel(choice: TitleButton): String = when (choice) {
-    TitleButton.SLEEP_TIMER -> "Sleep timer"
-    TitleButton.NONE -> "Nothing"
-    else -> editorLabel(requireNotNull(choice.action))
+internal fun titleChoiceLabel(choice: TitleButton, resources: Resources): String = when (choice) {
+    TitleButton.SLEEP_TIMER -> resources.getString(R.string.np_title_choice_sleep_timer)
+    TitleButton.NONE -> resources.getString(R.string.np_title_choice_none)
+    else -> editorLabel(requireNotNull(choice.action), resources)
 }
 
 /**
@@ -760,20 +788,22 @@ private fun TitleChoiceRow(
     modifier: Modifier = Modifier,
     onSelect: () -> Unit,
 ) {
-    val label = titleChoiceLabel(choice)
+    val resources = LocalResources.current
+    val label = titleChoiceLabel(choice, resources)
     val onSurface = MaterialTheme.colorScheme.onSurface
     val icon = when (choice) {
         TitleButton.SLEEP_TIMER -> Icons.Filled.Bedtime
         TitleButton.NONE -> Icons.Filled.Block
-        else -> actionVisual(requireNotNull(choice.action), ActionVisualState()).icon
+        else -> actionVisual(requireNotNull(choice.action), ActionVisualState(), resources).icon
     }
+    val stateText = stringResource(if (selected) R.string.np_title_choice_beside else R.string.np_title_choice_not_beside)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
             .semantics {
                 contentDescription = label
-                stateDescription = if (selected) "Beside the title" else "Not beside the title"
+                stateDescription = stateText
             }
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -791,6 +821,3 @@ private fun TitleChoiceRow(
         }
     }
 }
-
-/** Said when the row holds [NowPlayingAction.MAX_PINS] (caption, and TalkBack on a refused pin). */
-private const val PINS_FULL_MESSAGE = "The top bar is full. Unpin one to make room."

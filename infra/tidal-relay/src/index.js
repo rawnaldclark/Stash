@@ -970,6 +970,8 @@ async function v2Stream(trackId, request, env, seat, account, allowAac, budget, 
     const bitDepth = [16, 24, 32].includes(bits) ? bits : (hires ? 24 : 16);
     Object.assign(trace, { bits: bitDepth, rate: sampleRate });
     const info = { audioQuality: hires ? "HI_RES_LOSSLESS" : "LOSSLESS", manifestMimeType: "application/dash+xml", manifest: b64(new TextEncoder().encode(xml)), bitDepth, sampleRate };
+    // v2's names for what v1 calls trackReplayGain and trackPeakAmplitude (trackLevel reads those).
+    Object.assign(info, { trackReplayGain: a.trackAudioNormalizationData?.replayGain, trackPeakAmplitude: a.trackAudioNormalizationData?.peakAmplitude });
     const mse = mseMode(new URL(request.url));
     const web = mse ? null : webEdge(request, env);
     const response = mse ? mseInfo(trackId, info, env) : web ? await edgeInfo(trackId, info, env, web) : await streamInfo(trackId, request, env, info, allowAac);
@@ -1024,6 +1026,7 @@ function logV2Stream(trackId, trace, response, body) {
   if (trace.bits) { line.bits = trace.bits; line.rate = trace.rate; }
   line.status = response.status;
   if (body?.codec) line.codec = body.codec;
+  if (typeof body?.replayGain === "number") line.gain = body.replayGain; // Tidal says how loud the track is (trackLevel)
   if (body?.error) line.error = body.error;
   console.log(`tidal_stream ${JSON.stringify(line)}`);
 }
@@ -1201,7 +1204,20 @@ function aacInfo(info, hires) {
   const codecs = String(bts.codecs || "").toLowerCase();
   const audioUrl = bts.urls?.[0];
   if (!/mp4a|aac/.test(codecs) || !audioUrl?.startsWith("https://")) return json({ error: "lossless_unavailable" }, 404);
-  return json({ url: audioUrl, codec: "aac", codecs, container: "mp4", manifest: "none", audioQuality: info.audioQuality, bitDepth: 0, sampleRate: 44100, bitrate: 320, ...urlExpiry(audioUrl), ...(typeof hires === "boolean" ? { hires } : {}) });
+  return json({ url: audioUrl, codec: "aac", codecs, container: "mp4", manifest: "none", audioQuality: info.audioQuality, bitDepth: 0, sampleRate: 44100, bitrate: 320, ...urlExpiry(audioUrl), ...trackLevel(info), ...(typeof hires === "boolean" ? { hires } : {}) });
+}
+
+/**
+ * How loud Tidal says the track is, in its own two numbers, for the app's loudness normalization: { replayGain }, the dB
+ * that would bring it to ReplayGain's reference (-18 LUFS; a loud master reads about -10), and { peakAmplitude }, its
+ * highest sample as a share of full scale. They come with the playback answer, so they cost Tidal no call. Each is left
+ * out when Tidal doesn't give it or gives something no recording has, and both when both are 0 (a track nobody
+ * measured): the app then plays the song as it is. An app that doesn't know the fields ignores them.
+ */
+function trackLevel(info) {
+  const gain = info?.trackReplayGain, peak = info?.trackPeakAmplitude;
+  if (typeof gain !== "number" || !(Math.abs(gain) <= 60) || (gain === 0 && !peak)) return {};
+  return { replayGain: gain, ...(typeof peak === "number" && peak > 0 && peak <= 4 ? { peakAmplitude: peak } : {}) };
 }
 
 /**
@@ -1230,7 +1246,7 @@ async function streamInfo(trackId, request, env, info, allowAac = false) {
     }
     const audioUrl = bts.urls?.[0];
     if (!audioUrl?.startsWith("https://")) return json({ error: "invalid_media_url" }, 502);
-    return json({ url: audioUrl, codec: "flac", container: audioUrl.toLowerCase().includes(".mp4") ? "mp4" : "flac", manifest: "none", bitDepth, sampleRate, bitrate: 1411, ...urlExpiry(audioUrl) });
+    return json({ url: audioUrl, codec: "flac", container: audioUrl.toLowerCase().includes(".mp4") ? "mp4" : "flac", manifest: "none", bitDepth, sampleRate, bitrate: 1411, ...urlExpiry(audioUrl), ...trackLevel(info) });
   }
   if (mime.includes("dash")) {
     let xml = new TextDecoder().decode(bytes);
@@ -1244,7 +1260,7 @@ async function streamInfo(trackId, request, env, info, allowAac = false) {
     const origin = (env.PUBLIC_HOST || new URL(request.url).origin).replace(/\/$/, "");
     const mpdPath = `/dash/td/${trackId}.mpd`;
     const signedMpd = `${origin}${mpdPath}?exp=${exp}&sig=${await signature(dashKey(env), mpdPath, exp)}`;
-    return json({ url: signedMpd, codec: "flac", container: "fmp4", manifest: "dash", bitDepth, sampleRate, bitrate: Math.max(1411, Math.floor(sampleRate * bitDepth * 2 / 1000)) });
+    return json({ url: signedMpd, codec: "flac", container: "fmp4", manifest: "dash", bitDepth, sampleRate, bitrate: Math.max(1411, Math.floor(sampleRate * bitDepth * 2 / 1000)), ...trackLevel(info) });
   }
   return json({ error: "unsupported_manifest" }, 404);
 }

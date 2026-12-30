@@ -61,7 +61,7 @@ class AllSongsScanner @Inject constructor(
         } catch (e: Exception) {
             null
         }
-        name ?: tree.lastPathSegment ?: "Folder"
+        name ?: tree.lastPathSegment ?: context.getString(com.stash.feature.library.R.string.allsongs_default_folder_name)
     }
 
     /** Deletes the document behind [uri]. Takes the string so callers (and their tests) need no Uri. */

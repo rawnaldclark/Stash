@@ -82,7 +82,11 @@ class SourcePickedAsPlayedTest {
         trackDao = dao,
         resolveBeforeSourcePick = { tidalOn },
         resolveDispatcher = Dispatchers.Unconfined,
+        onStreamPicked = { trackId, stream -> picked += trackId to stream?.origin },
     )
+
+    /** What the service is told each placeholder plays, for how loud its service says it is. */
+    private val picked = java.util.Collections.synchronizedList(mutableListOf<Pair<Long, String?>>())
 
     private val server = MockWebServer()
     private var player: ExoPlayer? = null
@@ -126,6 +130,21 @@ class SourcePickedAsPlayedTest {
         TestPlayerRunHelper.run(p).untilState(Player.STATE_ENDED) // throws on a player error
 
         assertThat(fromManifests.map { it.mediaId }).containsExactly("1", "2", "3").inOrder()
+        assertThat(picked.distinct()).containsExactly(1L to "tidal", 2L to "tidal", 3L to "tidal").inOrder()
+    }
+
+    @Test fun `a plain stream is told as its data source opens it, a host's recording never`() {
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
+        repeat(2) { server.enqueue(MockResponse().setBody("OPUS")) }
+        fun stream() = StreamUrl("http://127.0.0.1:${server.port}/song.webm", System.currentTimeMillis() + 600_000L, origin = "youtube")
+        cache.put(1L, stream())
+        factory.dataSourceFactoryFor(song(1)).createDataSource().run { open(DataSpec(Uri.parse("stash-resolve://track/1"))); close() }
+        assertThat(picked).containsExactly(1L to "youtube")
+
+        rowSeven()
+        coEvery { resolver.resolve(any(), any(), any(), any()) } returns stream()
+        factory.dataSourceFactoryFor(hostsRecording).createDataSource().run { open(DataSpec(hostsUri)); close() }
+        assertThat(picked).containsExactly(1L to "youtube")
     }
 
     @Test fun `with nothing on that answers a manifest, a song is not looked up before its data source opens`() {
@@ -184,6 +203,7 @@ class SourcePickedAsPlayedTest {
         assertThat(asked.single().durationMs).isEqualTo(260_000L)
         val shown = fromManifests.single()
         assertThat(shown.localConfiguration?.uri).isEqualTo(Uri.parse("https://relay.test/dash/td/99.mpd"))
+        assertThat(picked).isEmpty() // the row's level isn't the host's
         // Its tuning stays the recording's, though its address no longer says whose it is.
         assertThat(songKeyOf(shown)).isEqualTo("pin:yt:host")
         // The row keeps its own link: the host's edit must not play when this song plays on its own.
