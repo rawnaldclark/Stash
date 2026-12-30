@@ -373,4 +373,6 @@
         <item quantity="other">Saltati %1$s su %2$s volte</item>
     </plurals>
     <string name="record_mix_mid">Medio %1$d</string>
+    <string name="record_import_channel">Le tue statistiche</string>
+    <string name="record_eyebrow">Le tue statistiche</string>
 </resources>
