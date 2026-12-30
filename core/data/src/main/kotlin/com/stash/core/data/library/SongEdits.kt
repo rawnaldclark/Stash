@@ -91,6 +91,9 @@ object FirstNames {
     /** [row]'s title as it came. */
     fun titleOf(row: TrackEntity): String = edits[row.id]?.title ?: row.title
 
+    /** [row]'s artist as it came. */
+    fun artistOf(row: TrackEntity): String = edits[row.id]?.artist ?: row.artist
+
     @VisibleForTesting
     fun keep(edits: Map<Long, SongEdit>) {
         this.edits = edits
