@@ -64,6 +64,13 @@ class LargeTextTest {
         return got.single()
     }
 
+    /** Nothing of a one-line text is cut. (Read this way: here a plain text says it overflows wherever it has more room than it needs.) */
+    private fun assertWhole(text: String) {
+        val laid = laidOut(text)
+        assertThat(laid.isLineEllipsized(0)).isFalse()
+        assertThat(laid.size.width + 1f).isAtLeast(laid.multiParagraph.maxIntrinsicWidth)
+    }
+
     /** Every line ends where a word does. */
     private fun assertWordsWhole(text: String) {
         val laid = laidOut(text)
@@ -75,14 +82,14 @@ class LargeTextTest {
 
     @Test fun `the page's title is whole, on a line under its buttons`() {
         show(text = 2f) { PageHeader(onBack = {}, onPost = {}, onGoLive = {}, onAir = false) }
-        assertThat(laidOut("Community").hasVisualOverflow).isFalse()
+        assertWhole("Community")
         assertThat(node("Community").top).isAtLeast(node("Go live").bottom)
         assertThat(node("Community").positionInRoot.x).isWithin(1f).of(20f)
     }
 
     @Test fun `at the normal text the title stays beside its buttons`() {
         show(text = 1f) { PageHeader(onBack = {}, onPost = {}, onGoLive = {}, onAir = false) }
-        assertThat(laidOut("Community").hasVisualOverflow).isFalse()
+        assertWhole("Community")
         assertThat(node("Community").top).isLessThan(node("Go live").bottom)
         assertThat(node("Community").positionInRoot.x).isWithin(1f).of(56f)
     }
@@ -90,7 +97,7 @@ class LargeTextTest {
     @Test @Config(qualifiers = "w340dp-h1600dp-mdpi")
     fun `on Home the title is whole, over Post and See all`() {
         show(text = 2f) { FrontHomeHeader(onPost = { did += "post" }, onSeeAll = { did += "all" }) }
-        assertThat(laidOut("Community").hasVisualOverflow).isFalse()
+        assertWhole("Community")
         assertThat(node("Community").bottom).isAtMost(node("See all").top)
         rule.onNodeWithText("Post").performClick()
         rule.onNodeWithText("See all").performClick()
