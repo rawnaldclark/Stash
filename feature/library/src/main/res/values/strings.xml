@@ -698,6 +698,14 @@
     </plurals>
     <string name="playlist_delete_library_dialog_body">These tracks will be deleted from your library and their audio files removed from disk.</string>
     <string name="playlist_remove_playlist_dialog_body">Removes the songs from this playlist. If any are also in Liked Songs or an in-app playlist, the file stays so those lists keep playing.</string>
+    <!-- The same question with "Also block these songs" ticked: a blocked song goes from everywhere. -->
+    <string name="playlist_remove_playlist_dialog_body_block">Removes the songs from every playlist and Liked Songs, and deletes their downloads.</string>
+    <!-- One song: its question, with "Also block this song" off and on. -->
+    <string name="playlist_delete_library_song_dialog_title">Delete from library?</string>
+    <string name="playlist_delete_library_song_dialog_body">This track will be deleted from your library and the audio file removed from disk.</string>
+    <string name="playlist_remove_song_dialog_title">Delete %1$s?</string>
+    <string name="playlist_remove_song_dialog_body">Removes the song from this playlist. If it\'s also in Liked Songs or an in-app playlist, the file stays so those lists keep playing.</string>
+    <string name="playlist_remove_song_dialog_body_block">Removes the song from every playlist and Liked Songs, and deletes its download.</string>
     <string name="playlist_block_future_syncs">Also block these songs from future syncs</string>
     <string name="playlist_block_future_syncs_hint">Blocked songs never re-download. Unblock in Settings later.</string>
     <string name="playlist_delete_and_block">Delete &amp; Block</string>
@@ -820,6 +828,8 @@
     <string name="library_remove_playlist_body">The playlist is removed from your library; its songs stay. If you shared it, its link stops working for everyone who follows it. This cannot be undone.</string>
     <string name="library_delete_playlist_title">Delete “%1$s”?</string>
     <string name="library_delete_playlist_body">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. This cannot be undone.</string>
+    <!-- The same question with "Also block these songs" ticked. -->
+    <string name="library_delete_playlist_body_block">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. Those stay and aren\'t blocked. This cannot be undone.</string>
     <string name="library_delete_playlist_only_here_note">It stops mirroring here; your other devices keep their copy.</string>
     <string name="library_delete_playlist_everywhere">Everywhere — on all your linked devices</string>
     <string name="library_delete_playlist_only_here">Only here — and stop mirroring it</string>

@@ -1988,7 +1988,7 @@ private fun PlaylistsGrid(
             title = { Text(stringResource(R.string.library_delete_playlist_title, playlist.name)) },
             text = {
                 Column {
-                    Text(stringResource(R.string.library_delete_playlist_body, playlist.name))
+                    Text(stringResource(deletePlaylistBody(alsoBlacklist), playlist.name))
                     if (allDevices) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(stringResource(R.string.library_playlist_deleted_on_all_devices), style = MaterialTheme.typography.bodySmall)

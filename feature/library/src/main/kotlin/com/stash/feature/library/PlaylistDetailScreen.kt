@@ -868,17 +868,17 @@ fun PlaylistDetailScreen(
             onDismissRequest = { trackToDelete = null },
             title = {
                 Text(
-                    if (isDownloadsMix) "Delete from library?" else "Delete ${track.title}?"
+                    if (isDownloadsMix) stringResource(R.string.playlist_delete_library_song_dialog_title)
+                    else stringResource(R.string.playlist_remove_song_dialog_title, track.title),
                 )
             },
             text = {
                 Column {
                     Text(
-                        text = if (isDownloadsMix) {
-                            "This track will be deleted from your library and the audio file removed from disk."
-                        } else {
-                            "Removes the song from this playlist. If it's also in Liked Songs or an in-app playlist, the file stays so those lists keep playing."
-                        },
+                        text = stringResource(
+                            if (isDownloadsMix) R.string.playlist_delete_library_song_dialog_body
+                            else removeSongBody(alsoBlacklist),
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (!isDownloadsMix) {
@@ -894,11 +894,11 @@ fun PlaylistDetailScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Also block this song from future syncs",
+                                    text = stringResource(R.string.library_block_single_song),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    text = "Blocked songs never re-download. Unblock in Settings later.",
+                                    text = stringResource(R.string.playlist_block_future_syncs_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -915,13 +915,16 @@ fun PlaylistDetailScreen(
                     },
                 ) {
                     Text(
-                        text = if (isDownloadsMix) "Delete" else if (alsoBlacklist) "Delete & Block" else "Delete",
+                        text = stringResource(
+                            if (!isDownloadsMix && alsoBlacklist) R.string.playlist_delete_and_block
+                            else R.string.library_action_delete,
+                        ),
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { trackToDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { trackToDelete = null }) { Text(stringResource(R.string.library_cancel)) }
             },
         )
     }
@@ -951,7 +954,7 @@ fun PlaylistDetailScreen(
                     Text(
                         text = stringResource(
                             if (isDownloadsMix) R.string.playlist_delete_library_dialog_body
-                            else R.string.playlist_remove_playlist_dialog_body,
+                            else removeSongsBody(alsoBlacklist),
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
