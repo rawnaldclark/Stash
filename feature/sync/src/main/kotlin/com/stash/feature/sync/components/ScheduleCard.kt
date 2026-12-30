@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.sync.DayOfWeekSet
@@ -97,25 +98,31 @@ fun ScheduleCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        for (part in splitScheduleTemplate(template)) {
-                            when (part) {
-                                SCHEDULE_TOKEN_DAYS -> ScheduleChip(
-                                    text = presetText,
-                                    active = daysExpanded,
-                                    onClick = { daysExpanded = !daysExpanded },
-                                )
-                                SCHEDULE_TOKEN_TIME -> ScheduleChip(
-                                    text = formatTime(syncHour, syncMinute),
-                                    active = false,
-                                    onClick = { showTimeSheet = true },
-                                )
-                                SCHEDULE_TOKEN_NET -> ScheduleChip(
-                                    text = networkText,
-                                    active = false,
-                                    onClick = { onToggleWifiOnly() },
-                                    muted = true,
-                                )
-                                else -> Text(part, style = MaterialTheme.typography.bodyMedium)
+                        for ((part, spaceAfter) in scheduleParts(template)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                when (part) {
+                                    SCHEDULE_TOKEN_DAYS -> ScheduleChip(
+                                        text = presetText,
+                                        active = daysExpanded,
+                                        onClick = { daysExpanded = !daysExpanded },
+                                    )
+                                    SCHEDULE_TOKEN_TIME -> ScheduleChip(
+                                        text = formatTime(syncHour, syncMinute),
+                                        active = false,
+                                        onClick = { showTimeSheet = true },
+                                    )
+                                    SCHEDULE_TOKEN_NET -> ScheduleChip(
+                                        text = networkText,
+                                        active = false,
+                                        onClick = { onToggleWifiOnly() },
+                                        muted = true,
+                                    )
+                                    else -> Text(part, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                if (spaceAfter.isNotEmpty()) {
+                                    // Nothing for a screen reader to stop at.
+                                    Text(spaceAfter, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
+                                }
                             }
                         }
                     }
@@ -192,6 +199,21 @@ private const val SCHEDULE_TOKEN_DAYS = "\u0000DAYS\u0000"
 private const val SCHEDULE_TOKEN_TIME = "\u0000TIME\u0000"
 private const val SCHEDULE_TOKEN_NET = "\u0000NET\u0000"
 private val SCHEDULE_TOKEN_REGEX = Regex("(\u0000DAYS\u0000|\u0000TIME\u0000|\u0000NET\u0000)")
+
+/** Words of the schedule sentence or a chip's token, and the space between it and the words that come next. */
+internal data class SchedulePart(val text: String, val spaceAfter: String = "")
+
+/**
+ * The sentence's words and chips in order. The space in front of words goes with the chip before them: when the
+ * sentence wraps there, it ends the line and the next one starts with the words, in line with the one above.
+ */
+internal fun scheduleParts(template: String): List<SchedulePart> {
+    val pieces = splitScheduleTemplate(template)
+    return pieces.mapIndexedNotNull { i, piece ->
+        val text = if (i > 0) piece.trimStart(' ') else piece
+        if (text.isEmpty()) null else SchedulePart(text, pieces.getOrNull(i + 1)?.takeWhile { it == ' ' }.orEmpty())
+    }
+}
 
 /** Splits a formatted schedule template into alternating literal text and chip-token segments. */
 internal fun splitScheduleTemplate(template: String): List<String> = buildList {

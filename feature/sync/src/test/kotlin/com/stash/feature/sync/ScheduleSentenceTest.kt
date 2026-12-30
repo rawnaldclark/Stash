@@ -1,5 +1,7 @@
 package com.stash.feature.sync
 
+import com.stash.feature.sync.components.SchedulePart
+import com.stash.feature.sync.components.scheduleParts
 import com.stash.feature.sync.components.splitScheduleTemplate
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -37,5 +39,21 @@ class ScheduleSentenceTest {
         val net = "\u0000NET\u0000"
         assertEquals(listOf("Sync ", days, " at ", time, " on ", net), splitScheduleTemplate("Sync $days at $time on $net"))
         assertEquals(listOf(net, ", ", time, " ", days, "."), splitScheduleTemplate("$net, $time $days."))
+    }
+
+    /** Pixel 5, Dec 30: wrapped before "on", the second line stood in by a space. */
+    @Test fun `no line can start with a space, and none of the spaces is lost`() {
+        val days = "\u0000DAYS\u0000"
+        val time = "\u0000TIME\u0000"
+        val net = "\u0000NET\u0000"
+        assertEquals(
+            listOf(SchedulePart("Sync "), SchedulePart(days, " "), SchedulePart("at "), SchedulePart(time, " "), SchedulePart("on "), SchedulePart(net)),
+            scheduleParts("Sync $days at $time on $net"),
+        )
+        // Only a space between two chips, and words that follow a chip with none.
+        assertEquals(
+            listOf(SchedulePart(days, " "), SchedulePart(time), SchedulePart(", "), SchedulePart(net)),
+            scheduleParts("$days $time, $net"),
+        )
     }
 }
