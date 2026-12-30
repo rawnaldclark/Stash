@@ -56,13 +56,13 @@
     <string name="library_tab_liked">喜欢</string>
     <string name="library_empty_connect">连接音乐服务</string>
     <string name="library_empty_import">从此手机导入</string>
-    <string name="library_new_playlist"></string>
-    <string name="playlist_rename"></string>
-    <string name="playlist_rename_confirm"></string>
-    <string name="playlist_empty_title"></string>
-    <string name="playlist_empty_hint"></string>
-    <string name="library_sort_playlist_order"></string>
-    <string name="library_flac_rate"></string>
-    <string name="library_flac_rate_any"></string>
-    <string name="library_flac_rate_unknown"></string>
+    <string name="library_new_playlist">新建歌单</string>
+    <string name="playlist_rename">重命名歌单</string>
+    <string name="playlist_rename_confirm">重命名</string>
+    <string name="playlist_empty_title">还没有歌曲</string>
+    <string name="playlist_empty_hint">点按任意歌曲旁边的 ⋮，然后选择“保存到歌单”，它就会出现在这里。</string>
+    <string name="library_sort_playlist_order">歌单顺序</string>
+    <string name="library_flac_rate">FLAC 采样率</string>
+    <string name="library_flac_rate_any">任意</string>
+    <string name="library_flac_rate_unknown">未知</string>
 </resources>
