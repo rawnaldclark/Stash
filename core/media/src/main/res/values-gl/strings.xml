@@ -82,4 +82,5 @@
         <item quantity="many">%d peticións agardando</item>
     </plurals>
     <string name="session_host_reconnecting_unnamed">O anfitrión está reconectando. Téntao de novo nun chisco.</string>
+    <string name="auto_live_notice_text">A túa estación púxose en directo por sí soa. A xente pode sintoniza-lo que ti reproduces.</string>
 </resources>
