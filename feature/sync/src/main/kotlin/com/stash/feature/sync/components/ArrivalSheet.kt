@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.theme.SpaceGrotesk
@@ -131,6 +134,7 @@ internal fun ArrivalSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ArrivalOption(
     selected: Boolean,
@@ -155,9 +159,12 @@ private fun ArrivalOption(
     ) {
         Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) { art() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Beside the title, or under it where the two don't fit: a narrow phone or large text used to break the badge
+            // in the middle of its word.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -168,7 +175,10 @@ private fun ArrivalOption(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
+                            .align(Alignment.CenterVertically)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.secondary)
                             .padding(horizontal = 8.dp, vertical = 3.dp),
