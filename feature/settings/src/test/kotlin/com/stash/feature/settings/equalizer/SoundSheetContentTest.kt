@@ -1,14 +1,22 @@
 package com.stash.feature.settings.equalizer
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -17,7 +25,14 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.up
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.toSize
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqLooks
 import com.stash.core.media.equalizer.Look
@@ -27,6 +42,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.roundToInt
 
 /** The Sound sheet drawn with the real strings: the bands as sliders, the looks, compare, saving, casting, a DAC. */
 @RunWith(RobolectricTestRunner::class)
@@ -145,6 +162,141 @@ class SoundSheetContentTest {
         rule.onNodeWithText("FiiO KA3 can play your songs bit-perfect", substring = true).assertIsDisplayed()
         rule.onNodeWithTag("dac_keep").performClick()
         assertThat(answer).isFalse()
+    }
+
+    // --- large text ---
+
+    private var width by mutableStateOf(411)
+    private var textSize by mutableStateOf(1f)
+    private var shown by mutableStateOf(SoundUiState())
+
+    /** The sheet as [shown], on a phone [width] dp wide with its text [textSize] times the ordinary size. */
+    private fun showSized() = rule.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+            StashTheme(darkTheme = true) {
+                Box(Modifier.width(width.dp)) { SoundSheetContent(state = shown, actions = actions, onClose = {}) }
+            }
+        }
+    }
+
+    private class Words(val text: String, val whole: Boolean, val box: Rect)
+
+    /** Every text on the sheet but the looks' (a row that scrolls sideways, with an end that is cut by design). */
+    private fun words(): List<Words> =
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+            .filterNot { node -> generateSequence(node) { it.parent }.any { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("look_") == true } }
+            .mapNotNull { node ->
+                val laidOut = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(laidOut)
+                val text = laidOut.firstOrNull() ?: return@mapNotNull null
+                val said = text.layoutInput.text.text
+                val brokenWord = (0 until text.lineCount - 1).map { text.getLineEnd(it) }
+                    .any { it in 1 until said.length && !said[it - 1].isWhitespace() && !said[it].isWhitespace() && said[it - 1] != '-' }
+                val whole = !text.didOverflowHeight && !brokenWord && !text.isLineEllipsized(text.lineCount - 1)
+                if (said.isEmpty()) null else Words(said, whole, Rect(node.positionInRoot, node.size.toSize()))
+            }
+
+    /** Every word whole, none over another, none past the phone's edge (to a pixel). */
+    private fun assertReadable(where: String) {
+        val all = words()
+        assertWithMessage("$where: cut off or broken").that(all.filterNot { it.whole }.map { it.text }).isEmpty()
+        val edge = rule.density.run { width.dp.toPx() }
+        assertWithMessage("$where: past the edge").that(all.filter { it.box.left < -1f || it.box.right > edge + 1f }.map { it.text }).isEmpty()
+        val over = all.flatMapIndexed { i, a ->
+            all.drop(i + 1).filter { b ->
+                val both = a.box.intersect(b.box)
+                both.width > 1f && both.height > 1f
+            }.map { "${a.text} and ${it.text}" }
+        }
+        assertWithMessage("$where: one over the other").that(over).isEmpty()
+    }
+
+    /** Real letters (NATIVE). The bands stand where their numbers are longest, side by side. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun `with large text every word on the sheet is whole, and none lies over another`() {
+        val dac = BitPerfectDac("usb:FiiO KA3", "FiiO KA3")
+        val car = Look("u_1", "Car", EqLooks.builtIn("warm")!!.bands)
+        val states = mapOf(
+            "on" to SoundUiState(on = true, bands = List(10) { if (it % 2 == 0) -11.5 else -10.5 }, bass = -5.5, treble = -5.5, look = null),
+            "off" to SoundUiState(),
+            "comparing" to bass.copy(comparing = true),
+            "a saved look" to bass.copy(bands = car.bands, look = car.id, savedLooks = listOf(car)),
+            "a DAC, bit-perfect" to SoundUiState(dac = dac),
+            "a DAC, not bit-perfect" to bass.copy(dac = dac),
+            "casting" to bass.copy(castingTo = "Living room TV"),
+        )
+        showSized()
+        for (w in listOf(320, 360, 411)) for (size in listOf(1.15f, 1.3f, 1.5f, 1.8f, 2f)) for ((name, state) in states) {
+            width = w
+            textSize = size
+            shown = state
+            rule.waitForIdle()
+            assertReadable("$name, $w dp, text at ${(size * 100).roundToInt()} %")
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun `at the ordinary text size the sheet is the mockup's`() {
+        showSized()
+        for (w in listOf(360, 411)) {
+            width = w
+            rule.waitForIdle()
+            fun box(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            fun near(what: String, found: Dp, wanted: Dp) = assertWithMessage("$what, $w dp").that(found.value).isWithin(1f).of(wanted.value)
+            val card = box("sound_curve")
+            near("the card's height", card.height, 294.dp)
+            // 31 Hz: 6.46 % along the plot, from 26 dp in to 6 dp before the card's end; its slider 16 dp to each side.
+            near("the first band", box("sound_band_0").left, 16.dp + 26.dp + (w - 64).dp * 0.0646f - 16.dp)
+            near("the plot's top", box("sound_band_0").top - card.top, 28.dp)
+            near("where Bass's slider starts", box("sound_tone_Bass").left, (16 + 52 + 12).dp)
+            near("where it ends", box("sound_tone_Bass").right, (w - 16 - 56 - 12).dp)
+            near("Bass's row", box("sound_tone_Treble").top - box("sound_tone_Bass").top, 44.dp)
+            near("the compare button", box("sound_compare").right, (w - 16).dp)
+            near("the compare button's height", box("sound_compare").height, 44.dp)
+            near("what is said beside it", box("sound_truth").left, 16.dp)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun `the button held to compare stays under the finger, whatever the text size`() {
+        showSized()
+        for (size in listOf(1f, 1.5f, 2f)) {
+            textSize = size
+            shown = bass
+            rule.waitForIdle()
+            val before = rule.onNodeWithTag("sound_compare").getUnclippedBoundsInRoot()
+            shown = bass.copy(comparing = true)
+            rule.waitForIdle()
+            assertThat(rule.onNodeWithTag("sound_compare").getUnclippedBoundsInRoot()).isEqualTo(before)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xhdpi")
+    fun `the bubble over the finger is whole at both ends of the graph, at the largest text too`() {
+        textSize = 2f
+        width = 360
+        shown = SoundUiState(on = true, bands = List(10) { if (it == 0) 11.5 else -11.5 }, look = null)
+        showSized()
+        for ((band, name) in listOf(0 to "31 Hz", 9 to "16 kHz")) {
+            rule.onNodeWithTag("sound_band_$band").performTouchInput { down(center) }
+            rule.waitForIdle()
+            val card = rule.onNodeWithTag("sound_curve", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val said = rule.onNodeWithText(name, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertThat(said.left).isAtLeast(card.left)
+            assertThat(said.right).isAtMost(card.right)
+            assertThat(said.top).isAtLeast(card.top)
+            assertThat(said.bottom).isAtMost(card.bottom)
+            rule.onNodeWithTag("sound_band_$band").performTouchInput { up() }
+            rule.waitForIdle()
+        }
     }
 
     @Test fun `values read as the sheet writes them - a sign, one decimal only where needed`() {
