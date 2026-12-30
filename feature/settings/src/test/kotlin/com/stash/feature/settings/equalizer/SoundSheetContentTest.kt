@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The Sound sheet drawn with the real strings: the bands as sliders, the looks, compare, saving, casting, a DAC. */
 @RunWith(RobolectricTestRunner::class)
@@ -172,6 +173,21 @@ class SoundSheetContentTest {
         rule.onNodeWithText("Loud music can harm your hearing and small speakers", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Equalizer off.").assertIsDisplayed()
         rule.onNodeWithText("You hear the song as it was made", substring = true).assertDoesNotExist()
+    }
+
+    /** Real letters (NATIVE), on a phone's width: the word of care is a line longer than the one it takes over from. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "w393dp-h2400dp")
+    fun `turning the boost up moves nothing on the sheet`() {
+        var state by mutableStateOf(SoundUiState())
+        rule.setContent { StashTheme(darkTheme = true) { SoundSheetContent(state = state, actions = actions, onClose = {}) } }
+        fun height() = rule.onNodeWithTag("sound_boost_part").fetchSemanticsNode().size.height
+        val off = height()
+        state = state.copy(boostDb = 6f)
+        rule.waitForIdle()
+        rule.onNodeWithText("Loud music can harm your hearing and small speakers", substring = true).assertIsDisplayed()
+        assertThat(height()).isEqualTo(off)
     }
 
     @Test fun `where the boost can't reach the sound it can't be set, says why, and keeps its value`() {

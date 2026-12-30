@@ -1249,7 +1249,7 @@
     <!-- Under the slider while it is off. -->
     <string name="sound_boost_about">Plays music louder than your phone\'s highest volume.</string>
     <!-- Under the slider while it is up. -->
-    <string name="sound_boost_care">Loud music can harm your hearing and small speakers, so turn it up slowly. Songs that are already loud change less.</string>
+    <string name="sound_boost_care">Loud music can harm your hearing and small speakers. Songs that are already loud change less.</string>
     <!-- The boost can't reach a song another device plays. %1$s is that device, e.g. "Living room TV", "Chrome on Windows". -->
     <string name="sound_boost_elsewhere">%1$s plays the music itself, so Stash can\'t make it louder.</string>
     <string name="sound_boost_tidal">Your Tidal app plays this song, so Stash can\'t make it louder.</string>

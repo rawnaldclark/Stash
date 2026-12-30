@@ -88,6 +88,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.paneTitle
@@ -1027,13 +1028,13 @@ private fun BoostPart(db: Float, out: BoostOut?, onChange: (Float) -> Unit) {
             thumb = { Box(Modifier.size(16.dp).clip(CircleShape).background(onSurface)) },
             track = { s: SliderState -> BoostTrack(s.value / LoudnessState.BOOST_MAX_DB, primary, onSurface) },
         )
-        // Two lines' room always, and one line fading into the next: nothing on the sheet moves when the words change.
-        Crossfade(line, Modifier.fillMaxWidth().heightIn(min = 36.dp), tween(350, easing = FastOutSlowInEasing), label = "boost line") { words ->
-            Text(
-                words,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                color = muted,
-            )
+        // The word of care keeps its room always, and one line fades into the next: nothing on the sheet moves when they change.
+        val words = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
+        Box(Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.sound_boost_care), style = words, modifier = Modifier.alpha(0f).clearAndSetSemantics {})
+            Crossfade(line, Modifier.fillMaxWidth(), tween(350, easing = FastOutSlowInEasing), label = "boost line") { said ->
+                Text(said, style = words, color = muted)
+            }
         }
     }
 }
