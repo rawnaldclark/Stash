@@ -1988,4 +1988,10 @@
     <string name="settings_web_link_confirm_body_after_code_computer">. Então este celular pode ser o controle: enquanto o Stash toca lá, você vê aqui e o que tocar toca lá.</string>
     <string name="settings_web_link_linked_desc_computer">Vinculado. Abra o Stash lá e toque alguma coisa: este celular vira o controle. Tocar em › Computadores leva sua música para lá.</string>
     <string name="account_try_again">Tentar novamente</string>
+    <string name="settings_lossless_tier_hires_48_short"></string>
+    <string name="settings_lossless_tier_hires_48"></string>
+    <string name="settings_lossless_tier_hires_48_hint"></string>
+    <string name="settings_flac_quality_dac"></string>
+    <string name="settings_flac_quality_not_picked"></string>
+    <string name="settings_flac_quality_note"></string>
 </resources>
