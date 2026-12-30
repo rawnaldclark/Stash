@@ -13,6 +13,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -134,6 +135,8 @@ internal fun LyricsLineRenderer(
     selection: LyricsSelection? = null,
     /** A TV's remote in the lyrics; null on a phone. */
     remote: LyricsRemote? = null,
+    /** The lines' translations, by the line; drawn under each that has one. */
+    translated: Map<String, String> = emptyMap(),
 ) {
     val listState = rememberLazyListState()
     // The line is chosen on the smoothed clock the word renderer uses, not the raw 250ms poll:
@@ -145,7 +148,7 @@ internal fun LyricsLineRenderer(
     val currentIndexState = remember(lines) { derivedStateOf { currentLineIndex(lines, clock.value) } }
     val currentIndex = currentIndexState.value
     val active = rememberUpdatedState(currentIndex)
-    FollowLiveLine(listState, active, lines.size, paused = selection?.active == true, remote = remote)
+    FollowLiveLine(listState, active, lines.size, paused = selection?.active == true, remote = remote, grown = translated.size)
 
     LazyColumn(
         state = listState,
@@ -200,10 +203,29 @@ internal fun LyricsLineRenderer(
             } else {
                 // Full size on every line: a line longer than the width wraps between words.
                 val style = remember(look) { look.lineStyle() }
-                Text(text = line.text, style = style, color = color, modifier = rowModifier)
+                val translation = translated.translationOf(line.text)
+                if (translation == null) {
+                    Text(text = line.text, style = style, color = color, modifier = rowModifier)
+                } else {
+                    Column(modifier = rowModifier) {
+                        Text(text = line.text, style = style, color = color, modifier = Modifier.fillMaxWidth())
+                        TranslatedLine(translation, line.text, color, look)
+                    }
+                }
             }
         }
     }
+}
+
+/** [translation] under its [line], in the line's own colour, a little fainter. */
+@Composable
+internal fun TranslatedLine(translation: String, line: String, color: Color, look: LyricsLook, modifier: Modifier = Modifier) {
+    Text(
+        text = translation,
+        style = remember(look, line) { look.translationStyle(line) },
+        color = color.copy(alpha = color.alpha * TRANSLATION_ALPHA),
+        modifier = modifier.fillMaxWidth().padding(top = 2.dp),
+    )
 }
 
 /**
@@ -265,6 +287,8 @@ internal fun LyricsPlainRenderer(
     modifier: Modifier = Modifier,
     /** Selecting lines to copy; null where copying isn't offered. */
     selection: LyricsSelection? = null,
+    /** The lines' translations, by the line; drawn under each that has one. */
+    translated: Map<String, String> = emptyMap(),
 ) {
     // One list item per line of the text (the selection's rows are the same lines), so a line can be
     // picked on its own. A blank line keeps the height of a text line.
@@ -286,15 +310,23 @@ internal fun LyricsPlainRenderer(
     ) {
         itemsIndexed(lines) { index, line ->
             val selected = selection?.isSelected(index) == true
-            Text(
-                text = line.ifEmpty { " " },
-                style = style,
-                color = if (selected) selectedInk(look) else look.bright,
+            val color = if (selected) selectedInk(look) else look.bright
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .lyricRowTouch(selection, index, line, onSeek = null)
                     .lyricRowFrame(look, selected, vertical = 0.dp),
-            )
+            ) {
+                Text(text = line.ifEmpty { " " }, style = style, color = color, modifier = Modifier.fillMaxWidth())
+                translated.translationOf(line)?.let {
+                    Text(
+                        text = it,
+                        style = remember(look, line) { look.translationStyle(line).copy(fontSize = PLAIN_TRANSLATION_FONT) },
+                        color = color.copy(alpha = color.alpha * TRANSLATION_ALPHA),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -310,6 +342,9 @@ internal fun LyricsPlainRenderer(
  *
  * A TV's [remote] among the lines holds following off the same way, from its last key press. Then the highlight leaves the
  * lines before the list moves on, or it would be carried off the screen with its line.
+ *
+ * [grown] changes when lines above the live one have (translations arriving under them), which
+ * pushes it off its place: it then glides back.
  */
 @Composable
 internal fun FollowLiveLine(
@@ -318,7 +353,9 @@ internal fun FollowLiveLine(
     itemCount: Int,
     paused: Boolean = false,
     remote: LyricsRemote? = null,
+    grown: Int = 0,
 ) {
+    val grownState = rememberUpdatedState(grown)
     val pausedState = rememberUpdatedState(paused)
     var dragging by remember { mutableStateOf(false) }
     var lastDragEndAt by remember { mutableLongStateOf(0L) }
@@ -338,8 +375,9 @@ internal fun FollowLiveLine(
         var placed = false
         snapshotFlow {
             val remoteAt = remote?.takeIf { it.inside }?.lastKeyAt ?: 0L
-            Triple(activeIndex.value, dragging || pausedState.value, maxOf(lastDragEndAt, remoteAt))
-        }.collectLatest { (index, drag, endAt) ->
+            grownState.value to Triple(activeIndex.value, dragging || pausedState.value, maxOf(lastDragEndAt, remoteAt))
+        }.collectLatest { (_, live) ->
+            val (index, drag, endAt) = live
             // A finger on the list, or lines being picked to copy: don't move it.
             if (drag) return@collectLatest
             val target = index.coerceIn(0, itemCount - 1)
@@ -456,6 +494,7 @@ internal const val UPCOMING_ALPHA = 0.51f
 internal const val SUNG_ALPHA = 0.497f
 
 private val PLAIN_FONT = 18.sp
+private val PLAIN_TRANSLATION_FONT = 14.sp
 
 /** The ♪ row's notes against a lyric line: a touch smaller, so the row reads as a pause. */
 private const val BREAK_NOTE_FIT = 0.8f

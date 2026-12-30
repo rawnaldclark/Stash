@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SyncAlt
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -128,6 +129,10 @@ internal fun LyricsPane(
     modifier: Modifier = Modifier,
     /** A TV: takes the highlight out of the lyrics, so they can follow the song again. */
     onRemoteIdle: () -> Unit = {},
+    /** The lines' translations, by the line ([translatedLines]). */
+    translated: Map<String, String> = emptyMap(),
+    /** The translation's own line at the foot of the page, above the lyrics' credit. */
+    translationFoot: (@Composable () -> Unit)? = null,
 ) {
     // Hold the screen on while lyrics are on screen. Restore the previous value rather than
     // forcing false, so we never clear a keep-screen-on set by something else.
@@ -186,6 +191,7 @@ internal fun LyricsPane(
                         playbackSpeed = playbackSpeed,
                         selection = selection,
                         remote = remote,
+                        translated = translated,
                     )
                     is LyricsBody.Lines -> LyricsLineRenderer(
                         b.lines, currentPositionMs(), onSeek, look,
@@ -193,8 +199,9 @@ internal fun LyricsPane(
                         playbackSpeed = playbackSpeed,
                         selection = selection,
                         remote = remote,
+                        translated = translated,
                     )
-                    is LyricsBody.Plain -> LyricsPlainRenderer(b.text, look, selection = selection)
+                    is LyricsBody.Plain -> LyricsPlainRenderer(b.text, look, selection = selection, translated = translated)
                     is LyricsBody.Message -> LyricsMessage(
                         text = b.text,
                         look = look,
@@ -204,8 +211,9 @@ internal fun LyricsPane(
                 }
             }
         }
-        if (attribution != null) {
-            LyricsAttributionFooter(attribution, ink, Modifier.align(Alignment.BottomStart))
+        Column(modifier = Modifier.align(Alignment.BottomStart)) {
+            translationFoot?.invoke()
+            if (attribution != null) LyricsAttributionFooter(attribution, ink)
         }
         if (selection != null && selection.active) {
             LyricsSelectionBar(selection, Modifier.align(Alignment.BottomCenter))
@@ -490,6 +498,9 @@ internal fun LyricsMenuButton(
     onGetWordSynced: () -> Unit = {},
     /** The whole lyrics as plain text for "Copy lyrics"; null when there is nothing to copy or the provider's terms bar it. */
     copyText: String? = null,
+    /** "Translate lyrics" and whether it is on; null where there is nothing to translate or the phone can't. */
+    translating: Boolean? = null,
+    onTranslate: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
@@ -547,6 +558,21 @@ internal fun LyricsMenuButton(
                     toggleableState = ToggleableState(liveEnabled)
                 },
             )
+            if (translating != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.np_translate_menu)) },
+                    leadingIcon = { Icon(Icons.Default.Translate, contentDescription = null) },
+                    trailingIcon = {
+                        com.stash.core.ui.components.StashSwitch(checked = translating, onCheckedChange = null)
+                    },
+                    // Closes: what comes of it shows on the page.
+                    onClick = { open = false; onTranslate(!translating) },
+                    modifier = Modifier.semantics {
+                        role = Role.Switch
+                        toggleableState = ToggleableState(translating)
+                    },
+                )
+            }
             if (items.wordSynced) {
                 DropdownMenuItem(
                     text = { Text(if (gettingWordSynced) "Looking\u2026" else "Get word-synced lyrics") },

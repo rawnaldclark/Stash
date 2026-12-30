@@ -5,12 +5,18 @@ import androidx.annotation.StringRes
 /**
  * The on-screen name of an active Songs source filter ("FLAC ×" above the list, "No FLAC
  * songs…" when it empties it); null for [SourceFilter.ALL], which filters nothing.
+ *
+ * @param flacRate The sample rate the FLAC filter is narrowed to, said with it ("96 kHz FLAC").
  */
-internal fun sourceFilterLabel(filter: SourceFilter): String? = when (filter) {
+internal fun sourceFilterLabel(filter: SourceFilter, flacRate: Int? = null): String? = when (filter) {
     SourceFilter.ALL -> null
     SourceFilter.YOUTUBE -> "YouTube"
     SourceFilter.SPOTIFY -> "Spotify"
-    SourceFilter.FLAC -> "FLAC"
+    SourceFilter.FLAC -> when (flacRate) {
+        null -> "FLAC"
+        UNKNOWN_FLAC_RATE -> "unknown-rate FLAC"
+        else -> "${flacRateLabel(flacRate)} FLAC"
+    }
     SourceFilter.NON_FLAC -> "Non-FLAC"
     SourceFilter.DOWNLOADED -> "Downloaded"
     // "Online" until 2026-11-01, when the mode itself took that name (Online / Offline).
@@ -22,8 +28,11 @@ internal fun sourceFilterLabel(filter: SourceFilter): String? = when (filter) {
  * The chip above a Songs list narrowed by [filter] ("Showing FLAC only", tap to clear); null for
  * [SourceFilter.ALL]. "Not downloaded" is a phrase, not a name, so it reads as one there.
  */
-internal fun activeFilterChipLabel(filter: SourceFilter): String? = when (filter) {
+internal fun activeFilterChipLabel(filter: SourceFilter, flacRate: Int? = null): String? = when (filter) {
     SourceFilter.ONLINE -> "Showing songs that aren't downloaded"
+    SourceFilter.FLAC ->
+        if (flacRate == UNKNOWN_FLAC_RATE) "Showing FLAC with no known sample rate"
+        else "Showing ${sourceFilterLabel(filter, flacRate)} only"
     else -> sourceFilterLabel(filter)?.let { "Showing $it only" }
 }
 
@@ -37,14 +46,19 @@ internal fun activeFilterChipLabel(filter: SourceFilter): String? = when (filter
  *
  * @param noun What the tab lists, plural and lowercase ("songs", "artists").
  */
-internal fun noMatchMessage(noun: String, query: String, filter: SourceFilter = SourceFilter.ALL): String? {
+internal fun noMatchMessage(
+    noun: String,
+    query: String,
+    filter: SourceFilter = SourceFilter.ALL,
+    flacRate: Int? = null,
+): String? {
     val q = query.trim()
     // "No Not downloaded songs…" doesn't read: this filter is said as a phrase.
     if (filter == SourceFilter.ONLINE) {
         return if (q.isNotEmpty()) "No $noun that aren't downloaded match “$q”"
         else "No $noun in your library that aren't downloaded"
     }
-    val label = sourceFilterLabel(filter)
+    val label = sourceFilterLabel(filter, flacRate)
     return when {
         q.isNotEmpty() && label != null -> "No $label $noun match “$q”"
         label != null -> "No $label $noun in your library"

@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.session
 
 import androidx.annotation.StringRes
+import com.stash.core.media.listen.SessionEvent
+import com.stash.core.model.listen.RoomProtocol
 import com.stash.feature.nowplaying.R
 
 /**
@@ -11,19 +13,22 @@ import com.stash.feature.nowplaying.R
 /**
  * A reaction's text face ([com.stash.core.model.listen.RoomProtocol.FACES]) as its frames: one for most, two for a
  * big one, which steps between them as it climbs, drawn larger. The last frame is the face at rest, as the room's
- * strip of faces and its feed show it. Null for an id this app doesn't know (a newer app's, or an emoji, which a session never passes on): nothing is
- * shown.
+ * strip of faces and its feed show it. One of the six emoji, which a friend's older app sends in a private session, is
+ * its own one frame. Null for an id this app doesn't know (a newer app's): nothing is shown.
  */
-internal fun faceFrames(id: String): List<String>? = FACE_FRAMES[id]
+internal fun faceFrames(id: String): List<String>? = FACE_FRAMES[id] ?: if (id in RoomProtocol.EMOJI) listOf(id) else null
 
 /** The face at rest, or null for an id this app doesn't know. */
-internal fun faceText(id: String): String? = FACE_FRAMES[id]?.last()
+internal fun faceText(id: String): String? = faceFrames(id)?.last()
 
 /** A big one: it plays over everyone's screen, larger, stepping between its frames. */
 internal fun isBigFace(id: String): Boolean = (FACE_FRAMES[id]?.size ?: 0) > 1
 
-/** Its name, as the open room shows it under the face: "/shrug". Also what a screen reader says, without the slash. */
-internal fun faceName(id: String): String = "/" + id.removePrefix(FACE_PREFIX)
+/** Its name, as the open room shows it under the face: "/shrug". Null for an emoji, which needs none. */
+internal fun faceName(id: String): String? = if (id.startsWith(FACE_PREFIX)) "/" + id.removePrefix(FACE_PREFIX) else null
+
+/** What a screen reader says for it: the name without the slash, or the emoji, which it reads by itself. */
+internal fun faceSpoken(id: String): String = id.removePrefix(FACE_PREFIX)
 
 private const val FACE_PREFIX = "k:"
 
@@ -89,6 +94,12 @@ internal sealed interface FeedLine {
      * [face] is the face's id (k:bear), drawn by [faceText].
      */
     data class Reacted(val name: String?, val face: String, val count: Int = 1) : FeedLine
+
+    /**
+     * What friends in a private session did: "Maya joined", "Sam added Xtal", "Rawn skipped", "Maya is hosting now".
+     * [mine]: it's about this phone ("You're hosting now"). A public session's feed has only who tuned in.
+     */
+    data class Did(val event: SessionEvent, val mine: Boolean) : FeedLine
 }
 
 /** The name of the person a line is about, as the room knows it; null for the room's own lines, and for someone it can't name. */
@@ -98,6 +109,7 @@ internal fun FeedLine.personName(): String? = when (this) {
     is FeedLine.Back -> name
     is FeedLine.OffDecks -> name
     is FeedLine.Reacted -> name
+    is FeedLine.Did -> event.name
     is FeedLine.Favourite, FeedLine.LastSong -> null
 }
 

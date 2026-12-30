@@ -293,6 +293,11 @@ impl Facade {
                 let tracks = p.search(text(args, "key")?, text(args, "query")?, limit)?;
                 Ok(json!({ "tracks": to_value(&tracks)? }))
             }
+            // One song as the extension describes it when asked for it alone; `track` is null when it says nothing of it.
+            "details" => {
+                let track = p.details(text(args, "key")?, text(args, "id")?)?;
+                Ok(json!({ "track": to_value(&track)? }))
+            }
             "setFfmpeg" => {
                 let path = args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty());
                 p.set_ffmpeg(path.map(PathBuf::from));

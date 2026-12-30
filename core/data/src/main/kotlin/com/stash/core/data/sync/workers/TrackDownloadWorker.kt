@@ -331,6 +331,11 @@ class TrackDownloadWorker @AssistedInject constructor(
                         "filesMissing=${result.filesMissing} requeued=${result.unqueuedRequeued} " +
                         "adopted=${result.filesAdopted}",
                 )
+                // A recognised file came with no sample rate or bit depth: read them from the file.
+                if (result.filesAdopted > 0) {
+                    runCatching { QualityInfoBackfillWorker.enqueue(applicationContext) }
+                        .onFailure { Log.w(TAG, "Could not ask for the quality sweep", it) }
+                }
             } else {
                 // v0.9.30: Download Mode = Online (streaming index only). Pre-toggle
                 // PENDING rows must NOT drain here — falling through to the collect

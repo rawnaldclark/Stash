@@ -144,6 +144,7 @@ import com.stash.core.model.Track
 import com.stash.core.ui.components.AlbumSquareCard
 import com.stash.core.ui.components.CardRail
 import com.stash.core.ui.components.CrispChipRow
+import com.stash.core.ui.components.DeleteMadePlaylistDialog
 import com.stash.core.data.prefs.HomeSection
 import com.stash.core.ui.components.DiscoverHeroCard
 import com.stash.core.ui.components.GlassCard
@@ -208,6 +209,8 @@ fun HomeScreen(
 ) {
     // Long-pressed Stash mix whose action sheet is open (null = closed).
     var actionSheetMixId by remember { mutableStateOf<Long?>(null) }
+    // "Delete mix" asks first: it can't be brought back, and its shared link goes with it.
+    var mixToDelete by remember { mutableStateOf<HomeMix?>(null) }
     // Long-pressed Daily Discover hero → its own two-row sheet (refresh / minimize).
     var heroActionSheet by remember { mutableStateOf(false) }
     // "Reorder cards" from either of those sheets, and how often it moved one: the pager then shows its first card.
@@ -936,7 +939,7 @@ fun HomeScreen(
                         label = stringResource(R.string.home_action_delete_mix),
                         tint = MaterialTheme.colorScheme.error,
                         onClick = {
-                            viewModel.deleteCustomMix(id)
+                            mixToDelete = mix
                             actionSheetMixId = null
                         },
                     )
@@ -968,6 +971,17 @@ fun HomeScreen(
                 Spacer(Modifier.height(12.dp))
             }
         }
+    }
+
+    mixToDelete?.let { mix ->
+        DeleteMixDialog(
+            name = mix.title,
+            onDelete = {
+                viewModel.deleteCustomMix(mix.id)
+                mixToDelete = null
+            },
+            onDismiss = { mixToDelete = null },
+        )
     }
 
     // ── Pinned-playlist action sheet (long-press a "Your playlists" card) ──
@@ -1100,6 +1114,13 @@ fun HomeScreen(
 }
 
 // ── Mix action-sheet row ──────────────────────────────────────────────────
+
+/** The question before "Delete mix": only the mix goes, never its songs ([HomeViewModel.deleteCustomMix]). */
+@Composable
+internal fun DeleteMixDialog(name: String, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    // Never "on all your devices": a mix is made on this phone and doesn't mirror with the others.
+    DeleteMadePlaylistDialog(name, everywhere = false, onDelete, onDismiss, text = stringResource(R.string.home_delete_mix_text))
+}
 
 /** A single action row inside the Stash-mix action sheet, and the Stash Bot playlists' one ([OpusRail]). */
 @Composable

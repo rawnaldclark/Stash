@@ -6,6 +6,8 @@ import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import com.stash.core.common.constants.StashConstants
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.OwnFiles
+import com.stash.core.data.mapper.toDomain
 import java.io.File
 
 /**
@@ -32,3 +34,15 @@ internal fun localPlaybackUri(path: String): Uri = if (path.startsWith("/")) "fi
 /** The row's own downloaded file, when it has one worth playing; null otherwise. */
 internal fun TrackEntity.usableDownload(context: Context): Uri? =
     filePath?.takeIf { isDownloaded && it.isNotBlank() && isUsableLocalFile(context, it) }?.let(::localPlaybackUri)
+
+/**
+ * The file on the phone this row plays from: its download, else the listener's own file for the song when "Play my own
+ * files first" is on ([OwnFiles]). Null when it streams. An own file that has gone is not offered again.
+ */
+internal fun TrackEntity.usableFile(context: Context, ownFiles: OwnFiles?): Uri? {
+    usableDownload(context)?.let { return it }
+    val own = ownFiles?.standInFor(toDomain()) ?: return null
+    if (isUsableLocalFile(context, own.uri)) return localPlaybackUri(own.uri)
+    ownFiles.markFailed(own.uri)
+    return null
+}

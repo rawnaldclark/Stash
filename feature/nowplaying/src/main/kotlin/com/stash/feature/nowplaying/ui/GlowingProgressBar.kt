@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.stash.feature.nowplaying.progressFraction
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
@@ -159,6 +160,9 @@ fun GlowingProgressBar(
         heldProgress != null -> seekTargetMs(heldProgress, totalMs)
         else -> elapsedNow
     }
+    // What a screen reader is told: whole seconds, never the gliding [displayProgress]. Each change of it is an event
+    // to TalkBack, and one a frame buried it: while a song played, a finger on the player's buttons went unheard.
+    val saidProgress = progressFraction(displayMs / 1_000L * 1_000L, totalMs)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Canvas(
@@ -170,7 +174,7 @@ fun GlowingProgressBar(
                 .semantics {
                     contentDescription = "Playback position"
                     stateDescription = "${formatTime(displayMs)} of ${formatTime(totalMs)}"
-                    progressBarRangeInfo = ProgressBarRangeInfo(displayProgress.coerceIn(0f, 1f), 0f..1f)
+                    progressBarRangeInfo = ProgressBarRangeInfo(saidProgress, 0f..1f)
                     if (seekable && totalMs > 0L) {
                         setProgress { target -> seekTo(target); true }
                         customActions = listOf(

@@ -41,6 +41,7 @@ import com.stash.core.ui.components.personColor
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
+import com.stash.feature.nowplaying.listen.asLetters
 import com.stash.feature.nowplaying.listen.initials
 
 /** Dark ink on a person's colour, as every face in a room. */
@@ -71,11 +72,13 @@ internal fun CrowdBand(
     myId: String,
     onShowEveryone: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A private session: with nobody else in it, "Waiting for friends to join". */
+    private: Boolean = false,
 ) {
     val ext = StashTheme.extendedColors
     val shape = MaterialTheme.shapes.extraLarge
     val gap = MaterialTheme.colorScheme.background
-    val names = crowdLine(crowd, myId)
+    val names = crowdLine(crowd, myId, private)
     Row(
         modifier
             .fillMaxWidth()
@@ -116,8 +119,8 @@ internal fun CrowdBand(
                             stringResource(R.string.room_more, crowd.more),
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            lineHeight = 13.sp,
+                            fontSize = 11.dp.asLetters(),
+                            lineHeight = 13.dp.asLetters(),
                             maxLines = 1,
                         )
                     }
@@ -167,13 +170,13 @@ internal fun Face(member: RoomMember, size: Dp, ring: Color, modifier: Modifier 
             Modifier.matchParentSize().border(2.dp, ring, CircleShape).padding(2.dp).clip(CircleShape).background(personColor(member.id)),
             contentAlignment = Alignment.Center,
         ) {
-            val letter = (size.value * 0.36f).sp
+            val letter = size * 0.36f
             Text(
                 initials(member.name),
                 color = FaceInk,
                 fontWeight = FontWeight.Bold,
-                fontSize = letter,
-                lineHeight = letter * 1.2f,
+                fontSize = letter.asLetters(),
+                lineHeight = (letter * 1.2f).asLetters(),
                 maxLines = 1,
                 modifier = Modifier.clearAndSetSemantics { },
             )
@@ -196,13 +199,14 @@ private val RegularGold = Color(0xFFF2C14E)
 
 /**
  * "You, Lee, Jo and 8 more": this phone first when it's on the floor, then the floor's first names, then how many
- * others are there. With nobody on the floor: "Nobody's tuned in yet".
+ * others are there. With nobody on the floor: "Nobody's tuned in yet", or in a [private] session "Waiting for friends
+ * to join".
  */
 @Composable
-internal fun crowdLine(crowd: Crowd, myId: String): String {
+internal fun crowdLine(crowd: Crowd, myId: String, private: Boolean = false): String {
     val you = stringResource(R.string.room_you)
     val someone = stringResource(R.string.listen_someone)
-    if (crowd.floor.isEmpty() && crowd.more == 0) return stringResource(R.string.room_nobody)
+    if (crowd.floor.isEmpty() && crowd.more == 0) return stringResource(if (private) R.string.private_waiting else R.string.room_nobody)
     // "You" leads when this phone is on the floor, wherever it joined (even past "+N"): the line is about who you're with.
     val onFloor = crowd.booth.none { it.member.id == myId } && crowd.everyone.any { it.id == myId }
     val others = crowd.floor.filter { it.id != myId }.map { it.name?.takeIf(String::isNotBlank) ?: someone }
