@@ -13,7 +13,6 @@ import com.stash.core.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -844,28 +843,6 @@ class PlaylistDetailViewModelTest {
         assertEquals(false, hidden.uiState.value.noSongs)
     }
 
-    /** "Play my own files first" and the page's sort together: Download mode lists what those files play, in the order picked. */
-    @Test
-    fun download_mode_sorts_the_songs_that_play_from_the_listeners_own_files() = runTest {
-        val index = com.stash.core.data.library.OwnFileIndex(
-            listOf(3L, 1L).map { com.stash.core.data.db.dao.OwnFile("content://$it", "Track $it", "Artist", 0L, "flac", 0L) },
-        )
-        val vm = buildVm(
-            musicRepository = libraryWith(listOf(track(3L), track(1L), track(2L))),
-            streamingPreference = mock {
-                onBlocking { current() } doReturn false
-                on { enabled } doReturn flowOf(false)
-            },
-            libraryPreferencesStore = sortStore(SortOrder.ALPHABETICAL),
-            ownFiles = mock { on { this.index } doReturn kotlinx.coroutines.flow.MutableStateFlow(index) },
-        )
-        backgroundScope.launch { vm.uiState.collect {} }
-        // The files are matched off the main thread, so this waits for them.
-        val shown = vm.uiState.first { it.tracks.isNotEmpty() }
-        assertEquals(listOf(1L, 3L), shown.tracks.map { it.id })
-        assertEquals(SortOrder.ALPHABETICAL, shown.sortOrder)
-    }
-
     @Test
     fun a_rename_goes_to_the_library_and_a_refusal_says_so() = runTest {
         val music = libraryWith(songs).stub {
@@ -971,7 +948,6 @@ class PlaylistDetailViewModelTest {
         },
         orderDao: com.stash.core.data.db.dao.PlaylistOrderDao = mock { on { observeIsCustom(any()) } doReturn flowOf(false) },
         libraryPreferencesStore: LibraryPreferencesStore? = null,
-        ownFiles: com.stash.core.data.library.OwnFiles? = null,
     ): PlaylistDetailViewModel = PlaylistDetailViewModel(
         savedStateHandle = savedStateHandle,
         musicRepository = musicRepository,
@@ -985,6 +961,5 @@ class PlaylistDetailViewModelTest {
         downloadQueueDao = downloadQueueDao,
         orderDao = orderDao,
         libraryPreferencesStore = libraryPreferencesStore,
-        ownFiles = ownFiles,
     ).apply { sortDispatcher = dispatcher }
 }

@@ -163,7 +163,6 @@ Only after you connect a provider, and only in builds and on the web player wher
 
 - **Album art and artist photos** load straight from the service they come from: Spotify (`i.scdn.co`, `mosaic.scdn.co`, and `*.spotifycdn.com` hosts such as `pickasso.spotifycdn.com` for its mixes), YouTube (`i.ytimg.com`, `lh3.googleusercontent.com`, `yt3.googleusercontent.com`, `yt3.ggpht.com`), Last.fm (`lastfm.freetls.fastly.net`, `lastfm-img.freetls.fastly.net`), Qobuz (`static.qobuz.com`), SoundCloud (`*.sndcdn.com`) and JioSaavn (`c.saavncdn.com`). A short song link or a Deezer link can also bring a cover from Deezer (`cdn-images.dzcdn.net`, `e-cdns-images.dzcdn.net`). A playlist cover loads from whatever image address its service hands back. Each image host sees your IP address, as with any image on the web.
 - **Covers in Your record** (`api.deezer.com`, then `itunes.apple.com`): the plays you import have no covers, so Your record and its card on Home look them up by artist and album or song name, first at Deezer, then at Apple. The images come from `*.dzcdn.net` and `*.mzstatic.com`.
-- **Covers you look for** (`itunes.apple.com` and `api.deezer.com`): only when you tap "Find other covers" while you edit a song. Both are sent the title and artist in the sheet, with no account or key. The covers they find load from Apple (`*.mzstatic.com`) and Deezer (`cdn-images.dzcdn.net`, `e-cdns-images.dzcdn.net`). Each sees your IP address, as with any website.
 
 <div id="cloud-storage"></div>
 

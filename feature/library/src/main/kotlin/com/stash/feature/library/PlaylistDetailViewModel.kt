@@ -131,10 +131,10 @@ class PlaylistDetailViewModel @Inject constructor(
     private val orderDao: com.stash.core.data.db.dao.PlaylistOrderDao,
     /** Start radio from a song's menu (null in tests that don't need it). */
     private val radioStarter: com.stash.core.media.RadioStarter? = null,
-    /** Where each playlist's sort is saved (null in tests that don't need it: the playlist's own order, never saved). */
-    private val libraryPreferencesStore: LibraryPreferencesStore? = null,
     /** "Play my own files first" (null in tests that don't need it). */
     private val ownFiles: com.stash.core.data.library.OwnFiles? = null,
+    /** Where each playlist's sort is saved (null in tests that don't need it: the playlist's own order, never saved). */
+    private val libraryPreferencesStore: LibraryPreferencesStore? = null,
 ) : ViewModel() {
 
     /** The playlist ID extracted from the navigation route arguments. */

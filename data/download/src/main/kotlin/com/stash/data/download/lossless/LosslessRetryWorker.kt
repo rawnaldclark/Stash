@@ -86,7 +86,6 @@ class LosslessRetryWorker @AssistedInject constructor(
     private val tidalAacResolver: TidalAacResolver,
     private val handoff: ResolvedSourceHandoff,
     private val cursor: RetrySweepCursor,
-    private val songEdits: com.stash.core.data.library.SongEdits? = null,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -155,7 +154,7 @@ class LosslessRetryWorker @AssistedInject constructor(
                 break
             }
             lookups++
-            val query = queryFor(songEdits?.asItCame(track) ?: track)
+            val query = queryFor(track)
             if (mode == DownloadMode.AAC) {
                 // AAC 320 mode: Tidal's AAC only (?aac=only), never a lossless lookup. A miss is
                 // cached on its own stamp (TidalClient), so the next pass skips it for free.
@@ -225,7 +224,7 @@ class LosslessRetryWorker @AssistedInject constructor(
         return Result.success(workDataOf(KEY_RESOLVED to requeued, KEY_TOTAL to waiting.size))
     }
 
-    /** The catalog query for a library row, as the download makes it: by the names the song came with. */
+    /** The catalog query for a library row, as the download makes it. */
     private fun queryFor(track: com.stash.core.data.db.entity.TrackEntity): TrackQuery = TrackQuery(
         artist = track.artist,
         title = track.title,

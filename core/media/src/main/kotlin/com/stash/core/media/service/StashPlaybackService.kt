@@ -95,7 +95,6 @@ class StashPlaybackService : MediaLibraryService() {
     @Inject lateinit var hiResOutputController: com.stash.core.media.output.HiResOutputController
     @Inject lateinit var tuningController: com.stash.core.media.tuning.TuningController
     @Inject lateinit var trackDao: TrackDao
-    @Inject lateinit var songEdits: com.stash.core.data.library.SongEdits
     @Inject lateinit var songTunings: com.stash.core.data.audio.SongTunings
     @Inject lateinit var streamingPreference: com.stash.core.data.prefs.StreamingPreference
     @Inject lateinit var connectivity: com.stash.core.media.streaming.ConnectivityMonitor
@@ -808,14 +807,6 @@ class StashPlaybackService : MediaLibraryService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-
-        // The songs the listener named show their words, not a catalog's, and the covers they chose.
-        serviceScope.launch {
-            songEdits.all.collect { edits ->
-                com.stash.core.media.streaming.PlayingAs.hasOwnWords = { edits[it]?.named == true }
-                com.stash.core.media.streaming.PlayingAs.hasOwnCover = { edits[it]?.cover != null }
-            }
-        }
 
         // Listen Together: "With Maya +2 · <artist>" while a session runs. Otherwise the stock provider.
         val baseProvider = object : androidx.media3.session.DefaultMediaNotificationProvider(this) {

@@ -2,11 +2,9 @@ package com.stash.core.data.mix.v2
 
 import com.stash.core.common.TrackCanonical
 import com.stash.core.data.lastfm.LastFmApiClient
-import com.stash.core.data.lastfm.LastFmSimilarTrack
 import com.stash.core.data.lastfm.LastFmTag
 import com.stash.core.data.lastfm.isLastFmRateLimited
 import com.stash.core.data.lastfm.isTransientLastFmFailure
-import com.stash.core.data.library.RenamedSongs
 import com.stash.core.data.musicbrainz.MusicBrainzClient
 import com.stash.core.data.musicbrainz.escapeLucene
 import com.stash.core.data.recs.ArtistKey
@@ -50,7 +48,6 @@ import kotlin.random.Random
 class MixPool @Inject constructor(
     private val lastFm: LastFmApiClient,
     private val mb: MusicBrainzClient,
-    private val renamedSongs: RenamedSongs? = null,
 ) {
     /** [own]: read by the song's own tags. A song nobody tagged is read by its artist's, and ranks after those. */
     data class Song(val artist: String, val title: String, val fit: Float, val year: Int? = null, val own: Boolean = true, val plays: Int = 0, val mood: Float = 0f, val near: Float = 0f)
@@ -159,9 +156,8 @@ class MixPool @Inject constructor(
         val nearOf = HashMap<String, Float>()
         val filed = HashSet<String>() // the artists MusicBrainz files under the genre in the years
         if (picks.seeds.isNotEmpty()) {
-            val came = asTheyCame(picks.seeds)
-            val theirs = (picks.seeds + came.values).mapTo(HashSet()) { SongKey.of(it.artist, it.title) }
-            val beside = picks.seeds.each { s -> playedBeside(s, came[s]) { askNow { lastFm.getSimilarTracks(it.artist, it.title, NEIGHBOURS) } } }
+            val theirs = picks.seeds.mapTo(HashSet()) { SongKey.of(it.artist, it.title) }
+            val beside = picks.seeds.each { s -> askNow { lastFm.getSimilarTracks(s.artist, s.title, NEIGHBOURS) }.orEmpty() }
             beside.forEach { l ->
                 l.forEach { n ->
                     val k = SongKey.of(n.artist, n.title)
@@ -248,16 +244,6 @@ class MixPool @Inject constructor(
         return Built(ranked, looked)
     }
 
-    /** The [seeds] the listener renamed (Edit details), each with the names it came with. */
-    private suspend fun asTheyCame(seeds: List<Seed>): Map<Seed, Seed> {
-        val renamed = renamedSongs?.all().orEmpty()
-        return seeds.mapNotNull { s -> renamed.firstOrNull { it.isCalled(s.title, s.artist) }?.cameAs?.let { s to Seed(it.artist, it.title) } }.toMap()
-    }
-
-    /** The songs played alongside [seed]: by the names it [came] with first, by the listener's when Last.fm has nothing there. */
-    private suspend fun playedBeside(seed: Seed, came: Seed?, read: suspend (Seed) -> List<LastFmSimilarTrack>?): List<LastFmSimilarTrack> =
-        came?.let { read(it) }.orEmpty().ifEmpty { read(seed).orEmpty() }
-
     private suspend fun one(picks: MixPicks, want: Int): Built {
         val words = picks.words
         if (words.isEmpty() && picks.seeds.isEmpty()) return Built(emptyList(), 0)
@@ -326,9 +312,8 @@ class MixPool @Inject constructor(
         // them, and nearer, comes first; they are read before anything else, and still have to be the genres.
         val nearOf = HashMap<String, Float>()
         if (picks.seeds.isNotEmpty()) {
-            val came = asTheyCame(picks.seeds)
-            val theirs = (picks.seeds + came.values).mapTo(HashSet()) { SongKey.of(it.artist, it.title) }
-            val beside = picks.seeds.each { s -> playedBeside(s, came[s]) { ask { lastFm.getSimilarTracks(it.artist, it.title, NEIGHBOURS) } } }
+            val theirs = picks.seeds.mapTo(HashSet()) { SongKey.of(it.artist, it.title) }
+            val beside = picks.seeds.each { s -> ask { lastFm.getSimilarTracks(s.artist, s.title, NEIGHBOURS) }.orEmpty() }
             beside.forEach { l ->
                 l.forEach { n ->
                     val k = SongKey.of(n.artist, n.title)

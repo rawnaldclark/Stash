@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -77,7 +78,6 @@ internal fun CrowdBand(
     val shape = MaterialTheme.shapes.extraLarge
     val gap = MaterialTheme.colorScheme.background
     val names = crowdLine(crowd, myId, private)
-    val spoken = crowdSpoken(crowd, myId, names)
     Row(
         modifier
             .fillMaxWidth()
@@ -86,8 +86,7 @@ internal fun CrowdBand(
             .border(1.dp, ext.glassBorder, shape)
             .clickable(role = Role.Button, onClickLabel = stringResource(R.string.room_everyone), onClick = onShowEveryone)
             .padding(horizontal = 12.dp, vertical = 10.dp)
-            // Said once: the seats' own "host" would be read after this, without whose seat it is.
-            .clearAndSetSemantics { contentDescription = spoken },
+            .semantics(mergeDescendants = true) { contentDescription = names },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (crowd.booth.isNotEmpty()) {
@@ -132,6 +131,7 @@ internal fun CrowdBand(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clearAndSetSemantics { },
             )
         }
     }
@@ -215,18 +215,3 @@ internal fun crowdLine(crowd: Crowd, myId: String, private: Boolean = false): St
 }
 
 private const val NAMES_SHOWN = 3
-
-/**
- * What TalkBack says for the band: "Lee, host. Jo, co-host. You, Mia and 8 more". The booth by name first, which the
- * eye gets from the faces and the crown, then [line], the names under the floor ([crowdLine]).
- */
-@Composable
-private fun crowdSpoken(crowd: Crowd, myId: String, line: String): String {
-    val you = stringResource(R.string.room_you)
-    val someone = stringResource(R.string.listen_someone)
-    val seats = crowd.booth.map { seat ->
-        val name = if (seat.member.id == myId) you else seat.member.name?.takeIf(String::isNotBlank) ?: someone
-        stringResource(if (seat.host) R.string.room_host_spoken else R.string.room_cohost_spoken, name)
-    }
-    return (seats + line).joinToString(". ")
-}

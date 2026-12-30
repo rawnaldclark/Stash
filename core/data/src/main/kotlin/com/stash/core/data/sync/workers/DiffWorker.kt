@@ -21,7 +21,6 @@ import com.stash.core.data.db.entity.RemotePlaylistSnapshotEntity
 import com.stash.core.data.db.entity.RemoteTrackSnapshotEntity
 import com.stash.core.data.db.entity.TrackAliasEntity
 import com.stash.core.data.db.entity.TrackEntity
-import com.stash.core.data.library.FirstNames
 import com.stash.core.data.library.SameSongRule
 import com.stash.core.data.library.libraryCopiesOf
 import com.stash.core.data.repository.MusicRepository
@@ -1181,7 +1180,7 @@ class DiffWorker @AssistedInject constructor(
 
             if (!existingTrack.isDownloaded && !existingTrack.matchDismissed) {
                 val downloadedMatch = downloadedByKey[reconcileKey(existingTrack)]
-                    ?.firstOrNull { TrackCanonical.sameVersion(FirstNames.titleOf(it), FirstNames.titleOf(existingTrack)) }
+                    ?.firstOrNull { TrackCanonical.sameVersion(it.title, existingTrack.title) }
                 if (downloadedMatch != null && downloadedMatch.id != existingTrack.id) {
                     addCrossRefIfNotSoftDeleted(localPlaylist.id, downloadedMatch.id, snapshot.position, existingCrossRefs, crossRefsToInsert)
                     val failedEntry = downloadQueueDao.getFailedByTrackId(existingTrack.id)

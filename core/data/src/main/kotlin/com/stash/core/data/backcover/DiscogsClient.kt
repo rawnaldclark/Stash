@@ -55,7 +55,7 @@ data class DiscogsVersion(val id: Long, val formats: List<String>, val accepted:
 class Pixels(val width: Int, val height: Int, val argb: IntArray)
 
 /**
- * Where Discogs is asked: Stash's own server (infra/discogs-proxy), which holds the key. Since
+ * Where Discogs is asked: Stash's own server, which holds the key. Since
  * 2026-12-01 Discogs refuses every call without one, and a key inside the app could be read by
  * anyone. Blank in a build without a server: Discogs isn't asked at all.
  */

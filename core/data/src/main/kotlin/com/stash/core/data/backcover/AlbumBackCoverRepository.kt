@@ -511,7 +511,7 @@ class AlbumBackCoverRepository @Inject constructor(
 
         /**
          * What came from Discogs is kept this long at most: 5 hours. Its API terms allow six, and
-         * Stash's server may have held the answer for one already (infra/discogs-proxy).
+         * Stash's server may have held the answer for one already.
          */
         const val DISCOGS_TTL_MS = 5L * 60 * 60 * 1000
 

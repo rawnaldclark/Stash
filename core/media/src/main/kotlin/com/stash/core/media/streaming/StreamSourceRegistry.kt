@@ -2,7 +2,6 @@ package com.stash.core.media.streaming
 
 import android.util.Log
 import com.stash.core.data.db.entity.TrackEntity
-import com.stash.core.data.library.SongEdits
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
 import com.stash.data.download.lossless.LosslessAvailability
@@ -10,6 +9,8 @@ import com.stash.data.download.lossless.LosslessBusyNote
 import com.stash.data.download.lossless.LosslessSourcePreferences
 import com.stash.data.download.lossless.PlayOrder
 import com.stash.data.download.lossless.quota.LosslessQuota
+import com.stash.data.ytmusic.YouTubeSearchGate
+import com.stash.core.model.YouTubeVideoId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -121,8 +122,9 @@ class StreamSourceRegistry internal constructor(
     private val addons: AddonStreamRungs? = null,
     /** The play order (add-ons phase 4 §2.8); null in hand-built tests (the automatic order). */
     private val playOrder: PlayOrder? = null,
-    /** The names an edited song came with: every source is asked by them. Null in hand-built tests (none edited). */
-    private val songEdits: SongEdits? = null,
+    /** Whether YouTube's search refuses this phone just now. Of its own in hand-built tests: it never does. */
+    private val searchGate: YouTubeSearchGate = YouTubeSearchGate(),
+    private val nanoTime: () -> Long = System::nanoTime,
 ) {
     @Inject
     constructor(
@@ -141,14 +143,12 @@ class StreamSourceRegistry internal constructor(
         availability: LosslessAvailability,
         addons: AddonStreamRungs,
         playOrder: PlayOrder,
-        songEdits: SongEdits,
+        searchGate: YouTubeSearchGate,
     ) : this(
         qbdlx, jiosaavn, youtube, streamingPreference,
         losslessSourceHealth, losslessPrefs, Dispatchers.IO, diagnosticsLog, tidal, losslessQuota,
-        qualityPolicy, cloudCopies, soundCloud, availability, addons, playOrder, songEdits,
+        qualityPolicy, cloudCopies, soundCloud, availability, addons, playOrder, searchGate,
     )
-
-    private suspend fun asItCame(row: TrackEntity): TrackEntity = songEdits?.asItCame(row) ?: row
 
     /** Where the chain line goes; tests read it. */
     internal var chainLog: (String) -> Unit = { Log.i(TAG, it) }
@@ -213,7 +213,7 @@ class StreamSourceRegistry internal constructor(
      * the walk before it already did.
      */
     private suspend fun resolveOnce(
-        row: TrackEntity,
+        track: TrackEntity,
         allowYouTube: Boolean,
         allowYtDlp: Boolean,
         speculative: Boolean,
@@ -221,13 +221,14 @@ class StreamSourceRegistry internal constructor(
     ): StreamUrl? {
         // Last line of defence: a cloud song (the user's own file) is never looked up on the
         // lossless relays, JioSaavn or YouTube. Its player item streams from stash-cloud://.
-        if (row.soundCloudId != null || row.source == com.stash.core.model.MusicSource.SOUNDCLOUD) return soundCloud?.resolve(row)
-        if (row.source == com.stash.core.model.MusicSource.CLOUD) return null
-        // A song the listener renamed is asked for by the names it came with, or it drops to YouTube's nearest guess at the new ones.
-        val track = asItCame(row)
+        if (track.soundCloudId != null || track.source == com.stash.core.model.MusicSource.SOUNDCLOUD) return soundCloud?.resolve(track)
+        if (track.source == com.stash.core.model.MusicSource.CLOUD) return null
         // "Play my cloud copies first": the user's own lossless file, before any relay is asked.
         // A local lookup (no network), so it runs ahead of the single-flight and for look-aheads too.
         cloudCopy(track)?.let { return it }
+        // Asked a moment ago (the player looks a song up to pick its source, and once more to open it): nothing has it
+        // while YouTube's search refuses this phone. The answer stands, or each try would ask every source again in silence.
+        if (allowYouTube && !speculative && searchRefusedFor(track.id)) return null
         // Single-flight. A foreground tap and the next-up prefetch landing on the
         // same track within a few hundred ms each ran their OWN full resolver
         // chain: doubled calls to every source (including rate-limited search
@@ -266,6 +267,9 @@ class StreamSourceRegistry internal constructor(
                 withContext(ResolveDeadline(LazyResolvingDataSource.RESOLVE_DEADLINE_MS)) {
                     doResolve(track, allowYouTube, allowYtDlp, speculative, secondAsk)
                 }
+            }.also { found ->
+                // A look-ahead may have stopped before a source on purpose, so its miss says nothing.
+                if (found == null && allowYouTube && !speculative) noteIfSearchRefused(track)
             }
         }
         val existing = inFlightResolves.putIfAbsent(key, fresh)
@@ -302,7 +306,7 @@ class StreamSourceRegistry internal constructor(
      * sources.
      */
     suspend fun resolveYouTubeRefresh(track: TrackEntity): StreamUrl? =
-        youtube.resolve(asItCame(track), allowYtDlp = true)
+        youtube.resolve(track, allowYtDlp = true)
 
     /**
      * The lossless sources alone, asked again for [track]: the chain as [resolve] builds it now
@@ -334,7 +338,26 @@ class StreamSourceRegistry internal constructor(
         if (!losslessPrefs.enabledNow()) return null
         if (qualityPolicy?.dataSaverApplies() == true) return null
         if (playOrder?.switchedOffNow()?.contains(PlayOrder.TIDAL) == true) return null
-        return tidal?.cachedCatalog(asItCame(track))
+        return tidal?.cachedCatalog(track)
+    }
+
+    /** Songs no source had while YouTube's search refused this phone, by track id: when that was found. */
+    private val refusedMisses = ConcurrentHashMap<Long, Long>()
+
+    /**
+     * Whether the track [id] was looked up a moment ago ([MISS_STANDS_NS]) and nothing had it because YouTube's search refuses
+     * this phone: not a song that can't be had, and not one worth another try right now ([YouTubeSearchRefusedException]).
+     */
+    fun searchRefusedFor(id: Long): Boolean =
+        searchGate.refuses && refusedMisses[id]?.let { nanoTime() - it < MISS_STANDS_NS } == true
+
+    private fun noteIfSearchRefused(track: TrackEntity) {
+        // A song with a YouTube id of its own needs no search: its miss is something else.
+        if (!searchGate.refuses || track.youtubeId?.takeIf(YouTubeVideoId::isValid) != null) return
+        val now = nanoTime()
+        refusedMisses.entries.removeIf { now - it.value >= MISS_STANDS_NS }
+        refusedMisses[track.id] = now
+        Log.i(TAG, "nothing has ${track.id} while YouTube refuses searches")
     }
 
     /**
@@ -693,6 +716,9 @@ class StreamSourceRegistry internal constructor(
         private const val TAG = "StreamSourceRegistry"
         private const val TIDAL_DEFERRED = "tidal-deferred"
         private const val TIDAL_AAC = "tidal-aac"
+
+        /** How long [searchRefusedFor] stands: a play's own second look, not the next tap. */
+        private const val MISS_STANDS_NS = 10_000_000_000L
 
         private const val ADDON_DEFERRED = "addon-deferred"
 

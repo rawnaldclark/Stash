@@ -1,12 +1,10 @@
 package com.stash.core.data.mix.v2
 
-import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.lastfm.LastFmApiClient
 import com.stash.core.data.lastfm.LastFmSimilarTrack
 import com.stash.core.data.lastfm.LastFmTag
 import com.stash.core.data.lastfm.LastFmTopArtist
 import com.stash.core.data.lastfm.LastFmTopTrack
-import com.stash.core.data.library.RenamedSongs
 import com.stash.core.data.musicbrainz.MusicBrainzClient
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -196,23 +194,6 @@ class MixPoolTest {
 
         // Words is beside both (0.25 + 0.4); Alison beside one (0.45); a seed is never its own neighbour.
         assertEquals(listOf("Words", "Alison", "Heavy Water"), built.songs.map { it.title })
-    }
-
-    @Test
-    fun `a renamed seed is asked about by the names it came with, in the first songs and the full build`() = runTest {
-        nothingElse()
-        coEvery { lastFm.getSimilarTracks("Elbow", "Starlings", any()) } returns Result.success(
-            listOf(LastFmSimilarTrack("Doves", "Kingdom of Rust", 0.9f), LastFmSimilarTrack("Elbow", "Starlings", 0.4f)),
-        )
-        val renamed = mockk<RenamedSongs> {
-            coEvery { all() } returns listOf(RenamedSongs.Renamed(TrackEntity(id = 7, title = "Birds Test", artist = "Nobody Test"), cameAs = TrackEntity(id = 7, title = "Starlings", artist = "Elbow")))
-        }
-        val pool = MixPool(lastFm, mb, renamed).also { it.today = { LocalDate.of(2026, 12, 6) } }
-        val picks = MixPicks(seeds = listOf(Seed("Nobody Test", "Birds Test")))
-
-        // The song itself is not its own neighbour under its first names either.
-        assertEquals(listOf("Kingdom of Rust"), pool.build(picks).songs.map { it.title })
-        assertEquals(listOf("Kingdom of Rust"), pool.quick(picks).songs.map { it.title })
     }
 
     @Test

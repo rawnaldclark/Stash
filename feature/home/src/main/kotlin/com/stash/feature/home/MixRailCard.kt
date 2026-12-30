@@ -80,8 +80,6 @@ fun MixRailCard(
     size: Dp = HomeRailCardSize,
     /** A favorite (Home pin): a small heart on the cover's top-right. */
     favorite: Boolean = false,
-    /** Drawn in the cover's place: a mix's record (core:ui's `MixPicture`). */
-    picture: (@Composable (Dp) -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Column(
@@ -100,9 +98,7 @@ fun MixRailCard(
                 .size(size)
                 .clip(HomeRailCoverShape)
                 .border(1.dp, StashTheme.extendedColors.glassBorder, HomeRailCoverShape)
-            if (picture != null) {
-                Box(Modifier.size(size), contentAlignment = Alignment.Center) { picture(size) }
-            } else if (artUrl != null) {
+            if (artUrl != null) {
                 AsyncImage(
                     model = ArtUrlUpgrader.upgrade(artUrl),
                     contentDescription = title,

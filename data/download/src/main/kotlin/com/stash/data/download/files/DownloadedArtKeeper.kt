@@ -12,7 +12,6 @@ import com.stash.core.common.MeteredNetwork
 import com.stash.core.data.db.dao.AlbumArtPathChange
 import com.stash.core.data.db.dao.DownloadedArtRow
 import com.stash.core.data.db.dao.TrackDao
-import com.stash.core.data.library.SongEdits
 import com.stash.core.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -109,8 +108,6 @@ class DownloadedArtKeeper internal constructor(
     private val now: () -> Long = System::currentTimeMillis,
     private val looksPerPass: Int = LOOKS_PER_PASS,
     private val networkSettleMs: Long = NETWORK_SETTLE_MS,
-    /** Covers to keep though no row records them: the first ones of songs the listener gave another. */
-    private val keptToo: suspend () -> Set<String> = { emptySet() },
 ) {
     @Inject
     constructor(
@@ -119,14 +116,7 @@ class DownloadedArtKeeper internal constructor(
         store: DownloadedArtStore,
         albumArtCache: AlbumArtCache,
         scaler: EmbedArtScaler,
-        songEdits: SongEdits,
-    ) : this(
-        trackDao, store, DeviceCoverSources(context, albumArtCache, scaler), context.cacheDir,
-        keptToo = {
-            songEdits.forgetGone(trackDao)
-            songEdits.firstCovers()
-        },
-    )
+    ) : this(trackDao, store, DeviceCoverSources(context, albumArtCache, scaler), context.cacheDir)
 
     /** What the network allows now, for rung 4. */
     enum class Network { NONE, METERED, UNMETERED }
@@ -278,7 +268,7 @@ class DownloadedArtKeeper internal constructor(
         val dirName = store.dir.name
         val files = store.dir.listFiles()?.filter { it.isFile }.orEmpty()
         val present = files.mapTo(HashSet()) { it.name }
-        val recorded = (trackDao.artPathsIn(dirName) + keptToo()).mapTo(HashSet()) { File(it).name }
+        val recorded = trackDao.artPathsIn(dirName).mapTo(HashSet()) { File(it).name }
         val cutoff = now() - SWEEP_MIN_AGE_MS
         val swept = files.count { it.name !in recorded && it.lastModified() < cutoff && it.delete() }
         if (swept > 0) Log.i(TAG, "deleted $swept kept cover(s) no song shows any more")

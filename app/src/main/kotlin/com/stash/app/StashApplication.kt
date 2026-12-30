@@ -342,9 +342,6 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var owedTagLookups: com.stash.data.download.files.OwedTagLookups
 
-    @Inject
-    lateinit var songEdits: com.stash.core.data.library.SongEdits
-
     /** Gate for the one-time canonical re-key after schema 55, see [maybeEnqueueCanonicalRecompute]. */
     @Inject
     lateinit var canonicalRecomputeState: com.stash.core.data.library.CanonicalRecomputeState
@@ -893,25 +890,6 @@ class StashApplication : Application(), Configuration.Provider {
                 throw e
             } catch (e: Exception) {
                 Log.w("StashStartup", "tag lookup pass not queued", e)
-            }
-        }
-        // Before a sync can ask: an edited song is recognised by the names it came with.
-        applicationScope.launch {
-            try {
-                songEdits.keepFirstNames()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("StashStartup", "edited songs' first names not kept", e)
-            }
-        }
-        applicationScope.launch {
-            try {
-                com.stash.data.download.files.SongFileWork.scheduleIfOwed(applicationContext, songEdits)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("StashStartup", "edited songs' files not queued", e)
             }
         }
         // No automatic lyrics walk over the library (owner decision 2026-10-21): the word-synced

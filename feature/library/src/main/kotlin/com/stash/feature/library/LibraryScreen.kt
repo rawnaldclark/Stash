@@ -17,8 +17,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -136,10 +134,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import com.stash.core.model.Playlist
 import com.stash.core.model.PlaylistType
-import com.stash.core.ui.components.BlurredCoverBackdrop
 import com.stash.core.ui.components.MadePlaylistCover
-import com.stash.core.ui.components.record.MixPicture
-import com.stash.core.data.db.PlaylistCoverFiles
 import com.stash.core.ui.components.LocalMusicPages
 import com.stash.core.ui.components.MusicPageLinks
 import com.stash.core.ui.components.viewAlbumOf
@@ -207,7 +202,6 @@ fun LibraryScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val importState by viewModel.localImportState.collectAsStateWithLifecycle()
     val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle(initialValue = emptyList())
-    val ownMixes by viewModel.ownMixes.collectAsStateWithLifecycle()
     val likedTracks by viewModel.likedTracks.collectAsStateWithLifecycle()
     val likedFilter by viewModel.likedFilter.collectAsStateWithLifecycle()
     val likedSources by viewModel.likedSources.collectAsStateWithLifecycle()
@@ -288,7 +282,6 @@ fun LibraryScreen(
     Box(modifier = modifier.fillMaxSize()) {
         LibraryContent(
             state = state,
-            ownMixes = ownMixes,
             searchQuery = searchQuery,
             importState = importState,
             onShuffleLibrary = {
@@ -610,8 +603,6 @@ fun LibraryScreen(
 @Composable
 private fun LibraryContent(
     state: LibraryUiState,
-    /** The mixes made in New mix, by playlist, with their feels (see [LibraryViewModel.ownMixes]). */
-    ownMixes: Map<Long, List<String>> = emptyMap(),
     onOpenLink: (String) -> Unit = {},
     onOpenPlaylistFile: (String) -> Unit = {},
     /** Field-facing query — updates this frame; see LibraryViewModel.searchQuery. */
@@ -1000,7 +991,6 @@ private fun LibraryContent(
                 when (chipTabs[page].second) {
                     LibraryTab.PLAYLISTS -> PlaylistsGrid(
                         playlists = state.playlists,
-                        ownMixes = ownMixes,
                         anyServiceConnected = anyServiceConnected,
                         onPlayPlaylist = onPlayPlaylist,
                         onAddPlaylistToQueue = onAddPlaylistToQueue,
@@ -1315,7 +1305,7 @@ private fun LikedTab(
         var alsoBlacklist by remember(track.id) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { trackToDelete = null },
-            title = { Text("Delete “${track.title}”?") },
+            title = { Text("Delete \"${track.title}\"?") },
             text = {
                 Column {
                     Text(
@@ -1534,8 +1524,6 @@ private fun LocalImportStrip(
 @Composable
 private fun PlaylistsGrid(
     playlists: List<Playlist>,
-    /** The mixes made in New mix, by playlist, with their feels: each is shown as its record. */
-    ownMixes: Map<Long, List<String>> = emptyMap(),
     anyServiceConnected: Boolean,
     onPlayPlaylist: (Playlist) -> Unit,
     onAddPlaylistToQueue: (Playlist) -> Unit,
@@ -1608,8 +1596,6 @@ private fun PlaylistsGrid(
             items(playlists, key = { it.id }) { playlist ->
                 if (isMadeForYou(playlist.sourceId)) {
                     MadePlaylistCard(playlist, onClick = { onPlayPlaylist(playlist) }, onLongClick = { selectedPlaylist = playlist })
-                } else if (playlist.id in ownMixes && playlist.artUrl != null && !PlaylistCoverFiles.isPicked(playlist.artUrl)) {
-                    MixRecordCard(playlist, ownMixes.getValue(playlist.id), onClick = { onPlayPlaylist(playlist) }, onLongClick = { selectedPlaylist = playlist })
                 } else if (playlist.artUrl != null) {
                     // Playlist with artwork: image background + dark overlay
                     Box(
@@ -1944,7 +1930,7 @@ private fun PlaylistsGrid(
         val allDevices = remember(playlist.id) { deleteGoesEverywhere(playlist.id) }
         AlertDialog(
             onDismissRequest = { playlistToRemove = null },
-            title = { Text("Remove “${playlist.name}”?") },
+            title = { Text("Remove \"${playlist.name}\"?") },
             text = {
                 Column {
                     Text(
@@ -1988,14 +1974,10 @@ private fun PlaylistsGrid(
         var everywhere by remember(playlist.id) { mutableStateOf(allDevices) }
         AlertDialog(
             onDismissRequest = { playlistToDelete = null },
-            title = { Text("Delete “${playlist.name}”?") },
+            title = { Text("Delete \"${playlist.name}\"?") },
             text = {
                 Column {
-                    Text(
-                        "\"${playlist.name}\" is removed, and its songs are deleted from your device, " +
-                            "except songs that are also in Liked Songs or another playlist. " +
-                            "This cannot be undone.",
-                    )
+                    Text(deletePlaylistBody(playlist.name, alsoBlacklist))
                     if (allDevices) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(stringResource(R.string.library_playlist_deleted_on_all_devices), style = MaterialTheme.typography.bodySmall)
@@ -2289,7 +2271,7 @@ private fun TracksTab(
         var alsoBlacklist by remember(track.id) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { trackToDelete = null },
-            title = { Text("Delete “${track.title}”?") },
+            title = { Text("Delete \"${track.title}\"?") },
             text = {
                 Column {
                     Text(
@@ -2817,7 +2799,7 @@ private fun AlbumsGrid(
     albumToRemove?.let { album ->
         AlertDialog(
             onDismissRequest = { albumToRemove = null },
-            title = { Text("Remove “${album.name}”?") },
+            title = { Text("Remove \"${album.name}\"?") },
             text = { Text("The album leaves your library. Its songs stay, and downloaded ones stay on your phone.") },
             confirmButton = {
                 TextButton(
@@ -3226,24 +3208,13 @@ private fun EmptyTabMessage(noMatch: String?, fallback: String, onClear: () -> U
     if (noMatch != null) EmptyTabMessage(noMatch, onClear) else EmptyTabMessage(fallback)
 }
 
-/** A playlist Stash Bot made, in the Playlists grid: its record half out of its sleeve, as on Home and on its own page, and the bot's mark by its count. */
-@Composable
-private fun MadePlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClick: () -> Unit) = RecordCard(playlist, bot = true, onClick, onLongClick) {
-    MadePlaylistCover(playlist.artTileUrls, Modifier.fillMaxSize(), record = 82.dp, lift = 20.dp)
-}
-
-/** A mix made in New mix, in the Playlists grid: its record, bent the way it feels. */
-@Composable
-private fun MixRecordCard(playlist: Playlist, feels: List<String>, onClick: () -> Unit, onLongClick: () -> Unit) = RecordCard(playlist, bot = false, onClick, onLongClick) {
-    BlurredCoverBackdrop(playlist.artUrl, Modifier.fillMaxSize())
-    // Bigger than the card, so it runs off the top and the name stands under it.
-    MixPicture(playlist.artTileUrls, feels, size = 150.dp, modifier = Modifier.align(Alignment.Center).offset(y = (-26).dp))
-}
-
-/** A playlist shown as a record, with its name over the dark at the bottom. */
+/**
+ * A playlist made for the listener, in the Playlists grid: its records in a pile, as on Home and on its own page,
+ * and a small mark by its count, so it does not pass for a playlist they built or synced.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecordCard(playlist: Playlist, bot: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, picture: @Composable BoxScope.() -> Unit) {
+private fun MadePlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -3251,13 +3222,12 @@ private fun RecordCard(playlist: Playlist, bot: Boolean, onClick: () -> Unit, on
             .clip(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        picture()
-        // Dark enough under the name for bright grooves.
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.7f), 1f to Color.Black.copy(alpha = 0.88f))))
+        MadePlaylistCover(playlist.artTileUrls, Modifier.fillMaxSize(), record = 72.dp, lift = 20.dp)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)), startY = 120f)))
         Column(modifier = Modifier.align(Alignment.BottomStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(text = playlist.name, style = MaterialTheme.typography.bodyMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (bot) Icon(imageVector = StashBot.Glyph, contentDescription = "Stash Bot", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(16.dp))
+                Icon(imageVector = StashBot.Glyph, contentDescription = "Stash Bot", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(16.dp))
                 Text(text = pluralize(playlist.trackCount, "track"), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
             }
         }

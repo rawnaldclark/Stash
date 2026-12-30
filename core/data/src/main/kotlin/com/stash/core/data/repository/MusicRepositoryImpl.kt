@@ -1582,7 +1582,7 @@ class MusicRepositoryImpl @Inject constructor(
         fromPlaylistId: Long,
         alsoBlacklist: Boolean,
     ): MusicRepository.CascadeRemovalSummary =
-        removeAndMaybeDelete(trackId, fromPlaylistId, alsoBlacklist).also {
+        removeAndMaybeDelete(trackId, fromPlaylistId, alsoBlacklist, withItsPlaylist = false).also {
             // Every path detaches the track, so the Library card's count must follow.
             // A block also recounts every other playlist that held it (BlocklistGuard.block).
             val count = trackDao.getByPlaylist(fromPlaylistId, includeStreamable = true).first().size
@@ -1593,26 +1593,25 @@ class MusicRepositoryImpl @Inject constructor(
         trackId: Long,
         fromPlaylistId: Long,
         alsoBlacklist: Boolean,
+        withItsPlaylist: Boolean,
     ): MusicRepository.CascadeRemovalSummary {
         // Shared mixes (spec §5): at the top, before the early returns below. The job waits 30 s.
         if (sharedMixDao.forPlaylist(fromPlaylistId)?.role == com.stash.core.data.db.entity.SharedMixEntity.ROLE_OWNER) {
             com.stash.core.data.share.SharedMixPublishWorker.enqueue(context, delaySeconds = 30)
         }
-        // v0.9.15: explicit-block override. If the user ticked "Block this
-        // track" on the delete dialog, that intent always wins — we tear
-        // down the file + every cross-ref + insert the blocklist entry,
-        // even if the track is in Liked Songs or another playlist. The old
-        // protection logic was a safety net for *delete-without-block*; an
-        // explicit block should never silently no-op.
-        if (alsoBlacklist) {
+        // v0.9.15: explicit-block override. If the user picked this very song and
+        // ticked "Block this track" on the delete dialog, that intent always wins —
+        // we tear down the file + every cross-ref + insert the blocklist entry,
+        // even if the track is in Liked Songs or another playlist, and the dialog
+        // says so. An explicit block should never silently no-op.
+        // A song that only goes along with its deleted playlist isn't picked: that
+        // dialog promises that songs also in Liked Songs or another playlist stay,
+        // so it passes the two steps below first, and is blocked in step 4.
+        if (alsoBlacklist && !withItsPlaylist) {
             val track = trackDao.getById(trackId) ?: return MusicRepository.CascadeRemovalSummary(
                 deleted = 0, keptProtected = 0, keptElsewhere = 0, blacklisted = 0,
             )
-            blocklistGuard.block(track, com.stash.core.data.blocklist.BlockSource.PLAYLIST_DELETE)
-            _trackDeletions.emit(trackId)
-            return MusicRepository.CascadeRemovalSummary(
-                deleted = 1, keptProtected = 0, keptElsewhere = 0, blacklisted = 1,
-            )
+            return blockForGood(track)
         }
 
         // Step 1: always detach from the target playlist.
@@ -1648,12 +1647,26 @@ class MusicRepositoryImpl @Inject constructor(
         val track = trackDao.getById(trackId) ?: return MusicRepository.CascadeRemovalSummary(
             deleted = 0, keptProtected = 0, keptElsewhere = 0, blacklisted = 0,
         )
+        // Not blocked when another row of the song stays in Liked Songs or a playlist: the
+        // block goes by the song's words, so it would hide that one and sync it away too.
+        if (alsoBlacklist && !blocklistGuard.reachesSongInAnotherPlaylist(track, fromPlaylistId)) {
+            return blockForGood(track)
+        }
         track.filePath?.let { deleteTrackAudio(trackId, it) }
         track.albumArtPath?.let { deleteTrackArt(trackId, it) }
         trackDao.delete(track)
         _trackDeletions.emit(trackId)
         return MusicRepository.CascadeRemovalSummary(
             deleted = 1, keptProtected = 0, keptElsewhere = 0, blacklisted = 0,
+        )
+    }
+
+    /** Blocks [track], which takes it out of every playlist and deletes its row and file ([BlocklistGuard.block]). */
+    private suspend fun blockForGood(track: com.stash.core.data.db.entity.TrackEntity): MusicRepository.CascadeRemovalSummary {
+        blocklistGuard.block(track, com.stash.core.data.blocklist.BlockSource.PLAYLIST_DELETE)
+        _trackDeletions.emit(track.id)
+        return MusicRepository.CascadeRemovalSummary(
+            deleted = 1, keptProtected = 0, keptElsewhere = 0, blacklisted = 1,
         )
     }
 
@@ -1766,6 +1779,7 @@ class MusicRepositoryImpl @Inject constructor(
                 trackId = id,
                 fromPlaylistId = playlistId,
                 alsoBlacklist = alsoBlacklist,
+                withItsPlaylist = true,
             )
             deleted += result.deleted
             keptProtected += result.keptProtected
