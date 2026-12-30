@@ -3,6 +3,7 @@ package com.stash.core.data.library.duplicates
 import com.stash.core.common.TrackCanonical
 import com.stash.core.data.db.entity.TrackAliasEntity
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.FirstNames
 import com.stash.core.data.library.SameSongRule
 import com.stash.core.data.library.TrackSourceRule
 import com.stash.core.model.MusicSource
@@ -99,9 +100,10 @@ object DuplicateRules {
         mayMergePair(a, b) &&
             a.canonicalTitle == b.canonicalTitle && a.canonicalArtist == b.canonicalArtist &&
             !TrackCanonical.isBlankKey(a.canonicalTitle, a.canonicalArtist) &&
-            SameSongRule.isSameSong(a, b.title, youtubeId = null, spotifyUri = null) &&
-            SameSongRule.isSameSong(b, a.title, youtubeId = null, spotifyUri = null) &&
-            TrackCanonical.sameTake(a.title, b.title) && TrackCanonical.sameTake(b.title, a.title) &&
+            SameSongRule.isSameSong(a, FirstNames.titleOf(b), youtubeId = null, spotifyUri = null) &&
+            SameSongRule.isSameSong(b, FirstNames.titleOf(a), youtubeId = null, spotifyUri = null) &&
+            TrackCanonical.sameTake(FirstNames.titleOf(a), FirstNames.titleOf(b)) &&
+            TrackCanonical.sameTake(FirstNames.titleOf(b), FirstNames.titleOf(a)) &&
             SameSongRule.lengthsAgree(a.durationMs, b.durationMs) && SameSongRule.lengthsAgree(b.durationMs, a.durationMs)
 
     /**

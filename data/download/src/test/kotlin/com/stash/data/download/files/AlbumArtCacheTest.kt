@@ -60,6 +60,19 @@ class AlbumArtCacheTest {
         cacheDir.deleteRecursively()
     }
 
+    @Test fun `the cover the listener chose comes before the address, while its file is there`() = runTest {
+        val chosen = File(cacheDir, "chosen.jpg").apply { writeText("chosen") }
+        val edits = com.stash.core.data.library.SongEdits(com.stash.data.download.lossless.tidal.MemoryPreferencesStore())
+        edits.put(7, com.stash.core.data.library.SongEdit("T", "A", "", "", cover = chosen.path))
+        val cache = AlbumArtCache(fileOrganizer, httpClient, scaler, edits)
+        val song = Track(id = 7, title = "T", artist = "A", albumArtUrl = null)
+
+        assertEquals(chosen, cache.resolveArt(song))
+        assertNull(cache.resolveArt(song.copy(id = 8)))
+        chosen.delete()
+        assertNull(cache.resolveArt(song))
+    }
+
     @Test fun `returns null when track has no albumArtUrl`() = runTest {
         val result = subject.resolveArt(stubTrack(albumArtUrl = null))
         assertNull(result)
