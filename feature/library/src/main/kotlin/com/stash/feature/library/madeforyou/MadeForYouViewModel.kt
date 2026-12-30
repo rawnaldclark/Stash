@@ -1,5 +1,7 @@
 package com.stash.feature.library.madeforyou
 
+import android.content.Context
+import android.content.res.Resources
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -30,7 +32,9 @@ import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Playlist
 import com.stash.core.model.Track
 import com.stash.core.model.isCloudSong
+import com.stash.feature.library.R
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -65,7 +69,11 @@ enum class Stage { Loading, Offer, TurnOn, Ask, Building, Result }
 enum class OfferWhy { Gate, Limit }
 
 /** Whose songs the playlist is made of: the listener's own, both, or only ones new to them. */
-enum class Balance(val label: String, val wire: String) { Mine("Mine", "mine"), Blend("Blend", "blend"), New("New", "new") }
+enum class Balance(@param:androidx.annotation.StringRes val labelRes: Int, val wire: String) {
+    Mine(R.string.madeforyou_balance_mine, "mine"),
+    Blend(R.string.madeforyou_balance_blend, "blend"),
+    New(R.string.madeforyou_balance_new, "new"),
+}
 
 /** Something to build the playlist around: an artist, or one of the listener's playlists ([playlistId] set). */
 data class Source(val name: String, val image: String?, val sub: String = "", val playlistId: Long? = null) {
@@ -90,6 +98,7 @@ data class Making(
     /** The ask, as the header says it. */
     val title: String = "",
     val refilling: Boolean = false,
+    val looking: Boolean = false,
     val ready: Boolean = false,
     val count: Int = Brief.DEFAULT_COUNT,
     /** A change to a playlist already made, not a first playlist: stopping it goes back to that playlist. */
@@ -103,15 +112,15 @@ data class Making(
     /** The songs chosen so far, in order. */
     val landed: List<Pick> = done.mapNotNull { (it as? Feed.Song)?.pick }
 
-    fun after(event: Live): Making = when (event) {
+    fun after(event: Live, resources: Resources): Making = when (event) {
         is Live.Thought -> thought(event.text)
         is Live.Landed -> closed().let { m ->
             val aside = event.aside.trim()
             val song = Feed.Song(event.pick)
             m.add(if (aside.isEmpty() || Thinking.isMeta(aside)) listOf(song) else listOf(song, Feed.Para(aside, ref = "${event.pick.title} \u00B7 ${event.pick.artist}")))
         }
-        is Live.Looking -> closed().add(listOf(Feed.Note(looking(event.artists))))
-        Live.Refill -> closed().add(listOf(Feed.Note("A few of those didn't hold up. Finding others."))).copy(refilling = true)
+        is Live.Looking -> closed().add(listOf(Feed.Note(looking(event.artists, resources)))).copy(looking = true)
+        Live.Refill -> closed().add(listOf(Feed.Note(resources.getString(R.string.madeforyou_refill_note)))).copy(refilling = true)
     }
 
     /** The answer is whole: the paragraph still arriving is finished, and [count] is what it came to. */
@@ -121,10 +130,10 @@ data class Making(
      * How far the list is with [got] songs on it: "7 of 25". What a change comes to is not known before it is whole ("Longer"),
      * so until then it says only what is there.
      */
-    fun tally(got: Int): String = when {
-        !change || ready -> "$got of ${count.coerceAtLeast(got)}"
+    fun tally(got: Int, resources: Resources): String = when {
+        !change || ready -> resources.getString(R.string.madeforyou_tally_of, got, count.coerceAtLeast(got))
         got == 0 -> ""
-        else -> MadeForYouViewModel.songs(got)
+        else -> MadeForYouViewModel.songs(got, resources)
     }
 
     private fun add(entries: List<Feed>) = copy(done = done + entries, chars = chars + entries.sumOf { it.units })
@@ -145,9 +154,13 @@ data class Making(
         return copy(raw = next).add(entries)
     }
 
-    private fun looking(artists: List<String>): String {
+    private fun looking(artists: List<String>, resources: Resources): String {
         val named = artists.take(3).joinToString(", ")
-        return if (artists.size > 3) "Looking up songs by $named and ${artists.size - 3} more." else "Looking up songs by $named."
+        return if (artists.size > 3) {
+            resources.getString(R.string.madeforyou_looking_artists_more, named, artists.size - 3)
+        } else {
+            resources.getString(R.string.madeforyou_looking_artists, named)
+        }
     }
 
     private companion object {
@@ -235,6 +248,7 @@ class MadeForYouViewModel @Inject constructor(
     private val player: PlayerRepository,
     private val bot: StashBotPreference,
     savedState: SavedStateHandle,
+    @param:ApplicationContext private val context: Context,
     private val deletes: MadePlaylistDeletes? = null,
     private val radioStarter: RadioStarter? = null,
 ) : ViewModel() {
@@ -277,7 +291,7 @@ class MadeForYouViewModel @Inject constructor(
             val images = artistImages.observeAll().first().associate { it.artistName.lowercase() to it.imageUrl }
             val lists = attempt { music.getAllPlaylists().first() }.orEmpty()
                 .filter { it.isActive && it.trackCount > 0 && it.sourceId != DOWNLOADS_MIX && !it.sourceId.startsWith(MadeForYou.SOURCE_PREFIX) && it.id !in read.cloudOnlyPlaylists }
-                .map { Source(it.name, it.artUrl, songs(it.trackCount), it.id) }
+                .map { Source(it.name, it.artUrl, songs(it.trackCount, context.resources), it.id) }
             _state.update { it.copy(read = read, artists = read.artists.map { name -> Source(name, images[name.lowercase()]) }, playlists = lists) }
             enter()
             followSwitch()
@@ -307,9 +321,9 @@ class MadeForYouViewModel @Inject constructor(
             _state.update {
                 // A supporter who is not covered right now is told why they have the free ones.
                 val why = when (pass) {
-                    is OpusPass.Lapsed -> "Your last donation covered Opus playlists until ${day(pass.untilSec)}. Until you give again, you have the free ones."
-                    OpusPass.Reclaim -> "To get your supporter playlists back, tap “I already support Stash” and enter your Ko-fi email once more."
-                    OpusPass.Unknown -> "Stash couldn't confirm your support just now, so these are the free ones."
+                    is OpusPass.Lapsed -> context.getString(R.string.madeforyou_opus_lapsed, day(pass.untilSec))
+                    OpusPass.Reclaim -> context.getString(R.string.madeforyou_opus_reclaim)
+                    OpusPass.Unknown -> context.getString(R.string.madeforyou_opus_unknown)
                     else -> null
                 }
                 val known = it.copy(free = true, allowance = (a as? Answer.Ok)?.value ?: it.allowance, message = why ?: it.message, claim = null)
@@ -451,7 +465,7 @@ class MadeForYouViewModel @Inject constructor(
     /** Adds [source], or takes it out when it is already in. */
     fun toggle(source: Source) = _state.update { s ->
         if (s.around.any { it.key == source.key }) s.copy(around = s.around.filter { it.key != source.key })
-        else if (s.around.size >= MAX_AROUND) s.copy(message = "That's as many as it can build around.")
+        else if (s.around.size >= MAX_AROUND) s.copy(message = context.getString(R.string.madeforyou_max_around))
         else s.copy(around = s.around + source)
     }
 
@@ -470,8 +484,8 @@ class MadeForYouViewModel @Inject constructor(
         playlistId = null
         inLibrary = null
         // What is read is known before anything is asked, so the screen starts by saying it.
-        val reading = Feed.Note("Reading ${"%,d".format(read.liked)} likes and ${"%,d".format(read.plays)} plays.")
-        val title = if (surprise || s.ask.isBlank()) "Made for you" else s.ask.trim()
+        val reading = Feed.Note(context.getString(R.string.madeforyou_reading_stats, "%,d".format(read.liked), "%,d".format(read.plays)))
+        val title = if (surprise || s.ask.isBlank()) context.getString(R.string.madeforyou_title) else s.ask.trim()
         _state.update {
             it.copy(
                 stage = Stage.Building, making = Making(done = listOf(reading), title = title, count = s.count), versions = emptyList(), at = 0, saved = false, opened = false,
@@ -488,7 +502,9 @@ class MadeForYouViewModel @Inject constructor(
             )
             withoutCloud = true
             val used = savedPlaylists.recentSongs(withoutCloud = read.hasCloudSongs).map { WireSong(it.title, it.artist, fromLibrary = !it.isNew, trackId = it.trackId) }
-            val answer = made.make(read.text, brief, used, savedPlaylists.recentNotes(withoutCloud = read.hasCloudSongs)) { event -> _state.update { it.copy(making = it.making.after(event)) } }
+            val answer = made.make(read.text, brief, used, savedPlaylists.recentNotes(withoutCloud = read.hasCloudSongs)) { event ->
+                _state.update { it.copy(making = it.making.after(event, context.resources)) }
+            }
             when (answer) {
                 is Answer.Ok -> {
                     // The screen stays: its own pacing decides what is shown, and the playlist opens when the listener
@@ -528,13 +544,14 @@ class MadeForYouViewModel @Inject constructor(
             keeping?.join()
             library.withLock { takeIn() }
             val current = _state.value.version ?: return@launch _state.update { it.copy(changing = false) }
-            val from = Feed.Note("Starting from the ${songs(current.picks.size)} in ${current.name}.")
+            val from = Feed.Note(context.getString(R.string.madeforyou_starting_from, songs(current.picks.size, context.resources), current.name))
             _state.update { it.copy(stage = Stage.Building, making = Making(done = listOf(from), title = ask, count = current.picks.size, change = true)) }
-            when (val answer = made.change(read.text, brief, current, ask, removed) { event -> _state.update { it.copy(making = it.making.after(event)) } }) {
+            when (val answer = made.change(read.text, brief, current, ask, removed) { event -> _state.update { it.copy(making = it.making.after(event, context.resources)) } }) {
                 is Answer.Ok -> {
                     // The playlist keeps the name it was given first; a change to its songs is not a new playlist.
                     val v = answer.value.let {
-                        it.copy(name = current.name, note = it.note.ifBlank { current.note }, free = s.free, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase))
+                        val did = it.did.ifBlank { context.getString(R.string.madeforyou_did_done) }.replaceFirstChar(Char::lowercase)
+                        it.copy(name = current.name, note = it.note.ifBlank { current.note }, free = s.free, did = context.getString(R.string.madeforyou_did_format, ask, did))
                     }
                     // As with a first playlist the screen stays, and the playlist opens when the listener does.
                     _state.update {
@@ -558,14 +575,14 @@ class MadeForYouViewModel @Inject constructor(
             // Turned off in Settings while this page was open.
             Answer.Off -> base.copy(off = true, stage = Stage.TurnOn, offerFrom = from)
             Answer.NotSupporter -> if (it.free) base.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = from)
-            else base.copy(stage = Stage.Offer, message = "Stash could not confirm your support on this phone. Enter your Ko-fi email again.")
-            is Answer.AllowanceUsed -> if (it.free && from != null) base.copy(allowance = answer.allowance ?: it.allowance, message = "That's all the changes for this week. More on ${resetDay(answer.allowance ?: it.allowance)}.")
+            else base.copy(stage = Stage.Offer, message = context.getString(R.string.madeforyou_err_supporter_unconfirmed))
+            is Answer.AllowanceUsed -> if (it.free && from != null) base.copy(allowance = answer.allowance ?: it.allowance, message = context.getString(R.string.madeforyou_err_weekly_changes_used, resetDay(answer.allowance ?: it.allowance, context.resources)))
             else if (it.free) base.copy(allowance = answer.allowance ?: it.allowance, stage = Stage.Offer, offer = OfferWhy.Limit, offerFrom = Stage.Ask)
-            else base.copy(allowance = answer.allowance ?: it.allowance, message = "You've used this month's playlists. More on ${resetDay(answer.allowance ?: it.allowance)}.")
-            Answer.MonthFull -> base.copy(message = "This month's playlists are used up for everyone. They come back on the 1st.")
-            Answer.SlowDown -> base.copy(message = "Give it a moment, then try again.")
-            Answer.Unreachable -> base.copy(message = "Can't reach Stash right now. Check your connection and try again.")
-            else -> base.copy(message = "That didn't work. Try again.")
+            else base.copy(allowance = answer.allowance ?: it.allowance, message = context.getString(R.string.madeforyou_err_monthly_used, resetDay(answer.allowance ?: it.allowance, context.resources)))
+            Answer.MonthFull -> base.copy(message = context.getString(R.string.madeforyou_err_month_full))
+            Answer.SlowDown -> base.copy(message = context.getString(R.string.madeforyou_err_slow_down))
+            Answer.Unreachable -> base.copy(message = context.getString(R.string.madeforyou_err_unreachable))
+            else -> base.copy(message = context.getString(R.string.madeforyou_err_generic))
         }
     }
 
@@ -613,7 +630,7 @@ class MadeForYouViewModel @Inject constructor(
             do {
                 keepAgain = false
                 if (!save()) {
-                    _state.update { it.copy(saving = false, message = "Couldn't save the playlist.") }
+                    _state.update { it.copy(saving = false, message = context.getString(R.string.madeforyou_err_save)) }
                     return@launch
                 }
             } while (keepAgain)
@@ -672,7 +689,7 @@ class MadeForYouViewModel @Inject constructor(
             keeping?.join()
             if (playlistId?.let { id -> attempt { deletes?.delete(id) } } != true) {
                 deleting = false
-                _state.update { it.copy(message = "Couldn't delete the playlist.") }
+                _state.update { it.copy(message = context.getString(R.string.madeforyou_err_delete)) }
                 return@launch
             }
             playlistId = null
@@ -680,7 +697,7 @@ class MadeForYouViewModel @Inject constructor(
             removed = emptyList()
             _state.update {
                 if (it.opened) it.copy(gone = true)
-                else it.copy(stage = Stage.Ask, versions = emptyList(), at = 0, saved = false, message = "Deleted “$name”.")
+                else it.copy(stage = Stage.Ask, versions = emptyList(), at = 0, saved = false, message = context.getString(R.string.madeforyou_deleted, name))
             }
             deleting = _state.value.gone
         }
@@ -746,7 +763,7 @@ class MadeForYouViewModel @Inject constructor(
 
     fun sendCode() = claimStep { c ->
         when (val r = supporter.claimStart(c.email)) {
-            ClaimResult.CodeSent -> c.copy(sent = true, note = "If that email has supported Stash, a code is on its way.")
+            ClaimResult.CodeSent -> c.copy(sent = true, note = context.getString(R.string.madeforyou_claim_code_sent))
             else -> c.copy(note = words(r))
         }
     }
@@ -769,10 +786,10 @@ class MadeForYouViewModel @Inject constructor(
     }
 
     private fun words(r: ClaimResult): String = when (r) {
-        ClaimResult.BadEmail -> "That doesn't look like an email address."
-        ClaimResult.BadCode -> "That code didn't work. Check it, or send a new one."
-        is ClaimResult.RateLimited -> "Too many tries. Wait a little and try again."
-        ClaimResult.NotConfigured, ClaimResult.Unreachable -> "Can't reach Stash right now. Try again in a moment."
+        ClaimResult.BadEmail -> context.getString(R.string.madeforyou_claim_bad_email)
+        ClaimResult.BadCode -> context.getString(R.string.madeforyou_claim_bad_code)
+        is ClaimResult.RateLimited -> context.getString(R.string.madeforyou_claim_rate_limited)
+        ClaimResult.NotConfigured, ClaimResult.Unreachable -> context.getString(R.string.madeforyou_claim_unreachable)
         ClaimResult.CodeSent, ClaimResult.Unlocked -> ""
     }
 
@@ -793,13 +810,14 @@ class MadeForYouViewModel @Inject constructor(
         private const val AROUND_SONGS = 50
         private const val DOWNLOADS_MIX = "stash_downloads_mix"
 
-        internal fun songs(n: Int): String = if (n == 1) "1 song" else "%,d songs".format(n)
+        internal fun songs(n: Int, resources: Resources): String =
+            resources.getQuantityString(R.plurals.library_songs_count, n, n)
 
         internal fun day(epochSec: Long): String =
             DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()).format(Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()))
 
-        internal fun resetDay(a: Allowance?): String =
+        internal fun resetDay(a: Allowance?, resources: Resources): String =
             a?.resetsAt?.takeIf { it > 0 }?.let { DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()).format(Instant.ofEpochSecond(it).atZone(ZoneOffset.UTC)) }
-                ?: "the 1st"
+                ?: resources.getString(R.string.madeforyou_reset_first)
     }
 }

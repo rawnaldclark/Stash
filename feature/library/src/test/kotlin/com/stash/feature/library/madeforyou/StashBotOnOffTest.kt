@@ -37,6 +37,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -45,7 +46,7 @@ import org.robolectric.annotation.Config
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(sdk = [33])
 class StashBotOnOffTest {
 
     private val none = ListeningSummary.Tile(0, emptyList())
@@ -85,6 +86,7 @@ class StashBotOnOffTest {
             player = player,
             bot = bot,
             savedState = SavedStateHandle(if (opened != null) mapOf("playlistId" to 7L) else emptyMap()),
+            context = RuntimeEnvironment.getApplication(),
         )
     }
 

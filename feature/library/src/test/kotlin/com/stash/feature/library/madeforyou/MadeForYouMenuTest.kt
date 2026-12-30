@@ -35,12 +35,13 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /** On a playlist's own page: deleting it, and the menu a press and hold on one of its songs opens. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(sdk = [33])
 class MadeForYouMenuTest {
 
     private val none = ListeningSummary.Tile(0, emptyList())
@@ -83,6 +84,7 @@ class MadeForYouMenuTest {
         player = mockk(relaxed = true),
         bot = StashBotPreference.Fixed(on = true),
         savedState = SavedStateHandle(if (opened) mapOf("playlistId" to 7L) else emptyMap()),
+        context = RuntimeEnvironment.getApplication(),
         deletes = deletes,
     )
 

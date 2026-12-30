@@ -149,6 +149,7 @@ class MadeForYouAfterRestoreTest {
             player = mockk(relaxed = true),
             bot = StashBotPreference.Fixed(on = true),
             savedState = SavedStateHandle(mapOf("playlistId" to 1L)),
+            context = app,
         )
     }
 
