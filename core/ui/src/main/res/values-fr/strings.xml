@@ -17,4 +17,6 @@
     </plurals>
     <string name="vote_down">Voter contre</string>
     <string name="vote_listen_first">Écoutez d\'abord</string>
+    <string name="mode_cd_change">Changer de dossier</string>
+    <string name="track_options_view_artist">Voir l\'artiste</string>
 </resources>
