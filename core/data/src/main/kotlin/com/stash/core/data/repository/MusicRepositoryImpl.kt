@@ -89,6 +89,8 @@ class MusicRepositoryImpl @Inject constructor(
     private val downloadQueueState: com.stash.core.data.sync.DownloadQueueState? = null,
     /** The one-time pass over old cancels, which a playlist's Download waits for. Null only in tests that don't need it. */
     private val loneCancelBackfill: com.stash.core.data.db.LoneCancelBackfill? = null,
+    /** The lyrics files beside a song, which go with its file. Null only in tests that don't need it. */
+    private val lyricsFiles: com.stash.core.data.files.SongLyricsFiles? = null,
     /**
      * The one-time pass that puts hand downloads made before #761 in Your Downloads, which the
      * orphan sweep waits for. Null only in tests that don't need it.
@@ -157,11 +159,13 @@ class MusicRepositoryImpl @Inject constructor(
      * Deletes [trackId]'s audio file at [path], unless another track still
      * records it (see [fileUsedByAnotherTrack]): rows that came to share one
      * file keep it until the last of them lets it go. The caller clears or
-     * removes the row either way.
+     * removes the row either way. The lyrics files Stash wrote beside it go too
+     * ([com.stash.core.data.files.SongLyricsFiles], which also says what [ttmlMark] is).
      */
-    private suspend fun deleteTrackAudio(trackId: Long, path: String) {
+    private suspend fun deleteTrackAudio(trackId: Long, path: String, ttmlMark: String? = null) {
         if (trackDao.fileUsedByAnotherTrack(path, trackId)) return
         deleteTrackFile(path)
+        lyricsFiles?.deleteBeside(trackId, path, ttmlMark)
     }
 
     /**
@@ -1864,6 +1868,12 @@ class MusicRepositoryImpl @Inject constructor(
         // raced and lose its fresh cross-ref + irrecoverable FLAC. Files are
         // removed only AFTER their rows are gone (a crash mid-file-delete
         // leaves a harmless orphaned file, never a row pointing at nothing).
+        //
+        // A row takes its stored lyrics with it, and those tell Stash's own lyrics
+        // file beside the song from the listener's: noted first, for whatever goes.
+        val ttmlMarks = lyricsFiles?.let { files ->
+            trackDao.selectDeletableOrphans().mapNotNull { t -> files.ttmlMarkOf(t.id)?.let { t.id to it } }.toMap()
+        }.orEmpty()
         val sweep = trackDao.deleteOrphanedDownloadedTracks()
         val deleted = sweep.deleted
         if (deleted.isEmpty() && sweep.undownloaded.isEmpty()) return 0
@@ -1871,7 +1881,7 @@ class MusicRepositoryImpl @Inject constructor(
         for (track in deleted) {
             // Delete the audio file from disk (SAF-aware — see deleteTrackFile),
             // unless a song that is not an orphan still plays from it.
-            track.filePath?.let { deleteTrackAudio(track.id, it) }
+            track.filePath?.let { deleteTrackAudio(track.id, it, ttmlMarks[track.id]) }
             // Delete locally-stored album art if present, unless a song that is not an orphan
             // still shows it (an album's songs share one cover file).
             track.albumArtPath?.let { deleteTrackArt(track.id, it) }

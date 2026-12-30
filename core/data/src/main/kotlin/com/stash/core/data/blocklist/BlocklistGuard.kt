@@ -47,6 +47,8 @@ class BlocklistGuard @Inject constructor(
     private val fileDeleter: FileDeleter,
     private val matcher: TrackMatcher,
     private val canonicalRecompute: CanonicalRecomputeState,
+    /** The lyrics files beside a song, which go with its file. Null only in tests that don't need it. */
+    private val lyricsFiles: com.stash.core.data.files.SongLyricsFiles? = null,
 ) {
 
     /** Identity check by raw fields. Used by sync workers reading from snapshots. */
@@ -99,7 +101,10 @@ class BlocklistGuard @Inject constructor(
             blockedFrom = source.name,
         )
         // Not a file another song still plays from (two rows can share one).
-        track.filePath?.takeUnless { trackDao.fileUsedByAnotherTrack(it, track.id) }?.let(fileDeleter::delete)
+        track.filePath?.takeUnless { trackDao.fileUsedByAnotherTrack(it, track.id) }?.let { path ->
+            fileDeleter.delete(path)
+            lyricsFiles?.deleteBeside(track.id, path)
+        }
         // Nor a cover another song still shows (an album's songs share one cover file).
         track.albumArtPath?.takeUnless { trackDao.artUsedByAnotherTrack(it, track.id) }?.let(fileDeleter::delete)
 
