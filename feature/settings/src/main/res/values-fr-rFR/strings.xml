@@ -547,6 +547,7 @@
     <string name="settings_storage_reorganize_title">Réorganiser les titres existants</string>
     <plurals name="settings_storage_reorganize_desc">
         <item quantity="one">%1$d titre téléchargé ne respecte pas encore la structure « %2$s ». Le déplacer maintenant ? Les nouveaux téléchargements l’utilisent déjà.</item>
+        <item quantity="many">%1$d de titres téléchargés ne respectent pas encore la structure « %2$s ». Les déplacer maintenant ? Les nouveaux téléchargements l\'utilisent déjà.</item>
         <item quantity="other">%1$d titres téléchargés ne respectent pas encore la structure « %2$s ». Les déplacer maintenant ? Les nouveaux téléchargements l’utilisent déjà.</item>
     </plurals>
     <plurals name="settings_storage_reorganize_button">
@@ -656,7 +657,8 @@
     <string name="settings_library_health_scan_files">Analyser les fichiers</string>
     <string name="settings_library_health_scanning_progress">Analyse… %1$d / %2$d</string>
     <plurals name="settings_library_health_scan_complete">
-        <item quantity="one">Analyse terminée. Titres mis à jour : %1$d sur %2$d.</item>
+        <item quantity="one">Analyse terminée. Titre mis à jour : %1$d sur %2$d.</item>
+        <item quantity="many">Analyse terminée. Titres mis à jour : %1$d sur %2$d.</item>
         <item quantity="other">Analyse terminée. Titres mis à jour : %1$d sur %2$d.</item>
     </plurals>
     <plurals name="settings_library_health_scan_unreadable">
@@ -726,8 +728,9 @@
     <string name="settings_library_health_fetching_lyrics_progress">Récupération des paroles… %1$d / %2$d</string>
     <string name="settings_library_health_fetching_lyrics">Récupération des paroles…</string>
     <plurals name="settings_library_health_lyrics_done_updated">
-        <item quantity="one">Terminé : %d titre mis à jour.</item>
-        <item quantity="other">Terminé : %d titres mis à jour.</item>
+        <item quantity="one">Terminé : %d titre mis à jour.</item>
+        <item quantity="many">Terminé : %d titres mis à jour.</item>
+        <item quantity="other">Terminé : %d titres mis à jour.</item>
     </plurals>
     <string name="settings_library_health_lyrics_done_nothing">Terminé : aucune mise à jour nécessaire.</string>
     <plurals name="settings_library_health_lyrics_not_found">
@@ -770,11 +773,11 @@
     <string name="settings_web_link_unlink_everything_title">Tout dissocier ?</string>
     <string name="settings_web_link_unlink_everything_desc">Tous les navigateurs associés sont désassociés d\'un seul coup. Rien n\'est supprimé des bibliothèques.</string>
     <string name="settings_web_link_action_unlink_everything">Supprimer tous les liens</string>
-    <string name="settings_web_link_section_link_browser">Associer un navigateur</string>
-    <string name="settings_web_link_not_linked_instructions">Ouvrez play.stashfm.app › Paramètres › Votre téléphone</string>
+    <string name="settings_web_link_section_link_browser">Associer un navigateur ou un ordinateur</string>
+    <string name="settings_web_link_not_linked_instructions">Ouvrez play.stashfm.app, ou Stash sur votre ordinateur, › Paramètres › Votre téléphone</string>
     <string name="settings_web_link_scan_code_button">Scanner le code</string>
     <string name="settings_web_link_section_linked_devices">Appareils connectés</string>
-    <string name="settings_web_link_link_another_browser">Associer un autre navigateur</string>
+    <string name="settings_web_link_link_another_browser">Associer un autre navigateur ou un ordinateur</string>
     <string name="settings_web_link_up_to_four">Jusqu’à 4</string>
     <string name="settings_web_link_section_handoff">Handoff</string>
     <string name="settings_web_link_handoff_title">Reprenez là où vous en étiez</string>
@@ -882,8 +885,8 @@
     <string name="settings_picker_none">Aucun</string>
     <plurals name="settings_picker_songs_count">
         <item quantity="one">%d titre</item>
-        <item quantity="many">%d titres</item>
-        <item quantity="other">%d titres</item>
+        <item quantity="many">%,d titres</item>
+        <item quantity="other">%,d titres</item>
     </plurals>
     <string name="settings_picker_shared_mix">" · Mix partagé"</string>
     <!-- Settings > Link Stash on the Web > InboxPrompt -->
@@ -1369,7 +1372,7 @@
     <string name="settings_spotify_others_removed">%1$s a été supprimé. Les titres téléchargés de ce compte restent sur ce téléphone.</string>
     <string name="settings_spotify_others_liked_title">Titres J’aime</string>
     <string name="settings_search_section">Rechercher</string>
-    <string name="settings_spotify_others_open">Ouvrir ses réglages</string>
+    <string name="settings_spotify_others_open">Ouvrir ses paramètres</string>
     <string name="settings_spotify_other_account_title">Autre compte Spotify</string>
     <string name="settings_spotify_others_rename_title">Renommer</string>
     <string name="settings_spotify_others_playlists_subtitle">Ses propres playlists et celles qu’il suit</string>
@@ -1477,4 +1480,75 @@
     <string name="settings_addons_sheet_replace">Remplacer quand même</string>
     <string name="settings_cloud_gdrive_add_account_title">Ajouter un autre compte Google</string>
     <string name="settings_tuning_preset_baroque">%1$s · Baroque</string>
+    <string name="settings_radio_engine_classic_desc">La première radio Stash : les morceaux les plus connus des artistes les plus proches de vos goûts, en alternance avec celui par lequel vous avez commencé.</string>
+    <string name="account_recovery_file_text">Code de récupération Stash\n\nNom Stash : %1$s\nCode de récupération : %2$s\n\nConnectez-vous avec votre nom Stash et ce code si vous avez oublié votre mot de passe. Conservez-le en lieu sûr : Stash ne pourra pas vous le communiquer à nouveau.</string>
+    <string name="account_sign_in_use_code">Vous l\'avez oublié ? Utilisez mon code de récupération</string>
+    <string name="settings_duplicates_merge_all_stop">Arrêter</string>
+    <string name="account_sharing_off">Désactivé : Stash ne peut pas lire ce que vous jouez</string>
+    <string name="account_delete_title">Supprimer votre compte ?</string>
+    <string name="settings_mornye_state_needs">Besoins : %1$s</string>
+    <string name="settings_sources_check_again">Vérifier à nouveau</string>
+    <string name="settings_cache_stash_total">Stash %1$s</string>
+    <string name="settings_cache_legend_downloads">Téléchargements</string>
+    <plurals name="settings_send_computer_there">
+        <item quantity="one">Il y a déjà %1$d titre sur votre ordinateur ; il ne sera donc pas copié une nouvelle fois.</item>
+        <item quantity="many">Il y a déjà %1$d titres sur votre ordinateur ; ils ne seront donc pas copiés une nouvelle fois.</item>
+        <item quantity="other">Il y a déjà %1$d titres sur votre ordinateur ; ils ne seront donc pas copiés une nouvelle fois.</item>
+    </plurals>
+    <plurals name="settings_send_computer_full">
+        <item quantity="one">La mémoire du téléphone est pleine. %1$d morceau est prêt à être transféré sur votre ordinateur. Pour les autres, il faudra encore %2$s d\'espace, même une fois cette capacité atteinte : libérez de l\'espace, puis appuyez à nouveau sur « Envoyer vers l\'ordinateur ».</item>
+        <item quantity="many">La mémoire du téléphone est pleine. %1$d titres sont prêts à être transférés sur votre ordinateur. Il faudra encore %2$s pour transférer le reste, même une fois que le téléphone les aura tous : libérez de l\'espace, puis appuyez à nouveau sur « Envoyer vers l\'ordinateur ».</item>
+        <item quantity="other">La mémoire du téléphone est pleine. %1$d titres sont prêts à être transférés sur votre ordinateur. Il faudra encore %2$s pour transférer le reste, même une fois que le téléphone les aura tous : libérez de l\'espace, puis appuyez à nouveau sur « Envoyer vers l\'ordinateur ».</item>
+    </plurals>
+    <plurals name="settings_send_computer_full_room">
+        <item quantity="one">Le téléphone n\'a plus d\'espace disponible. %1$d morceau est prêt à être transféré sur votre ordinateur : une fois le transfert terminé, appuyez à nouveau sur « Envoyer vers l\'ordinateur » pour transférer le reste.</item>
+        <item quantity="many">La mémoire du téléphone est pleine. %1$d morceaux sont prêts à être transférés sur votre ordinateur : une fois qu\'ils y seront, appuyez à nouveau sur « Envoyer vers l\'ordinateur » pour transférer le reste.</item>
+        <item quantity="other">La mémoire du téléphone est pleine. %1$d morceaux sont prêts à être transférés sur votre ordinateur : une fois qu\'ils y seront, appuyez à nouveau sur « Envoyer vers l\'ordinateur » pour transférer le reste.</item>
+    </plurals>
+    <plurals name="settings_send_computer_finished_rest_full">
+        <item quantity="one">%1$d n\'a pas été copié, car l\'espace disponible sur le téléphone était insuffisant : appuyez à nouveau sur « Envoyer vers l\'ordinateur » pour l\'envoyer.</item>
+        <item quantity="many">%1$d autres n\'ont pas été copiés, car l\'espace disponible sur le téléphone était insuffisant : appuyez à nouveau sur « Envoyer vers l\'ordinateur » pour les envoyer.</item>
+        <item quantity="other">%1$d autres n\'ont pas été copiés, car l\'espace disponible sur le téléphone était insuffisant : appuyez à nouveau sur « Envoyer vers l\'ordinateur » pour les envoyer.</item>
+    </plurals>
+    <plurals name="settings_send_computer_finished_rest_free">
+        <item quantity="one">%1$d n\'a pas été copié, car l\'espace disponible sur le téléphone était insuffisant : %2$s d\'espace libre ; appuyez ensuite à nouveau sur « Envoyer vers l\'ordinateur ».</item>
+        <item quantity="many">%1$d autres n\'ont pas été copiés, car l\'espace disponible sur le téléphone était insuffisant : %2$s d\'espace libre ; appuyez ensuite à nouveau sur « Envoyer vers l\'ordinateur ».</item>
+        <item quantity="other">%1$d autres n\'ont pas été copiés, car l\'espace disponible sur le téléphone était insuffisant : %2$s d\'espace libre ; appuyez ensuite à nouveau sur « Envoyer vers l\'ordinateur ».</item>
+    </plurals>
+    <plurals name="settings_duplicates_merge_all_left_out">
+        <item quantity="one">%1$d paire comportant des mots de version différents a été omise : vous seul pouvez les distinguer.</item>
+        <item quantity="many">%1$d paires comportant des mots de versions différentes ont été omises : vous seul pouvez les distinguer.</item>
+        <item quantity="other">%1$d paires comportant des mots de versions différentes ont été omises : vous seul pouvez les distinguer.</item>
+    </plurals>
+    <string name="settings_web_link_confirm_body_after_code_computer">. Ce téléphone pourra alors servir de télécommande : pendant que Stash joue là-bas, vous le voyez ici, et ce sur quoi vous appuyez est lu là-bas.</string>
+    <string name="settings_your_stash_posture">« Votre Stash », ce sont vos appareils. La création d\'un compte est facultative ; même sans compte, rien ne change. Les données échangées entre votre téléphone et vos navigateurs sont chiffrées avant de quitter ces appareils.</string>
+    <string name="settings_account_likes_external_summary">Les morceaux que vous avez aimés sur cette plateforme sont comptabilisés comme des « J\'aime » Stash sur votre compte. Désactivé : uniquement les morceaux que vous avez aimés dans Stash.</string>
+    <string name="settings_mornye_remove_title">Supprimer %1$s ?</string>
+    <string name="settings_mornye_quality_note">Stash sélectionne le niveau de qualité en fonction de vos paramètres « Audio » et « Qualité » ainsi que des options « Sans perte » ; le réglage de qualité propre à l\'extension n\'est donc pas utilisé.</string>
+    <string name="settings_mornye_reset_body">La clé qui assure leur sécurité sur ce téléphone a été recréée ; par conséquent, les identifiants et paramètres enregistrés pour ces extensions ne peuvent plus être consultés. Veuillez vous reconnecter à ces services.</string>
+    <string name="account_name_taken_sign_in">Vous venez d\'arriver ? Connectez-vous</string>
+    <string name="account_password_note">Stash n\'a jamais accès à votre mot de passe ; il ne peut donc pas le réinitialiser. Vous pouvez en définir un nouveau depuis un appareil sur lequel vous êtes connecté.</string>
+    <string name="account_share_title">Partagez votre\nécoute ?</string>
+    <string name="account_cd_recovery_code">Code de récupération pour %1$s : %2$s</string>
+    <string name="account_device_sign_out_title">Déconnecter %1$s ?</string>
+    <string name="account_sharing_on">Activé : pour votre historique et vos recommandations</string>
+    <string name="account_new_code_confirm_title">Créer un nouveau code de récupération ?</string>
+    <string name="account_sign_out_phone_title">Vous souhaitez vous déconnecter de ce téléphone ?</string>
+    <string name="settings_cache_clear_nothing">Rien à effacer</string>
+    <string name="settings_cache_clear_button">Effacer</string>
+    <string name="settings_cache_clear_dialog_title">Vider le cache ?</string>
+    <string name="settings_send_computer_copying_keeps">Copie vers un emplacement accessible depuis votre ordinateur. Elle se poursuit si vous quittez cet écran ou si l\'écran s\'éteint.</string>
+    <string name="settings_send_computer_cancelling_desc">Suppression des copies. Vos téléchargements sont conservés.</string>
+    <string name="source_state_not_answering">Ne répond pas</string>
+    <string name="source_state_paused">En pause</string>
+    <string name="source_state_limit_reached">Limite atteinte</string>
+    <string name="settings_send_computer_preparing">Préparation des morceaux…</string>
+    <string name="settings_send_computer_cancelling">Arrêt en cours…</string>
+    <string name="settings_qobuz_use_token">Utiliser un jeton à la place</string>
+    <string name="settings_qobuz_token_label">Jeton d\'authentification utilisateur</string>
+    <string name="settings_qobuz_token_hint">Depuis play.qobuz.com ou open.qobuz.com (user_auth_token)</string>
+    <string name="source_state_ready">Prêt</string>
+    <string name="settings_duplicates_merge_all_title">Fusionner toutes les paires ?</string>
+    <string name="source_state_off">Désactivé</string>
+    <string name="settings_web_link_linked_desc_computer">Associé. Ouvrez Stash là-bas et lancez un titre : ce téléphone devient sa télécommande. Lire sur › Ordinateurs y transfère votre musique.</string>
 </resources>
