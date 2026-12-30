@@ -319,6 +319,7 @@ Stash stands on a lot of great open-source work:
 - **[Media3 / ExoPlayer](https://github.com/androidx/media)** for playback
 - **[ytmusicapi](https://github.com/sigma67/ytmusicapi)**, the YouTube Music reverse-engineering reference
 - **[Spicy Lyrics](https://github.com/Spikerko/spicy-lyrics)**, the reference for the word-synced lyrics look
+- **[Sonora](https://github.com/devansharora18/sonora)**, whose Soulseek protocol code Stash includes, modified, under the [AGPL-3.0](data/download/src/main/kotlin/com/stash/data/download/lossless/soulseek/protocol/LICENSE)
 - **[paxsenix's lyrics API](https://lyrics.paxsenix.org/)** and itunes.apple.com for word-synced Apple Music lyrics
 - **[Bungee Shade](https://fonts.google.com/specimen/Bungee+Shade)**, the wordmark font, by David Jonathan Ross (SIL OFL)
 - **Discord logo** from Simple Icons (CC0)
