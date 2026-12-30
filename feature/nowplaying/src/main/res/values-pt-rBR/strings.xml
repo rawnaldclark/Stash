@@ -515,4 +515,6 @@
     <string name="radio_sheet_leans">Pende para %1$s, e mais parecidos</string>
     <string name="radio_sheet_names_and">%1$s e %2$s</string>
     <string name="radio_sheet_first_up">Primeiro toca</string>
+    <string name="tidal_sheet_crossfade">Crossfade</string>
+    <string name="np_quality_lossless_title">Lossless</string>
 </resources>
